@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   inboxNotifications,
   inboxUnreadCount,
+  unreadAssistantReports,
 } from "../src/lib/notification-inbox.ts";
 
 const componentSource = await readFile(
@@ -54,4 +55,14 @@ test("notification center renders the filtered inbox instead of the raw store", 
   assert.match(componentSource, /inboxNotifications\(storedNotifications\)/);
   assert.match(componentSource, /inboxUnreadCount\(storedNotifications\)/);
   assert.doesNotMatch(componentSource, /state\.unreadNotificationCount/);
+});
+
+test("assistant reports remain visible without exposing ordinary successes", () => {
+  const report = notification({ id: "report", assistantReport: { taskMessageId: "task", callbackMessageId: "callback" } });
+  const read = { ...report, id: "read", readAt: "2026-11-01T12:00:00Z" };
+  const rows = [notification({}), report, read, notification({ id: "failed", kind: "task.failed" })];
+  assert.deepEqual(inboxNotifications(rows).map(n => n.id), ["report", "read", "failed"]);
+  assert.equal(inboxUnreadCount(rows), 2);
+  assert.deepEqual(unreadAssistantReports(rows, new Set(["session-1"])).map(n => n.id), ["report"]);
+  assert.deepEqual(unreadAssistantReports(rows, new Set(["same-title-other-id"])), []);
 });

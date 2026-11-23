@@ -47,7 +47,7 @@ function render(overrides = {}) {
       setPermissionOpen: noop, modelReady: true, modelLabel: "Claude Long Model Name",
       thinkingLabel: "深度思考", thinkingLevel: "high", value: "draft", enhancementDraft: "draft",
       enhancementUndoText: null, hasDraftContent: true, configureActiveSession: noop,
-      contextUsage: { usage, turnUsage: usage, contextWindow: 200000, tools: [] },
+      contextUsage: { usage, turnUsage: usage, contextWindow: 200000, contextTokens: 42000, tools: [] },
       modelMenu: { open: false, view: "root", thinkingMenuLevels: ["off", "high"], modelGroups: [], flatModels: [] },
       ...overrides,
     }));

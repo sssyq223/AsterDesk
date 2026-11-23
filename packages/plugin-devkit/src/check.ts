@@ -90,6 +90,7 @@ const PERMISSION_API_HINTS: Record<string, string[]> = {
     "browser.evaluate",
     "browser.console",
     "browser.cdp",
+    "browser.automation",
   ],
 };
 

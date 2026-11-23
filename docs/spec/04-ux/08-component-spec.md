@@ -30,7 +30,7 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
 ```text
 +------------------+------------------------------+------------------+
 | Sidebar          | MainChat                     | WorkPanel        |
-| (240–520px / 48px) | (flex-1)                   | (≥244px / dynamic|
+| (240–520px / 48px) | (flex-1)                   | (≥360px / dynamic|
 |                  |                              |  hidden)         |
 +------------------+------------------------------+------------------+
 | Titlebar row: 46px, traffic lights at {x:16,y:16} (D034/D070)      |
@@ -150,7 +150,7 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   parallel; navigation generations ensure that only the newest selection can
   project session, workspace, messages, and work-panel context.
 - `ChatSurface` mounts one `SessionPane` per retained session, keyed by session
-  id and bounded to three panes (the visible one plus the two most recent). Each
+  id and bounded to four panes (the visible one plus the three most recent). Each
   pane owns its transcript DOM, scroll position, and mounted-row window for its
   lifetime, so a switch is a visibility swap rather than a rebuild. Inactive panes
   stay mounted but are hidden with `visibility: hidden` +
@@ -159,6 +159,17 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   Evicting a pane makes its session behave like a cold open on the next visit.
 - A pane renders the store's live `messages` while its session is the active one
   and its retained snapshot otherwise, so no pane can show another session's rows.
+  Closed tool rows retain a stable session owner during navigation. Only open
+  detail readers follow selection, cancel hidden-pane completions and release
+  full payloads. Minimap buttons remain mounted; inactive rails cancel frames,
+  disconnect geometry observers/listeners and remeasure on reveal. Native title
+  naming must not force computed styles inside hidden/inert subtrees; reveal
+  restores accessible-name fallbacks without replacing author-provided names.
+  Unchanged controls reuse those names across hide/reveal; only controls adopted
+  or edited while hidden need deferred name computation. Switching identical
+  plain-text composer drafts preserves the text node and an already-correct
+  caret. Work-panel active-tab scrolling measures in ResizeObserver delivery,
+  after layout, and skips geometry reads when the strip does not overflow.
   While a session is running, or still holds live rows the durable page has
   not caught up to, its renderer-owned live cache is the lower-water mark for
   revalidation: a durable `session.get` result may add newer completed rows
@@ -845,6 +856,25 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
+Folded browser activity uses the same localized operation names as individual
+tool rows, including running and completed screenshot, navigation, snapshot,
+click, fill, script, console and protocol operations. A recognized browser call
+without a target has no argument suffix; it must not fall back to raw action
+JSON. Mixed completed batches retain distinct browser operations in first-seen
+order. Raw arguments and scripts remain available in expanded details.
+Opaque browser element IDs are never a collapsed-row target. Use the result's
+pre-action element label, including `pointer.label` for clicks, in both the
+activity preview and individual tool row. Without a label, show the action and
+available page context only; never infer a clicked name from a later snapshot.
+
+Activity-group headers remain live while folded, but their tool/detail subtree
+is not mounted until the first expansion. After a collapse's 180ms transition,
+React Activity hides the retained detail layout and releases its effects and
+subscriptions; incoming detail props are held until reopening. Reopening uses
+the latest messages and preserves nested disclosure choices. This applies to
+delegation topology groups as well as ordinary tool groups, without changing
+the stored transcript or the ten-conversation-group paging contract.
+
 Compact mode projects each assistant-turn entry into one process disclosure
 containing reasoning, tools and intermediate assistant text in transcript
 order. Its trailing answer streams outside the disclosure. Later activity
@@ -869,6 +899,17 @@ normal elapsed time and step count rather than an execution-failure label. This
 preserves the unfinished content and viewport instead of collapsing the
 transcript back to the turn's earlier user request.
 
+Desktop turn clocks have a one-pixel theme-border divider spanning the prose
+column. It sits at the bottom of the existing clock slot, leaving breathing
+room below the elapsed label. The divider-to-first-content line-box gap equals
+the original elapsed-label-to-body line-box gap: the 8px row gap plus half
+the unused height in the centered 34px clock slot, clamped at zero. With 14px
+text and 1.75 line height this is 12.75px; it follows the font size rather than
+adding an estimated optical adjustment. Pre-response waiting, the first visible
+tool and prose share that first-line position; tool-header vertical centering
+must not add another inset. Later tool rows keep their ordinary spacing.
+Hidden clocks and individual tool headers do not add duplicate dividers.
+
 `thinkingDisplayMode` defaults to `detailed`. In `compact`, reasoning text and
 excerpts are absent, active reasoning has a status indicator, and completed
 thinking rows disappear. Tools and intermediate text remain accessible; a
@@ -889,6 +930,11 @@ reasoning or changes model thinking configuration. See
 | Turn start (send / retry / regenerate) | Re-pins and positions the latest content before paint, even if the user had scrolled up; the later persisted user-message event does not flash the transcript at its top, and the composer collapse / indicator layout clamps during the send never release follow mode |
 | Idle (after stream) | Auto-scroll unlocked; user can scroll freely |
 | Message-scoped review snapshot | Each successful workspace Write/Edit tool row is followed by one compact InlineReviewCard carrying that message's added/modified/deleted status and explicit addition/deletion totals. It renders as a single flat list row on the tool-row rhythm — disclosure caret, Git-style status letter (`A`/`M`/`D`), path, addition/deletion counts — with no card border, status rail, icon plate, or status pill; hover fill is the only row chrome, and a rolled-back change is struck through. Its hunks sit behind an expandable disclosure: every review card (inline and in the Review tab) is collapsed by default, and the user expands it on demand. The card remains after a Git commit, never becomes a bottom/global entry, and offers hash-guarded rollback without leaking into another session's transcript. |
+
+The compact live file-change summary above the composer shares one typography
+source for the file count and addition/deletion totals: the label's text-base
+size, normal weight, line height and numeric style. Addition/deletion colors
+retain their semantic green/red values.
 
 ### 4.5 Accessibility
 
@@ -1011,7 +1057,7 @@ singleton without duplicating it:
   uses the proportions the rest of the app already uses (`.ext-empty`,
   `.projects-empty`): a 38px round tiled icon, a title at
   `--text-base-plus` / `--font-weight-medium-plus`, and muted `--text-md` copy.
-  Copy wraps at 34ch rather than 48ch because the panel can be 244px wide. No
+  Copy wraps at 34ch rather than 48ch because the panel can be 360px wide. No
   hero art, cards, or marketing framing (design-system §14, D206)
 
 ### 5.2.2 File manager plugin surface
@@ -1062,7 +1108,7 @@ entirely inside the plugin's isolated page:
 | State | Behavior |
 |---|---|
 | Closed (default) | Not rendered; startup has no retained tabs. The viewport-fixed toggle or `Cmd/Ctrl + J` reveals the active session's panel context without creating a tab. Inline review cards remain available in the transcript because they are message-scoped and do not require the work panel. |
-| Open | Docked flex row right of the main pane; opened by an artifact, the viewport-fixed toggle, or `Cmd/Ctrl + J` at a committed preferred width of at least 244px (new-profile default 360px), capped by the live three-column budget. The toggle or `Cmd/Ctrl + J` again collapses it, retaining the session context. |
+| Open | Docked flex row right of the main pane; opened by an artifact, the viewport-fixed toggle, or `Cmd/Ctrl + J` at a committed preferred width of at least 360px (also the default), capped by the live three-column budget. The toggle or `Cmd/Ctrl + J` again collapses it, retaining the session context. |
 | Preview (maximize) | MainChat is unmounted and the panel fills the client area beside the sidebar. The mode is transient and restores the prior panel width and sidebar state when left. |
 | Multiple artifacts | The header keeps a horizontally scrollable tab strip. The fixed `+` action creates a new launcher tab; its buttons open Review and all in-scope plugin views without duplicating open resource tabs. |
 | Session switch | The destination session's retained open state, tabs, active tab, and Browser resource replace the previous session's panel context atomically; neither context is deleted |
@@ -1218,8 +1264,13 @@ It does not render separate Details or Output tabs.
   control.
 - The selected delegate uses a sticky identity header: a 36px avatar with a
   status dot, the agent name as the title, and the effective model plus a
-  concrete non-`off` thinking level as a caption (for example, `GPT-5.6-Luna
-  Max`). `off`, `omit`, and models without reasoning support add no suffix. A
+  concrete non-`off` thinking level as a caption (for example, `GPT-5.6 Luna •
+  高`). Captions reuse the Composer model resolver: provider-scoped configured
+  alias, then catalog display name, then the same conservative ID fallback.
+  Never borrow a same-ID model label from another provider when the effective
+  provider is missing. Preserve custom spelling and localize thinking labels;
+  use the surrounding UI font rather than a wire-ID monospace treatment.
+  `off`, `omit`, and models without reasoning support add no suffix. A
   tinted status capsule and elapsed time sit on the same row, trailing the
   identity, and never wrap onto a second line; the name ellipsizes first. The
   same caption appears on every delegation topology node, and its accessible
@@ -1433,7 +1484,7 @@ storage but compose into one assistant turn until the next user message.
 | State | Behavior |
 |---|---|
 | Session activation | First activation re-pins and positions at the last record during layout, before the pane's first painted frame; a revisited pane restores its own retained scroll position instead |
-| Session transition | A warm destination pane is revealed immediately with its retained content and position. If it is running or still holds a not-yet-flushed completed reply, its live renderer snapshot survives the durable revalidation read. A cold destination leaves the visible pane on its own session under a thin progress track until it commits; nothing is dimmed, hidden panes stay mounted and inert, and current stream updates are not deferred |
+| Session transition | A retained warm pane immediately reuses its loaded messages, reading range/cursors and reader-owned scroll position, without foreground loading or a local ten-group clamp. Background latest-page revalidation remains enabled even for unchanged summaries. Proven append-only page advances preserve loaded history; idle durable edits/deletes/revisions retire invalid snapshots, and late reads cannot overwrite newer local canonical changes. Only running turns merge live tails. Minimap reveal remeasures visible DOM without fetching history. Cold entry and explicit older paging still request ten complete groups without byte/record budgets; hidden panes stay mounted and inert |
 | Streaming | New tokens append; auto-scroll only while pinned to bottom |
 | Turn start | Send / retry / regenerate re-pins follow mode and jumps to bottom |
 | Thinking-only streaming | Transcript opens; the latest thinking disclosure opens unless the user has taken it over; no empty answer bubble or duplicate Working row |
@@ -1466,6 +1517,9 @@ storage but compose into one assistant turn until the next user message.
   plaintext preview; multiple assistant fragments produced within one user
   turn are combined into one AI-response marker and preview; nearby markers
   magnify horizontally without reflowing the rail
+- Steering messages remain visible in the transcript but add no minimap marker
+  and do not split the current AI-response marker. Only ordinary user prompts
+  start a new pair of user/AI outline entries.
 - Click a minimap marker: smoothly scroll its message near the top of the
   transcript viewport
 - Scroll the transcript: update the active minimap marker against an anchor
@@ -1479,10 +1533,10 @@ storage but compose into one assistant turn until the next user message.
   escalation as reaching the top. It is labeled and disabled while a page loads,
   never shows a message preview, and disappears once the whole history is loaded
   and mounted
-- Center the minimap stack inside the unobstructed vertical span below the
-  46px titlebar and above the docked composer. As marker count grows, compress
-  marker pitch and spacing so every marker remains inside that span rather
-  than entering the native window drag region
+- Center the minimap stack vertically in the conversation pane with equal
+  16px top/bottom insets. Composer height must not shift the stack upward.
+  As marker count grows, compress pitch and spacing to keep markers inside
+  the pane. Click targets retain their existing near-top scroll alignment.
 - Follow-scroll requests from stream events and content resize are coalesced to
   at most one pending animation frame. A new token cannot cancel and recreate
   already scheduled follow work.
@@ -1757,9 +1811,17 @@ Single message render — either user (plaintext) or assistant (markdown streami
   assistant request, not the sum of the visual tool-loop (D347, D355).
   Occupancy and remaining capacity instead use the effective runtime context
   estimate or its identity- and generation-matched display cache; historical
-  provider usage is never a substitute. Unknown occupancy displays `—`, not
-  zero. Opening an existing session actively reads status without sending a
-  prompt or creating an Agent. Missing estimates retry at 400, 1200, 3000 and
+  provider usage is never a substitute. Unknown occupancy displays `—` inside
+  the open panel, not zero, and the composer entry itself stays hidden until
+  the first real occupancy exists: a new conversation and a compaction still
+  awaiting its refreshed estimate show no ring and no percentage rather than an
+  empty gauge. Opening an existing session starts status alongside the bounded message
+  page, without sending a prompt or creating an Agent. A validated status that
+  finishes first is published atomically with the loaded page; a slower or failed
+  status never delays the transcript or introduces a hidden loading veil. Exact
+  cached estimates remain eligible under the existing identity checks. Truly
+  unknown context still displays loading/`—`; entry cannot guarantee a number
+  under every backend condition. Missing estimates retry at 400, 1200, 3000 and
   6000 ms, then back off to 30 seconds and a 60-second cap while foreground
   and unknown. Success, hiding, switching and unmount stop scheduled reads.
   Backend readiness, focus, visibility and reconnect can accelerate recovery.
@@ -1815,6 +1877,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
 - Tool activity: tool-name classification selects a semantic 15px icon;
   `fork`, `fork_agent`, `fork_task`, and `fork_session` use the GitFork branch
   icon instead of the generic tool glyph.
+- SessionTask icons follow the action: Hourglass for wait, Network for spawn,
+  Send for cross-session messages, and ClipboardCheck for acceptance. Live
+  and completed headers and expanded tool rows share the mapping, retaining
+  the standard 15px scaled box, inherited color, and 1.75 stroke width.
 
 ### 8.4 States
 
@@ -2102,8 +2168,8 @@ twice.
   a run that printed nothing opens on an empty body, not on its arguments.
 - Every block exposes a compact copy action that copies the full payload, not
   the visible slice.
-- Historical UI windows request at most ten complete conversations with soft
-  512 KiB / 256-record budgets; one oversized conversation remains readable.
+- Historical UI windows request ten complete conversations (or all remaining),
+  without byte/record budgets; long groups never reduce the group count.
   Tools use a 4 KiB display preview while ordinary text keeps the 64 KiB limit.
 - A display-truncated tool loads its exact complete message only when opened.
   Loading and recoverable errors remain visible alongside the preview. Full
@@ -2137,6 +2203,19 @@ twice.
 | Success | Past-tense action + result chips; no green success badge, except a `run` row's dot and `Done` | Result blocks, then arguments if not already shown; automatic thinking disclosures close when the turn settles |
 | Error | Past-tense action + compact danger status; details remain collapsed by default and open only on user request. A `run` row is in this state whenever its command exited non-zero, whatever the call reported (D227) | Error note first, then arguments |
 | Denied | Muted `Denied` status | Permission result when available |
+
+Browser tool rows may carry an agent-authored `title` describing the intended
+operation in the user's language. Render it as plain text (single line, at most
+120 characters) in both the individual row and the live collapsed-group label.
+Do not append page titles, URLs, element IDs or script fragments to this purpose
+label; those remain in expanded details. Preserve the purpose on success, error
+and denial, with outcome indicators driven by actual tool state. A title must
+not turn a requested check into a claim that verification passed. Missing,
+blank or invalid titles retain the existing action/target fallback. Completed
+multi-operation groups keep their compact action-category summary. The bundled
+Browser schema accepts an optional title for compatibility and instructs the
+model to provide it without credentials or private input values; execution and
+permission routing ignore this presentation field.
 
 ### 9.6 Interactions
 
@@ -2255,25 +2334,30 @@ in place:
 │ [bot] code-reviewer         [Completed]  32s │
 │       claude-sonnet-4-5                      │
 │                                              │
-│ TASK                                         │
-│ ┌──────────────────────────────────────────┐ │
-│ │ Review the changes in src/stores for …   │ │
-│ │                               Show more  │ │
-│ └──────────────────────────────────────────┘ │
+│              [Review the changes in stores…] │
 │                                              │
-│ ACTIVITY                            3 steps  │
-│ ● Thinking …                                 │
-│ ● Read store.ts                              │
+│ [file] Read files                         [›] │
+│ The state update is correct.                 │
+│                                              │
+│                    [Now verify the tests…]   │
+│ [terminal] Ran commands                   [›] │
+│ All requested checks passed.                 │
 └──────────────────────────────────────────────┘
 ```
 
 - The dock renders a sticky identity header with the delegate name and model
   on the left and the status capsule plus elapsed time trailing on the same
-  row, followed by the Task call's `task` argument as a selectable inset
-  grouped card and the live process timeline.
-- Reports and counters remain omitted from this surface. The live thinking,
-  tool, and answer process is shown on the dock timeline. The topology card
-  remains a compact summary in the transcript and does not gain height when
+  row, followed by a continuous conversation using the ordinary transcript
+  typography, user bubbles, Markdown answers and folded tool groups.
+- Each launch/resume brief is a right-aligned user bubble followed by that
+  run's replies. All entry cards in one resume chain open the same latest
+  conversation; unrelated delegates remain separate. Task bubbles are a
+  presentation projection, not additional persisted or model-input messages.
+- The shared Show thinking setting controls reasoning: on, expandable thought
+  rows; off, a live latest-line preview only, with no settled thought block.
+  Changing the setting never deletes reasoning from stored history.
+- Reports are not duplicated below the conversation. The topology card remains
+  a compact summary in the parent transcript and does not gain height when
   the dock opens.
 - The selected task is re-found from the session's live/retained messages, so
   the header status and elapsed time stay current while the delegate runs.
@@ -2315,11 +2399,45 @@ in place:
   transparent while streaming — no whole-turn tile wrapping thinking, tools, or
   answer fragments (D323). The card keeps 16px inset from its
   tile edge so the graph and any leftover rows do not sit on the border.
+- A collapsed delegation header names the subagents and their aggregate outcome
+  once, followed by the settled/total fraction and elapsed time. The card's
+  outside block margins compensate for one half of the transcript text's
+  leading, in addition to the shared row gap, so the solid tile has the same
+  prose-facing spacing rhythm as an ordinary tool summary at every font size.
+  It does not
+  append another agent-count label or repeat the completion wording. Failure
+  and warning outcomes remain explicit; the settled fraction includes all
+  terminal outcomes, not only successful tasks.
+- While delegates are running, the same header shows live elapsed time even
+  when collapsed, without a settled fraction. It uses the group's earliest
+  delegation start and the existing one-second ticker, not summed child times.
+- Delegate details reuse the ordinary activity disclosure and assistant
+  message renderer. There is no separate timeline rail, marker alignment or
+  prose style. The dock owns scrolling; expanding tools retains their ordinary
+  lazy detail loading and disclosure anchoring.
+- Builtin delegation handles use the same localized display names as Settings
+  in tool previews, topology cards, detail headers, and waiting indicators.
+  Task arguments and persisted handles remain unchanged; custom names and task
+  descriptions are not translated. Lifecycle summaries localize names after
+  counting by their original handle.
+- Chinese lifecycle counts use the localized subagent noun. A returned TaskWait
+  says that this wait ended, not that all delegates completed: a bounded wait
+  may return with agents still running. The roster retains the actual outcome.
+- The subagent editor is up to 1040px wide. At viewport widths of 900px or
+  greater, configuration occupies the left column and the prompt editor the
+  larger right column. Configuration and long prompt text scroll independently;
+  header and save/cancel actions remain visible. Smaller windows use one
+  scrollable form with a vertically resizable prompt. Other extension editors
+  retain their existing widths. Model and reasoning controls remain paired.
 - A delegate's terminal Task snapshot updates its topology node, settled count,
   elapsed time, and open detail dock immediately, even while siblings or the
   parent remain active. A completed delegate is green and stops spinning.
   Terminal Task state takes precedence over older lifecycle polling snapshots
   that still say `running`; the same outcome survives transcript reload.
+  The runtime retains the owning Task row at launch, independently of tool
+  result extensions and start-event bookkeeping. Launch tool-end refines its
+  timing/usage; a fast completion is published after that initial receipt so
+  the receipt cannot overwrite the terminal state.
 - A topology group stays live — open once, ticking elapsed, labelled working —
   while any of *its* delegates is still running, even when the parent has
   already moved on to a later processing group in the same turn. Elapsed time
@@ -2719,6 +2837,19 @@ reasoning-level control.
   Revalidation and older-page prepends are idempotent by message id, so leaving
   and re-entering a session cannot display a second copy of an existing user
   row.
+- Withdrawal dialog type ramp: the latest-turn withdrawal dialog uses `--text-lg`
+  for its title, `--text-sm` with `--leading-body` for both its description and
+  its blocked/error notice. A blocked notice must not fall back to browser-default
+  paragraph type — an unstyled `role="alert"` paragraph renders at the UA 16px
+  size, four steps above the 12px description directly above it, so a two-sentence
+  reason visually overpowers the sentence that introduces it. The notice is a
+  `--text-sm` tinted block (`--ds-warning` at 8%, `--radius-xs`) with a 10px gap
+  above it, and it carries the warning through tint rather than a larger type size.
+- Withdrawal dialog blocked state: when the round cannot be withdrawn, the dialog
+  replaces its description instead of stacking a notice under it. The description
+  promises "撤回后可以重新提问", which is false in the blocked state. `aria-describedby`
+  follows the rendered paragraph, so it names the notice id when the description
+  is absent and never points at a missing node.
 - Shift+Enter: newline in textarea. Cmd/Ctrl+Enter sends when Enter-to-send is off. IME composition and an open autocomplete menu still take precedence over send.
 - Placeholder guidance: the initially rendered context starts on its welcome copy and remains
   unchanged while the page/session context, draft, focus, and IME state change.
@@ -2767,9 +2898,18 @@ reasoning-level control.
   until `agent_end` or `error`; the draft and runtime selectors stay editable
   and hold the latest next-turn choice. A manual-only checkpoint becomes idle
   on its matching `compaction_end`.
+- Theme changes update the composer surface in the same style update as the
+  page and text, without a separate background fade. Focus shadow and transform
+  transitions remain available as interaction feedback.
 - Auto-grow: textarea measures wrapped visual lines, starts at one visible
   line, expands through seven lines, then scrolls internally; deleting content
   shrinks it back to one line
+- The editor's native `overflow-y: auto` owns scrolling against its actual CSS
+  client box. The height measurer must not override it with `hidden` based on a
+  separate estimated cap: padding, font changes and width-only reflow can leave
+  text outside that box without changing the draft. Wheel scrolling stays in
+  the editor at its boundaries, and its final line remains reachable. The editor
+  scrollbar stays hidden, including while hovered, focused or scrolling.
 - Resize writes are idempotent (D264): an unchanged height performs no DOM
   write, so `--composer-dock-height` is not republished and the document's
   style is not invalidated while typing inside one row. The `height: auto`
@@ -3049,6 +3189,19 @@ Anatomy:
   reachable in a narrow chat pane. Thumbnails have an independent
   remove button shown on hover/focus (always visible for touch input). No
   separate explanatory vision-status row is rendered.
+  Draft attachments and sent/inline images use the same `ImagePreviewDialog`
+  and stylesheet. Window dimensions, dark viewing surface, header, gallery
+  navigation, pan/zoom, copy/download menu and keyboard controls are shared.
+  The menu is portaled inside the modal top layer and retains application-theme
+  colors, hover/focus states and spacing; viewer control styles never apply to
+  menu items. Clipboard shortcuts work from either entry point. Each caller
+  retains its own source loading and focus/caret restoration.
+  Assistant Markdown images also preserve absolute Windows scratch paths through
+  the Markdown sanitizer using the internal file scheme, then decode them only
+  for the bounded host image-read bridge. The host still enforces allowed roots,
+  realpath containment, image types and size limits. Loaded inline images open
+  the shared preview by click or Enter/Space; unavailable images retain a file
+  fallback. Ordinary file links are not automatically converted into images.
   Clicking an image or pressing Enter/Space opens a modal image preview, without
   sending the draft or changing the work-panel tabs. Inside the dark viewport,
   the image is horizontally and vertically centered, keeps its aspect ratio,
@@ -3737,6 +3890,10 @@ Sidebar footer                                        Popover (360px max)
   name, never color alone.
 - Native notification accessibility and activation semantics use the platform
   API; the renderer does not recreate native banners.
+- Native banners use the platform header application icon only. Task,
+  interactive, and plugin notices omit a separate body image so the message
+  receives the full content width; notification sound and activation remain
+  unchanged.
 
 ### 20.6 Constraints
 
@@ -3781,11 +3938,22 @@ Sidebar footer                                        Popover (360px max)
     and never treats a visible-current or aborted turn as a notification
 18. The work panel opens and collapses as an in-flow right column without
     changing native window bounds; its inner divider resizes the panel target
-    between 244px and the live budget, and cancelled divider gestures restore the prior
+    between 360px and the live budget (shrinking below 360px collapses it), and cancelled divider gestures restore the prior
     panel width (ADR 0151)
 19. Expanded sidebar session titles, project/group titles, and empty-state copy
     use the 13px compact token while primary sidebar actions remain at 14px
 
+
+### Composer draft ownership during session switches
+
+Switch the editor DOM, draft owner, text and attachment references together in
+the layout phase, before focus or input can observe the destination session.
+Capture the departing owner's live DOM first, including unfinished native IME
+text. A composition belongs to its original owner and must not block painting
+the destination. Within the same session, preserve native IME editing normally.
+Deleting or typing immediately after switching must affect only the destination
+draft. Preserve independent home drafts, home-to-session adoption, attachment
+chips, and owner-scoped late send-failure restoration.
 
 ### Native deletion beside composer file chips
 
@@ -3806,3 +3974,42 @@ inset. Keep 12px between a group header and its list, 20px before the next group
 and 8px between tiles. Subagents must not override that shared tile gap.
 Preserve existing row padding, typography, truncation, focus rings and controls;
 these spacing rules do not apply to other settings panels.
+
+
+### Managed Process tool rows
+
+Process calls use localized start/status/logs/stop/list labels in the individual
+row and activity group. A start may summarize the foreground command; lifecycle
+calls do not print raw JSON or opaque process IDs in the summary. Expanded
+results preserve the process handle, real status, exit code, timestamps and log
+paths/tails. A completed tool call means that management operation returned;
+it does not imply the managed background command has exited or become ready.
+
+### Tooltip sizing at window edges
+
+Shared tooltips size to their content before position clamping, with a viewport
+maximum width. Short labels beside the right edge remain on one line; long
+labels and paths can still wrap within the viewport.
+
+### Tool summaries across context checkpoints
+
+Ordinary tool-group summaries inside a turn use the readable prose line height
+at every position, with no vertical padding. The process column's existing gap
+separates them even when a folded compaction splits a batch. Do not reserve an
+extra tall header around each summary. Keep checkpoint chronology, disclosure
+behavior, the elapsed-time header and subagent topology dimensions unchanged.
+
+### Assistant entry pending status
+
+The assistant entry's status wrapper owns the trailing 4px inset and vertical
+centering for both status dots and pending-confirmation capsules. The capsule
+itself remains in the wrapper's flow, so it cannot overlap the assistant label.
+Pending questions and permissions take priority over the running indicator;
+the independent unread-report count remains visible alongside the status.
+
+### Written-file transcript rows
+
+Write tool rows expose the written contents on expansion and retain line-change
+counts in their header. Do not append a second file-status/diff disclosure below
+them, including in delegated transcripts. The review panel retains its complete
+diff and rollback card; Edit/PatchEdit transcript diff cards remain available.

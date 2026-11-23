@@ -9,13 +9,15 @@ import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@asterdesk/i18n";
 import { createServer } from "vite";
 
-const styles = await readFile(new URL("../src/styles/messages.css", import.meta.url), "utf8");
-const readabilityStyles = await readFile(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
+const styles = await readFile(new URL("../../../packages/chat-ui/src/messages.css", import.meta.url), "utf8");
+const readabilityStyles = await readFile(new URL("../../../packages/chat-ui/src/readability.css", import.meta.url), "utf8");
+const shellStyles = await readFile(new URL("../src/styles/chat-shell.css", import.meta.url), "utf8");
 // Exact selector membership: a declaration on an unrelated row cannot satisfy
 // these contracts. SSR below checks contents, not browser layout measurements.
-function rule(selector) {
-  const bodies = [...styles.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((match) => match[1].split(",").some((part) => part.trim() === selector))
+function rule(selector, source = styles) {
+  const bodies = [...source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    // A single functional selector may itself contain commas inside :is().
+    .filter((match) => match[1].trim() === selector || match[1].split(",").some((part) => part.trim() === selector))
     .map((match) => match[2]);
   assert.ok(bodies.length, selector);
   return bodies.join("\n");
@@ -53,13 +55,25 @@ test("lifecycle wrapping follows the parent column without changing Bash ellipsi
   assert.match(description, /overflow-wrap: anywhere;/);
 });
 
-test("run status explanations wrap and keep the elapsed clock intact", () => {
+test("run status explanations ellipsize in the single-line band and keep the elapsed clock intact", () => {
   const label = rule(".run-activity-indicator .working-indicator-label");
   assert.match(label, /min-width: 0;/);
-  assert.match(label, /white-space: normal;/);
-  assert.match(label, /overflow-wrap: anywhere;/);
-  assert.doesNotMatch(label, /ellipsis|hidden|nowrap/);
+  assert.match(label, /white-space: nowrap;/);
+  assert.match(label, /overflow: hidden;/);
+  assert.match(label, /text-overflow: ellipsis;/);
+  assert.doesNotMatch(label, /white-space: normal;|overflow-wrap: anywhere;/);
   assert.match(rule(".run-activity-indicator .working-elapsed"), /flex: none;/);
+  assert.match(rule(".run-activity-indicator .working-elapsed"), /white-space: nowrap;/);
+  const band = rule(".transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator)", shellStyles);
+  assert.match(band, /height: var\(--chat-transcript-line-height, 24\.5px\);/);
+  assert.match(band, /overflow: hidden;/);
+  const desktopLabel = rule(".transcript-runtime-phase .working-indicator-label", shellStyles);
+  assert.match(desktopLabel, /flex: 1 1 auto;/);
+  assert.match(desktopLabel, /white-space: nowrap;/);
+  assert.match(desktopLabel, /text-overflow: ellipsis;/);
+  const inkOverride = rule(".thread-content .run-activity-indicator .working-indicator-label", readabilityStyles);
+  assert.match(inkOverride, /color: inherit;/);
+  assert.doesNotMatch(inkOverride, /white-space: normal;|overflow-wrap: anywhere;/);
 });
 
 test("recorded edit paths and expanded diffs use the normal transcript scale", () => {
@@ -165,6 +179,10 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
         assert.equal((phrase.match(/Waiting for input/g) ?? []).length, autoOpen ? 1 : 0);
         assert.doesNotMatch(phrase, /tool-row-thinking-preview/);
       }
+      const legacyStartup = render(RunActivityIndicator, { activity: { phase: "starting", since: Date.now() - 4000 } });
+      assert.match(legacyStartup, /data-phase="waiting-model"/);
+      assert.match(legacyStartup, /Waiting for model/);
+      assert.doesNotMatch(legacyStartup, /Starting/);
       const waiting = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,
         agents: [{ name, lastPhase: "waiting-model" }],
@@ -236,6 +254,7 @@ test("Read/Grep/Glob SSR puts visible result chips last inside the operable disc
     const { ToolRow } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
     const { ActivityGroup } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
     const { TurnProcess } = await server.ssrLoadModule("/src/features/chat/transcript/TurnProcess.tsx");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
     for (const width of [320, 720]) {
@@ -251,7 +270,9 @@ test("Read/Grep/Glob SSR puts visible result chips last inside the operable disc
             };
             const items = [{ kind: "tool", message }];
             const parts = [{ kind: "activity", items }];
-            const group = (embedded) => createElement(ActivityGroup, { items, isActive: true, embedded });
+            const group = (embedded) => createElement(TranscriptSearchContext.Provider, {
+              value: { messageId: message.id, requestId: 1 },
+            }, createElement(ActivityGroup, { items, isActive: true, embedded }));
             for (const child of [createElement(ToolRow, { message }), group(false),
               createElement(TurnProcess, { processParts: parts, turnParts: parts,
                 isActive: true, turnKey: "result-edge" },
@@ -335,6 +356,7 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
   try {
     const { ActivityGroup } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
     const { ToolDetailBlocks } = await server.ssrLoadModule("/src/components/ToolDetails.tsx");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
     const render = (child) => renderToStaticMarkup(createElement(I18nextProvider, { i18n }, child));
@@ -343,7 +365,8 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
         const message = { id: "width", role: "tool", content: "", toolStatus: "success", toolName,
           toolArgs: { path: text, pattern: text, command: text }, toolResult: { details: { content: text } } };
         const html = render(createElement("div", { className: "message-col" },
-          createElement(ActivityGroup, { embedded: true, isActive: true, items: [{ kind: "tool", message }] })));
+          createElement(TranscriptSearchContext.Provider, { value: { messageId: message.id, requestId: 1 } },
+            createElement(ActivityGroup, { embedded: true, isActive: true, items: [{ kind: "tool", message }] }))));
         // Ordinary embedded tools keep a full-width collapsible batch.
         assert.match(html, /^<div class="message-col"><div class="tool-activity-group /);
         assert.match(html, /class="tool-activity-body"[\s\S]*?class="tool-row /);
@@ -371,9 +394,15 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
       }
     }
     const rowSource = await readFile(new URL("../src/features/chat/transcript/ToolRow.tsx", import.meta.url), "utf8");
-    assert.match(rowSource, /<div className="tool-row-body" id=\{detailsId\}>[\s\S]*?<ToolDetailBlocks[\s\S]*?plain=\{runHead\} \/> : null\}\s*<\/div>/);
+    const viewSource = await readFile(new URL("../../../packages/chat-ui/src/transcript.tsx", import.meta.url), "utf8");
+    assert.match(viewSource, /details \? <div className="tool-row-body" id=\{detailsId\}>\{details\}<\/div> : null/);
+    assert.match(rowSource, /<ToolRowView[\s\S]*?details=\{inlineOpen &&[\s\S]*?<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead\} \/> : null\}/);
     // Nested delegates render the same row component, hence the same local
     // width contract; no copy of the outer prose width enters their props.
-    assert.match(rowSource, /<ToolRow message=\{item.message\} \/>/);
+    const subagentSource = await readFile(new URL("../src/features/chat/transcript/SubagentTranscript.tsx", import.meta.url), "utf8");
+    const activitySource = await readFile(new URL("../src/features/chat/transcript/ActivityGroup.tsx", import.meta.url), "utf8");
+    assert.match(rowSource, /<SubagentTranscript run=\{run\} isActive=\{isActive\} \/>/);
+    assert.match(subagentSource, /<ActivityGroup embedded items=\{part\.items\}/);
+    assert.match(activitySource, /<ToolRow\s+message=\{item\.message\}\s+onUserInteraction=\{claimDisclosure\}/);
   } finally { await server.close(); }
 });

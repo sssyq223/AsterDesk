@@ -1,3 +1,4 @@
+import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { TurnProcessView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { Fragment, memo, useContext, useEffect, useId, useState, type ReactNode } from "react";
@@ -97,9 +98,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   }, [active, timing.startedAt]);
   const seconds = turnElapsedSeconds(timing, active, now);
   const elapsed = seconds === undefined ? undefined : t("chat.turnElapsed", {
-    time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
-      minutes: Math.floor(seconds / 60), seconds: seconds % 60,
-    }),
+    time: formatElapsedDuration(seconds, t),
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
   const terminalStatus = status === "failed"
@@ -190,6 +189,7 @@ export function TurnProcess({
   // new block above the streamed answer.
   return <TurnProcessView sectionRef={motion.ref} titleRef={disclosure.titleRef} processOpen={processOpen}
     isActive={isActive} hasPersistentRows={hasPersistentRows} runtimePhase={runtimePhase} showHeader={showHeader}
+    hasInlineMessages={processParts.some(part => part.kind === "message" && part.message.role === "user")}
     hasBody={hasBody} detailsId={detailsId}
     onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
     label={<TurnProcessLabel timing={timing} status={status} count={count} />} caret={<IconChevronRight size={12} />}>

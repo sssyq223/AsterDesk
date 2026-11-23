@@ -2,6 +2,25 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "Sitzungsprozesse isoliert und Speicherbedarf beim Laden langer Gespräche und Komprimieren des Kontexts reduziert.",
+      "Der Komprimierungsstatus bleibt bei Fehlern und Wiederholungen an derselben Stelle; Unteragentengespräche und Werkzeuggruppen verbessert.",
+      "Proxy-Routing, Fehlerbehandlung der KI-Dienste und Windows-Benachrichtigungen mit einheitlichen Symbolen und optionalen Tönen verbessert.",
+      "Gemeinsame Chat-Komponenten für Desktop und Smartphone, bessere Isolation von Browsersitzungen und Computer Use 0.5.12 integriert.",
+    ],
+  },
+  {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "Schnelleres Laden langer Gespräche, Sitzungswechsel sowie verbesserte Nachrichteneingabe und Bildlauf.",
+      "Computer Use 0.5.8 integriert: zuverlässigere Desktop-Aufnahmen, App-Starts und Tastatursteuerung.",
+      "Optionale lokale Leistungsdiagnose und korrekter Abschlussstatus von Unteragenten beim Neuladen langer Berichte.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [

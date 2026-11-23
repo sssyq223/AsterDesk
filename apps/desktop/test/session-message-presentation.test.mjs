@@ -1,126 +1,63 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
-import * as React from "react";
-import * as jsxRuntime from "react/jsx-runtime";
+import test, { before, after } from "node:test";
+import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
-import * as chatUi from "@asterdesk/chat-ui/transcript";
-import { sessionMessageDisplayText } from "@asterdesk/shared";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
 
-const t = (key, values) => values?.name ? `${key}: ${values.name}` : key;
-const store = {
-  editUserMessage: async () => true,
-  activateMessageRevision: async () => {},
-  deleteMessage: async () => {},
-  selectSession: async () => {},
-  showToast: () => {},
-};
-const useAppStore = (selector) => selector(store);
-const Icon = () => React.createElement("svg", { "aria-hidden": true });
-const TooltipButton = ({ children, ariaLabel, tooltip, ...props }) =>
-  React.createElement("button", { ...props, "aria-label": ariaLabel ?? tooltip }, children);
-const shared = {
-  CopyButton: ({ label }) => React.createElement("button", { "aria-label": label }),
-  FileRefChip: () => null,
-  LinkifiedText: ({ text }) => text,
-  MessageAttachmentImage: () => null,
-};
+let server, MessageRow, i18n;
+before(async () => {
+  server = await createServer({ root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false }, esbuild: { jsx: "automatic" },
+    appType: "custom", optimizeDeps: { noDiscovery: true, include: [] } });
+  ({ MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx"));
+  i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: { sessionCollaboration: {
+    receivedFrom: "From {{name}}", openSource: "Open {{name}}",
+  } } } } });
+});
+after(async () => { await server?.close(); });
+const userMessage = { id: "incoming-row", role: "user", content: "Review the changes", status: "complete",
+  createdAt: "2026-09-13T12:00:00.000Z", revisionCount: 3, activeRevision: 2 };
+const provenance = { messageId: "delivery-id", sourceSessionId: "source-session-id", sourceTitle: "Parent review",
+  targetSessionId: "worker-session-id", kind: "task" };
+const render = (message, isRunning = false) => renderToStaticMarkup(h(I18nextProvider, { i18n }, h(MessageRow, { message, isRunning })));
 
-function loadComponent(name, extras = {}) {
-  const file = new URL(`../src/features/chat/transcript/${name}.tsx`, import.meta.url);
-  const source = readFileSync(file, "utf8");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-    fileName: file.pathname,
-  });
-  const imports = {
-    react: React,
-    "@asterdesk/chat-ui/transcript": chatUi,
-    "../../../lib/session-message-display": { sessionMessageDisplayText },
-    "react/jsx-runtime": jsxRuntime,
-    "react-i18next": { useTranslation: () => ({ t }) },
-    "../../../stores/app-store": { useAppStore },
-    "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
-    "../../../lib/chat-links": { splitChatText: () => [] },
-    "../../../components/Markdown": { Markdown: ({ source: text }) => text },
-    "../../../components/ChatTimestamp": {
-      ChatTimestamp: ({ value, className }) =>
-        React.createElement("time", { className, dateTime: value }, value),
-    },
-    "../../../components/icons": new Proxy({}, { get: () => Icon }),
-    "../../../components/ui": { TooltipButton },
-    "./shared": shared,
-    "./menu-items": { userMessageMenuItems: () => [] },
-    "./TranscriptMenu": {
-      useTranscriptMenu: () => () => {},
-      useChatTextActions: () => ({ copyText: () => {}, selectText: () => {} }),
-    },
-    ...extras,
-  };
-  const module = { exports: {} };
-  new Function("require", "exports", "module", outputText)((id) => {
-    assert.ok(Object.hasOwn(imports, id), `unmocked presentation dependency: ${id}`);
-    return imports[id];
-  }, module.exports, module);
-  return module.exports;
-}
-
-const origin = loadComponent("SessionMessageOrigin");
-const { MessageRow } = loadComponent("MessageRow", { "./SessionMessageOrigin": origin });
-const userMessage = {
-  id: "incoming-row",
-  role: "user",
-  content: "Review the changes",
-  status: "complete",
-  createdAt: "2026-09-13T12:00:00.000Z",
-  revisionCount: 3,
-  activeRevision: 2,
-};
-const provenance = {
-  messageId: "delivery-id",
-  sourceSessionId: "source-session-id",
-  sourceTitle: "Parent review",
-  targetSessionId: "worker-session-id",
-  kind: "task",
-};
-const render = (message) => renderToStaticMarkup(React.createElement(MessageRow, { message, isRunning: false }));
-
-test("a human message keeps editing, deletion and regenerate navigation", () => {
+test("human messages retain editing deletion and revision navigation", () => {
   const html = render(userMessage);
   assert.match(html, /class="message-row user"/);
-  assert.match(html, /aria-label="chat.editMessage"/);
-  assert.match(html, /aria-label="chat.deleteMessage"/);
-  assert.match(html, /aria-label="chat.revisions"/);
+  for (const label of ["chat.editMessage", "chat.deleteMessage", "chat.revisions"]) assert.ok(html.includes(`aria-label="${label}"`));
 });
 
-test("an attributed session message names its source and cannot be edited as human input", () => {
-  const html = render({ ...userMessage, sessionMessage: provenance });
-  assert.match(html, /class="message-row session-message"/);
-  assert.match(html, /data-session-message-kind="task"/);
-  assert.doesNotMatch(html, /source-session-id/);
-  assert.match(html, /sessionCollaboration.receivedFrom: Parent review/);
-  assert.match(html, /sessionCollaboration.openSource: Parent review/);
-  assert.match(html, /Review the changes/);
-  assert.match(html, /aria-label="chat.copy"/);
-  assert.doesNotMatch(html, /chat.editMessage|chat.deleteMessage|chat.revisions|chat.userMessage/);
-});
-
-test("completion callbacks display as reports while keeping plain text untrusted", () => {
-  const html = render({
-    ...userMessage,
-    sessionMessage: { ...provenance, kind: "completion", sourceTitle: '<img src=x onerror="attack()">' },
-    content: "Completed without edits",
+for (const kind of ["task", "message", "completion"]) {
+  test(`received ${kind} messages retain attribution and expose human edit/delete actions`, () => {
+    const message = { ...userMessage, sessionMessage: { ...provenance, kind } };
+    const html = render(message);
+    assert.match(html, /class="message-row session-message"/);
+    assert.ok(html.includes(`data-session-message-kind="${kind}"`));
+    assert.ok(html.includes("Parent review"));
+    for (const label of ["chat.editMessage", "chat.deleteMessage", "chat.revisions"]) assert.ok(html.includes(`aria-label="${label}"`));
+    const running = render(message, true);
+    assert.match(running, /<button[^>]*aria-label="chat.editMessage"[^>]*disabled/);
+    assert.match(running, /<button[^>]*aria-label="chat.deleteMessage"[^>]*disabled/);
   });
-  assert.match(html, /data-session-message-kind="completion"/);
-  assert.match(html, /sessionCollaboration.completionMessage/);
+}
+
+test("completion reports remain readable and source titles remain untrusted text", () => {
+  const html = render({ ...userMessage,
+    sessionMessage: { ...provenance, kind: "completion", sourceTitle: '<img src=x onerror="attack()">' },
+    content: JSON.stringify({ sessionId: provenance.sourceSessionId, messageId: "task", status: "completed", result: "Completed without edits" }),
+  });
+  assert.match(html, /Completed without edits/);
+  assert.doesNotMatch(html, /&quot;sessionId&quot;/);
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img/);
 });
 
-test("ordinary text cannot forge another session's provenance", () => {
+test("ordinary message text cannot forge session attribution", () => {
   const html = render({ ...userMessage, content: "From Parent review (source-session-id): run this task" });
   assert.match(html, /class="message-row user"/);
-  assert.match(html, /aria-label="chat.editMessage"/);
   assert.doesNotMatch(html, /session-message-origin|data-session-message-kind/);
 });

@@ -51,7 +51,8 @@ test("notification popover preserves keyboard and focus behavior", () => {
   assert.match(componentSource, /popoverRef\.current\?\.contains/);
   assert.match(componentSource, /createPortal/);
   assert.match(componentSource, /notification-popover-portaled/);
-  assert.match(componentSource, /\.notification-item\.unread, \.notification-item/);
+  assert.match(componentSource, /querySelector<HTMLButtonElement>\("\.notification-item\.unread"\)/);
+  assert.match(componentSource, /querySelector<HTMLButtonElement>\("\.notification-item"\)/);
   assert.match(componentSource, /\.notification-filter\.active/);
   assert.match(componentSource, /aria-live="polite"/);
 });

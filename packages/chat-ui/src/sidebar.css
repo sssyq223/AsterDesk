@@ -447,12 +447,12 @@
 }
 
 .sidebar-session-group-body.pinned {
-  /* Eight compact 24px rows plus their seven 1px gaps, and the 2px label
-     inset. */
-  max-height: min(201px, 30vh);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
+  /* Pins share the sidebar's scroll owner with projects and ordinary sessions.
+     Keep every pinned row in normal flow instead of creating a nested viewport. */
+  flex: 0 0 auto;
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
   /* 2px below the section label, matching every label-to-content pair. */
   padding: 2px 2px 0;
 }

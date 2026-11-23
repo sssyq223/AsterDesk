@@ -38,8 +38,26 @@ host and is handled by the normal Electron supervision path.
 ### 2.1 Runtime admission and backpressure
 
 Host-core does not create an unbounded task or subprocess for every request.
-The RPC dispatcher caps active requests at 32. `tools.execute` then enters a
-bounded execution budget:
+The RPC dispatcher caps active requests at **32 total**, including requests
+waiting for permission, a lock, or a tool execution slot. Of these, 28 are
+general slots and 4 are reserved for an exact allowlist: `permissions.resolve`,
+`tools.abort`, `plugins.resolveExecution`, `session.configure`, `settings.get`,
+and `providers.list`. Allowlisted calls try a general slot first, then a reserved
+slot. The first three methods unblock pending work; the latter three protect
+model selection and its local metadata follow-ups. Bulk requests (including
+`tools.execute`, `session.getContext`, and `session.get`) never borrow reserved
+slots. Exhausting the applicable slots still returns JSON-RPC `-32029` /
+`HOST_OVERLOADED`; request task completion, error, or cancellation returns its
+slot through an owned RAII permit. There is no new request timeout or automatic
+cancellation of admitted writes.
+
+This is admission protection, not lock priority: all admitted handlers still
+follow the existing global `AppState` lock discipline, and configuration may
+wait behind a lock holder. Four simultaneous reserved requests can exhaust the
+reserve as well; this does not guarantee latency or eliminate every source of
+blocking.
+
+`tools.execute` then enters a separate bounded execution budget:
 
 - 16 total tool executions
 - 4 concurrent `Bash` processes globally, 2 per session
@@ -49,13 +67,26 @@ bounded execution budget:
 - 4 tool executions per session
 - 64 queued tool executions globally
 
-Permission prompts do not consume an execution slot. A full queue returns
-`HOST_OVERLOADED` with retryable semantics in the tool result instead of
-waiting indefinitely or spawning more work. The limits are host-owned so
-Electron and the sidecar cannot independently over-admit the same resources.
-The per-session mutation permit is acquired before the global mutation slot;
-queued `Write`/`Edit` calls therefore do not hold global capacity while waiting
-for an earlier mutation in the same session.
+Permission prompts do not consume an execution slot. A full queue or the
+unchanged 30-second admission timeout returns `HOST_OVERLOADED` in the tool
+result instead of waiting indefinitely or spawning more work. The limits are
+host-owned so Electron and the sidecar cannot independently over-admit the
+same resources. Both admission paths acquire permits in one order: per-session
+mutation (when applicable), per-session execution, global tool class, then
+global total. A session queue cannot reserve class capacity while waiting for
+its session; a saturated shell class cannot reserve total capacity needed by
+reads in another session. `active` counts only fully admitted calls; class
+counts can include partial reservations waiting for total capacity.
+
+Queue accounting is decremented exactly once on admission, rejection, timeout,
+or future/task cancellation. Partial permits are released on unsuccessful
+admission, or transferred to the admitted call until its completion.
+`tools.abort` also interrupts a Bash admission wait through its existing
+cancellation receiver and returns `TOOL_ABORTED` without starting the runner
+or waiting for the admission timeout.
+Cancellation is checked again before runner handoff; already-started work keeps
+its existing runner-owned cancellation and cleanup. This does not introduce
+global RPC cancellation, change limits, or bypass permission checks.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as
 retryable backpressure for renderer-facing calls. It waits 50, 100, 200, and
@@ -328,6 +359,12 @@ to later refresh and inference; the vendor picker does not collect them.
   host `turn_id` ownership and exclude steering/nested user messages; leading
   system/import records belong to the first conversation. The newest in-progress
   conversation includes all currently persisted records, without waiting for completion.
+  Desktop conversation pages may set `foldedToolDetails: true` together with
+  `conversationLimit` and `toolContentLimit`. Text-only Bash, Read, ReadContext,
+  and Grep results carry row metadata and counters. A row with omitted output
+  sets `displayTruncated` and expands through `session.getMessage`. Tool results
+  with inline media keep their ordinary display projection.
+
   Optional UI-only `historyByteBudget` and `historyRecordBudget` require
   `conversationLimit` and cannot combine with `summaryOnly: true`, `messageLimit`,
   or `messageAround`. Each must be a positive unsigned 64-bit JSON integer;
@@ -335,10 +372,10 @@ to later refresh and inference; the vendor picker does not collect them.
   `INVALID_PARAMS` (1002). Large valid budgets are compared without allocating
   from or adding to them. Budgeted pages cap `conversationLimit` at ten;
   unbudgeted conversation reads retain their existing `1..50` behavior.
-  The UI requests `conversationLimit: 10`, `historyByteBudget: 524288` (512 KiB),
-  and `historyRecordBudget: 256`, alongside its existing `contentLimit` preview.
-  Before decoding full message records, the host selects the newest contiguous
-  complete conversations using the cached physical message offsets and request
+  Ordinary UI reads request `conversationLimit: 10` without either history budget,
+  retaining `contentLimit: 65536` and `toolContentLimit: 4096` display previews.
+  For callers explicitly supplying budgets, the host selects the newest contiguous
+  complete conversations before decoding, using cached physical offsets and request
   boundaries. It stops before adding an older conversation that would exceed
   either supplied budget, never skips a conversation, and always includes at
   least one complete conversation when the requested range is nonempty, even
@@ -360,6 +397,12 @@ to later refresh and inference; the vendor picker does not collect them.
   The desktop uses `toolContentLimit: 4096` and `contentLimit: 65536`.
   The cap applies to canonical text/thinking blocks and structured tool
   arguments/results before UI projection, not just the top-level `content`.
+  Tool previews reserve a bounded projection of delegation identity, status,
+  start/end times, counters and failure fields before clipping report text.
+  This covers both the original Task summary and lifecycle `delegations[]` /
+  `stopped[]` rosters. Reloading a long report must not turn a settled child
+  back into a running topology card or restart its timer. Report bodies remain
+  subject to the display budget and are fetched through `session.getMessage`.
   `UiMessage.displayTruncated: true` identifies actual display clipping
   (including structured values); false is omitted and defaults to false on
   input. It is display-only, never written into transcript metadata or used in
@@ -460,7 +503,9 @@ to later refresh and inference; the vendor picker does not collect them.
   under the host state lock. A user root also removes the following non-user
   messages up to the next user root; later rounds are retained. Returns only
   `{ ok, deletedCount }`. Unknown identities are `NOT_FOUND`; running turns are
-  `CONFLICT`; collaboration records remain protected. No transcript array crosses
+  `CONFLICT`. Received collaboration rows can be removed from the target
+  transcript; their delivery ledger, source session and callbacks are unchanged.
+  No transcript array crosses
   the pipe. Desktop invokes it through `asterdesk/session/deleteMessage` after
   acquiring the session operation lock and draining pending appends, then drops
   the live runtime context and refreshes the latest ten conversation rounds.
@@ -473,7 +518,9 @@ to later refresh and inference; the vendor picker does not collect them.
   `{ ok, keptCount, discardedCount, abortedTurnId, revision }` where `revision`
   is the pager stamp for the upcoming user prompt, or null when the discarded
   tail has no user root. No transcript snapshot is in the request or the
-  result. Additive on protocol v11 (ADR 0216)
+  result. A received collaboration root may also be edited this way: the original
+  receipt stays in the archived branch and the replacement is a fresh human
+  prompt, without the agent's provenance. Additive on protocol v11 (ADR 0216)
 
 - `session.saveRevision` — archive a regenerate branch under
   `(sessionId, rootUserId)`. With `revisionIndex`, refresh that existing

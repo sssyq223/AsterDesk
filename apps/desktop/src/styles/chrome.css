@@ -270,17 +270,21 @@
 }
 
 @keyframes sidebar-in {
+  /* Width + opacity only, matching `work-panel-in`/`work-panel-out`: both docks
+     open and close by wiping their own width while flex hands the pixels to the
+     other column. No transform here — the work panel hosts `<webview>` guests
+     pinned to its right edge, so a translated layer desyncs them from the
+     composited native surface. Keeping the sidebar on the same two properties
+     is what makes the left and right dock read as one motion. */
   from {
     opacity: 0;
     flex-basis: 0;
     width: 0;
-    transform: translateX(-8px);
   }
   to {
     opacity: 1;
     flex-basis: var(--ds-sidebar-width);
     width: var(--ds-sidebar-width);
-    transform: translateX(0);
   }
 }
 
@@ -289,13 +293,11 @@
     opacity: 1;
     flex-basis: var(--ds-sidebar-width);
     width: var(--ds-sidebar-width);
-    transform: translateX(0);
   }
   to {
     opacity: 0;
     flex-basis: 0;
     width: 0;
-    transform: translateX(-8px);
   }
 }
 
@@ -305,12 +307,10 @@
   from {
     flex-basis: var(--ds-sidebar-width);
     width: var(--ds-sidebar-width);
-    transform: translateX(0);
   }
   to {
     flex-basis: 0;
     width: 0;
-    transform: translateX(-8px);
   }
 }
 
@@ -749,9 +749,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
-  line-height: 1;
-  font-weight: 500;
+  font-size: var(--text-notification-badge);
+  line-height: var(--leading-none);
+  font-weight: var(--font-weight-medium);
   color: #fff;
   pointer-events: none;
   border: 1px solid var(--ds-bg-sidebar);

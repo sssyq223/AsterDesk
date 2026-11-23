@@ -8,6 +8,7 @@
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
   "include": [
-    "src/**/*.tsx"
+    "src/**/*.tsx",
+    "src/**/*.ts"
   ]
 }

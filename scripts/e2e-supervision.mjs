@@ -26,7 +26,7 @@ if (!existsSync(electronBin)) {
 }
 
 const dataDir = createTempDataDir("asterdesk-sup-");
-const child = spawn(electronBin, ["."], {
+const child = spawn(electronBin, [".", `--user-data-dir=${join(dataDir, "electron-user-data")}`], {
   cwd: appDir,
   env: {
     ...process.env,

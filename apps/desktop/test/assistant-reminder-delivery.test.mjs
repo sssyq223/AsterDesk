@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const { mergeReminderDelivery, createReminderDeliveryHandler } = await import('../src/lib/assistant-reminder-delivery.ts');
+const { createEventsSlice } = await import('../src/stores/slices/events-slice.ts');
+const reminder = { sessionId: 'assistant', message: { id: 'assistant-reminder:one', role: 'assistant', status: 'complete', content: 'Reminder: drink water\n\nScheduled time', createdAt: '2026-10-30T08:00:00Z' } };
+
+test('reminder delivery preserves streaming state, pending approval and composer draft', () => {
+  const streaming = { id: 'answer', role: 'assistant', status: 'streaming', content: 'Working' };
+  const state = { activeSessionId: 'assistant', messages: [streaming], isRunning: true, pendingPermissions: { p: {} }, draft: 'Keep this' };
+  const next = mergeReminderDelivery(state, reminder);
+  assert.equal(next.messages[0], streaming);
+  assert.equal(next.messages[1], reminder.message);
+  assert.equal(next.isRunning, true);
+  assert.equal(next.pendingPermissions, state.pendingPermissions);
+  assert.equal(next.draft, state.draft);
+  assert.equal(mergeReminderDelivery(next, reminder), next);
+  const other = { ...state, activeSessionId: 'other' };
+  assert.equal(mergeReminderDelivery(other, reminder), other);
+});
+
+test('renderer notifications are deduplicated and never switch sessions', () => {
+  let state = { activeSessionId: 'other', messages: [], isRunning: true };
+  const notices = [];
+  const receive = createReminderDeliveryHandler({ update: updater => { state = updater(state); }, notify: text => notices.push(text) });
+  receive(reminder); receive(reminder);
+  assert.equal(state.activeSessionId, 'other'); assert.deepEqual(state.messages, []);
+  assert.deepEqual(notices, ['Reminder: drink water']);
+  state = { ...state, activeSessionId: 'assistant' };
+  receive(reminder);
+  assert.equal(state.messages.length, 1); assert.equal(notices.length, 1);
+  receive({ ...reminder, message: { ...reminder.message, id: 'normal-answer' } });
+  assert.equal(state.messages.length, 1);
+});
+
+test('real event reducer completes the original streaming answer beside a reminder', () => {
+  let state = { activeSessionId: 'assistant', messages: [], agentStatuses: {}, runningSessions: {}, sessionOutcomes: {}, latestTurnResults: {}, pendingPermissions: {}, pendingAsks: {}, refreshSessions: async () => {}, refreshQueuedPrompts: async () => {}, isRunning: true };
+  const slice = createEventsSlice({ get: () => state, set: update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; }, runtime: { submittedComposerDrafts: new Map(), liveSessionTranscripts: new Set(), cacheBackgroundTranscriptEvent() {} }, withoutRecordKey: (record, key) => { const next = { ...record }; delete next[key]; return next; }, flushPendingSessionConfiguration: async () => {}, triggerAutoTitleSummarization: async () => {} });
+  Object.assign(state, slice);
+  let ts = 0;
+  const emit = event => slice.handleAgentEvent({ sessionId: 'assistant', turnId: 'turn', ts: ++ts, event });
+  const answer = { id: 'answer', role: 'assistant', status: 'streaming', content: 'Working', createdAt: reminder.message.createdAt };
+  emit({ type: 'message_start', message: answer });
+  state = mergeReminderDelivery(state, reminder);
+  emit({ type: 'message_update', message: { ...answer, content: 'Working more' }, stream: 'snapshot' });
+  emit({ type: 'message_end', message: { ...answer, status: 'complete', content: 'Completed' } });
+  assert.equal(state.messages.find(m => m.id === 'answer').content, 'Completed');
+  assert.equal(state.messages.find(m => m.id === reminder.message.id), reminder.message);
+  assert.equal(state.messages.length, 2); assert.equal(state.isRunning, true);
+});
+
+
+test('report toast uses explicit name, default fallback and removes duplicate report labels', async () => {
+ const { reminderNotificationText: text } = await import('../src/lib/assistant-reminder-delivery.ts');
+ assert.equal(text('进展汇报：10.28文档检查进展汇报', '小星'), '小星正在汇报「10.28文档检查」的进展');
+ for (const name of [undefined, '', '   ']) assert.equal(text('进展汇报：10.28文档检查', name), '私人助理正在汇报「10.28文档检查」的进展');
+ assert.equal(text('进展汇报：进展汇报：文档检查进展汇报进展汇报', ' 小星 '), '小星正在汇报「文档检查」的进展');
+ assert.equal(text('进展汇报：进展汇报'), '私人助理发来一份进展汇报');
+ assert.equal(text('进展汇报：进展汇报功能检查', '星'), '星正在汇报「进展汇报功能检查」的进展');
+ assert.equal(text('提醒：喝水', '小星'), '小星提醒你：喝水');
+ assert.ok(text('进展汇报：' + '长'.repeat(2000), '名'.repeat(100)).length < 160);
+ assert.equal(text('Other notice'), 'Other notice');
+});

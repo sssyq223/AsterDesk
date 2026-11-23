@@ -85,7 +85,24 @@ test("sidebar renders global pins once, outside project folding and history limi
     const pinnedSection = (html) =>
       html.match(/<section[^>]*data-sidebar-session-section="pinned"[\s\S]*?<\/section>/)?.[0] ??
       "";
-    const html = render();
+    // Pending interaction must remain visible while another conversation is selected.
+    const waitingIds = ["open-pin", "temporary-normal", "normal-00"];
+    const pendingAsks = Object.fromEntries(waitingIds.map(id => [id, [{sessionId:id,requestId:`ask-${id}`,questions:[]}]]));
+    const runningSessions = Object.fromEntries(waitingIds.map(id => [id, true]));
+    const waiting = render({activeSessionId:"normal-01",pendingAsks,runningSessions});
+    for (const id of waitingIds) {
+      const start = waiting.indexOf(`data-sidebar-session-row="${id}"`);
+      const end = waiting.indexOf('data-sidebar-session-row=', start + 1);
+      const row = waiting.slice(start, end < 0 ? undefined : end);
+      assert.match(row, /thread-item-confirmation/);
+      assert.doesNotMatch(row, /thread-item-status running/);
+    }
+    const resolved = render({activeSessionId:"normal-01",pendingAsks:{},runningSessions});
+    assert.doesNotMatch(resolved, /thread-item-confirmation/);
+    assert.match(resolved, /thread-item-status running/);
+    const approval = render({pendingAsks:{},pendingPermissions:{"open-pin":[{requestId:"permission"}]}});
+    assert.match(approval, /thread-item-confirmation/);
+    const html = render({pendingAsks:{},pendingPermissions:{},runningSessions:{}});
     const expectedPins = [
       "blank-path-pin",
       "closed-pin",

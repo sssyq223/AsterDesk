@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| browser-bounded-automation | [Bounded browser interactions and target-local device metrics](browser-bounded-automation.md) | Accepted for implementation |
 | subagent-model-fallback | [Ordered subagent model fallback](subagent-model-fallback.md) | Accepted for implementation |
 | subagent-model-opt-in | [Separate Subagent Model Opt-In from Definition Pins](subagent-model-opt-in.md) | Accepted for implementation |
 | 0001 | Use Electron as the desktop shell | Accepted |
@@ -331,5 +332,30 @@ Each ADR includes:
 | 0301 | [Combine PI rolling summaries with PI-Desktop compaction recovery](0301-native-pi-recent-window-compaction.md) | Accepted (D600; amends ADR 0049 / 0064 / 0136 / 0282) |
 | 0302 | [Cloudflare Durable Object as an opaque E2EE relay](0302-cloudflare-e2ee-relay-mvp.md) | Accepted for implementation (amends ADR 0285 / 0300 / D375) |
 | 0303 | [Work-panel browser and plugin views as `<webview>`](0303-work-panel-views-as-webview.md) | Proposed |
+| 0304 | [Session-scoped agent sidecar processes](0304-session-sidecar-process-isolation.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |
+| agent-pointer-appearance | [Shared agent pointer appearance](agent-pointer-appearance.md) | Accepted for implementation |
+
+| stable-compaction-presentation | [Stable compaction presentation across retries](stable-compaction-presentation.md) | Accepted |
+| layered-memory-compaction-and-reference-benchmark | [Host-owned layered memory and pre-compaction persistence](layered-memory-compaction-and-reference-benchmark.md) | Superseded implementation decision (2026-10-23) |
+| assistant-asktool-local-interaction | [Assistant asktool is local interaction, not execution](assistant-asktool-local-interaction.md) | Accepted |
+| assistant-feedback-clarification | [Assistant feedback is not acceptance, and clarification precedes escalation](assistant-feedback-clarification.md) | Accepted |
+| assistant-git-worktree-authorization | [Assistant Git worktree discovery and authorization](assistant-git-worktree-authorization.md) | Accepted for implementation; packaged user acceptance pending |
+| assistant-one-shot-reminders | [Local one-shot assistant reminders](assistant-one-shot-reminders.md) | Accepted for the desktop one-shot increment; packaged/live acceptance pending |
+| assistant-reuses-session-collaboration | [Assistant reuses ordinary session collaboration](assistant-reuses-session-collaboration.md) | Accepted implementation direction (user decision, 2026-10-27) |
+| assistant-scheduled-progress-reports | [One-shot scheduled progress reports](assistant-scheduled-progress-reports.md) | Implemented; packaged and real-model acceptance pending |
+| assistant-work-report-notifications | [Assistant work-report notification classification](assistant-work-report-notifications.md) | Accepted |
+| collaboration-live-retry-visibility | [Coarse live retry visibility for collaboration](collaboration-live-retry-visibility.md) | Accepted for implementation; packaged acceptance pending |
+| collaboration-restart-interruption-notifications | [Durable collaboration restart interruption notifications](collaboration-restart-interruption-notifications.md) | Accepted |
+| cross-session-steering | [Authenticated cross-session steering](cross-session-steering.md) | Accepted for implementation (2026-10-30) |
+| generic-choice-cards | [Generic choice cards through asktool](generic-choice-cards.md) | Accepted for implementation (2026-10-31) |
+| interruptible-tool-waits | [Interruptible foreground command and delegation waits](interruptible-tool-waits.md) | Accepted (2026-11-12) |
+| managed-background-process-tool | [Managed background process tool](managed-background-process-tool.md) | Accepted (2026-11-11) |
+| queue-starting-display-contract | [Queue starting presentation: evidence gate](queue-starting-display-contract.md) | Diagnostic decision; no production behavior change |
+| request-owned-runtime-timing | [Request-owned runtime timing and activity](request-owned-runtime-timing.md) | Accepted |
+| sidebar-preferences-database | [Sidebar preferences owned by the Host database](sidebar-preferences-database.md) | Recorded implementation decision; original acceptance status unstated |
+| strict-message-pagination | [Restore pre-budget ten-conversation pagination](strict-message-pagination.md) | Accepted; replaces the abandoned strict physical-message proposal |
+| transcript-cold-entry-status | [Truthful cold transcript entry status](transcript-cold-entry-status.md) | Amended after live blank-history regression feedback (2026-11-03) |
+| transcript-warm-page-hydration | [Preserve hydrated bodies during same-window page revalidation](transcript-warm-page-hydration.md) | Accepted |
+| verified-collaboration-pause-outcomes | [Verified collaboration pause outcomes](verified-collaboration-pause-outcomes.md) | Accepted for implementation; packaged user acceptance pending |

@@ -1,0 +1,20 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=process.env.ASTERDESK_TEST_ROOT?.replaceAll('\\','/'),scratch=process.env.PI_SCRATCH_DIR;
+if(!root||!scratch)throw Error('ASTERDESK_TEST_ROOT and PI_SCRATCH_DIR required');
+const {build}=require(require.resolve('esbuild',{paths:[root+'/packages/remote-web']}));
+const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwright'));
+(async()=>{
+ const dir=path.join(scratch,'progress-report-browser');fs.mkdirSync(dir,{recursive:true});
+ const entry=`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {AssistantRemindersPanel} from '${root}/apps/desktop/src/components/AssistantRemindersPanel';import '${root}/apps/desktop/src/components/assistant-panel.css';window.rows=[{id:"report",text:"项目进展",dueAt:Date.parse("2027-01-01T09:00:00Z"),createdAt:Date.now(),state:"scheduled",revision:1,reportTarget:{sessionId:"worker",messageId:"receipt"}}];window.commands=[];function App(){const [rows,setRows]=useState([...window.rows]);return <div className='assistant-panel' style={{position:'static',width:700,maxHeight:'none'}}><div className='assistant-panel-body'><AssistantRemindersPanel enabled reminders={rows} onChanged={async()=>setRows([...window.rows])}/></div></div>}createRoot(document.getElementById('root')).render(<App/>);`;
+ const mock=`export const api={assistantReminder:async c=>{window.commands.push(c);if(c.action==='create')window.rows.push({id:'one',text:c.text,dueAt:Date.parse(c.dueAt),createdAt:Date.now(),state:'scheduled',revision:1});else {const r=window.rows.find(r=>r.id===c.id);if(r.revision!==c.revision)throw Error('stale');if(c.action==='update'){r.text=c.text;r.dueAt=Date.parse(c.dueAt)}else r.state='cancelled';r.revision++}return {}}};`;
+ await build({stdin:{contents:entry,resolveDir:root+'/apps/desktop',loader:'tsx'},bundle:true,platform:'browser',format:'iife',outfile:dir+'/app.js',jsx:'automatic',plugins:[{name:'isolated',setup(b){b.onResolve({filter:/\/lib\/api$/},()=>({path:'api',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:mock,loader:'js'}));}}]});
+ fs.writeFileSync(dir+'/index.html','<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css"><style>body{font:14px system-ui;padding:24px;background:white;color:#222;--text-primary:#222;--text-secondary:#666;--border:#ddd;--surface:#fafafa;--surface-hover:#eee}button{margin-right:8px}input{display:block}</style><div id="root"></div><script src="app.js"></script>');
+ const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
+ try{const page=await browser.newPage({viewport:{width:900,height:650}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('file:///'+dir.replaceAll('\\','/')+'/index.html');
+ await page.getByText('进展汇报：项目进展',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'编辑',exact:true}).click();await page.getByLabel('提醒内容',{exact:true}).fill('今晚项目进展');await page.getByRole('button',{name:'保存提醒',exact:true}).click();await page.getByText('进展汇报：今晚项目进展',{exact:true}).waitFor();
+ await page.screenshot({path:dir+'/progress-report.png'});
+ await page.getByRole('button',{name:'取消提醒',exact:true}).click();await page.getByText('已取消',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'编辑',exact:true}).count(),0);
+ const result=await page.evaluate(()=>({commands:window.commands,rows:window.rows}));assert.deepEqual(result.commands.map(c=>c.action),['update','cancel']);assert.deepEqual(result.rows[0].reportTarget,{sessionId:'worker',messageId:'receipt'});assert.equal(result.commands[0].revision,1);assert.equal(result.commands[1].revision,2);assert.deepEqual(errors,[]);console.log(JSON.stringify({reportLabel:true,edit:true,cancel:true,targetPreserved:true,errors,screenshot:dir+'/progress-report.png'}));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

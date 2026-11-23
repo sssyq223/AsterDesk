@@ -33,8 +33,12 @@ A single Settings control should apply one proxy to app-owned traffic.
    or storage schema version bump.
 
 2. **System** (default): Chromium `session.setProxy({ mode: "system" })`.
-   Node sidecar stays direct unless the process already inherited proxy env
-   from the launching shell. This preserves today's GUI-app behavior.
+   The desktop sidecar asks Electron to resolve each HTTP(S) request URL
+   through the existing read-only reverse-RPC channel (`network.resolveProxy`).
+   Chromium owns OS/PAC/bypass decisions; Node owns the connection and streams
+   directly through the returned HTTP, HTTPS, SOCKS5, or DIRECT route. The
+   resolver does not receive request bodies, headers, or provider credentials.
+   Headless hosts without this resolver retain their environment-proxy behavior.
 
 3. **Direct**: Chromium `{ mode: "direct" }`. Proxy env keys are cleared in
    Electron main. host-core marketplace curl uses `--noproxy '*'`.
@@ -69,9 +73,14 @@ A single Settings control should apply one proxy to app-owned traffic.
 ## Consequences
 
 - LLM, marketplace, updates, and the in-app browser share one proxy.
-- System mode does not magically make Node follow the macOS/Windows system
-  proxy; users who need model calls through Clash still choose Custom
-  (typically `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`).
+- Desktop System mode follows the same OS routing decision for model calls
+  and Chromium requests. PAC is evaluated per URL, not sampled once for one
+  vendor. Resolver failures never silently fall back to direct. Transport
+  rebuilds retain the resolver; settings changes and future session workers
+  receive the same configuration. No existing session data is rewritten.
+- The first supported route in a PAC result is used. Requests are not replayed
+  through later routes after a transport failure; provider retry policy remains
+  responsible for retries. Legacy SOCKS4-only results are rejected.
 - Adding `undici` to the sidecar bundle keeps the dispatcher and `fetch`
   implementation on one package.
 

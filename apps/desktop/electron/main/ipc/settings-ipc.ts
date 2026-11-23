@@ -60,6 +60,15 @@ export function registerSettingsIpc({
     return normalizeSettings(settings);
   });
 
+  handle(IPC.invoke.sidebarPreferencesLoad, async (legacy: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    return host.call("sidebarPreferences.load", { legacy });
+  });
+  handle(IPC.invoke.sidebarPreferencesSave, async (patch: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    return host.call("sidebarPreferences.save", { patch });
+  });
+
   handle(IPC.invoke.dataDirGet, async () => ({
     path: dataDir,
     restartRequired: false,
@@ -100,6 +109,7 @@ export function registerSettingsIpc({
           hostBinary: host.binaryPath,
           dataDir,
           networkProxy: currentNetworkProxy(),
+          systemProxyResolver: true,
         });
       } catch {
         // Sidecar will pick up ASTERDESK_PROXY_JSON on the next spawn.

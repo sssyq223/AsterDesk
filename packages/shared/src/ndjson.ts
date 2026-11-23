@@ -17,9 +17,33 @@ export type NdjsonLineReader = { close: () => void };
 export function readNdjsonLines(
   input: NdjsonInput,
   onLine: (line: string) => void,
+  limit?: { maxCodeUnits: number; onOversize: (prefix: string) => void },
 ): NdjsonLineReader {
   let closed = false;
   let fragments: string[] = [];
+  let length = 0;
+  let discarding = false;
+  const append = (fragment: string) => {
+    if (discarding) return;
+    if (limit && length + fragment.length > limit.maxCodeUnits) {
+      // The response envelope precedes its payload. Keep just enough to
+      // identify the request, and drain to LF before accepting another frame.
+      const prefix: string[] = [];
+      let remaining = 256;
+      for (const part of fragments) {
+        prefix.push(part.slice(0, remaining));
+        remaining -= prefix[prefix.length - 1].length;
+        if (!remaining) break;
+      }
+      prefix.push(fragment.slice(0, remaining));
+      fragments = [];
+      discarding = true;
+      limit.onOversize(prefix.join(""));
+      return;
+    }
+    length += fragment.length;
+    fragments.push(fragment);
+  };
   const close = () => {
     if (closed) return;
     closed = true;
@@ -29,7 +53,12 @@ export function readNdjsonLines(
     input.off("close", close);
   };
   const emit = (tail: string) => {
-    fragments.push(tail);
+    append(tail);
+    length = 0;
+    if (discarding) {
+      discarding = false;
+      return;
+    }
     const line = fragments.join("");
     fragments = [];
     onLine(line.endsWith("\r") ? line.slice(0, -1) : line);
@@ -39,7 +68,7 @@ export function readNdjsonLines(
     while (!closed) {
       const end = chunk.indexOf("\n", start);
       if (end === -1) {
-        if (start < chunk.length) fragments.push(chunk.slice(start));
+        if (start < chunk.length) append(chunk.slice(start));
         return;
       }
       emit(chunk.slice(start, end));

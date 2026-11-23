@@ -2,6 +2,28 @@
 
 ## 0. Durable operating mode versus live planning state
 
+### Responsive session deletion
+
+After the existing two-step confirmation, ordinary sidebar and archived-session
+lists hide the pending deletion immediately. This is renderer-only presentation,
+not a durable delete receipt: pins, drafts, messages, active context and caches
+remain intact until `session.delete` succeeds. On failure, clear the pending
+marker and restore only the missing session summary, preserving unrelated
+navigation and updates. Concurrent requests for the same ID share one operation.
+
+On success, purge that session's local state and persist sidebar preferences.
+Keep an in-memory deleted marker so a delayed list response cannot resurrect the
+row. Do not issue a redundant full list reload before navigating away from a
+successfully deleted active session. Restart discards these presentation markers
+and reads the authoritative host state. Native/assistant deletion restrictions,
+host storage cleanup order and error reporting remain unchanged.
+
+Delete diagnostics record renderer round-trip time, main-process host/browser/
+outbox/runtime phases, and host lock wait, database, transcript and side-file
+cleanup times. They contain IDs and durations, never message or file contents.
+
+### Operating modes
+
 Each session persists exactly one operating mode: `agent | plan | goal`. There
 is one
 pi Agent. Live planning state and execution status are host/runtime projections.

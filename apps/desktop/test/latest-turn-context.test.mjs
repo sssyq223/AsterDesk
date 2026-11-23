@@ -248,6 +248,61 @@ test("latest turn inspector prefers the active runtime budget while a turn is ru
   assert.equal(inspector?.contextTokens, 287_000);
 });
 
+test("confirmed occupancy publishes the durable ledger, not one reduced request", () => {
+  // The provider only reports what a single request carried, and that request is
+  // reduced before it is sent. Publishing that value froze the ring in the
+  // sixties while the ledger that triggers compaction already sat at 90%, so a
+  // turn compacted without the ring ever appearing full.
+  const messages = [
+    message("u1", "user", "hi", { providerId: "provider", modelId: "catalog-model" }),
+    message("a1", "assistant", "hello", {
+      providerId: "provider",
+      modelId: "catalog-model",
+      usage: { inputTokens: 98_000, outputTokens: 10, totalTokens: 98_010 },
+    }),
+  ];
+  const confirmed = latestTurnContextInspector(
+    messages, providerModels, providers, [],
+    {
+      isRunning: true,
+      contextWindow: 200_000,
+      contextUsageState: "actual",
+      contextDisplayTokens: 98_000, // what the reduced request reported
+      contextTokens: 179_000, // the ledger automatic compaction reads
+    },
+  );
+  // The discriminating assertion: the ledger (179k) and the reduced request
+  // (98k) must not be interchangeable here.
+  assert.equal(confirmed?.contextTokens, 179_000, "confirmed usage publishes the ledger");
+  // At the checkpoint install the working set is replaced, so the new ledger is
+  // already small. The ring holds the last confirmed value for that moment and
+  // the next confirmed request performs the single drop.
+  const awaiting = latestTurnContextInspector(
+    messages, providerModels, providers, [],
+    {
+      isRunning: true,
+      contextWindow: 200_000,
+      contextUsageState: "awaiting",
+      contextDisplayTokens: 191_000,
+      contextTokens: 30_000,
+    },
+  );
+  assert.equal(awaiting?.contextTokens, 191_000, "awaiting holds the confirmed value until confirmation");
+
+  // A local estimate is not occupancy: stay unknown rather than show a guess.
+  const estimated = latestTurnContextInspector(
+    messages, providerModels, providers, [],
+    {
+      isRunning: true,
+      contextWindow: 200_000,
+      contextUsageState: "estimated",
+      contextDisplayTokens: 179_000,
+      contextTokens: 179_000,
+    },
+  );
+  assert.equal(estimated?.contextTokens, undefined, "an estimate is not occupancy");
+});
+
 test("latest turn inspector exposes request-side reduction diagnostics", () => {
   const inspector = latestTurnContextInspector(
     [
@@ -338,4 +393,16 @@ test("a compaction boundary alone does not fabricate a runtime estimate", () => 
   );
 
   assert.equal(inspector?.contextTokens, undefined);
+});
+
+
+test("pending display slots do not reset usage and completed retries use actual coverage", () => {
+  const messages = [message("u", "user", "task"),
+    message("a1", "assistant", "first", { providerId: "provider", modelId: "catalog-model", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } }),
+    message("a2", "assistant", "later", { providerId: "provider", modelId: "catalog-model", usage: { inputTokens: 200, outputTokens: 30, totalTokens: 230 } })];
+  const mark = { id: "slot", throughMessageId: "a1", generation: 0, summaryTokens: 0, summarized: false, phase: "running", attempt: 2 };
+  const inspect = marks => latestTurnContextInspector(messages, providerModels, providers, marks);
+  assert.deepEqual(inspect([mark]), inspect([]));
+  const completed = { ...mark, phase: undefined, generation: 1, contextThroughMessageId: "a2" };
+  assert.deepEqual(inspect([completed]), inspect([{ ...completed, throughMessageId: "a2", contextThroughMessageId: undefined }]));
 });

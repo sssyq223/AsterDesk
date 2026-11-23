@@ -141,6 +141,13 @@ export function createQueueSlice({
   | "sendPrompt"
   | "steerPrompt"
 > {
+  function draftAttachmentsReady(draft?: ComposerDraftSnapshot): boolean {
+    // Old/restored snapshots can bypass the composer wait. Reject the whole
+    // submission before conversion, optimistic rows or durable admission.
+    if (!draft?.fileReferences.some((reference) => /^pending:\/\//i.test(reference.path))) return true;
+    get().showToast(i18n.t("chat.pasteInProgress"), { variant: "error" });
+    return false;
+  }
   const queuedDrafts = new Map<string, ComposerDraftSnapshot>();
   // Keep an edited row in its captured slot through admission and reorder ACKs.
   const restoringQueuePlacements = new Map<string, {
@@ -167,6 +174,7 @@ export function createQueueSlice({
   }>();
   const pendingSubmissions = new Set<string>();
   const pendingQueueSubmissions = new Set<string>();
+  const pendingImmediateSubmissions = new Set<string>();
   const startingQueueMessages = new Map<string, ReturnType<typeof optimisticUserMessage>>();
   const canceledPendingQueueIds = new Set<string>();
   const immediateRequests = new Set<string>();
@@ -523,6 +531,7 @@ export function createQueueSlice({
 
   return {
     enqueuePrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      if (!draftAttachmentsReady(draft)) return false;
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
       const expectedTurnId = get().agentStatuses[sessionId]?.currentTurnId ?? null;
@@ -902,17 +911,22 @@ export function createQueueSlice({
       );
     },
 
-    steerPrompt: async (content, draft) => {
+    steerPrompt: async (content, draft, yieldWait = false) => {
+      if (!draftAttachmentsReady(draft)) return false;
       const state = get();
       const sessionId = state.activeSessionId;
       const expectedTurnId = sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined;
       if (
-        !sessionId || !expectedTurnId || !state.runningSessions[sessionId] ||
+        !sessionId || !state.runningSessions[sessionId] ||
         state.pendingPlans[sessionId]?.status === "pending"
       ) {
         get().showToast(i18n.t("chat.steeringUnavailable"), { variant: "info" });
         return false;
       }
+      // The user can guide a turn before runtime status publishes its ID.
+      // Let the durable immediate queue resolve that boundary; never invent a
+      // turn identity or silently discard the draft while connecting.
+      if (!expectedTurnId) return get().enqueuePrompt(content, draft, sessionId, true);
       const message = optimisticUserMessage(
         crypto.randomUUID(), content, draft?.fileReferences ?? [],
       );
@@ -921,6 +935,7 @@ export function createQueueSlice({
       try {
         await api.steer({
           sessionId, expectedTurnId, content, messageId: message.id,
+          yield: yieldWait,
           attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
         });
         return true;
@@ -938,14 +953,18 @@ export function createQueueSlice({
     },
 
     sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      if (!draftAttachmentsReady(draft)) return false;
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
-      // Queue admission must not wait for the first prompt RPC/model response.
-      // Keep independent ownership so either completion cannot release the other lock.
-      const ordinaryQueue = !immediate && Boolean(sessionId && get().runningSessions[sessionId]);
-      if (pendingQueueSubmissions.has(submissionKey) ||
-          (!ordinaryQueue && pendingSubmissions.has(submissionKey))) return false;
-      const submissions = ordinaryQueue ? pendingQueueSubmissions : pendingSubmissions;
+      // Initial admission, ordinary queueing and steering are independent.
+      // A slow first connection must not block follow-ups or other sessions.
+      const followUp = Boolean(sessionId && get().runningSessions[sessionId]);
+      const submissions = followUp
+        ? immediate ? pendingImmediateSubmissions : pendingQueueSubmissions
+        : pendingSubmissions;
+      if (submissions.has(submissionKey) || (!followUp && (
+        pendingQueueSubmissions.has(submissionKey) || pendingImmediateSubmissions.has(submissionKey)
+      ))) return false;
       submissions.add(submissionKey);
       let materializedKey: string | undefined;
       try {
@@ -988,10 +1007,13 @@ export function createQueueSlice({
             // immediate queue path in that gap so the user message is painted
             // synchronously and is delivered when the host is ready.
             const currentTurnId = get().agentStatuses[sessionId]?.currentTurnId;
-            if (currentTurnId) return await get().steerPrompt(content, draft);
+            // steerPrompt takes ownership synchronously, with its own message ID.
+            // Release this admission guard in finally before awaiting the receipt.
+            if (currentTurnId) return get().steerPrompt(content, draft);
           }
-          const accepted = await get().enqueuePrompt(content, draft, sessionId, immediate);
-          return accepted;
+          const admission = get().enqueuePrompt(content, draft, sessionId, immediate);
+          if (immediate) return admission;
+          return await admission;
         }
         const startedIn = sessionId;
         const messageCountBeforeSend =

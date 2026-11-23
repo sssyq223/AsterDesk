@@ -29,6 +29,25 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "Isolate session workers and reduce memory overhead when loading long conversations and compacting context.",
+      "Keep compaction progress in place across failures and retries, and improve subagent conversations and tool grouping.",
+      "Improve proxy routing, provider error recovery, and Windows notifications with consistent icons and optional sounds.",
+      "Share desktop and phone chat components, improve browser session isolation, and integrate Computer Use 0.5.12.",
+    ],
+  },
+  {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "Improve long-conversation loading, session switching, message input and scroll behavior.",
+      "Integrate Computer Use 0.5.8 with more reliable desktop capture, app launching and keyboard control.",
+      "Add opt-in local performance diagnostics and preserve completed subagent status when reloading long reports.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [
@@ -885,6 +904,25 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "隔离各会话的运行进程，降低长会话加载和上下文压缩的内存开销。",
+      "压缩失败和重试沿用原位占位，改善子智能体连续对话与工具折叠显示。",
+      "改善代理路由和模型服务错误恢复，统一 Windows 通知图标并支持可选提示音。",
+      "桌面与手机端复用对话组件，改善浏览器会话隔离，整合 Computer Use 0.5.12。",
+    ],
+  },
+  {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "优化长会话加载、会话切换、消息输入与滚动体验。",
+      "整合 Computer Use 0.5.8，改善桌面截图、应用启动和键盘控制的可靠性。",
+      "新增可选的本地性能诊断，修复重新加载长报告后子智能体仍显示运行中的问题。",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [
@@ -1740,6 +1778,25 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "隔離各對話的執行程序，降低長對話載入和上下文壓縮的記憶體用量。",
+      "壓縮失敗與重試沿用原位占位，改善子代理連續對話與工具收合顯示。",
+      "改善代理路由與模型服務錯誤復原，統一 Windows 通知圖示並支援可選提示音。",
+      "桌面與手機端共用對話元件，改善瀏覽器對話隔離，整合 Computer Use 0.5.12。",
+    ],
+  },
+  {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "改善長對話載入、對話切換、訊息輸入與捲動體驗。",
+      "整合 Computer Use 0.5.8，改善桌面擷取、應用程式啟動和鍵盤控制的可靠性。",
+      "新增可選的本機效能診斷，修正重新載入長報告後子代理仍顯示執行中的問題。",
+    ],
+  },
   {
     version: "0.16.8",
     date: "2026-10-30",

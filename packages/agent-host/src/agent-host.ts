@@ -686,6 +686,12 @@ export class AgentHost {
           }
           return result("queued");
         }
+        if (record.sessionMessageId && active) {
+          const rank = (mode: string) => mode === "auto" ? 2 : mode === "accept-edits" ? 1 : 0;
+          if (rank(active.effectivePermissionMode) > rank(record.effectivePermissionMode)) {
+            throw racpError("FORBIDDEN", "collaboration steering cannot widen the admitted permission ceiling");
+          }
+        }
         const target = uncertainTarget ?? active!.runtimeTurnId ?? active!.id;
         // Unknown transport outcomes are held until a same-ID receipt retry.
         this.uncertainImmediate.set(turnId, target);
@@ -697,7 +703,9 @@ export class AgentHost {
             sessionId: state.id,
             turnId: target,
             content: record.content,
-            sessionMessageId: record.sessionMessageId ?? record.userMessageId ?? record.id,
+            ...(record.sessionMessageId
+              ? { collaborationMessageId: record.sessionMessageId }
+              : { sessionMessageId: record.userMessageId ?? record.id }),
             ...(record.attachments ? { attachments: record.attachments } : {}),
             principal,
           }));
@@ -1051,7 +1059,7 @@ export class AgentHost {
             sessionId,
             content: record.content,
             ...(record.sessionMessageId ? { sessionMessageId: record.sessionMessageId } : {}),
-            userMessageId: entry.userMessageId,
+            ...(record.sessionMessageId ? {} : { userMessageId: entry.userMessageId }),
             ...(record.attachments ? { attachments: record.attachments } : {}),
             effectivePermissionMode: record.effectivePermissionMode,
             ...(record.idempotencyKey ? { idempotencyKey: record.idempotencyKey } : {}),

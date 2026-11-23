@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "net.aiuo.asterdesk";
 export const APP_NAME = "AsterDesk";
-export const APP_VERSION = "0.16.8";
+export const APP_VERSION = "0.16.10";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -41,6 +41,7 @@ export type NativeMenuAction = (typeof NATIVE_MENU_ACTIONS)[number];
 
 export const WINDOW_CONTROL_ACTIONS = [
   "getState",
+  "toggleAlwaysOnTop",
   "minimize",
   "toggleMaximize",
   "close",
@@ -96,6 +97,8 @@ export const IPC = {
     sessionGet: "asterdesk/session/get",
     sessionGetMessage: "asterdesk/session/getMessage",
     sessionCollaboration: "asterdesk/session/collaboration",
+    manualContinuationCandidates: "asterdesk/session/manualContinuation/candidates",
+    manualContinuationConfirm: "asterdesk/session/manualContinuation/confirm",
     /** Validate and select a durable session from a reviewed host operation. */
     sessionOpen: "asterdesk/session/open",
     sessionDelete: "asterdesk/session/delete",
@@ -116,6 +119,8 @@ export const IPC = {
     projectOpenFolder: "asterdesk/project/openFolder",
     projectGitDetails: "asterdesk/project/gitDetails",
     settingsGet: "asterdesk/settings/get",
+    sidebarPreferencesLoad: "asterdesk/sidebarPreferences/load",
+    sidebarPreferencesSave: "asterdesk/sidebarPreferences/save",
     settingsSet: "asterdesk/settings/set",
     dataDirGet: "asterdesk/dataDir/get",
     dataDirSet: "asterdesk/dataDir/set",
@@ -168,6 +173,7 @@ export const IPC = {
     projectClear: "asterdesk/project/clear",
     projectRemove: "asterdesk/project/remove",
     pullsList: "asterdesk/pulls/list",
+    assistantReminder: "asterdesk/assistant/reminder",
     assistantSnapshot: "asterdesk/assistant/snapshot",
     assistantOpen: "asterdesk/assistant/open",
     assistantRestart: "asterdesk/assistant/restart",
@@ -309,6 +315,7 @@ export const IPC = {
     commandPaletteSearch: "asterdesk/commandPalette/search",
     commandPaletteExecute: "asterdesk/commandPalette/execute",
     logOpenFolder: "asterdesk/log/openFolder",
+    scrollDiagnostics: "asterdesk/log/scrollDiagnostics",
     devtoolsToggle: "asterdesk/devtools/toggle",
     composerPickFiles: "asterdesk/composer/pickFiles",
     composerPickPhotos: "asterdesk/composer/pickPhotos",
@@ -370,6 +377,7 @@ export const IPC = {
     traySessionActivated: "asterdesk/tray/event/sessionActivated",
     notificationChanged: "asterdesk/notification/event/changed",
     sessionsChanged: "asterdesk/session/event/changed",
+    assistantReminderDelivered: "asterdesk/assistant/reminderDelivered",
     assistantTasksChanged: "asterdesk/assistant/event/tasksChanged",
     notificationActivated: "asterdesk/notification/event/activated",
     plansChanged: "asterdesk/plans/event/changed",

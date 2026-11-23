@@ -16,6 +16,7 @@ declare global {
   var __activityGroupRenders: string[];
   var transcriptRenderProbe: () => Promise<unknown>;
   var transcriptRuntimeSlotProbe: () => Promise<unknown>;
+  var sendHandoffProbe: () => Promise<unknown>;
   var toolRunLayoutProbe: () => Promise<unknown>;
 }
 
@@ -595,5 +596,41 @@ globalThis.toolRunLayoutProbe = async () => {
     host.remove();
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
     else Reflect.deleteProperty(navigator, "clipboard");
+  }
+};
+
+
+/** A finished tool-heavy response stays mounted when the next prompt takes the tail. */
+globalThis.sendHandoffProbe = async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  const host = document.createElement("div");
+  host.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column";
+  document.body.append(host);
+  const root = createRoot(host);
+  const sessionId = "send-handoff";
+  let messages = [message("first", "user", "Inspect the workspace")];
+  for (let index = 0; index < 64; index++) {
+    messages.push(message(`tool-${index}`, "tool", "done", {
+      toolName: "Bash", toolCallId: `call-${index}`, toolStatus: "success",
+    }), message(`answer-${index}`, "assistant", "Step completed."));
+  }
+  const paint = (running: boolean) => flushSync(() => root.render(
+    <I18nextProvider i18n={i18n}><ChatTranscript sessionId={sessionId}
+      messages={messages} isRunning={running} /></I18nextProvider>,
+  ));
+  try {
+    paint(false);
+    const answer = host.querySelector('[data-message-id="answer-63"]');
+    assert(answer, "completed answer missing from tail");
+    messages = [...messages, message("second", "user", "Continue")];
+    paint(true);
+    assert(host.querySelector('[data-message-id="second"]'), "new prompt missing");
+    assert(host.querySelector('[data-message-id="answer-63"]') === answer,
+      "sending remounted the completed answer");
+    return { ok: true };
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
   }
 };

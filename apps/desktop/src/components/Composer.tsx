@@ -20,9 +20,6 @@ import {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
-import { resolveProjectBranch } from "../lib/project-branch";
-import { loadRecentProjects } from "../lib/recent-projects";
-import { toolWorkPanelTab } from "../lib/work-panel-tabs";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
@@ -61,7 +58,7 @@ import {
 import { useComposerAttachments } from "../features/chat/composer/hooks/useComposerAttachments";
 import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDraft";
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
-import { ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
+import { ComposerAttachmentRecovery, ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
@@ -118,19 +115,22 @@ export function Composer({
     nativeSession && activeSessionSummary.capabilities?.canPrompt !== true;
   const nativeInputBlocked = nativeReadOnly || (nativeSession && isRunning);
   const workspacePath = useAppStore((s) => s.workspace?.path ?? "");
-  const workspaceBranch = useAppStore((s) => s.workspace?.branch);
-  const openProjects = useAppStore((s) => s.openProjects);
-  const openGitWorkspace = useAppStore((s) => s.openWorkPanelTab);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
   const sessionCompactions = useAppStore((s) =>
     s.activeSessionId ? s.sessionCompactions[s.activeSessionId] : undefined,
   );
+  const contextHistoryReady = useAppStore((s) =>
+    !!s.activeSessionId && (s.selectingSessionId !== s.activeSessionId ||
+      s.sessionHistory[s.activeSessionId]?.contentLimited === true),
+  );
+  const contextSessionRunning = useAppStore((s) => !!s.activeSessionId && !!s.runningSessions[s.activeSessionId]);
+  const contextHistoryStart = useAppStore((s) => s.activeSessionId ? s.sessionHistory[s.activeSessionId]?.messageStart : undefined);
   const contextStatus = useContextUsageSnapshot(
-    activeSessionSummary, liveMessages, sessionCompactions?.at(-1),
+    activeSessionSummary, liveMessages, sessionCompactions?.findLast(mark => !mark.phase),
     resolveContextWindow(activeSessionSummary?.providerId, activeSessionSummary?.modelId, providerModels, providers),
-    activeRuntimeStatus,
+    activeRuntimeStatus, contextHistoryReady, contextSessionRunning, contextHistoryStart,
   );
   // One inspector in the composer toolbar, always the newest turn with usage.
   const composerContextUsage = useMemo(
@@ -148,26 +148,6 @@ export function Composer({
       providers,
       sessionCompactions,
       contextStatus,
-    ],
-  );
-  // The chip must paint with the rest of the toolbar. `workspace.branch` only
-  // lands after the host reads git during a background workspace alignment, so
-  // a session switch rendered every other control first and the chip popped in
-  // a beat later, shoving them aside. Fall back to the branch already recorded
-  // for the session's own project instead of waiting for that round trip.
-  const projectBranch = useMemo(
-    () =>
-      resolveProjectBranch({
-        projectPath: activeSessionSummary?.projectPath,
-        workspace: workspacePath ? { path: workspacePath, branch: workspaceBranch } : null,
-        openProjects,
-        recentProjects: loadRecentProjects(),
-      }),
-    [
-      activeSessionSummary?.projectPath,
-      workspacePath,
-      workspaceBranch,
-      openProjects,
     ],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
@@ -283,6 +263,18 @@ export function Composer({
   // Clipboard images paint immediately and persist in the background. Keep the
   // editor writable during that IO; only sending and attachment mutations wait.
   const inputBlocked = approvalPending || pasteBlocksInput || nativeInputBlocked;
+  // The draft hook has restored this session's text before this layout effect.
+  // A late history response must never take focus from another control.
+  useLayoutEffect(() => {
+    const editor = ref.current;
+    const focused = document.activeElement;
+    if (!editor?.isContentEditable || !activeSessionId || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+    const row = focused?.closest<HTMLElement>("[data-sidebar-session-row]");
+    if (focused === document.body || row?.dataset.sidebarSessionRow === activeSessionId) {
+      editor.focus({ preventScroll: true });
+    }
+  }, [activeSessionId, ref]);
+
   const controlsBlocked = approvalPending || nativeSession;
   const attachmentControlsBlocked = inputBlocked || pasting;
   const sendBlocked = approvalPending || nativeInputBlocked;
@@ -307,11 +299,9 @@ export function Composer({
 
   const textareaMetricsRef = useRef<{ lineHeight: number; verticalChrome: number } | null>(null);
   const appliedHeightRef = useRef<number | null>(null);
-  const appliedOverflowRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     textareaMetricsRef.current = null;
     appliedHeightRef.current = null;
-    appliedOverflowRef.current = null;
   }, [variant, assistant]);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -347,15 +337,12 @@ export function Composer({
     }
     const minHeight = assistant ? Math.ceil(metrics.lineHeight + metrics.verticalChrome) : COMPOSER_MIN_HEIGHT_PX;
     const next = Math.max(minHeight, Math.min(content, maxHeight));
-    const overflowY = content > maxHeight ? "auto" : "hidden";
     if (appliedHeightRef.current !== next || el.style.height !== `${next}px`) {
       el.style.height = `${next}px`;
       appliedHeightRef.current = next;
     }
-    if (appliedOverflowRef.current !== overflowY) {
-      el.style.overflowY = overflowY;
-      appliedOverflowRef.current = overflowY;
-    }
+    // CSS owns overflow against the actual client box, including wrapping and
+    // font changes that do not change the draft and therefore do not run here.
   }, [value, variant, assistant]);
 
 
@@ -577,7 +564,7 @@ export function Composer({
           />
         ) : null}
         {pendingAsk ? (
-          <AskToolCard request={pendingAsk} queued={queuedAsks} />
+          <AskToolCard request={pendingAsk} queued={queuedAsks} presentation={assistant ? "comparison" : "inline"} />
         ) : null}
         {nativeReadOnly ? (
           <div className="composer-status" role="status">
@@ -605,12 +592,21 @@ export function Composer({
           className={`composer-shell${assistant ? " assistant-simple-composer assistant-message-composer" : ""}${inputBlocked ? " is-gated" : ""}${
             dropTargetActive ? " is-drop-target" : ""
           }`}
+          onMouseDown={(event) => {
+            const target = event.target;
+            if (!inputBlocked && event.button === 0 && target instanceof HTMLElement &&
+              (target === event.currentTarget || target.matches(".composer-input-wrap, .composer-input-stage"))) {
+              event.preventDefault();
+              ref.current?.focus({ preventScroll: true });
+            }
+          }}
           onDragEnter={onComposerDragEnter}
           onDragOver={onComposerDragOver}
           onDragLeave={onComposerDragLeave}
           onDrop={onComposerDrop}
         >
           <ComposerImageAttachments controller={draft.imagePreview} onRemove={draft.removeImage} disabled={attachmentControlsBlocked} />
+          <ComposerAttachmentRecovery controller={attachments} disabled={inputBlocked} />
           {inputFocused ? (
             <ComposerAutocomplete
               anchorRef={ref}
@@ -679,8 +675,6 @@ export function Composer({
             hasDraftContent={hasDraftContent}
             abort={abort}
             submit={submit}
-            projectBranch={!assistant ? projectBranch : undefined}
-            openGitWorkspace={() => openGitWorkspace(toolWorkPanelTab("git"))}
           />
         </div>
       </div>

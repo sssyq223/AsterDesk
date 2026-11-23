@@ -1,0 +1,175 @@
+import type { WebContents } from "electron";
+
+export function browserError(code: string, message: string): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
+}
+
+const KEYS: Record<string, { code: string; windowsVirtualKeyCode: number; text?: string }> = {
+  Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  Tab: { code: "Tab", windowsVirtualKeyCode: 9 },
+  Escape: { code: "Escape", windowsVirtualKeyCode: 27 },
+  Backspace: { code: "Backspace", windowsVirtualKeyCode: 8 },
+  Delete: { code: "Delete", windowsVirtualKeyCode: 46 },
+  ArrowLeft: { code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+  ArrowUp: { code: "ArrowUp", windowsVirtualKeyCode: 38 },
+  ArrowRight: { code: "ArrowRight", windowsVirtualKeyCode: 39 },
+  ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40 },
+  Home: { code: "Home", windowsVirtualKeyCode: 36 },
+  End: { code: "End", windowsVirtualKeyCode: 35 },
+  Space: { code: "Space", windowsVirtualKeyCode: 32, text: " " },
+};
+
+function object(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw browserError("INVALID_ARGUMENT", "Expected browser automation options");
+  return input as Record<string, unknown>;
+}
+function integer(value: unknown, fallback: number, min: number, max: number, name: string): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw browserError("INVALID_ARGUMENT", `${name} must be an integer from ${min} to ${max}`);
+  }
+  return value;
+}
+function optionalText(value: unknown, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > 4096) throw browserError("INVALID_ARGUMENT", `${name} must be non-empty text (up to 4096 characters)`);
+  return value;
+}
+function boolean(value: unknown, fallback: boolean, name: string): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") throw browserError("INVALID_ARGUMENT", `${name} must be boolean`);
+  return value;
+}
+
+/** Runtime validation is shared by all plugin callers, not just the bundled schema. */
+export function parseBrowserAutomation(input: unknown) {
+  const args = object(input);
+  switch (args.action) {
+    case "capabilities": return { action: "capabilities" as const };
+    case "hover": {
+      const uid = optionalText(args.uid, "uid");
+      if (!uid) throw browserError("INVALID_ARGUMENT", "hover requires uid");
+      return { action: "hover" as const, uid };
+    }
+    case "press": {
+      const key = optionalText(args.key, "key");
+      if (!key || !Object.hasOwn(KEYS, key)) throw browserError("INVALID_ARGUMENT", `Supported keys: ${Object.keys(KEYS).join(", ")}`);
+      return { action: "press" as const, key, shift: boolean(args.shift, false, "shift") };
+    }
+    case "wait": {
+      const selector = optionalText(args.selector, "selector"), text = optionalText(args.text, "text"), url = optionalText(args.url, "url");
+      if (!selector && !text && !url) throw browserError("INVALID_ARGUMENT", "wait requires selector, text or exact URL");
+      if (args.state !== undefined && args.state !== "visible" && args.state !== "hidden") throw browserError("INVALID_ARGUMENT", "state must be visible or hidden");
+      if (args.state === "hidden" && !selector) throw browserError("INVALID_ARGUMENT", "hidden requires a selector");
+      return { action: "wait" as const, selector, text, url, state: args.state ?? "visible", timeoutMs: integer(args.timeoutMs, 5000, 0, 15000, "timeoutMs") };
+    }
+    case "viewport": {
+      if (boolean(args.reset, false, "reset")) return { action: "viewport" as const, reset: true as const };
+      const width = integer(args.width, 0, 240, 3840, "width"), height = integer(args.height, 0, 240, 3840, "height");
+      if (!width || !height) throw browserError("INVALID_ARGUMENT", "viewport requires width and height, or reset:true");
+      const dpr = args.deviceScaleFactor ?? 1;
+      if (typeof dpr !== "number" || !Number.isFinite(dpr) || dpr < 1 || dpr > 4) throw browserError("INVALID_ARGUMENT", "deviceScaleFactor must be between 1 and 4");
+      const mobile = boolean(args.mobile, false, "mobile");
+      return { action: "viewport" as const, reset: false as const, width, height, deviceScaleFactor: dpr, mobile, touch: boolean(args.touch, mobile, "touch") };
+    }
+    default: throw browserError("INVALID_ARGUMENT", "Unknown browser automation action");
+  }
+}
+
+export type BrowserAutomation = ReturnType<typeof parseBrowserAutomation>;
+type Viewport = Extract<BrowserAutomation, { action: "viewport"; reset: false }>;
+export interface BrowserAutomationDriver {
+  attached(wc: WebContents): boolean;
+  capabilities(wc: WebContents): { inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean };
+  send(wc: WebContents, method: string, params: Record<string, unknown>): Promise<unknown>;
+  hover(wc: WebContents, uid: string): Promise<unknown>;
+}
+
+/** Per-debugger state; never changes the host window's bounds, focus or UA. */
+export class BrowserAutomationController {
+  private viewport: Viewport | null = null;
+  private generation = 0;
+  private changingViewport = false;
+  private viewportDirty = false;
+  private viewportKnown = true;
+  hasViewport(): boolean { return this.viewportDirty || this.changingViewport; }
+  async clearViewport(wc: WebContents): Promise<void> {
+    await wc.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) await wc.debugger.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+  reset(): void { this.viewport = null; this.viewportDirty = false; this.viewportKnown = true; this.generation++; }
+
+  async run(wc: WebContents, input: BrowserAutomation, driver: BrowserAutomationDriver): Promise<unknown> {
+    const generation = this.generation;
+    const check = () => {
+      if (wc.isDestroyed() || !driver.attached(wc) || generation !== this.generation) throw browserError("UNAVAILABLE", "Browser automation target was closed or detached");
+    };
+    check();
+    if (input.action === "capabilities") return {
+      ...driver.capabilities(wc), viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
+      userAgentEmulation: false, waitConditions: ["selector", "text", "url"],
+      keys: Object.keys(KEYS),
+    };
+    if (input.action === "hover") return driver.hover(wc, input.uid);
+    if (input.action === "press") {
+      const { text, ...key } = KEYS[input.key];
+      const params = { ...key, key: input.key === "Space" ? " " : input.key, modifiers: input.shift ? 8 : 0 };
+      await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: text ? "keyDown" : "rawKeyDown", ...(text ? { text, unmodifiedText: text } : {}) });
+      check();
+      await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: "keyUp" });
+      return { dispatched: true, key: input.key };
+    }
+    if (input.action === "viewport") {
+      if (this.changingViewport) throw browserError("BUSY", "A viewport change is already in progress for this page");
+      this.changingViewport = true;
+      this.viewportDirty = true;
+      const previous = this.viewport;
+      const apply = async (viewport: Viewport | null) => {
+        check();
+        await wc.debugger.sendCommand(viewport ? "Emulation.setDeviceMetricsOverride" : "Emulation.clearDeviceMetricsOverride", viewport ? {
+          width: viewport.width, height: viewport.height, deviceScaleFactor: viewport.deviceScaleFactor,
+          mobile: viewport.mobile, screenWidth: viewport.width, screenHeight: viewport.height,
+          dontSetVisibleSize: true,
+        } : {});
+        check();
+        await wc.debugger.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: viewport?.touch ?? false });
+        check();
+      };
+      try { await apply(input.reset ? null : input); }
+      catch (error) {
+        try { await apply(previous); this.viewportDirty = previous !== null; }
+        catch (rollbackError) {
+          this.viewportKnown = false;
+          throw browserError("VIEWPORT_FAILED", `Viewport change and restoration failed; reset the viewport before continuing: ${String(error)}; ${String(rollbackError)}`);
+        }
+        throw error;
+      }
+      finally { this.changingViewport = false; }
+      this.viewport = input.reset ? null : input;
+      this.viewportDirty = this.viewport !== null;
+      this.viewportKnown = true;
+      return { viewport: this.viewport, userAgentEmulated: false };
+    }
+    const started = Date.now(), deadline = started + input.timeoutMs;
+    // Poll in the host: navigation cannot strand a timer in a destroyed document.
+    // Each read is bounded; mutation is never retried.
+    while (true) {
+      check();
+      const result = await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => {
+          const q = ${JSON.stringify(input)};
+          const el = q.selector ? document.querySelector(q.selector) : null;
+          const visible = el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+          const selectorMatches = !q.selector || (q.state === 'hidden' ? !visible : !!visible);
+          const textMatches = !q.text || (el?.innerText ?? document.body?.innerText ?? '').includes(q.text);
+          return { matched: selectorMatches && textMatches && (!q.url || location.href === q.url), url: location.href, readyState: document.readyState };
+        })()`, returnByValue: true, timeout: Math.max(1, Math.min(1000, deadline - Date.now())),
+      }) as { result?: { value?: { matched?: boolean; url?: string; readyState?: string } }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      check();
+      if (result.exceptionDetails) throw browserError("WAIT_FAILED", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Wait condition evaluation failed");
+      if (result.result?.value?.matched === true) return { ...result.result.value, elapsedMs: Date.now() - started };
+      if (Date.now() >= deadline) throw browserError("WAIT_TIMEOUT", `Browser condition did not match within ${input.timeoutMs}ms`);
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, deadline - Date.now())));
+    }
+  }
+}

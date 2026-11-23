@@ -85,14 +85,16 @@
   flex: 0 0 auto;
   align-items: baseline;
   gap: 8px;
-}
-.composer-changes-summary.is-compact .composer-changes-label {
-  display: inline;
-  color: var(--ds-text-secondary);
+  /* Label and sibling totals inherit one typography source. */
   font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
+}
+.composer-changes-summary.is-compact .composer-changes-label {
+  display: inline;
+  color: var(--ds-text-secondary);
+  font: inherit;
 }
 .composer-changes-summary.is-compact .composer-changes-totals {
   display: inline-flex;
@@ -326,8 +328,8 @@
   background: var(--ds-bg-composer);
   box-shadow: var(--ds-shadow-composer);
   isolation: isolate;
+  /* Match the page and text on theme changes; animate only interaction cues. */
   transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
     box-shadow var(--motion-duration-normal) var(--motion-ease-out),
     transform var(--motion-duration-normal) var(--motion-ease-out);
 }
@@ -344,6 +346,8 @@
 }
 
 .composer-input-wrap {
+  min-width: 0;
+  max-width: 100%;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -353,6 +357,8 @@
 }
 
 .composer-input-stage {
+  min-width: 0;
+  max-width: 100%;
   position: relative;
   width: 100%;
 }
@@ -368,7 +374,8 @@
   overflow: hidden;
   padding-top: 0;
   color: var(--ds-text-muted);
-  font-family: var(--font-sans);
+  /* Latin-first metrics keep ASCII operators aligned; retain CJK fallback. */
+  font-family: var(--font-composer);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
@@ -434,11 +441,16 @@
 }
 
 .composer-input {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  font-family: var(--font-composer);
   box-sizing: border-box;
   width: 100%;
   min-height: 3lh;
   max-height: 7lh;
-  overflow-y: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   resize: none;
   border: 0;
   outline: none;
@@ -450,8 +462,12 @@
   /* Keep the live caret on the same line as the overlaid placeholder. */
   padding-top: 8px;
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   cursor: text;
+}
+
+.composer-input::-webkit-scrollbar {
+  display: none;
 }
 
 /* Atomic inline attachment chip inside the editable draft. */
@@ -553,45 +569,6 @@
   gap: 4px;
   min-width: 0;
   flex: 0 1 auto;
-}
-
-.composer-branch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 150px;
-  height: 28px;
-  padding: 0 9px;
-  /* A button now, so clear the UA chrome before drawing the chip. */
-  border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-xs);
-  background: none;
-  font: inherit;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-branch-chip);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.composer-branch-chip:hover:not(:disabled) {
-  background: var(--ds-bg-hover);
-  color: var(--ds-text-primary);
-}
-
-.composer-branch-chip:disabled {
-  cursor: default;
-}
-
-.composer-branch-chip:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 1px;
-}
-
-.composer-branch-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .composer-right {

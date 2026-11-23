@@ -45,6 +45,12 @@ MainChat to its floor while the expanded sidebar kept its full width.
    current MainChat width where possible; if the 450px floor would be crossed,
    it targets `460px`. This reopen path may persist a positive compact panel
    width below the ordinary `244px` presentation minimum.
+   Manual collapse likewise transfers the released sidebar space to a visible
+   docked panel, preserving measured MainChat width. During a manual toggle,
+   MainChat keeps its flex allocation and the panel receives the sidebar's
+   animated remainder. Only the resulting panel target is persisted; the
+   temporary allocation ends with the existing sidebar transition. Without a
+   docked panel, the ordinary expanding-chat behavior remains unchanged.
 4. Automatic sidebar collapse is remembered only until the work panel closes.
    Closing the panel restores a sidebar collapsed by the layout mechanism.
    Manual sidebar collapse, manual reopen and a subsequent manual collapse clear

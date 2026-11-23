@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ContextCompactionRecord } from "./types.js";
 import {
+  compactionProgressMark,
+  mergeCompactionMark,
+  transcriptCompactionMarks,
   checkpointFallback,
   checkpointGeneration,
   checkpointSummarized,
@@ -107,5 +110,32 @@ describe("estimateSummaryTokens", () => {
     expect(estimateSummaryTokens("")).toBe(0);
     expect(estimateSummaryTokens("ab")).toBe(1);
     expect(estimateSummaryTokens("abcde")).toBe(2);
+  });
+});
+
+
+describe("stable compaction presentation", () => {
+  const progress = { version: 1 as const, id: "slot", throughMessageId: "first-tail", phase: "running" as const, attempt: 1 };
+  it("projects the original display anchor without changing model coverage", () => {
+    const checkpoint = record({ throughMessageId: "new-tail", firstKeptMessageId: "kept", details: { presentation: progress } });
+    const mark = contextCompactionMark(checkpoint);
+    expect(mark.id).toBe("slot");
+    expect(mark.throughMessageId).toBe("first-tail");
+    expect(mark.firstKeptMessageId).toBeUndefined();
+    expect(checkpoint.throughMessageId).toBe("new-tail");
+    expect(checkpoint.firstKeptMessageId).toBe("kept");
+    expect(transcriptCompactionMarks([mark], progress)).toEqual([mark]);
+  });
+  it("merges stale snapshots without moving, reopening or duplicating a row", () => {
+    const running = compactionProgressMark(progress);
+    const failed = compactionProgressMark({ ...progress, phase: "failed" });
+    const retry = compactionProgressMark({ ...progress, attempt: 2 });
+    const later = contextCompactionMark(record({ id: "later" }));
+    expect(mergeCompactionMark([failed, later], running)).toEqual([failed, later]);
+    expect(mergeCompactionMark([failed, later], retry)).toEqual([retry, later]);
+    expect(mergeCompactionMark([retry, later], failed)).toEqual([retry, later]);
+    const done = contextCompactionMark(record({ details: { presentation: progress } }));
+    expect(mergeCompactionMark([retry, later], done)).toEqual([done, later]);
+    expect(mergeCompactionMark([done, later], retry)).toEqual([done, later]);
   });
 });

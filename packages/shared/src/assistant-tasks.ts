@@ -1,3 +1,13 @@
+export type AssistantReportTarget = { sessionId: string; messageId: string };
+export type AssistantReminderInput = { text: string; dueAt: string; reportTarget?: AssistantReportTarget };
+export type AssistantReminder = {
+  id: string; sourceSessionId: string; registrationKey: string; requestFingerprint: string; messageId: string;
+  reportTarget?: AssistantReportTarget; reportContent?: string; reportObservedAt?: number;
+  text: string; dueAt: number; revision: number; state: "scheduled" | "delivering" | "delivered" | "cancelled" | "failed";
+  failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
+};
+export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget };
+export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };
 export type AssistantTaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type AssistantTaskPhase = "work" | "review";
 export type AssistantCandidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
@@ -18,4 +28,5 @@ export type AssistantTaskView = {
 
 export type AssistantCreateInput = { requestId:string; sourceSessionId:string; projectPath?:string; title:string; objective:string; acceptance:string; reportAt?:number; sessionId?:string|null };
 export type AssistantControlInput = { id:string; action:"pause"|"resume"|"complete"|"cancel"; sessionId?:string };
-export type AssistantSnapshot = { available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
+export type AssistantSnapshot = {
+  reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };

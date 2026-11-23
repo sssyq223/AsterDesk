@@ -1,6 +1,7 @@
 const TITLE_DATA = "data-ui-title";
 const EXCLUDED = "head, iframe, webview, object, embed, .ui-tooltip";
 const NAMED_CONTROL = "button, a[href], input, select, textarea, img, [role], [tabindex]";
+const INACCESSIBLE = '[aria-hidden="true"], [hidden], [inert]';
 
 export type NativeTitleTarget = {
   anchor: HTMLElement;
@@ -15,6 +16,9 @@ export function installNativeTitleTooltips(
   const titles = new Map<HTMLElement, string>();
   const generatedNames = new WeakMap<HTMLElement, string>();
   const ownTitleWrites = new WeakMap<HTMLElement, number>();
+  // Hidden panes already hide their accessible subtree. Keep valid names
+  // across a visibility swap; only changed content needs work on reveal.
+  const deferredNames = new Set<HTMLElement>();
   let observing = false;
   let active: NativeTitleTarget | null = null;
   let lastTarget: Element | null = null;
@@ -31,46 +35,65 @@ export function installNativeTitleTooltips(
     generatedNames.delete(node);
   };
 
-  const hasContentName = (node: Node): boolean => {
+  const writeAttribute = (node: HTMLElement, name: string, value: string | null) => {
+    if (node.getAttribute(name) === value) return;
+    if (value === null) node.removeAttribute(name);
+    else node.setAttribute(name, value);
+  };
+
+  const applyName = (node: HTMLElement, name: string | null) => {
+    if (name === null) releaseName(node);
+    else {
+      writeAttribute(node, "aria-label", name);
+      generatedNames.set(node, name);
+    }
+  };
+
+  const hasContentName = (node: Node, labels: Map<Element, string | null>): boolean => {
     if (node.nodeType === Node.TEXT_NODE) return Boolean(node.textContent?.trim());
     if (!(node instanceof Element)) return false;
     if (node.matches('[aria-hidden="true"], [hidden], script, style')) return false;
+    const label = labels.has(node) ? labels.get(node) : node.getAttribute("aria-label");
+    // Nameless icons/empty wrappers cannot contribute a name at any visibility.
+    // Check styles only along candidate-name paths, retaining every ancestor's
+    // visibility gate (including hidden ancestors of explicitly visible children).
+    if (!label && !node.getAttribute("aria-labelledby") && !node.getAttribute("alt") &&
+      !Array.from(node.childNodes).some((child) => hasContentName(child, labels))) return false;
     const style = getComputedStyle(node);
-    if (style.display === "none" || style.visibility === "hidden") return false;
-    if (node.getAttribute("aria-label") || node.getAttribute("aria-labelledby") || node.getAttribute("alt")) return true;
-    return Array.from(node.childNodes).some(hasContentName);
+    return style.display !== "none" && style.visibility !== "hidden";
   };
-  const preserveName = (node: HTMLElement, title: string) => {
-    releaseName(node);
-    if (!title || !node.matches(NAMED_CONTROL)) return;
-    if (node.matches('[aria-hidden="true"], [hidden], [role="none"], [role="presentation"]')) return;
+  const computeName = (node: HTMLElement, title: string | null, labels: Map<Element, string | null>): string | null => {
+    if (!title || !node.matches(NAMED_CONTROL)) return null;
+    // Computing descendant styles inside a retained, content-visibility:hidden
+    // pane forces Chromium to render that skipped subtree. It has no accessible
+    // controls until revealed; the visibility mutation below refreshes names then.
+    if (!node.isConnected || node.closest(INACCESSIBLE)) return null;
+    if (node.matches('[aria-hidden="true"], [hidden], [role="none"], [role="presentation"]')) return null;
     // Do not replace visible text, explicit ARIA, associated labels, image alt,
     // or a descendant's name with a (possibly more verbose) hover description.
-    if (node.hasAttribute("aria-label") || node.hasAttribute("aria-labelledby")) return;
-    if (node instanceof HTMLImageElement && node.hasAttribute("alt")) return;
+    // Ignore only our own fallback, without removing it and invalidating styles.
+    const label = node.getAttribute("aria-label");
+    if ((label !== null && label !== generatedNames.get(node)) || node.hasAttribute("aria-labelledby")) return null;
+    if (node instanceof HTMLImageElement && node.hasAttribute("alt")) return null;
     const field = node instanceof HTMLInputElement || node instanceof HTMLSelectElement ||
       node instanceof HTMLTextAreaElement;
-    if (field && node.labels?.length) return;
+    if (field && node.labels?.length) return null;
     if (node instanceof HTMLInputElement &&
-      (["submit", "reset"].includes(node.type) || (node.type === "button" && node.value))) return;
-    if (node instanceof HTMLInputElement && node.type === "image" && node.alt) return;
+      (["submit", "reset"].includes(node.type) || (node.type === "button" && node.value))) return null;
+    if (node instanceof HTMLInputElement && node.type === "image" && node.alt) return null;
     // A select's options and a textarea's contents are values, not names.
-    if (!field && Array.from(node.childNodes).some(hasContentName)) return;
-    node.setAttribute("aria-label", title);
-    generatedNames.set(node, title);
+    if (!field && Array.from(node.childNodes).some((child) => hasContentName(child, labels))) return null;
+    return title;
   };
 
-  const adopt = (node: HTMLElement) => {
-    const title = node.getAttribute("title");
+  const adopt = (node: HTMLElement, title: string | null) => {
     if (title === null) {
       titles.delete(node);
-      node.removeAttribute(TITLE_DATA);
-      releaseName(node);
+      writeAttribute(node, TITLE_DATA, null);
       return;
     }
     titles.set(node, title);
-    node.setAttribute(TITLE_DATA, title);
-    preserveName(node, title);
+    writeAttribute(node, TITLE_DATA, title);
     // Keep an empty sentinel rather than removing the attribute: React must
     // still emit a mutation when a later render removes or empties its title.
     // It also suppresses Chromium's inherited native tooltip.
@@ -81,13 +104,48 @@ export function installNativeTitleTooltips(
   };
 
   const restore = (node: HTMLElement) => {
+    deferredNames.delete(node);
     const title = titles.get(node);
-    if (title !== undefined && node.getAttribute("title") === "") {
+    if (title !== undefined && title !== "" && node.getAttribute("title") === "") {
       node.setAttribute("title", title);
     }
     titles.delete(node);
-    node.removeAttribute(TITLE_DATA);
+    writeAttribute(node, TITLE_DATA, null);
     releaseName(node);
+  };
+
+  // Compute every accessibility/style read before applying attributes. The label
+  // overlay models earlier plans in the original visit order, so nested controls
+  // still see a descendant's newly generated (or released) title-derived name.
+  const update = (changed: Set<HTMLElement>, removed: Set<HTMLElement>, names: Set<HTMLElement>) => {
+    const titlePlans = new Map<HTMLElement, string | null>();
+    const namePlans = new Map<HTMLElement, string | null>();
+    const labels = new Map<Element, string | null>();
+    const planName = (node: HTMLElement, title: string | null) => {
+      if (title && node.isConnected && node.closest(INACCESSIBLE)) {
+        deferredNames.add(node);
+        return;
+      }
+      deferredNames.delete(node);
+      const name = computeName(node, title, labels);
+      namePlans.set(node, name);
+      const label = node.getAttribute("aria-label");
+      labels.set(node, label !== null && label !== generatedNames.get(node) ? label : name);
+    };
+    for (const node of changed) {
+      const title = node.getAttribute("title");
+      titlePlans.set(node, title);
+      planName(node, title);
+    }
+    for (const node of removed) planName(node, null);
+    for (const node of names) {
+      if (removed.has(node)) continue;
+      const title = titlePlans.has(node) ? titlePlans.get(node) : titles.get(node);
+      if (title !== undefined && title !== null) planName(node, title);
+    }
+    titlePlans.forEach((title, node) => adopt(node, title));
+    removed.forEach(restore);
+    namePlans.forEach((name, node) => applyName(node, name));
   };
 
   const publish = (next: NativeTitleTarget | null) => {
@@ -98,7 +156,7 @@ export function installNativeTitleTooltips(
   };
 
   const resolve = (target = lastTarget) => {
-    if (!target?.isConnected || target.closest(EXCLUDED) ||
+    if (!target?.isConnected || target.closest(EXCLUDED) || target.closest(INACCESSIBLE) ||
       target.closest("[data-ui-tooltip]")) return null;
     for (let node: Element | null = target; node; node = node.parentElement) {
       if (!eligible(node)) continue;
@@ -142,41 +200,52 @@ export function installNativeTitleTooltips(
     if (node.matches(selector) && eligible(node)) visit(node);
     node.querySelectorAll(selector).forEach((child) => { if (eligible(child)) visit(child); });
   };
-  collect(document.documentElement, "[title]", adopt);
+  const initial = new Set<HTMLElement>();
+  collect(document.documentElement, "[title]", (node) => initial.add(node));
+  update(initial, new Set(), new Set());
   const observer = new MutationObserver((records) => {
     const changed = new Set<HTMLElement>();
     const removed: Node[] = [];
     const names = new Set<HTMLElement>();
     for (const record of records) {
       if (record.type === "attributes" && record.target instanceof HTMLElement) {
-        const count = ownTitleWrites.get(record.target) ?? 0;
-        if (count) ownTitleWrites.set(record.target, count - 1);
-        else if (eligible(record.target)) changed.add(record.target);
+        if (record.attributeName === "title") {
+          const count = ownTitleWrites.get(record.target) ?? 0;
+          if (count) ownTitleWrites.set(record.target, count - 1);
+          else if (eligible(record.target)) changed.add(record.target);
+        } else {
+          // An ancestor visibility swap does not change a control's name. Do
+          // not scan/read styles for every control in a retained transcript.
+          // Adopted or edited hidden controls still need their first fresh name.
+          for (const child of deferredNames) {
+            if (record.target.contains(child) && !child.closest(INACCESSIBLE)) names.add(child);
+          }
+        }
       } else if (record.type === "childList") {
         record.addedNodes.forEach((node) => collect(node, "[title]", (child) => {
           if (!titles.has(child)) changed.add(child);
         }));
         removed.push(...record.removedNodes);
       }
-      if (record.type === "childList" || record.type === "characterData") {
+      if (record.type === "childList" || record.type === "characterData" ||
+          (record.type === "attributes" && record.attributeName !== "title")) {
         for (let node = record.target instanceof Element ? record.target : record.target.parentElement;
           node; node = node.parentElement) {
           if (node instanceof HTMLElement && titles.has(node) && node.matches(NAMED_CONTROL)) names.add(node);
         }
       }
     }
-    changed.forEach(adopt);
+    const released = new Set<HTMLElement>();
     for (const node of removed) {
-      if (!node.isConnected) collect(node, `[${TITLE_DATA}]`, restore);
+      // Include titles not yet written to TITLE_DATA by this batch's adoption.
+      if (!node.isConnected) collect(node, `[${TITLE_DATA}], [title]`, (child) => released.add(child));
     }
-    names.forEach((node) => {
-      const title = titles.get(node);
-      if (title !== undefined) preserveName(node, title);
-    });
+    update(changed, released, names);
     publish(resolve());
   });
   observer.observe(document.documentElement, {
-    subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title"],
+    subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ["title", "aria-hidden", "hidden", "inert"],
   });
   observing = true;
   // Capture pointer events also reaches disabled native buttons without a wrapper.

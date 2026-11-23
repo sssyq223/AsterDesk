@@ -151,9 +151,19 @@ A plugin loaded from a folder is watched from then on, including across
 restarts: the folder is picked once, not once per edit.
 
 - Any change under the plugin directory reloads it, debounced 300 ms, so one
-  save burst is one reload. `node_modules`, `.git`, `dist`, `target` and editor
+  save burst is one reload. `node_modules`, `.git`, `dist`, `target`, `.native-cache` and editor
   scratch files are ignored — a plugin writing into its own `dist/` must not
   reload itself forever.
+- Compare source content digests, not metadata-only filesystem events. Automatic
+  reload waits while the plugin has pending RPCs or participates in a host turn,
+  even between tool calls. Holds are scoped to the plugin process and session /
+  turn identity; matching terminal events, session cancellation, and process
+  disposal release them. An older turn's end cannot release a newer turn, and
+  sibling sessions remain independent. Calls without a turn identity retain
+  RPC-scoped protection. Explicit user reload and unload remain immediate.
+  A `plugin.watch.changed` audit records `trigger=source_changed` and the watcher
+  `sourcePath` before an automatic reload; the path identifies the triggering
+  notification, not necessarily every changed file in a coalesced burst.
 - A reload unloads the previous process and runs the plugin again from disk, so
   a manifest, `main`, or skill change all take effect the same way. Panels are
   re-created from the reloaded contribution.

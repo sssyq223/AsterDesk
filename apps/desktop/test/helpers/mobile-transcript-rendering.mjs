@@ -1,0 +1,326 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+// Execute shipped client functions, failing explicitly if a boundary moves.
+export function mobileSection(script, start, end) {
+  const first = script.indexOf(start);
+  const last = script.indexOf(end, first + start.length);
+  assert.ok(first >= 0 && last > first, `mobile function boundaries: ${start} / ${end}`);
+  return script.slice(first, last);
+}
+
+export async function assertMobileTranscriptRendering(script) {
+  const root = fileURLToPath(new URL("../../../../", import.meta.url));
+  const server = await createServer({
+    root, configFile: false, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    esbuild: { jsx: "automatic" },
+    resolve: { alias: [
+      { find: /^@asterdesk\/chat-ui\/transcript$/, replacement: `${root}/packages/chat-ui/src/transcript.tsx` },
+      { find: /^@asterdesk\/chat-ui\/markdown$/, replacement: `${root}/packages/chat-ui/src/markdown.tsx` },
+      { find: /^@asterdesk\/chat-ui$/, replacement: `${root}/packages/chat-ui/src/sidebar.tsx` },
+    ] },
+    ssr: { noExternal: [/^@asterdesk\//] },
+    plugins: [{
+      name: "test-mobile-ssr-mount", enforce: "pre",
+      transform(source, id) {
+        if (id.replaceAll("\\", "/").endsWith("/remote-web/browser/sidebar.tsx")) {
+          const mount = /export function renderSidebar\(element: HTMLElement, props: Props\) \{[\s\S]*?\n\}/;
+          assert.match(source, mount);
+          return source.replace(mount, "export function renderSidebar(element: HTMLElement, props: Props) { (element as any).rendered = <Sidebar {...props}/>; }");
+        }
+        if (!id.replaceAll("\\", "/").endsWith("/remote-web/browser/transcript.tsx")) return;
+        // Only replace the DOM mount. All production React components and the
+        // public renderTranscript/renderInteractions entry points run unchanged.
+        const mount = /function mount\(element: HTMLElement, node: ReactNode\) \{[\s\S]*?\n\}/;
+        assert.match(source, mount);
+        return source.replace(mount, "function mount(element: HTMLElement, node: ReactNode) { (element as any).rendered = node; }");
+      },
+    }],
+  });
+  try {
+    const renderer = await server.ssrLoadModule("/packages/remote-web/browser/transcript.tsx");
+    const { getToolAction } = await server.ssrLoadModule("/packages/chat-ui/src/tool-display.ts");
+    const element = {};
+    let lastProps;
+    const actions = [];
+    const adapter = new Function("AsterDeskSidebar", "chat", "actions", `
+      const text=value=>value==null?'':String(value);
+      ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
+      let currentSession='test-session',transcript=new Map(),turnState={},models=[],mobilePreferences={},hasMoreHistory=false,loadingHistory=false;
+      let submittedReading=null,transcriptScrollSignature='';
+      const sessions=[], $=()=>chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
+      const loadOlderHistory=()=>actions.push(['history']),openSideAskForMessage=id=>actions.push(['sideask',id]);
+      const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
+      ${mobileSection(script, "function messageText(", "function formatElapsed(")}
+      ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
+      ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}
+      return {render(messages,options={}) {
+        transcript=new Map(messages.map(message=>[message.id,message]));
+        turnState={active:false,startedAt:0,endedAt:0,status:'已完成',...options.turnState};
+        models=options.models||[];mobilePreferences={expandTools:false,...options.preferences};
+        hasMoreHistory=!!options.hasMoreHistory;loadingHistory=!!options.loadingHistory;
+        renderTranscript();
+      },formatMessageTimestamp,messageModelLabel};
+    `)({
+      getToolAction,
+      renderTranscript(target, props) { lastProps = props; renderer.renderTranscript(target, props); },
+    }, element, actions);
+    const render = (messages, options) => {
+      adapter.render(messages, options);
+      return renderToStaticMarkup(element.rendered);
+    };
+    const start = "2026-09-30T10:30:00";
+    const at = seconds => new Date(new Date(start).getTime() + seconds * 1000).toISOString();
+    const row = (id, role, text, extra = {}) => ({ id, role, text, status: "complete", createdAt: at(0), ...extra });
+    const request = row("request", "user", "QUESTION", { modelId: "USER_MODEL_MUST_NOT_SHOW" });
+    const progress = row("progress", "assistant", "PROGRESS", { modelId: "gpt-5.6-sol", providerId: "provider-a", responseDurationMs: 1000, createdAt: at(1) });
+    const tool = (id, seconds, extra = {}) => row(id, "tool", "", { toolName: "Bash", toolStatus: "success", createdAt: at(seconds), ...extra });
+    const final = row("final", "assistant", "FINAL_ANSWER", { createdAt: at(7), responseDurationMs: 1000 });
+    const messages = [request, progress, tool("bash-1", 3), tool("bash-2", 4), final];
+    const ordered = (html, tokens) => {
+      let previous = -1;
+      for (const token of tokens) {
+        const index = html.indexOf(token);
+        assert.ok(index > previous, `${token} must exist after the previous transcript item`);
+        previous = index;
+      }
+    };
+    const completed = render(messages);
+    ordered(completed, ['data-message-id="request"', 'class="turn-process', "用时8秒", 'data-message-id="final"', "FINAL_ANSWER"]);
+    assert.match(completed, /3 个步骤/, "the final answer is excluded, each tool and intermediate response is counted");
+    assert.doesNotMatch(completed, /PROGRESS|data-message-id="bash-1"/, "completed process details start collapsed");
+    assert.match(completed, /message-meta-model">GPT-5\.6 Sol</, "the conclusion inherits the recorded assistant model");
+    assert.doesNotMatch(completed, /USER_MODEL_MUST_NOT_SHOW/);
+    const timestamp = adapter.formatMessageTimestamp(final.createdAt);
+    assert.ok(completed.includes(`dateTime="${timestamp.dateTime}"`) || completed.includes(`datetime="${timestamp.dateTime}"`));
+    assert.ok(completed.includes(timestamp.short), "recorded message time is rendered");
+    assert.equal(adapter.formatMessageTimestamp(start, new Date("2026-09-30T12:00:00").getTime()).short, "今天 10:30");
+    assert.equal(adapter.formatMessageTimestamp("invalid"), null);
+    assert.match(completed, /class="message-meta-sideask"/, "completed answers expose Side Ask");
+    lastProps.onSideAsk("final");
+    lastProps.onHistory();
+    assert.deepEqual(actions, [["sideask", "final"], ["history"]], "the client supplies working action callbacks");
+    assert.equal(typeof lastProps.loadAttachmentImage, "function", "authenticated attachment loader reaches React");
+
+    const expanded = render(messages, { preferences: { expandTools: true } });
+    ordered(expanded, ["PROGRESS", 'id="tools-bash-1"', 'data-message-id="bash-1"', 'data-message-id="bash-2"', "FINAL_ANSWER"]);
+    assert.match(expanded, /aria-expanded="true" aria-controls="tools-bash-1"/);
+    assert.match(expanded, /已运行命令/);
+    assert.doesNotMatch(expanded, /tool-activity-count/, "step totals belong to the turn, not each tool batch");
+    const separated = render([request, tool("batch-a", 1), tool("batch-b", 2), row("between", "assistant", "BETWEEN"), tool("batch-c", 3), final], { preferences: { expandTools: true } });
+    ordered(separated, ['id="tools-batch-a"', 'data-message-id="batch-a"', 'data-message-id="batch-b"', "BETWEEN", 'id="tools-batch-c"', 'data-message-id="batch-c"']);
+    assert.equal((separated.match(/class="tool-activity-group/g) || []).length, 2, "only consecutive tools share a disclosure");
+    assert.match(separated, /4 个步骤/);
+
+    const live = render([request, tool("running", 1, { toolStatus: "running" }), { ...final, status: "streaming" }], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000 } });
+    ordered(live, ['class="turn-process', "用时2秒", "正在运行命令", "FINAL_ANSWER"]);
+    assert.doesNotMatch(live, /class="message-meta-sideask"/, "streaming replies cannot start Side Ask");
+    const frozen = render(messages, { turnState: { startedAt: 1000, endedAt: 3000, visibleEndedAt: 3000 } });
+    assert.match(frozen, /用时2秒/, "recorded visible completion wins over history duration");
+    const compacting = render([], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000, status: "正在压缩上下文…", activity: "compaction" } });
+    assert.match(compacting, /正在压缩上下文…/);
+    assert.match(compacting, /用时2秒/);
+    assert.match(render(messages, { turnState: { startedAt: 1000, endedAt: 3000, status: "上下文压缩完成", activity: "compaction" } }), /用时2秒/);
+    for (const status of ["已停止", "发送失败"]) {
+      const interrupted = render(messages, { turnState: { status } });
+      ordered(interrupted, ['class="turn-process', "PROGRESS", "FINAL_ANSWER"]);
+      assert.doesNotMatch(interrupted, /class="message-meta-sideask"/, "interrupted responses remain process details rather than completed conclusions");
+    }
+
+    const ownModel = render([request, progress, { ...final, modelId: "gpt-6-astra", providerId: "provider-b" }], { models: [
+      { modelId: "gpt-6-astra", providerId: "provider-a", label: "WRONG_ACCOUNT" },
+      { modelId: "gpt-6-astra", providerId: "provider-b", label: "gpt-6-astra" },
+    ] });
+    assert.match(ownModel, /message-meta-model">GPT-6 Astra</);
+    assert.doesNotMatch(ownModel, /WRONG_ACCOUNT/);
+    const thinking = row("thinking", "assistant", "", { thinking: "PRIVATE_THINKING" });
+    assert.doesNotMatch(render([request, thinking, final]), /data-message-id="thinking"|PRIVATE_THINKING|已思考/);
+    const internal = row("internal", "assistant", "<environment_context>PRIVATE_CONTEXT</environment_context>");
+    assert.doesNotMatch(render([request, internal, final]), /PRIVATE_CONTEXT/);
+
+    const queued = render([row("queued-image", "user", "", { status: "queued", attachments: [
+      { id: "image", name: "phone.png", mimeType: "image/png" },
+      { id: "file", name: "notes.txt", mimeType: "text/plain" },
+    ] })]);
+    assert.match(queued, /data-message-id="queued-image"/);
+    assert.match(queued, /已加入队列/);
+    assert.match(queued, /class="remote-image-thumbnail"[^>]*aria-label="正在加载 phone\.png"[^>]*aria-busy="true"/);
+    assert.match(queued, /附件 · notes\.txt/);
+    assert.doesNotMatch(queued, /<img/, "pending image previews must not invent an unauthenticated URL");
+    const markdown = render([request, { ...final, text: "**BOLD_TEXT**\n\n```js\nconst safe = 1;\n```\n\n| 方案 | 可行性 | 说明 |\n| --- | :---: | ---: |\n| A | yes | detail |\n\n<script>unsafe()</script>\n\n[bad](javascript:alert(1)) ![remote](https://example.invalid/image.png)" }]);
+    assert.match(markdown, /<strong>BOLD_TEXT<\/strong>/);
+    assert.match(markdown, /<pre>/);
+    assert.match(markdown, /class="table-wrap"><table>/);
+    assert.match(markdown, /<th>方案<\/th><th style="text-align:center">可行性<\/th><th style="text-align:right">说明<\/th>/);
+    assert.doesNotMatch(markdown, /<script>|href="javascript:|<img/);
+    assert.match(render([], { hasMoreHistory: true, loadingHistory: true }), /class="history-load" disabled=""[^>]*>正在加载…/);
+
+    // The reader's disclosure toggles remain production state updates; SSR
+    // covers both initial preferences without replacing any child component.
+    const source = await readFile(new URL("../../../../packages/remote-web/browser/transcript.tsx", import.meta.url), "utf8");
+    assert.match(source, /onToggle=\{\(\) => setOpen\(!open\)\}/);
+    assert.match(source, /onClick=\{\(\) => props\.onSideAsk\(message\.id\)\}/);
+    assert.match(source, /permissionMode:mode/);
+    for (const allowedDecisions of [["allow-once"], ["allow-session"], ["deny"]]) {
+      renderer.renderInteractions(element, { item: { key: "approval", type: "approval", request: { id: "approval", allowedDecisions } }, queued: 0, busy: false, connected: true, resolve: async () => true, onError: assert.fail });
+      const html = renderToStaticMarkup(element.rendered);
+      for (const [decision, label] of [["allow-once", "允许一次"], ["allow-session", "允许本次对话"], ["deny", "拒绝"]]) {
+        assert.equal(html.includes(`>${label}</button>`), allowedDecisions.includes(decision), `approval action ${decision} follows allowed decisions`);
+      }
+    }
+    renderer.renderInteractions(element, { item: { key: "plan", type: "approval", request: { id: "plan", kind: "plan", allowedPermissionModes: ["ask", "accept-edits", "auto"] } }, queued: 1, busy: false, connected: true, resolve: async () => true, onError: assert.fail });
+    const plan = renderToStaticMarkup(element.rendered);
+    assert.match(plan, /批准执行计划/);
+    assert.match(plan, /type="radio"[^>]*checked=""[^>]*value="ask"/);
+    assert.match(plan, /value="accept-edits"/);
+    assert.match(plan, /value="auto"/);
+    for (const multiSelect of [false, true]) {
+      renderer.renderInteractions(element, { item: { key: "input", type: "input", request: { id: "input", questions: [{ id: "q", question: "继续吗", options: ["继续", "停止"], multiSelect }] } }, queued: 0, busy: false, connected: true, resolve: async () => true, onError: assert.fail });
+      assert.match(renderToStaticMarkup(element.rendered), new RegExp(`role="${multiSelect ? "checkbox" : "radio"}"`));
+    }
+    const sidebar = await server.ssrLoadModule("/packages/remote-web/browser/sidebar.tsx");
+    const sidebarActions = [], sidebarElement = {};
+    let sidebarProps;
+    const sidebarApi = new Function("AsterDeskSidebar", "element", "actions", `
+      const sessions=[{id:'session-a',title:'PHONE_SESSION',status:'running'}],currentSession='session-a',$=()=>element;
+      const selectSession=session=>actions.push(['select',session.id]),deleteSession=session=>actions.push(['delete',session.id]),decorateSessionRows=()=>{};
+      ${mobileSection(script, "let sidebarSnapshot=null;", "function renderProjectSelect(")}
+      sidebarSnapshot={version:1,pinned:['session-a'],projects:[],sessions:[]};
+      return renderProjects;
+    `)({ renderSidebar(target, props) { sidebarProps = props; sidebar.renderSidebar(target, props); } }, sidebarElement, sidebarActions);
+    sidebarApi();
+    const sidebarHtml = renderToStaticMarkup(sidebarElement.rendered);
+    assert.match(sidebarHtml, /PHONE_SESSION/);
+    assert.equal((sidebarHtml.match(/class="sidebar-section-chevron"[^>]*viewBox="0 0 24 24"[^>]*><path d="m6 9 6 6 6-6"/g) || []).length, 2, "project and session sections render centered expanded SVG chevrons");
+    for (const section of ["projects", "sessions"]) {
+      assert.match(sidebarHtml, new RegExp(`aria-expanded="true" aria-controls="mobile-sidebar-${section}-content"`), "expanded section controls identify their content");
+      assert.match(sidebarHtml, new RegExp(`id="mobile-sidebar-${section}-content"`));
+    }
+    assert.match(sidebarHtml, /class="mobile-row-delete" aria-label="删除会话 PHONE_SESSION"/);
+    assert.doesNotMatch(sidebarHtml, /swipe-pin|取消置顶/, "flat phone rows expose deletion without the retired pin action");
+    assert.deepEqual(sidebarProps.snapshot, { version: 1, pinned: [], projects: [], sessions: ['session-a'] }, "the phone uses the shared flat session list");
+    sidebarProps.onSelect('session-a');
+    sidebarProps.onDelete('session-a');
+    assert.deepEqual(sidebarActions, [['select', 'session-a'], ['delete', 'session-a']]);
+    assertMobileSidebarSwipe(script);
+    await assertMobileQueueActions(script);
+  } finally {
+    await server.close();
+  }
+}
+
+// The queue remains an imperative DOM surface. Run its actual event handlers
+// against a small DOM boundary and record the real RPC payloads.
+async function assertMobileQueueActions(script) {
+  class Element {
+    children = []; dataset = {}; attributes = {}; className = ""; textContent = ""; value = "";
+    hidden = false; disabled = false; closed = false;
+    append(...children) { this.children.push(...children); }
+    appendChild(child) { this.append(child); return child; }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute(key, value) { this.attributes[key] = value; }
+    addEventListener() {}
+    showModal() {}
+    focus() {}
+    close() { this.closed = true; }
+    remove() {}
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [
+        ...((selector.startsWith(".") ? child.className.split(" ").includes(selector.slice(1)) : child.tag === selector) ? [child] : []),
+        ...child.querySelectorAll(selector),
+      ]);
+    }
+  }
+  const stack = new Element(), body = new Element(), calls = [], notices = [];
+  const document = { body, createElement: tag => Object.assign(new Element(), { tag }) };
+  const queued = { id: "queued", queuedInput: { text: "QUESTION\nSECOND LINE", attachmentNames: ["phone.png"] } };
+  const message = { id: "queued-row", role: "user", turnId: queued.id, text: queued.queuedInput.text, status: "queued" };
+  const api = new Function("document", "stack", "call", "notices", "initial", "message", `
+    ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
+    const currentSession='test-session',transcript=new Map([[message.id,message]]),$=()=>stack;
+    let queuedTurns=[initial],renderCount=0;
+    const syncComposerInset=()=>{},renderTranscript=()=>renderCount++,showToast=value=>notices.push(value);
+    const updateQueuedTurn=turn=>{queuedTurns=queuedTurns.map(item=>item.id===turn.id?turn:item);renderQueue()};
+    const removeQueuedTurn=id=>{queuedTurns=queuedTurns.filter(item=>item.id!==id);renderQueue()};
+    ${mobileSection(script, "function queuedTurnCopy(", "function interactionKey(")}
+    return {renderQueue,prioritizeQueuedTurn,renderCount:()=>renderCount};
+  `)(document, stack, async (method, payload) => {
+    calls.push([method, payload]);
+    return { turn: { ...queued, queuedInput: { ...queued.queuedInput, text: payload.text ?? queued.queuedInput.text } } };
+  }, notices, queued, message);
+  api.renderQueue();
+  assert.equal(stack.hidden, false);
+  assert.equal(stack.querySelectorAll(".queue-copy")[0].textContent, "[附件] QUESTION SECOND LINE");
+  assert.match(stack.querySelectorAll(".queue-copy")[0].title, /附件：phone\.png/);
+  const buttons = stack.querySelectorAll("button");
+  assert.deepEqual(buttons.map(button => button.textContent), ["⠿", "编辑", "取消"]);
+  buttons[1].onclick();
+  const dialog = body.children[0];
+  assert.equal(dialog.querySelectorAll("textarea")[0].value, queued.queuedInput.text);
+  dialog.querySelectorAll("textarea")[0].value = "EDITED QUESTION";
+  assert.equal(dialog.querySelectorAll("p")[0].textContent, "原附件将保留");
+  await dialog.querySelectorAll("button").find(button => button.textContent === "保存").onclick();
+  assert.deepEqual(calls.shift(), ["turn/edit", { turnId: "queued", text: "EDITED QUESTION" }]);
+  assert.equal(message.text, "EDITED QUESTION");
+  assert.equal(dialog.closed, true);
+  await api.prioritizeQueuedTurn(queued);
+  assert.deepEqual(calls.shift(), ["turn/prioritize", { turnId: "queued" }]);
+  await stack.querySelectorAll("button").find(button => button.textContent === "取消").onclick();
+  assert.deepEqual(calls.shift(), ["turn/cancel", { turnId: "queued" }]);
+  assert.equal(message.status, "canceled");
+  assert.equal(stack.hidden, true);
+  assert.equal(stack.children.length, 0);
+  assert.ok(api.renderCount() >= 2, "queue edits and cancellation refresh the transcript");
+}
+
+function assertMobileSidebarSwipe(script) {
+  const handlers = new Map(), classes = new Set(), styles = new Map(), captures = [], scheduled = [];
+  const row = {
+    dataset: {},
+    classList: { contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name) },
+    style: { setProperty: (key, value) => styles.set(key, value), removeProperty: key => styles.delete(key) },
+    setPointerCapture: id => captures.push(id),
+    addEventListener: (type, handler) => handlers.set(type, handler),
+  };
+  const api = new Function("document", "setTimeout", `
+    let openSwipeRow=null;
+    const closeSwipeRow=target=>{const row=target||openSwipeRow;if(row)row.classList.remove('open');if(row===openSwipeRow)openSwipeRow=null};
+    ${mobileSection(script, "function bindListSwipe(){", "/* 会话页头部的状态行")}
+    return bindListSwipe;
+  `)({ querySelectorAll: () => [row] }, callback => scheduled.push(callback));
+  api(); api();
+  assert.equal(row.dataset.swipeBound, "1");
+  const event = (x, y = 0) => ({ pointerId: 1, pointerType: "touch", clientX: x, clientY: y });
+  handlers.get("pointerdown")(event(100));
+  handlers.get("pointermove")(event(98, 30));
+  handlers.get("pointerup")(event(98, 30));
+  assert.equal(captures.length, 0, "vertical scrolling must retain native pointer ownership");
+  assert.equal(classes.has("open"), false);
+  handlers.get("pointerdown")(event(100));
+  assert.equal(captures.length, 0, "a tap must reach the session button");
+  handlers.get("pointermove")(event(61));
+  assert.deepEqual(captures, [1]);
+  assert.equal(styles.get("--shift"), "-39px");
+  handlers.get("pointerup")(event(61));
+  assert.equal(classes.has("open"), true, "a swipe beyond halfway reveals the delete action");
+  assert.equal(styles.has("--shift"), false);
+  const click = () => {
+    let prevented = false, stopped = false;
+    handlers.get("click")({ preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => { stopped = true; } });
+    return [prevented, stopped];
+  };
+  assert.deepEqual(click(), [true, true], "the synthetic click after a drag must not select a session");
+  scheduled.splice(0).forEach(callback => callback());
+  assert.deepEqual(click(), [true, true], "tapping an open row closes its actions");
+  assert.equal(classes.has("open"), false);
+  assert.deepEqual(click(), [false, false], "closed rows allow ordinary session selection");
+  handlers.get("pointerdown")(event(100));
+  handlers.get("pointermove")(event(63));
+  handlers.get("pointerup")(event(63));
+  assert.equal(classes.has("open"), false, "a swipe below halfway leaves actions closed");
+}

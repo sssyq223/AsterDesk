@@ -33,6 +33,10 @@ let sessionHookInstalled = false;
 let activeRelay: AuthenticatedProxyRelay | null = null;
 let relayUpstreamHref: string | null = null;
 
+export async function resolveSystemProxy(url: string): Promise<string> {
+  return session.defaultSession.resolveProxy(url);
+}
+
 export function currentNetworkProxy(): NetworkProxySettings {
   return applied;
 }

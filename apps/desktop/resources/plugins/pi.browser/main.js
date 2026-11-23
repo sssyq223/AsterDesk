@@ -14,6 +14,11 @@ const ACTIONS = [
   "evaluate",
   "console",
   "cdp",
+  "capabilities",
+  "wait",
+  "hover",
+  "press",
+  "viewport",
 ];
 
 // Read-only actions that stay available in Plan and Goal modes (ADR 0211).
@@ -43,11 +48,22 @@ async function withPage(result) {
   }
 }
 
+// Waiting verifies an explicit observable condition, never repeats a mutation.
+async function waitAfter(args, result) {
+  if (!args?.waitFor) return result;
+  try {
+    return { ...result, verification: await pi.browser.automation({ ...args.waitFor, action: "wait" }) };
+  } catch (error) {
+    return { ...result, ok: false, actionDispatched: true, verificationError: String(error?.message ?? error),
+      recovery: "The action was already dispatched. Inspect the page before deciding whether to retry." };
+  }
+}
+
 export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Drive AsterDesk's work-panel browser via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
+      "Control this conversation's browser tab. Start with snapshot; use its current uids for click/fill/hover and capabilities to check input support. Click and fill return a fresh accessibility snapshot by default. Add waitFor to verify an expected selector, visible text or exact URL in the same call; actionDispatched means the action happened even if verification failed: inspect before retrying. Use wait for delayed page changes, press for supported keys (current page focus; fill does not focus), viewport for precise dimensions/DPR/mobile/touch or reset:true to restore panel size. Viewport does not change the user agent. Background webview supports synthetic click/fill but no hover, key events or raw Input; do not retry those or bringToFront after a capability error. Native background input preserves foreground focus. Session targets stay independent of the visible panel. Use evaluate/allowlisted cdp only when dedicated actions do not suffice; screenshot and console are available. Use BrowserPreview for workspace HTML live reload. Include a short title in the user's language describing the intended step, without private input or unverified success claims.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -56,18 +72,23 @@ export async function onLoad() {
         action: {
           type: "string",
           enum: ACTIONS,
-          description: "Operation to run against the visible work-panel guest.",
+          description: "Operation on the calling conversation's browser tab, not the globally visible page.",
         },
-        url: { type: "string", description: "http(s) URL for action=navigate." },
+        title: {
+          type: "string",
+          maxLength: 120,
+          description: "Short user-facing purpose of this step, in the user's language (for example: Open the account menu). Plain text; no code, URLs, secrets or unverified success claims. Display metadata only; it does not change the action.",
+        },
+        url: { type: "string", description: "http(s) URL for navigate; exact expected URL for wait." },
         path: {
           type: "string",
           description: "Workspace-relative HTML file for action=navigate.",
         },
         uid: {
           type: "string",
-          description: "Snapshot uid (e1, e2, …) for click/fill.",
+          description: "Opaque uid from this tab's latest snapshot for click/fill/hover; never reuse another conversation's uid.",
         },
-        text: { type: "string", description: "Text to type for action=fill." },
+        text: { type: "string", description: "Value for fill; expected rendered text substring for wait." },
         expression: {
           type: "string",
           description: "JavaScript for action=evaluate.",
@@ -90,6 +111,23 @@ export async function onLoad() {
           description: "For click/fill, include a fresh accessibility snapshot in the same result (default true).",
           default: true,
         },
+        key: { type: "string", enum: ["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Space"] },
+        shift: { type: "boolean", description: "Hold Shift for action=press (for example Shift+Tab)." },
+        selector: { type: "string", description: "CSS selector for action=wait; combine with text to constrain it to the matched element." },
+        state: { type: "string", enum: ["visible", "hidden"], description: "Selector condition for action=wait (default visible)." },
+        timeoutMs: { type: "integer", minimum: 0, maximum: 15000, description: "Wait limit; default 5000ms. Zero checks once." },
+        waitFor: {
+          type: "object", additionalProperties: false,
+          description: "Optional postcondition for click/fill/hover/press. Conditions are combined with AND. Failure does not undo or repeat the action.",
+          properties: { selector: { type: "string" }, text: { type: "string" }, url: { type: "string" },
+            state: { type: "string", enum: ["visible", "hidden"] }, timeoutMs: { type: "integer", minimum: 0, maximum: 15000 } },
+        },
+        width: { type: "integer", minimum: 240, maximum: 3840, description: "Viewport width in CSS pixels." },
+        height: { type: "integer", minimum: 240, maximum: 3840, description: "Viewport height in CSS pixels." },
+        deviceScaleFactor: { type: "number", minimum: 1, maximum: 4 },
+        mobile: { type: "boolean", description: "Mobile layout emulation; user agent remains unchanged." },
+        touch: { type: "boolean", description: "Touch capability emulation; defaults to mobile." },
+        reset: { type: "boolean", description: "For viewport: restore the actual panel viewport and disable touch emulation." },
       },
       required: ["action"],
     },
@@ -123,30 +161,44 @@ export async function onLoad() {
             images: [{ mimeType: shot.mimeType, data: shot.data }],
           });
         }
+        case "capabilities":
+        case "viewport":
+        case "wait":
+          return withPage({ ok: true, action, result: await pi.browser.automation({ ...args, action }) });
+        case "hover":
+        case "press": {
+          const result = await pi.browser.automation({ ...args, action });
+          const verified = await waitAfter(args, { ok: true, action, result });
+          if (args?.snapshotAfter === false) return withPage(verified);
+          try { return withPage({ ...verified, ...(await pi.browser.snapshot()) }); }
+          catch (error) { return withPage({ ...verified, snapshotError: String(error?.message ?? error) }); }
+        }
         case "click": {
           const pointer = await pi.browser.click({ uid: String(args?.uid ?? "") });
+          const verified = await waitAfter(args, { ok: true, action, uid: args?.uid, pointer });
           if (args?.snapshotAfter !== false) {
             try {
-              return withPage({ ok: true, action, uid: args?.uid, pointer, ...(await pi.browser.snapshot()) });
+              return withPage({ ...verified, ...(await pi.browser.snapshot()) });
             } catch (error) {
-              return withPage({ ok: true, action, uid: args?.uid, pointer, snapshotError: String(error?.message ?? error) });
+              return withPage({ ...verified, snapshotError: String(error?.message ?? error) });
             }
           }
-          return withPage({ ok: true, action, uid: args?.uid, pointer });
+          return withPage(verified);
         }
         case "fill": {
           await pi.browser.fill({
             uid: String(args?.uid ?? ""),
             text: String(args?.text ?? ""),
           });
+          const verified = await waitAfter(args, { ok: true, action, uid: args?.uid });
           if (args?.snapshotAfter !== false) {
             try {
-              return withPage({ ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) });
+              return withPage({ ...verified, ...(await pi.browser.snapshot()) });
             } catch (error) {
-              return withPage({ ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) });
+              return withPage({ ...verified, snapshotError: String(error?.message ?? error) });
             }
           }
-          return withPage({ ok: true, action, uid: args?.uid });
+          return withPage(verified);
         }
         case "evaluate":
           return withPage({

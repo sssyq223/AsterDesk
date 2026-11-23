@@ -8,6 +8,21 @@ in private plugin settings, and refreshes an active theme without selecting a
 new theme or reloading the renderer. It never accepts stylesheet text, URLs,
 selectors, images, fonts, or arbitrary property names.
 
+## SessionTask transcript labels
+
+Desktop recognizes the session-orchestrator plugin's `SessionTask` actions in
+both standalone tool rows and collapsed activity groups. `models`, `spawn`,
+`send`, `status`, `list`, `result`, `wait`, `supervise`, `accept`, and `cancel`
+use localized operation labels for running and settled calls. A settled spawn
+label describes starting a worker, not completing the worker's task; a settled
+wait describes ending the wait, not task success.
+
+The collapsed suffix uses a bounded task title (or task brief), sent message,
+or review note where applicable. Model/provider keys, session/message IDs,
+flags, and raw argument objects stay in expanded details. Object and serialized
+arguments have the same presentation. This is display-only: it does not alter
+arguments, receipts, execution status, or native `Task` topology classification.
+
 ## 1. Design principles
 
 1. Small and stable
@@ -49,6 +64,7 @@ type PluginAppearance = {
   base: "light" | "dark" | "system"  // palette the preference resolves to
   locale: string       // active language tag (e.g. "en", "zh-CN")
   pluginTheme: { id: string; base: "light" | "dark"; css: string } | null
+  agentCursor?: { fill: string; stroke: string } // literal user-bubble HEX palette; older hosts omit it
 }
 ```
 
@@ -627,6 +643,40 @@ pi.shell.openExternal(url: string): Promise<void>
 hrefs (D330 / ADR 0168). Other schemes fail with `INVALID_ARGUMENT`.
 
 ### browser (requires `browser.cdp`)
+
+The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
+
+- `{ action: "capabilities" }`: current input mode, pointer/keyboard support,
+  synthetic click support, supported keys and target-local viewport settings.
+- `{ action: "hover", uid }`: hover the latest snapshot element using admitted
+  pointer input; unavailable for background webviews.
+- `{ action: "press", key, shift? }`: paired key events to the existing active
+  element, using the same foreground/native-background admission as raw Input.
+  Keys: Enter, Tab, Escape, Backspace, Delete, ArrowLeft/Right/Up/Down, Home, End,
+  Space. Fill does not focus the field.
+- `{ action: "wait", selector?, text?, url?, state?, timeoutMs? }`: AND-combined
+  CSS selector visibility, rendered text substring and exact URL. At least one
+  condition is required. `state` is visible (default) or hidden (requires selector).
+  Limit: 0–15000 ms, default 5000. A matched result includes URL, readyState and
+  elapsedMs; timeout/evaluation failures reject. Zero performs one check.
+- `{ action: "viewport", width, height, deviceScaleFactor?, mobile?, touch? }`
+  or `{ action: "viewport", reset: true }`: dimensions 240–3840 CSS pixels, DPR
+  1–4 (default 1); mobile defaults false and touch defaults to mobile. UA remains
+  unchanged. Explicit reset restores panel metrics and disables emulated touch.
+
+All calls retain trusted invocation session routing. A payload cannot choose a
+different session/target. No raw Emulation methods are added to the CDP allowlist.
+Viewport state belongs to the live target, survives ordinary navigation, and is
+cleared before controlled debugger detachment or when the target is destroyed.
+Concurrent viewport changes reject with BUSY; partial failure restores the previous
+configuration or reports a restoration failure. Snapshots include input capabilities.
+
+The bundled Browser tool exposes these actions plus optional `waitFor` on
+click/fill/hover/press. Failed postconditions return `ok:false`,
+`actionDispatched:true` and `verificationError`; the mutation is never retried.
+Existing methods, permissions, persisted browser partition and Plan-safe action
+allowlist remain unchanged. See [bounded automation ADR](../../adr/browser-bounded-automation.md).
+
 ```ts
 pi.browser.navigate(input: { url?: string; path?: string }): Promise<BrowserState | null>
 pi.browser.action(input: { action: "back" | "forward" | "reload" | "stop" }): Promise<void>
@@ -649,6 +699,16 @@ the guest cannot cover chat/composer. `cdp` is deny-by-default; cookie,
 storage, target, and network-interception methods fail with
 `PERMISSION_DENIED`. Session identity for agent calls comes from the in-flight
 `plugins.execute` `sessionId`, not from plugin arguments (D333 / ADR 0170).
+
+Browser automation must preserve the user's keyboard focus, including when
+the agent's own page is visible beside the composer. `fill` writes directly
+to the resolved element and dispatches input/change without calling DOM focus.
+Foreground protocol input is allowed only when the owner window and guest
+already have user focus; visibility alone grants no focus capability. Owned
+native guests without focus use target-local emulation. Owned webviews without
+focus use supported synthetic DOM clicks and targeted fill, while raw keyboard
+input and bring-to-front fail with `BROWSER_INPUT_FOCUS_FAILED`. Never restore
+focus after an operation by stealing it back from a newer user selection.
 
 `getHistory` returns newest-first entries explicitly recorded by the host, with
 text and images interleaved in capture order. Content written through

@@ -21,6 +21,7 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerPullsIpc } from "./pulls-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
+import { registerManualContinuationIpc } from "./manual-continuation-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
@@ -50,6 +51,7 @@ export type RegisterIpcDependencies = {
    * unchanged. Null until the router is wired (and in tests).
    */
   getBackendRouter?: () => BackendRouter | null;
+  drainSessionCollaboration: () => Promise<void>;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
   activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
@@ -140,6 +142,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     finishTurn,
     lockAbortReason,
     finishApprovedExecution,
@@ -232,6 +235,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   const assistant = dependencies.assistantController as ReturnType<typeof createAssistantController> | undefined;
   if (assistant) {
     for (const [channel, action] of [
+      [IPC.invoke.assistantReminder, (input: unknown) => assistant.reminderFromUi(input)],
       [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],
       [IPC.invoke.assistantOpen, (value: any) => assistant.open(value)],
       [IPC.invoke.assistantRestart, (value: any) => assistant.restart(value)],
@@ -251,11 +255,14 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerNotificationIpc({
     registrar,
     getHost,
-    getMainWindow,
-    getViewingSessionId: getNotificationViewingSessionId,
     setViewingSessionId: setNotificationViewingSessionId,
-    sendToRenderer,
     refreshTaskbarBadge,
+    showNativeNotification: dependencies.showNativeNotification,
+  });
+  registerManualContinuationIpc({
+    registrar, getHost, getViewingSessionId: getNotificationViewingSessionId,
+    drain: dependencies.drainSessionCollaboration,
+    onChanged: () => sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" }),
   });
   registerSessionIpc({
     registrar,
@@ -271,6 +278,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichSession,
     acquireSessionOperation,
     stripWinLongPrefix,
+    releaseBrowserSession: (sessionId) => browserHost.disposeSession(sessionId),
   });
   registerSettingsIpc({
     registrar,
@@ -382,6 +390,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     acquireSessionOperation,
     finishTurn,
     lockAbortReason,

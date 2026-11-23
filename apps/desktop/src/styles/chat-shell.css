@@ -1,40 +1,3 @@
-/*
-  User bubble. The wrap constraint lives on the column alone. `max-content`
-  (not `fit-content`) sizes to the prompt instead of the available stretch;
-  a percentage max-width on this plate used to inflate short chip+text
-  turns to the 82%/600px ceiling. Stacking percentage max-widths on both
-  (78% × 78%) is what previously wrapped short prompts at ~60% of the
-  thread width.
-*/
-.message-row.user .message-bubble,
-.message-row.session-message .message-bubble {
-  width: max-content;
-  max-width: 100%;
-  border-radius: var(--radius-md);
-  padding: 10px 15px;
-  font-size: var(--text-base);
-  line-height: var(--leading-chat);
-}
-
-/* Keep selected user text readable against the intentionally black bubble.
-   The global selection foreground follows the page theme and can become
-   nearly black on this dark message surface. */
-.message-row.user .message-bubble {
-  background: var(--appearance-user-bg, var(--ds-user-message-bg));
-  color: var(--appearance-user-fg, var(--ds-user-message-fg));
-}
-
-.message-row.user .message-bubble::selection,
-.message-row.user .message-bubble *::selection {
-  background: #858585;
-  color: #202124;
-}
-
-.message-row.assistant {
-  padding-top: 6px;
-  padding-bottom: 14px;
-}
-
 .drag {
   -webkit-app-region: drag;
 }
@@ -230,6 +193,14 @@
   display: none;
 }
 
+/* Ordinary in-flow status for the first empty read, never a content mask. */
+.transcript-cold-entry-loading {
+  padding: 20px 0;
+  text-align: center;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+}
+
 /* Floats above the docked composer fade when the user scrolls away from latest */
 .jump-latest-btn {
   position: absolute;
@@ -280,7 +251,14 @@
      main-branch 4px rhythm; ordinary prose/tool rows still use 8px. */
   --runtime-status-gap: 4px;
   box-sizing: border-box;
-  width: min(100%, var(--chat-content-max-width));
+  /* Keep the transcript on the same horizontal band as the docked composer.
+     The dock owns the 20px side rails (`padding: 0 20px 16px`), so the content
+     band is the pane minus those rails. Using `min(100%, cap)` here instead
+     made the transcript box wider than the composer box by 20px per side
+     whenever the pane was narrower than the cap: prose then escaped the input
+     box on the left while the composer kept its gutter. Both boxes now resolve
+     to the identical left/right edge at every pane width. */
+  width: min(100% - 40px, var(--chat-content-max-width));
   margin: 0 auto;
   transition: width var(--chat-width-transition);
   /* Keep the transcript edges on the same width band as the Composer. */
@@ -297,13 +275,20 @@
 /* The minimap stays on the pane's left edge when a side panel narrows the
  * conversation below its readable width. Reserve its rail inside the content
  * band so the first characters never sit underneath the markers. */
+/* A loading label must not grow the sentinel before ResizeObserver follows.
+ * Keep the empty and populated states identical, including narrow locales. */
 .transcript-history-loading {
+  height: 26px;
   min-height: 26px;
   box-sizing: border-box;
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
+  line-height: var(--leading-git-graph);
   text-align: center;
-  padding: 2px 0 12px;
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Change marker: stable timing/reconnect lane geometry. */
@@ -594,7 +579,7 @@
 
 
 /* Conversation minimap: packed stack of dashes on the thread's left edge,
- * centered inside the safe span between titlebar and docked composer. Dense
+ * centered vertically in the conversation pane, independently of the composer. Dense
  * stacks reduce their gap and marker pitch instead of escaping that span.
  * Dashes grow horizontally with a Dock-style falloff driven by --magnify (set
  * from JS), so magnification never reflows the stack. */
@@ -605,8 +590,8 @@
     0px,
     calc((100% - min(100%, var(--chat-content-max-width))) / 2),
   );
-  top: var(--ds-toolbar-height);
-  bottom: calc(var(--composer-dock-height, 200px) + 16px);
+  top: 16px;
+  bottom: 16px;
   z-index: 6;
   display: flex;
   width: 26px;

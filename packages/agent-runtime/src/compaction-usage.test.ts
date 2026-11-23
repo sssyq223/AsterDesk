@@ -61,4 +61,12 @@ describe("compaction usage generations", () => {
     const result = checkpointUsageEntries(entries, checkpoint);
     expect(result[1]).toBe(entries[1]);
   });
+  it("invalidates an old request arriving after installation without clearing the next request", () => {
+    const entries = [entry("snapshot", 10), entry("installed", 30), entry("inflight", 50), entry("fresh", 60, assistant(25_000))];
+    const saved = { ...checkpoint, details: { ...checkpoint.details, usageInvalidMessageIds: ["inflight"] } };
+    const result = checkpointUsageEntries(entries, saved);
+    expect((result[2] as any).message.usage.input).toBe(0);
+    expect(result[3]).toBe(entries[3]);
+    expect((entries[2] as any).message.usage.input).toBe(145_466);
+  });
 });

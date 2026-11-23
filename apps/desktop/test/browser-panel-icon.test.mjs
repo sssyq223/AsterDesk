@@ -35,7 +35,10 @@ test("maximized work panel keeps one tab strip/header and reserves native contro
   assert.doesNotMatch(css, /\.work-panel-tab-browser-icon\s*\{/);
   assert.doesNotMatch(css, /\.work-panel-tab-browser:hover \.work-panel-tab-browser-icon/);
   assert.match(css, /\.work-panel-tab-favicon\s*\{/);
-  assert.match(css, /\.work-panel-tab-browser\s*\{[^}]*width: 180px;[^}]*min-width: 180px;[^}]*max-width: 180px;[^}]*flex: 0 0 180px;/s);
+  assert.match(css, /\.work-panel-tab-browser\s*\{[^}]*width: 180px;[^}]*flex: 0 0 auto;/);
+  assert.match(css, /\.work-panel-tab-strip\s*\{[^}]*--work-panel-tab-max-width: min\(180px, 100%\);/);
+  assert.match(css, /\.work-panel-tab\s*\{[^}]*min-width: min\(92px, var\(--work-panel-tab-max-width\)\);[^}]*max-width: var\(--work-panel-tab-max-width\);/);
+  assert.match(css, /\.work-panel-tab-strip\[data-multiple="true"\]\s*\{[^}]*--work-panel-tab-max-width: min\(180px, max\(48px, calc\(100% - 48px\)\)\);/);
   assert.match(css, /\.app-shell\.work-panel-maximized \.work-panel-header\s*\{/);
   assert.match(chrome, /\.app-shell\.work-panel-maximized\s*\{[^}]*\.work-panel|\.app-shell\.work-panel-maximized/);
 });

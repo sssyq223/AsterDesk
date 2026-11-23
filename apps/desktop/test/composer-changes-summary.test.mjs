@@ -383,3 +383,35 @@ test("showing the target cached summary does not bypass review navigation safety
   f.find("composer-changes-review").props.onClick();
   assert.equal(f.calls.length, 0);
 });
+
+test("paged file-result metadata produces exactly the live change summary", () => {
+  const stats = { version: 1, additions: 47, deletions: 2, complete: true };
+  for (const state of ["active", "rolledBack"]) {
+    for (const binary of [false, true]) {
+      for (const multiPath of [false, true]) {
+        const evidence = change({ state, binary, additions: 47, deletions: 2 });
+        const details = {
+          root: "workspace", path: "src/a.ts", changeStats: { ...stats, binary },
+          review: evidence,
+          ...(multiPath ? { fileChanges: [
+            { root: "workspace", path: "old.ts", changeStats: stats },
+            { root: "external", path: "new.ts", changeStats: stats },
+          ] } : {}),
+        };
+        const live = message({}, { toolName: "PatchEdit", toolResult: {
+          content: [{ type: "text", text: "large body".repeat(1000) }],
+          details: { ...details, review: { ...evidence, hunks: [
+            { header: "@@", lines: [{ type: "add", text: "large diff".repeat(1000) }] },
+          ] } }, isError: false,
+        } });
+        const { hunks, ...metadata } = evidence;
+        const paged = { ...live, displayTruncated: true, toolResult: {
+          content: [{ type: "text", text: "[truncated for display]" }],
+          details: { ...details, review: metadata }, isError: false,
+        } };
+        assert.deepEqual(review.summarizeSessionFileChanges([paged]),
+          review.summarizeSessionFileChanges([live]));
+      }
+    }
+  }
+});

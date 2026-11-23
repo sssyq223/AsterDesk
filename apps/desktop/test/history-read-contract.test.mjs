@@ -42,6 +42,12 @@ test("renderer/preload/session IPC forward both budgets and independent content 
   await h.handlers.get(IPC.invoke.sessionGet)({ id: "s", toolContentLimit: -1, historyByteBudget: 1.5, historyRecordBudget: 0, unrelated: true });
   assert.deepEqual(h.calls[1].input, { id: "s" });
 });
+test("folded display pages opt into deferred host details", async () => {
+  const h = ipcHarness();
+  const read = { conversationLimit: 10, contentLimit: 65536, toolContentLimit: 4096, foldedToolDetails: true };
+  await h.api.getSession("s", read);
+  assert.deepEqual(h.calls, [{ method: "session.get", input: { id: "s", ...read } }]);
+});
 test("exact message read is allowlisted, read-only, validated, and never routed to native persistence", async () => {
   const h = ipcHarness(); assert.ok(IPC_WHITELIST.has("asterdesk/session/getMessage"));
   assert.deepEqual(await h.api.getSessionMessage("s", "m"), { message: null });
@@ -66,9 +72,11 @@ test("inflight history deduplication includes budgets, preview cap and stable ta
   calls.forEach(call => call.resolve({ session: null })); await first;
 });
 test("switch, refresh, earlier/search, and side-ask UI reads retain the old normal-text limit", () => {
-  for (const file of ["../src/stores/slices/session-slice.ts", "../src/stores/slices/transcript-slice.ts", "../src/stores/runtime/transcript-reading-runtime.ts", "../src/components/SideAskPanel.tsx"]) {
+  for (const file of ["../src/stores/slices/session-slice.ts", "../src/stores/slices/transcript-slice.ts", "../src/stores/runtime/transcript-reading-runtime.ts", "../src/components/SideAskPanel.tsx", "../src/components/Sidebar.tsx"]) {
     const source = fs.readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /toolContentLimit: 4096/); assert.match(source, /historyByteBudget: 512 \* 1024/); assert.match(source, /historyRecordBudget: 256/);
+    assert.match(source, /toolContentLimit: 4096/);
+    assert.match(source, /conversationLimit: (10|TRANSCRIPT_CONVERSATION_PAGE_SIZE)/);
+    assert.doesNotMatch(source, /historyByteBudget:|historyRecordBudget:|strictMessageLimit/);
     assert.match(source, /contentLimit: (64 \* 1024|TRANSCRIPT_CONTENT_LIMIT)/);
   }
 });

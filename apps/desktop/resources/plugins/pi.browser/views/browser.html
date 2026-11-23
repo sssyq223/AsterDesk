@@ -203,7 +203,9 @@
       let historySequence = 0;
       let confirmClear = false;
       let currentState = null;
-      let navigationPending = false;
+      let pendingNavigation = null;
+      let startupCurrent = true;
+      let addressEdited = false;
       let inputFocused = false;
       let started = false;
       let locale = "en";
@@ -345,7 +347,7 @@
         external.disabled = !state?.url;
         reload.title = state?.isLoading ? t("stop") : t("reload");
         reload.setAttribute("aria-label", reload.title);
-        if (!inputFocused) input.value = started ? state.url : "";
+        if (!inputFocused || !addressEdited) input.value = started ? state.url : "";
         const icon = typeof state?.favicon === "string" ? state.favicon.trim() : "";
         if (icon) {
           favicon.src = icon;
@@ -375,19 +377,26 @@
       };
 
       const navigate = async (value) => {
-        if (!value || navigationPending) return;
+        if (!value || pendingNavigation?.value === value) return;
+        startupCurrent = false;
+        const request = { value };
         const previous = currentState;
-        navigationPending = true;
+        pendingNavigation = request;
+        addressEdited = false;
         started = true;
         empty.hidden = true;
         reportHole();
-        try { paint(await bridge.invoke("browser.navigate", { url: value })); }
+        try {
+          const state = await bridge.invoke("browser.navigate", { url: value });
+          if (pendingNavigation === request) paint(state);
+        }
         catch {
+          if (pendingNavigation !== request) return;
           started = Boolean(previous?.url && previous.url !== "about:blank");
           paint(previous);
           historyStatus.textContent = t("navigationError");
         }
-        finally { navigationPending = false; }
+        finally { if (pendingNavigation === request) pendingNavigation = null; }
       };
       form.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -399,25 +408,27 @@
         void bridge.invoke("browser.action", { action: reload.title === t("stop") ? "stop" : "reload" });
       });
       external.addEventListener("click", () => void bridge.invoke("browser.openExternal"));
+      input.addEventListener("input", () => { addressEdited = true; });
       input.addEventListener("focus", () => {
         inputFocused = true;
         input.select();
       });
       input.addEventListener("blur", () => {
         inputFocused = false;
+        addressEdited = false;
       });
 
       const observer = new ResizeObserver(reportHole);
       observer.observe(guest);
       window.addEventListener("resize", reportHole);
 
-      bridge.on("browser:state", paint);
+      bridge.on("browser:state", (state) => { startupCurrent = false; paint(state); });
       bridge.on("appearance:changed", setBaseTheme);
       bridge.invoke("app.getAppearance").then(setBaseTheme).catch(() => setBaseTheme(null));
+      if (document.hasFocus() && document.activeElement === document.body) input.focus({ preventScroll: true });
       void bridge.invoke("browser.getState").then((state) => {
-        paint(state);
-        reportHole();
-      });
+        if (startupCurrent) paint(state);
+      }).catch(() => {});
       applyCopy();
       void updateHistory();
       window.addEventListener("focus", () => { if (!started) void updateHistory(); });

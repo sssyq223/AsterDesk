@@ -13,7 +13,7 @@ const captureRig = read("../src/capture/capture-rig.ts");
 const main = read("../src/main.tsx");
 const windowControls = read("../src/components/WindowControls.tsx");
 const pulls = read("../src/pages/PullRequestsPage.tsx");
-const messages = read("../src/styles/messages.css");
+const messages = read("../../../packages/chat-ui/src/messages.css");
 
 test("screenshot fixtures stay out of the production App bundle", () => {
   // App only mounts the tiny automation surface; the fixtures are a separate

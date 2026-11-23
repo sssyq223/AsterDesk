@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const css = readFileSync(new URL('../src/styles/chat-readability.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../../packages/chat-ui/src/readability.css', import.meta.url), 'utf8');
 const entry = readFileSync(new URL('../src/styles/globals.css', import.meta.url), 'utf8');
 test('readability styles load after feature styles and before responsive rules', () => {
   assert.ok(entry.indexOf('./chat-readability.css') > entry.indexOf('./theme-overrides.css'));
@@ -11,7 +11,10 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.match(css, /font-size: var\(--text-base\)/);
   assert.match(css, /font-size: var\(--text-sm\)/);
   assert.match(css, /font-family: var\(--font-sans\)/);
-  assert.doesNotMatch(css, /\.tool-row-head\.is-run \.tool-row-summary[\s\S]*?font-family:\s*var\(--font-mono\)/);
+  const runSummary = css.match(/\.thread-content \.tool-row-head\.is-run \.tool-row-summary\s*\{([^}]*)\}/)?.[1];
+  assert.ok(runSummary, 'run summary typography rule');
+  assert.match(runSummary, /font-family:\s*var\(--font-sans\)/);
+  assert.doesNotMatch(runSummary, /font-family:\s*var\(--font-mono\)/);
   assert.doesNotMatch(css, /font-size:\s*\d+px/);
   assert.match(css, /--chat-tool-ink: var\(--ds-info\)/);
   assert.match(css, /--chat-tool-heading: var\(--ds-info\)/);
@@ -21,7 +24,7 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.match(css, /\.tool-row-content\.is-error[\s\S]*color: var\(--ds-error\)/);
   assert.match(
     css,
-    /\.thread-content \.tool-row-diff-counts\.diff-counts\s*\{[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-size: var\(--text-base\);[\s\S]*?line-height: var\(--chat-reading-leading\);/,
+    /\.thread-content \.tool-row-head :is\(\.tool-chip, \.tool-row-state,\s*\.tool-row-status, \.tool-row-diff-counts\.diff-counts\)\s*\{[^}]*font-family: var\(--font-sans\);[^}]*font-size: var\(--text-sm\);[^}]*line-height: var\(--leading-normal\);/,
   );
 });
 

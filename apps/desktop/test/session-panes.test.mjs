@@ -40,13 +40,13 @@ test("returning to a session promotes its pane without rebuilding it", () => {
 });
 
 test("retention is bounded and evicts the least recently visible pane", () => {
-  const state = visit(empty, ["a", "b", "c", "d"]);
+  const state = visit(empty, ["a", "b", "c", "d", "e"]);
   assert.equal(state.retainedSessionIds.length, RETAINED_SESSION_PANE_LIMIT);
-  assert.deepEqual(state.retainedSessionIds, ["d", "c", "b"]);
+  assert.deepEqual(state.retainedSessionIds, ["e", "d", "c", "b"]);
   // The evicted pane's transcript goes with it, so a return to `a` is a cold
   // open rather than a reveal of a snapshot with no pane behind it.
   assert.equal(state.retainedTranscripts.a, undefined);
-  assert.equal(Object.keys(state.retainedTranscripts).length, 3);
+  assert.equal(Object.keys(state.retainedTranscripts).length, 4);
 });
 
 test("re-visiting the visible session changes nothing", () => {
@@ -93,7 +93,7 @@ test("the store drops panes wherever it clears the active session", () => {
   // `draftConfiguration` or `selectingSessionId` do not exempt a path.
   const clearing =
     store.match(
-      /activeSessionId: undefined,(?:\n\s*(?:draftConfiguration: null|selectingSessionId: undefined),)*\n\s*messages: \[\],/g,
+      /activeSessionId: undefined,(?:\r?\n\s*(?:draftConfiguration: null|selectingSessionId: undefined),)*\r?\n\s*messages: \[\],/g,
     ) ?? [];
   const releasing = store.match(/\.\.\.clearSessionPanes\(\),/g) ?? [];
   assert.equal(
@@ -114,8 +114,22 @@ test("the visible pane's snapshot follows what it last painted", () => {
 });
 
 test("an evicted session's stream cannot resurrect its pane", () => {
-  const state = visit(empty, ["a", "b", "c", "d"]);
+  const state = visit(empty, ["a", "b", "c", "d", "e"]);
   assert.strictEqual(recordPaneTranscript(state, "a", say("a")), state);
+});
+
+test("repeated four-session rotation preserves every painted snapshot within the bound", () => {
+  const snapshots = Object.fromEntries(["a", "b", "c", "d"].map(id => [id, say(id)]));
+  let state = empty;
+  for (let cycle = 0; cycle < 100; cycle++) {
+    for (const [id, messages] of Object.entries(snapshots)) {
+      state = retainSessionPane(state, id, messages);
+      if (cycle) for (const held of Object.keys(snapshots)) {
+        assert.strictEqual(state.retainedTranscripts[held], snapshots[held]);
+      }
+      assert.ok(state.retainedSessionIds.length <= RETAINED_SESSION_PANE_LIMIT);
+    }
+  }
 });
 
 test("recording the same transcript twice keeps state identity", () => {

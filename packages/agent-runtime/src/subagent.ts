@@ -33,7 +33,6 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   addUsage,
   cumulativeDelta,
-  subagentCanMutate,
   subagentToolsLabel,
   type AgentEventEnvelope,
   type MessageUsage,
@@ -43,6 +42,7 @@ import {
   type UiMessage,
 } from "@asterdesk/shared";
 import { classifyAgentError } from "./agent-errors.js";
+import { withProviderFetchFailure } from "./provider-transport-recovery.js";
 import {
   assistantContent,
   nowIso,
@@ -68,6 +68,18 @@ export const SUBAGENT_WAIT_TOOL_NAME = "TaskWait";
 export const SUBAGENT_LIST_TOOL_NAME = "TaskList";
 /** Stop running delegations (ADR 0089). */
 export const SUBAGENT_STOP_TOOL_NAME = "TaskStop";
+
+/** Shared threshold for the enabled-only prompt and Task description. */
+export const SUBAGENT_DELEGATION_POLICY = "Default to one owner: complete small, bounded tasks directly. Delegate only when the user explicitly requests delegation, independent parallel work has a clear benefit, a broad investigation saves substantial parent context, or the risk warrants an independent review. Multiple files alone are not a reason to delegate; a non-trivial change does not automatically require a reviewer. Never delegate work that needs interaction with the user.";
+
+export function subagentToolsPrompt(): string {
+  return [
+    "## Delegation",
+    SUBAGENT_DELEGATION_POLICY,
+    "When delegation earns its overhead, give each Task a complete, bounded brief, disjoint ownership, and a description for the user. Use explorer for context-heavy investigation, fixer for scoped implementation, and code-reviewer for risk-driven review; these are options, not mandatory phases.",
+    "Task returns immediately. Continue useful independent work rather than waiting unnecessarily; use TaskWait when the result is needed, TaskList for evidence of progress, and TaskStop only to cancel. Do not duplicate the delegate's investigation or perform a second full review by default: integrate its report and verify the relevant interfaces, changed ranges, or unresolved risks. The runtime delivers completed reports even if you stop calling tools.",
+  ].join("\n\n");
+}
 
 /** The report is the only thing that enters the parent's context; keep it
  * from becoming the context problem delegation was supposed to avoid. */
@@ -162,12 +174,10 @@ export function composeSubagentSystemPrompt(options: {
       : subagentToolsLabel(definition);
   const framing = [
     `You are the \"${definition.name}\" subagent inside AsterDesk, working on one task delegated by the main agent.`,
-    `You cannot see the user, ask questions, or delegate further. Finish the task with the tools you have: ${toolList}.`,
-    subagentCanMutate(definition, resolved)
-      ? "You may change files, but only the ones the task is about; leave everything else untouched."
-      : "You have no tools that change files or run commands, so never report an edit you could not have made.",
-    "Your final message is the report the main agent receives when you finish. Make it self-contained: what you did, what you found with exact paths and line numbers, and anything you could not finish.",
-    "Keep the report tight. Report findings, not narration, and never pad it with a summary of your own process.",
+    `You cannot ask the user or delegate further. Available tools: ${toolList}.`,
+    "Tool availability is not permission to change files. Follow the role and delegated scope: investigation and review do not authorize source edits; test/build artifacts and authorized scratch files are allowed when needed. Implementation tasks may change only the scoped files; preserve unrelated work.",
+    "If missing information, permissions or tools block progress, return the useful findings and the exact blocker to the main agent; do not broaden the task or bypass restrictions.",
+    "Return a concise, self-contained report: outcome, supporting paths/line numbers or artifact paths, checks actually run and their results, and unfinished work. Separate observed facts from hypotheses; say when a check was skipped or unavailable. Use only sections that help, without process narration or a mandatory template.",
   ].join("\n");
   return [framing, definition.prompt, ...(options.guidance ?? [])]
     .filter((block) => block.trim().length > 0)
@@ -304,6 +314,7 @@ export class SubagentRun {
   /** Continue the same agent at the failed request; never replay completed tools. */
   private useNextModel(): boolean {
     if (this.runSignal().aborted || !this.streamError || this.streamError.code === "TURN_ABORTED") return false;
+    if (["INTERNAL", "UNKNOWN_ERROR", "NETWORK_CONFIGURATION_ERROR"].includes(this.streamError.code)) return false;
     if (!this.opts.fallbackModels?.length) return false;
     const failed = this.agent.state.messages.at(-1);
     // Only a provider's terminal assistant error permits fallback. Host/tool
@@ -576,7 +587,9 @@ export class SubagentRun {
             typeof (message as { errorMessage?: unknown }).errorMessage === "string"
               ? ((message as { errorMessage?: string }).errorMessage as string)
               : "provider stream failed";
-          classifiedError = classifyProviderError(raw, this.retryState.status);
+          classifiedError = withProviderFetchFailure(
+            classifyProviderError(raw, this.retryState.status), this.retryState.failure,
+          );
           retryAttempt = this.claimProviderRetry(classifiedError, "stream");
           if (retryAttempt !== undefined) {
             this.pendingProviderRetry = classifiedError;

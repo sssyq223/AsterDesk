@@ -1358,3 +1358,31 @@ it("the last dequeued task keeps its queue identity when agent_start precedes AC
   host.ingest(envelope("s1", "last-runtime", { type: "agent_end", messageIds: [] }));
   expect(host.getTurn(last.turn.id).status).toBe("completed");
 });
+
+describe("collaboration input identity", () => {
+  const send = (host: AgentHost, text: string, id?: string) => host.startTurn(owner, {
+    sessionId: "s1", admission: "queue", input: {text, ...(id ? {sessionMessageId:id} : {})}, context: {requestId:"test-steer"},
+  });
+  it("steers by a separate ledger ID, preserves ordinary IDs and avoids duplicate sends", async () => {
+    const {host,runtime}=build();
+    await send(host,"active");
+    const extra=await send(host,"correction","ledger-1");
+    expect((await host.sendQueuedNow(owner,extra.turn.id)).delivery).toBe("steered");
+    expect(runtime.steers[0]).toMatchObject({collaborationMessageId:"ledger-1",turnId:"rt_1"});
+    expect(runtime.steers[0].sessionMessageId).toBeUndefined();
+    await host.sendQueuedNow(owner,extra.turn.id);
+    expect(runtime.steers).toHaveLength(1);
+    expect(host.queueEntries("s1")).toHaveLength(0);
+  });
+  it("queued collaboration and refused steering drain without an edit ID", async () => {
+    const {host,runtime}=build();
+    await send(host,"active");
+    const extra=await send(host,"correction","ledger-2");
+    runtime.refuseSteers=true;
+    expect((await host.sendQueuedNow(owner,extra.turn.id)).delivery).toBe("queued");
+    host.endTurn("s1","rt_1","completed");
+    await vi.waitFor(() => expect(runtime.prompts).toHaveLength(2));
+    expect(runtime.prompts[1]).toMatchObject({sessionMessageId:"ledger-2",content:"correction"});
+    expect(runtime.prompts[1].userMessageId).toBeUndefined();
+  });
+});

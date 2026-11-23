@@ -1,6 +1,7 @@
 import type { UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { assistantWorkLink, type AssistantWorkLink } from "../../../lib/assistant-work-links";
+import { isDecisionMessage } from "../../../lib/decision-record";
 
 /** Read known error envelopes only; never display their raw payloads. */
 function errorText(value: unknown, depth = 0): string {
@@ -32,18 +33,35 @@ export function assistantToolFailure(message: UiMessage): string {
 type AssistantVisiblePart =
   | { kind: "message"; message: UiMessage }
   | { kind: "error"; id: string; text: string }
-  | { kind: "work-link"; link: AssistantWorkLink };
+  | { kind: "decision"; message: UiMessage }
+  | { kind: "work-link"; link: AssistantWorkLink; messageId: string };
 
 export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): AssistantVisiblePart[] {
   const seenErrors = new Set<string>();
   const seenReceipts = new Set<string>();
+  const seenDecisionIds = new Set<string>();
+  const seenDecisionCalls = new Set<string>();
   const visible: AssistantVisiblePart[] = [];
   for (const part of parts) {
-    if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
+    if (part.kind === "message" && part.message.role === "user" && part.message.steering && !part.message.sessionMessage) {
+      // Real user guidance belongs to this turn, not to hidden collaboration activity.
+      // Preserve attachment-only input as well as text; MessageRow owns its presentation.
+      visible.push({ kind: "message", message: part.message });
+    } else if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
       visible.push({ kind: "message", message: part.message });
     } else if (part.kind === "activity") {
       for (const item of part.items) {
         const message = item.message;
+        // Preserve the durable row's activity position, including unreadable previews.
+        // Decision failures belong to their receipt, not a second generic error.
+        if (isDecisionMessage(message)) {
+          if (!seenDecisionIds.has(message.id) && !(message.toolCallId && seenDecisionCalls.has(message.toolCallId))) {
+            visible.push({ kind: "decision", message });
+          }
+          seenDecisionIds.add(message.id);
+          if (message.toolCallId) seenDecisionCalls.add(message.toolCallId);
+          continue;
+        }
         if (message.status === "error" || message.toolStatus === "error" || message.toolStatus === "denied" || message.error) {
           const text = assistantToolFailure(message);
           if (!seenErrors.has(text)) {
@@ -55,7 +73,7 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
         const link = assistantWorkLink(message);
         if (link && !seenReceipts.has(link.messageId)) {
           seenReceipts.add(link.messageId);
-          visible.push({ kind: "work-link", link });
+          visible.push({ kind: "work-link", link, messageId: message.id });
         }
       }
     }

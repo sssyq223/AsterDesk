@@ -1,7 +1,9 @@
-import type { ReactNode, Ref, ComponentPropsWithRef } from "react";
+import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
-export { QuestionCard } from "./question-card.js";
+export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
+export { ToolActionIcon } from "./tool-action-icon.js";
+export * from "./tool-display.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
 /** Desktop DOM is authoritative. Slots preserve native rendering/menus without platform imports. */
@@ -10,13 +12,45 @@ export function MessageFrame({ rowProps, bubbleProps, showBubble = true, content
 }) {
  return <div {...rowProps}><div className="message-col">{before}{showBubble ? <div className="message-line"><div className="message-bubble" {...bubbleProps}>{content}</div></div> : null}{actions}</div></div>;
 }
+
+const RetainedActivityChildren = memo(function RetainedActivityChildren({ children }: {
+  visible: boolean; children: ReactNode;
+}) { return children; }, (previous, next) =>
+  (!previous.visible && !next.visible) ||
+  (previous.visible === next.visible && previous.children === next.children));
+
+/** A collapsed header must not mount every tool in a long-running turn.
+ * After first use, Activity preserves disclosure state but releases effects and
+ * hides layout. Keep children visible for the existing 180ms closing transition,
+ * then freeze their props until reopened; the header still receives live status.
+ */
+function ActivityDetails({ open, children }: { open: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(open);
+  if (open && !mounted) setMounted(true);
+  const visible = open || closing;
+  useEffect(() => {
+    if (open) { setClosing(true); return; }
+    if (!closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setClosing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setClosing(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [open, closing]);
+  return mounted ? <Activity mode={visible ? "visible" : "hidden"}>
+    <RetainedActivityChildren visible={visible}>{children}</RetainedActivityChildren>
+  </Activity> : null;
+}
+
 export function ActivityGroupView({ className, open, titleRef, detailsId, onToggle, thinking, header, children }: {
  className: string; open: boolean; titleRef?: Ref<HTMLButtonElement>; detailsId: string; onToggle(): void;
  thinking?: ReactNode; header: ReactNode; children: ReactNode;
 }) {
  return <div className={className}>{thinking ? <div className="tool-activity-thinking-inline" role="status">{thinking}</div> : <>
    <button ref={titleRef} className="tool-activity-header" aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>{header}</button>
-   <div className="tool-activity-collapse" aria-hidden={!open} inert={!open}><div className="tool-activity-collapse-inner"><div className="tool-activity-body" id={detailsId}>{children}</div></div></div>
+   <div className="tool-activity-collapse" aria-hidden={!open} inert={!open}><div className="tool-activity-collapse-inner"><div className="tool-activity-body" id={detailsId}><ActivityDetails open={open}>{children}</ActivityDetails></div></div></div>
  </>}</div>;
 }
 export function PermissionCardView({ permission, risk, queued = 0, t, workspace, prompt, details, countdown, actions }: {
@@ -72,9 +106,9 @@ export function PermissionCardView({ permission, risk, queued = 0, t, workspace,
     </section>
   );
 }
-export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, hasPersistentRows = false, runtimePhase, showHeader = true, hasBody, detailsId, onToggle, label, caret, children }: {
+export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, hasPersistentRows = false, runtimePhase, showHeader = true, hasBody, hasInlineMessages = false, detailsId, onToggle, label, caret, children }: {
  sectionRef?: Ref<HTMLElement>; titleRef?: Ref<HTMLButtonElement>; processOpen: boolean; isActive: boolean;
- hasPersistentRows?: boolean; runtimePhase?: ReactNode; showHeader?: boolean; hasBody: boolean;
+ hasPersistentRows?: boolean; runtimePhase?: ReactNode; showHeader?: boolean; hasBody: boolean; hasInlineMessages?: boolean;
  detailsId: string; onToggle(): void; label: ReactNode; caret?: ReactNode; children?: ReactNode;
 }) {
   return (
@@ -102,7 +136,7 @@ export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, h
         </button>
       ) : null}
       {/* Individual process chunks collapse, never interleaved user steering. */}
-      {hasBody ? (
+      {hasBody || hasInlineMessages ? (
         <div id={detailsId} className="turn-process-body">
           {children}
         </div>

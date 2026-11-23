@@ -18,7 +18,7 @@ import {
   filterSwitcherProjects,
   listSwitcherProjects,
 } from "../src/lib/sidebar-preferences.ts";
-import { loadRecentProjects, renameRecentProject } from "../src/lib/recent-projects.ts";
+import { loadRecentProjects, renameRecentProject, rememberProject, setProjectPinned } from "../src/lib/recent-projects.ts";
 
 function session(overrides = {}) {
   return {
@@ -30,6 +30,20 @@ function session(overrides = {}) {
     ...overrides,
   };
 }
+
+test("recent project pins survive Windows path aliases and reopening without duplicates", () => {
+  const previous = globalThis.localStorage;
+  const values = new Map();
+  globalThis.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  try {
+    rememberProject({ path: "D:\\project", name: "Project" });
+    setProjectPinned("D:/project", true);
+    assert.equal(loadRecentProjects()[0].pinned, true);
+    rememberProject({ path: "D:/project/", name: "Project" });
+    assert.equal(loadRecentProjects().length, 1);
+    assert.equal(loadRecentProjects()[0].pinned, true);
+  } finally { globalThis.localStorage = previous; }
+});
 
 test("pinned sessions sort before the selected secondary order", () => {
   const rows = sortSessions(

@@ -35,6 +35,7 @@
   --accent-400: #ffffff;
   --accent-900: #303030;
 
+  --ds-dialog-overlay: rgba(0, 0, 0, .3);
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
   --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
@@ -109,6 +110,11 @@
   --ds-accent: var(--gray-0);
   --ds-accent-hover: var(--gray-100);
   --ds-accent-soft: var(--gray-300);
+  /* Ink that reads on top of a solid `--ds-accent` fill: badge numerals,
+     checkmarks and other filled chips. Light theme's accent is dark navy, so
+     it takes white ink; the dark theme's accent is near-white and takes deep
+     ink. Without this token those numerals inherited body ink and vanished. */
+  --ds-accent-foreground: var(--gray-1000);
   --ds-file-link: #78a9ff;
   --ds-file-link-hover: #9bbfff;
   /* Focus rings / resize affordances. Tied to the accent so themes stay monochrome. */
@@ -286,6 +292,7 @@
   --ds-accent: #172334;
   --ds-accent-hover: #243246;
   --ds-accent-soft: #52667b;
+  --ds-accent-foreground: var(--gray-0);
   --ds-file-link: #285fa8;
   --ds-file-link-hover: #1f4f90;
   --ds-focus: var(--ds-accent);
@@ -384,6 +391,8 @@
   --radius-hairline: 2px;
   --radius-3xs: 4px;
   --radius-2xs: 6px;
+  --radius-message-tail: 5px;
+  --radius-xs-plus: 9px;
   --radius-xs: 8px;
   --radius-sm: 10px;
   --radius-md: 12px;
@@ -401,6 +410,7 @@
    */
   --font-sans: "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont,
     "Segoe UI", system-ui, sans-serif;
+  --font-composer: -apple-system, BlinkMacSystemFont, "Segoe UI", var(--font-sans);
   --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono",
     monospace;
 
@@ -440,12 +450,14 @@
   --leading-relaxed: 1.5;
   --leading-chat: 1.55;
   --leading-prose: 1.6;
+  --leading-loose: 1.7;
   /* Shared vertical rhythm between transcript rows and execution states. */
   --chat-transcript-gap: 8px;
   --leading-row: calc(18px * var(--font-scale)); /* sidebar thread titles */
   /* Fixed-size native/browser chrome and commit SVG alignment. */
   --radius-favicon: 3px;
   --text-browser-badge: 10px;
+  --text-notification-badge: 8px;
   --text-branch-chip: 12px;
   --leading-browser-badge: 14px;
   --leading-git-graph: 22px;

@@ -38,10 +38,10 @@ test('reserve reaches zero exactly when meaningful content reaches readable bott
 });
 test('reader input cancels automatic work even after the placement animation has finished',()=>{
  const active={current:true},manual={current:false},pinned={current:true};let canceled=0;
- const run=extract('markScrollGesture',{readScrollInputContext:()=>({}),scrollRef:{current:{}},contentRef:{current:{}},isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},cancelFollowScroll:()=>canceled++,cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,userReleasedFollowRef:manual,pinnedRef:pinned,refreshJumpVisibility:()=>{},releaseDisclosureAnchor:()=>{},settledHistoryAnchorRef:{current:null}});
- run({type:'wheel'});assert.equal(canceled,2);assert.equal(manual.current,true);assert.equal(active.current,false);assert.equal(pinned.current,false);
+ const run=extract('markScrollGesture',{retainSubmittedReadingPosition:()=>false,readScrollInputContext:()=>({}),scrollRef:{current:{}},contentRef:{current:{}},isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},cancelBottomMotion:()=>canceled++,cancelFollowScroll:()=>canceled++,cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,userReleasedFollowRef:manual,pinnedRef:pinned,refreshJumpVisibility:()=>{},releaseDisclosureAnchor:()=>{},settledHistoryAnchorRef:{current:null}});
+ run({type:'wheel'});assert.equal(canceled,3);assert.equal(manual.current,true);assert.equal(active.current,false);assert.equal(pinned.current,false);
 });
 test('turn completion uses the common owner without resetting runway or manual reading',()=>{
  let effect;function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useLayoutEffect'&&n.arguments[0]?.getText(ast).includes('const turnStarted ='))effect=n.arguments[0];ts.forEachChild(n,visit);}visit(ast);assert.ok(effect);
- const h=owner();compile(effect.getText(ast),{messages:[],presentingTurn:false,wasRunningRef:{current:true},queuedStartupRef:{current:{sessionId:'s1'}},sessionId:'s1',startingQueuedUserId:undefined,readingWindow:false,paneVisible:true,followScrollNow:h.run})();assert.deepEqual(h.calls,['reserve']);
+ const h=owner();compile(effect.getText(ast),{messages:[],presentingTurn:false,mountedFirstUserRef:{current:undefined},wasRunningRef:{current:true},queuedStartupRef:{current:{sessionId:'s1',messages:[],acceptingSubmission:true}},sessionId:'s1',sessionLoading:false,startingQueuedUserId:undefined,readingWindow:false,paneVisible:true,followScrollNow:h.run})();assert.deepEqual(h.calls,['reserve']);
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { sessionMessageDisplayText } from "@asterdesk/shared";
 
 const base = new URL("../src/features/chat/transcript/", import.meta.url);
 const sources = Object.fromEntries(["MessageRow", "MessageDeleteDialog", "menu-items"].map(name => [name,
@@ -13,7 +14,7 @@ const sources = Object.fromEntries(["MessageRow", "MessageDeleteDialog", "menu-i
 function nodes(tree) {
   if (!tree || typeof tree !== "object") return [];
   if (Array.isArray(tree)) return tree.flatMap(nodes);
-  return [tree, ...nodes(tree.props?.children), ...nodes(tree.props?.actions)];
+  return [tree, ...nodes(tree.props?.children), ...nodes(tree.props?.actions), ...nodes(tree.props?.content)];
 }
 
 function harness({ role = "user", sessionMessage, assistant = false, running = false } = {}) {
@@ -22,7 +23,8 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
   let resolve, menu;
   const pending = new Promise(done => { resolve = done; });
   const state = { activeSessionId: "s", isRunning: false, runningSessions: {}, sessions: [{ id: "s" }], messages: [message],
-    deleteMessage: id => { calls.push([state.activeSessionId, id]); return pending; } };
+    deleteMessage: id => { calls.push([state.activeSessionId, id]); return pending; },
+    editUserMessage: async (id, content, attachments) => { calls.push(["edit", id, content, attachments]); return true; } };
   const store = selector => selector(state);
   store.getState = () => state;
   store.subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
@@ -56,14 +58,15 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
     "../../../components/icons": new Proxy({}, { get: (_, name) => name }),
     "../../../lib/blocking-overlay": { useBlockingOverlay() {} },
     "../../../lib/assistant-presentation": { AssistantPresentationContext: {} },
-    "../../../lib/session-message-display": { sessionMessageDisplayText: text => text },
+    "../../../lib/session-message-display": { sessionMessageDisplayText },
     "../../../lib/chat-links": { splitChatText: () => [] },
     "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
     "../../../components/Markdown": { Markdown: "markdown" },
     "../../../components/ChatTimestamp": { ChatTimestamp: "timestamp" },
     "@asterdesk/chat-ui/transcript": { MessageFrame: "frame" },
-    "./AssistantTimeMarker": { AssistantTimeMarker: "marker" },
+    "./AssistantTimeMarker": { AssistantTimeMarker: "marker", useConversationMessageSpacing: () => false },
     "./SessionMessageOrigin": { SessionMessageOrigin: "origin" },
+    "./CollapsibleMessageText": { CollapsibleMessageText: "collapsible-message-text" },
     "./shared": { CopyButton: "copy", LinkifiedText: "text", FileRefChip: "file", MessageAttachmentImage: "image" },
     "./TranscriptMenu": { useChatTextActions: () => ({}), useTranscriptMenu: () => (_event, next) => { menu = next; } },
   };
@@ -115,7 +118,7 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
   function open(kind = "button") { entry(kind)?.props.onClick(); return dialog(); }
   const update = patch => { Object.assign(state, patch); for (const listener of listeners) listener(); };
   const unmount = () => { for (const slot of dialogOwner.slots) slot?.cleanup?.(); };
-  return { state, message, calls, open, entry, dialog, update, resolve, document, trigger, unmount,
+  return { state, message, calls, open, entry, dialog, update, resolve, document, trigger, unmount, row,
     request: () => render(hookOwner, () => modules["./MessageDeleteDialog"].useMessageDeleteConfirmation(message, false)),
     get listenerCount() { return listeners.size; } };
 }
@@ -185,10 +188,10 @@ test("stale menu callback cannot open a confirmation in another session", () => 
   entry.props.onClick(); assert.equal(h.dialog(), null); assert.deepEqual(h.calls, []);
 });
 
-test("running, collaboration, assistant presentation and read-only sessions keep mutation unavailable", () => {
+test("running, assistant presentation and read-only sessions keep mutation unavailable", () => {
   for (const kind of ["button", "menu"]) {
     const running = harness({ running: true }); assert.equal(running.entry(kind).props.disabled, true); assert.equal(running.open(kind), null);
-    for (const options of [{ sessionMessage: { kind: "completion" } }, { assistant: true }, { role: "assistant" }]) {
+    for (const options of [{ assistant: true }, { role: "assistant" }]) {
       assert.equal(harness(options).entry(kind), undefined);
     }
     for (const patch of [{ activeSessionId: "native-pi:fixture" }, { sessions: [{ id: "s", readOnlyReason: "Read only" }] }]) {
@@ -214,4 +217,28 @@ test("store-reported failure closes the confirmation without clearing the existi
   h.state.deleteMessage = async id => { h.calls.push([h.state.activeSessionId, id]); h.state.error = "disk unavailable"; };
   const ui = h.open(); ui.confirm.props.onClick(); await new Promise(done => setImmediate(done));
   assert.equal(h.dialog(), null); assert.equal(h.state.error, "disk unavailable"); assert.deepEqual(h.calls, [["s", "m"]]);
+});
+
+
+test("received task, message and completion rows support confirmed deletion from button and menu", async () => {
+  for (const kind of ["task", "message", "completion"]) for (const entry of ["button", "menu"]) {
+    const h = harness({ sessionMessage: { kind, messageId: "receipt" } });
+    const ui = h.open(entry); assert.ok(ui);
+    ui.confirm.props.onClick(); assert.deepEqual(h.calls, [["s", "m"]]);
+    h.resolve(); await new Promise(done => setImmediate(done)); h.unmount();
+  }
+});
+
+test("editing a completion starts with its readable report and submits through normal human edit", async () => {
+  const h = harness({ sessionMessage: { kind: "completion", sourceSessionId: "worker", replyToMessageId: "task" } });
+  h.message.content = JSON.stringify({ sessionId: "worker", messageId: "task", status: "completed", result: "Readable report" });
+  nodes(h.row()).find(node => node.props?.ariaLabel === "chat.editMessage").props.onClick();
+  const textarea = nodes(h.row()).find(node => node.type === "textarea");
+  assert.equal(textarea.props.value, "Readable report");
+  textarea.props.onChange({ target: { value: "My correction" } });
+  nodes(h.row()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(h.calls, [["edit", "m", "My correction", []]]);
+  assert.ok(!nodes(h.row()).some(node => node.type === "form"));
+  assert.equal(h.message.sessionMessage.sourceSessionId, "worker");
 });

@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import {
   formatCompactTokenCount,
   type AgentContextDiagnostics,
+  type AgentStatus,
   type MessageUsage,
   type UiMessage,
 } from "@asterdesk/shared";
@@ -44,17 +45,21 @@ function SessionContextUsageInspector({
   turnUsage,
   contextWindow,
   contextTokens,
+  contextUsageState,
+  contextImageCount,
   tools,
   responseDurationMs,
   responseOutputTokens,
   responseOutputEstimated = false,
   contextDiagnostics,
 }: {
-  usage: MessageUsage;
-  turnUsage: MessageUsage;
+  usage?: MessageUsage;
+  turnUsage?: MessageUsage;
   contextWindow: number;
-  /** Active runtime estimate supersedes stale last-request occupancy. */
+  /** Confirmed display occupancy, never the internal compaction budget. */
   contextTokens?: number;
+  contextUsageState?: AgentStatus["contextUsageState"];
+  contextImageCount?: number;
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
@@ -67,7 +72,7 @@ function SessionContextUsageInspector({
   // rows cannot — how much of the model context the newest summary occupies.
   const compaction = useAppStore((state) =>
     state.activeSessionId
-      ? state.sessionCompactions[state.activeSessionId]?.at(-1)
+      ? state.sessionCompactions[state.activeSessionId]?.findLast(mark => !mark.phase)
       : undefined,
   );
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -76,9 +81,13 @@ function SessionContextUsageInspector({
   const [popoverPosition, setPopoverPosition] =
     useState<ContextInspectorPlacement | null>(null);
   const contextKnown = typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens >= 0;
+  const awaitingUsage = contextUsageState === "awaiting";
   // Do not let calculateContextUsage fall back to provider request usage.
-  const context = calculateContextUsage(usage, contextWindow, contextKnown ? contextTokens : 0);
+  // The empty usage below is only an input to ring geometry; missing request
+  // accounting remains unavailable in every visible provider/turn field.
+  const context = calculateContextUsage(usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, contextWindow, contextKnown ? contextTokens : 0);
   const unavailable = t("chat.usageThroughputUnavailable");
+  const imagesKnown = typeof contextImageCount === "number" && Number.isSafeInteger(contextImageCount) && contextImageCount >= 0;
   // The display preference flips the leading figure only; capacity colors
   // still follow remaining space so the warning state keeps one meaning.
   const usageDisplay = useAppStore((state) =>
@@ -88,15 +97,12 @@ function SessionContextUsageInspector({
   // Occupancy, turn total, and provider cache/input/output are the last
   // model request. Summing every tool-loop call inflates cache read past
   // the window (OpenCode last-message accounting).
-  const turnTotal = contextOccupancyTokens(usage);
-  const throughput = calculateTokenRate(
-    responseOutputTokens ?? turnUsage.outputTokens,
-    responseDurationMs,
-  );
-  const cacheRate = calculateCacheRate(
-    usage.inputTokens,
-    usage.cacheReadTokens,
-  );
+  const turnTotal = usage ? contextOccupancyTokens(usage) : undefined;
+  const outputTokens = responseOutputTokens ?? turnUsage?.outputTokens;
+  const throughput = outputTokens === undefined
+    ? undefined : calculateTokenRate(outputTokens, responseDurationMs);
+  const cacheRate = usage
+    ? calculateCacheRate(usage.inputTokens, usage.cacheReadTokens) : undefined;
   const toolRows = aggregateToolTokenUsage(tools);
   const toolTotal = toolRows.reduce(
     (total, row) => total + row.totalTokens,
@@ -119,6 +125,10 @@ function SessionContextUsageInspector({
         ? t("chat.usageContextAriaUsed")
         : t("chat.usageContextAriaRemaining"),
   };
+  const contextLabel = contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`;
+  const accessibleLabel = awaitingUsage
+    ? `${t("chat.usageContextBeforeCompaction")}: ${contextLabel}. ${t("chat.usageContextAwaiting")}`
+    : contextLabel;
 
   const closeInspector = useCallback(() => {
     setOpen(false);
@@ -187,6 +197,8 @@ function SessionContextUsageInspector({
     compaction,
     context.usedTokens,
     contextTokens,
+    contextUsageState,
+    contextImageCount,
     open,
     toolRows.length,
     toolTotal,
@@ -286,6 +298,12 @@ function SessionContextUsageInspector({
           {contextKnown ? `${display.percent}%` : unavailable}
         </strong>
       </div>
+      {awaitingUsage ? (
+        <div className="context-inspector-summary-row" role="status">
+          <strong>{t("chat.usageContextBeforeCompaction")}</strong>
+          <span>{t("chat.usageContextAwaiting")}</span>
+        </div>
+      ) : null}
       <div className="context-inspector-window">
         <span>{t("chat.usageContextWindow")}</span>
         <strong>
@@ -301,7 +319,7 @@ function SessionContextUsageInspector({
       <div className="context-inspector-kpis">
         <div>
           <span>{t("chat.usageTurnTotal")}</span>
-          <strong>{formatCompactTokenCount(turnTotal)}</strong>
+          <strong>{turnTotal === undefined ? unavailable : formatCompactTokenCount(turnTotal)}</strong>
         </div>
         <div>
           <span>{t("chat.usageThroughputLabel")}</span>
@@ -324,12 +342,12 @@ function SessionContextUsageInspector({
           <strong>{t("chat.usageProviderUsage")}</strong>
           <span className="context-inspector-summary-values">
             <span>
-              {t("chat.usageInput")} {formatCompactTokenCount(usage.inputTokens)}
+              {t("chat.usageInput")} {usage ? formatCompactTokenCount(usage.inputTokens) : unavailable}
             </span>
             <span>
-              {t("chat.usageOutput")} {formatCompactTokenCount(usage.outputTokens)}
+              {t("chat.usageOutput")} {usage ? formatCompactTokenCount(usage.outputTokens) : unavailable}
             </span>
-            {usage.cacheReadTokens !== undefined ? (
+            {usage?.cacheReadTokens !== undefined ? (
               <span>
                 {t("chat.usageCacheRead")} {formatCompactTokenCount(usage.cacheReadTokens)}
               </span>
@@ -339,12 +357,12 @@ function SessionContextUsageInspector({
                 {t("chat.usageCacheRate")} {cacheRate}%
               </span>
             ) : null}
-            {usage.cacheWriteTokens !== undefined ? (
+            {usage?.cacheWriteTokens !== undefined ? (
               <span>
                 {t("chat.usageCacheWrite")} {formatCompactTokenCount(usage.cacheWriteTokens)}
               </span>
             ) : null}
-            {usage.reasoningTokens !== undefined ? (
+            {usage?.reasoningTokens !== undefined ? (
               <span>
                 {t("chat.usageReasoning")} {formatCompactTokenCount(usage.reasoningTokens)}
               </span>
@@ -361,6 +379,12 @@ function SessionContextUsageInspector({
                   tokens: formatCompactTokenCount(toolTotal),
                 })
               : t("chat.usageNoTools")}
+          </span>
+        </div>
+        <div className="context-inspector-summary-row">
+          <strong>{t("chat.usageImageContext")}</strong>
+          <span className="context-inspector-summary-values">
+            {imagesKnown ? t("chat.usageImageCount", { count: contextImageCount }) : unavailable}
           </span>
         </div>
         {contextDiagnostics ? (
@@ -397,6 +421,11 @@ function SessionContextUsageInspector({
     </div>
   ) : null;
 
+  // No percentage, no entry: a new conversation and a compaction that is still
+  // waiting for a fresh estimate have no number to report, and an empty ring
+  // read as a broken gauge. The trigger appears with its first real estimate.
+  if (!contextKnown) return null;
+
   return (
     <div
       className="context-inspector"
@@ -407,8 +436,8 @@ function SessionContextUsageInspector({
         ref={triggerRef}
         type="button"
         className="context-inspector-trigger"
-        tooltip={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
-        ariaLabel={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
+        tooltip={accessibleLabel}
+        ariaLabel={accessibleLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -436,9 +465,9 @@ function SessionContextUsageInspector({
             }
           />
         </svg>
-        <span className="context-inspector-ring-value">
-          {contextKnown ? `${display.percent}%` : unavailable}
-        </span>
+        {contextKnown ? (
+          <span className="context-inspector-ring-value">{`${display.percent}%`}</span>
+        ) : null}
       </TooltipButton>
       {popover && typeof document !== "undefined"
         ? createPortal(popover, document.body)

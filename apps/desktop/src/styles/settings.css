@@ -1074,21 +1074,6 @@
   gap: 6px;
 }
 
-/* Local build marker used to distinguish the reconnect-layout test package. */
-.settings-build-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  background: var(--ds-raised);
-  color: var(--ds-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs-plus);
-  line-height: var(--leading-none);
-  white-space: nowrap;
-}
-
 .settings-pill-select,
 .settings-row-control .field-select {
   width: max-content;

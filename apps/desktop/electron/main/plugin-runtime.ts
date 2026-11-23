@@ -12,6 +12,7 @@ import type { Stats } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -401,29 +402,32 @@ export type PluginHostServices = {
   }) => void;
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
+    withActivity?: <T>(context: { sessionId: string; turnId?: string; signal: AbortSignal }, operation: () => Promise<T>) => Promise<T>;
+    endActivity?: (sessionId: string, turnId?: string) => void;
     navigate: (
       input: { url?: string; path?: string; newTab?: boolean },
       sessionId?: string,
       announce?: boolean,
     ) => Promise<unknown>;
-    action: (action: "back" | "forward" | "reload" | "stop") => void;
+    action: (action: "back" | "forward" | "reload" | "stop", sessionId?: string) => void;
     setBounds: (pluginId: string, hole: unknown) => unknown;
     setVisible: (pluginId: string, visible: boolean) => void;
-    getState: () => unknown;
+    getState: (sessionId?: string) => unknown;
     getHistory?: () => Promise<unknown>;
     removeHistory?: (url: unknown) => Promise<unknown>;
     clearHistory?: () => Promise<unknown>;
-    openExternal: () => void;
-    snapshot: () => Promise<unknown>;
+    openExternal: (sessionId?: string) => void;
+    snapshot: (sessionId?: string) => Promise<unknown>;
     screenshot: (
       input?: { fullPage?: boolean },
       sessionId?: string,
     ) => Promise<unknown>;
-    click: (uid: string) => Promise<{ x: number; y: number; label: string }>;
-    fill: (uid: string, text: string) => Promise<{ label: string }>;
-    evaluate: (expression: string) => Promise<unknown>;
-    console: (limit?: number) => unknown;
-    cdp: (method: string, params?: unknown) => Promise<unknown>;
+    click: (uid: string, sessionId?: string) => Promise<{ x: number; y: number; label: string }>;
+    fill: (uid: string, text: string, sessionId?: string) => Promise<{ label: string }>;
+    evaluate: (expression: string, sessionId?: string) => Promise<unknown>;
+    console: (limit?: number, sessionId?: string) => unknown;
+    cdp: (method: string, params?: unknown, sessionId?: string) => Promise<unknown>;
+    automation: (input: unknown, sessionId?: string) => Promise<unknown>;
   };
   onPluginUnload?: (pluginId: string) => void;
   listModels?: () => Promise<PluginModelInfo[]>;
@@ -523,6 +527,7 @@ const HOST_API_ALLOWLIST = new Set([
   "audio.stopOutput",
   "audio.closeOutput",
   "browser.cdp",
+  "browser.automation",
   "models.list",
   "session.getLlmContext",
   "session.list",
@@ -1171,12 +1176,24 @@ function resolveWindowBackground(
 /**
  * Minimal environment for a plugin process: the host's own env may carry
  * provider keys and shell secrets, and plugins have no business seeing them.
+ *
+ * `PI_AGENT_ACCENT_*` is the one addition, and it is not a passthrough: those two
+ * values are computed here from the user's appearance preset, so a plugin drawing
+ * its own chrome can match the app without reading anything it should not have.
+ * They also arrive live over `appearance:changed`; this copy is what a plugin
+ * that starts after the last broadcast sees.
  */
 function pluginProcessEnv(pluginId: string): Record<string, string> {
   const env: Record<string, string> = {
     PI_PLUGIN_ID: pluginId,
     NODE_ENV: process.env.NODE_ENV ?? "production",
   };
+  const accent = currentAgentAccent();
+  env.PI_AGENT_ACCENT_STRONG = accent.strong;
+  env.PI_AGENT_ACCENT_LINK = accent.link;
+  const cursor = currentAgentCursor();
+  env.PI_AGENT_CURSOR_FILL = cursor.fill;
+  env.PI_AGENT_CURSOR_STROKE = cursor.stroke;
   for (const key of ["PATH", "SystemRoot", "windir", "TEMP", "TMP", "TMPDIR", "LANG"]) {
     const value = process.env[key];
     if (value) env[key] = value;
@@ -1344,6 +1361,14 @@ export class PluginRuntime {
     this.watcher = new DevPluginWatcher({
       ...watcherOptions,
       reload: (pluginId) => this.reloadDevPlugin(pluginId),
+      isBusy: (pluginId) => {
+        const loaded = this.loaded.get(pluginId);
+        return Boolean(loaded && (loaded.pending.size > 0 || this.toolInvocations.isBusy(loaded)));
+      },
+      onChange: (pluginId, sourcePath) => {
+        this.services.audit?.({ pluginId, api: "plugin.watch.changed", ok: true,
+          trigger: "source_changed", sourcePath, ts: Date.now() });
+      },
       onProblem: (pluginId, message) => {
         this.services.audit?.({
           pluginId,
@@ -1645,6 +1670,13 @@ export class PluginRuntime {
    * half (spec 07 §5).
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    if (event === "session:turnEnded") {
+      const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
+      if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
+        this.toolInvocations.endTurn(payload.sessionId, payload.turnId);
+        this.services.browser?.endActivity?.(payload.sessionId, payload.turnId);
+      }
+    }
     for (const loaded of this.loaded.values()) {
       try {
         loaded.child?.postMessage({ t: "event", event, args });
@@ -2170,6 +2202,8 @@ export class PluginRuntime {
         return this.invokeBrowser(loaded, "console", payload);
       case "browser.cdp":
         return this.invokeBrowser(loaded, "cdp", payload);
+      case "browser.automation":
+        return this.invokeBrowser(loaded, "automation", payload);
       default:
         // The panel is the plugin's own UI: any channel the host does not
         // implement itself is forwarded to the plugin's onPanelInvoke so
@@ -2267,7 +2301,12 @@ export class PluginRuntime {
         if (this.loaded.get(loaded.manifest.id) !== loaded) {
           throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
         }
-        return this.dispatchHostCall(loaded, String(message.api ?? ""), message.args ?? []);
+        const api = String(message.api ?? "");
+        const operation = () => this.dispatchHostCall(loaded, api, message.args ?? []);
+        const invocation = this.toolInvocations.current(loaded);
+        return invocation && api.startsWith("browser.") && this.services.browser?.withActivity
+          ? this.services.browser.withActivity(invocation, operation)
+          : operation();
       })
         .then((value) =>
           loaded.child?.postMessage({ t: "res", id: message.id, ok: true, value: value ?? null }),
@@ -4089,7 +4128,11 @@ export class PluginRuntime {
   }
 
   private browserSessionId(pluginId?: string): string | undefined {
-    return pluginId ? this.inFlightTool(pluginId)?.sessionId.trim() || undefined : undefined;
+    const invocation = pluginId ? this.inFlightTool(pluginId) : undefined;
+    if (!invocation) return undefined; // UI bridge: deliberately outside tool context.
+    const sessionId = invocation.sessionId.trim();
+    if (!sessionId) throw apiError("UNAVAILABLE", "Browser automation requires a calling session");
+    return sessionId;
   }
 
   private async invokeBrowser(
@@ -4157,6 +4200,8 @@ export class PluginRuntime {
         );
       case "cdp":
         return api.cdp(String(payload?.method ?? ""), payload?.params);
+      case "automation":
+        return api.automation(payload);
       default:
         throw apiError("UNSUPPORTED", `host api not available: browser.${method}`);
     }
@@ -5575,6 +5620,11 @@ export class PluginRuntime {
           this.busUnsubscribe(loaded, subscriptionId),
       },
       browser: {
+        automation: async (input: unknown) => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");
+          return this.services.browser.automation(input, this.browserSessionId(pluginId));
+        },
         navigate: async (
           input: { url?: string; path?: string; newTab?: boolean } = {},
         ) => {
@@ -5606,7 +5656,7 @@ export class PluginRuntime {
             action === "reload" ||
             action === "stop"
           ) {
-            this.services.browser.action(action);
+            this.services.browser.action(action, this.browserSessionId(pluginId));
           }
         },
         setBounds: (hole: unknown) => {
@@ -5629,14 +5679,14 @@ export class PluginRuntime {
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          return this.services.browser.getState();
+          return this.services.browser.getState(this.browserSessionId(pluginId));
         },
         openExternal: () => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          this.services.browser.openExternal();
+          this.services.browser.openExternal(this.browserSessionId(pluginId));
           this.services.audit?.({
             pluginId,
             api: "browser.openExternal",
@@ -5649,7 +5699,7 @@ export class PluginRuntime {
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          return this.services.browser.snapshot();
+          return this.services.browser.snapshot(this.browserSessionId(pluginId));
         },
         screenshot: async (input?: { fullPage?: boolean }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5667,7 +5717,7 @@ export class PluginRuntime {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
           const uid = typeof input === "string" ? input : String(input?.uid ?? "");
-          return this.services.browser.click(uid);
+          return this.services.browser.click(uid, this.browserSessionId(pluginId));
         },
         fill: async (
           input: string | { uid?: string; text?: string },
@@ -5679,7 +5729,7 @@ export class PluginRuntime {
           }
           const uid = typeof input === "string" ? input : String(input?.uid ?? "");
           const text = typeof input === "string" ? String(textArg ?? "") : String(input?.text ?? "");
-          await this.services.browser.fill(uid, text);
+          await this.services.browser.fill(uid, text, this.browserSessionId(pluginId));
         },
         evaluate: async (input: string | { expression?: string }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5693,7 +5743,7 @@ export class PluginRuntime {
             ok: true,
             ts: Date.now(),
           });
-          return this.services.browser.evaluate(expression);
+          return this.services.browser.evaluate(expression, this.browserSessionId(pluginId));
         },
         console: (input?: number | { limit?: number }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5701,7 +5751,7 @@ export class PluginRuntime {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
           const limit = typeof input === "number" ? input : input?.limit;
-          return this.services.browser.console(limit);
+          return this.services.browser.console(limit, this.browserSessionId(pluginId));
         },
         cdp: async (
           input: string | { method?: string; params?: unknown },
@@ -5720,7 +5770,7 @@ export class PluginRuntime {
             ts: Date.now(),
             method,
           });
-          return this.services.browser.cdp(method, params);
+          return this.services.browser.cdp(method, params, this.browserSessionId(pluginId));
         },
       },
     };

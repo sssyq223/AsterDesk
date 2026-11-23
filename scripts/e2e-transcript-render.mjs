@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { resolveElectronBinary } from "./e2e/boot.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const sendHandoff = process.argv.includes("--send-handoff");
 const toolRunLayout = process.argv.includes("--tool-run-layout");
 const require = createRequire(
   join(root, "packages/agent-runtime/package.json"),
@@ -52,7 +53,7 @@ try {
               return {
                 contents: source.replace(
                   marker,
-                  `${marker}\n  (globalThis.__activityGroupRenders ??= []).push(items[0]?.message.id);`,
+                  `${marker}\n  (globalThis.__activityGroupRenders ??= []).push(rawItems[0]?.message.id);`,
                 ),
                 loader: "tsx",
               };
@@ -139,7 +140,7 @@ app.whenReady().then(async () => {
   window.webContents.on("console-message", (event) => console.error(event.message));
   try {
     await window.loadFile(path.join(__dirname, "index.html"));
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(toolRunLayout
+    const result = await window.webContents.executeJavaScript(${JSON.stringify(sendHandoff ? "globalThis.sendHandoffProbe()" : toolRunLayout
       ? "globalThis.toolRunLayoutProbe()"
       : "globalThis.transcriptRenderProbe().then((render) => globalThis.transcriptRuntimeSlotProbe().then((slot) => Object.assign({}, render, { runtimeSlot: slot, ok: render.ok && slot.ok })))")});
     console.log("TRANSCRIPT_RENDER_PROBE " + JSON.stringify(result));
@@ -186,7 +187,7 @@ app.whenReady().then(async () => {
   // The merged result above already carries the geometry snapshots; this turns
   // a failed scenario into a message that names the checks that failed.
   // check can be read from the scenario output alone.
-  if (!toolRunLayout) assert.equal(
+  if (!toolRunLayout && !sendHandoff) assert.equal(
     result.runtimeSlot?.ok,
     true,
     `runtime status slot scenario failed: ${JSON.stringify(result.runtimeSlot?.failures)}`,

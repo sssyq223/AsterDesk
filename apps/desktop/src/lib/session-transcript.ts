@@ -136,6 +136,14 @@ export function upsertLiveSessionMessage(
         }
       }
     }
+    // A local empty stream reserves the next output position. Guidance typed
+    // before its first visible delta belongs immediately above that position.
+    const tail = normalized.at(-1);
+    if (message.role === "user" && message.steering && !message.parentToolCallId &&
+        tail?.role === "assistant" && !tail.parentToolCallId && tail.status === "streaming" &&
+        !tail.content.trim() && !tail.thinking?.trim() && !tail.error && !tail.hostedSearch && !tail.attachments?.length) {
+      return [...normalized.slice(0, -1), message, tail];
+    }
     return [...normalized, message];
   }
   if (normalized[index] === message) return normalized;

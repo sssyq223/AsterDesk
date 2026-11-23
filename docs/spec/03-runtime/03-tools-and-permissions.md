@@ -45,6 +45,18 @@ Let the agent get things done, but stay under control by default.
 
 > Names may be fine-tuned during implementation, but semantics stay consistent.
 
+Bash starts a command with `command` and optional `timeout` as before. Any root
+command, regardless of expected duration, can yield its wait to a user message
+that explicitly asks for a yield (Composer Alt+Enter) and return a running
+`taskId`; ordinary steering leaves the wait intact. This is not command
+completion. The
+additive `action: wait|status|stop` plus `taskId` controls that existing task;
+it must not include `command`. Wait lasts at most ten seconds or until new
+input, stop acknowledges actual settlement or returns stopping after a bounded
+wait, and status returns immediately. The original host timeout, permission,
+shell and owned-tree cleanup contracts remain in force. Child agents retain
+their existing foreground command lifetime. No arbitrary PID control is exposed.
+
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
 Following pi's coding-agent default, the first Agent request activates only
@@ -74,6 +86,30 @@ tool is loaded. `ToolSearch` itself never executes a workspace operation and
 never bypasses host-core policy.
 
 ## 3. Common Tool Constraints
+
+### Model-facing guidance
+
+Shared search, editing, file-location and shell guidance is maintained in
+`packages/agent-runtime/src/tool-guidance.ts` for both root and delegated runs.
+Tool descriptions keep purpose and result semantics; parameter descriptions
+keep syntax, defaults and bounds. Common workflow/permission text is not copied
+into every file tool. Deferred-tool activation remains unchanged.
+
+Editing guidance follows the actual available tool set: Safe uses `Edit`, Fast
+uses `PatchEdit`, and Write-only delegates are not told to invoke an unavailable
+editor. Recompose this guidance on mode changes; Plan/Goal must not retain Agent
+editing or script-writing instructions. Error classification and the three-failure
+mutation limit retain their existing semantics.
+
+The active shell determines scratch-variable syntax (`$env:PI_SCRATCH_DIR`,
+`%PI_SCRATCH_DIR%`, or `$PI_SCRATCH_DIR`). Keep project/source deliverables in the
+workspace or user-specified destination, and temporary files in session scratch.
+Standalone chat reports/images and preview copies can use scratch; displaying a
+project artifact never requires moving its source out of the workspace. Honor
+an explicit user destination. These are guidance changes only: file permissions,
+schemas, tool execution, output budgets and artifact routing remain unchanged.
+
+### Execution requirements
 
 Every non-interactive execution tool must have:
 
@@ -621,3 +657,39 @@ Naming:
 - command allowlist / denylist
 - dry-run mode
 - apply patches after preview
+
+
+### Managed background commands: Process
+
+`Process` is an Agent-mode builtin, with the same high-risk permission gate as
+Bash. Its arguments are `action` (start/status/logs/stop/list), optional `command`
+(required by start), `processId` (required by status/logs/stop), and `maxBytes`
+(optional logs tail limit, 1..65536, default 16384 per stream). Host permission and
+session ownership remain authoritative; model-supplied risk cannot downgrade it.
+
+- Start uses the persisted session workspace and configured shell with the same
+  expected shell ID/dialect checks as Bash, including revalidation after approval.
+  Run a foreground command; do not detach it using shell backgrounding or WMI.
+- Return an opaque processId, supervised runner pid, status, timestamps, workspace,
+  shell ID and stdoutPath/stderrPath under session scratch. `lifetime=host` and
+  `readiness=not_checked` distinguish a successful launch from service readiness.
+- The host retains the process tree across RPC completion, AI turn completion,
+  turn cancellation and session switching. Process.stop or host shutdown kills
+  the tree. Natural command exit also cleans up remaining descendants.
+- A start cancelled before handoff must not leave an owned process alive. After
+  handoff the launch cancellation registration is removed. Stop is idempotent;
+  bounded waiting may return stopping instead of falsely reporting stopped.
+- Only the owning session can inspect/log/stop a process. IDs from other sessions
+  or past host lifetimes return PROCESS_NOT_FOUND; arbitrary OS PID operations
+  are unsupported. List returns only that session's retained registry entries.
+- Limits: 4 active per session, 16 per host, 64 retained registry records. Only
+  terminal records may be evicted. Each output stream retains a 64 KiB memory
+  tail and a wrapping 1 MiB disk log; tail reads and output collection are bounded.
+  stdout/stderr paths remain in scratch after registry eviction until ordinary
+  scratch/session cleanup. This is not a persistent service or restart policy.
+- Bash remains a one-shot tool. Its model-facing description explicitly states
+  descendant cleanup at completion/timeout/abort and directs persistent workloads
+  to Process in Agent mode. Hidden windows and output redirection do not detach
+  a command from Bash ownership.
+
+See [managed-background-process-tool](../../adr/managed-background-process-tool.md).

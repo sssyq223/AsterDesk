@@ -33,26 +33,30 @@ test("transcript elapsed, step and change counts share numeric typography", () =
 
 test("user turns keep a compact right-aligned plate", () => {
   const userBubbleStyles = stylesSource.match(
-    /\.message-row\.user \.message-bubble \{([^}]*)\}/,
+    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble \{([^}]*)\}/,
   )?.[1];
   assert.ok(userBubbleStyles);
-  assert.match(stylesSource, /\.message-row\.user \{\s*justify-content:\s*flex-end;/);
+  assert.match(stylesSource, /\.message-row\.user,\s*\.message-row\.session-message \{\s*justify-content:\s*flex-end;/);
   assert.match(
     stylesSource,
-    /\.message-row\.user \.message-col \{[\s\S]*?width:\s*min\(max-content,\s*82%,\s*600px\);[\s\S]*?max-width:\s*min\(82%,\s*600px\);[\s\S]*?align-items:\s*flex-end;/,
+    /\.message-row\.user \.message-col,\s*\.message-row\.session-message \.message-col \{[^}]*width:\s*min\(max-content,\s*82%,\s*600px\);[^}]*max-width:\s*min\(82%,\s*600px\);[^}]*align-items:\s*flex-end;/,
   );
   // The wrap constraint lives on the column; the bubble is max-content so a
   // percentage chip cap cannot stretch it to the 82%/600px ceiling.
   assert.match(
     userBubbleStyles,
-    /width:\s*max-content;[\s\S]*?max-width:\s*100%;[\s\S]*?background:\s*var\(--ds-user-message-bg\);[\s\S]*?color:\s*var\(--ds-user-message-fg\);/,
+    /width:\s*max-content;[^}]*max-width:\s*100%;/,
+  );
+  assert.match(
+    stylesSource,
+    /\.message-row\.user \.message-bubble \{\s*background:\s*var\(--appearance-user-bg, var\(--ds-user-message-bg\)\);\s*color:\s*var\(--appearance-user-fg, var\(--ds-user-message-fg\)\);/,
   );
   assert.doesNotMatch(userBubbleStyles, /var\(--ds-accent\)/);
 });
 
 test("user bubbles keep four matching rounded corners without a tail corner", () => {
   const userBubbleStyles = stylesSource.match(
-    /\.message-row\.user \.message-bubble \{([^}]*)\}/,
+    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble \{([^}]*)\}/,
   )?.[1];
   assert.ok(userBubbleStyles);
   assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-md\);/);
@@ -60,7 +64,8 @@ test("user bubbles keep four matching rounded corners without a tail corner", ()
 });
 
 test("fork tools use the branch icon", () => {
-  assert.match(transcriptSource, /case "fork":\s*return <IconBranch/);
+  assert.match(transcriptSource, /fork: GitFork,/);
+  assert.match(transcriptSource, /const Glyph = ACTION_GLYPHS\[action\] \?\? Wrench;/);
 });
 
 test("tool rows render structured blocks instead of dumping JSON", async () => {
@@ -75,7 +80,7 @@ test("tool rows render structured blocks instead of dumping JSON", async () => {
   // No JSON stringify path is left in either surface.
   assert.doesNotMatch(transcriptSource, /getToolSections|hasToolSections/);
   assert.doesNotMatch(permissionSource, /JSON\.stringify|formatToolValue/);
-  assert.match(transcriptSource, /buildToolPresentation\(message, \{\n\s+hideSummaryArg: true,/);
+  assert.match(transcriptSource, /buildToolPresentation\(detailMessage, \{\r?\n\s+hideSummaryArg: true,/);
   // Blocks stay behind the open guard so streaming ticks stay cheap.
   assert.match(transcriptSource, /open && hasDetails\s*\?\s*buildToolPresentation/);
   assert.match(transcriptSource, /<ToolChips chips=\{chips\} \/>/);
@@ -180,7 +185,7 @@ test("transcript density and hover actions are quiet", () => {
     stylesSource,
     /\.message-actions \{[\s\S]*?opacity:\s*0;[\s\S]*?\.message-row:hover \.message-actions/,
   );
-  assert.match(stylesSource, /\.message-row\.user \.message-actions \{[\s\S]*?justify-content:\s*flex-end;/);
+  assert.match(stylesSource, /\.message-row\.user \.message-actions,\s*\.message-row\.session-message \.message-actions \{[^}]*justify-content:\s*flex-end;/);
   assert.match(
     stylesSource,
     /\.message-action-timestamp\s*\{[\s\S]*?color:\s*var\(--ds-text-muted\);[\s\S]*?font-size:\s*var\(--text-xs\);/,
@@ -190,7 +195,8 @@ test("transcript density and hover actions are quiet", () => {
 test("transcript markup uses dedicated user text and assistant turn surfaces", () => {
   assert.match(transcriptSource, /className="message-user-text selectable"/);
   assert.match(transcriptSource, /streaming \? " streaming" : ""/);
-  assert.match(transcriptSource, /CopyButton text=\{message\.content\}/);
+  assert.match(transcriptSource, /CopyButton text=\{displayContent\}/);
+  assert.match(transcriptSource, /const displayContent = sessionMessageDisplayText\(message\.content \|\| "", message\.sessionMessage,/);
   assert.match(transcriptSource, /className=\{`message-row assistant assistant-turn/);
   assert.match(transcriptSource, /CopyButton text=\{content\}/);
 });
@@ -253,7 +259,7 @@ test("stopping a turn undoes an unanswered prompt or settles the partial reply",
   assert.match(storeSource, /resolveComposerSmartStop\(merged, submittedDraft && fullUserIndex >= 0\s*\? \{ \.\.\.submittedDraft, messageCountBeforeSend: fullUserIndex \}\s*: submittedDraft\)/);
   assert.match(
     storeSource,
-    /replaceSessionMessages\(sessionId,\s*fullStop\.kept\)/,
+    /const tail = merged\.slice\(fullStop\.kept\.length\);\s*if \(!stoppedUserId \|\| tail\[0\]\?\.id !== stoppedUserId\) \{\s*throw new Error\("Smart-stop target changed; transcript was not changed"\);\s*\}\s*await api\.replaceSessionMessages\(sessionId, \[\], undefined, \{\s*targetUserId: stoppedUserId,\s*expectedTailIds: tail\.map\(\(message\) => message\.id\),\s*\}\)/,
   );
   // Settling a partial reply is renderer-only: the runtime's aborted final row
   // (or its checkpoint) is the durable copy, and a rewrite from this snapshot
@@ -266,9 +272,9 @@ test("delete remains on user turns and is removed from assistant toolbar", async
   const storeSource = await readStoreSource();
   assert.match(storeSource, /deleteMessage:\s*async \(messageId\)/);
   assert.match(storeSource, /deleteSessionMessage\(sessionId,\s*messageId\)/);
-  assert.match(transcriptSource, /deleteMessage\(message\.id\)/);
+  assert.match(transcriptSource, /onClick=\{deletion\.request\}/);
   assert.match(transcriptSource, /chat\.deleteMessage/);
-  assert.match(transcriptSource, /const editableUserMessage = isUser && !isSessionMessage;/);
+  assert.match(transcriptSource, /const editableUserMessage = isUser;/);
   assert.match(transcriptSource, /\{editableUserMessage \? \(/);
   assert.match(stylesSource, /\.copy-btn\.danger:hover/);
 });
@@ -288,7 +294,7 @@ test("editing a user prompt regenerates it and keeps the old branch reachable", 
   assert.doesNotMatch(transcriptSource, /editAssistantMessage/);
   assert.doesNotMatch(storeSource, /editAssistantMessage/);
   // Slash prompts edit their typed form so the resend re-expands the template.
-  assert.match(transcriptSource, /const editSeed =\s*\(editableUserMessage && message\.command\) \|\| \(message\.content \|\| ""\);/);
+  assert.match(transcriptSource, /const editSeed =\s*isSessionMessage \? displayContent : \(editableUserMessage && message\.command\) \|\| \(message\.content \|\| ""\);/);
   // Same branch mechanics as regenerate, so main archives the replaced turn
   // as a revision the pager can walk back to.
   assert.match(storeSource, /editUserMessage:\s*async \(messageId, content, attachments\)/);
@@ -337,13 +343,14 @@ test("message toolbars are icon-only with hover tooltips", () => {
       `${label} needs a hover tooltip`,
     );
   }
-  for (const key of ["chat.forkResponse", "chat.retry"]) {
+  for (const key of ["chat.retry"]) {
     assert.match(transcriptSource, new RegExp(`ariaLabel=\\{t\\("${key}"\\)\\}`));
     assert.match(transcriptSource, new RegExp(`tooltip=\\{t\\("${key}"\\)\\}`));
   }
   assert.ok(transcriptSource.includes("label={copyLabel}"));
   assert.match(transcriptSource, /className="copy-btn icon"/);
-  assert.match(transcriptSource, /tooltip=\{t\("chat\.forkResponse"\)\}/);
+  assert.match(transcriptSource, /tooltip=\{t\(forkPending \? "chat\.forkPending" : "chat\.forkResponse"\)\}/);
+  assert.match(transcriptSource, /ariaLabel=\{t\(forkPending \? "chat\.forkPending" : "chat\.forkResponse"\)\}/);
   assert.match(transcriptSource, /import \{ TooltipButton \} from "\.\.\/\.\.\/\.\.\/components\/ui"/);
   assert.match(transcriptSource, /<TooltipButton/);
   assert.match(stylesSource, /\.ui-tooltip\s*\{[\s\S]*?position:\s*fixed;/);
@@ -499,14 +506,14 @@ test("thread scroll reserves stable gutters before overflow appears", () => {
   );
 });
 
-test("conversation minimap stays centered below titlebar at high density", () => {
+test("conversation minimap stays centered in the pane independently of composer height", () => {
   assert.match(
     minimapSource,
     /"--minimap-marker-count": markers\.length/,
   );
   assert.match(
     stylesSource,
-    /\.minimap-rail \{[\s\S]*?top:\s*var\(--ds-toolbar-height\);[\s\S]*?bottom:\s*calc\(var\(--composer-dock-height, 200px\) \+ 16px\);[\s\S]*?justify-content:\s*center;/,
+    /\.minimap-rail \{[\s\S]*?top:\s*16px;[\s\S]*?bottom:\s*16px;[\s\S]*?justify-content:\s*center;/,
   );
   assert.match(stylesSource, /\.minimap-rail \{[\s\S]*?left:\s*max\(\s*0px,\s*calc\(\(100% - min\(100%, var\(--chat-content-max-width\)\)\) \/ 2\)/,
   );

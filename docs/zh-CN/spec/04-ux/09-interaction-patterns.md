@@ -19,6 +19,7 @@
 | `Cmd/Ctrl + N` | 新 chat/session | 全球 |
 | `Cmd/Ctrl + O` | 打开项目 | 全球 |
 | `Alt + Shift + W` | 呼出或隐藏窗口（切换） | 系统级全局（D439）；隐藏到托盘，绝不退出 |
+| `Cmd/Ctrl + Alt + T` | 切换主窗口置顶 | 应用渲染器聚焦时（包括输入框）；可自定义；忽略重复 keydown |
 | `Cmd/Ctrl + ,` | 打开设置 | 全球 |
 | `Cmd/Ctrl + B` | 切换侧边栏 | 全球 |
 | `Cmd/Ctrl + J` | 打开工作面板 | 全球；活动会话 |

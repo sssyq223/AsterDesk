@@ -1,4 +1,5 @@
-import { AssistantTimeMarker } from "./AssistantTimeMarker";
+import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
+import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
@@ -53,21 +54,23 @@ export const MessageRow = memo(function MessageRow({
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
+  const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
-  const editableUserMessage = isUser && !isSessionMessage;
+  const editableUserMessage = isUser;
   const deletion = useMessageDeleteConfirmation(message, isRunning || Boolean(assistant) || !editableUserMessage);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
-  // Slash prompts are stored expanded; editing works on the typed form so the
-  // resent turn re-expands the template (D123).
+  // Human edits resend as a fresh human turn. Keep the original collaboration
+  // receipt in its archived revision, and edit readable completion reports.
+  // Slash prompts still edit their typed form for template re-expansion (D123).
   const editSeed =
-    (editableUserMessage && message.command) || (message.content || "");
+    isSessionMessage ? displayContent : (editableUserMessage && message.command) || (message.content || "");
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(editSeed);
   const [editAttachments, setEditAttachments] = useState(message.attachments ?? []);
   const [retryingEdit, setRetryingEdit] = useState(false);
-  const messageBubbleRef = useRef<HTMLDivElement>(null);
+  const messageRowRef = useRef<HTMLDivElement>(null);
   const copyLabel = t("chat.copy");
   const editLabel = t("chat.editMessage");
   const deleteLabel = t("chat.deleteMessage");
@@ -88,6 +91,8 @@ export const MessageRow = memo(function MessageRow({
     );
     return attachments.filter((attachment) => !inline.has(attachment.ref));
   }, [message.attachments, message.content, workspaceRoot]);
+  const imageAttachments = extraAttachments.filter(attachment => attachment.kind === "image");
+  const fileAttachments = extraAttachments.filter(attachment => attachment.kind !== "image");
   const hasImageAttachment = Boolean(
     message.attachments?.some((attachment) => attachment.kind === "image"),
   );
@@ -127,13 +132,14 @@ export const MessageRow = memo(function MessageRow({
         t,
         text: displayContent,
         selectTarget:
-          event.currentTarget.querySelector<HTMLElement>(".message-bubble"),
+          event.currentTarget.querySelector<HTMLElement>(".message-bubble") ??
+          event.currentTarget.querySelector<HTMLElement>(".message-user-images"),
         editable: editableUserMessage,
         running: isRunning,
         revision: showRevisionPager
           ? { count: revisionCount, active: activeRevision }
           : null,
-        actions: { copyText, copyTextWithImages, selectText },
+        actions: { copyText, copyTextWithImages: (text) => copyTextWithImages(text, messageRowRef.current), selectText },
         onEdit: beginEdit,
         onDelete: deletion.request,
         onActivateRevision: (index) =>
@@ -141,14 +147,26 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  return <>{assistant ? <AssistantTimeMarker messageId={message.id} /> : null}<MessageFrame
-    rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`,
+  return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
+    rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
-    bubbleProps={{ ref: messageBubbleRef,
+    bubbleProps={{
       "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,
       "data-message-image-mime": message.attachments?.find(attachment => attachment.kind === "image")?.mimeType }}
-    showBubble={Boolean(isUser || displayed)}
+    before={isUser && !editing && imageAttachments.length ? (
+      <div className="message-attachments message-user-images" role="list" aria-label={t("chat.messageAttachments")}>
+        {imageAttachments.map((attachment, attachmentIndex) => (
+          <MessageAttachmentImage
+            key={`${message.id}:attachment:${attachmentIndex}`}
+            attachment={attachment}
+            onOpenFile={openFileRef}
+            galleryId={`message-${message.id}`}
+          />
+        ))}
+      </div>
+    ) : null}
+    showBubble={isUser ? Boolean(editing || message.content || fileAttachments.length) : Boolean(displayed)}
     content={editing && editableUserMessage ? (
               <form
                 className="message-edit"
@@ -218,38 +236,17 @@ export const MessageRow = memo(function MessageRow({
               </form>
             ) : isUser ? (
               <>
-                {extraAttachments.length ? (
-                  <div
-                    className="message-attachments"
-                    role="list"
-                    aria-label={t("chat.messageAttachments")}
-                  >
-                    {extraAttachments.map((attachment, attachmentIndex) =>
-                      attachment.kind === "image" ? (
-                        <MessageAttachmentImage
-                          key={`${message.id}:attachment:${attachmentIndex}`}
-                          attachment={attachment}
-                          onOpenFile={openFileRef}
-                          galleryId={`message-${message.id}`}
-                        />
-                      ) : (
-                        <span
-                          key={`${message.id}:attachment:${attachmentIndex}`}
-                          role="listitem"
-                        >
-                          <FileRefChip
-                            name={attachment.name}
-                            path={attachment.ref}
-                            kind={attachment.kind}
-                            onOpen={openFileRef}
-                          />
-                        </span>
-                      ),
-                    )}
+                {fileAttachments.length ? (
+                  <div className="message-attachments" role="list" aria-label={t("chat.messageAttachments")}>
+                    {fileAttachments.map((attachment, attachmentIndex) => (
+                      <span key={`${message.id}:file:${attachmentIndex}`} role="listitem">
+                        <FileRefChip name={attachment.name} path={attachment.ref} kind={attachment.kind} onOpen={openFileRef} />
+                      </span>
+                    ))}
                   </div>
                 ) : null}
                 {message.content ? (
-                  <div className="message-user-text selectable">
+                  <CollapsibleMessageText key={`${message.id}:${activeRevision}`}>
                     {editableUserMessage && message.command ? (
                       // Slash invocations show the typed form as a chip; the
                       // expanded template body lives in `content` (hover reveals
@@ -265,7 +262,7 @@ export const MessageRow = memo(function MessageRow({
                     ) : (
                       <LinkifiedText text={displayContent} attachments={message.attachments} />
                     )}
-                  </div>
+                  </CollapsibleMessageText>
                 ) : null}
               </>
             ) : (
@@ -325,7 +322,7 @@ export const MessageRow = memo(function MessageRow({
                 className="copy-btn icon"
                 tooltip={copyLabel}
                 ariaLabel={copyLabel}
-                onClick={() => void copyTextWithImages(displayContent, messageBubbleRef.current)}
+                onClick={() => void copyTextWithImages(displayContent, messageRowRef.current)}
               >
                 <IconCopy size={13} />
               </TooltipButton>

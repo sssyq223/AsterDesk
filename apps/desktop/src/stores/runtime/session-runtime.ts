@@ -1,3 +1,4 @@
+import { currentDisplayedTranscript, isPreservedPageAdvance, preserveHydratedPageBodies, preserveTranscriptPageBridge, transcriptWasRewritten } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
@@ -46,6 +47,9 @@ export type SessionConfiguration = Pick<
 
 export type SessionSelection = { id: string; intent: number };
 
+// Renderer-only ownership result, not an IPC response field.
+type SessionDetailRead = Awaited<ReturnType<typeof api.getSession>> & { superseded?: boolean };
+
 export type SessionRuntime = {
   readonly pendingNewSessionRequests: Map<string, Promise<void>>;
   readonly sessionTranscriptCache: Map<string, UiMessage[]>;
@@ -77,7 +81,7 @@ export type SessionRuntime = {
   loadSessionDetail: (
     id: string,
     options?: SessionHistoryReadOptions,
-  ) => ReturnType<typeof api.getSession>;
+  ) => Promise<SessionDetailRead>;
   loadFullSessionMessages: (id: string, cache?: boolean) => Promise<UiMessage[] | null>;
   insertOptimisticUserMessage: (sessionId: string, message: UiMessage) => void;
   retractOptimisticUserMessage: (sessionId: string, message: UiMessage) => void;
@@ -130,7 +134,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const submittedComposerDrafts = new Map<string, SubmittedComposerDraft>();
   const pendingSessionConfigurations = new Map<string, SessionConfiguration>();
   const sessionConfigurationFlushes = new Map<string, Promise<void>>();
-  const sessionDetailLoads = new Map<string, ReturnType<typeof api.getSession>>();
+  const sessionDetailLoads = new Map<string, Promise<SessionDetailRead>>();
   const displayedDetailRequests = new Map<string, string>();
   const retiredAssistantIds = new Set<string>();
   const sessionReadGenerations = new Map<string, number>();
@@ -161,6 +165,43 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   ): void {
     if (retiredAssistantIds.has(id)) return;
     const normalized = dedupeSessionMessages(messages);
+    const previousWindow = sessionHistoryCache.get(id);
+    const previousMessages = sessionTranscriptCache.get(id);
+    // Only an advancing physical page can retire the displayed bridge. Deletes,
+    // ordinary stream updates and unwindowed cache writes cannot revive rows.
+    if (window?.hasMoreBefore && previousWindow && previousMessages &&
+        window.messageStart > previousWindow.messageStart) {
+      set(state => {
+        const view = state.transcriptViews[id];
+        // The first advance has no reading view yet. Only seed it from an
+        // active/retained pane, never from an unseen prefetch or an evicted cache.
+        // Publish before replacing the cache: reselect can paint that cache as
+        // soon as activeSessionId changes, before the detail request commits.
+        const displayed = state.activeSessionId === id
+          ? state.messages
+          : state.retainedSessionIds?.includes(id) ? state.retainedTranscripts[id] : undefined;
+        const preserved = preserveTranscriptPageBridge(
+          view, view ? previousMessages : currentDisplayedTranscript(displayed ?? [], previousMessages),
+          normalized, window.messageStart,
+          view ? previousWindow : state.sessionHistory[id],
+        );
+        return preserved && preserved !== view
+          ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } }
+          : {};
+      });
+    }
+    // Background detail reads bypass the active-pane rewrite observer. Retire
+    // their reading snapshot before a later switch can merge deleted/revised rows.
+    const state = get();
+    const view = state.transcriptViews[id];
+    if (window && previousMessages && view && state.activeSessionId !== id &&
+        !state.runningSessions[id] && !state.agentStatuses[id]?.isRunning &&
+        transcriptWasRewritten(previousMessages, normalized) &&
+        !isPreservedPageAdvance(view, previousMessages, normalized)) {
+      const { [id]: _released, ...transcriptViews } = state.transcriptViews;
+      set({ transcriptViews, ...(state.subagentPanel?.sessionId === id && state.subagentPanel.searchRequestId
+        ? { subagentPanel: null } : {}) });
+    }
     sessionTranscriptCache.delete(id);
     sessionTranscriptCache.set(id, normalized);
     if (window) sessionHistoryCache.set(id, window);
@@ -176,23 +217,49 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   function loadSessionDetail(
     id: string,
     options?: SessionHistoryReadOptions,
-  ) {
+  ): Promise<SessionDetailRead> {
     if (retiredAssistantIds.has(id)) return Promise.resolve({ session: null });
     const generation = sessionReadGenerations.get(id) ?? 0;
     const requestKey = JSON.stringify([id, options?.messageBefore ?? null,
       options?.messageAround ?? null, options?.messageLimit ?? null,
       options?.conversationLimit ?? null, options?.contentLimit ?? null,
       options?.toolContentLimit ?? null, options?.historyByteBudget ?? null,
-      options?.historyRecordBudget ?? null]);
+      options?.historyRecordBudget ?? null, options?.foldedToolDetails === true]);
     const active = sessionDetailLoads.get(requestKey);
     if (options?.messageBefore === undefined) displayedDetailRequests.set(id, requestKey);
     if (active) return active;
+    const atStart = get();
+    const source = atStart.activeSessionId === id ? atStart.messages
+      : sessionTranscriptCache.get(id) ?? atStart.retainedTranscripts?.[id] ?? [];
     const request = api.getSession(id, options).then((detail) => {
       // A forgotten prefetch must not publish its result or revive a retired cache.
       if (retiredAssistantIds.has(id) || (sessionReadGenerations.get(id) ?? 0) !== generation ||
           sessionDetailLoads.get(requestKey) !== request) return { session: null };
       if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
+        const current = state.activeSessionId === id ? state.messages
+          : sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id] ?? [];
+        const changed = source.length !== current.length || source.some((row, index) => row !== current[index]);
+        // A warm reader can edit/delete/submit while this read is in flight.
+        // Never let that older response undo a newer canonical publication.
+        // Live append-only changes still merge below; idle durable authority is
+        // unchanged when the local projection has not moved since dispatch.
+        if (options?.conversationLimit && changed &&
+            (source.length === 0 || atStart.activeSessionId === id || atStart.retainedSessionIds?.includes(id)) &&
+            ((!state.runningSessions[id] && !state.agentStatuses[id]?.isRunning) ||
+              transcriptWasRewritten(source, current))) return { session: null, superseded: true };
+        let session = detail.session;
+        // Normalize before both the eager cache write and the returned selection
+        // detail. Normalizing only the cache lets selectSession overwrite it again.
+        if (options?.contentLimit !== undefined && (options.conversationLimit || options.messageLimit)) {
+          const displayed = state.activeSessionId === id;
+          const cached = sessionTranscriptCache.get(id);
+          const previous = displayed ? state.messages : cached ?? state.retainedTranscripts[id] ?? [];
+          const previousWindow = displayed || !cached ? state.sessionHistory[id] : sessionHistoryCache.get(id);
+          session = { ...session, messages: preserveHydratedPageBodies(
+            session.messages ?? [], previous, session.messageStart, previousWindow,
+          ) };
+        }
         const liveMessages =
           sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id];
         // The durable session is authoritative once the turn is idle.  The
@@ -205,13 +272,14 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         const messages =
           liveTurn &&
           liveMessages
-            ? (options?.conversationLimit ? mergePagedSessionMessages : mergeLiveSessionMessages)(detail.session.messages ?? [], liveMessages)
-            : detail.session.messages ?? [];
+            ? (options?.conversationLimit ? mergePagedSessionMessages : mergeLiveSessionMessages)(session.messages ?? [], liveMessages)
+            : session.messages ?? [];
         cacheSessionTranscript(id, messages, {
-          messageStart: detail.session.messageStart ?? 0,
-          hasMoreBefore: detail.session.hasMoreBefore === true,
+          messageStart: session.messageStart ?? 0,
+          hasMoreBefore: session.hasMoreBefore === true,
           contentLimited: options?.contentLimit !== undefined,
         });
+        detail = { ...detail, session };
       }
       return detail;
     });

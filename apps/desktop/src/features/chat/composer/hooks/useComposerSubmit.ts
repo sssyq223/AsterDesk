@@ -29,7 +29,7 @@ type UseComposerSubmitOptions = {
   modelReady: boolean;
   sendBlocked: boolean;
   pasting: boolean;
-  waitForPasting: () => Promise<void>;
+  waitForPasting: () => Promise<void> | null;
   activeFileReferences: ComposerFileReference[];
   t: TFunction;
   sendPrompt: AppState["sendPrompt"];
@@ -55,7 +55,7 @@ export type ComposerSubmitController = {
   invalidatePromptEnhancement: () => void;
   enhancePrompt: () => Promise<void>;
   undoPromptEnhancement: () => void;
-  submit: (mode?: boolean | "immediate") => Promise<void>;
+  submit: (mode?: boolean | "immediate" | "yield") => Promise<void>;
 };
 
 /**
@@ -89,8 +89,7 @@ export function useComposerSubmit({
   } | null>(null);
   const enhancementVersionRef = useRef(0);
   const enhancementRequestRef = useRef<symbol | null>(null);
-  const submittingRef = useRef(false);
-  const queueSubmittingRef = useRef(false);
+  const submittingRef = useRef(new Set<string>());
 
   const invalidatePromptEnhancement = () => {
     enhancementVersionRef.current += 1;
@@ -196,24 +195,40 @@ export function useComposerSubmit({
     });
   };
 
-  const submit = async (mode: boolean | "immediate" = false) => {
+  const submit = async (mode: boolean | "immediate" | "yield" = false) => {
     const state = useAppStore.getState();
     const currentSessionId = state.activeSessionId;
+    if (draftKeyForSession(currentSessionId) !== draftKey) return;
     const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
-    // A provider's first response can keep the initial send unresolved. Ordinary
-    // follow-ups use their own admission lock; commands/steering keep the old gate.
-    const ordinaryQueue = mode === false && Boolean(
-      currentSessionId && state.runningSessions[currentSessionId],
-    ) && !currentText.trimStart().startsWith("/");
-    if (queueSubmittingRef.current || (submittingRef.current && !ordinaryQueue)) return;
-    const submissionLock = ordinaryQueue ? queueSubmittingRef : submittingRef;
-    submissionLock.current = true;
+    // Connection/admission latency belongs to one session and one input lane.
+    // A pending initial send must not lock another session or its follow-ups;
+    // each lane still coalesces duplicate clicks until that admission settles.
+    const followUp = Boolean(currentSessionId && state.runningSessions[currentSessionId]) &&
+      !currentText.trimStart().startsWith("/");
+    const lane = followUp ? (mode === false ? "queue" : "steer") : "send";
+    const submissionKey = JSON.stringify([currentSessionId ?? null, lane]);
+    if (submittingRef.current.has(submissionKey)) return;
+    submittingRef.current.add(submissionKey);
+    let ownsSubmission = true;
     try {
-    const steering = mode === true;
+    const yieldWait = mode === "yield";
+    const steering = mode === true || yieldWait;
     const immediate = mode === "immediate";
-    if (pasting) await waitForPasting();
-    const submitReferences = pasting ? draft.fileReferencesRef.current : activeFileReferences;
-    const text = draft.ref.current ? readEditorValue(draft.ref.current) : value;
+    // The paste signal is synchronous; React's `pasting` value can still be
+    // false when paste and submit happen in the same event turn.
+    const pendingPaste = waitForPasting();
+    if (pendingPaste) await pendingPaste;
+    if (useAppStore.getState().activeSessionId !== currentSessionId) return;
+    const text = currentText;
+    if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
+    const submittedDraft = draft.draftSnapshot(text);
+    const submitReferences = submittedDraft.fileReferences;
+    // Failed or restored optimistic references remain editable/removable, but
+    // cannot become a prompt or a durable queue entry.
+    if (submitReferences.some((reference) => /^pending:\/\//i.test(reference.path))) {
+      showToast(t("chat.pasteInProgress"), { variant: "error" });
+      return;
+    }
     const inlineContent = serializeInlineComposerFileReferences(text, submitReferences);
     const serializedContent = serializeComposerFileReferences(text, submitReferences);
     if (!serializedContent) return;
@@ -232,12 +247,27 @@ export function useComposerSubmit({
     if (images.length) {
       const imageOwner = useAppStore.getState().activeSessionId;
       const imageRoot = useAppStore.getState().workspace?.path ?? null;
-      const originalReferences = draft.fileReferencesRef.current;
-      await Promise.all(images.map((image) => loadReferencedImage(imageRoot, image.path, image.mimeType)));
-      if (useAppStore.getState().activeSessionId !== imageOwner) return;
-      // Do not send an obsolete draft if the user edited while a cold image read ran.
-      if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
-      if (draft.fileReferencesRef.current !== originalReferences) return;
+      // Recheck after paste persistence: the turn may have ended while saving.
+      // Existing queue entries also keep ordinary sends in the queue handoff
+      // even before the next running-status event. Neither path inserts an
+      // optimistic transcript image. Warm only captured cache keys; late
+      // display IO must not mutate any session's draft.
+      const queueState = useAppStore.getState();
+      const queueOnly = mode === false && currentSessionId &&
+        (queueState.runningSessions[currentSessionId] ||
+          (queueState.queuedPrompts?.[currentSessionId]?.length ?? 0) > 0) &&
+        !text.trimStart().startsWith("/");
+      if (queueOnly) {
+        void Promise.all(images.map(async (image) =>
+          loadReferencedImage(imageRoot, image.path, image.mimeType))).catch(() => {});
+      } else {
+        const originalReferences = draft.fileReferencesRef.current;
+        await Promise.all(images.map((image) => loadReferencedImage(imageRoot, image.path, image.mimeType)));
+        if (useAppStore.getState().activeSessionId !== imageOwner) return;
+        // Do not send an obsolete draft if the user edited while a cold image read ran.
+        if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
+        if (draft.fileReferencesRef.current !== originalReferences) return;
+      }
     }
     invalidatePromptEnhancement();
     const submittedDraftKey = draftKey;
@@ -267,12 +297,15 @@ export function useComposerSubmit({
             showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
             return;
           }
-          const submittedDraft = draft.draftSnapshot(text);
           const visibleDraft = text.trim();
           const visibleCommandEnd = visibleDraft.search(/\s/);
           const visibleCommandBody = visibleCommandEnd === -1
             ? "" : visibleDraft.slice(visibleCommandEnd).trim();
-          const bodyDraft = draft.draftSnapshot(visibleCommandBody);
+          const bodyDraft: ComposerDraftSnapshot = {
+            text: visibleCommandBody,
+            fileReferences: submitReferences.filter((reference) =>
+              !reference.token || visibleCommandBody.includes(reference.token)),
+          };
           // Match ordinary sends: clear before asynchronous mode admission,
           // never after the provider response (which may take minutes).
           draft.clearDraftForKey(submittedDraftKey);
@@ -328,21 +361,26 @@ export function useComposerSubmit({
         }
       }
     }
-    if (!steering && !modelReady) {
+    if (!steering && lane !== "steer" && !modelReady) {
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
       return;
     }
-    const submittedDraft = draft.draftSnapshot(text);
     // A prompt accepted by Ctrl+Enter is inserted optimistically before the
     // provider round trip completes. Clear the submitted draft at the same
     // boundary for every send mode so the composer cannot show the same
     // message after it already appeared in the transcript. The restore path
     // below protects the draft when admission fails.
     draft.clearDraftForKey(submittedDraftKey);
+    if (lane === "steer") {
+      // Clearing the DOM transfers this draft. A repeat key now sees an empty
+      // editor, while newly typed input can steer the same running command.
+      submittingRef.current.delete(submissionKey);
+      ownsSubmission = false;
+    }
     const accepted = steering
-      ? await steerPrompt(inlineContent, submittedDraft)
+      ? await steerPrompt(inlineContent, submittedDraft, yieldWait)
       : await sendPrompt(inlineContent, submittedDraft, undefined, immediate);
-    if (immediate || steering) {
+    if (lane !== "steer" && (immediate || steering)) {
       // Do not erase newer typing while admission/attachment IO was pending.
       const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
       const currentKey = draftKeyForSession(useAppStore.getState().activeSessionId);
@@ -360,7 +398,7 @@ export function useComposerSubmit({
     }
     if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
     } finally {
-      submissionLock.current = false;
+      if (ownsSubmission) submittingRef.current.delete(submissionKey);
     }
   };
 

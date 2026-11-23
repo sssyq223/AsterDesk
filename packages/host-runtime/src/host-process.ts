@@ -1,3 +1,4 @@
+import { constants as bufferConstants } from "node:buffer";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -139,9 +140,17 @@ export class HostProcess {
       if (this.exitObserved) this.cleanupProcessListeners();
     });
 
-    this.stdoutReader = readNdjsonLines(this.child.stdout, (line) =>
-      this.onLine(line),
-    );
+    this.stdoutReader = readNdjsonLines(this.child.stdout, (line) => this.onLine(line), {
+      maxCodeUnits: bufferConstants.MAX_STRING_LENGTH,
+      onOversize: (prefix) => {
+        // Host replies start with jsonrpc and our generated UUID before result.
+        const id = /^\{"jsonrpc":"2\.0","id":"([a-f0-9-]{36})"/.exec(prefix)?.[1];
+        if (id) this.pending.get(id)?.reject(Object.assign(
+          new Error("Host response exceeds the desktop string limit"),
+          { errorCode: ErrorCodes.LIMIT_EXCEEDED, code: 1002 },
+        ));
+      },
+    });
   }
 
   private closeTransport(error: Error) {
@@ -283,6 +292,10 @@ export class HostProcess {
           !isHostOverloaded(error) ||
           delayMs === HOST_OVERLOAD_RETRY_DELAYS_MS.at(-1)
         ) {
+          // Diagnose the rejected operation without exposing request parameters.
+          if (isHostOverloaded(error) && error instanceof Error) {
+            error.message = `${error.message} (${method})`;
+          }
           throw error;
         }
       }
@@ -302,11 +315,17 @@ export class HostProcess {
     const id = randomUUID();
     const timeoutMs = timeoutOverrideMs ?? rpcTimeoutMs(method, params);
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
-    if (Buffer.byteLength(payload, "utf8") > MAX_HOST_STDIN_LINE_BYTES) {
-      throw Object.assign(new Error("request line exceeds 64 MiB"), {
-        errorCode: ErrorCodes.LIMIT_EXCEEDED,
-        code: 1002,
-      });
+    // Rust's stdin read_line limit includes the terminating newline and counts UTF-8 bytes.
+    const sizeBytes = Buffer.byteLength(payload, "utf8");
+    if (sizeBytes > MAX_HOST_STDIN_LINE_BYTES) {
+      throw Object.assign(
+        new Error(`host RPC request too large: ${method} (${sizeBytes} bytes; limit ${MAX_HOST_STDIN_LINE_BYTES} bytes)`),
+        {
+          errorCode: ErrorCodes.LIMIT_EXCEEDED,
+          code: 1002,
+          data: { method, sizeBytes, limitBytes: MAX_HOST_STDIN_LINE_BYTES },
+        },
+      );
     }
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;

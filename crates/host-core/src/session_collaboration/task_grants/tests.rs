@@ -214,7 +214,7 @@ fn task_grant_v23_migration_preserves_existing_sessions() {
         db.conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        24
+        crate::db::SCHEMA_VERSION
     );
     assert!(session_scope(&db, &source).is_ok());
     assert_eq!(
@@ -228,61 +228,123 @@ fn task_grant_v23_migration_preserves_existing_sessions() {
 
 #[test]
 fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
-    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
     let db = Database::open(&dir.path().join("desktop.sqlite")).unwrap();
     let source = session(&db, dir.path());
     let input = json!({"taskId":"desktop-test","sourceSessionId":source,"expiresAt":now_ms()+60000,"maxDeliveries":8,"providerId":"provider","modelId":"model"});
-    let value = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    let value = handle(&db, "session.collaboration.taskGrant.createDesktop", &input).unwrap();
     let grant: Grant = serde_json::from_value(value["grant"].clone()).unwrap();
     assert_eq!(grant.plugin_id, DESKTOP_ASSISTANT);
     assert_eq!(grant.source_turn_id, "");
     assert_eq!(grant.permission_ceiling, "ask");
-    let replay = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    let replay = handle(&db, "session.collaboration.taskGrant.createDesktop", &input).unwrap();
     assert_eq!(replay["grant"]["id"], value["grant"]["id"]);
     let mut forged = input.clone();
     forged["sourceTurnId"] = json!("fake");
     forged["pluginId"] = json!(DESKTOP_ASSISTANT);
-    assert!(create(&db,&forged).unwrap_err().to_string().contains("reserved"));
-    let work = dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"work","content":"implement"})).unwrap();
+    assert!(create(&db, &forged)
+        .unwrap_err()
+        .to_string()
+        .contains("reserved"));
+    let work = dispatch(
+        &db,
+        &json!({"grantId":grant.id,"idempotencyKey":"work","content":"implement"}),
+    )
+    .unwrap();
     let target = work["message"]["targetSessionId"].as_str().unwrap();
     let child = json!({"taskId":"child","sourceSessionId":target,"expiresAt":now_ms()+60000,"providerId":"provider","modelId":"model"});
-    assert!(handle(&db,"session.collaboration.taskGrant.createDesktop",&child).is_err());
-    handle(&db,"session.collaboration.taskGrant.revoke",&json!({"grantId":grant.id,"pluginId":DESKTOP_ASSISTANT,"sourceSessionId":source})).unwrap();
-    assert!(dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"again","content":"implement"})).is_err());
+    assert!(handle(&db, "session.collaboration.taskGrant.createDesktop", &child).is_err());
+    handle(
+        &db,
+        "session.collaboration.taskGrant.revoke",
+        &json!({"grantId":grant.id,"pluginId":DESKTOP_ASSISTANT,"sourceSessionId":source}),
+    )
+    .unwrap();
+    assert!(dispatch(
+        &db,
+        &json!({"grantId":grant.id,"idempotencyKey":"again","content":"implement"})
+    )
+    .is_err());
 }
 
 #[test]
 fn desktop_grant_accepts_verified_worktree_without_broadening_target_scope() {
-    let temp = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
-    let root = temp.path().join("repo"); let linked = temp.path().join("linked workspace");
+    let temp = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let root = temp.path().join("repo");
+    let linked = temp.path().join("linked workspace");
     std::fs::create_dir(&root).unwrap();
     let git = |args: &[&str]| {
-        let result = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let result = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     };
     git(&["init"]);
-    git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+    ]);
     git(&["worktree", "add", "-b", "linked", linked.to_str().unwrap()]);
     let db = Database::open(&temp.path().join("worktree.sqlite")).unwrap();
     let source = session(&db, temp.path());
     crate::assistant_identity::register(&db, &source).unwrap();
     db.ensure_project(root.to_str().unwrap(), true).unwrap();
-    let canonical = canonical_project_path(&std::fs::canonicalize(&linked).unwrap().to_string_lossy()).unwrap();
-    assert!(!db.list_projects().unwrap().iter().any(|p| canonical_project_path(&p.path).as_ref() == Some(&canonical)));
+    let canonical =
+        canonical_project_path(&std::fs::canonicalize(&linked).unwrap().to_string_lossy()).unwrap();
+    assert!(!db
+        .list_projects()
+        .unwrap()
+        .iter()
+        .any(|p| canonical_project_path(&p.path).as_ref() == Some(&canonical)));
     let input = json!({"taskId":"linked-task", "sourceSessionId":source, "projectPath":linked, "expiresAt":now_ms()+60000, "providerId":"provider", "modelId":"model"});
-    let value = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    let value = handle(&db, "session.collaboration.taskGrant.createDesktop", &input).unwrap();
     let grant: Grant = serde_json::from_value(value["grant"].clone()).unwrap();
     assert_eq!(grant.project_path, canonical);
     assert_eq!(grant.permission_ceiling, "ask");
     let main_worker = session(&db, &root);
     assert!(dispatch(&db, &request(&grant, &main_worker, "wrong-root")).is_err());
-    let receipt = dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"worktree-work","content":"inspect only"})).unwrap();
+    let receipt = dispatch(
+        &db,
+        &json!({"grantId":grant.id,"idempotencyKey":"worktree-work","content":"inspect only"}),
+    )
+    .unwrap();
     let worker = receipt["message"]["targetSessionId"].as_str().unwrap();
     assert_eq!(session_scope(&db, worker).unwrap().0, canonical);
-    let fake = temp.path().join("fake"); std::fs::create_dir(&fake).unwrap();
+    let fake = temp.path().join("fake");
+    std::fs::create_dir(&fake).unwrap();
     std::fs::copy(linked.join(".git"), fake.join(".git")).unwrap();
-    let mut forged = input.clone(); forged["taskId"] = json!("fake-task"); forged["projectPath"] = json!(fake);
-    assert!(handle(&db,"session.collaboration.taskGrant.createDesktop",&forged).is_err());
+    let mut forged = input.clone();
+    forged["taskId"] = json!("fake-task");
+    forged["projectPath"] = json!(fake);
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &forged
+    )
+    .is_err());
 }
 
 #[test]
@@ -293,38 +355,85 @@ fn busy_target_blocks_new_delivery_but_replays_existing_receipt() {
     assert_eq!(first["message"]["id"], replay["message"]["id"]);
     let error = dispatch(&db, &request(&grant, &worker, "second")).unwrap_err();
     assert!(error.to_string().contains("busy"));
-    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM assistant_task_deliveries WHERE grant_id=?1", params![grant.id], |r| r.get(0)).unwrap();
+    let count: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM assistant_task_deliveries WHERE grant_id=?1",
+            params![grant.id],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(count, 1);
 }
 
 #[test]
 fn desktop_workers_inherit_explicit_source_permissions_without_upgrading_old_grants() {
-    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
     let db = Database::open(&dir.path().join("permission-settings.sqlite")).unwrap();
     let source = session(&db, dir.path());
     let make_grant = |task: &str| {
-        let value = handle(&db, "session.collaboration.taskGrant.createDesktop", &json!({
-            "taskId": task, "sourceSessionId": source, "expiresAt": now_ms()+60000,
-            "providerId": "provider", "modelId": "model", "maxDeliveries": 8
-        })).unwrap();
+        let value = handle(
+            &db,
+            "session.collaboration.taskGrant.createDesktop",
+            &json!({
+                "taskId": task, "sourceSessionId": source, "expiresAt": now_ms()+60000,
+                "providerId": "provider", "modelId": "model", "maxDeliveries": 8
+            }),
+        )
+        .unwrap();
         serde_json::from_value::<Grant>(value["grant"].clone()).unwrap()
     };
     let original = make_grant("original-ask");
-    let work = dispatch(&db, &json!({"grantId":original.id,"idempotencyKey":"initial","content":"inspect"})).unwrap();
+    let work = dispatch(
+        &db,
+        &json!({"grantId":original.id,"idempotencyKey":"initial","content":"inspect"}),
+    )
+    .unwrap();
     let original_worker = work["message"]["targetSessionId"].as_str().unwrap();
-    assert_eq!(permissions::effective_mode(&db, original_worker).unwrap(), "ask");
+    assert_eq!(
+        permissions::effective_mode(&db, original_worker).unwrap(),
+        "ask"
+    );
     for mode in ["accept-edits", "auto"] {
         // Simulate the persisted result of an explicit desktop permission selection.
-        db.conn().execute("UPDATE sessions SET permission_mode=?1 WHERE id=?2", params![mode, source]).unwrap();
-        assert!(dispatch(&db, &json!({"grantId":original.id,"idempotencyKey":mode,"content":"inspect"})).is_err());
+        db.conn()
+            .execute(
+                "UPDATE sessions SET permission_mode=?1 WHERE id=?2",
+                params![mode, source],
+            )
+            .unwrap();
+        assert!(dispatch(
+            &db,
+            &json!({"grantId":original.id,"idempotencyKey":mode,"content":"inspect"})
+        )
+        .is_err());
         assert_eq!(get(&db, &original.id).unwrap().permission_ceiling, "ask");
-        assert_eq!(permissions::effective_mode(&db, original_worker).unwrap(), "ask");
+        assert_eq!(
+            permissions::effective_mode(&db, original_worker).unwrap(),
+            "ask"
+        );
         let grant = make_grant(mode);
         assert_eq!(grant.permission_ceiling, mode);
-        let delivery = dispatch(&db, &json!({"grantId":grant.id,"idempotencyKey":"new","content":"inspect"})).unwrap();
+        let delivery = dispatch(
+            &db,
+            &json!({"grantId":grant.id,"idempotencyKey":"new","content":"inspect"}),
+        )
+        .unwrap();
         let worker = delivery["message"]["targetSessionId"].as_str().unwrap();
         assert_eq!(permissions::effective_mode(&db, worker).unwrap(), mode);
         let message_id = delivery["message"]["id"].as_str().unwrap();
-        super::super::settlement::begin_turn(&db, worker, message_id, Some("provider"), Some("model")).unwrap();
+        super::super::settlement::begin_turn(
+            &db,
+            worker,
+            message_id,
+            Some("provider"),
+            Some("model"),
+        )
+        .unwrap();
     }
 }

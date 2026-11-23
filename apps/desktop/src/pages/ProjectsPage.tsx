@@ -113,14 +113,6 @@ export function ProjectsPage() {
     roots: ProjectGroupRecord["roots"];
     legacy?: boolean;
   } | null>(null);
-  const [gitDetails, setGitDetails] = useState<{
-    path: string;
-    value: Awaited<ReturnType<typeof api.projectGitDetails>>;
-  } | null>(null);
-  const [gitDetailsLoading, setGitDetailsLoading] = useState(false);
-  const [gitDetailsError, setGitDetailsError] = useState<string | null>(null);
-  const gitDetailsRequestRef = useRef(0);
-
   useEffect(() => {
     let canceled = false;
     void api
@@ -138,37 +130,6 @@ export function ProjectsPage() {
       canceled = true;
     };
   }, [sessions]);
-
-  const refreshGitDetails = async (path: string) => {
-    const requestId = ++gitDetailsRequestRef.current;
-    setGitDetailsLoading(true);
-    setGitDetailsError(null);
-    try {
-      const value = await api.projectGitDetails(path);
-      if (requestId === gitDetailsRequestRef.current && openPath === path) {
-        setGitDetails({ path, value });
-      }
-    } catch (error) {
-      if (requestId === gitDetailsRequestRef.current && openPath === path) {
-        setGitDetailsError(error instanceof Error ? error.message : String(error));
-      }
-    } finally {
-      if (requestId === gitDetailsRequestRef.current && openPath === path) {
-        setGitDetailsLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    setGitDetails(null);
-    setGitDetailsError(null);
-    if (!openPath) {
-      gitDetailsRequestRef.current += 1;
-      setGitDetailsLoading(false);
-      return;
-    }
-    void refreshGitDetails(openPath);
-  }, [openPath]);
 
   const items = useMemo(
     () =>
@@ -566,10 +527,6 @@ export function ProjectsPage() {
                       [project.path]: INITIAL_VISIBLE_SESSION_COUNT,
                     }))
                   }
-                  gitDetails={gitDetails?.path === project.path ? gitDetails.value : null}
-                  gitDetailsLoading={gitDetailsLoading}
-                  gitDetailsError={gitDetailsError}
-                  onRefreshGit={() => void refreshGitDetails(project.path)}
                   onOpenFolder={() =>
                     void api.openProjectFolder(project.path).catch((error) =>
                       showToast(error instanceof Error ? error.message : String(error), {

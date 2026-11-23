@@ -130,7 +130,7 @@ test("a prompt projected after the live turn also owns the lane", () => {
 test("the superseded turn must not also receive the phase", () => {
   assert.match(
     source,
-    /runtimePhase=\{promptAfterTail \? null : processRuntimePhase\}/,
+    /runtimePhase=\{hasAssistantTail && !promptAfterTail && processRuntimePhase \? processRuntimePhase : undefined\}/,
     "the live turn keeps its null phase while a prompt owns the docked lane",
   );
   const docked = source.slice(source.indexOf("runtimeStatusDocked ?"));
@@ -139,7 +139,7 @@ test("the superseded turn must not also receive the phase", () => {
     "the docked row is distinguished so it carries the phase without a second clock",
   );
   assert.ok(
-    source.indexOf("runtimeStatusDocked ?") > source.indexOf("entries={tailAfterEntries}"),
+    source.indexOf("runtimeStatusDocked ?") > source.indexOf("...afterRows"),
     "the docked row renders after the prompt that owns it",
   );
 });

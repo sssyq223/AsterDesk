@@ -1,4 +1,7 @@
-import type { ProjectWorkspace, SessionSummary, SessionSort, SideAskParent } from "@asterdesk/shared";
+import type { ProjectWorkspace, SessionSummary, SessionSort, SidebarPreferences } from "@asterdesk/shared";
+export type { SidebarPreferences, SidebarProjectMeta as ProjectMeta, SidebarSessionMeta as SessionMeta, SidebarSort as ProjectSort } from "@asterdesk/shared";
+import type { SidebarProjectMeta as ProjectMeta, SidebarSessionMeta as SessionMeta, SidebarSort as ProjectSort } from "@asterdesk/shared";
+import type { SidebarPreferencesOutbox } from "./sidebar-preferences-sync";
 export type { SessionSort } from "@asterdesk/shared";
 export { sortSessions, sessionIsPinned, sessionIsArchived } from "@asterdesk/shared";
 
@@ -16,34 +19,18 @@ export function normalizeProjectPath(projectPath?: string | null): string | null
   return normalized || "/";
 }
 
-export type ProjectSort = "recent" | "created" | "oldest" | "name" | "manual";
-export type SessionMeta = {
-  pinned?: boolean;
-  archived?: boolean;
-  order?: number;
-  /** Survives renderer restarts so automatic titles never replace a manual one. */
-  manualTitle?: boolean;
-  /** Cached presentation copy of the host-owned SideAsk provenance. */
-  sideAskParent?: SideAskParent;
-};
 export const MAX_PROJECT_NAME_CHARS = 80;
-export type ProjectMeta = {
-  /** Renderer-only display name; the project path remains authoritative. */
-  name?: string;
-  pinned?: boolean;
-  archived?: boolean;
-  collapsed?: boolean;
-  order?: number;
-};
-export type SidebarPreferences = {
-  sessionMeta: Record<string, SessionMeta>;
-  projectMeta: Record<string, ProjectMeta>;
-  projectSort: ProjectSort;
-  sessionView: { sort: SessionSort; archived: boolean };
-  openProjectPaths: string[];
-};
 
 export const SIDEBAR_PREFERENCES_KEY = "pi.desktop.sidebarPreferences";
+const SIDEBAR_OUTBOX_KEY = "pi.desktop.sidebarPreferences.pending";
+export function readSidebarOutbox(): SidebarPreferencesOutbox | undefined {
+  const value = read(SIDEBAR_OUTBOX_KEY);
+  if (!object(value) || typeof value.dataDirectory !== "string" || !object(value.patch)) return undefined;
+  return value as SidebarPreferencesOutbox;
+}
+export function writeSidebarOutbox(value: SidebarPreferencesOutbox | undefined): void {
+  write(SIDEBAR_OUTBOX_KEY, value ?? null);
+}
 export const SIDEBAR_WIDTH_KEY = "pi.desktop.sidebarWidth";
 export const SIDEBAR_WIDTH_MIN = 240;
 export const SIDEBAR_WIDTH_DEFAULT = 275;
@@ -236,8 +223,18 @@ export function loadSidebarPreferences(): SidebarPreferences {
   return result;
 }
 
+let persistSidebar: ((value: SidebarPreferences) => void) | undefined;
+export function configureSidebarPersistence(save: (value: SidebarPreferences) => void): void {
+  persistSidebar = save;
+}
+
+/** Also used after hydration without scheduling a write back to the database. */
+export function cacheSidebarPreferences(value: SidebarPreferences): void {
+  write(SIDEBAR_PREFERENCES_KEY, value);
+}
+
 export function saveSidebarPreferences(value: SidebarPreferences): void {
-  write(SIDEBAR_PREFERENCES_KEY, {
+  const preferences: SidebarPreferences = {
     sessionMeta: cleanSessionMeta(value.sessionMeta),
     projectMeta: cleanProjectMeta(value.projectMeta),
     projectSort: projectSort(value.projectSort),
@@ -246,7 +243,9 @@ export function saveSidebarPreferences(value: SidebarPreferences): void {
       archived: value.sessionView.archived === true,
     },
     openProjectPaths: cleanPaths(value.openProjectPaths),
-  });
+  };
+  cacheSidebarPreferences(preferences);
+  persistSidebar?.(preferences);
 }
 
 export function loadSidebarWidth(): number {

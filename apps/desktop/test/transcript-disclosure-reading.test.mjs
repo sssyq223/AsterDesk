@@ -52,7 +52,8 @@ test("every manual title hands over the element the reader clicked", () => {
     transcript,
     /ref=\{titleRef\}\s*className="tool-activity-header"/,
   );
-  assert.match(transcript, /onClick=\{\(\) => toggleDisclosure\(\)\}/);
+  assert.match(transcript, /onToggle=\{toggleDisclosure\}/);
+  assert.match(transcript, /<button ref=\{titleRef\} className="tool-activity-header" aria-expanded=\{open\} aria-controls=\{detailsId\} onClick=\{onToggle\}/);
   const toolHeaders = transcript.match(
     /ref=\{titleRef\}\s*className="tool-row-header"/g,
   );
@@ -89,7 +90,7 @@ test("the transcript restores the held title inside its resize observer", () => 
   // so the correction has to run from the observer, before follow.
   assert.match(
     transcript,
-    /automaticScrollRef\.current = [\s\S]*?if \(restoreDisclosureAnchor\(\)\) return;[\s\S]*?const phase = transcriptFollowPhase/,
+    /automaticScrollRef\.current = [\s\S]*?const phase = transcriptFollowPhase\([\s\S]*?if \(restoreDisclosureAnchor\(\)\) return;\s*if \(phase === "manual"\) return;\s*if \(phase === "reserve"\)/,
   );
   assert.match(transcript, /new ResizeObserver\(\(\) => \{[\s\S]*?followScrollNow\(\);/);
   assert.match(transcript, /ro\.observe\(content, \{ box: "border-box" \}\)/);
@@ -98,7 +99,7 @@ test("the transcript restores the held title inside its resize observer", () => 
 test("holding a disclosure leaves follow without a delayed grab-back", () => {
   assert.match(
     transcript,
-    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*cancelSubmittedMotion\(\);\s*submittedTurnActiveRef\.current = false;\s*pinnedRef\.current = false;\s*userReleasedFollowRef\.current = true;\s*refreshJumpVisibility\(\);/,
+    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelBottomMotion\(\);\s*cancelFollowScroll\(\);\s*cancelSubmittedMotion\(\);\s*submittedTurnActiveRef\.current = false;\s*pinnedRef\.current = false;\s*userReleasedFollowRef\.current = true;\s*refreshJumpVisibility\(\);/,
   );
   assert.match(
     transcript,
@@ -124,7 +125,7 @@ test("real input, a new turn and every navigation drop the held position", () =>
   );
   assert.match(
     transcript,
-    /const jumpToLatest = useCallback\(\(\) => \{\s*releaseDisclosureAnchor\(\);\s*settledHistoryAnchorRef\.current = null;\s*(?:clearSubmittedTurnRunway\(\);\s*)?pinnedRef\.current = true;/,
+    /const jumpToLatest = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*cancelBottomMotion\(\);\s*releaseDisclosureAnchor\(\);\s*settledHistoryAnchorRef\.current = null;\s*clearSubmittedTurnRunway\(\);\s*pinnedRef\.current = true;/,
   );
   assert.match(
     transcript,
@@ -135,18 +136,21 @@ test("real input, a new turn and every navigation drop the held position", () =>
 test("follow records the position the scroller actually reached", () => {
   // The intended target minus a fractional device pixel ratio was enough to
   // make the next scroll event look like the reader scrolling up.
-  // The auto follow may also record the last laid-out offset beside it, so the
-  // guarded body may be a block; the assignment still has to live in one place.
+  // Native auto writes and each animated frame share the same actual-position
+  // recorder, so the browser's fractional scroll position is authoritative.
+  const bottomWriter = transcript.slice(
+    transcript.indexOf("const writeBottom = useCallback"),
+    transcript.indexOf("const cancelSubmittedMotion = useCallback"),
+  );
   assert.match(
-    transcript,
-    /if \(behavior === "auto"\) \{?\s*lastScrollTopRef\.current = el\.scrollTop;/,
+    bottomWriter,
+    /const write = \(top: number\) => \{\s*el\.scrollTo\(\{ top, behavior: "auto" \}\);\s*\/\/[^\n]*\n\s*lastScrollTopRef\.current = el\.scrollTop;/,
   );
   assert.equal(
-    transcript.match(
-      /if \(behavior === "auto"\) \{?\s*lastScrollTopRef\.current = el\.scrollTop;/g,
-    )?.length,
+    bottomWriter.match(/lastScrollTopRef\.current = el\.scrollTop;/g)?.length,
     1,
   );
+  assert.match(bottomWriter, /if \(behavior !== "smooth"\) \{\s*write\(targetTop\);/);
   assert.match(
     transcript,
     /tolerancePx: gesturing \? 0 : TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,/,
@@ -187,7 +191,7 @@ test("a nested owner holds its own position and passes the hold outward", () => 
   assert.match(followScroll, /disclosureAnchorNotifier,/);
   assert.match(
     transcript,
-    /<DisclosureAnchorContext\.Provider value=\{disclosureAnchorNotifier\}>[\s\S]{0,400}?data-scroll-owner="follow"/,
+    /<DisclosureAnchorContext\.Provider value=\{scrollable \? disclosureAnchorNotifier : parentDisclosureAnchor\}>\s*<div className="subagent-run-follow">\s*\{\/\*[\s\S]*?\*\/\}\s*<div\s*ref=\{scrollRef\}\s*data-scroll-owner="follow"/,
   );
   // Growing the dock grows the transcript's content too, so an outer scroller
   // still in follow mode would drag the same title away.

@@ -1,5 +1,6 @@
+import { applicationIconPath } from "../notification-branding";
 import { workPanelGuestBackend, workPanelSurfaces } from "../work-panel-surface";
-import { app, BrowserWindow, nativeImage, nativeTheme, screen, type Tray } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import {
   MAC_TRAFFIC_LIGHT_POSITION,
   type CloseBehavior,
 } from "@asterdesk/shared";
+import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import type { BrowserPane } from "../browser-view";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -35,17 +37,8 @@ import {
   type WorkPanelReservationState,
 } from "../work-panel-window";
 import { readWindowState, writeWindowState } from "../window-preferences";
+import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
-
-function windowsIconPath(): string | undefined {
-  if (process.platform !== "win32") return undefined;
-
-  const resourceRoot = app.isPackaged
-    ? process.resourcesPath
-    : join(app.getAppPath(), "build");
-  const iconPath = join(resourceRoot, app.isPackaged ? "app-icon.ico" : "icon.ico");
-  return existsSync(iconPath) ? iconPath : undefined;
-}
 
 export type WindowLifecycleState = {
   mainWindow: BrowserWindow | null;
@@ -82,6 +75,7 @@ export type WindowMenuRendererReadyGate = {
 
 export type WindowLifecycleDependencies = {
   state: WindowLifecycleState;
+  getLocale: () => string;
   dataDir: string;
   windowMinWidth: number;
   windowMinHeight: number;
@@ -109,6 +103,7 @@ export type WindowLifecycleDependencies = {
 
 export async function createWindow({
   state: windowState,
+  getLocale,
   dataDir,
   windowMinWidth,
   windowMinHeight,
@@ -198,7 +193,7 @@ export async function createWindow({
         }),
     ...(process.platform === "win32"
       ? {
-          icon: windowsIconPath(),
+          icon: applicationIconPath(),
         }
       : {}),
     webPreferences: {
@@ -210,13 +205,26 @@ export async function createWindow({
       // Preload runs in a sandbox and cannot import Electron's main-only `app`
       // module. Pass the display locale at process creation so it remains
       // available synchronously before the renderer's first paint.
-      additionalArguments: [`--asterdesk-locale=${app.getLocale()}`, `--asterdesk-work-panel-backend=${workPanelGuestBackend}`],
+      additionalArguments: [
+        `--asterdesk-locale=${app.getLocale()}`,
+        `--asterdesk-work-panel-backend=${workPanelGuestBackend}`,
+        ...(app.commandLine.hasSwitch("scroll-diagnostics") ? ["--asterdesk-scroll-diagnostics"] : []),
+      ],
     },
   });
   const window = windowState.mainWindow;
+  window.webContents.on("context-menu", (_event, { isEditable, editFlags }) => {
+    if (!isEditable) return;
+    const labels = catalogs[resolveLocale(getLocale())].menu;
+    Menu.buildFromTemplate([
+      { role: "cut", label: labels.cut, enabled: editFlags.canCut },
+      { role: "copy", label: labels.copy, enabled: editFlags.canCopy },
+      { role: "paste", label: labels.paste, enabled: editFlags.canPaste },
+    ]).popup({ window });
+  });
   workPanelSurfaces.setWindow(window);
   if (process.platform === "win32") {
-    const iconPath = windowsIconPath();
+    const iconPath = applicationIconPath();
     if (iconPath) {
       const icon = nativeImage.createFromPath(iconPath);
       if (!icon.isEmpty()) window.setIcon(icon);
@@ -759,8 +767,10 @@ export async function createWindow({
     try {
       if (window.isMinimized()) window.restore();
       window.setMinimumSize(windowMinWidth, windowMinHeight);
-      // Prefer normal layer so CG helpers and Stage Manager stay stable.
-      window.setAlwaysOnTop(false);
+      // Prefer normal layer so CG helpers and Stage Manager stay stable. An
+      // explicit user pin is re-applied at its proper level instead of being
+      // flattened to a bare `false`.
+      applyMainWindowPinned(window);
       window.show();
       window.focus();
       window.moveTop();
@@ -969,7 +979,7 @@ export async function createWindow({
     }
     if (Date.now() > pinUntil) {
       try {
-        window.setAlwaysOnTop(false);
+        applyMainWindowPinned(window);
       } catch {
         // ignore
       }

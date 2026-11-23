@@ -16,6 +16,7 @@
 | `Cmd/Ctrl + N` | New chat/session | Global |
 | `Cmd/Ctrl + O` | Open project | Global |
 | `Alt + Shift + W` | Show or hide the window (toggle) | OS-global (D439); hides to the tray, never quits |
+| `Cmd/Ctrl + Alt + T` | Toggle main-window always-on-top | App renderer focused, including composer; customizable; repeated keydown ignored |
 | `Cmd/Ctrl + ,` | Open settings | Global |
 | `Cmd/Ctrl + B` | Toggle sidebar | Global |
 | `Cmd/Ctrl + J` | Toggle work panel | Global; active session |
@@ -25,6 +26,11 @@
 | `Cmd/Ctrl + K` | Open command palette | Global |
 
 ### 1.2 Conversation context shortcuts
+
+Window pinning has no titlebar button. A toast confirms pinned/unpinned state;
+it does not move focus, interrupt tasks, or change visibility. It lasts for the
+current window lifetime and resets on application restart. macOS temporary
+window-recovery pinning must not clear an explicit user pin.
 
 | Shortcut | Action | Context |
 |---|---|---|
@@ -249,8 +255,15 @@ may be retained while exactly one workspace supplies the visible shell context.
   removed individually. Saving updates the host-owned group while preserving
   the normalized paths, workspace identity, sessions, transcripts, and on-disk
   folders. A folder with existing chats cannot be removed.
+- The Git workspace UI is retired: project details show folders and sessions,
+  composers omit branch chips, and the work-panel launcher exposes no Git tab.
+  Retained legacy Git tabs are discarded while other tabs and their selection
+  survive. This does not remove repository files, project/session data, agent Git
+  operations or the Review surface; project details no longer poll Git summaries.
 - **Pin** toggles presentation priority. Pinned projects/conversations appear
-  before unpinned rows within the selected secondary order. In the sidebar, a
+  in a content-height section with no internal scrollbar or viewport-height cap;
+  the sidebar body owns scrolling for pins, projects and ordinary sessions.
+  Pins precede unpinned rows within the selected secondary order. In the sidebar, a
   pinned project replaces its Folder glyph with a filled accent Star so its
   state remains recognizable without opening its overflow menu.
 - **Archive** is non-destructive. Archived rows are hidden by default,
@@ -299,7 +312,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   the newest selection to project the visible workspace, transcript, run state,
   navigation history, and work-panel context.
 - The chat surface retains one pane per session, keyed by session id and bounded
-  to three (the visible pane plus the two most recent). Hidden panes stay mounted
+  to four (the visible pane plus the three most recent). Hidden panes stay mounted
   and inert — `visibility: hidden` plus `content-visibility: hidden`, never
   `display: none`, which would discard their scroll offset — and each pane keeps
   its own scroll position for its lifetime. Switching to a session that still has
@@ -408,40 +421,38 @@ may be retained while exactly one workspace supplies the visible shell context.
   scroll of anything behind them. An empty item list never opens a
   surface.
 
-### 1.6 Local profile footer
+### 1.6 Sidebar utility footer
 
-- The `44px` profile trigger toggles the menu; its chevron and
-  `aria-expanded` state change together.
-- The `280px` menu opens `8px` above the transparent footer band. Opening it
-  moves focus to the first actionable row after the non-interactive identity
-  header and divider.
-- `ArrowDown` / `ArrowUp` wrap among Settings, Logs, and Theme. `Home` and
-  `End` move to the first and last action.
-- `Escape` closes the menu and restores focus to the profile trigger. A pointer
-  press outside closes it without stealing focus from the pointer target.
-- Selecting Settings, Logs, or Theme closes the menu before performing the
-  action. Theme applies the next theme value without reopening the menu.
-- The separate `32px` Help button bypasses the profile menu and navigates
-  directly to Settings → Info.
-- Collapsing the sidebar closes the menu and restores the collapsed rail's
-  normal navigation state.
+- Settings is an icon-and-text action; Theme is a moon/sun icon-only action.
+  Both icons use the same primary foreground color as the Settings label.
+  Their shared container has no card fill, border, shadow or rounded enclosure.
+- Settings opens Settings; Theme toggles the current light/dark appearance and
+  retains the existing tooltip and accessible action label. Both remain keyboard
+  focusable, with ordinary button hover/focus feedback and a 32px hit height.
+- The footer stays at the bottom independently of sidebar content scrolling.
 
 ### 1.7 Notification inbox (D117)
+
+Native notification delivery retains an instance while waiting for the OS.
+If acknowledgement times out, release that ownership without replaying the
+notification. Acknowledged notifications remain retained for activation until
+their native close, failure or click lifecycle event. This does not change
+task/interactive visibility policy or durable completion-record creation.
 
 #### Event-to-surface flow
 
 1. Renderer reports the current chat's session id to Electron Main; navigating
-   away clears it. Main combines this hint with its own window visibility and
-   focus state when a turn reaches `completed` or `error`.
-2. If the exact finishing session is already visible in the focused window,
-   `session.endTurn` closes the turn without inserting a notification. Any
-   background session or unfocused/hidden window creates the durable record.
-   An `aborted` turn never creates one.
-3. Electron emits `notification.changed` to every live renderer so the bell
+   away clears it. Main uses this hint with window visibility and focus for
+   interactive prompt suppression, not task completion suppression.
+2. `session.endTurn` creates eligible terminal notification records regardless
+   of focus. Host deduplication and private-assistant report eligibility remain
+   authoritative. An `aborted` turn never creates one.
+3. Electron emits `notification.changed` to the live renderer so the bell
    badge and currently open inbox refresh.
-4. For a task result, a focused main window produces no native banner. If
-   it is unfocused and native notifications are supported, Electron shows one
-   platform notification derived from the event kind and session title. The
+4. For a task result, Main sends one native request directly, including when
+   focused or when the renderer is unavailable. It localizes the event kind and
+   session title, uses the application icon and requests the system sound,
+   subject to OS settings. Duplicate event IDs are coalesced. The
    separate interactive ask/permission/plan path may alert for a focused
    background session while suppressing the exact visible session. On
    Windows, the banner is attributed to the canonical AsterDesk
@@ -454,14 +465,19 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 #### Popover behavior
 
-- The list shows `task.failed` rows only and the bell badge counts only
-  unread failures. `task.completed` rows are still persisted and still drive
-  the sidebar outcome badge and the native notification, but the inbox hides
-  them so failures are not buried under routine completions (D295).
+- The list and badge include failures, pending memory confirmations and
+  assistant work reports. Ordinary `task.completed` rows are still persisted
+  and drive sidebar outcomes and native notifications, but the inbox hides
+  routine successes so actionable notices remain visible (D295).
 - Bell click toggles the non-modal popover; a second click, Escape, or outside
   press closes it. Escape restores focus to the bell.
 - Opening preserves the most recently selected `All` / `Unread` filter for the
   current renderer lifetime and never marks rows read implicitly.
+- Opening renders cached rows as immediately actionable while refreshing in the
+  background. Slow or failed refreshes must not disable navigation. Bulk-action
+  pending state disables only bulk controls. Initial keyboard focus is placed
+  on opening, never moved by a late refresh; closed refreshes cannot steal focus
+  or display stale failure toasts in a newly opened popover.
 - Arrow keys move through rows with wrap disabled; `Home` / `End` jump to the
   first/last row; Enter/Space marks the row read and activates its session.
 - Mark all read updates every unread row in one host transaction. Clear
@@ -485,29 +501,37 @@ may be retained while exactly one workspace supplies the visible shell context.
   body offers Browser or an in-scope plugin view.
 - An artifact trigger atomically creates or reuses its resource, activates it,
   and opens the panel. Background artifacts never open the visible panel.
-- File resources use normalized paths as identity. Browser and plugin views
-  are singletons; repeated triggers preserve resource order and activate the
-  existing resource.
+- File resources use normalized paths as identity. Explicit browser locations
+  deduplicate by location; ordinary plugin views are singletons. Selecting
+  Browser from a New launcher creates a unique, session-scoped blank tab with
+  an empty address field, preserving existing browser pages and their state.
 - Once open, the panel header is a `tablist` that scrolls horizontally while a
   tight `+` trigger stays fixed beside it. Each tab owns its active state and
   close button; the active tab is scrolled into view. Clicking `+` creates a
   unique New launcher tab; its data-driven Review, Files, Browser, and plugin
   view rows are ordinary buttons in the page body.
+- In a narrow strip, shrink the tab to keep its icon and close button visible;
+  ellipsize the end of the title rather than clipping its beginning. Overflow
+  initially extends to the right. Show directional controls only at edges
+  with hidden tabs, and reveal the active tab after selection or resizing.
 - Tab focus uses roving `tabIndex`: ArrowLeft/ArrowRight/Home/End move across
   tabs and Delete/Backspace closes the focused tab. Middle-click closes a tab;
   closing an active tab selects the right neighbor, then the left. Selecting a
   launcher row replaces that New tab with the destination or activates its
-  existing singleton. Shortcut labels appear only for bindings that actually
-  exist.
-- Activating a tool that is already open activates its existing resource instead
-  of replacing it, so Browser keeps its URL and Files its selection (D173).
+  existing singleton, except Browser which creates an independent blank guest.
+  Shortcut labels appear only for bindings that actually exist.
+- Activating an existing tab preserves its resource, so Browser keeps its URL
+  and Files its selection (D173).
 - Every resource can be closed from its tab. Closing the active resource selects
   the right neighbor, then the left; closing the final tab keeps the panel open
   on the New launcher. The viewport-fixed panel toggle hides the panel without
   deleting tabs.
+- Closing a browser page and reopening its launcher must publish an empty URL
+  and title even when the tab ID is reused. An empty browser in another session
+  must remain empty; switching back restores only that session's retained page.
 - On every platform, opening and collapsing the visible panel change only the
   internal flex allocation; native window bounds remain unchanged. The inner
-  divider updates the renderer-owned panel target from 244px upward, capped by
+  divider updates the renderer-owned panel target from 360px upward, capped by
   the live three-column budget, while native window edges resize only the fixed
   application window (ADR 0151).
 - No tool result creates or activates a work-panel tab. Review opens only from
@@ -587,8 +611,35 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ## 2. Streaming message behavior
 
+### Ordinary conversation date separators
+
+- Before a non-steering user message, show a centered, muted date/time separator
+  only when its timestamp is more than six hours after the preceding loaded
+  top-level message. Exactly six hours does not qualify. Delegate child rows
+  do not supply the predecessor. Missing or invalid timestamps do not invent a
+  date, and a page head without its predecessor has no separator.
+- Use local calendar time and a 24-hour HH:mm clock. Labels are today + time,
+  yesterday + time, weekday + time within the current Monday-start week, and
+  full year/month/day + time outside that week. Yesterday takes precedence at
+  week/year boundaries. Labels follow the UI locale and refresh across midnight.
+- Normal user turns with a loaded predecessor have 32px top margin, independent
+  of the history/tail rendering lane (16px more than the previous settled-turn
+  spacing). First messages and in-turn steering keep their existing spacing.
+- This affects ordinary conversation presentation only. Private-assistant time
+  markers, per-message timestamps, message identity, model context, pagination,
+  and scroll/follow ownership remain unchanged.
+- Automated coverage: conversation-time-breaks.test.mjs, including actual
+  MessageRow rendering; retain assistant-time-markers and submitted-turn-motion
+  regression checks.
+
 ### Message deletion confirmation
 
+- Received cross-session task, message and completion rows expose the same
+  edit/delete controls and context menu as human prompts. Editing resends a new
+  human prompt and archives the original attributed branch for revision browsing;
+  completion reports start with their readable text, not their transport JSON.
+  Deletion removes the received round locally, without revoking delivery or
+  changing the source session. Running and read-only guards still apply.
 - Both the message action button and its context-menu Delete item open the same
   application-owned modal, titled "Delete message", with localized Confirm and
   Cancel buttons. Opening, Cancel, Escape, and backdrop dismissal never delete.
@@ -625,8 +676,9 @@ may be retained while exactly one workspace supplies the visible shell context.
 - Cursor indicator: subtle pulsing accent dot or line at the end of streaming content
 - Before the first assistant or tool event, the active turn shows one compact
   localized `Working…` status with elapsed time. When the runtime reports a
-  quiet interval, that same row names the wait: starting, waiting for the
-  model, preparing the next request, compacting context, recovering an empty
+  quiet interval, that same row names the wait: waiting for the model (including
+  initial prompt preparation, without resetting its clock at request dispatch),
+  preparing the next request, compacting context, recovering an empty
   response, retrying a provider request, or waiting for delegated work (with
   each running subagent's latest coarse action). It is replaced by concrete
   thinking/tool/answer feedback or the inline permission card as soon as one of
@@ -639,18 +691,48 @@ may be retained while exactly one workspace supplies the visible shell context.
   transcript at its last record before the browser paints its pane. Revealing a
   retained pane restores that pane's own follow state and offset instead: still
   pinned re-anchors to the bottom, scrolled up returns to the same offset.
-  Neither path animates through history, and no pane may ever expose the
-  transcript top or another session's scroll position.
-- A first open whose history exceeds the initial mount budget settles under an
-  opaque skeleton veil (D287). The veil is in the same commit as the bounded
-  first paint, covers the scroller but not the composer, and lifts only once the
-  scroller's `scrollHeight` and `clientHeight` have read the same for three
-  consecutive frames, or after a 600ms cap. Every sampled frame re-pins a pinned
-  transcript, so the frame the veil reveals is already at the newest turn. The
-  minimap and the jump control mount after the veil lifts. Short transcripts
-  never show the veil.
-- Auto-scroll to bottom on each new token group (throttled: check every 100ms, not every token)
-- The first upward manual scroll movement pauses auto-scroll immediately and
+  Neither path animates through history or exposes another session's position.
+  Short history keeps its natural height, including pages with older history.
+  Never invent top alignment space to represent unloaded rows. This is separate
+  from the submitted prompt's answer runway: short completion must not consume
+  that runway or jump the prompt to bottom. A fresh single-user pane without
+  earlier history acquires submission ownership only on a running/start signal.
+  When no earlier row permits scrolling to the 20% readable-band target, an
+  empty pane anchors its first prompt at the natural top instead of reserving
+  fabricated band space above it; the whole viewport below is that prompt's
+  answer canvas. Completed history is not a send.
+  Decide that from rendered message rows, not from measured pixels: the
+  container always carries a 26px pager banner above the first row, so any
+  `rowTop > paddingTop` style test reports "earlier content" even in a brand-new
+  conversation and silently rebuilds the band. Compare row rectangles in one
+  coordinate space (viewport) against the submitted row; a row rendered below
+  it is not earlier content.
+  On runway exhaustion, release only the bottom reserve: keep first-turn top
+  geometry until real overflow can absorb its removal in the same followed
+  bottom write. Retained-pane reveal and resize obey that guard; manual reading
+  never cleans it up. A subsequent submission measures its own anchor afresh.
+- Initial empty reads show a localized loading status in normal flow. Render
+  available history immediately; do not hide or make it inert while waiting for
+  geometry stabilization or older pages. Entry does not prefill three pages.
+  Warm reveals and background refreshes must not conceal already readable rows.
+  Older-page loading preserves the current body and its reading anchor. These
+  rules supersede the historical D287 entry veil behavior.
+- Reconcile each committed token group through the existing scroll owner before
+  paint. A temporary streamed-body shrink must restore submitted answer reserve
+  and its offset in the same commit, rather than expose a browser-clamped offset
+  until a queued frame repairs it. Child-only Markdown DOM commits reconcile at
+  the mutation checkpoint; geometry-only changes retain resize observation.
+  Attribute writes by the scroll owner must not trigger a mutation feedback loop.
+  Hidden panes, search windows, disclosure anchors and manual reading keep their
+  existing ownership rules; this does not add a second scroll controller.
+- While submitted answer space remains, a wheel/touch/key/scrollbar gesture
+  with the live tail still visible adopts the reader's chosen viewport offset.
+  Keep that offset as output consumes the remaining space, then hand off to
+  bottom follow only when the output reaches the composer boundary. Even a
+  downward gesture at the physical end must not discard unused answer space.
+  Moving into older history with the tail offscreen pauses this hand-off;
+  explicitly jumping to latest may consume the remaining space immediately.
+- Outside that visible answer space, the first upward manual scroll movement pauses auto-scroll immediately and
   cancels any pending follow frame; small trackpad deltas must not snap back to
   the bottom
 - Sending a new prompt, retrying, or regenerating always re-pins follow mode and jumps to the bottom before the turn continues, even if the user had scrolled up
@@ -663,6 +745,41 @@ may be retained while exactly one workspace supplies the visible shell context.
   scrolled upward remains at their reading position.
 
 ### 2.4 Active turn surface
+
+- With Show thinking off, the first standalone thought uses the same latest
+  nonempty-line ticker as a collapsed tool/thinking group. New source lines
+  replace earlier preview content without increasing row height. Trailing blank
+  lines do not erase the last meaningful line. The transient lifecycle when the
+  answer starts and the Show thinking on expanded-body behavior stay unchanged.
+- Compact thinking previews, including a collapsed activity header's latest line,
+  parse Markdown emphasis and inline code instead of printing or stripping its
+  delimiters. Adjacent prose needs no inserted spaces around complete emphasis.
+  Keep the preview a single ellipsized line; block boundaries retain whitespace.
+  Links and media remain noninteractive inside disclosure buttons, and raw HTML
+  is not rendered. Incomplete streaming syntax is formatted when its closing
+  delimiter arrives; stored reasoning and the expanded Markdown body are unchanged.
+
+- A collapsed executing-tool summary uses a subtle left-to-right text sweep on
+  a 3.2-second cycle, including standalone collapsed tool rows. Icons, carets,
+  clocks and surrounding layout stay stationary. Expanded or settled summaries
+  use ordinary ink; hidden nested rows pause the animation. Reduced-motion and
+  forced-colors modes keep static readable text. Model waiting and thinking
+  states do not inherit the tool animation.
+
+- Image-viewing tools (`ViewImage` / `view_image`) use a dedicated viewing action
+  and the stacked-images glyph at the ordinary tool-row size and stroke weight.
+  Running and completed labels distinguish "Viewing image" from "Viewed image";
+  standalone rows, collapsed summaries and subagent activity reuse this mapping.
+  File-path summaries, metadata and image-preview behavior remain unchanged.
+
+- User-message bubbles, including received cross-session Agent messages and
+  subagent task prompts rendered through MessageRow, default to eight visual
+  text lines. Only overflowing text shows localized Expand / Collapse controls.
+  Re-measure wrapping after width or font-size changes. Expansion is local UI
+  state; canonical content, full-text copying and editing remain unchanged.
+  Image/file attachments stay outside the text clipping region. Ordinary
+  assistant prose is not collapsed. Manual toggles use the existing disclosure
+  scroll owner so automatic following does not override the reader's action.
 
 - An active turn keeps the lower transcript surface clear. Streamed assistant
   and tool rows remain inline with the transcript; no generic understanding,
@@ -716,6 +833,13 @@ may be retained while exactly one workspace supplies the visible shell context.
 2. Cancel any pending permission request (per [03-permission-ux.md](03-permission-ux.md) §7)
 3. If no assistant text, thinking, or tool row has begun, remove the just-sent
    user row and restore its pre-serialization composer draft
+   - Durable undo sends only the captured user identity and expected suffix IDs
+     through `session.replaceMessages.smartStop`, never the kept transcript.
+     Host validates the exact unanswered suffix under its RPC lock after Main
+     serializes session operations and drains pending persistence. Changed tails,
+     running turns, steering/collaboration rows, or oversized boundaries reject
+     undo without changing history or restoring a draft. The stop remains valid.
+     The control request permits at most 1,024 IDs, each at most 256 UTF-8 bytes.
 4. The restored draft keeps ordinary text and file-reference chips as separate
    state; serialized canonical paths never occupy the textarea
 5. If a reply has begun, preserve the user turn and partial assistant/tool rows
@@ -759,6 +883,18 @@ may be retained while exactly one workspace supplies the visible shell context.
 - Abort remains immediate and never clears the queue. Queued prompts survive
   application restart and remain held until a controller attaches (ADR 0213).
   Finalization during application shutdown must not start another queued turn.
+- Receipt recovery rows must distinguish an unconfirmed delivery from an
+  accepted delivery whose queue cleanup is pending, using visible localized
+  text rather than tooltip-only feedback. These rows are not evidence of a
+  second model dispatch. Rendering a receipt never retries delivery, removes
+  durable queue state, or coalesces independent submissions with equal text.
+- Request clock invariant: a new ordinary or queued-start request must not
+  adopt the previous request's active elapsed time or retry/planning phase.
+  Same-turn steering and confirmed identity hydration preserve their clock.
+  Runtime status arriving before its next request is provisional evidence;
+  associating it later must preserve the completed predecessor's duration.
+  See `docs/adr/request-owned-runtime-timing.md` for the pane-local binding
+  rules and the limits when an earlier owner is absent from a cold window.
 
 ### 3.5 Steer the current turn
 
@@ -785,6 +921,15 @@ may be retained while exactly one workspace supplies the visible shell context.
 - The Send tooltip identifies follow-up and uses the platform's key labels
   for the steering shortcut (`⌥+Enter` on macOS). The
   existing single Send/Stop slot and Host-owned follow-up list are retained.
+
+### Desktop pending question presentation
+
+Desktop pending questions use inline choices in ordinary conversations, both
+with and without a project. Only the personal-assistant presentation enables
+the stacked comparison dialog for rich option details. The Composer's durable
+assistant identity controls this choice; optional metadata and a missing project
+must not select assistant presentation. Selection and request resolution remain
+session-scoped, and the original question metadata is retained unchanged.
 
 ## 3A. Context checkpoint lifecycle
 
@@ -834,6 +979,12 @@ may be retained while exactly one workspace supplies the visible shell context.
 - The context usage inspector keeps one muted line for the newest checkpoint,
   shown while its panel is open — the count and summary cost sit below the
   compact model/tool usage summaries without adding explanatory copy.
+- When context occupancy is unknown, the composer renders no inspector entry
+  at all: no ring and no adjacent value. A new conversation therefore shows a
+  bare composer toolbar, and a compaction waiting for its refreshed estimate
+  does not display an empty gauge. Known occupancy, including zero, displays
+  the ring with its normal percentage; the open panel still marks genuinely
+  unavailable provider fields with a dash.
 
 ## 4. Long content collapse / expand
 
@@ -1101,6 +1252,14 @@ Running turns and pending approvals continue to gate the controls.
 
 Work-panel and application-window resizing are implemented in MVP:
 
+- The visible dock minimum and reopen default share a 360px CSS width.
+  A pointer drag or ArrowRight request below this floor closes the dock through
+  its normal collapse path, retaining tabs and sessions. End the resize capture
+  and cancel pending resize frames before closing; never save the undersized
+  request. Reopen restores the last usable width, at least 360px.
+  At exactly 360px the dock stays open. After sidebar motion settles, a window
+  budget below this floor also closes the dock instead of leaving a narrow strip.
+
 - The 10px inner left-edge separator anchors to the press position and
   starting panel width, then follows pointer delta without jumping. Moving it
   left grows the panel until the shared budget is exhausted; when MainChat
@@ -1116,10 +1275,17 @@ Work-panel and application-window resizing are implemented in MVP:
   inside the existing client area without crossing its 450px minimum instead of
   changing width before the first motion frame. While `sidebar-out` still
   occupies flex space, the shared budget continues to count the sidebar.
-- Reopening a sidebar the layout collapsed spends work-panel width first: the
-  panel keeps its width while MainChat stays at or above 450px, and otherwise
-  the reopen targets 460px. Closing the panel restores only a sidebar the
-  layout collapsed; a manual collapse stays collapsed.
+- With a visible docked work panel, manually collapsing the sidebar preserves
+  the measured MainChat width and gives the freed space to the work panel.
+  Reopening spends work-panel width first to preserve that same chat width;
+  at the automatic-collapse threshold it targets 460px to avoid oscillation.
+  During the sidebar animation, MainChat keeps its width and flex assigns the
+  remaining pixels to the panel, including its browser surface. The panel's
+  entrance animation must not restart when this temporary allocation ends.
+  If the panel cannot give up the full sidebar width, its 360px minimum and
+  the MainChat floor still apply; close the dock when both cannot fit. With no docked panel, sidebar toggling keeps
+  the ordinary chat expansion behavior. Closing the panel restores only a
+  sidebar the layout collapsed; a manual collapse stays collapsed.
 - No panel action requests a positive native reservation: the preferred panel
   width is renderer-local, the native seam stays at zero, and native window
   edges resize only the fixed app window. Background-session artifacts never
@@ -1605,3 +1771,55 @@ This does not prevent state changes — it makes them instant.
     the expanded sidebar yields at the threshold and returns when the panel
     closes, and divider cancellation restores the prior panel width
     (ADR 0033 / ADR 0151 / ADR 0238)
+
+
+### Sent user image thumbnails (2026-11-12)
+
+Image attachments appear above and outside the user text bubble, aligned to its
+right edge. Each thumbnail reserves a 120 by 120 CSS-pixel square before loading;
+images fill that square with cover cropping, without distortion. Multiple images
+wrap within the message column. Image-only messages do not render an empty text
+bubble. Opening a thumbnail uses the shared gallery with the original image and
+aspect ratio. Message copy still includes its image after this layout separation.
+
+
+### Long elapsed durations (2026-11-12)
+
+Turn, compaction and Goal elapsed labels decompose duration into days, hours,
+minutes and seconds. Hours start at 3600 seconds and days at 86400 seconds;
+retain lower units, including zero, without changing clock or rounding ownership.
+Compact tool/subagent durations likewise carry hours into days.
+
+
+### Tool header metadata typography (2026-11-12)
+
+Within tool headers only, exit-code/result badges, duration/status text and
+addition/deletion counts use the line-range badge scale (`--text-sm`) and normal
+leading. Tool action/path labels, expanded details and aggregate turn metrics
+retain their existing sizes. Metadata continues to respect font scaling.
+
+
+### Browser automation feedback and viewport (2026-11-20)
+
+Browser snapshots expose the current input mode instead of requiring agents to
+probe unsupported input. Tool purpose titles continue to describe intended work.
+Explicit wait conditions can accompany interactions; a failed postcondition
+reports that the action was dispatched and invites inspection before retrying.
+Tool success alone does not establish business success.
+
+Phone layout checks can set target-local dimensions, DPR, mobile layout and touch
+capability, then reset to panel size. The user agent is unchanged. This does not
+resize the host window, select another conversation or take native focus. No
+new device toolbar or automatic emulation mode is introduced in this revision.
+
+
+### Browser AI presence lifetime (2026-11-20)
+
+The tab AI badge, accent and in-page agent cursor indicate in-flight browser
+operations. Retained debugger attachment alone is not activity. Completion,
+failure, cancellation and exact-turn teardown clear presence; model prose and
+unrelated tools do not retain it. Overlapping calls on the same guest keep
+presence until the last call ends. Other sessions are unaffected. Cleanup does
+not disconnect the debugger, clear snapshot handles or reset device emulation.
+The legacy agentConnected state field remains compatible; its meaning is active
+automation rather than transport connectivity.

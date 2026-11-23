@@ -33,6 +33,12 @@ test("steering stays below current answer and above the next answer in actual tr
       row("gs", "user", "LATEST_GUIDANCE", { steering: true })];
     const renderGuidance = (rows, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(AssistantTurn, { entry: buildTranscriptEntries(rows).entries[1], isActive: active })));
+    // The stream can have a local assistant row before the provider sends a token.
+    const waiting = [guidanceRows[0], row("connecting", "assistant", "", { status: "streaming" }),
+      row("before-headers", "user", "GUIDANCE_WHILE_CONNECTING", { steering: true })];
+    const waitingHtml = renderGuidance(waiting, true);
+    assert.equal(waitingHtml.split("GUIDANCE_WHILE_CONNECTING").length - 1, 1);
+    assert.doesNotMatch(waitingHtml, /tool-activity-caret/);
     const assertOrder = (html, ...tokens) => {
       let last = -1;
       for (const token of tokens) {
@@ -42,6 +48,11 @@ test("steering stays below current answer and above the next answer in actual tr
       }
       assert.equal(html.split("LATEST_GUIDANCE").length - 1, 1);
     };
+    const beforeFirstFrame = [guidanceRows[0], guidanceRows[2], row("second", "user", "SECOND_GUIDANCE", { steering: true })];
+    const pending = renderGuidance(beforeFirstFrame, true);
+    assertOrder(pending, "turn-process-label", "LATEST_GUIDANCE", "SECOND_GUIDANCE");
+    assertOrder(renderGuidance([...beforeFirstFrame, guidanceRows[1]], true),
+      "turn-process-label", "LATEST_GUIDANCE", "SECOND_GUIDANCE", "CURRENT_ANSWER");
     for (const active of [true, false]) {
       assertOrder(renderGuidance(guidanceRows, active), "CURRENT_ANSWER", "LATEST_GUIDANCE");
       assertOrder(renderGuidance([guidanceRows[0],
@@ -188,7 +199,16 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
     assert.match(foldedRuntime, /turn-process-step"[\s\S]*上下文自动压缩/);
-    assert.match(foldedRuntime, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    // Compaction has a durable visible slot even while the process is folded;
+    // tool/prose disclosures still obey their independent hidden/inert rules.
+    const visibleCheckpoint = (html) => {
+      const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
+      assert.ok(slot, "checkpoint must have its own direct process slot");
+      assert.doesNotMatch(slot[1], /\bhidden\b|\binert\b/);
+      assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
+      return slot[2];
+    };
+    assert.doesNotMatch(visibleCheckpoint(foldedRuntime), /\bdisabled\b/);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));
@@ -199,7 +219,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     };
     const foldedCheckpoint = renderCheckpoint(finishedCheckpoint);
     assert.match(foldedCheckpoint, /aria-expanded="false"/);
-    assert.match(foldedCheckpoint, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    assert.doesNotMatch(visibleCheckpoint(foldedCheckpoint), /\bdisabled\b/);
+    assert.ok(foldedCheckpoint.indexOf('data-compaction-id="checkpoint"') < foldedCheckpoint.indexOf("CHECKPOINT FINAL ANSWER"));
     assert.match(foldedCheckpoint, /<\/section>[\s\S]*CHECKPOINT FINAL ANSWER/);
     const expandedCheckpoint = renderCheckpoint(finishedCheckpoint, {
       messageId: "compaction-tool", requestId: 1, query: "result",
@@ -208,6 +229,20 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(expandedCheckpoint, /上下文自动压缩/);
     assert.doesNotMatch(expandedCheckpoint, /turn-process-step" hidden/);
     assert.equal((expandedCheckpoint.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
+    visibleCheckpoint(expandedCheckpoint);
+    // Retry/failure updates retain the checkpoint id and chronological slot;
+    // a summary-less slot cannot open a nonexistent summary dialog.
+    for (const [phase, attempt] of [["running", 1], ["failed", 1], ["running", 2], ["interrupted", 2]]) {
+      const retryEntry = {
+        ...finishedCheckpoint,
+        parts: finishedCheckpoint.parts.map(part => part.kind === "compaction"
+          ? { ...part, mark: { ...part.mark, phase, attempt, summary: undefined } } : part),
+      };
+      const html = renderCheckpoint(retryEntry);
+      assert.match(visibleCheckpoint(html), /\bdisabled=""/);
+      assert.ok(html.indexOf('data-compaction-id="checkpoint"') < html.indexOf("CHECKPOINT FINAL ANSWER"));
+      assert.doesNotMatch(html, /class="transcript-compaction-dialog"/);
+    }
     const expanded = render(false, { messageId: "a", requestId: 1, query: "REASONING" });
     assert.match(expanded, /aria-expanded="true"/);
     assert.match(processHeader(expanded), /tool-activity-caret/);
@@ -218,7 +253,13 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(expanded, /tool-row thinking/);
     assert.doesNotMatch(expanded, /tool-activity-thinking-inline/);
     assert.doesNotMatch(expanded, /REASONING/);
-    assert.match(expanded, /data-message-id="tool"/);
+    assert.doesNotMatch(expanded, /data-message-id="tool"/);
+    assert.match(expanded, /<div class="tool-activity-body" id="[^"]+"><\/div>/);
+    const toolExpanded = render(false, { messageId: "tool", requestId: 2, query: "TOOL RESULT" });
+    assert.match(toolExpanded, /<div class="tool-activity-group\s+open\s*"><button class="tool-activity-header" aria-expanded="true"/);
+    assert.match(toolExpanded, /data-message-id="tool"/);
+    assert.ok(toolExpanded.indexOf("INTERMEDIATE") < toolExpanded.indexOf('data-message-id="tool"'));
+    assert.ok(toolExpanded.indexOf('data-message-id="tool"') < toolExpanded.indexOf("FINAL CONCLUSION"));
     assert.match(expanded, /INTERMEDIATE/);
     const history = render(false, null, false);
     assert.match(history, /2 个步骤/);
@@ -263,7 +304,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     const groupStates = (html) => [...html.matchAll(/class="tool-activity-group ([^"]*)"/g)].map((match) => match[1]);
     const twoBatches = renderBatch(batchMessages, true);
     assert.deepEqual(groupStates(twoBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
-    assert.match(twoBatches, /class="tool-activity-group\s+active"[\s\S]*?正在阅读文件/);
+    assert.deepEqual(groupStates(twoBatches).map((state) => state.trim().split(/\s+/).filter(Boolean)), [[], ["active", "is-tool-running"]]);
     assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
     assert.match(twoBatches, /已读取文件/);
     assert.match(twoBatches, /正在阅读文件/);
@@ -281,11 +322,15 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       row("mixed-final", "assistant", "MIXED CONCLUSION", { status: "complete" }),
     ];
     const mixedBatch = renderBatch(mixedBatchMessages, false);
-    assert.match(mixedBatch, /class="tool-activity-icon mixed"/);
+    assert.doesNotMatch(mixedBatch, /class="tool-activity-icon mixed"/);
+    const expandedMixed = renderCheckpoint(buildTranscriptEntries(mixedBatchMessages).entries[1], {
+      messageId: "mixed-search", requestId: 2, query: "SEARCH",
+    });
+    assert.match(expandedMixed, /class="tool-activity-icon mixed"/);
     const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
       row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),
       row("batch-final", "assistant", "VISIBLE CONCLUSION", { status: "complete" })], false);
-    assert.deepEqual(groupStates(finishedBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
+    assert.deepEqual(groupStates(finishedBatches), []);
     assert.doesNotMatch(finishedBatches, /class="turn-process open/);
     assert.match(finishedBatches, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="batch-final"><div class="prose-chat"><p[^>]*>VISIBLE CONCLUSION/);
 
@@ -334,13 +379,13 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     ], false);
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
-    assert.match(recovered, /hidden="" inert=""><div class="tool-activity-group/);
+    assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
   } finally { await server.close(); }
 });
 
 test("real disclosure hook keeps manual choices across completion and search reopens it", async () => {
   const source = await read("../src/features/chat/transcript/shared.tsx");
-  const hook = source.match(/export function useAutomaticDisclosure\([\s\S]*?return \{ open, toggle, collapse, claim, titleRef \};\n\}/)[0];
+  const hook = source.match(/export function useAutomaticDisclosure\([\s\S]*?return \{ open, toggle, collapse, claim, titleRef \};\r?\n\}/)[0];
   const compiled = ts.transpile(hook.replace("export ", ""));
   const slots = []; let cursor = 0; let effects = [];
   const state = (initial) => {
@@ -426,7 +471,7 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
   const turn = await read("../src/features/chat/transcript/AssistantTurn.tsx");
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   assert.match(pane, /disclosuresRef.current.sessionId !== sessionId[^\n]*choices: new Map\(\)/);
-  assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*<TranscriptHistory[\s\S]*<TranscriptTail[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
+  assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*\.\.\.historyRows[\s\S]*<TranscriptRow[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
   assert.match(turn, /turnKey=\{entry.requestId \? `request:\$\{entry.requestId\}` : `turn:\$\{entry.id\}`\}/);
   assert.match(process, /turnProcessDisclosureChoice\(choices, turnKey\)/);
   assert.match(process, /useAutomaticDisclosure\(\s*false,\s*revealRequest,\s*memory,\s*1400/);

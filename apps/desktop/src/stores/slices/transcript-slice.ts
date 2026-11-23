@@ -70,8 +70,6 @@ export function createTranscriptSlice({
       conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
       contentLimit: 64 * 1024,
       toolContentLimit: 4096,
-      historyByteBudget: 512 * 1024,
-      historyRecordBudget: 256,
     });
     if (!detail.session) return;
     const page = detail.session.messages;
@@ -81,10 +79,13 @@ export function createTranscriptSlice({
       contentLimited: true,
     };
     runtime.cacheSessionTranscript(sessionId, page, history);
-    set((current) => current.activeSessionId === sessionId ? {
-      messages: page,
-      sessionHistory: { ...current.sessionHistory, [sessionId]: history },
-    } : {});
+    set((current) => ({
+      ...invalidateTranscriptReading(current, sessionId),
+      ...(current.activeSessionId === sessionId ? {
+        messages: page,
+        sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+      } : {}),
+    }));
   }
 
   return {
@@ -193,6 +194,7 @@ export function createTranscriptSlice({
       );
 
       set((current) => ({
+        ...invalidateTranscriptReading(current, sessionId),
         messages: [...kept, optimisticMessage],
         isRunning: true,
         error: null,
@@ -265,6 +267,7 @@ export function createTranscriptSlice({
       const kept = state.messages.slice(0, userIndex);
       const truncateFromMessageId = state.messages[userIndex].id;
       set((current) => ({
+        ...invalidateTranscriptReading(current, sessionId),
         messages: kept,
         isRunning: true,
         error: null,
@@ -341,26 +344,26 @@ export function createTranscriptSlice({
           revisionIndex,
           prefix,
         });
+        const messages = result.messages ?? prefix;
+        const history = { messageStart: 0, hasMoreBefore: false };
         set((current) => ({
-          messages:
-            current.activeSessionId === sessionId
-              ? result.messages ?? prefix
-              : current.messages,
-          sessionHistory:
-            current.activeSessionId === sessionId
-              ? {
-                  ...current.sessionHistory,
-                  [sessionId]: { messageStart: 0, hasMoreBefore: false },
-                }
-              : current.sessionHistory,
-          error: null,
-          errorCode: null,
+          ...invalidateTranscriptReading(current, sessionId),
+          sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+          ...(current.retainedSessionIds.includes(sessionId) ? {
+            retainedTranscripts: { ...current.retainedTranscripts, [sessionId]: messages },
+          } : {}),
+          ...(current.activeSessionId === sessionId ? {
+            messages,
+            error: null,
+            errorCode: null,
+          } : {}),
         }));
+        runtime.cacheSessionTranscript(sessionId, messages, history);
       } catch (error) {
-        set({
+        set((current) => current.activeSessionId === sessionId ? {
           error: error instanceof Error ? error.message : String(error),
           errorCode: (error as { code?: string })?.code ?? null,
-        });
+        } : {});
       }
     },
 
@@ -385,6 +388,7 @@ export function createTranscriptSlice({
         const history = { messageStart: 0, hasMoreBefore: false };
         runtime.cacheSessionTranscript(sessionId, kept, history);
         set(current => ({
+          ...invalidateTranscriptReading(current, sessionId),
           ...(current.activeSessionId === sessionId ? { messages: kept,
             composerPrefill: { sessionId, onlyWhenEmpty: true, text: target.command || target.content, fileReferences: [] } } : {}),
           sessionHistory: { ...current.sessionHistory, [sessionId]: history },
@@ -406,6 +410,7 @@ export function createTranscriptSlice({
         // Resolve the deletion against durable history under the host lock.
         // Never pull image-bearing history through the renderer/control pipe.
         await api.deleteSessionMessage(sessionId, messageId);
+        set((current) => invalidateTranscriptReading(current, sessionId));
         await refreshActionPage(sessionId);
         set((current) => current.activeSessionId === sessionId
           ? { error: null, errorCode: null, errorRetriable: false } : {});
@@ -466,6 +471,10 @@ export function createTranscriptSlice({
       const stoppedTurnId = stateBeforeAbort.agentStatuses[sessionId]?.currentTurnId;
       const submittedDraft = runtime.submittedComposerDrafts.get(sessionId);
       const native = stateBeforeAbort.sessions.find((session) => session.id === sessionId)?.source === "pi-native";
+      // Capture identity before awaiting abort; never undo a newer user's prompt.
+      const stoppedUserId = stateBeforeAbort.messages
+        .slice(submittedDraft?.messageCountBeforeSend ?? 0)
+        .findLast((message) => message.role === "user")?.id;
       const preserveSteering = stateBeforeAbort.messages
         .slice(submittedDraft?.messageCountBeforeSend ?? 0)
         .findLast((message) => message.role === "user")?.steering;
@@ -546,7 +555,7 @@ export function createTranscriptSlice({
         try {
           const detail = await api.getSession(sessionId, {
             conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024,
-            toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+            toolContentLimit: 4096,
           });
           if (detail.session && isOriginalTurn()) {
             const rows = stoppedRows(detail.session.messages ?? []);
@@ -576,18 +585,16 @@ export function createTranscriptSlice({
         if (!fullMessages && get().activeSessionId === sessionId && isOriginalTurn()) {
           // Offline undo is local only: never rewrite an unseen durable history.
           const local = resolveComposerSmartStop(get().messages, submittedDraft);
-          if (local.kind === "restore") {
-            const removed = new Set(get().messages.filter(row => !local.kept.some(kept => kept.id === row.id)).map(row => row.id));
+          const localTail = local.kind === "restore" ? get().messages.slice(local.kept.length) : [];
+          if (local.kind === "restore" && (!localTail.length || localTail[0].id === stoppedUserId)
+              && !localTail.some(message => message.steering || message.sessionMessage)) {
             runtime.cacheSessionTranscript(sessionId, local.kept, get().sessionHistory[sessionId]);
             set(current => ({
+              ...invalidateTranscriptReading(current, sessionId),
               messages: local.kept,
               composerPrefill: { ...local.draft, sessionId },
               retainedTranscripts: current.retainedTranscripts[sessionId]
                 ? { ...current.retainedTranscripts, [sessionId]: local.kept } : current.retainedTranscripts,
-              transcriptViews: current.transcriptViews[sessionId]
-                ? { ...current.transcriptViews, [sessionId]: { ...current.transcriptViews[sessionId],
-                    messages: current.transcriptViews[sessionId].messages.filter(row => !removed.has(row.id)) } }
-                : current.transcriptViews,
             }));
             submittedDraft?.resolveAbort?.(true);
             runtime.submittedComposerDrafts.delete(sessionId);
@@ -610,29 +617,52 @@ export function createTranscriptSlice({
           : submittedDraft);
         if (fullStop.kind === "restore") {
           try {
-            if (fullStop.kept.length < merged.length) await api.replaceSessionMessages(sessionId, fullStop.kept);
+            if (fullStop.kept.length < merged.length) {
+              const tail = merged.slice(fullStop.kept.length);
+              if (!stoppedUserId || tail[0]?.id !== stoppedUserId) {
+                throw new Error("Smart-stop target changed; transcript was not changed");
+              }
+              await api.replaceSessionMessages(sessionId, [], undefined, {
+                targetUserId: stoppedUserId,
+                expectedTailIds: tail.map((message) => message.id),
+              });
+            }
           } catch (error) {
             submittedDraft?.resolveAbort?.(false);
             runtime.submittedComposerDrafts.delete(sessionId);
             get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
             return;
           }
+          const removedIds = new Set(merged.slice(fullStop.kept.length).map((message) => message.id));
           if (get().activeSessionId !== sessionId || !isOriginalTurn()) {
+            // Apply the confirmed cut to its owner without replacing another
+            // pane or messages produced by a newer turn while the RPC awaited.
+            const current = get();
+            const source = current.activeSessionId === sessionId
+              ? current.messages
+              : current.retainedTranscripts[sessionId] ?? runtime.sessionTranscriptCache.get(sessionId);
+            const kept = source?.filter((message) => !removedIds.has(message.id));
+            set((latest) => ({
+              ...invalidateTranscriptReading(latest, sessionId),
+              ...(kept && latest.activeSessionId === sessionId ? { messages: kept } : {}),
+              ...(kept && latest.retainedSessionIds.includes(sessionId) ? {
+                retainedTranscripts: { ...latest.retainedTranscripts, [sessionId]: kept },
+              } : {}),
+            }));
+            if (kept) runtime.cacheSessionTranscript(sessionId, kept, current.sessionHistory[sessionId]);
             submittedDraft?.resolveAbort?.(false);
             return;
           }
-          const keptIds = new Set(fullStop.kept.map((message) => message.id));
-          const kept = get().messages.filter((message) => keptIds.has(message.id));
+          const kept = get().messages.filter((message) => !removedIds.has(message.id));
           const window = get().sessionHistory[sessionId];
           runtime.cacheSessionTranscript(sessionId, kept, window);
           runtime.submittedComposerDrafts.delete(sessionId);
           submittedDraft?.resolveAbort?.(true);
           set((current) => {
-            const view = current.transcriptViews[sessionId];
             return {
+              ...invalidateTranscriptReading(current, sessionId),
               messages: kept,
               retainedTranscripts: current.retainedTranscripts[sessionId] ? { ...current.retainedTranscripts, [sessionId]: kept } : current.retainedTranscripts,
-              transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: view.messages.filter((message) => keptIds.has(message.id)) } } : current.transcriptViews,
               composerPrefill: { ...fullStop.draft, sessionId },
             };
           });
@@ -654,6 +684,22 @@ export function createTranscriptSlice({
       void flushPendingSessionConfiguration(sessionId);
     },
 
+  };
+}
+
+/** Publish with the authoritative rewrite, not a later idle/running heuristic.
+ * Releasing the view also retires its target identity and pending page token.
+ * Earlier history can be read again from the canonical physical before cursor.
+ */
+function invalidateTranscriptReading(
+  state: AppState,
+  sessionId: string,
+): Partial<AppState> {
+  return {
+    transcriptViews: withoutRecordKey(state.transcriptViews, sessionId),
+    ...(state.subagentPanel?.sessionId === sessionId && state.subagentPanel.searchRequestId
+      ? { subagentPanel: null }
+      : {}),
   };
 }
 

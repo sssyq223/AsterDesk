@@ -75,3 +75,16 @@ export async function resolveSessionMessageInput(
     },
   };
 }
+
+/** Validate a collaboration correction without claiming delivery before runtime acceptance. */
+export async function resolveSessionSteeringInput(
+  host: CollaborationHost,
+  request: SessionMessagePromptRequest & { expectedTurnId: string },
+): Promise<SessionMessageInput | undefined> {
+  const input = await resolveSessionMessageInput(host, request);
+  if (!input) return undefined;
+  await host.call("session.collaboration.prepareSteer", {
+    sessionId: request.sessionId, messageId: input.origin.messageId, turnId: request.expectedTurnId,
+  });
+  return input;
+}

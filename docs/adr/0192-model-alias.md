@@ -41,9 +41,10 @@ daily use:
 
 - One provider can host several models under short personal labels without
   renaming anything the catalog owns.
-- The composer, its search, and the model picker show the alias, while the
-  configuration page and the transcript badge keep the real id, so a mistyped
-  alias cannot hide which model will be called.
+- The composer, its search, the model picker, and transcript model captions
+  show the provider-scoped alias. The configuration page keeps the real id;
+  caption formatting never changes the wire identity. Delegate cards and
+  details share the Composer resolver and preserve catalog/custom spelling.
 - Copying a model id no longer requires retyping it by hand.
 
 ## Rejected alternatives

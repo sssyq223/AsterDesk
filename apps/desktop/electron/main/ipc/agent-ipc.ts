@@ -5,7 +5,7 @@ import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
-import { executionFromResponse, resolveSessionMessageInput } from "@asterdesk/host-runtime";
+import { executionFromResponse, resolveSessionMessageInput, resolveSessionSteeringInput } from "@asterdesk/host-runtime";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
@@ -15,6 +15,7 @@ import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
 import { withPromptEnhancementTimeout } from "../prompt-enhancement-timeout";
+import { SteeringNotDispatchedError } from "../steering-not-dispatched-error";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -34,6 +35,7 @@ export type AgentIpcDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveContextProvider: Parameters<typeof createContextStatusReader>[0]["resolveContextProvider"];
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -96,6 +98,7 @@ export function registerAgentIpc({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   resolveAgentRuntimeLaunch,
+  resolveContextProvider,
   acquireSessionOperation,
   finishTurn,
   lockAbortReason,
@@ -136,7 +139,7 @@ export function registerAgentIpc({
     const sessionId =
       typeof req.sessionId === "string" ? req.sessionId.trim() : "";
     const session = sessionId
-      ? (await host.call<{ session?: any }>("session.get", { id: sessionId })).session
+      ? (await host.call<{ session?: any }>("session.get", { id: sessionId, summaryOnly: true })).session
       : {};
     if (sessionId && !session) {
       throw Object.assign(new Error("Session not found"), {
@@ -229,7 +232,7 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    const session = (await host.call<{ session?: any }>("session.get", { id: sessionId })).session;
+    const session = (await host.call<{ session?: any }>("session.get", { id: sessionId, summaryOnly: true })).session;
     if (!session) {
       throw Object.assign(new Error("Session not found"), {
         errorCode: ErrorCodes.NOT_FOUND,
@@ -268,6 +271,7 @@ export function registerAgentIpc({
     return { title };
   });
 
+  const pendingSteerPosts = new Map<string, Promise<void>>();
   handle(IPC.invoke.agentSteer, async (req: AgentSteerRequest) => {
     if (!host || !sidecar) throw new Error("backend unavailable");
     if (
@@ -279,43 +283,64 @@ export function registerAgentIpc({
       });
     }
     rejectNativeAgentOperation(req.sessionId);
-    // A lost acknowledgement can be retried after finalization without replay.
-    const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean; accepted?: boolean }>(
-      "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.messageId },
-    );
-    if (context.accepted) return { accepted: true, turnId: req.expectedTurnId };
-    // A steering input belongs to the turn it names: it is refused once that
-    // turn was cancelled, has started finalizing, or no longer owns the session.
-    if (!isTurnDispatchable(req.sessionId, req.expectedTurnId)) {
-      throw Object.assign(new Error("The target turn has ended"), {
-        errorCode: ErrorCodes.TURN_NOT_FOUND,
+    // File preparation can outlast a later text-only submission. Order the
+    // posts for this turn, releasing the next as soon as agent.steer is sent.
+    const key = JSON.stringify([req.sessionId, req.expectedTurnId]);
+    const previous = pendingSteerPosts.get(key);
+    let release!: () => void;
+    const posted = new Promise<void>((resolve) => { release = resolve; });
+    pendingSteerPosts.set(key, posted);
+    try {
+      if (previous) await previous;
+      // A lost acknowledgement can be retried after finalization without replay.
+      const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean; accepted?: boolean }>(
+        "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.sessionMessageId ?? req.messageId },
+      );
+      if (context.accepted) return { accepted: true, turnId: req.expectedTurnId };
+      const collaboration = await resolveSessionSteeringInput(host, req);
+      // A steering input belongs to the turn it names: it is refused once that
+      // turn was cancelled, has started finalizing, or no longer owns the session.
+      if (!isTurnDispatchable(req.sessionId, req.expectedTurnId)) {
+        throw Object.assign(new Error("The target turn has ended"), {
+          errorCode: ErrorCodes.TURN_NOT_FOUND,
+        });
+      }
+      let prepared: PreparedPromptAttachment[];
+      try {
+        prepared = await preparePromptAttachments(
+          dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
+        );
+      } catch (error) {
+        // The receipt lookup above succeeded without acceptance, and agent.steer
+        // has not been called. Only this local preparation failure is a proven
+        // refusal; lookup/dispatch transport errors must remain ambiguous.
+        throw new SteeringNotDispatchedError(error);
+      }
+      const message: UiMessage = {
+        id: collaboration?.origin.messageId || req.messageId || crypto.randomUUID(),
+        role: "user",
+        content: collaboration?.content ?? req.content,
+        ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
+        status: "complete",
+        createdAt: new Date().toISOString(),
+        steering: true,
+        ...(prepared.length ? { attachments: prepared.map((attachment) => attachment.message) } : {}),
+      };
+      // Revalidate inside the runtime after all file/host IO. A stale target must
+      // never turn into a normal prompt or alter the next turn's configuration.
+      return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
+        sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
+        yield: req.yield === true,
+        content: appendPromptFallbackPaths(collaboration?.content ?? req.content, prepared),
+        attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
+          path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
+          mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
+        })),
       });
+    } finally {
+      release();
+      if (pendingSteerPosts.get(key) === posted) pendingSteerPosts.delete(key);
     }
-    const prepared = await preparePromptAttachments(
-      dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
-    );
-    const session = await host.call<{ session?: { messages?: UiMessage[] } }>("session.get", {
-      id: req.sessionId, messageLimit: 1,
-    });
-    const message: UiMessage = {
-      id: req.messageId || durableUserMessageId(undefined, session.session?.messages ?? []),
-      role: "user",
-      content: req.content,
-      status: "complete",
-      createdAt: new Date().toISOString(),
-      steering: true,
-      ...(prepared.length ? { attachments: prepared.map((attachment) => attachment.message) } : {}),
-    };
-    // Revalidate inside the runtime after all file/host IO. A stale target must
-    // never turn into a normal prompt or alter the next turn's configuration.
-    return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
-      sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-      content: appendPromptFallbackPaths(req.content, prepared),
-      attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
-        path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
-        mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
-      })),
-    });
   });
 
   handle(IPC.invoke.agentContinue, async (req: { sessionId: string }) => {
@@ -329,7 +354,7 @@ export function registerAgentIpc({
         });
       }
       const session = (await host.call<{ session?: any }>("session.get", {
-        id: req.sessionId,
+        id: req.sessionId, summaryOnly: true,
       })).session;
       if (!session) {
         throw Object.assign(new Error("Session not found"), {
@@ -396,7 +421,7 @@ export function registerAgentIpc({
     const settings = await host.call<any>("settings.get");
     const sessionResult = await host.call<{ session?: any }>("session.get", {
       id: req.sessionId,
-      messageLimit: 1,
+      summaryOnly: true,
     });
     let session = sessionResult.session;
     if (!session) {
@@ -478,7 +503,7 @@ export function registerAgentIpc({
       }
       const refreshed = await host.call<{ session?: any }>("session.get", {
         id: req.sessionId,
-        messageLimit: 1,
+        summaryOnly: true,
       });
       session = refreshed.session ?? session;
     }
@@ -489,6 +514,13 @@ export function registerAgentIpc({
       settings,
     );
     sidecar.setProjectInstructionRoot(req.sessionId, launch.projectPath);
+
+    // Resolve retries by identity without loading the entire last turn.
+    const requestedId = typeof req.messageId === "string" ? req.messageId : "";
+    const prior = requestedId ? await host.call<{ message?: UiMessage }>("session.getMessage", {
+      id: req.sessionId, messageId: requestedId,
+    }) : undefined;
+    const existingMessages = prior?.message ? [prior.message] : [];
 
     // Open a durable turn row, then persist the user message under it.
     const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
@@ -612,8 +644,6 @@ export function registerAgentIpc({
     // timed-out retry can reach this boundary after the first request already
     // persisted the row. Reuse that exact row instead of appending a second
     // visual user message that never entered the model input.
-    const existingMessages = Array.isArray(session.messages) ? session.messages : [];
-    const requestedId = typeof req.messageId === "string" ? req.messageId : "";
     const existingUserMessage = existingMessages.find((message: any) =>
       isRetryOfPersistedUserMessage(
         message,
@@ -858,7 +888,7 @@ export function registerAgentIpc({
   const readContextStatus = createContextStatusReader({
     host: () => host,
     sidecar: () => sidecar,
-    resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     logger,
   });
   handle(IPC.invoke.agentGetStatus, readContextStatus);
@@ -868,6 +898,15 @@ export function registerAgentIpc({
   handle(IPC.invoke.agentQueuePush, async (req: AgentQueuePushRequest) => {
     rejectNativeAgentOperation(req.sessionId);
     if (!agentHostBridge) throw new Error("agent host unavailable");
+    // Renderer placeholders are not durable attachment identities. Reject the
+    // whole request before admission rather than enqueueing or stripping them.
+    // Existing rows still use receipt-aware recovery; file/root checks remain
+    // authoritative at dispatch because files can change while input is queued.
+    if (req.attachments?.some((attachment) => /^pending:\/\//i.test(attachment.path))) {
+      throw Object.assign(new Error("Clipboard attachments must finish saving before queueing"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
     return agentHostBridge.queue.push(req);
   });
   handle(IPC.invoke.agentQueueList, async (req: { sessionId: string }) => {

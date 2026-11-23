@@ -19,6 +19,7 @@ const {
   reorderWorkPanelTabsState,
   replaceWorkPanelTabState,
   sanitizeWorkPanelTabsState,
+  sessionBrowserTab,
   switchWorkPanelContextState,
   toolWorkPanelTab,
 } = await import("../src/lib/work-panel-tabs.ts");
@@ -56,7 +57,7 @@ test("new tabs are unique launcher pages and replace themselves with a tool", ()
   assert.equal(replaced.tabs.find((tab) => tab.id === first.id)?.kind, "new");
 });
 
-test("browser locations become independent tabs while the empty browser remains a singleton launcher", () => {
+test("browser location links deduplicate while the empty browser is a launcher template", () => {
   const first = browserPluginTab("https://example.com/one");
   const second = browserPluginTab("https://example.com/two");
   const reopened = browserPluginTab("https://example.com/one");
@@ -65,6 +66,39 @@ test("browser locations become independent tabs while the empty browser remains 
   assert.equal(first.resource, "pi.browser/browser");
   assert.equal(first.location, "https://example.com/one");
   assert.equal(browserPluginTab().id, "plugin:pi.browser/browser");
+});
+
+test("New -> Browser keeps the old page and creates independent blank tabs in the same session", () => {
+  const template = sessionBrowserTab(browserPluginTab(), "session A");
+  const old = { ...template, location: "http://127.0.0.1:5173/", title: "MoldPilot", favicon: "old.ico" };
+  let state = { tabs: [old], activeTabId: old.id };
+  const ids = new Set([old.id]);
+  for (let i = 0; i < 2; i++) {
+    const launcher = newWorkPanelTab();
+    state = openWorkPanelTabState(state, launcher);
+    state = replaceWorkPanelTabState(state, launcher.id, template);
+    const fresh = state.tabs.find(tab => tab.id === state.activeTabId);
+    assert.equal(fresh.resource, "pi.browser/browser");
+    assert.equal(ids.has(fresh.id), false);
+    assert.ok(fresh.id.startsWith("session:session%20A:"));
+    assert.equal(fresh.location, undefined);
+    assert.equal(fresh.title, undefined);
+    assert.equal(fresh.favicon, undefined);
+    assert.equal(state.tabs.some(tab => tab.id === launcher.id), false);
+    assert.deepEqual(state.tabs[0], old);
+    ids.add(fresh.id);
+  }
+  assert.equal(state.tabs.length, 3);
+  const closed = closeWorkPanelTabState(state, state.activeTabId);
+  assert.equal(closed.tabs.length, 2);
+  assert.deepEqual(activateWorkPanelTabState(closed, old.id).tabs[0], old);
+});
+
+test("New -> ordinary plugin still selects its existing singleton", () => {
+  const files = pluginWorkPanelTab("pi.file-manager", "manager");
+  const launcher = newWorkPanelTab();
+  const state = replaceWorkPanelTabState({ tabs: [files, launcher], activeTabId: launcher.id }, launcher.id, files);
+  assert.deepEqual(state, { tabs: [files], activeTabId: files.id });
 });
 
 test("selecting an already-open tool removes only the source launcher tab", () => {
@@ -164,6 +198,22 @@ test("only plugin views are launchable tools", () => {
   assert.equal(isToolWorkPanelTab(pluginWorkPanelTab("pi.file-manager", "manager")), true);
   assert.equal(isKnownWorkPanelTab({ id: "browser", kind: "browser" }), false);
   assert.equal(isKnownWorkPanelTab(newWorkPanelTab()), true);
+});
+
+test("retired Git tabs cannot reopen or replace review/browser resources", () => {
+  const git = { id: "git", kind: "git" };
+  const browser = browserPluginTab("https://example.com");
+  const review = toolWorkPanelTab("review");
+  const state = { tabs: [browser, git, review], activeTabId: "git" };
+  const cleaned = sanitizeWorkPanelTabsState(state);
+  assert.deepEqual(cleaned, { tabs: [browser, review], activeTabId: "review" });
+  assert.deepEqual(openWorkPanelTabState(cleaned, git), cleaned);
+  assert.deepEqual(replaceWorkPanelTabState(cleaned, browser.id, git), cleaned);
+  const context = { ...state, open: true, fileRequest: null };
+  const restored = switchWorkPanelContextState({ old: context }, undefined, emptyWorkPanelContext(), "old");
+  assert.deepEqual(restored.visible.tabs.map(tab => tab.kind), ["plugin", "review"]);
+  assert.equal(restored.visible.activeTabId, "review");
+  assert.deepEqual(sanitizeWorkPanelTabsState({ tabs: [git], activeTabId: "git" }), { tabs: [], activeTabId: null });
 });
 
 test("a host-chosen project file prefers the bundled file view", () => {

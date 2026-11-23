@@ -14,6 +14,7 @@ import { ConversationWidthHandles } from "./ConversationWidthHandles";
 import { useAppStore } from "../stores/app-store";
 import { headPermission } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
+import { assistantErrorRecovery } from "../lib/assistant-error-recovery";
 
 const StableComposer = memo(Composer);
 
@@ -70,6 +71,7 @@ export const ChatSurface = memo(function ChatSurface() {
   const error = useAppStore((state) => state.error);
   const errorCode = useAppStore((state) => state.errorCode);
   const errorRetriable = useAppStore((state) => state.errorRetriable);
+  const { settingsTab: errorSettingsTab, canRetry } = assistantErrorRecovery(errorCode, errorRetriable, isRunning);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
       ? state.sessions.find((session) => session.id === state.activeSessionId)
@@ -235,22 +237,20 @@ export const ChatSurface = memo(function ChatSurface() {
                 ? t(`errors.${errorCode}`)
                 : error}
             </span>
-            {(errorCode === "MODEL_NOT_CONFIGURED" ||
-              errorCode === "PROVIDER_SECRET_MISSING" ||
-              errorCode === "PROVIDER_UNAUTHORIZED") && (
+            {errorSettingsTab && (
               <button
                 type="button"
                 className="chat-error-action"
                 onClick={() => {
                   const store = useAppStore.getState();
-                  store.setSettingsTab("agent");
+                  store.setSettingsTab(errorSettingsTab);
                   store.setPage("settings");
                 }}
               >
                 {t("errors.action.openSettings")}
               </button>
             )}
-            {errorRetriable && !isRunning ? (
+            {canRetry ? (
               <button
                 type="button"
                 className="chat-error-action"

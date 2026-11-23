@@ -8,6 +8,8 @@
  * "error") and the rejected-promise paths.
  */
 
+import { ErrorCodes } from "@asterdesk/shared";
+
 export type ClassifiedAgentError = {
   code: string;
   message: string;
@@ -22,8 +24,9 @@ const MAX_ERROR_MESSAGE_CHARS = 600;
 const NETWORK_PATTERN =
   /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR|fetch failed|socket hang up|network error|connection error|connection refused|dns/i;
 
-const CONTEXT_PATTERN =
-  /context[ _-]?length|maximum context|context window|too many tokens|prompt is too long|input token count|exceeds the (?:maximum|model)|token limit/i;
+const CONTEXT_OVERFLOW_PATTERN =
+  /context[ _-]?length|maximum context|context window|prompt is too long|input token count|exceeds the (?:maximum|model)/i;
+const TOKEN_LIMIT_PATTERN = /too many tokens|token limit/i;
 
 // Providers do not agree on the status for a temporarily unavailable model.
 // Some return 429/529, while OpenAI-compatible gateways commonly return 400
@@ -57,8 +60,8 @@ function redactSensitiveErrorText(message: string): string {
 function extractStatus(err: unknown, message: string): number | undefined {
   let current: any = err;
   for (let depth = 0; depth < 4 && current; depth += 1) {
-    if (typeof current.statusCode === "number") return current.statusCode;
-    if (typeof current.status === "number") return current.status;
+    if (isHttpStatus(current.statusCode)) return current.statusCode;
+    if (isHttpStatus(current.status)) return current.status;
     current = current.cause;
   }
   const patterns = [
@@ -343,22 +346,79 @@ export function networkFailureDiagnostics(
   return { category: network.category, fields: networkDetailFields(network) };
 }
 
-export function classifyAgentError(err: unknown): ClassifiedAgentError {
+function isHttpStatus(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value < 600;
+}
+
+const APP_ERROR_CODES = new Set<string>(Object.values(ErrorCodes));
+const TRANSIENT_APP_CODES = new Set(["NETWORK_ERROR", "TIMEOUT", "STREAM_FAILED", "PROVIDER_RATE_LIMITED"]);
+const AUTH_PATTERN = /invalid[ _]api[ _]key|api key not valid|unauthorized|authentication|invalid[_ ]token/i;
+const QUOTA_PATTERN = /insufficient[_ ]quota|quota.{0,40}(?:exceeded|exhausted)|(?:insufficient|exhausted).{0,24}(?:credit|balance)|(?:credit|balance).{0,24}(?:insufficient|exhausted)|billing[_ ]hard[_ ]limit|payment required/i;
+const RATE_WINDOW_PATTERN = /per (?:minute|second)|rate.?limit|retry after|try again in/i;
+const MODEL_MISSING_PATTERN = /model[_ ]not[_ ]found|model.{0,20}(?:not found|does not exist|unknown)|unknown model/i;
+const LOCAL_EXCEPTION_PATTERN = /cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)|\b\w+ is not (?:defined|a function)\b|maximum call stack size exceeded/i;
+
+/** Token throughput is a rate limit; explicit prompt/context overflow is not. */
+function isContextOverflow(message: string): boolean {
+  return CONTEXT_OVERFLOW_PATTERN.test(message)
+    || (TOKEN_LIMIT_PATTERN.test(message) && !RATE_WINDOW_PATTERN.test(message));
+}
+
+/** Keep only validated diagnostics when an already classified error crosses a boundary. */
+function classifiedDetails(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object") return {};
+  const source = value as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  if (isHttpStatus(source.providerStatus)) kept.providerStatus = source.providerStatus;
+  for (const key of ["providerCode", "networkCode"]) {
+    const code = source[key];
+    if (typeof code === "string" && SAFE_NETWORK_CODE_PATTERN.test(code)) kept[key] = code;
+  }
+  if (typeof source.networkCategory === "string"
+    && ["dns", "tls", "timeout", "refused", "unreachable", "reset", "proxy", "unknown"].includes(source.networkCategory)) {
+    kept.networkCategory = source.networkCategory;
+  }
+  if (typeof source.networkSyscall === "string" && SAFE_NETWORK_SYSCALL_PATTERN.test(source.networkSyscall)) {
+    kept.networkSyscall = source.networkSyscall;
+  }
+  if (typeof source.networkHost === "string" && SAFE_HOSTNAME_PATTERN.test(source.networkHost)) {
+    kept.networkHost = source.networkHost;
+  }
+  if (typeof source.networkRoute === "string"
+    && ["system-proxy", "direct", "environment-proxy", "http-proxy", "socks5-proxy"].includes(source.networkRoute)) {
+    kept.networkRoute = source.networkRoute;
+  }
+  if (typeof source.retryAttempt === "number" && Number.isSafeInteger(source.retryAttempt) && source.retryAttempt >= 0) {
+    kept.retryAttempt = source.retryAttempt;
+  }
+  return kept;
+}
+
+/** Certificate and proxy configuration failures need a change, not a replay. */
+export function isPermanentNetworkFailure(code: unknown, message = ""): boolean {
+  return (typeof code === "string" && /(?:^|_)CERT(?:_|$)|^DEPTH_ZERO_SELF_SIGNED_CERT$|^SELF_SIGNED_CERT_IN_CHAIN$|^UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)|^ERR_TLS_CERT_ALTNAME_INVALID$|^ERR_INVALID_URL$|PROXY_AUTH/i.test(code))
+    || /certificate (?:has expired|expired|verify failed)|self[- ]signed certificate|unable to verify (?:the )?(?:first|leaf) certificate|proxy authentication required/i.test(message);
+}
+
+export function classifyAgentError(err: unknown, capturedStatus?: number): ClassifiedAgentError {
+  const record = err && typeof err === "object" ? err as Record<string, unknown> : undefined;
   const rawMessage =
     typeof err === "string"
       ? err
-      : err instanceof Error
-        ? err.message
+      : typeof record?.message === "string"
+        ? record.message
         : String(err);
   const safeMessage = redactSensitiveErrorText(rawMessage);
   const message =
     safeMessage.length > MAX_ERROR_MESSAGE_CHARS
       ? `${safeMessage.slice(0, MAX_ERROR_MESSAGE_CHARS)}…`
       : safeMessage;
-  const status = extractStatus(err, rawMessage);
+  const explicitStatus = isHttpStatus(capturedStatus) ? capturedStatus : extractStatus(err, "");
+  const responseStatus = explicitStatus ?? extractStatus(err, rawMessage);
+  const status = responseStatus !== undefined && responseStatus >= 400 ? responseStatus : undefined;
   const providerCode = extractErrorCode(err);
   const details: Record<string, unknown> = {
-    ...(status !== undefined ? { providerStatus: status } : {}),
+    ...(responseStatus !== undefined ? { providerStatus: responseStatus } : {}),
     ...(providerCode !== undefined ? { providerCode } : {}),
   };
   const result = (
@@ -385,66 +445,88 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
     };
   };
 
-  // An abort wins over every other classification: a user Stop that lands
-  // while a checkpoint is being summarized fails the compaction with an abort
-  // cause, and that turn must read as stopped, not as a compaction failure.
-  if (
-    (err instanceof Error && err.name === "AbortError") ||
-    /\babort/i.test(rawMessage)
-  ) {
+  // A real cancellation signal is authoritative; provider prose mentioning
+  // an upstream abort is not evidence that the user stopped this turn.
+  if (record?.name === "AbortError" || (!status && /^(?:AbortError:\s*)?(?:(?:the|this) operation was aborted\.?|request aborted\.?|turn aborted(?: while compacting context)?)$/i.test(rawMessage.trim()))) {
     return result("TURN_ABORTED", false);
   }
-  if (/CONTEXT_COMPACTION_FAILED/i.test(rawMessage)) {
+  if ((explicitStatus === undefined || explicitStatus < 400)
+    && typeof record?.code === "string" && APP_ERROR_CODES.has(record.code)) {
+    delete details.providerStatus;
+    delete details.providerCode;
+    return result(record.code, typeof record.retriable === "boolean"
+      ? record.retriable : TRANSIENT_APP_CODES.has(record.code), classifiedDetails(record.details));
+  }
+  if (!status && /CONTEXT_COMPACTION_FAILED/i.test(rawMessage)) {
     return result("CONTEXT_COMPACTION_FAILED", false);
   }
-  // Network failures never carry an HTTP status; probe before status logic so
-  // "fetch failed" causes don't fall through to the generic bucket. The cause
-  // chain is summarized as a coarse category plus the transport errno, so the
-  // failing layer is identifiable without a user-visible code per layer.
-  if (hasNetworkCause(err, rawMessage)) {
-    return result(
-      "NETWORK_ERROR",
-      true,
-      networkDetailFields(describeNetworkFailure(err, rawMessage)),
-    );
+  if (explicitStatus === undefined && (LOCAL_EXCEPTION_PATTERN.test(rawMessage)
+    || ["ReferenceError", "SyntaxError", "RangeError"].includes(String(record?.name))
+    || /^(?:EACCES|EPERM|ENOENT|ENOSPC|EROFS)$/.test(String(providerCode)))) {
+    delete details.providerStatus;
+    return result("INTERNAL", false);
   }
-
   const modelAtCapacity = MODEL_CAPACITY_PATTERN.test(rawMessage);
-
+  const quotaText = `${providerCode ?? ""} ${rawMessage}`;
+  const quotaExhausted = QUOTA_PATTERN.test(quotaText)
+    && (!RATE_WINDOW_PATTERN.test(quotaText) || /insufficient[_ ]quota|billing|payment|balance|credit/i.test(quotaText));
+  // HTTP evidence outranks transport keywords in an error response body.
   if (status !== undefined) {
     if (status === 401 || status === 403) return result("PROVIDER_UNAUTHORIZED", false);
+    if (status === 407) return result("NETWORK_CONFIGURATION_ERROR", false);
     if (status === 408) return result("TIMEOUT", true);
-    if (status === 413) return result("CONTEXT_TOO_LARGE", false);
-    if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
-    if (status === 429) return result("PROVIDER_RATE_LIMITED", true);
-    if (status === 404) return result("MODEL_NOT_CONFIGURED", false);
-    if (status >= 500) return result("PROVIDER_ERROR", true);
-    if (status === 400 || status === 422) {
-      if (CONTEXT_PATTERN.test(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
-      // Malformed request (wrong apiStyle, bad params) — retrying won't help.
-      return result("PROVIDER_ERROR", false);
+    if (status === 402 || quotaExhausted) return result("PROVIDER_QUOTA_EXHAUSTED", false);
+    if (status === 413) return result(isContextOverflow(rawMessage) ? "CONTEXT_TOO_LARGE" : "PAYLOAD_TOO_LARGE", false);
+    if (status === 404) return result(MODEL_MISSING_PATTERN.test(`${providerCode ?? ""} ${rawMessage}`) ? "MODEL_NOT_CONFIGURED" : "PROVIDER_ENDPOINT_NOT_FOUND", false);
+    if (status === 429) {
+      if (AUTH_PATTERN.test(rawMessage)) return result("PROVIDER_UNAUTHORIZED", false);
+      if (isContextOverflow(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
+      return result("PROVIDER_RATE_LIMITED", true);
     }
-    return result("PROVIDER_ERROR", true);
+    if (status >= 500) return result("PROVIDER_ERROR", [500, 502, 503, 504, 520, 521, 522, 523, 524, 529].includes(status));
+    if (status === 400 || status === 422) {
+      if (isContextOverflow(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
+      if (MODEL_MISSING_PATTERN.test(`${providerCode ?? ""} ${rawMessage}`)) return result("MODEL_NOT_CONFIGURED", false);
+      if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
+      return result("PROVIDER_REQUEST_INVALID", false);
+    }
+    if (status === 409) return result("PROVIDER_ERROR", true);
+    return result("PROVIDER_REQUEST_INVALID", false);
   }
 
-  if (/invalid[ _]api[ _]key|api key not valid|unauthorized|authentication|permission denied/i.test(rawMessage)) {
+  const network = describeNetworkFailure(err, rawMessage);
+  if (isPermanentNetworkFailure(network.code ?? providerCode, rawMessage)) {
+    return result("NETWORK_CONFIGURATION_ERROR", false, networkDetailFields(network));
+  }
+  if (network.category === "timeout") {
+    return result("TIMEOUT", true, networkDetailFields(network));
+  }
+  if (hasNetworkCause(err, rawMessage) || network.category !== "unknown") {
+    return result("NETWORK_ERROR", true, networkDetailFields(network));
+  }
+  if (record?.name === "TypeError") {
+    return result("INTERNAL", false);
+  }
+  if (quotaExhausted) return result("PROVIDER_QUOTA_EXHAUSTED", false);
+  if (AUTH_PATTERN.test(rawMessage)) {
     return result("PROVIDER_UNAUTHORIZED", false);
   }
   if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
-  if (/rate.?limit|too many requests|quota|overloaded/i.test(rawMessage)) {
-    return result("PROVIDER_RATE_LIMITED", true);
-  }
-  if (CONTEXT_PATTERN.test(rawMessage)) {
+  if (isContextOverflow(rawMessage)) {
     return result("CONTEXT_TOO_LARGE", false);
   }
-  if (/model.{0,20}(not found|does not exist|unknown)|unknown model/i.test(rawMessage)) {
+  if (/rate.?limit|too many requests|overloaded/i.test(rawMessage)
+    || (TOKEN_LIMIT_PATTERN.test(rawMessage) && RATE_WINDOW_PATTERN.test(rawMessage))) {
+    return result("PROVIDER_RATE_LIMITED", true);
+  }
+  if (MODEL_MISSING_PATTERN.test(rawMessage)) {
     return result("MODEL_NOT_CONFIGURED", false);
   }
   if (/timeout|timed out/i.test(rawMessage)) {
     return result("TIMEOUT", true);
   }
-  if (STREAM_TERMINATION_PATTERN.test(rawMessage) || /stream/i.test(rawMessage)) {
+  if (STREAM_TERMINATION_PATTERN.test(rawMessage) || /stream (?:failed|error)|upstream aborted/i.test(rawMessage)) {
     return result("STREAM_FAILED", true);
   }
-  return result("PROVIDER_ERROR", true);
+  return result("UNKNOWN_ERROR", false);
 }

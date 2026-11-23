@@ -1,11 +1,6 @@
 import type { SessionSummary, UiMessage } from "@asterdesk/shared";
 
-/**
- * A forked session's transcript window.
- *
- * A fork response carries the child's complete transcript, so the window is
- * whole: there is nothing older to page toward.
- */
+/** Legacy/native full-response fallback; bounded fork responses supply their own window. */
 export const FORKED_SESSION_WINDOW = {
   messageStart: 0,
   hasMoreBefore: false,
@@ -64,9 +59,8 @@ export function commitForkedSessionState<TSession extends { id: string }>(
 }
 
 /**
- * Messages a forked session starts with. A fork response always carries the
- * whole child transcript; a missing array means an empty conversation, never
- * "load it later".
+ * Messages included in the fork response's display window. Missing messages
+ * mean an empty window; pagination metadata, not this array, describes older rows.
  */
 export function forkedSessionMessages(
   session: SessionSummary & { messages?: UiMessage[] },

@@ -1,6 +1,8 @@
+import { loadStyles } from "./helpers/styles.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 
 const source = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -51,10 +53,11 @@ test("small image lightbox retains download/close and composer previews", async 
   const shared = await source("../src/features/chat/transcript/shared.tsx");
   const status = await source("../src/features/chat/composer/ComposerStatus.tsx");
   const composer = await source("../src/components/Composer.tsx");
-  const styles = await source("../src/styles/messages.css");
-  assert.match(shared, /className="image-lightbox" role="dialog"/);
-  assert.match(shared, /downloadImageDataUrl\(activeDataUrl, activeName\)/);
-  assert.match(shared, /className="image-lightbox-close" onClick=\{onClose\}/);
+  const styles = await loadStyles();
+  const preview = await source("../src/components/ImagePreviewDialog.tsx");
+  assert.match(shared, /<ImageLightbox/);
+  assert.match(preview, /downloadImageDataUrl\(src, reference\.name\)/);
+  assert.match(preview, /onClick=\{onClose\}/);
   assert.doesNotMatch(status, /<ComposerImagePreview/);
   assert.equal((composer.match(/<ComposerImageAttachments\b/g) ?? []).length, 1);
   assert.match(styles, /\.message-attachment-image\.is-loading\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
@@ -62,13 +65,34 @@ test("small image lightbox retains download/close and composer previews", async 
   assert.match(styles, /\.turn-process-body/);
 });
 
-test("header notification uses a dot and the automatic update banner stays hidden", async () => {
+test("header notification shows the unread count and the automatic update banner stays hidden", async () => {
   const sidebar = await source("../src/components/Sidebar.tsx");
   const notifications = await source("../src/components/NotificationCenter.tsx");
   const banner = await source("../src/components/UpdateBanner.tsx");
   const headerActions = sidebar.slice(sidebar.indexOf('sidebar-header-actions no-drag'));
   assert.match(headerActions, /<NotificationCenter/);
-  assert.match(notifications, /<span className="notification-badge" aria-hidden \/>/);
+  assert.match(notifications, /<span className="notification-badge" aria-hidden>\{unreadCount > 99 \? "99\+" : unreadCount\}<\/span>/);
+  // Evaluate the production JSX expression: no badge for zero, exact small
+  // counts, capped display above 99. Accessible status stays separate.
+  const ast = ts.createSourceFile("notifications.tsx", notifications, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let badge;
+  function visit(node) {
+    if (ts.isJsxExpression(node) && node.expression?.getText(ast).startsWith("unreadCount > 0") && node.expression.getText(ast).includes('className="notification-badge"')) badge = node.expression;
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.ok(badge, "the unread-count badge expression must exist");
+  const code = ts.transpileModule(`const badge = ${badge.getText(ast)};`, {
+    fileName: "badge.tsx",
+    compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+  }).outputText;
+  const React = { createElement: (type, props, ...children) => ({ type, props, children }) };
+  const renderBadge = new Function("unreadCount", "React", `${code}; return badge;`);
+  for (const count of [0, -1]) assert.equal(renderBadge(count, React), null);
+  for (const [count, expected] of [[1, 1], [99, 99], [100, "99+"], [1000, "99+"]]) {
+    assert.deepEqual(renderBadge(count, React), { type: "span", props: { className: "notification-badge", "aria-hidden": true }, children: [expected] });
+  }
+  assert.match(notifications, /className="sr-only" role="status" aria-live="polite">\s*\{unreadLabel\}/);
   assert.match(banner, /export function UpdateBanner\(\) \{\s*return null;/);
   assert.doesNotMatch(sidebar, /data-nav="plugins"/);
 });

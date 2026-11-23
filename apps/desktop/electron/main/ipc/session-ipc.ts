@@ -13,6 +13,8 @@ import {
   type ModelConfigImportDraft,
   type Mode,
   type SessionThinkingLevel,
+  validateSmartStopRequest,
+  type SmartStopRequest,
 } from "@asterdesk/shared";
 import {
   convertSession,
@@ -106,6 +108,7 @@ export type SessionIpcDependencies = {
   enrichSession: (session: any, providers: any, defaults: any) => any;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   stripWinLongPrefix: (path: string) => string;
+  releaseBrowserSession?: (sessionId: string) => void;
 };
 
 export function registerSessionIpc({
@@ -122,6 +125,7 @@ export function registerSessionIpc({
   enrichSession,
   acquireSessionOperation,
   stripWinLongPrefix,
+  releaseBrowserSession,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -234,6 +238,10 @@ export function registerSessionIpc({
           ...(input.sideAskParent && typeof input.sideAskParent === "object"
             ? { sideAskParent: input.sideAskParent }
             : {}),
+          // Match the bounded initial session.get display window; persistence stays full.
+          conversationLimit: 10,
+          contentLimit: 64 * 1024,
+          toolContentLimit: 4096,
         });
       } catch (error: any) {
         if (error?.data?.errorCode === ErrorCodes.CONFLICT) {
@@ -267,6 +275,7 @@ export function registerSessionIpc({
             conversationLimit?: number;
             contentLimit?: number;
             toolContentLimit?: number;
+            foldedToolDetails?: boolean;
             historyByteBudget?: number;
             historyRecordBudget?: number;
           },
@@ -277,7 +286,8 @@ export function registerSessionIpc({
       if (!id) throw new Error("session id required");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
-        return sidecar.call("native.session.get", { id, ...request });
+        const { foldedToolDetails: _desktopOnly, ...nativeRequest } = request;
+        return sidecar.call("native.session.get", { ...nativeRequest, id });
       }
       const [result, { providers, defaults }] = await Promise.all([
         host.call<{ session?: RuntimeSession | null }>("session.get", {
@@ -297,6 +307,7 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
             ? { contentLimit: request.contentLimit }
             : {}),
+          ...(request.foldedToolDetails === true ? { foldedToolDetails: true } : {}),
           ...(Number.isInteger(request.toolContentLimit) && request.toolContentLimit! > 0
             ? { toolContentLimit: request.toolContentLimit } : {}),
           ...(Number.isInteger(request.historyByteBudget) && request.historyByteBudget! > 0
@@ -372,20 +383,35 @@ export function registerSessionIpc({
       });
     }
     if (!host) throw new Error("host unavailable");
-    const res = await host.call("session.delete", { id });
-    await persistenceOutbox.dropSession(id);
-    // Drop the session's pi-agent so a later session with the same id (or a
-    // stale runtime) can't answer with this session's context.
-    if (sidecar) {
-      sidecar.clearProjectInstructionRoot(id);
-      sidecar.clearVendorAuthBindings(id);
-      await sidecar
-        .call("agent.disposeSession", { sessionId: id })
-        .catch(() => undefined);
+    const started = performance.now();
+    let stage = "host";
+    let checkpoint = started;
+    const timings: Record<string, number> = {};
+    const finishStage = () => { const now = performance.now(); timings[`${stage}Ms`] = now - checkpoint; checkpoint = now; };
+    try {
+      const res = await host.call("session.delete", { id });
+      finishStage(); stage = "browser";
+      releaseBrowserSession?.(id);
+      finishStage(); stage = "outbox";
+      await persistenceOutbox.dropSession(id);
+      finishStage(); stage = "runtime";
+      // Drop the session's pi-agent so a later session with the same id (or a
+      // stale runtime) can't answer with this session's context.
+      if (sidecar) {
+        sidecar.clearProjectInstructionRoot(id);
+        sidecar.clearVendorAuthBindings(id);
+        await sidecar
+          .call("agent.disposeSession", { sessionId: id })
+          .catch(() => undefined);
+      }
+      finishStage(); stage = "complete";
+      sessionProjects.delete(id);
+      logger.app("session", "info", "session deleted", { sessionId: id });
+      return res;
+    } finally {
+      if (stage !== "complete") finishStage();
+      logger.app("session", "info", "session delete timing", { sessionId: id, data: { stage, ...timings, totalMs: performance.now() - started } });
     }
-    sessionProjects.delete(id);
-    logger.app("session", "info", "session deleted", { sessionId: id });
-    return res;
   });
   handle(IPC.invoke.sessionRename, async (id: string, title: string) => {
     if (id.startsWith("native-pi:")) {
@@ -499,11 +525,35 @@ export function registerSessionIpc({
   );
   handle(
     IPC.invoke.sessionReplaceMessages,
-    async (input: { sessionId: string; messages: unknown[]; withdrawLastUserId?: string }) => {
+    async (input: { sessionId: string; messages?: unknown[]; withdrawLastUserId?: string; smartStop?: SmartStopRequest }) => {
       if (!host) throw new Error("host unavailable");
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       rejectNativeMutation(sessionId, "transcript replacement");
+      if (input.smartStop !== undefined) {
+        const smartStop = validateSmartStopRequest(sessionId, input.smartStop);
+        if (input.withdrawLastUserId) throw new Error("Conflicting transcript mutation modes");
+        const release = await acquireSessionOperation(sessionId);
+        try {
+          if (activeTurns.has(sessionId)) {
+            throw Object.assign(new Error("Cannot undo a prompt in a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+          }
+          await persistenceOutbox.flush(() => host);
+          if (persistenceOutbox.size(sessionId) > 0) {
+            throw Object.assign(new Error("Session messages are still being saved; smart stop was not applied"), { errorCode: ErrorCodes.CONFLICT });
+          }
+          // Release the stopped runtime before committing a destructive mutation.
+          // A cleanup failure must leave durable history untouched.
+          if (sidecar) {
+            sidecar.clearProjectInstructionRoot(sessionId);
+            sidecar.clearVendorAuthBindings(sessionId);
+            await sidecar.call("agent.disposeSession", { sessionId });
+          }
+          // Host revalidates the exact unanswered suffix under its RPC lock.
+          // Never forward input.messages; a conflicting tail remains untouched.
+          return await host.call("session.replaceMessages", { sessionId, smartStop });
+        } finally { release(); }
+      }
       if (input.withdrawLastUserId) {
         const release = await acquireSessionOperation(sessionId);
         try {

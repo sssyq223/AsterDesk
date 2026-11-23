@@ -46,7 +46,7 @@ crates/host-core (tool execution + permissions)
 ```ts
 interface AgentRuntime {
  prompt(input: PromptInput): Promise<{ turnId: string }>
- steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string }
+ steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage, options?: { yield?: boolean }): { accepted: boolean; turnId: string }
  requestGracefulStop(): { requested: boolean }
  abort(turnId?: string): Promise<void>
  getStatus(): RuntimeStatus
@@ -66,7 +66,7 @@ separate cancellation path.
 
 `steer` validates the current turn identity before changing any state, then
 queues user input through pi-agent-core's native steering queue in `all` mode.
-The current provider request and any started tool batch finish first; all
+The current provider request and any started tool batch return first; all
 accepted input is included at the next model-request boundary within the same
 durable turn. A live provider request is not rewritten or aborted. Main owns
 attachment validation and transcript persistence as for ordinary prompts.
@@ -78,6 +78,23 @@ continues once pi has released the run, with the same turn identity and without
 a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
+
+Root Bash releases its wait only for steering that carries an explicit yield
+(`options.yield`); ordinary steering keeps the wait and is consumed after the
+tool batch returns. Explicit TaskWait releases on any accepted steering. Either
+way the check includes input admitted just before a wait is registered.
+TaskWait returns
+`status: interrupted` / `reason: user_message` with actual child statuses;
+children continue running. Bash returns a running `taskId` without cancelling
+or relaunching the command. `Bash({action: wait|status|stop, taskId})` collects,
+queries or stops that same runtime-owned task. Re-waits are bounded to ten
+seconds and also wake on an explicit yield. Original host timeout and permission checks
+remain authoritative. Up to 32 records are retained; only settled records can
+be evicted. Handles are scoped to this runtime, do not survive replacement, and
+are not OS PIDs. Unknown handles must not trigger automatic re-execution.
+Explicit Stop, fatal parent failure and disposal cancel remaining foreground
+commands; normal turn completion does not. Process remains the separate
+host-lifetime service facility. Other tools/provider requests are unchanged.
 
 Abort, graceful stop, fatal errors and terminal settlement close admission.
 Accepted but unconsumed input remains transcript/context history and is removed
@@ -138,9 +155,10 @@ No host RPC or storage schema change is required.
 12. finalize and persist successful answer/thinking blocks independently
 
 While an active turn has no new transcript row, the runtime emits a normalized
-`status` event that names the quiet interval: `starting` for the prompt
-handoff, `waiting-model` while a provider request waits for its first assistant
-event, `preparing` after a tool batch and before the next request,
+`status` event that names the quiet interval: `waiting-model` from initial prompt
+preparation through the first provider response, with one continuous clock
+across request dispatch (`starting` is a legacy alias),
+`preparing` after a tool batch and before the next request,
 `compacting` during a context checkpoint, `recovering` during a silent-turn
 re-run, `retrying` during a bounded provider backoff, and `waiting-subagents`
 while the parent waits for delegated work (including each running target's
@@ -164,6 +182,38 @@ atomic structured change set. Both profiles call the same host bridge, path
 containment, permission, tag/provenance, timeout, write-lock, and mutation
 failure guards. Plan and Goal never expose file mutation tools in either
 profile. Fast does not imply Auto permissions or unrestricted access.
+
+PatchEdit replace/delete changes require `expectedText`: the complete original
+inclusive range, without Read line prefixes. The runtime forwards all ranges as
+`expectedRanges` to Host Edit. Before applying any operation, the Host checks
+all originals against the same live bytes used for the edit. A mismatch rejects
+the entire batch with `EDIT_CONTENT_MISMATCH` and a bounded actual-line preview;
+there is no fuzzy match, automatic relocation, or partial write. The model must
+verify the intended target and correct both its coordinates and original text,
+including after a whole-file Write. Inserts do not remove text and need no
+original range. Legacy Safe Edit calls retain their line/tag contract.
+
+
+The parent and delegates receive the same execution strategy for their effective
+profile: a definition's explicit `fast` / `safe` overrides the parent, otherwise
+it inherits. Fast bounds exploration, moves to coherent implementation, uses
+ReadContext/PatchEdit when available, rereads changed ranges, and runs the
+narrowest relevant verification, expanding only for dependencies, risk, or
+failures. Independent reads use a reasonable context budget, not a hard call
+limit. Safe retains its own Edit strategy without Fast residue. Delegates do
+not inherit the parent's user-facing collaboration cadence. Custom parent and
+child personas remain intact alongside operational guidance; tool grants and
+permission enforcement do not change.
+
+Delegation guidance is composed only when subagents are enabled and definitions
+exist, including on prompt recomposition. The default is one owner completing
+small, bounded tasks directly. Task is appropriate for an explicit user request,
+clear independent parallel benefit, substantial parent context savings, or risk
+warranting independent review. Multi-file work alone is insufficient, and
+non-trivial changes do not require an automatic review phase. Continue useful
+independent work while delegates run, converge only when results are needed,
+and verify integration points or unresolved risks rather than repeating a full
+investigation or review. The Task description uses this same benefit threshold.
 
 ### 5d. Bounded provider recovery and diagnostics (D186, D245, D259, D378, ADR 0091, ADR 0128, ADR 0206)
 
@@ -200,18 +250,18 @@ server or calculated value is capped at 30 seconds. The runtime captures the
 failed response status and headers from fetch because pi-ai's ordinary response
 callback only covers an established response.
 
-Non-429 transient failures share their own bounded logical-turn budget of ten
-retries after the initial attempt, for eleven provider attempts total. The budget
+Non-429 transient failures share their own bounded logical-turn budget of twenty
+retries after the initial attempt, for twenty-one provider attempts total. The budget
 is shared by request setup and stream delivery, so a fault that moves between
 phases cannot reset or multiply it, and it is separate from the 429 budget. It
 admits exactly `NETWORK_ERROR`, `TIMEOUT`, `STREAM_FAILED`, and retryable
 `PROVIDER_ERROR` — including a gateway `502`/`503`/`504` that arrives before
 headers or mid-stream. Authentication, model-selection, malformed-request,
 context, and other non-retryable errors do not enter either provider replay
-path, and a non-retryable `PROVIDER_ERROR` from a malformed 400/422 request
+path, and a non-retryable `PROVIDER_REQUEST_INVALID` from a malformed 400/422 request
 stays terminal.
 
-Before surfacing a pre-stream `PROVIDER_ERROR` for HTTP 400/422 whose message
+Before surfacing a pre-stream `PROVIDER_REQUEST_INVALID` for HTTP 400/422 whose message
 ends in `(no body)`, the runtime makes at most one silent repair attempt with
 the generated output-limit fields removed: `max_tokens`,
 `max_completion_tokens`, and `max_output_tokens`. This repair does not consume
@@ -853,11 +903,19 @@ the session's requests keep the model binding. A value past the ceiling is a
 typo and is clamped rather than forwarded to the provider.
 The built-in `explorer` declares `Read`,
 `Glob`, `Grep`, and `Bash`, while `code-reviewer` remains read-only;
-`fixer` and `ui-designer` write inside the workspace, and `ui-designer` adds
-`BrowserPreview` so it can open and inspect its rendered result before reporting.
-`BrowserPreview` only opens a live-reloading workspace HTML page; responsive,
-keyboard-focus, and reduced-motion checks require project-provided browser
-tests or other tooling. Its statuses are `completed`, `failed`,
+`fixer` and `ui-designer` can implement scoped workspace changes and use the
+authorized session scratch directory for temporary artifacts. `test-runner`
+preserves the requested suite and filters: it may correct startup conditions
+such as the working directory or interpreter, but cannot silently substitute
+tests, install dependencies, change expectations or fix source files.
+`ui-designer` follows the existing design system and adds motion only when the
+requested interaction benefits. Its `BrowserPreview` tool only opens a
+live-reloading workspace HTML page; opening it is not inspection. Responsive,
+keyboard-focus, and reduced-motion checks require available inspection tools
+or project-provided browser tests. Missing checks are reported as unverified.
+These roles report evidence, actual checks and unfinished work without a fixed
+report template. Editor presets and runtime built-ins must remain identical.
+A delegate's statuses are `completed`, `failed`,
 `aborted`, `timed_out` and the registry-only `stopped`;
 the terminal ones surface through `TaskWait`, whose text is
 the report (bounded to `MAX_SUBAGENT_REPORT_CHARS`, 12k) and whose details
@@ -1288,10 +1346,13 @@ The framing states the shape of the delegate's situation, which is not
 inferable from the body: it is one delegated task, the delegate cannot see the
 user, ask a question, or delegate further, it has exactly the listed tools, and
 its final message is the only thing the main agent receives. Listed names are
-the spawn-time resolved set when `tools: inherit` is on. A read-only
-definition is additionally told never to report an edit it could not have made;
-a write-capable one is told to touch only the files the task is about.
-Mutation framing uses the resolved set, not the raw frontmatter extras.
+the spawn-time resolved set when `tools: inherit` is on. Tool capability does
+not authorize changes: investigation/review cannot edit source merely because
+Bash is available. Necessary test/build artifacts and authorized scratch files
+are allowed; implementation stays within the delegated scope. Blockers go back
+to the main agent. Reports retain supporting paths, actual verification results
+and unfinished work, distinguish observations from hypotheses, and use only
+sections useful to the task.
 
 Guidance blocks are the same text the session prompt uses, included only when
 the resolved tools include the matching name: search/read scoping for
@@ -1299,7 +1360,12 @@ Read/Grep/Glob, edit discipline for Edit/Write, the command shell contract for
 Bash, the `# Skills` catalog when `Skill` is present, and the scratch-directory
 rule when the session has a scratch directory and the delegate can write. The
 project instruction chain (§7.3) is appended last, so a delegate follows the
-same project rules as its session.
+same project rules as its session. Delegate shell guidance and its Bash tool
+description recommend Process only when Process is actually available. Otherwise
+a persistent-service prerequisite goes back to the main agent, without WMI or
+other detachment workarounds. Delegates retain taskId polling/stop guidance but
+are not instructed to handle direct user input. Parent steering guidance is
+unchanged. User-authored role overrides are not rewritten by preset updates.
 
 ### 7.3 Project instruction chain
 
@@ -1460,3 +1526,36 @@ Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not
 Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable automatic-review/recovery/scheduled-report workflows still use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
+
+
+### Desktop system proxy resolution
+
+In System mode the Electron host registers a read-only `network.resolveProxy`
+resolver before configuring the sidecar pool. The request accepts only an HTTP(S)
+URL without userinfo; it returns Chromium's proxy decision, never credentials or
+settings. This process-level transport query is available to assistant, ordinary,
+and sessionless workers, while all session ownership checks remain enforced.
+It never forwards to Rust or exposes a tool to the model. Node applies the first
+supported HTTP/HTTPS/SOCKS5/DIRECT route per request, preserves streaming request
+bodies, and retains this routing during transport rebuilds. Failed resolution is
+an error, not permission to connect directly. Headless hosts without a registered
+resolver keep their existing environment behavior.
+
+
+### Session snapshot memory and diagnostics (2026-11-20)
+
+Normal request lineage, cached request capture and foreground/background
+compaction snapshots isolate mutable containers before any await. Immutable
+text/image strings may be shared in memory; provider-facing content, image bytes,
+reasoning signatures, tool schemas, aliases and checkpoint boundaries remain
+unchanged. Non-data extension values retain native structured-clone behavior,
+including rejection of non-cloneable values. No historical records are rewritten.
+
+Loaded sidecars emit a metadata-only memory sample to stderr at most once per
+minute. It includes worker PID, V8 heap limit, heap/RSS/external allocations and
+per-session constant-time history/request/delegate counters, compaction state,
+retained-command/extension flags and hibernation eligibility. It does not walk
+history, estimate context, log content/credentials, force GC or replay work.
+Backpressured diagnostic writes are skipped. The timer does not keep a process
+alive and stops on input closure/exit. These samples do not impose a global memory
+budget or discard resumable state to make idle workers eligible for release.

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
-const { APPEARANCE_PRESETS, normalizeHex, resolveAppearanceColor, resolveAppearanceForeground, resolveSendButtonColor, contrastText, applyAppearanceColors } = await import('../src/lib/appearance-colors.ts');
+const { APPEARANCE_PRESETS, normalizeHex, resolveAppearanceColor, resolveAppearanceForeground, resolveSendButtonColor, resolveAgentAccent, contrastText, applyAppearanceColors } = await import('../src/lib/appearance-colors.ts');
 
 test('custom colors accept only complete six-digit HEX, not arbitrary CSS or partial input', () => {
   assert.equal(normalizeHex(' #3a83f7 '), '#3A83F7');
@@ -36,7 +36,12 @@ test('three independently scoped colors apply, survive serialization, and reset 
   assert.equal(attrs.has('data-color-session'),false);
   assert.equal(vars.get('--appearance-sidebar-bg'),'#FCF5DC');
   applyAppearanceColors(root,{});
-  assert.equal(vars.size,0);assert.equal(attrs.size,0);
+  // The agent accent is not user-scoped: it always resolves, so a surface that
+  // says "an agent is driving" never falls back to an unrelated colour.
+  assert.deepEqual([...vars.keys()],['--ds-text-link']);
+  assert.equal(vars.get('--ds-text-link'),'#5186d8');
+  assert.equal(attrs.size,0);
+  assert.equal(attrs.size,0);
 });
 test('settings expose independent menus and a HEX text input, never a native palette', () => {
   const source=readFileSync(new URL('../src/components/settings/AppearanceColorRows.tsx',import.meta.url),'utf8');
@@ -45,7 +50,7 @@ test('settings expose independent menus and a HEX text input, never a native pal
   assert.match(source,/while \(queued.current !== null\)/);
   const css=readFileSync(new URL('../src/styles/settings.css',import.meta.url),'utf8');
   assert.match(css,/:root\[data-color-sidebar\] :is\(\.sidebar, \.sidebar-surface, \.sidebar-rail\)/);
-  const messages=readFileSync(new URL('../src/styles/messages.css',import.meta.url),'utf8');
+  const messages=readFileSync(new URL('../../../packages/chat-ui/src/messages.css',import.meta.url),'utf8');
   assert.match(messages,/var\(--appearance-session-bg, var\(--ds-bg-sidebar\)\)/);
 });
 
@@ -69,4 +74,34 @@ test('send and stop share the soft bubble background and ink; custom colors and 
   assert.equal(vars.has('--appearance-send-fg'),false);
   const css=readFileSync(new URL('../src/styles/composer.css',import.meta.url),'utf8');
   assert.match(css, /:root\[data-color-user\] \.composer-toolbar \.send-btn:not\(:disabled\),\s*:root\[data-color-user\] \.composer-toolbar \.stop-btn:not\(:disabled\) \{\s*background: var\(--appearance-send-bg\);\s*color: var\(--appearance-send-fg\);\s*\}/);
+});
+
+// The agent accent is one family per appearance preset: the same two OKLCh
+// slots every time, hue rotated to that preset's ink. A preset that silently
+// kept the blue pair would look like the feature was off, so pin every row.
+test('every preset owns an agent accent pair, and only the neutral preset repeats blue', () => {
+  const expected = {
+    blue: ['#1A5CE0', '#5186d8'],
+    green: ['#007E43', '#319E5E'],
+    yellow: ['#8F5D01', '#B67700'],
+    pink: ['#B90C79', '#C26091'],
+    orange: ['#A14F01', '#C56C28'],
+    purple: ['#7A3FD1', '#9073CE'],
+    black: ['#1A5CE0', '#5186d8'],
+  };
+  assert.deepEqual(Object.keys(expected).sort(), Object.keys(APPEARANCE_PRESETS).sort());
+  for (const [preset, [strong, link]] of Object.entries(expected)) {
+    assert.deepEqual(resolveAgentAccent(preset), { strong, link }, preset);
+  }
+  // `strong` is the hand-over frame, `link` the browser AI tab: same family, and
+  // a deliberate step apart so the two never read as one surface.
+  for (const preset of Object.keys(expected)) {
+    const { strong, link } = resolveAgentAccent(preset);
+    assert.notEqual(strong, link, preset);
+  }
+  // Anything that is not a preset (custom HEX, `default`, absent) has no hue to
+  // rotate to, so it keeps the shipped pair instead of inventing one.
+  for (const value of ['default', undefined, '#123456', 'nonsense']) {
+    assert.deepEqual(resolveAgentAccent(value), { strong: '#1A5CE0', link: '#5186d8' });
+  }
 });

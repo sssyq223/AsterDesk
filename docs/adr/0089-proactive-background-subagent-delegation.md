@@ -52,16 +52,25 @@ the delegate. Running delegates are aborted when the run ends (`agent_end`),
 when the parent aborts, or when the runtime is disposed; the system prompt
 instructs the model to converge or stop before ending a turn.
 
-### 2. The system prompt names positive trigger patterns
+### 2. Delegation is benefit-driven, not a mandatory phase
 
-The base prompt gains a `## Delegation` section (only when the catalog is
-non-empty) listing concrete situations: parallel exploration of independent
-directions, adversarial review before commit, multi-file implementation via
-`fixer`, context-economy searches, and batch sharding — plus the convergence
-rules (continue working after `Task`, fill `description` for the user, never
-end the turn with running delegates). The `Task` description is rewritten to
-lead with these triggers and keep the old "do not" list as a single boundary
-line.
+The enabled-only `subagentToolsPrompt` and `Task` description share one
+threshold: one owner completes small, bounded tasks directly. Delegate for an
+explicit user request, clear independent parallel benefit, substantial parent
+context savings, or risk that warrants independent review. Multiple files alone
+are not sufficient; non-trivial changes do not mechanically require review.
+The parent continues useful independent work, converges when results are needed,
+and checks integration points or unresolved risks instead of duplicating a full
+investigation or review. Guidance and model suggestions are recomposed only
+while subagents are enabled and definitions exist, not frozen in the base prompt.
+
+Parent and child execution guidance shares the effective behavior profile.
+Explicit child Fast/Safe overrides win; omission inherits the parent. Fast
+bounds exploration, favors coherent implementation with ReadContext/PatchEdit
+when available, and uses narrow risk-driven verification with a reasonable
+context budget, not a hard read-count limit. Child prompts omit parent-facing
+collaboration cadence. Safe has no Fast strategy residue. Definition personas,
+tool grants, Plan/Goal read-only stages, and host permission guards are unchanged.
 
 ### 3. New builtins: a faster `explorer` and a write-capable `fixer`
 

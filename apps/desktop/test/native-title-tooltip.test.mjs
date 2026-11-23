@@ -16,7 +16,11 @@ function cssFile(file, seen = new Set()) {
   if (seen.has(file)) return "";
   seen.add(file);
   return readFileSync(file, "utf8").replace(/@import\s+["']([^"']+)["'][^;]*;/g,
-    (_, spec) => spec.startsWith(".") ? cssFile(resolve(dirname(file), spec), seen) : "");
+    (_, spec) => {
+      if (spec.startsWith(".")) return cssFile(resolve(dirname(file), spec), seen);
+      const shared = /^@asterdesk\/chat-ui\/(sidebar|messages|prose|readability)\.css$/.exec(spec);
+      return shared ? cssFile(resolve(root, `../../packages/chat-ui/src/${shared[1]}.css`), seen) : "";
+    }).replace(/^@theme\s*\{/gm, ":root {");
 }
 
 // Run the real React host, shared hook/portal and queue component in Chromium.
@@ -32,6 +36,8 @@ import React from ${modulePath(require.resolve("react"))};
 import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
 import { flushSync } from ${modulePath(require.resolve("react-dom"))};
 import { NativeTitleTooltipHost } from ${modulePath(join(root, "src/components/NativeTitleTooltipHost.tsx"))};
+import { installNativeTitleTooltips } from ${modulePath(join(root, "src/components/native-title-tooltips.ts"))};
+import { ConversationMinimap } from ${modulePath(join(root, "src/components/ConversationMinimap.tsx"))};
 import { Tooltip, TooltipButton, portalOverlay } from ${modulePath(join(root, "src/components/ui.tsx"))};
 import { ComposerStatus } from ${modulePath(join(root, "src/features/chat/composer/ComposerStatus.tsx"))};
 ` + String.raw`
@@ -152,6 +158,215 @@ const render = () => flushSync(() => root.render(<React.StrictMode><Fixture /></
  document.documentElement.querySelectorAll = original;
  enabled = false; render(); await wait(); check(queue.title === label && !queue.hasAttribute('data-ui-title'), 'host teardown restores native attributes');
  root.unmount();
+ // A retained rail must keep its buttons without measuring skipped panes.
+ const railHost = document.createElement('div'), scroller = document.createElement('div');
+ scroller.style.cssText = 'height:200px;width:500px;overflow:auto';
+ const content = document.createElement('div'); scroller.append(content);
+ const railMessages = Array.from({length:20}, (_, i) => ({id:'rail-'+i, role:i%2 ? 'assistant':'user', content:'Message '+i, createdAt:'2026-11-10T00:00:00Z'}));
+ for (const message of railMessages) {
+   const row = document.createElement('div'); row.dataset.minimapId=message.id;
+   row.style.height='80px'; row.textContent=message.content; content.append(row);
+ }
+ document.body.append(railHost, scroller);
+ const railRoot = createRoot(railHost), scrollRef = {current:scroller};
+ const realRaf=window.requestAnimationFrame, realCancel=window.cancelAnimationFrame;
+ let frameId=0; const frames=new Map();
+ window.requestAnimationFrame=fn=>{const id=++frameId;frames.set(id,fn);return id;};
+ window.cancelAnimationFrame=id=>frames.delete(id);
+ const flushRailFrames=async()=>{for(let i=0;i<3;i++){await wait(40);const pending=[...frames];frames.clear();for(const [,fn] of pending)fn(performance.now());}await wait(40);};
+ let geometryReads=0; const rect = scroller.getBoundingClientRect.bind(scroller);
+ scroller.getBoundingClientRect=()=>{geometryReads++;return rect();};
+ const renderRail = active => flushSync(()=>railRoot.render(<ConversationMinimap scrollRef={scrollRef} messages={railMessages} active={active}/>));
+ renderRail(true); await flushRailFrames();
+ const retainedMarker=railHost.querySelector('.minimap-marker');
+ check(!!retainedMarker && geometryReads>0, 'active rail measures real message positions');
+ renderRail(false); await wait(40); const beforeHidden=geometryReads;
+ content.style.paddingBottom='200px'; scroller.dispatchEvent(new Event('scroll')); window.dispatchEvent(new Event('resize'));
+ await flushRailFrames();
+ check(geometryReads===beforeHidden, 'inactive retained rail disconnects scroll and resize measurement');
+ check(railHost.querySelector('.minimap-marker')===retainedMarker, 'inactive rail retains marker DOM identity');
+ renderRail(true); await flushRailFrames();
+ check(geometryReads>beforeHidden && railHost.querySelector('.minimap-marker')===retainedMarker, 'reveal refreshes offsets without remounting markers');
+ let jumped; scroller.scrollTo = value => { jumped=value; };
+ railHost.querySelectorAll('.minimap-marker')[10].click();
+ check(jumped && Math.abs(jumped.top-776)<1, 'retained marker clicks preserve the existing 24px target inset');
+ renderRail(false); await wait(40); const beforeRapid=geometryReads;
+ renderRail(true); renderRail(false); await flushRailFrames();
+ check(geometryReads===beforeRapid, 'rapid re-hide cancels pending rail frames');
+ railRoot.unmount(); window.requestAnimationFrame=realRaf; window.cancelAnimationFrame=realCancel;
+ railHost.remove(); scroller.remove();
+ // Exercise the adapter directly after React teardown: real computed styles,
+ // bounded large batches, and microtask checkpoints rather than timing budgets.
+ const fixture = document.createElement('section');
+ const fixtureStyle = document.createElement('style');
+ fixtureStyle.textContent = '.tooltip-test-none { display: none } .tooltip-test-hidden { visibility: hidden }';
+ document.head.append(fixtureStyle);
+ const makeControls = () => Array.from({length: 240}, (_, index) => {
+   const button = document.createElement('button');
+   button.title = 'Fallback ' + index;
+   const span = document.createElement('span');
+   span.className = index % 3 === 0 ? 'tooltip-test-none' : index % 3 === 1 ? 'tooltip-test-hidden' : '';
+   span.textContent = 'Descendant ' + index;
+   button.append(span);
+   return button;
+ });
+ const controls = makeControls();
+ fixture.append(...controls);
+ document.body.append(fixture);
+ const computedStyle = window.getComputedStyle;
+ const setAttribute = Element.prototype.setAttribute;
+ const removeAttribute = Element.prototype.removeAttribute;
+ let tracking = false, styleReads = 0, writes = [], readsAfterWrite = 0;
+ const recordWrite = name => {
+   if (tracking && ['title', 'data-ui-title', 'aria-label'].includes(name)) writes.push(name);
+ };
+ window.getComputedStyle = function(...args) {
+   if (tracking) { styleReads++; if (writes.length) readsAfterWrite++; }
+   return computedStyle.apply(this, args);
+ };
+ Element.prototype.setAttribute = function(name, value) {
+   recordWrite(name);
+   return setAttribute.call(this, name, value);
+ };
+ Element.prototype.removeAttribute = function(name) {
+   recordWrite(name);
+   return removeAttribute.call(this, name);
+ };
+ const startTracking = () => { styleReads = 0; writes = []; readsAfterWrite = 0; tracking = true; };
+ // Two microtask turns include the observer's own title-sentinel delivery.
+ const flushMutations = async () => { await Promise.resolve(); await Promise.resolve(); };
+ const assertBatch = message => {
+   tracking = false;
+   check(styleReads >= 240 && writes.length > 0 && readsAfterWrite === 0, message);
+ };
+ let adapter;
+ try {
+   startTracking();
+   adapter = installNativeTitleTooltips(noop);
+   assertBatch('initial adoption batches all computed-style reads before attribute writes');
+   check(controls.every((node, index) => node.getAttribute('aria-label') === (index % 3 === 2 ? null : node.dataset.uiTitle)), 'CSS-hidden descendants retain title names while visible descendants keep their own names');
+   const added = makeControls();
+   fixture.append(...added);
+   startTracking(); await flushMutations();
+   assertBatch('observer subtree adoption batches all computed-style reads before attribute writes');
+   for (const node of controls) node.title = node.dataset.uiTitle;
+   startTracking(); await flushMutations();
+   assertBatch('title refresh batches reads before sentinel writes');
+   check(writes.every(name => name === 'title'), 'unchanged titles never rewrite data or generated ARIA names');
+   for (const node of controls) node.firstChild.firstChild.data += ' streamed';
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads >= 240 && writes.length === 0, 'streaming unchanged accessible names performs no attribute writes');
+   for (const node of controls) node.title = 'Updated ' + node.dataset.uiTitle;
+   startTracking(); await flushMutations();
+   assertBatch('changed generated names still batch reads before writes');
+   check(controls[0].getAttribute('aria-label') === controls[0].dataset.uiTitle, 'changed fallback replaces the owned label');
+
+   const nameless = Array.from({length: 240}, () => {
+     const button = document.createElement('button'); button.title = 'Icon action';
+     button.innerHTML = '<span><span></span><svg><g><path d="M0 0L1 1"/><circle r="1"/></g></svg><span> </span></span>';
+     return button;
+   });
+   fixture.append(...nameless);
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0 && nameless.every(node => node.getAttribute('aria-label') === 'Icon action'), 'large entirely nameless icon subtrees need zero computed-style reads and keep fallback names');
+   for (const node of nameless) node.firstChild.append(document.createElement('span'));
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0 && writes.length === 0, 'nameless subtree mutations avoid both computed styles and unchanged fallback writes');
+
+   const retained = document.createElement('section');
+   retained.style.contentVisibility = 'hidden';
+   retained.setAttribute('aria-hidden', 'true');
+   retained.inert = true;
+   const retainedControls = makeControls();
+   retained.append(...retainedControls); fixture.append(retained);
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'hidden retained panes never force descendant computed styles on adoption');
+   for (const node of retainedControls) node.firstChild.textContent += ' streamed';
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'background streaming inside a hidden pane does not render its skipped subtree');
+   retained.style.contentVisibility = 'visible'; retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads >= 240 && retainedControls[0].getAttribute('aria-label') === 'Fallback 0' &&
+     !retainedControls[2].hasAttribute('aria-label'), 'revealing a retained pane restores fallback names and preserves visible names');
+   retained.setAttribute('aria-hidden', 'true'); retained.inert = true;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'hiding a populated pane does not force style reads');
+   retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0 && writes.length === 0, 'unchanged retained controls reveal without repeated naming reads or writes');
+   retained.setAttribute('aria-hidden', 'true'); retained.inert = true;
+   await flushMutations();
+   retainedControls[0].title = 'Changed while hidden';
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'a hidden title change defers its style reads');
+   retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads > 0 && styleReads < 5 && retainedControls[0].getAttribute('aria-label') === 'Changed while hidden', 'reveal refreshes only the changed hidden control');
+   retained.remove(); await flushMutations();
+
+   const contentCases = [
+     ['visible nested text', '<span><span>Visible name</span></span>', false],
+     ['display-none ancestor', '<span class="tooltip-test-none"><span>Hidden name</span></span>', true],
+     ['visibility-hidden ancestor', '<span class="tooltip-test-hidden"><span style="visibility:visible">Hidden name</span></span>', true],
+     ['HTML hidden ancestor', '<span hidden><span>Hidden name</span></span>', true],
+     ['ARIA hidden ancestor', '<span aria-hidden="true"><span aria-label="Hidden name"></span></span>', true],
+     ['SVG title', '<svg><title>Vector name</title><path d="M0 0L1 1"/></svg>', false],
+     ['SVG ARIA name', '<svg aria-label="Vector name"><path d="M0 0L1 1"/></svg>', false],
+     ['SVG labelledby name', '<svg aria-labelledby="external-label"><path d="M0 0L1 1"/></svg>', false],
+     ['hidden SVG name', '<span class="tooltip-test-none"><svg aria-label="Hidden vector"><path d="M0 0L1 1"/></svg></span>', true],
+     ['hidden candidate then visible sibling', '<span class="tooltip-test-none">Hidden</span><span><span>Visible</span></span>', false],
+   ].map(([name, markup, fallback]) => {
+     const node = document.createElement('button'); node.title = name; node.innerHTML = markup;
+     fixture.append(node);
+     return {node, name, fallback};
+   });
+   await flushMutations();
+   for (const {node, name, fallback} of contentCases) {
+     check(node.getAttribute('aria-label') === (fallback ? name : null), 'postorder visibility preserves ' + name);
+   }
+
+   const parent = document.createElement('div');
+   parent.setAttribute('role', 'group'); parent.title = 'Parent';
+   const child = document.createElement('span');
+   child.setAttribute('role', 'img'); child.title = 'Child';
+   parent.append(child); fixture.append(parent); await flushMutations();
+   check(parent.getAttribute('aria-label') === 'Parent' && child.getAttribute('aria-label') === 'Child', 'initial nested adoption preserves parent-first title fallback semantics');
+   child.textContent = 'Visible child'; await flushMutations();
+   check(!parent.hasAttribute('aria-label') && !child.hasAttribute('aria-label'), 'nested visible content releases both generated names');
+   child.textContent = ''; await flushMutations();
+   check(!parent.hasAttribute('aria-label') && child.getAttribute('aria-label') === 'Child', 'ancestor sees newly planned descendant fallback in the same delivery');
+   child.removeAttribute('title'); child.append(document.createTextNode('')); await flushMutations();
+   check(parent.getAttribute('aria-label') === 'Parent' && !child.hasAttribute('aria-label'), 'ancestor sees descendant fallback release in the same delivery');
+   child.title = 'Child again'; parent.title = 'Parent again'; await flushMutations();
+   check(!parent.hasAttribute('aria-label') && child.getAttribute('aria-label') === 'Child again', 'child-first title changes preserve nested name dependency order');
+   child.setAttribute('aria-label', 'Author replacement'); child.title = 'New description'; await flushMutations();
+   check(child.getAttribute('aria-label') === 'Author replacement', 'author replacement takes ownership from a generated label');
+   child.setAttribute('aria-label', ''); child.title = 'Empty author label'; await flushMutations();
+   check(child.getAttribute('aria-label') === '', 'explicitly empty author ARIA remains authoritative');
+   child.removeAttribute('aria-label'); child.setAttribute('aria-labelledby', 'external-label'); child.title = 'Referenced'; await flushMutations();
+   check(!child.hasAttribute('aria-label') && child.getAttribute('aria-labelledby') === 'external-label', 'author labelledby is not replaced');
+   const image = document.createElement('img'); image.alt = ''; image.title = 'Image description'; fixture.append(image); await flushMutations();
+   check(!image.hasAttribute('aria-label') && image.hasAttribute('alt'), 'explicitly empty image alt remains authoritative');
+
+   const transient = document.createElement('button'); transient.title = 'Transient';
+   fixture.append(transient); transient.remove(); await flushMutations();
+   check(transient.title === 'Transient' && !transient.hasAttribute('data-ui-title') && !transient.hasAttribute('aria-label'), 'same-delivery insertion and removal restores newly adopted titles');
+   const detached = controls[0]; detached.title = 'Detached update'; detached.remove(); await flushMutations();
+   check(detached.title === 'Detached update' && !detached.hasAttribute('data-ui-title') && !detached.hasAttribute('aria-label'), 'same-delivery title update and removal restores the latest title');
+   fixture.append(detached); await flushMutations();
+   check(detached.getAttribute('aria-label') === 'Detached update' && detached.title === '', 'reinserted updated title is adopted after release');
+   adapter.dispose(); adapter = null;
+   check(detached.title === 'Detached update' && !detached.hasAttribute('aria-label') && controls[1].title.startsWith('Updated '), 'disposal restores batched titles and releases generated names');
+   check(child.getAttribute('aria-labelledby') === 'external-label' && child.title === 'Referenced', 'disposal preserves author ARIA');
+ } finally {
+   tracking = false;
+   adapter?.dispose();
+   window.getComputedStyle = computedStyle;
+   Element.prototype.setAttribute = setAttribute;
+   Element.prototype.removeAttribute = removeAttribute;
+   fixture.remove(); fixtureStyle.remove();
+ }
+
  document.getElementById('results').textContent = JSON.stringify({checks});
 })().catch(error => {document.getElementById('results').textContent = JSON.stringify({error:String(error),stack:error.stack,checks});});
 `);

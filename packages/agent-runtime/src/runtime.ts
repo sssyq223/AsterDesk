@@ -1,6 +1,18 @@
+import { CompactionPresentation } from "./compaction-presentation.js";
+import {
+  commandShellGuidance,
+  commandShellToolDescription,
+  fileLocationGuidance,
+  searchToolGuidance,
+  editingToolGuidance,
+} from "./tool-guidance.js";
+export { commandShellGuidance } from "./tool-guidance.js";
+import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
-import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
+import { cloneSnapshot } from "./clone-snapshot.js";
+import { PendingCommands } from "./pending-commands.js";
+import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -82,6 +94,7 @@ import type {
   CommandShellOption,
   ContextCompactionReason,
   ContextCompactionRecord,
+  ContextCompactionProgress,
   ContextCompactionSettings,
   MessageUsage,
   Mode,
@@ -159,6 +172,8 @@ import {
 } from "./delegation-history.js";
 import {
   composeSubagentSystemPrompt,
+  subagentToolsPrompt,
+  SUBAGENT_DELEGATION_POLICY,
   SubagentRun,
   SUBAGENT_LIST_TOOL_NAME,
   SUBAGENT_STOP_TOOL_NAME,
@@ -190,7 +205,9 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { withCompactionRequestHeaders } from "./compaction-request.js";
+import { compactionRequestOptions, withCompactionRequestHeaders } from "./compaction-request.js";
+import { CachedSummaryFallback, captureCompactionRequest, generateCachedCompaction, planCachedSummary, validateCompactionResponse, type CompactionRequestSnapshot } from "./compaction-cache.js";
+import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
   addSummaryUsage,
   compactionSummaryInputLimit,
@@ -353,6 +370,9 @@ function mutationTerminationAdvice(
   }
   if (errorCode === "EDIT_RANGE_INVALID") {
     return "Correct the Edit range or operation overlap before retrying; re-reading is not needed unless the file changed.";
+  }
+  if (errorCode === "EDIT_CONTENT_MISMATCH") {
+    return "Read the intended target and correct both the line range and expectedText. Do not retry unchanged or copy unrelated revealed text just to pass validation.";
   }
   if (errorCode === "EDIT_NO_CHANGE") {
     return "Send only changed body rows, or use CUT when the intended result is deletion.";
@@ -632,7 +652,7 @@ export type DelegationStatus =
  */
 export type DelegationRecord = {
   delegationId: string;
-  /** Original Task transcript snapshot, available after its immediate result. */
+  /** Task identity retained at launch, refined with tool-end timing and usage. */
   taskMessage?: UiMessage;
   taskTurnId?: string;
   agentName: string;
@@ -904,6 +924,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "ReadContext",
   "Write",
   "Bash",
+  "Process",
   "memory_search",
   "memory_recall",
   "memory_get",
@@ -1025,14 +1046,6 @@ const PROGRESS_TURN_NUDGE = [
   "Continue the approved plan now: either call the tools for the work you just described, or write the final self-contained completion report.",
   "Do not announce intent without a tool call in the same message.",
   "</progress_only_recovery>",
-].join("\n");
-
-const VISIBLE_PROGRESS_CHECKPOINT = [
-  "<visible_progress_checkpoint>",
-  "A tool batch just finished. Before issuing another batch, write one or two short visible sentences saying what the result means and what you will do next.",
-  "If the work is complete, write the self-contained final answer instead of more tools.",
-  "Tool rows, status indicators, and hidden reasoning are not user communication; do not emit another bare tool batch.",
-  "</visible_progress_checkpoint>",
 ].join("\n");
 
 /**
@@ -1276,6 +1289,7 @@ export type AgentRuntimeOptions = {
   history?: UiMessage[];
   /** Latest host-owned checkpoint used only to rebuild model context. */
   compaction?: ContextCompactionRecord;
+  compactionProgress?: ContextCompactionProgress;
   compactionSettings?: ContextCompactionSettings;
   /**
    * Which compaction family to use. Tests set it explicitly; production reads
@@ -1491,6 +1505,7 @@ type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 type CompactionSnapshot = {
   entries: Entry[];
   throughMessageId: string;
+  request?: CompactionRequestSnapshot;
 };
 
 type BackgroundCompactionJob = {
@@ -1582,57 +1597,6 @@ const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
 const MAX_TOOL_PROGRESS_CHARS = 64 * 1024;
 const TOOL_PROGRESS_TRUNCATION_MARKER =
   "\n\n[tool output progress truncated]\n\n";
-
-function shellScratchVariable(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "$env:PI_SCRATCH_DIR";
-    case "cmd":
-      return "%PI_SCRATCH_DIR%";
-    case "posix":
-      return "$PI_SCRATCH_DIR";
-  }
-}
-
-function shellSyntaxGuidance(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "Use native Windows PowerShell syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "cmd":
-      return "Use native cmd.exe syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "posix":
-      return "Use native POSIX shell syntax and forward-slash paths such as `/work/file.txt` or `./file.txt`.";
-  }
-}
-
-export function commandShellGuidance(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  const scratchVariable = shellScratchVariable(shell);
-  const scratch = scratchDir
-    ? `The session scratch directory is \`${scratchDir}\`; use ${scratchVariable} for it. It is the one location the user can click to open: any file you want them to see — a rendered image, a chart, a generated report — must be written there and referenced by its path, because files you write elsewhere cannot be opened from the transcript. Scratch files persist for the session.`
-    : `When PI_SCRATCH_DIR is available, use ${scratchVariable} as the session scratch directory. It is the one location the user can click to open, so write any file they should see there and reference it by path.`;
-  return [
-    `Shell commands run through ${shell.label} (${shell.id}). The protocol tool remains named Bash for compatibility, even when the active shell is PowerShell or cmd.`,
-    shellSyntaxGuidance(shell),
-    scratch,
-  ].join(" ");
-}
-
-function commandShellToolDescription(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  return [
-    `Run a non-interactive command through ${shell.label} in the workspace root.`,
-    "The protocol tool remains named Bash for compatibility; write commands for the active shell dialect.",
-    shellSyntaxGuidance(shell),
-    `The session scratch directory variable is ${shellScratchVariable(shell)}.`,
-    `An optional timeout from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS} seconds may be supplied; without it, the command defaults to a 60-second timeout.`,
-    ...(scratchDir ? [`The session scratch directory is ${scratchDir}.`] : []),
-  ].join(" ");
-}
 
 /**
  * A canonical argument that an alias can stand in for. It has to be optional in
@@ -1742,10 +1706,23 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
     });
   }
   const ops: string[] = [];
+  const expectedRanges: Array<{ startLine: number; endLine: number; expectedText: string }> = [];
   for (const change of params.changes) {
     if (!isRecord(change) || typeof change.operation !== "string") {
       throw Object.assign(new Error("PatchEdit changes must have an operation"), {
         errorCode: "INVALID_ARGUMENT",
+      });
+    }
+    if (change.operation === "replace" || change.operation === "delete") {
+      if (typeof change.expectedText !== "string") {
+        throw Object.assign(new Error("PatchEdit replace/delete requires expectedText copied exactly from the target lines, without line prefixes; Read the intended range before retrying."), {
+          errorCode: "INVALID_ARGUMENT",
+        });
+      }
+      expectedRanges.push({
+        startLine: change.startLine as number,
+        endLine: change.endLine as number,
+        expectedText: change.expectedText,
       });
     }
     if (change.operation === "replace") {
@@ -1805,7 +1782,7 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
       });
     }
   }
-  return { path: params.path, tag: params.tag, ops: ops.join("\n") };
+  return { path: params.path, tag: params.tag, ops: ops.join("\n"), expectedRanges };
 }
 
 function hostToolParams(toolName: string, params: unknown): {
@@ -1990,7 +1967,8 @@ function estimateToolTokenUsage(
   const toolRow = {
     id: toolCallId,
     role: "tool" as const,
-    content: safeJson(result),
+    // toolResultFromUi reads toolResult, never this display-only field.
+    content: "",
     createdAt: new Date(timestamp).toISOString(),
     toolCallId,
     toolName,
@@ -2039,6 +2017,12 @@ export class DesktopAgentRuntime {
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
+  private contextUsageDisplay: ContextUsageDisplay = { contextUsageState: "estimated" };
+  private usageRequestGeneration = 0;
+  private usageRequestMessageId?: string;
+  private contextUsageIdentityRevision = 0;
+  private usageRequestIdentityRevision = 0;
+  private usageRequestProvider?: Pick<RuntimeProviderConfig, "id" | "modelId">;
   // Once an accepted user echo follows this bubble, recovery must not rewrite
   // that earlier slot with a reply to the new input (including retryNow).
   private currentAssistantHasSteeringAfter = false;
@@ -2225,12 +2209,57 @@ export class DesktopAgentRuntime {
   private terminatingToolCalls = new Set<string>();
   private fullEntries: MessageEntry[];
   private activeCompaction?: ContextCompactionRecord;
+  private lastCompactionRequest?: CompactionRequestSnapshot;
+  private compactionRequestLineage?: { source: ReturnType<typeof convertToLlm>; sent: ReturnType<typeof convertToLlm> };
   private compactionEnabled: boolean;
   private readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
   private acceptingSteering = false;
   private steeringContinuation = false;
   private steeringWaitAbort?: AbortController;
+  private steeringToolWaits = new Set<AbortController>();
+  /** Foreground command waits; only an explicit yield releases these. */
+  private yieldOnlyWaits = new Set<AbortController>();
+  /** Steering messages that carry an explicit yield and are not yet consumed. */
+  private yieldSteering = new Set<string>();
+  private pendingCommands = new PendingCommands();
+  // Yielded command handles/results live only in this runtime, even after completion.
+  private hasRetainedCommand = false;
+
+  /** A still-unconsumed steering message that carried an explicit yield. */
+  private hasPendingYieldSteering(): boolean {
+    for (const id of this.pendingSteering.values()) {
+      if (this.yieldSteering.has(id)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * One wait per root tool call, in two tiers. An explicit delegation wait
+   * (`TaskWait`) stays interruptible by ordinary steering: the children are what
+   * the turn is waiting on and nothing is running. A foreground command wait
+   * additionally requires an explicit yield, so ordinary guidance never
+   * shortens a running command's wait just because the user typed something.
+   */
+  private toolSteeringWait(signal?: AbortSignal, yieldOnly = false) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    this.steeringToolWaits.add(controller);
+    if (yieldOnly) this.yieldOnlyWaits.add(controller);
+    signal?.addEventListener("abort", abort, { once: true });
+    const armed = yieldOnly
+      ? this.hasPendingYieldSteering()
+      : this.pendingSteering.size > 0;
+    if (signal?.aborted || armed) controller.abort();
+    return {
+      signal: controller.signal,
+      dispose: () => {
+        signal?.removeEventListener("abort", abort);
+        this.steeringToolWaits.delete(controller);
+        this.yieldOnlyWaits.delete(controller);
+      },
+    };
+  }
   private pendingSteering = new Map<AgentMessage, string>();
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
@@ -2246,6 +2275,7 @@ export class DesktopAgentRuntime {
    * background job must not make the composer reject a new prompt.
    */
   private backgroundCompaction?: BackgroundCompactionJob;
+  private readonly compactionPresentation: CompactionPresentation;
   private backgroundCompactionRestartCount = 0;
   private backgroundCompactionRetryAfter = 0;
   private backgroundCompactionFailedBoundary?: string;
@@ -2313,76 +2343,37 @@ export class DesktopAgentRuntime {
     this.transcriptHistory = [...(opts.history ?? [])];
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
     this.activeCompaction = opts.compaction;
+    this.compactionPresentation = new CompactionPresentation(
+      progress => this.host.call("session.setCompactionProgress", { sessionId: this.sessionId, progress }),
+      opts.compactionProgress,
+    );
+    this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
     this.delegationChains.hydrate(
       rebuildChainsFromTranscript(this.transcriptHistory),
     );
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const defaultSystemPrompt = [
       DEFAULT_RUNTIME_SYSTEM_PROMPT,
-      // Collaboration rules. Measured sessions ran hours with 380 assistant
-      // messages and exactly one non-empty text body: a reasoning model reads
-      // "prefer concise" as "say nothing", writes its conclusion into thinking
-      // (which the user never sees), and the user is left sending "继续" to
-      // find out whether anything happened. Every clause below is one of those
-      // observed failures stated as a hard rule.
+      // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
       this.assistantCoordinator
         ? "Collaboration: answer in the user's language. Carry requested work through end to end: acknowledge a new user request briefly before acting, delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
-        : this.behaviorMode === "fast"
-        ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
-        : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
+        : "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
       "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
       "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
-      this.behaviorMode === "fast"
-        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Keep the required intent and milestone sentences brief and user-facing; do not narrate hidden reasoning or repeat the tool log. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
-        : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range, reread after every successful structural change, and stop after the configured mutation recovery limit. Keep operations serial per path. Plan and Goal remain read-only contract stages.",
-      // Delegation steering (ADR 0089). The trigger patterns below are the
-      // proactive half of the Task tool's own description: models delegate
-      // when the system prompt names the situations, and keep doing everything
-      // inline when it only says "you may".
-      ...(this.allowSubagents && this.subagents.length
-        ? [
-            `## Delegation
-Work splits into independent pieces — delegate, and keep your context for the synthesis. Subagents run in their own context and report back through TaskWait.
-
-Use the Task tool when:
-- Parallel exploration: two or more independent directions (for example one subagent per subsystem, or backend + frontend + tests). Start one Task per direction in the same assistant message.
-- Adversarial review: after implementing a non-trivial change, delegate a read-only review of it to code-reviewer before you commit.
-- Implementation: a multi-file change with a complete, self-contained spec — delegate to fixer, which may write inside the workspace.
-- Context economy: wide searches, long logs, multi-file surveys whose intermediate output you do not need — explorer / test-runner.
-- Batch sharding: the same bounded job repeated over many independent targets.
-
-Delegation rules:
-- Task returns immediately with a delegation id. Do not sit idle: keep working on your own independent line, then converge with TaskWait (mode="any" + minCompleted to converge early) when you need results, TaskList to check progress, TaskStop to stop.
-- Always fill Task's \`description\` so the user sees what each subagent is doing. Integrate findings and say which subagent produced what.
-- You may talk to the user while subagents run. Do not TaskStop unless you have decided the work should not continue. The runtime keeps them alive and delivers their reports when they finish — ending your turn does not abort them.
-- Never delegate what you can finish in a couple of tool calls, and never delegate anything that needs the user.`,
-            ...(this.subagentModelSummary()
-              ? [this.subagentModelSummary()!]
-              : []),
-          ]
+      this.behaviorPrompt(this.behaviorMode),
+      ...(this.behaviorMode === "fast"
+        ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
         : []),
-      // Search-tool steering. Read/Grep/Glob are host-bounded and scopeable;
-      // hand-rolled shell pipelines are not, and unbounded shell output is
-      // what exhausted context and forced repeated re-searching.
-      "Searching and reading: prefer the Read, Grep, and Glob tools over shell `cat`, `sed`, `head`, `grep`, or `find`. Read accepts only an existing regular text file, never a directory. If a file name is uncertain or a directory must be listed, use Glob instead of guessing a file name or calling Read on the directory; in Agent mode, activate it with ToolSearch for the current prompt when it is unavailable. Scope every search with the native parameters: Grep takes a file-or-directory `path` plus `include`, `outputMode`, and `headLimit`; Glob takes a directory `path` and `limit`; Read takes `offset` and `limit`, always reports `totalLines`, and paginates any supported text file however large; for files beyond the default window, use Grep to locate the target lines first, then Read the relevant range. Use `outputMode: \"filesWithMatches\"` or `\"count\"` when file contents are not needed, and use `include` to avoid scanning generated or vendor trees. These tools bound their own output; a shell pipeline does not, and one unscoped search over a whole workspace costs context you will need later. Workspace-relative paths are portable across macOS, Linux, and Windows; an explicit path outside the workspace and session scratch roots asks for permission unless the effective mode is Auto, so do not retry a denied path blindly. Grep uses the system's `rg` when it is installed and an in-process searcher otherwise — call Grep, do not shell out to `rg`. When a search genuinely needs Bash, use the active shell's syntax and a bounded command, and never assume POSIX utilities, `/`-based paths, or PowerShell commands on every platform. Do not re-run a search whose answer you already have.",
       // Observed leak: OpenAI-style models sometimes emit the internal
       // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
       // such tool, so the whole batch is silently lost as prose.
       "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. To run several tools at once, emit several real tool calls in one assistant message.",
-      "Editing workflow: use the built-in Edit or Write tool directly on the deliverable file whenever it is inside the advertised workspace. Use Edit for one small unique line-anchored change (path + tag + ops) and Write for a coherent whole-file rewrite. Do not invoke shell apply_patch, git apply, or patch commands; do not create or hand-edit unified-diff files in scratch or repeatedly repair their hunk headers. Treat an edit or shell patch failure as recoverable state: classify the error, perform the required fresh Read or use a complete reveal, regenerate the change, and retry with a corrected payload. A path may have three counted failures per prompt; stop after the third and report the exact mismatch instead of looping. Never issue concurrent Write/Edit calls for the same path. When a dedicated worktree is outside the advertised workspace, make one guarded, deterministic edit inside that worktree with Bash, then verify it with git diff or an equivalent check.",
-      "Scripted workflows: Bash and Write are general-purpose building blocks, not only command-line conveniences. When a task needs a capability that has no dedicated tool, write a small temporary Bash, Python, or Node script under $PI_SCRATCH_DIR, run it with Bash, inspect its bounded output, and iterate. Prefer a reproducible script over guessing or claiming a result from metadata alone. Keep intermediate files in scratch; move only requested deliverables into the workspace. When a script produces an image, use ViewImage to put that artifact into visual context before describing what it contains. For a video or other unsupported binary, compose the workflow yourself (for example, extract frames or convert it with a script, then call ViewImage) instead of waiting for a purpose-built tool.",
       // Work panel browser preview (D100): workspace HTML files render
       // in the embedded browser with live reload on file changes.
       `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
       // Shell dialect and scratch variable are selected by host-core.
       commandShellGuidance(this.commandShell, this.scratchDir),
-      // Session scratch directory (D114): temp files must not dirty
-      // the user's workspace or its git status.
-      ...(this.scratchDir
-        ? [
-            `Your scratch directory for this session is \`${this.scratchDir}\` (in Bash: $PI_SCRATCH_DIR). Write ALL temporary and intermediate files there using absolute paths — one-off scripts, downloaded data, drafts, experiment output — never into the workspace. Only write into the workspace when the file is a deliverable the user asked for. Scratch files persist across turns of this session and are cleaned up automatically when the session is deleted.`,
-          ]
-        : []),
+      fileLocationGuidance(this.scratchDir),
       // Plugin skills (D174): the catalog rides in the base prompt so a
       // path-scoped instruction reload never drops it, and it stays ahead of
       // the instruction chain so the user's own AGENTS.md keeps the last word.
@@ -2404,6 +2395,14 @@ Delegation rules:
     if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
     this.agent = new Agent({
       streamFn: (m, context, options) => {
+        // Retries of this transport keep its context generation, even if a
+        // checkpoint is installed while the response is in flight.
+        this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
+        this.usageRequestIdentityRevision = this.contextUsageIdentityRevision;
+        this.usageRequestProvider = { id: this.provider.id, modelId: this.provider.modelId };
+        // Reserve the eventual transcript id before the first byte arrives, so
+        // a checkpoint can invalidate an older request even without a UI bubble.
+        this.usageRequestMessageId = randomUUID();
         this.setAgentActivity({
           phase: "waiting-model",
           since: Date.now(),
@@ -2468,7 +2467,20 @@ Delegation rules:
           ),
         );
         const hookedOptions = this.withExtensionProviderHooks(requestOptions, m);
-        return createProviderRetryStream(
+        try {
+          this.lastCompactionRequest = captureCompactionRequest(
+            this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
+            context,
+            hookedOptions,
+            this.compactionRequestLineage,
+          );
+        } catch {
+          // An uncloneable extension schema must not break an ordinary turn
+          // or leave a stale request eligible for a later summary.
+          this.lastCompactionRequest = undefined;
+        }
+        const capturedRequest = this.lastCompactionRequest;
+        const stream = createProviderRetryStream(
           m,
           context,
           hookedOptions,
@@ -2505,6 +2517,14 @@ Delegation rules:
             },
             },
         );
+        void stream.result().then((reply) => {
+          if (capturedRequest && reply.stopReason !== "error" && reply.stopReason !== "aborted") {
+            const usage = reply.usage;
+            const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+            if (inputTokens > 0) capturedRequest.inputTokens = inputTokens;
+          }
+        }).catch(() => {});
+        return stream;
       },
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
@@ -2602,6 +2622,7 @@ Delegation rules:
   }
 
   private composeSystemPrompt(): string {
+    const currentTools = new Set(this.activeTools().map(tool => tool.name));
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
@@ -2615,6 +2636,14 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
+        searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
+        editingToolGuidance(currentTools) ?? "",
+        ...(currentTools.has("Bash") && currentTools.has("Write") ? [
+          "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
+        ] : []),
+        ...(this.allowSubagents && this.subagents.length > 0
+          ? [subagentToolsPrompt(), this.subagentModelSummary() ?? ""]
+          : []),
       this.assistantTimeAwareness ? assistantTimePrompt() : "",
         this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
@@ -2966,7 +2995,14 @@ Delegation rules:
   }
 
   private applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
-    this.provider = this.extensionProviderFor(agent, model);
+    const provider = this.extensionProviderFor(agent, model);
+    const identityChanged = this.provider.id !== provider.id || this.provider.modelId !== provider.modelId ||
+      Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) !== Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW);
+    if (identityChanged) {
+      this.contextUsageIdentityRevision++;
+      this.contextUsageDisplay = { contextUsageState: this.activeCompaction ? "awaiting" : "estimated" };
+    }
+    this.provider = provider;
     this.model = model;
     this.models = createExtensionAgentModels({
       providerId: agent.providerId,
@@ -2977,6 +3013,7 @@ Delegation rules:
     this.thinkingLevel = clampThinkingLevel(this.provider, this.thinkingLevel);
     this.agent.state.model = model;
     this.agent.state.thinkingLevel = agentThinkingLevel(this.thinkingLevel);
+    if (identityChanged) this.emitContextStatus();
   }
 
   async activateTrustedExtensionAgent(agentKey: string, modelId: string): Promise<boolean> {
@@ -3187,6 +3224,10 @@ Delegation rules:
 
   private appendLiveEntry(id: string, message: AgentMessage): void {
     if (!id || this.fullEntries.some((entry) => entry.id === id)) return;
+    if (message.role === "user" && this.imageRetentionRun?.captureFirstUser &&
+        this.imageRetentionRun.userId === undefined) {
+      this.imageRetentionRun.userId = id;
+    }
     this.fullEntries.push({
       type: "message",
       id,
@@ -3198,59 +3239,30 @@ Delegation rules:
   }
 
   private buildToolDefinitions(behaviorMode: AgentBehaviorMode = this.behaviorMode): AgentTool[] {
-    // With a scratch dir provisioned, file tools accept absolute paths into
-    // it as a second root (D114); keep the wording in sync with host-core.
-    const scratchPathHint = this.scratchDir
-      ? " `path` is workspace-relative, or an absolute path inside the session scratch directory."
-      : "";
-    const externalPathHint =
-      " An explicit path outside the workspace and session scratch roots requires permission unless the effective mode is Auto.";
+    // Shared location/workflow rules live in tool-guidance; descriptions keep
+    // each tool's purpose and result contract alongside its parameter schema.
     const describe = (toolName: string): string => {
       switch (toolName) {
         case "BrowserPreview":
           return "Open a workspace HTML file in AsterDesk's built-in browser panel. `path` is workspace-relative (e.g. \"demo/index.html\"). The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
         case "Read":
-          return (
-            "Read a bounded window from an existing regular text file, never a directory. " +
-            "The result always includes `totalLines` so you know the file\'s scale upfront. " +
-            "`content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. " +
-            "`truncated` is true only when this window was cut short, not merely because the file continues. " +
-            "For files beyond the default window, use Grep to locate the target content first, then Read " +
-            "the relevant range with `offset` and `limit`. Activate and use Glob " +
-            "when a directory must be listed or the file name is uncertain." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Read a window from an existing regular text file, never a directory. Returns totalLines, line-numbered content under [path#TAG], and the whole-file 4-hex tag for editing. `truncated` is true only when this window was cut short, not merely because the file continues.";
         case "ReadContext":
-          return (
-            "Read a structured, padded line range from a regular text file. " +
-            "Use it before editing a complete function or block: pass 1-based startLine/endLine " +
-            "and optional padding. The result uses the same whole-file tag as Read." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Read a padded 1-based line range around a complete function/block. Returns structured lines and the same whole-file tag as Read.";
         case "Glob":
-          return (
-            "List files by glob pattern, newest first. Use `path` to scope the " +
-            "directory and `limit` to bound results; patterns use `/` as a " +
-            "portable separator." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "List matching files, newest first. Scope the directory with path; patterns use / as the portable separator.";
         case "Grep":
-          return (
-            "Search file contents with a Rust-compatible regex by default; set `literal: true` for an exact text search. `path` may name one file " +
-            "or a directory tree. Use `path` and " +
-            "`include` to narrow the scan, `headLimit` to bound results, and " +
-            'outputMode: "filesWithMatches" or "count" when content is unnecessary; ' +
-            "`path` accepts portable relative paths." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Search one file or a directory tree with Rust-compatible regex, or literal=true for exact text. Scope with path/include and bound results with headLimit.";
         case "Write":
-          return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
+          return "Create or overwrite a file with the complete supplied content. Follow the shared file-location policy.";
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.`;
         case "PatchEdit":
-          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.${scratchPathHint}${externalPathHint}`;
+          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/expectedText/content), insert (afterLine/content), or delete (startLine/endLine/expectedText). For replace/delete, copy the complete original target lines into expectedText without line prefixes; never estimate line numbers, even after Write. The host rejects the entire call if any original text differs. Read the intended target and correct the range and expectedText; never substitute unrelated revealed text just to pass validation. Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
-          return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
+          return commandShellToolDescription(this.commandShell);
+        case "Process":
+          return `Manage this session's background commands using start, status, logs, stop or list. Start returns immediately and runs command with ${this.commandShell.label} (${this.commandShell.dialect}); use the same shell syntax as Bash. Run the server/watcher in the foreground: do not use Start-Process, &, nohup or WMI to detach it. The host owns it until Process stop, command exit or app/host exit; turn completion, Stop on the AI turn and session switching do not stop accepted processes. Use the returned processId (not an OS PID). Start/running does not mean service readiness: check logs and independently verify the endpoint. Logs are bounded tails; disk logs wrap at 1 MiB per stream. This is not an OS service and does not survive app restart.`;
         case ASK_TOOL_NAME:
           return "Ask the user one or more questions. Each question has selectable options and the desktop card always provides a custom user-input option; unanswered questions are returned as empty answers.";
         case IMAGE_GENERATION_TOOL_NAME:
@@ -3357,7 +3369,7 @@ Delegation rules:
             Type.Literal("content"),
             Type.Literal("filesWithMatches"),
             Type.Literal("count"),
-          ]),
+          ], { description: "Default content; use filesWithMatches for paths only or count for per-file match totals." }),
         ),
         headLimit: Type.Optional(
           Type.Number({ minimum: 1, description: "Maximum matches or files; defaults to 200." }),
@@ -3399,6 +3411,7 @@ Delegation rules:
               operation: Type.Literal("replace"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being replaced, without line prefixes. Preserve whitespace." }),
               content: Type.String(),
             }),
             Type.Object({
@@ -3410,6 +3423,7 @@ Delegation rules:
               operation: Type.Literal("delete"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being deleted, without line prefixes. Preserve whitespace." }),
             }),
           ]),
           {
@@ -3418,8 +3432,16 @@ Delegation rules:
           },
         ),
       },
+      Process: {
+        action: Type.Union(["start", "status", "logs", "stop", "list"].map(value => Type.Literal(value))),
+        command: Type.Optional(Type.String({ description: "Foreground server/watcher command, required for start." })),
+        processId: Type.Optional(Type.String({ description: "Opaque Process ID from start/list, required for status/logs/stop." })),
+        maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
+      },
       Bash: {
-        command: Type.String(),
+        command: Type.Optional(Type.String({ description: "Command to execute; required unless inspecting an existing task." })),
+        action: Type.Optional(Type.Union(["wait", "status", "stop"].map(value => Type.Literal(value)), { description: "Inspect a task returned when a running command yielded to a user message. Omit to start a command." })),
+        taskId: Type.Optional(Type.String({ description: "Task ID returned by Bash; required with action. Do not rerun the original command." })),
         timeout: Type.Optional(
           Type.Number({
             minimum: MIN_COMMAND_TIMEOUT_SECONDS,
@@ -3544,6 +3566,19 @@ Delegation rules:
         const hostToolName = hostCall.toolName;
         const hostParams = hostCall.args;
         const isBash = hostToolName === "Bash";
+        const managedBash = isBash && !this.delegateToolCalls.has(toolCallId);
+        const commandAction = isRecord(params) ? params.action : undefined;
+        if (isBash) {
+          if (commandAction !== undefined) {
+            if (!managedBash || !["wait", "status", "stop"].includes(String(commandAction)) ||
+                !isRecord(params) || typeof params.taskId !== "string" || params.command !== undefined) {
+              throw new Error("Bash task inspection requires action wait/status/stop and taskId, without command");
+            }
+          } else if (!isRecord(params) || typeof params.command !== "string" || !params.command.trim()) {
+            throw new Error("Bash command is required to start a command");
+          }
+        }
+        const isShellStart = (isBash && !managedBash) || (hostToolName === "Process" && isRecord(hostParams) && hostParams.action === "start");
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
         let progress = "";
         let progressDirty = false;
@@ -3589,7 +3624,7 @@ Delegation rules:
             })
           : undefined;
         const abort = () => {
-          if (!isBash || abortRequested || settled) return;
+          if (!isShellStart || abortRequested || settled) return;
           abortRequested = true;
           abortPromise = this.host
             .call("tools.abort", {
@@ -3636,7 +3671,7 @@ Delegation rules:
         let executionError: unknown;
         let executionFailed = false;
         try {
-          result = await this.host.call<{
+          const executeHost = () => this.host.call<{
               ok: boolean;
               content: unknown;
               isError?: boolean;
@@ -3649,7 +3684,7 @@ Delegation rules:
               toolName: hostToolName,
               args: hostParams,
               mode: this.mode,
-              ...(isBash
+              ...(isShellStart || isBash
                 ? {
                     expectedCommandShellId: this.commandShell.id,
                     expectedCommandShellDialect: this.commandShell.dialect,
@@ -3679,6 +3714,26 @@ Delegation rules:
                 ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
                 : {}),
             });
+          if (managedBash) {
+            // A foreground command holds real work: only an explicit yield
+            // shortens this wait.
+            const wait = this.toolSteeringWait(signal, true);
+            try {
+              result = commandAction !== undefined
+                ? await this.pendingCommands.inspect(String((params as Record<string, unknown>).taskId), commandAction as "wait" | "status" | "stop", wait.signal)
+                : await this.pendingCommands.start(randomUUID(), executeHost,
+                    () => this.host.call("tools.abort", { sessionId: this.sessionId, toolCallId }),
+                    signal, wait.signal, () => cleanup(true), String((params as Record<string, unknown>).command));
+              if (isRecord(result.content) && result.content.taskId) this.hasRetainedCommand = true;
+              if (progress && isRecord(result.content) && result.content.taskId) {
+                result = { ...result, content: { ...result.content, output: progress } };
+              }
+            } finally {
+              wait.dispose();
+            }
+          } else {
+            result = await executeHost();
+          }
         } catch (error) {
           executionFailed = true;
           executionError = error;
@@ -3690,7 +3745,10 @@ Delegation rules:
         if (abortError) throw abortError;
         if (executionFailed) throw executionError;
         if (!result) throw new Error("tool execution returned no result");
-        const recordParams = isRecord(params) ? params : undefined;
+        const outcomeCommand = managedBash && commandAction !== undefined && isRecord(params)
+          ? this.pendingCommands.takeOutcomeCommand(String(params.taskId)) : undefined;
+        const recordParams = outcomeCommand !== undefined
+          ? { command: outcomeCommand } : isRecord(params) ? params : undefined;
         const failedToolExecution = !result.ok && result.denied !== true;
         const failedEditPath =
           (toolName === "Edit" || toolName === "PatchEdit") &&
@@ -3740,7 +3798,7 @@ Delegation rules:
         // The guard counts consecutive failures. A write that landed is
         // progress, so it clears that path's history instead of leaving one
         // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok) {
+        if (!failureKey && result.ok && !(isRecord(result.content) && result.content.taskId && result.content.status === "running")) {
           const succeededKey =
             PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
               ? mutationFailureKey(recordParams.path)
@@ -3830,7 +3888,9 @@ Delegation rules:
         // canonical argument names only (D273).
         execute: async (toolCallId, rawParams, signal, onUpdate) => {
           const params = normalizeToolParams(toolName, rawParams);
-          requireAliasedParams(toolName, params);
+          if (!(toolName === "Bash" && isRecord(params) && params.action !== undefined)) {
+            requireAliasedParams(toolName, params);
+          }
           return PATH_MUTATING_TOOLS.has(toolName)
             ? this.writeLocks.run(
                 isRecord(params) ? String(params.path ?? "") : "",
@@ -3844,12 +3904,17 @@ Delegation rules:
     const askTool: AgentTool = {
       name: ASK_TOOL_NAME,
       label: "Ask questions",
-      description: describe(ASK_TOOL_NAME),
+      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Explicitly opening the comparison dialog authorizes automatic inline loading of the visible candidate's validated HTTPS image with no referrer; switching candidates loads only the current image. Collapsed cards and hidden candidates do not fetch images; no separate Load image click is required. Do not provide custom executable actions.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({
             question: Type.String(),
             options: Type.Array(Type.String()),
+            optionDetails: Type.Optional(Type.Array(Type.Object({
+              option: Type.String(), description: Type.Optional(Type.String({ maxLength: 600 })),
+              imageUrl: Type.Optional(Type.String({ maxLength: 2048 })), sourceUrl: Type.Optional(Type.String({ maxLength: 2048 })),
+              facts: Type.Optional(Type.Array(Type.Object({ label: Type.String({ maxLength: 40 }), value: Type.String({ maxLength: 160 }) }, { additionalProperties: false }), { maxItems: 6 })),
+            }, { additionalProperties: false }), { minItems: 1, maxItems: 12 })),
             multiSelect: Type.Optional(Type.Boolean()),
           }),
         ),
@@ -3891,6 +3956,27 @@ Delegation rules:
       executionMode: "parallel",
       execute: async (_toolCallId, params) => {
         try {
+          const requestedPath = String((params as { path?: unknown }).path ?? "");
+          const internalRef = /^\s*context-image(?:\s*:|$)/i.test(requestedPath);
+          if (internalRef && !visionFromModelConfig(this.provider.modelConfig)) {
+            throw new Error("The current model does not support images. Switch to an image-capable model and retry; the original has not been deleted.");
+          }
+          // Durable tool sources are independent of the current model's vision
+          // projection. Never add this recovery-only history to provider context.
+          const recoveryEntries: MessageEntry[] = internalRef ? this.transcriptHistory
+            .filter(row => row.role === "tool" && !row.parentToolCallId)
+            .map((row, seq) => ({ type: "message", id: row.id, seq, parentId: null,
+              timestamp: timestampMs(row.createdAt), message: toolResultFromUi(row, timestampMs(row.createdAt), true) })) : [];
+          const original = resolveContextImage(requestedPath, [...this.fullEntries, ...recoveryEntries], MAX_VIEW_IMAGE_BYTES);
+          if (original) {
+            return {
+              content: [
+                { type: "text" as const, text: `Loaded original session image for visual inspection: ${requestedPath}.` },
+                original,
+              ],
+              details: { path: requestedPath, mimeType: original.mimeType, size: Buffer.byteLength(original.data, "base64") },
+            };
+          }
           const imagePath = await resolveViewImagePath(
             String((params as { path?: unknown }).path ?? ""),
             {
@@ -4067,6 +4153,7 @@ Delegation rules:
             "Read",
             ...(behaviorMode === "fast" ? ["ReadContext"] : []),
             "Bash",
+            "Process",
             behaviorMode === "fast" ? "PatchEdit" : "Edit",
             "Write",
             "Glob",
@@ -4418,6 +4505,14 @@ Delegation rules:
     };
   }
 
+  /** Shared execution strategy, without the parent's user-facing cadence. */
+  private behaviorPrompt(mode: AgentBehaviorMode): string {
+    const boundaries = "Use only the tools actually available and only within the task's scope. This profile never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Keep operations serial per path. Plan and Goal remain read-only contract stages.";
+    return mode === "fast"
+      ? "Fast behavior profile: bound exploration to the relevant symbols, dependencies, and tests; stop searching once there is enough evidence to act. Move directly from locating the relevant code to one coherent implementation. Batch independent reads and searches with a reasonable context budget; this is guidance, not a hard call-count or failure budget. Use ReadContext when available for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit when available for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Broaden verification only for affected dependencies, material risk, or failures; do not repeat a full survey or review without new evidence. Report checks skipped or failures honestly. " + boundaries
+      : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range when available, reread after every successful structural change, and stop after the configured mutation recovery limit. Run relevant verification and report failures or skipped checks honestly. " + boundaries;
+  }
+
   /** Effective tool profile for one delegate. Explicit safe/fast overrides
    * the parent; old definitions omit the field and inherit it. */
   private subagentBehaviorMode(definition: SubagentDefinition): AgentBehaviorMode {
@@ -4629,29 +4724,13 @@ Delegation rules:
     const tools = new Set(
       this.resolvedSubagentToolNames(definition),
     );
-    const blocks: string[] = [];
-    if (tools.has("Read") || tools.has("Grep") || tools.has("Glob")) {
-      blocks.push(
-        "Searching and reading: prefer Read, Grep, and Glob over shell text utilities. Read accepts only an existing regular text file, never a directory. If a file name is uncertain or a directory must be listed, use Glob when it is available; otherwise use a bounded available search or listing tool instead of guessing a file name or reading the directory. Scope every call — Grep takes a file-or-directory `path` plus `include`, `outputMode`, and `headLimit`; Glob takes a directory `path` and `limit`; Read takes `offset` and `limit` and always reports `totalLines`; use Grep to locate content in large files before reading a targeted range. Use `outputMode: \"filesWithMatches\"` or `\"count\"` when contents are not needed. Grep uses the system's `rg` when installed and an in-process searcher otherwise — call Grep rather than shelling out to `rg`. Your context is finite too: an unscoped search over the whole workspace costs the tokens you need to finish.",
-      );
-    }
-    if (tools.has("PatchEdit")) {
-      blocks.push(
-        "Editing: use PatchEdit for one coherent structured replacement, insertion, or deletion after Read/ReadContext. Treat a failed edit as stale content — reread the affected range, regenerate the change, and if it fails again report the exact mismatch instead of looping. Never write a file the task did not ask you to change; another agent may be working in the same tree.",
-      );
-    } else if (tools.has("Edit") || tools.has("Write")) {
-      blocks.push(
-        "Editing: use Edit for one small unique replacement and Write for a coherent whole-file rewrite. Treat a failed edit as stale content — Read the file once, regenerate the change, and if it fails again report the exact mismatch instead of looping. Never write a file the task did not ask you to change; another agent may be working in the same tree.",
-      );
-    }
-    if (tools.has("Bash")) {
-      blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
-    }
-    if (this.scratchDir && (tools.has("Bash") || tools.has("Write"))) {
-      blocks.push(
-        `Write temporary and intermediate files into the session scratch directory \`${this.scratchDir}\` (in Bash: $PI_SCRATCH_DIR) using absolute paths, never into the workspace.`,
-      );
-    }
+    const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
+    const search = searchToolGuidance(tools);
+    if (search) blocks.push(search);
+    const editing = editingToolGuidance(tools);
+    if (editing) blocks.push(editing);
+    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools));
+    if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
       const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
       if (skillsPrompt) blocks.push(skillsPrompt);
@@ -4842,8 +4921,7 @@ Delegation rules:
       label: "Task",
       description: [
         "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.",
-        "Use it when the work is separable: parallel exploration of independent directions (one Task per direction in the same assistant message), a multi-file implementation with a complete spec (fixer), an adversarial read-only review of a change you just made (code-reviewer), or a wide search / long log / multi-file survey whose intermediate output would otherwise fill this context (explorer, test-runner).",
-        "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
+        SUBAGENT_DELEGATION_POLICY,
         ...(this.availableSubagentModelKeys().length
           ? [
               "Only pass `model` when deliberately overriding the definition default with a listed delegation model; otherwise omit it. Repeating the definition's own Default model key, or the exact parent provider/model, is the same as omitting `model`.",
@@ -5087,7 +5165,12 @@ Delegation rules:
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
         this.delegations.set(delegationId, record);
-        const scopedTools = this.scopeDelegateTools(tools, definition);
+        const availableToolNames = new Set(declaredToolNames);
+        const scopedTools = this.scopeDelegateTools(tools, definition).map((tool) =>
+          tool.name === "Bash"
+            ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
+            : tool,
+        );
         new SubagentRun({
           definition,
           sessionId: this.sessionId,
@@ -5155,10 +5238,10 @@ Delegation rules:
           isRecord(params) && typeof params.description === "string"
             ? params.description.trim()
             : "";
-        return {
+        const launchResult = {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Continue your own independent work, then call TaskWait with this delegationId to converge, or TaskStop to stop it.`,
             },
           ],
@@ -5172,6 +5255,18 @@ Delegation rules:
             ...(resumedChain ? { resumedFrom: resume } : {}),
           },
         };
+        // Own the Task row before result extensions or event delivery can
+        // replace its presentation payload. Settlement must not need to
+        // rediscover this identity from tool_execution_end.details.
+        record.taskMessage = taskMessageSnapshot({
+          toolCallId,
+          toolName: SUBAGENT_TOOL_NAME,
+          args: params,
+          startedAt: this.activeToolCalls.get(toolCallId)?.startedAt ?? startedAt,
+          endedAt: Date.now(),
+          result: launchResult,
+        });
+        return launchResult;
       },
     };
   }
@@ -5229,6 +5324,9 @@ Delegation rules:
 
   private publishDelegationSettlement(record: DelegationRecord): void {
     if (!record.taskMessage) return;
+    // A fast child can finish before the launch call's tool_end. Publish
+    // after that event, so its initial running receipt cannot win the race.
+    if (this.activeToolCalls.has(record.taskMessage.id)) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
     if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
@@ -5304,6 +5402,7 @@ Delegation rules:
     this.turnHadError = true;
     this.acceptingSteering = false;
     this.retainPendingSteering();
+    this.pendingCommands.abortAll();
     this.abortRunningDelegations();
     this.delegationWaitTargets = undefined;
     this.clearAgentActivity();
@@ -5559,7 +5658,7 @@ Delegation rules:
       name: SUBAGENT_WAIT_TOOL_NAME,
       label: "Task Wait",
       description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
+        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input releases this wait without stopping delegates. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
       parameters: Type.Object({
         delegationIds: Type.Optional(
           Type.Array(
@@ -5627,14 +5726,16 @@ Delegation rules:
         const deadline = Date.now() + timeoutSeconds * 1000;
         this.beginDelegationWait(targets);
         let timedOut = false;
+        const wait = this.toolSteeringWait(signal);
         try {
           timedOut = await this.waitForDelegations(
             targets,
             targetCompleted,
             deadline,
-            signal,
+            wait.signal,
           );
         } finally {
+          wait.dispose();
           this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
@@ -5656,7 +5757,10 @@ Delegation rules:
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
-        const note = timedOut
+        const interrupted = wait.signal.aborted && !signal?.aborted && this.pendingSteering.size > 0;
+        const note = interrupted
+          ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a timeout or failure. Use TaskWait again when their results are needed."
+          : timedOut
           ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
               .filter((record) => record.status === "running")
               .map(formatDelegationHeartbeat)
@@ -5688,7 +5792,8 @@ Delegation rules:
             },
           ],
           details: {
-            status: timedOut ? "timeout" : "completed",
+            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
+            ...(interrupted ? { reason: "user_message" } : {}),
             ...(unknownIds.length ? { unknownIds } : {}),
             delegations: results,
           },
@@ -5711,6 +5816,7 @@ Delegation rules:
     const settledCount = () =>
       targets.filter((record) => record.status !== "running").length;
     if (settledCount() >= targetCompleted) return Promise.resolve(false);
+    if (signal?.aborted) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
       let done = false;
       const finish = (timedOut: boolean) => {
@@ -6141,9 +6247,12 @@ Delegation rules:
         : [];
       if (!question || options.length === 0) return undefined;
       const uniqueOptions = [...new Set(options)];
+      const optionDetails = raw.optionDetails === undefined ? undefined : normalizeChoiceDetails(raw.optionDetails, uniqueOptions);
+      if (raw.optionDetails !== undefined && !optionDetails) return undefined;
       questions.push({
         question,
         options: uniqueOptions,
+        ...(optionDetails ? { optionDetails } : {}),
         ...(raw.multiSelect === true ? { multiSelect: true } : {}),
       });
     }
@@ -6303,6 +6412,12 @@ Delegation rules:
   }
 
   private setAgentActivity(activity: AgentActivity): void {
+    // Local prompt preparation and the first provider wait share one clock.
+    // Retry attempts still start a fresh wait after the retrying phase.
+    if (activity.phase === "waiting-model" && this.agentActivity?.phase === "waiting-model"
+      && activity.retryAttempt === this.agentActivity.retryAttempt) {
+      activity = { ...activity, since: this.agentActivity.since };
+    }
     if (agentActivityEqual(this.agentActivity, activity)) return;
     if (activity.phase === "retrying") {
       // The retry UI becomes visible just before waitForProviderRetryNow is
@@ -7000,8 +7115,9 @@ Delegation rules:
 
     const job: BackgroundCompactionJob = {
       snapshot: {
-        entries: this.entriesWithCompaction(),
+        entries: cloneSnapshot(this.entriesWithCompaction()),
         throughMessageId,
+        request: this.lastCompactionRequest && cloneSnapshot(this.lastCompactionRequest),
       },
       retentionMode,
       abort: new AbortController(),
@@ -7012,6 +7128,7 @@ Delegation rules:
       type: "compaction_start",
       reason: "threshold",
       background: true,
+      progress: this.compactionPresentation.begin(throughMessageId),
       diagnostics: this.compactionDiagnosticSnapshot(job.snapshot.entries),
     });
     job.promise = (async () => {
@@ -7148,6 +7265,11 @@ Delegation rules:
   }
 
   private cancelBackgroundCompaction(): void {
+    if (this.backgroundCompaction && this.compactionPresentation.current?.phase === "running") {
+      const progress = this.compactionPresentation.fail(true);
+      this.emit({ type: "compaction_end", reason: "threshold", ok: false, willRetry: false,
+        progress, error: { code: "TURN_ABORTED", message: "Context compaction was interrupted" } });
+    }
     this.backgroundCompaction?.abort.abort();
     this.backgroundCompaction = undefined;
   }
@@ -7315,10 +7437,18 @@ Delegation rules:
    */
   private reduceRequestContext(messages: AgentMessage[]) {
     const budget = this.contextBudget(messages);
-    return reduceRequestContext(messages, {
+    const reduced = reduceRequestContext(messages, {
       pressureTokens: budget.tokens,
       hardLimit: budget.hardLimit,
     });
+    const converted = (values: AgentMessage[]) => alignRetainedReasoningIdentity(
+      convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
+    );
+    // Record the paired source before any extension or later turn can mutate it.
+    this.compactionRequestLineage = cloneSnapshot({
+      source: converted(messages), sent: converted(reduced.messages),
+    });
+    return reduced;
   }
 
   /**
@@ -7333,20 +7463,9 @@ Delegation rules:
     turn: PrepareNextTurnContext,
     signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    const update = await this.extensionContext(
+    return this.extensionContext(
       await this.prepareNextTurnWithoutExtensions(turn, signal),
     );
-    const hadToolActivity =
-      (turn.toolResults?.length ?? 0) > 0 ||
-      turn.message?.stopReason === "toolUse";
-    if (this.assistantCoordinator || !hadToolActivity || !update.context) return update;
-    return {
-      ...update,
-      context: {
-        ...update.context,
-        systemPrompt: `${update.context.systemPrompt}\n\n${VISIBLE_PROGRESS_CHECKPOINT}`,
-      },
-    };
   }
 
   private async prepareNextTurnWithoutExtensions(
@@ -7572,6 +7691,7 @@ Delegation rules:
       type: "compaction_end",
       reason,
       ok: false,
+      progress: this.compactionPresentation.fail(aborted),
       ...(tokensBefore !== undefined ? { tokensBefore } : {}),
       willRetry,
       error: aborted
@@ -7656,6 +7776,10 @@ Delegation rules:
       retainedTail: preparation.retainedTail,
       details: {
         ...this.checkpointDetailsWithGeneration(details),
+        ...(this.compactionPresentation.current ? { presentation: {
+          id: this.compactionPresentation.current.id,
+          throughMessageId: this.compactionPresentation.current.throughMessageId,
+        } } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? throughMessageId,
       },
       providerId: this.provider.id,
@@ -7929,13 +8053,40 @@ Delegation rules:
     // The asynchronous snapshot boundary may be older than the installation
     // boundary. Messages produced in between still used the previous context.
     // Persist this separately; never move the actual summary/history boundary.
+    // The ring keeps climbing while the summary request runs, so the value to
+    // hold across the install is the live ledger as it stands right now. It is
+    // neither `tokensBefore` (measured when the request was planned, so it is
+    // already stale) nor the provider confirmation (one reduced request, far
+    // below the real occupancy). Either would step the ring down before the new
+    // request lands. Installing the checkpoint swaps the working set, so this
+    // must be measured first: afterwards `liveSessionContext()` already returns
+    // the new, much smaller set.
+    //
+    // Estimate the ledger directly instead of calling `contextBudget`, so the
+    // install path adds no second budget measurement.
+    const occupancyBefore = estimateDurableContextTokens(
+      this.liveSessionContext(this.activeCompaction).messages,
+    );
+    const occupancyKnown = typeof occupancyBefore === "number" &&
+      Number.isFinite(occupancyBefore) && occupancyBefore >= 0;
     checkpoint = {
       ...checkpoint,
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
+        ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
+          ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
+        ...(occupancyKnown ? {
+          contextUsageBefore: { tokens: occupancyBefore,
+            providerId: this.provider.id, modelId: this.provider.modelId,
+            contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) },
+        } : {}),
       },
     };
+    checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
+      // Before the initial append, or on a restored/manual continuation, the
+      // run origin is unknown: explicit unresolved identity protects all images.
+      this.imageRetentionRun ? this.imageRetentionRun.userId ?? "" : undefined);
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
     );
@@ -7946,6 +8097,7 @@ Delegation rules:
       return "oversized";
     }
     try {
+      await this.compactionPresentation.beforeCheckpoint();
       await this.host.call("session.appendCompaction", {
         sessionId: this.sessionId,
         compaction: checkpoint,
@@ -7958,7 +8110,18 @@ Delegation rules:
       return "failed";
     }
 
+    this.compactionPresentation.complete();
     this.activeCompaction = checkpoint;
+    // Hold the occupancy the composer was already showing. `awaiting` means the
+    // working set was just replaced, so the new ledger is small and the next
+    // provider confirmation has not arrived; keeping the durable pre-compaction
+    // value lets that confirmation perform the single drop. Holding
+    // `contextDisplayTokens` instead would show the reduced request's usage
+    // first and then step down again.
+    this.contextUsageDisplay = {
+      contextUsageState: "awaiting",
+      ...(occupancyKnown ? { contextDisplayTokens: occupancyBefore } : {}),
+    };
     this.backgroundCompactionRestartCount = 0;
     this.backgroundCompactionRetryAfter = 0;
     this.backgroundCompactionFailedBoundary = undefined;
@@ -8053,12 +8216,25 @@ Delegation rules:
     preparation: ShapedPreparation,
     signal: AbortSignal,
   ): Promise<Awaited<ReturnType<typeof compact>>> {
+    const models = withCompactionRequestHeaders(this.models, this.provider, this.sessionId);
+    const completeSimple: Models["completeSimple"] = async (model, context, options) => {
+      const response = await models.completeSimple(model, context, options);
+      // Leave transient errors/abort to pi's existing retry/result handling.
+      if (response.stopReason !== "error" && response.stopReason !== "aborted") {
+        validateCompactionResponse(response, signal);
+      }
+      return response;
+    };
+    const validatedModels = new Proxy(models, {
+      get: (target, property, receiver) => property === "completeSimple"
+        ? completeSimple : Reflect.get(target, property, receiver),
+    });
     return compact(
       preparation,
       // The summary is a provider request like any other turn, but
       // pi-agent-core builds its options itself and never reaches `streamFn`,
       // so the headers have to ride on the collection.
-      withCompactionRequestHeaders(this.models, this.provider, this.sessionId),
+      validatedModels,
       this.model,
       COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
       // Compaction is a short bookkeeping summary, not a user-facing answer.
@@ -8128,7 +8304,9 @@ Delegation rules:
     retentionMode: CompactionRetentionMode,
     snapshot?: CompactionSnapshot,
   ): Promise<CheckpointBuild> {
-    const entries = snapshot?.entries ?? this.entriesWithCompaction();
+    const entries = snapshot?.entries ?? cloneSnapshot(this.entriesWithCompaction());
+    const requestSnapshot = snapshot ? snapshot.request : this.lastCompactionRequest;
+    const summaryModel = this.thinkingLevel === "omit" ? omitThinkingModel(this.model) : this.model;
     const throughMessageId =
       snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id;
     const context = buildSessionContext(entries, this.reasoningReplayIdentity());
@@ -8161,11 +8339,22 @@ Delegation rules:
       );
     }
 
+    const cached = await planCachedSummary({
+      snapshot: requestSnapshot,
+      model: summaryModel,
+      messages: alignRetainedReasoningIdentity(
+        convertToLlm(normalizeToolCallPairs(context.messages)),
+        this.reasoningReplayIdentity(),
+      ),
+      preparation: preparation.value,
+      instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+      contextWindow: budget.hardLimit + budget.requestHeadroom,
+    });
     const summaryInput = this.fitSummaryInputToBudget(preparation.value, budget);
     const chunks = summaryInput
       ? undefined
       : this.planSummaryRequests(preparation.value, budget);
-    if (!summaryInput && !chunks) {
+    if (!cached.plan && !summaryInput && !chunks) {
       return {
         ok: false,
         entries,
@@ -8178,14 +8367,43 @@ Delegation rules:
     }
 
     let result: Awaited<ReturnType<typeof compact>>;
+    let summaryRequestFallbackReason = cached.fallbackReason;
+    let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
+    const textSummary = async () => {
+      signal.throwIfAborted();
+      if (summaryInput) return this.generateCompaction(summaryInput, signal);
+      if (chunks) return this.generateChunkedCompaction(preparation.value!, chunks, signal);
+      throw new Error("Compaction summary input exceeds the safe model budget");
+    };
     try {
-      result = summaryInput
-        ? await this.generateCompaction(summaryInput, signal)
-        : await this.generateChunkedCompaction(
-            preparation.value,
-            chunks!,
+      if (!cached.plan) result = await textSummary();
+      else try {
+        result = await generateCachedCompaction({
+            plan: cached.plan,
+            preparation: preparation.value,
+            model: summaryModel,
+            models: this.models,
             signal,
-          );
+            requestOptions: (requestContext, options) => this.withExtensionProviderHooks(
+              compactionRequestOptions({
+                provider: this.provider,
+                sessionId: this.sessionId,
+                model: summaryModel,
+                context: requestContext,
+                options,
+              }),
+              summaryModel,
+            ),
+          });
+      } catch (error) {
+        if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
+        // One representation downgrade only. Auth/rate-limit/transient failures
+        // retain their existing bounded retry semantics; abort never falls back.
+        summaryRequestMode = "text_fallback";
+        summaryRequestFallbackReason = error.reason;
+        result = await textSummary();
+        if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
+      }
     } catch (error) {
       return {
         ok: false,
@@ -8194,7 +8412,7 @@ Delegation rules:
         preparation: preparation.value,
         tokensBefore: preparation.value.tokensBefore,
         message: error instanceof Error ? error.message : String(error),
-        recoverable: !signal.aborted,
+        recoverable: !signal.aborted && !(error instanceof Error && error.name === "AbortError"),
       };
     }
     if (!result.ok) {
@@ -8238,6 +8456,8 @@ Delegation rules:
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
           summaryPolicy: "full_summary",
+          summaryRequestMode,
+          ...(summaryRequestFallbackReason ? { summaryRequestFallbackReason } : {}),
           summaryOriginalChars: result.value.summary.length,
           summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
@@ -8379,7 +8599,10 @@ Delegation rules:
     willRetry: boolean,
     retentionMode: CompactionRetentionMode,
   ): Promise<boolean> {
-    this.emit({ type: "compaction_start", reason, diagnostics: this.compactionDiagnosticSnapshot() });
+    const boundary = this.fullEntries.at(-1)?.id;
+    this.emit({ type: "compaction_start", reason,
+      progress: boundary ? this.compactionPresentation.begin(boundary) : undefined,
+      diagnostics: this.compactionDiagnosticSnapshot() });
     this.compactionAbort = new AbortController();
     let build: CheckpointBuild;
     try {
@@ -8487,7 +8710,13 @@ Delegation rules:
             this.goalContinuationInProgress
               ? this.currentAssistant
               : undefined;
-          const retryingAssistant = this.currentAssistantHasSteeringAfter
+          const details = this.activeCompaction?.details;
+          // A genuinely new-generation retry needs a new durable id; otherwise
+          // cold reconstruction would keep invalidating its confirmed usage.
+          const crossesUsageBoundary = recoveryAssistant && isRecord(details) &&
+            this.usageRequestGeneration === checkpointGeneration(details) &&
+            Array.isArray(details.usageInvalidMessageIds) && details.usageInvalidMessageIds.includes(recoveryAssistant.id);
+          const retryingAssistant = this.currentAssistantHasSteeringAfter || crossesUsageBoundary
             ? undefined : recoveryAssistant;
           if (recoveryAssistant && !retryingAssistant && recoveryAssistant.status === "streaming") {
             // Preserve the abandoned partial response before the steering echo.
@@ -8506,7 +8735,7 @@ Delegation rules:
                 ? retryingAssistant.content
                 : content.text;
           this.currentAssistant = {
-            id: retryingAssistant?.id ?? randomUUID(),
+            id: retryingAssistant?.id ?? this.usageRequestMessageId ?? randomUUID(),
             role: "assistant",
             content: initialText,
             ...(content.hasThinking && content.thinking
@@ -8583,6 +8812,7 @@ Delegation rules:
           const id = steeringId ?? this.pendingUserMessageId ?? randomUUID();
           if (steeringId) {
             this.pendingSteering.delete(event.message);
+            this.yieldSteering.delete(steeringId);
             // User input is now part of the model context: whatever the model
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
@@ -8606,6 +8836,7 @@ Delegation rules:
           break;
         }
         if (this.currentAssistant && event.message.role === "assistant") {
+          this.usageRequestMessageId = undefined;
           const assistantId = this.currentAssistant.id;
           const content = assistantContent((event.message as any).content);
           // pi-agent-core encodes stream failures in the final message
@@ -8620,6 +8851,22 @@ Delegation rules:
           );
           const failed = stopReason === "error" || overflow;
           const aborted = stopReason === "aborted";
+          // A terminal stopReason is the provider's own "I finished" receipt.
+          // When a gateway closes the connection early the SDK still resolves
+          // the final message, but with no stopReason and no usage, and this
+          // handler used to settle it as a finished turn: the truncated answer
+          // stayed in the transcript as if it were the whole reply, with no
+          // error row and therefore no retry affordance. Treat that shape as a
+          // retriable stream failure. Requiring the missing usage as well keeps
+          // a gateway that merely omits the stop reason from turning every
+          // healthy turn into an error card.
+          const terminalStopReasons = ["stop", "toolUse", "length"];
+          const respondedWithoutReceipt =
+            !failed &&
+            !aborted &&
+            !overflow &&
+            !terminalStopReasons.includes(stopReason ?? "") &&
+            (event.message as any).usage == null;
           const errorMessage =
             failed &&
             typeof (event.message as any).errorMessage === "string" &&
@@ -8639,7 +8886,15 @@ Delegation rules:
                 }
             : errorMessage
               ? classifyProviderError(errorMessage, this.providerResponseStatus)
-              : undefined;
+              : respondedWithoutReceipt
+                ? {
+                    code: "STREAM_FAILED",
+                    message:
+                      "The provider closed the stream before the response finished",
+                    retriable: true,
+                    details: { stopReason: null, usage: null },
+                  }
+                : undefined;
           const nextText = content.hasText
             ? content.text
             : this.currentAssistant.content;
@@ -8717,7 +8972,12 @@ Delegation rules:
             // response is a successful boundary too: its follow-up request must
             // start at attempt 1 instead of inheriting failures accumulated by
             // a long autonomous Goal.
-            this.resetProviderRetryStreak();
+            //
+            // A response with no finish receipt is not a successful boundary:
+            // resetting here would zero the transient budget on every retried
+            // attempt and turn a gateway that keeps truncating into an endless
+            // retry loop instead of a bounded, surfacing failure.
+            if (!respondedWithoutReceipt) this.resetProviderRetryStreak();
           }
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
@@ -8905,13 +9165,18 @@ Delegation rules:
               : content.hasThinking
                 ? { thinking: undefined }
                 : {}),
-            status: failed || emptyResponse
+            // A response with no finish receipt settles as an error row, not a
+            // completed turn: the transcript is the only place a retry
+            // affordance can come from, and half an answer labelled complete
+            // reads as the whole reply.
+            status: failed || emptyResponse || respondedWithoutReceipt
               ? "error"
               : aborted
                 ? "aborted"
                 : "complete",
-            modelId: this.provider.modelId,
-            providerId: this.provider.id,
+            // A model switch cannot relabel accounting from an older request.
+            modelId: this.usageRequestProvider?.modelId ?? this.provider.modelId,
+            providerId: this.usageRequestProvider?.id ?? this.provider.id,
             ...(usage ? { usage } : {}),
             ...(responseDurationMs !== undefined ? { responseDurationMs } : {}),
             ...(responseOutputTokens !== undefined
@@ -8941,9 +9206,18 @@ Delegation rules:
             if (messages.at(-1) === event.message) {
               this.agent.state.messages = messages.slice(0, -1);
             }
-          } else if (!failed && !aborted && !emptyResponse) {
+          } else if (!failed && !aborted && !emptyResponse && !respondedWithoutReceipt) {
             this.appendLiveEntry(assistantId, event.message);
+            const tokens = actualContextTokens(event.message);
+            const generation = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
+            if (tokens !== undefined && this.usageRequestGeneration === generation &&
+              this.usageRequestIdentityRevision === this.contextUsageIdentityRevision) {
+              this.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: tokens };
+            }
           } else {
+            // A truncated response keeps its partial text visible but the turn
+            // is recorded as failed, exactly like a stream error: the user asked
+            // for an answer, and half of one is not a finished turn.
             this.turnHadError = true;
             const continuationContent: AssistantMessage["content"] = [
               ...(nextThinking
@@ -9062,22 +9336,24 @@ Delegation rules:
             isError: event.isError,
             ...(toolUsage ? { toolUsage } : {}),
           }, undefined, endedAt);
-          if (activeTool?.toolName === SUBAGENT_TOOL_NAME && isRecord(event.result)) {
-            const details = event.result.details;
-            const record = isRecord(details) && typeof details.delegationId === "string"
-              ? this.delegations.get(details.delegationId)
-              : undefined;
-            if (record) {
-              record.taskMessage = taskMessageSnapshot({
-                ...activeTool,
-                toolCallId: event.toolCallId,
-                result: event.result,
-                endedAt,
-                ...(toolUsage ? { toolUsage } : {}),
-              });
-              // A fast delegate may settle before its Task tool_end arrives.
-              this.publishDelegationSettlement(record);
-            }
+          const delegation = event.toolName === SUBAGENT_TOOL_NAME
+            ? [...this.delegations.values()].find(
+                (record) => record.taskMessage?.id === event.toolCallId,
+              )
+            : undefined;
+          if (delegation?.taskMessage) {
+            const launch = delegation.taskMessage;
+            delegation.taskMessage = taskMessageSnapshot({
+              toolName: SUBAGENT_TOOL_NAME,
+              args: launch.toolArgs,
+              startedAt: activeTool?.startedAt ?? Date.parse(launch.createdAt),
+              toolCallId: event.toolCallId,
+              result: launch.toolResult,
+              endedAt,
+              ...(toolUsage ? { toolUsage } : {}),
+            });
+            // A fast delegate may settle before its Task tool_end arrives.
+            this.publishDelegationSettlement(delegation);
           }
         }
         break;
@@ -9247,18 +9523,24 @@ Delegation rules:
   }
 
   private activeRun?: Promise<{ turnId: string }>;
+  /** Run-scoped identity, not the latest steering user or an assistant stop. */
+  private imageRetentionRun?: { captureFirstUser: boolean; userId?: string };
 
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>): Promise<{ turnId: string }> {
     if (this.activeRun) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
+    this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
     this.activeRun = run;
     try {
       return await run;
     } finally {
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) {
+        this.activeRun = undefined;
+        this.imageRetentionRun = undefined;
+      }
     }
   }
 
@@ -9300,7 +9582,7 @@ Delegation rules:
       this.currentAssistant = undefined;
       this.requestStartedAt = Date.now();
       this.turnStartedAt = this.requestStartedAt;
-      this.setAgentActivity({ phase: "starting", since: Date.now() });
+      this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
       await this.agent.continue();
       await this.waitForIdleAndSteering();
       if (!(await this.runPendingRecoveries())) return { turnId: this.turnId };
@@ -9405,9 +9687,10 @@ Delegation rules:
       content: instruction,
       timestamp: Date.now(),
     };
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.appendLiveEntry(internalId, internalMessage);
     this.agent.state.messages = this.liveSessionContext().messages;
-    this.setAgentActivity({ phase: "starting", since: Date.now() });
+    this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
     await this.agent.continue();
     await this.waitForIdleAndSteering();
     // Same recovery contract as a user prompt: a plan execution that overflows,
@@ -9471,6 +9754,7 @@ Delegation rules:
     this.resetDeferredToolsForPrompt();
     this.pathInstructionClaims.clear();
     this.pendingUserMessageId = userMessageId;
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.resetRunRecoveryState();
     this.approvedGoalExecutionId = undefined;
     this.autonomousExecution = false;
@@ -9484,7 +9768,7 @@ Delegation rules:
     this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
-    this.setAgentActivity({ phase: "starting", since: Date.now() });
+    this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
     try {
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {
@@ -9723,15 +10007,32 @@ Delegation rules:
     return { projectPath: this.projectPath, supportsVision: this.model.input.includes("image") };
   }
 
-  steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string } {
+  /**
+   * Inject one more user message into the running turn. Ordinary steering keeps
+   * the turn's shape: the SDK consumes the message at its next request boundary,
+   * so a long foreground command still owns the wait. An explicit `yield` also
+   * releases this turn's command waits, letting the agent answer immediately
+   * while the command, delegation and host timeout keep running untouched.
+   */
+  steer(
+    input: RuntimePrompt, expectedTurnId: string, message: UiMessage,
+    options?: { yield?: boolean },
+  ): { accepted: boolean; turnId: string } {
     if (this.hasSteeringReceipt(expectedTurnId, message.id)) return { accepted: true, turnId: expectedTurnId };
     this.steeringContext(expectedTurnId);
-    const queued: AgentMessage = { role: "user", content: promptContent(input), timestamp: Date.now() };
+    const steeringInput = message.sessionMessage
+      ? { ...input, text: formatSessionMessage(input.text, message.sessionMessage) } : input;
+    const queued: AgentMessage = { role: "user", content: promptContent(steeringInput), timestamp: Date.now() };
     this.pendingSteering.set(queued, message.id);
     this.agent.steer(queued);
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
     this.steeringReceipts.set(message.id, expectedTurnId);
     this.steeringWaitAbort?.abort();
+    if (options?.yield) this.yieldSteering.add(message.id);
+    for (const wait of this.steeringToolWaits) {
+      // Ordinary steering still releases a delegation wait, never a command.
+      if (options?.yield || !this.yieldOnlyWaits.has(wait)) wait.abort();
+    }
     // Main persists this echo through the same outbox as assistant messages.
     this.emit({ type: "message_start", message });
     this.emit({
@@ -9749,6 +10050,7 @@ Delegation rules:
       this.appendLiveEntry(id, message);
     }
     this.pendingSteering.clear();
+    this.yieldSteering.clear();
   }
 
   private async waitForIdleAndSteering(): Promise<void> {
@@ -9811,6 +10113,7 @@ Delegation rules:
     this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
     this.cancelProviderRetryWait();
     this.steeringWaitAbort?.abort();
@@ -9822,15 +10125,56 @@ Delegation rules:
     // SDK abort is a signal, not a completion. Do not acknowledge until the
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
+    await this.pendingCommands.settle();
+  }
+
+  /** Constant-time counters only: never walk/serialize history for sampling. */
+  getMemoryDiagnostics() {
+    return {
+      sessionId: this.sessionId,
+      historyEntries: this.fullEntries.length,
+      transcriptMessages: this.transcriptHistory.length,
+      requestMessages: this.lastCompactionRequest?.context.messages.length ?? 0,
+      lineageMessages: this.compactionRequestLineage?.source.length ?? 0,
+      retainedDelegations: this.delegations.size,
+      retainedCommand: this.hasRetainedCommand,
+      trustedExtensions: !!this.extensionRunner,
+      activeRun: !!this.activeRun,
+      activeTools: this.activeToolCalls.size,
+      foregroundCompaction: this.compactionInProgress,
+      backgroundCompaction: this.backgroundCompaction
+        ? (this.backgroundCompaction.completedAt === undefined ? "running" : "completed") : "none",
+      canHibernate: this.canHibernate(),
+    };
+  }
+
+  /** Release only state that can be reconstructed from durable session history. */
+  canHibernate(): boolean {
+    return !this.disposed && !this.activeRun && !this.agent.state.isStreaming &&
+      !this.agentActivity && !this.compactionInProgress && !this.compactionAbort &&
+      // A completed background result is still an uninstalled checkpoint.
+      !this.backgroundCompaction && !this.pendingModelCompaction && !this.pendingOverflow &&
+      !this.providerRetryInProgress && !this.pendingProviderRetry && !this.providerRetryWaitActive &&
+      !this.pendingSilentTurnRerun && !this.silentTurnRerunInProgress &&
+      !this.pendingProgressTurnRerun && !this.progressTurnRerunInProgress &&
+      !this.pendingGoalContinuation && !this.goalContinuationInProgress && !this.pendingAssistantDispatch &&
+      !this.acceptingSteering && !this.steeringContinuation && !this.pendingSteering.size &&
+      !this.steeringToolWaits.size && !this.yieldOnlyWaits.size && !this.yieldSteering.size &&
+      !this.pendingAskTools.size && !this.activeToolCalls.size && !this.terminatingToolCalls.size &&
+      // Retain resumable delegates and command handles, including cached results.
+      !this.delegations.size && !this.delegateToolCalls.size && !this.hasRetainedCommand &&
+      !this.pendingPlanId && this.planningState !== "awaiting_approval" && !this.extensionRunner;
   }
 
   getStatus(): AgentStatus {
-    const contextTokens = this.contextBudget(this.liveSessionContext().messages).tokens;
+    const { messages } = this.liveSessionContext();
+    const contextTokens = this.contextBudget(messages).tokens;
     const contextGeneration = this.activeCompaction
       ? checkpointGeneration(this.activeCompaction.details)
       : 0;
     return {
       sessionId: this.sessionId,
+      ...(this.compactionPresentation.current ? { compactionProgress: this.compactionPresentation.current } : {}),
       isRunning:
         this.agent.state.isStreaming ||
         this.compactionInProgress ||
@@ -9841,6 +10185,8 @@ Delegation rules:
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      ...this.contextUsageDisplay,
+      contextImageCount: countContextImages(messages),
       contextGeneration,
       ...(this.requestContextDiagnostics
         ? {
@@ -9883,6 +10229,8 @@ Delegation rules:
     this.hostCloseUnsubscribe?.();
     this.hostCloseUnsubscribe = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
+    for (const wait of this.steeringToolWaits) wait.abort();
     this.providerRetryAbort?.abort();
     this.cleanupActiveToolProgress();
     this.cancelBackgroundCompaction();
@@ -10096,11 +10444,33 @@ function restoredContextEntries(
     );
   }
 
+/** Count actual top-level content blocks, including custom archive messages, not references or metadata. */
+function countContextImages(messages: AgentMessage[]): number {
+  return messages.reduce((count, message) => count + (
+    "content" in message && Array.isArray(message.content)
+      ? message.content.filter((block) => block?.type === "image").length
+      : 0
+  ), 0);
+}
+
+function restoredUsageDisplay(
+  history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
+  provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>,
+): ContextUsageDisplay {
+  // Keep the full boundary ledger, but remove accounting from other models,
+  // delegates and unsuccessful requests. Replay normalization is budget-only.
+  const entries = restoredHistoryEntries(history.map(message => ({ ...message,
+    usage: !message.parentToolCallId && message.providerId === provider.id && message.modelId === provider.modelId &&
+      message.status === "complete" && !message.isError && !message.error ? message.usage : undefined,
+  })), provider, model);
+  return checkpointDisplayUsage(entries, checkpoint, { providerId: provider.id, modelId: provider.modelId,
+    contextWindow: Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW) });
+}
 /** Read-only reconstruction: no Agent instance, tools, host subscriptions or model request. */
 export function estimateRestoredContext(
   history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
   provider: RuntimeProviderConfig,
-): { contextTokens: number; contextWindow: number; contextGeneration: number } {
+): { contextTokens: number; contextImageCount: number; contextWindow: number; contextGeneration: number } & ContextUsageDisplay {
   const model = buildProviderModel(provider);
   const entries = restoredContextEntries(restoredHistoryEntries(history, provider, model), checkpoint);
   const messages = buildSessionContext(entries, {
@@ -10110,7 +10480,9 @@ export function estimateRestoredContext(
         ?.requiresReasoningContentOnAssistantMessages === true,
   }).messages;
   return {
+    ...restoredUsageDisplay(history, checkpoint, provider, model),
     contextTokens: estimateDurableContextTokens(messages),
+    contextImageCount: countContextImages(messages),
     contextWindow: Math.max(1, Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW)),
     contextGeneration: checkpoint ? checkpointGeneration(checkpoint.details) : 0,
   };

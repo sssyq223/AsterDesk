@@ -297,6 +297,7 @@
 | Cmd/Ctrl+, | 设置 |
 | Cmd/Ctrl+。 | 中止当前运行 |
 | Enter / Shift+Enter / Cmd/Ctrl+Enter | 发送/换行（回车发送开启时 Enter 发送；关闭后 Cmd/Ctrl+Enter 发送） |
+| Alt+Enter | 发送；回合运行中则让出当前回合，使智能体立即答复，同时让运行中的命令继续执行 |
 | ESC | 关闭 overlay/menu |
 
 ## 7. 依赖于状态的 chrome

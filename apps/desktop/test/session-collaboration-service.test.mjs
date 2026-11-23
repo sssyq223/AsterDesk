@@ -28,7 +28,7 @@ const pluginAgentComplete = load("../electron/main/plugin-agent-complete.ts", {
   "@asterdesk/shared": await import("@asterdesk/shared"),
 });
 
-const { createSessionCollaborationService } = load("../electron/main/services/session-collaboration.ts", {
+const { createSessionCollaborationService, readSessionCollaboration } = load("../electron/main/services/session-collaboration.ts", {
   "node:crypto": crypto,
   "../agent-host-bridge": { DESKTOP_PRINCIPAL: { kind: "desktop" } },
   "../plugin-agent-complete": pluginAgentComplete,
@@ -203,6 +203,29 @@ test("a busy completion delivery stays pending without persisting a failure", as
   assert.ok(logs.some((entry) => entry.message === "Session completion delivery is pending or failed"));
 });
 
+test("ordinary tasks still fail when runtime admission is unavailable", async () => {
+  for (const code of ["HOST_UNAVAILABLE", "AGENT_UNAVAILABLE", "ABORTED"]) {
+    const { failures } = await drainBusyDelivery("task", Object.assign(new Error("Unavailable"), { code }));
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].params.error, `${code}: Unavailable`);
+  }
+});
+
+test("missing runtime still fails an ordinary send rather than replaying original work", async () => {
+  for (const missing of ["bridge", "sidecar"]) {
+    const message = sessionMessage({ kind: "task" });
+    const host = createHost("host", method => {
+      if (method === "session.collaboration.send" || method === "session.collaboration.message") return { message };
+      return {};
+    });
+    const { service } = createService({ host, activeTurns: { "source-session": "turn-1" },
+      bridge: missing === "bridge" ? null : { queue: { list: () => [] } },
+      sidecar: missing === "sidecar" ? null : {},
+    });
+    await assert.rejects(invokeSessionSend(service, { sessionId: "target-session", content: "Review", kind: "task" }), { code: "HOST_UNAVAILABLE" });
+    assert.equal(methodCalls(host, "session.collaboration.fail").length, 1);
+  }
+});
 test("an uncoded delivery failure persists the FAILED fallback code", async () => {
   const { failures } = await drainBusyDelivery("message", new Error("Agent runtime restarted"));
   assert.equal(failures.length, 1);
@@ -401,4 +424,54 @@ test("ordinary spawn publishes the existing sidebar refresh before dispatch star
     announced=true;
   }});
   await invokeSpawn(service,{task:"Inspect only"});assert.equal(announced,true);
+});
+
+for (const outcome of ["steered", "queued", "started", "uncertain"]) {
+  test(`explicit steering reports admission and preserves uncertain receipts: ${outcome}`, async () => {
+    const message = sessionMessage();
+    const host = createHost("steering", method => {
+      if (["session.collaboration.send", "session.collaboration.message"].includes(method)) return {message};
+      return {};
+    });
+    let attempts = 0;
+    const bridge = {
+      queue: {list: () => [{id:"queued-turn",sessionMessageId:message.id}]},
+      agentHost: {
+        startTurn: async () => { throw Error("must reuse the existing queue record"); },
+        sendQueuedNow: async (_principal,id) => {
+          assert.equal(id,"queued-turn"); attempts++;
+          if(outcome === "uncertain") throw Error("lost acknowledgement");
+          message.status = outcome === "queued" ? "queued" : "running";
+          return {delivery:outcome};
+        },
+      },
+    };
+    const {service}=createService({host,bridge,activeTurns:{"source-session":"turn-1"}});
+    const args={sessionId:message.targetSessionId,content:message.content,delivery:"steer"};
+    if(outcome === "uncertain") {
+      await assert.rejects(invokeSessionSend(service,args),/lost acknowledgement/);
+      assert.equal(methodCalls(host,"session.collaboration.fail").length,0);
+    } else {
+      const receipt=await invokeSessionSend(service,args);
+      assert.equal(receipt.delivery,outcome);
+      assert.equal(receipt.messageId,message.id);
+    }
+    assert.equal(attempts,1);
+  });
+}
+
+test("pause registration uses authenticated dispatcher and exact evidence", async()=>{
+ const calls=[];
+ const host={call:async(method,args)=>{calls.push({method,args});return {message:{id:"task",taskOutcome:{state:"paused"}}};}};
+ const {service}=createService({host,activeTurns:{"source-session":"turn-1"}});
+ const args={sessionId:"worker",messageId:"task",evidenceMessageId:"evidence",note:"confirmed",sourceSessionId:"forged",pluginId:"forged"};
+ const result=await service.invoke({operation:"session/collaboration/recordPause",source:"plugin",args:[args],pluginContext:{pluginId:"demo-plugin",sessionId:"source-session",turnId:"turn-1",invocationId:"invocation-1"}});
+ assert.equal(result.message.taskOutcome.state,"paused");
+ assert.deepEqual(calls,[{method:"session.collaboration.recordPause",args:{sourceSessionId:"source-session",pluginId:"demo-plugin",sourceTurnId:"turn-1",sessionId:"worker",messageId:"task",evidenceMessageId:"evidence",note:"confirmed"}}]);
+ await assert.rejects(service.invoke({operation:"session/collaboration/recordPause",source:"plugin",args:[args]}));
+});
+test("receipt projection preserves paused business outcome", async()=>{
+ const outcome={state:"paused",evidenceMessageId:"evidence",note:"confirmed"};
+ const summary=await readSessionCollaboration({call:async()=>({message:{id:"task",targetSessionId:"worker",targetTitle:"Worker",status:"completed",taskOutcome:outcome}})},null,"worker","task");
+ assert.equal(summary.result.status,"completed");assert.deepEqual(summary.result.taskOutcome,outcome);
 });

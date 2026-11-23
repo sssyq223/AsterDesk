@@ -5,8 +5,8 @@ import test from "node:test";
 const require = createRequire(import.meta.url);
 const { parse } = createRequire(require.resolve("vite"))("postcss");
 const rules = [];
-for (const name of ["messages", "chat-shell"]) {
-  parse(readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), "utf8")).walkRules(rule => rules.push(rule));
+for (const path of ["../../../packages/chat-ui/src/messages.css", "../src/styles/messages.css", "../src/styles/chat-shell.css"]) {
+  parse(readFileSync(new URL(path, import.meta.url), "utf8")).walkRules(rule => rules.push(rule));
 }
 const value = (selector, prop) => rules.filter(rule => rule.selectors.includes(selector)).flatMap(rule => rule.nodes.filter(n => n.type === "decl" && n.prop === prop).map(n => n.value)).at(-1);
 test("collaboration and user bubbles share geometry and text rhythm", () => {

@@ -1,6 +1,6 @@
 {
   "name": "@asterdesk/shared",
-  "version": "0.16.8",
+  "version": "0.16.10",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -17,6 +17,10 @@
     "./theme": {
       "types": "./dist/theme.d.ts",
       "import": "./dist/theme.js"
+    },
+    "./appearance-colors": {
+      "types": "./dist/appearance-colors.d.ts",
+      "import": "./dist/appearance-colors.js"
     }
   },
   "scripts": {

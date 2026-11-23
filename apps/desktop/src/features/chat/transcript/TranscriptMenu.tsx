@@ -47,8 +47,25 @@ export function useTranscriptMenu(): OpenTranscriptMenu {
 
 export function TranscriptMenuProvider({ children }: { children: ReactNode }) {
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
+  const { copyText } = useChatTextActions();
+  const openSelectionAwareMenu = useCallback<OpenTranscriptMenu>((event, request) => {
+    // Snapshot the live selection before opening/focusing the menu. SideAsk's
+    // retained excerpt is intentionally not used: Copy must never reuse an old
+    // selection, trim a path, or truncate a long selected passage.
+    const root = event.currentTarget;
+    const selection = root.ownerDocument.getSelection();
+    const selected = selection && !selection.isCollapsed && selection.rangeCount > 0
+      && root.contains(selection.anchorNode) && root.contains(selection.focusNode)
+      ? selection.toString() : "";
+    openContextMenu(event, selected ? {
+      ...request,
+      items: request.items.map(item => item.id === "copy"
+        ? { ...item, onSelect: () => { void copyText(selected); } }
+        : item),
+    } : request);
+  }, [copyText, openContextMenu]);
   return (
-    <TranscriptMenuContext.Provider value={openContextMenu}>
+    <TranscriptMenuContext.Provider value={openSelectionAwareMenu}>
       {children}
       <ContextMenu state={contextMenu} onClose={closeContextMenu} />
     </TranscriptMenuContext.Provider>

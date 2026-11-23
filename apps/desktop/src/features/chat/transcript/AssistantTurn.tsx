@@ -1,4 +1,6 @@
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
+import { DecisionHistory } from "../../../components/DecisionHistory";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
@@ -7,6 +9,7 @@ import {
   useMemo,
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
   useContext,
   type MouseEvent as ReactMouseEvent,
@@ -45,7 +48,6 @@ import {
   turnProcessStepCount,
 } from "../../../lib/turn-process";
 import { useAppStore } from "../../../stores/app-store";
-import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
 import { IconBranch, IconChat, IconClose, IconContextCompaction, IconReview } from "../../../components/icons";
 import { portalOverlay, TooltipButton } from "../../../components/ui";
@@ -64,7 +66,7 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming-text";
+import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -74,6 +76,22 @@ type AssistantTurnProps = {
   runtimePhase?: ReactNode;
   processPhase?: ReactNode;
 };
+
+// Collapsed tool groups and intermediate replies can contain hundreds of rows. Mount each
+// when first revealed, then retain the subtree and its disclosure state.
+function FoldedProcessStep({ visible, message, children }: {
+  visible: boolean;
+  message?: UiMessage;
+  children: () => ReactNode;
+}) {
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    if (visible) wasShown.current = true;
+  }, [visible]);
+  return <div className="turn-process-step" hidden={!visible} inert={!visible}>
+    {visible || wasShown.current ? children() : message ? <span data-message-id={message.id}>{message.content}</span> : null}
+  </div>;
+}
 
 function selectedTextWithin(root: HTMLElement | null): string | undefined {
   if (!root || typeof window === "undefined") return undefined;
@@ -138,39 +156,6 @@ function assistantTurnPropsEqual(
   });
 }
 
-const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
-  message,
-  isActive,
-}: {
-  message: UiMessage;
-  isActive: boolean;
-}) {
-  const animate = useContext(StreamingRevealContext) === message.id;
-  const displayed = useStreamingText(
-    message.content || "",
-    isActive && message.status === "streaming",
-    animate,
-  );
-  const revealing =
-    animate && ((isActive && message.status === "streaming") ||
-    displayed !== (message.content || ""));
-  return (
-    <div className="message-line assistant-turn-line" key={message.id}>
-      <div
-        className={`message-bubble assistant-turn-fragment${
-          animate && isActive && message.status === "streaming" ? " streaming" : ""
-        }`}
-        data-message-id={message.id}
-      >
-        {displayed ? (
-          <div className={`prose-chat${revealing ? " prose-chat-streaming" : ""}`}>
-            <Markdown source={displayed} animateStreaming={revealing} />
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-});
 
 export function compactionMarksEqual(
   previous: ContextCompactionMark,
@@ -178,6 +163,7 @@ export function compactionMarksEqual(
 ): boolean {
   return (
     previous.id === next.id &&
+    previous.phase === next.phase && previous.attempt === next.attempt &&
     previous.summary === next.summary &&
     previous.throughMessageId === next.throughMessageId &&
     previous.generation === next.generation &&
@@ -266,51 +252,22 @@ export function TranscriptEntryView({
   return <MessageRow message={entry.message} isRunning={isRunning} />;
 }
 
-function transcriptEntryKey(entry: TranscriptEntry): string {
+export function transcriptEntryKey(entry: TranscriptEntry): string {
   if (entry.kind === "compaction") return entry.mark.id;
   if (entry.kind === "assistant-turn") return entry.id;
   return entry.message.id;
 }
 
-type TranscriptHistoryProps = {
-  entries: TranscriptEntry[];
-  isRunning: boolean;
-};
+// Cache the settled elements on status-only renders while keeping them in
+// the same sibling list as the tail. A row's parent and key survive a send.
+export function useSettledTranscriptRows(entries: TranscriptEntry[], isRunning: boolean) {
+  return useMemo(() => entries.map(entry => (
+    <TranscriptRow key={`row:${transcriptEntryKey(entry)}`} entry={entry}
+      isRunning={entry.kind === "message" && isRunning} isActive={false} />
+  )), [entries, isRunning]);
+}
 
-/**
- * Keep the completed transcript out of the streaming reconciliation path.
- * The projection is still rebuilt for correctness, but React can now bail out
- * before walking every historical row when only the active tail changed.
- */
-export const TranscriptHistory = memo(function TranscriptHistory({
-  entries,
-  isRunning,
-}: TranscriptHistoryProps) {
-  return (
-    <>
-      {entries.map((entry) => (
-        <TranscriptEntryView
-          key={transcriptEntryKey(entry)}
-          entry={entry}
-          isRunning={isRunning}
-          isActive={false}
-        />
-      ))}
-    </>
-  );
-}, (previous, next) => {
-  if (
-    previous.isRunning !== next.isRunning ||
-    previous.entries.length !== next.entries.length
-  ) {
-    return false;
-  }
-  return previous.entries.every((entry, index) =>
-    transcriptEntryEqual(entry, next.entries[index]),
-  );
-});
-
-export const TranscriptTail = memo(function TranscriptTail({
+export const TranscriptRow = memo(function TranscriptRow({
   entry,
   isRunning,
   isActive,
@@ -358,11 +315,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   processPhase,
 }: AssistantTurnProps) {
   const assistant = useContext(AssistantPresentationContext);
+  const paneSessionId = useContext(ToolDetailSessionContext);
+  const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
+  const forkPending = useAppStore((s) => Boolean(decisionSessionId && s.pendingForkSessionIds[decisionSessionId]));
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sideAskSelectionRef = useRef<string | undefined>(undefined);
   const assistantRowRef = useRef<HTMLDivElement | null>(null);
@@ -413,8 +373,10 @@ export const AssistantTurn = memo(function AssistantTurn({
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
             className="copy-btn icon"
-            tooltip={t("chat.forkResponse")}
-            ariaLabel={t("chat.forkResponse")}
+            tooltip={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+            ariaLabel={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+            disabled={forkPending}
+            aria-busy={forkPending}
             onClick={() => void forkAssistantMessage(actionMessage!.id)}
           >
             <IconBranch size={13} />
@@ -593,7 +555,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
 
-  const renderPart = (part: AssistantTurnPart, partIndex: number) =>
+  const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
       <CompactionRow key={part.mark.id} mark={part.mark} />
     ) : part.kind === "activity" &&
@@ -650,7 +612,17 @@ export const AssistantTurn = memo(function AssistantTurn({
             {assistantVisibleParts(entry.parts).map((part) => part.kind === "error" ? (
               <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
             ) : part.kind === "work-link" ? (
-              <AssistantWorkLinks key={`work:${part.link.messageId}`} links={[part.link]} />
+              <Fragment key={`work:${part.link.messageId}`}>
+                <AssistantTimeMarker messageId={part.messageId} />
+                <AssistantWorkLinks links={[part.link]} />
+              </Fragment>
+            ) : part.kind === "decision" ? (
+              <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
+                <AssistantTimeMarker messageId={part.message.id} />
+                <DecisionHistory sessionId={decisionSessionId} source={part.message} />
+              </Fragment>
+            ) : part.message.role === "user" ? (
+              <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
             ) : (
               <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
                 <StreamingAssistantMessage message={part.message} isActive={isActive} />
@@ -676,7 +648,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                     ? part.mark.id
                     : `activity-${part.items[0].message.id}-${index}`;
                 const userMessage = part.kind === "message" && part.message.role === "user";
-                const partIndex = entry.parts.indexOf(part);
                 // Keep every already-rendered live process part mounted while
                 // the turn is active. Restricting this to `activePart` made a
                 // reconnect or the next tool hide the previous tool row, which
@@ -695,18 +666,22 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // A reconnect can close a partial response before steering
                 // and resumed work. Keep it visible here, never move it below
                 // that later work or hide it when the final answer settles.
-                const showStep = open || isFailedAssistantPart(part) ||
+                const showStep = open || part.kind === "compaction" || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
-                  ? renderPart(part, partIndex)
-                  : <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part, partIndex)}</div>;
+                  ? renderPart(part)
+                  : part.kind === "compaction"
+                    ? <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part)}</div>
+                    : <FoldedProcessStep key={key} visible={showStep} message={part.kind === "message" ? part.message : undefined}>
+                      {() => renderPart(part)}
+                    </FoldedProcessStep>;
               })}
             </TurnProcess>
-            {responses.map((part) => renderPart(part, entry.parts.indexOf(part)))}
+            {responses.map(renderPart)}
           </>
         ) : (
-          projectThinkingVisibility(entry.parts, showThinking).map((part, index) => renderPart(part, index))
+          projectThinkingVisibility(entry.parts, showThinking).map(renderPart)
         )}
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
@@ -719,7 +694,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           />
         ) : null}
         {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
-          ? trailingMessages.map((part) => renderPart(part, entry.parts.indexOf(part)))
+          ? trailingMessages.map(renderPart)
           : null}
         {/* Waiting describes the next output, after all existing turn content.
             The process disclosure excludes trailing prose and steering, so it
@@ -742,8 +717,11 @@ export const AssistantTurn = memo(function AssistantTurn({
 export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const { t } = useTranslation();
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const label = t("chat.compactionRow", { times: mark.generation });
-  const detail = mark.fallback
+  const label = mark.phase === "running" ? t("chat.compactionRowRunning")
+    : mark.phase === "failed" ? t("chat.compactionRowFailed")
+    : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
+    : t("chat.compactionRow", { times: mark.generation });
+  const detail = mark.phase ? t("chat.compactionRowAttempt", { count: mark.attempt ?? 1 }) : mark.fallback
     ? t("chat.compactionRowSummaryFailed")
     : mark.summarized
       ? t("chat.compactionRowSummary", {
@@ -764,19 +742,6 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       </span>
     </>
   );
-  if (!mark.summary) {
-    return (
-      <div
-        className="transcript-compaction-row"
-        data-compaction-id={mark.id}
-        role="separator"
-        aria-label={accessibleLabel}
-        title={accessibleLabel}
-      >
-        {rowContent}
-      </div>
-    );
-  }
   return (
     <>
       <button
@@ -785,6 +750,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         data-compaction-id={mark.id}
         aria-label={accessibleLabel}
         title={accessibleLabel}
+        disabled={!mark.summary}
         onClick={() => setSummaryOpen(true)}
       >
         {rowContent}

@@ -1,5 +1,19 @@
 # 01. IPC Protocol
 
+### Optional local displacement recording
+
+`asterdesk/log/scrollDiagnostics` returns `{ enabled }` with no payload. It accepts
+bounded geometry batches only when launched with `--scroll-diagnostics`, returning
+boolean acceptance. Main allowlists geometry, fixed event tags and UUID session /
+message identifiers, bounds queued writes, and never forwards records externally.
+Main also passes the launch-only opt-in through preload as the synchronous
+`piDesktop.scrollDiagnosticsEnabled` boolean. The visible transcript registers
+its recorder before scroll positioning layout effects: `start` is measured
+synchronously, followed by `first-frame` and bounded resize/mutation/frame
+samples. Recording must not wait for the asynchronous enabled query. Main still
+checks the launch flag independently before accepting any batch.
+The old `asterdesk/log/performanceDiagnostics` internal endpoint is retired.
+
 ## 1. Goal
 
 Define a stable contract between the renderer and main.
@@ -695,8 +709,9 @@ in protocol v11 (D412).
 is active and an optional monotonic `contextGeneration`. Generation zero is the
 original window; every installed checkpoint advances it once. The renderer may
 apply lifecycle fields from an older status frame, but it must not let that
-frame replace context occupancy from a newer generation. `starting` is the prompt handoff; `waiting-model` is the interval
-after a provider request is issued and before the first assistant event;
+frame replace context occupancy from a newer generation. `waiting-model` covers
+initial prompt preparation through the first assistant event, preserving `since`
+when the provider request is dispatched. `starting` is a legacy display alias;
 `preparing` is the gap after a tool batch and before the next provider request;
 `compacting` is an in-progress context checkpoint (threshold, overflow, or
 manual); `recovering` is the silent-turn re-run; `retrying` is an abortable
@@ -720,10 +735,12 @@ while a Bash tool runs; it is not an AgentEvent.
 `turn_end` closes one model/tool turn but is not a terminal desktop run event:
 another provider request may follow immediately. Renderer busy state and
 durable turn completion therefore settle only on `agent_end` or `error`.
-Compaction is always inline: `compaction_start` keeps the run busy, a manual
-operation settles on its matching `compaction_end`, and threshold/overflow
-compaction stays inside the active agent run. There is no pre-computed phase to
-distinguish (D203).
+Compaction may prepare asynchronously: `compaction_start.background: true` does
+not make an idle session busy or block the composer. Foreground/manual compaction
+keeps its existing busy lifecycle. All new starts carry a stable presentation
+slot; completion or failure updates it in place, and retries keep the first
+start position. See [compaction presentation](compaction-presentation.md) for the
+additive progress fields, persistence and reconciliation contract.
 
 `compaction_end.mark` is present whenever a checkpoint was installed. It is the
 renderer's whole view of that compaction: `id`, the `throughMessageId` anchor the
@@ -825,9 +842,9 @@ Main sends two events:
 
 - `asterdesk/notification/event/changed` after `session.endTurn` returns a
   newly inserted record. Renderer merges the record into its bounded local list
-  and recalculates the exact unread count. A terminal result already visible in
-  the focused current chat, repeated terminal updates, and aborted turns emit
-  nothing.
+  and recalculates the exact unread count. Focus does not suppress completion
+  records. Repeated terminal updates and aborted turns emit nothing; Host
+  private-assistant report eligibility still applies.
 - `asterdesk/notification/event/activated` after the user clicks Electron's
   native system notification. Renderer follows its existing session-selection
   path, including project activation for a project-bound session.
@@ -850,10 +867,12 @@ session, project, or page. Bursts from parallel plugin workers therefore remain
 current without issuing overlapping full-list reads within this refresh path.
 Bootstrap and provider-refresh snapshots remain independent reads.
 
-Electron owns the native surface while the renderer derives localized
-title/body text from the structured record. Electron accepts `showNative` only
-for a valid notification/session pair. For `kind: "task"`, it shows a native
-notification only while the main window is unfocused; for `kind: "interactive"`,
+Electron Main owns task delivery and derives localized title/body text from the
+structured record using the shipped catalogs. It delivers before forwarding the
+inbox event to the renderer, so renderer reload or loss cannot block the native
+request. The renderer does not re-announce task events. Electron accepts
+`showNative` only for a valid notification/session pair. For `kind: "task"`, it
+allows a native notification regardless of focus; for `kind: "interactive"`,
 it preserves the exact-visible-session suppression while allowing a focused
 background session to alert. In both cases the platform API is best-effort,
 and a shown notification restores/shows and focuses the window before emitting
@@ -864,13 +883,17 @@ Electron Main registers `net.aiuo.asterdesk` as the process AppUserModelID
 before readiness and before any window is created. The ID matches the NSIS
 package identity so notification attribution, notification settings, taskbar
 grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
-Electron host.
+Electron host. Production Windows startup ensures the owned Start Menu shortcut
+has the current executable, application icon and AppUserModelID. Development and
+isolated profiles skip this registration. Native requests use the window's icon
+resource and enable the system notification sound, subject to OS settings.
 
-The viewing-session hint is advisory and fail-safe: missing, stale, hidden, or
-unfocused renderer state creates the durable notification. Suppression occurs
-only when the main window is visible and focused and the reported chat session
-matches the finishing session. Window creation, renderer reload, and renderer
-process loss clear the hint before any later terminal event is evaluated.
+The viewing-session hint controls interactive suppression only. Window creation,
+renderer reload, and renderer process loss clear the hint. A bounded process-local
+notification-ID fence coalesces duplicate native requests without replaying old
+inbox records on boot. Native `show`, failure and acknowledgement-timeout results
+are logged separately from durable insertion. A `show` acknowledgement does not
+prove that Windows displayed a banner or played audio under its current policy.
 
 ## 7. Session API
 
@@ -1051,6 +1074,14 @@ or `# Browser comments:`) are skipped, while pasted markdown starting with
 `#` is kept. A corrupt or out-of-range stored timestamp falls back to the
 source file's mtime, never to the import moment. A successful import
 refreshes both sessions and the durable Projects index.
+
+Codex conversion pairs both `function_call` and `custom_tool_call` with their
+outputs by `call_id`. Namespaced tools retain `namespace.name`; custom-tool
+input stays verbatim rather than being parsed as JSON. Outputs become tool
+records. Known text-part arrays are joined with newlines without trimming
+source whitespace; other JSON, including structured arrays and mixed-media
+content, stays serialized instead of dropping non-text entries. An output
+without a matching call still imports, using its own tool name when present.
 
 
 `modelConfig/importScan` reads Claude Code, Codex, OpenCode, Pi, and CC
@@ -2279,3 +2310,60 @@ returns `{ ok: true }` and forwards to host `providers.reorder`. The sandboxed
 preload permits this channel through the shared IPC registry. Invalid placement
 or missing providers returns `INVALID_PARAMS`; configuration and defaults are
 unchanged. See [provider configuration](12-provider-config-schema.md).
+
+
+## Desktop one-shot reminder management
+
+The additive `IPC.invoke.assistantReminder` channel
+(`asterdesk/assistant/reminder`) accepts a reminder command with optional
+`requestId`. Desktop create requires a stable nonempty request ID; list,
+update and cancel do not create a new registration. Only the trusted main window
+may invoke this channel. It is not in the plugin/internal invoke map or RACP.
+The controller selects the current assistant owner; callers cannot select a
+session, ledger path, project or executable action.
+
+Commands: `list`; `create` with text and explicit-offset ISO dueAt; `update`
+with id/revision and optional text/dueAt; `cancel` with id/revision. Runtime
+validation rejects malformed inputs and unknown properties. Results include
+`now`, `timeZone`, `reminders`, and optionally `reminder`/`scheduledFor`.
+`AssistantSnapshot.reminders` is additive/optional for older clients.
+
+`AssistantReminder` is the authenticated assistant-only local tool using the
+same controller and the tool-call ID as registration key. Both runtime and Host
+policy enforce this boundary; model/persona text never authorizes a worker.
+
+After durable Host append, `IPC.event.assistantReminderDelivered`
+(`asterdesk/assistant/reminderDelivered`) carries `{sessionId, message}`. This
+is not an AgentEvent or a new model turn. The renderer deduplicates by stable
+message ID, preserves active streaming/approval/draft state, and never navigates
+automatically. Missing an event does not remove the durable chat message.
+See [the reminder ADR](../../adr/assistant-one-shot-reminders.md) for ownership,
+recovery, cancellation boundaries and local-availability limitations.
+
+
+### Scheduled progress report extension
+
+AssistantReminder create optionally accepts reportTarget {sessionId,messageId}
+for an exact task receipt dispatched by the current assistant. It uses the same
+main-window IPC and assistant-only local tool permissions; it does not grant
+transcript access, task execution or a new scheduler. Update/cancel address the
+schedule ID and revision; target changes are rejected. Snapshot rows optionally
+contain reportTarget, reportContent and reportObservedAt. The report snapshot is
+persisted before append and reused for retries. No new IPC event is introduced.
+See [scheduled progress report ADR](../../../docs/adr/assistant-scheduled-progress-reports.md).
+
+
+### Assistant notification display name and cancellation copy
+
+Settings accept optional assistantName, a single-line string of at most 40 UTF-16
+units. The role settings form saves it atomically with persona/time awareness;
+blank or absent renders as the localized personal-assistant label. It is display
+metadata for reminder/report notifications, not a permission source or inferred
+persona identity. Identity reset removes it together with persona settings.
+No existing persona text, worker title or report body is rewritten.
+
+Successful AssistantReminder cancellation returns optional userMessage with concise
+user-facing confirmation. A report cancellation explicitly leaves worker execution
+untouched. Internal state enums remain stable machine contracts; assistant replies
+must use natural language, not echo these enums. Failed/late cancellation must not
+return successful confirmation.

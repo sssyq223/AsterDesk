@@ -68,3 +68,18 @@ node apps/desktop/test/fixtures/lan-remote-collaboration-browser-check.cjs
 - Shared 全部源码测试、手机测试、桌面提问／审批样式测试、执行区逻辑及真实 React SSR 测试、类型检查通过。浏览器隔离闭环再次通过。
 - 尚未共享：完整提问卡状态机、运行中计时布局、工具详情渲染、消息 Markdown 组件与完整主题同步。
 - 此轮没有真实模型调用，不会在左侧产生用户可见的模型测试会话。发布后的真机验收和真实模型协作闭环仍必须补做。
+
+## Current extraction status (2026-11-20)
+
+The earlier phase notes above describe historical milestones. The current React
+transcript shares message frames, process/tool disclosures, decision cards and
+tool labels/icons through `@asterdesk/chat-ui`. This increment also moves prose,
+reading rhythm and user-bubble geometry into that package, and replaces the
+remote regex Markdown parser with the same React Markdown/GFM base renderer used
+by desktop. Mobile chrome no longer overrides those components with legacy row
+styles. Desktop-only wallpaper and rendering capabilities remain in its adapter.
+
+Remaining host differences are explicit: mobile protocol grouping and scroll
+restoration, desktop streaming blocks/math/highlighting/previews, and mobile
+touch/navigation/attachment adapters. This is not a claim that every desktop
+feature or the complete mobile page has been unified.

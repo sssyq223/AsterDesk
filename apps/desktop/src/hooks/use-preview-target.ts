@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
@@ -57,21 +57,17 @@ function isDotRelative(path: string): boolean {
  */
 export function useOpenChatFileRef() {
   const { t } = useTranslation();
-  const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
-  const sessionId = useAppStore((s) => s.activeSessionId);
-  const pluginViews = useAppStore((s) => s.pluginViews);
-  const openFile = useAppStore((s) => s.openFileInWorkPanel);
-  const openUrl = useAppStore((s) => s.openUrlInWorkPanel);
-  const openTab = useAppStore((s) => s.openWorkPanelTab);
-  const showToast = useAppStore((s) => s.showToast);
-
-  const fileViewAvailable = useMemo(
-    () => hasPluginView(pluginViews, FILE_MANAGER_PLUGIN_TAB),
-    [pluginViews],
-  );
 
   return useCallback(
     (path: string, baseDir?: string, mimeType?: string) => {
+      // This is an action, not rendered state. Thousands of retained file links
+      // must not subscribe to navigation just to obtain their click-time owner.
+      const state = useAppStore.getState();
+      const workspacePath = state.workspace?.path ?? null;
+      const sessionId = state.activeSessionId;
+      const { openFileInWorkPanel: openFile, openUrlInWorkPanel: openUrl,
+        openWorkPanelTab: openTab, showToast } = state;
+      const fileViewAvailable = hasPluginView(state.pluginViews, FILE_MANAGER_PLUGIN_TAB);
       const raw = String(path ?? "").trim();
       if (!raw) return;
       // `./x` and `../x` are the one shape the caller resolves better than the
@@ -116,16 +112,7 @@ export function useOpenChatFileRef() {
         openFile(match.absolutePath, mimeType);
       })();
     },
-    [
-      fileViewAvailable,
-      openFile,
-      openTab,
-      openUrl,
-      sessionId,
-      showToast,
-      t,
-      workspacePath,
-    ],
+    [t],
   );
 }
 

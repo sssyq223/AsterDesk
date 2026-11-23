@@ -115,6 +115,8 @@ export type RacpHostOperations = {
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;
   models?: RacpModelCatalog;
+  /** Read-only appearance echo so the phone paints bubbles with the desktop palette. */
+  appearance?: { get(): Promise<import("@asterdesk/shared").RacpAppearance | null> };
   prompts?: RacpPromptAccess;
   attachments?: RacpAttachmentAccess;
   attachmentPreviews?: { read(input: { sessionId: string; messageId: string; attachmentIndex: number }): Promise<{ dataUrl: string }> };

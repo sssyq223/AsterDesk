@@ -68,7 +68,7 @@ async fn assistant_restart_success_preserves_workers_memory_settings_and_files()
     let worker_bytes = std::fs::read(&worker_path).unwrap();
     let scratch_file = dir.path().join("user-file.txt");
     std::fs::write(&scratch_file, "do not delete").unwrap();
-    let settings = json!({"assistantPersona":"old persona","assistantTimeAwareness":false,
+    let settings = json!({"assistantName":"Old name","assistantPersona":"old persona","assistantTimeAwareness":false,
         "theme":"dark","defaultPermissionMode":"auto","defaultModelId":"custom",
         "unknownFutureSetting":{"preserve":true}});
     let project_id;
@@ -141,6 +141,10 @@ async fn assistant_restart_success_preserves_workers_memory_settings_and_files()
             .exists());
     }
     let mut expected_settings = settings;
+    expected_settings
+        .as_object_mut()
+        .unwrap()
+        .remove("assistantName");
     expected_settings
         .as_object_mut()
         .unwrap()
@@ -461,33 +465,81 @@ async fn assistant_identity_lookup_is_read_only_and_independent_of_controller_fi
         "DELETE FROM kv WHERE ns='assistant.identity.migration.v1' AND key='legacy-import-complete'", [],
     ).unwrap();
     let index = dir.path().join("assistant/controller.json");
-    std::fs::write(&index, json!({"sessions":[{"sessionId":"legacy"}]}).to_string()).unwrap();
+    std::fs::write(
+        &index,
+        json!({"sessions":[{"sessionId":"legacy"}]}).to_string(),
+    )
+    .unwrap();
     drop(st);
     let st = open(dir.path());
     for name in ["controller.json", "tasks.json", "restart.json"] {
         std::fs::write(dir.path().join("assistant").join(name), "{broken").unwrap();
     }
-    let count: i64 = st.lock().await.db.conn().query_row(
-        "SELECT COUNT(*) FROM assistant_session_identities", [], |row| row.get(0)).unwrap();
-    for (id, expected) in [(&assistant[..], true), ("legacy", true), (&ordinary[..], false), ("missing", false)] {
-        assert_eq!(rpc(&st, "session.assistant.is", json!({"sessionId":id})).await.unwrap(),
-            json!({"isAssistant":expected}));
+    let count: i64 = st
+        .lock()
+        .await
+        .db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM assistant_session_identities",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    for (id, expected) in [
+        (&assistant[..], true),
+        ("legacy", true),
+        (&ordinary[..], false),
+        ("missing", false),
+    ] {
+        assert_eq!(
+            rpc(&st, "session.assistant.is", json!({"sessionId":id}))
+                .await
+                .unwrap(),
+            json!({"isAssistant":expected})
+        );
     }
-    for input in [json!({}), json!({"sessionId":null}), json!({"sessionId":42}),
-        json!({"sessionId":""}), json!({"sessionId":" "}), json!({"sessionId":" padded"}),
-        json!({"sessionId":"bad\nvalue"}), json!({"sessionId":"x".repeat(201)})] {
+    for input in [
+        json!({}),
+        json!({"sessionId":null}),
+        json!({"sessionId":42}),
+        json!({"sessionId":""}),
+        json!({"sessionId":" "}),
+        json!({"sessionId":" padded"}),
+        json!({"sessionId":"bad\nvalue"}),
+        json!({"sessionId":"x".repeat(201)}),
+    ] {
         let error = rpc(&st, "session.assistant.is", input).await.unwrap_err();
         assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
     }
-    let after: i64 = st.lock().await.db.conn().query_row(
-        "SELECT COUNT(*) FROM assistant_session_identities", [], |row| row.get(0)).unwrap();
+    let after: i64 = st
+        .lock()
+        .await
+        .db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM assistant_session_identities",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
     assert_eq!(count, after, "lookup must never register identities");
     for name in ["controller.json", "tasks.json", "restart.json"] {
-        assert_eq!(std::fs::read_to_string(dir.path().join("assistant").join(name)).unwrap(), "{broken");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("assistant").join(name)).unwrap(),
+            "{broken"
+        );
     }
     // Database failures must be errors, not an ordinary-session classification.
-    st.lock().await.db.conn().execute_batch("DROP TABLE assistant_session_identities").unwrap();
-    let error = rpc(&st, "session.assistant.is", json!({"sessionId":ordinary})).await.unwrap_err();
+    st.lock()
+        .await
+        .db
+        .conn()
+        .execute_batch("DROP TABLE assistant_session_identities")
+        .unwrap();
+    let error = rpc(&st, "session.assistant.is", json!({"sessionId":ordinary}))
+        .await
+        .unwrap_err();
     assert_eq!(error.data.unwrap()["errorCode"], "INTERNAL");
 }
 
@@ -498,17 +550,45 @@ async fn assistant_identity_lookup_observes_retirement_and_blocks_reregistration
     let old = create(&st, true).await;
     let receipt = restart(&st, "identity-lookup").await;
     let fresh = receipt["sessionId"].as_str().unwrap();
-    assert_eq!(rpc(&st, "session.assistant.is", json!({"sessionId":old})).await.unwrap(), json!({"isAssistant":false}));
-    assert_eq!(rpc(&st, "session.assistant.is", json!({"sessionId":fresh})).await.unwrap(), json!({"isAssistant":true}));
-    assert!(rpc(&st, "session.assistant.register", json!({"sessionId":old})).await.is_err());
+    assert_eq!(
+        rpc(&st, "session.assistant.is", json!({"sessionId":old}))
+            .await
+            .unwrap(),
+        json!({"isAssistant":false})
+    );
+    assert_eq!(
+        rpc(&st, "session.assistant.is", json!({"sessionId":fresh}))
+            .await
+            .unwrap(),
+        json!({"isAssistant":true})
+    );
+    assert!(
+        rpc(&st, "session.assistant.register", json!({"sessionId":old}))
+            .await
+            .is_err()
+    );
     // Exercise retirement during an actual legacy upgrade, not a marker skip.
     st.lock().await.db.conn().execute(
         "DELETE FROM kv WHERE ns='assistant.identity.migration.v1' AND key='legacy-import-complete'", [],
     ).unwrap();
     std::fs::create_dir_all(dir.path().join("assistant")).unwrap();
-    std::fs::write(dir.path().join("assistant/controller.json"), json!({"sessions":[{"sessionId":old}]}).to_string()).unwrap();
+    std::fs::write(
+        dir.path().join("assistant/controller.json"),
+        json!({"sessions":[{"sessionId":old}]}).to_string(),
+    )
+    .unwrap();
     drop(st);
     let st = open(dir.path());
-    assert_eq!(rpc(&st, "session.assistant.is", json!({"sessionId":old})).await.unwrap(), json!({"isAssistant":false}));
-    assert_eq!(rpc(&st, "session.assistant.is", json!({"sessionId":fresh})).await.unwrap(), json!({"isAssistant":true}));
+    assert_eq!(
+        rpc(&st, "session.assistant.is", json!({"sessionId":old}))
+            .await
+            .unwrap(),
+        json!({"isAssistant":false})
+    );
+    assert_eq!(
+        rpc(&st, "session.assistant.is", json!({"sessionId":fresh}))
+            .await
+            .unwrap(),
+        json!({"isAssistant":true})
+    );
 }

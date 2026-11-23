@@ -161,6 +161,25 @@ test("busy Ctrl+Enter steers directly; ordinary Enter queues durably and queue f
   assert.equal(draft.fileReferences[0].inlineData, "YWJj");
 });
 
+test("a running command accepts both Ctrl+Enter drafts before the first receipt", async () => {
+  const { get, slice } = fixture();
+  get().messages = [{ id: "command", role: "tool", toolName: "Bash", toolStatus: "running" }];
+  const original = api.steer;
+  const calls = [];
+  api.steer = (request) => new Promise(resolve => calls.push({ request, resolve }));
+  try {
+    const first = slice.sendPrompt("first", undefined, undefined, true);
+    const second = slice.sendPrompt("second", undefined, undefined, true);
+    assert.deepEqual(calls.map(({ request }) => [request.expectedTurnId, request.content]),
+      [["old", "first"], ["old", "second"]]);
+    assert.deepEqual(get().messages.filter(row => row.steering).map(row => row.content), ["first","second"]);
+    assert.notEqual(calls[0].request.messageId, calls[1].request.messageId);
+    calls.forEach(call => call.resolve({ accepted: true, turnId: "old" }));
+    assert.deepEqual(await Promise.all([first, second]), [true, true]);
+    assert.equal(get().messages.find(row => row.id === "command").toolStatus, "running");
+  } finally { api.steer = original; }
+});
+
 test("busy Ctrl+Enter falls back to immediate queue admission while reconnect has no turn id", async () => {
   const { get, slice, draft } = fixture();
   get().agentStatuses = {};
@@ -538,7 +557,6 @@ test("waiting first prompt allows guarded ordinary queue admission without a tur
   try {
     assert.equal(get().runningSessions.s1, true);
     assert.equal(get().agentStatuses.s1?.currentTurnId, undefined);
-    assert.equal(await slice.sendPrompt('immediate', undefined, undefined, true), false);
     queued = slice.sendPrompt('follow-up');
     assert.equal(queueCalls, 1, 'queue is admitted while prompt RPC is unresolved');
     assert.equal(get().queuedPrompts.s1[0].content, 'follow-up');
@@ -789,3 +807,56 @@ test("late IPC rejection cannot terminate a newer queued turn",async()=>{
  assert.equal(get().runningSessions.s1,true);assert.equal(get().agentStatuses.s1.currentTurnId,'new');
  assert.strictEqual(get().latestTurnResults.s1,terminal);
 });
+
+test("unacknowledged first prompt allows immediate queue admission independently", async () => {
+  const originalPrompt = api.prompt, originalQueue = api.queuePrompt;
+  const originalPrioritize = api.prioritizeQueuedPrompt;
+  const { get, slice } = fixture();
+  get().runningSessions = {}; get().agentStatuses = {}; get().queuedPrompts = {};
+  let finish, request, priority;
+  api.prompt = () => new Promise(resolve => { finish = () => resolve({ accepted: true }); });
+  api.queuePrompt = async value => {
+    request = value;
+    return { id: "immediate", sessionId: "s1", content: value.content, mode: "agent",
+      status: "queued", createdAt: Date.now(), userMessageId: value.userMessageId };
+  };
+  api.prioritizeQueuedPrompt = async (id, expectedTurnId) => {
+    priority = { id, expectedTurnId };
+    return { delivery: "queued" };
+  };
+  const initial = slice.sendPrompt("first");
+  try {
+    assert.equal(await slice.sendPrompt("guide", undefined, "s1", true), true);
+    assert.equal(request.sessionId, "s1");
+    assert.deepEqual(priority, { id: "immediate", expectedTurnId: undefined });
+    assert.equal(get().runningSessions.s1, true);
+  } finally {
+    finish(); await initial;
+    api.prompt = originalPrompt; api.queuePrompt = originalQueue;
+    api.prioritizeQueuedPrompt = originalPrioritize;
+  }
+});
+
+for (const mode of ["send", "queue", "steer", "immediate"]) {
+  test(`stale pending attachment snapshots never reach Host via ${mode}`, async () => {
+    const { get, slice, toasts, transcriptOps } = fixture();
+    get().queuedPrompts = {};
+    if (mode === "send") get().runningSessions = {};
+    const draft = { text: "keep this draft", fileReferences: [
+      { path: "pending://clipboard/old", kind: "image", name: "old.png" },
+    ] };
+    const original = { prompt: api.prompt, queuePrompt: api.queuePrompt, steer: api.steer };
+    const requests = [];
+    api.prompt = api.queuePrompt = api.steer = async (request) => { requests.push(request); return {}; };
+    try {
+      const accepted = mode === "queue" ? await slice.enqueuePrompt(draft.text, draft)
+        : mode === "steer" ? await slice.steerPrompt(draft.text, draft)
+        : await slice.sendPrompt(draft.text, draft, undefined, mode === "immediate");
+      assert.equal(accepted, false);
+      assert.deepEqual(requests, []); assert.deepEqual(transcriptOps, []);
+      assert.deepEqual(get().queuedPrompts, {});
+      assert.equal(draft.fileReferences[0].path, "pending://clipboard/old");
+      assert.equal(toasts.length, 1);
+    } finally { Object.assign(api, original); }
+  });
+}

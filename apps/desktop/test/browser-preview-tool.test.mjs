@@ -49,7 +49,7 @@ test("main serves BrowserPreview from its originating session workspace", () => 
     mainSource.indexOf("sidecar = s;"),
   );
   assert.match(handler, /async \(\{ args, sessionId \}\)/);
-  assert.match(handler, /host\?\.call\("session\.get", \{ id: sessionId \}\)/);
+  assert.match(handler, /host\?\.call\("session\.get", \{ id: sessionId, summaryOnly: true \}\)/);
   assert.match(handler, /res\?\.session\?\.projectPath/);
   assert.doesNotMatch(handler, /workspace\.get/);
   assert.match(handler, /browserHost\.previewWorkspaceFile\(sessionId, raw, root\)/);

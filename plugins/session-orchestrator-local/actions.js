@@ -116,9 +116,11 @@ function createActions(runtime) {
     if (args.kind !== undefined && !["task", "message"].includes(args.kind)) {
       throw taskError("INVALID_ARGUMENT", "kind must be task or message");
     }
+    if (args.delivery !== undefined && !["queue", "steer"].includes(args.delivery)) throw taskError("INVALID_ARGUMENT", "delivery must be queue or steer");
     const options = deliveryOptions(args);
     const receipt = validateDelivery(await runtime.call("send", {
       sessionId, content, ...(args.kind ? { kind: args.kind } : {}), ...options,
+      ...(args.delivery ? { delivery: args.delivery } : {}),
       ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       notifyOnCompletion: options.notifyOnCompletion ?? false,
     }, { signal: ctx.signal, read: false }));
@@ -278,6 +280,17 @@ function createActions(runtime) {
     };
   }
 
+  async function recordPause(args, ctx) {
+    contextSessionId(ctx);
+    const sessionId = targetSessionId(args);
+    const result = await runtime.call("recordPause", {
+      sessionId, messageId: text(args.messageId, "messageId", 256),
+      evidenceMessageId: text(args.evidenceMessageId, "evidenceMessageId", 256),
+      note: text(args.note, "note", 4096),
+    }, { signal: ctx.signal, read: false });
+    return { action: "recordPause", sessionId, ...result };
+  }
+
   async function cancel(args, ctx) {
     contextSessionId(ctx);
     const sessionId = targetSessionId(args);
@@ -302,6 +315,7 @@ function createActions(runtime) {
       case "wait": return wait(args, ctx);
       case "supervise": return supervise(args, ctx);
       case "accept": return accept(args, ctx);
+      case "recordPause": return recordPause(args, ctx);
       case "cancel": return cancel(args, ctx);
       case "models": {
         contextSessionId(ctx);

@@ -16,7 +16,7 @@ function fixture({home=false}={}){
   applyEditorDraft(value,references){text=value;refs=references;this.valueRef.current=value;this.fileReferencesRef.current=references;},
   replaceFileReferences(references){refs=references;this.fileReferencesRef.current=references;},commitEditorDom(){}};
  const modules={
-  react:{useRef:v=>({current:v}),useState:v=>[v,()=>{}],useCallback:f=>f},
+  react:{useRef:v=>({current:v}),useState:v=>[v,()=>{}],useCallback:f=>f,useEffect:f=>{f();}},
   '../../../../stores/app-store':{useAppStore:{getState:()=>state},materializeDraftSession:async()=>{state.activeSessionId='session';return 'session';}},
   '../../../../lib/api':{api:{getDroppedFilePath:()=>null,pasteFiles:async(session,files)=>{assert.equal(session,'session');payload=files;saved={path:'C:/scratch/pasted-text.txt',name:files[0].name,kind:'file',mimeType:'text/plain'};return {files:[saved]};}}},
   '../../../../lib/composer-paste-file':{},
@@ -54,7 +54,7 @@ visit(tree);assert.ok(snapshotDeclaration);
 const snapshotCode=ts.transpileModule('export const '+snapshotDeclaration.getText(tree)+';',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 test('removing the large-text chip excludes its file from the actual submitted draft',async()=>{
  const f=fixture();await f.controller.pasteClipboardFiles(f.event);const {text,refs}=f.get();
- const exports={};new Function('activeFileReferences','exports',snapshotCode)(refs,exports);
+ const exports={};new Function('fileReferencesRef','referenceSessionId','exports',snapshotCode)({current:refs},'session',exports);
  assert.equal(exports.draftSnapshot(text).fileReferences.length,1);
  assert.deepEqual(exports.draftSnapshot('prefix suffix').fileReferences,[]);
 });

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { PluginToolInvocations } = await import("../electron/main/plugin-tool-invocations.ts");
@@ -73,7 +74,7 @@ const PLUGIN = `
   };
 `;
 
-async function fixture(t, onInvoke) {
+async function fixture(t, onInvoke, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-tool-invocations-"));
   const id = "demo.invocations";
   const permissions = ["agent.tool.register", "desktop.control", "session.read"];
@@ -98,13 +99,126 @@ async function fixture(t, onInvoke) {
       async invoke(input) { calls.push(input); return onInvoke(input); },
     },
     getSessionContext: async (sessionId) => ({ sessionId, messages: [], truncated: false }),
-  });
+    onPluginReloaded: options.onPluginReloaded,
+    audit: options.audit,
+  }, { debounceMs: 20, ...options.watcherOptions });
   t.after(async () => { await runtime.unload(id); rmSync(dir, { recursive: true, force: true }); });
   await runtime.loadFromPath(dir, permissions);
   const tool = runtime.getTools().find((entry) => entry.name === "probe");
   assert.ok(tool);
-  return { id, runtime, tool, calls };
+  return { id, runtime, tool, calls, dir };
 }
+
+test("automatic reload waits through thinking gaps until every participating turn ends", { timeout: 10000 }, async t => {
+  let edited;
+  const audit = [];
+  const reloaded = deferred();
+  const { id, runtime, tool, dir } = await fixture(t, async () => ({}), {
+    watcherOptions: { watch: (_dir, listener) => { edited = listener; return { close() {} }; } },
+    onPluginReloaded: event => reloaded.resolve(event),
+    audit: event => audit.push(event),
+  });
+  runtime.watchDevPlugin(id);
+  await tool.execute({}, { sessionId: "a", turnId: "a1" });
+  await tool.execute({}, { sessionId: "b", turnId: "b1" });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    writeFileSync(join(dir, "main.js"), PLUGIN.replace("Probe invocation isolation", "After turn"));
+    edited("main.js");
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "model thinking is still part of the turn");
+    await tool.execute({}, { sessionId: "a", turnId: "a2" });
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "a", turnId: "a1", reason: "completed" }]);
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "b", reason: "completed" }]);
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "old or missing turn IDs cannot release a new turn");
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "a", turnId: "a2", reason: "completed" }]);
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "another session still holds the plugin");
+    runtime.cancelSessionTools("b", "Stopped by user");
+    t.mock.timers.tick(100);
+  } finally {
+    t.mock.timers.reset();
+  }
+  assert.equal((await reloaded.promise).ok, true);
+  const changes = audit.filter(event => event.api === "plugin.watch.changed");
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].sourcePath, "main.js");
+  assert.equal(changes[0].trigger, "source_changed");
+  assert.equal(runtime.getTools().find(entry => entry.name === "probe").description, "After turn");
+});
+
+test("explicit reload replaces a plugin held by a thinking turn", { timeout: 5000 }, async t => {
+  const { runtime, tool, dir } = await fixture(t, async () => ({}));
+  await tool.execute({}, { sessionId: "active", turnId: "thinking" });
+  writeFileSync(join(dir, "main.js"), PLUGIN.replace("Probe invocation isolation", "Manual replacement"));
+  await runtime.loadFromPath(dir, ["agent.tool.register", "desktop.control", "session.read"]);
+  const replacement = runtime.getTools().find(entry => entry.name === "probe");
+  assert.equal(replacement.description, "Manual replacement");
+  assert.equal((await replacement.execute({}, { sessionId: "active", turnId: "thinking" })).sessionId, "active");
+});
+
+test("turn holds survive individual tool completion but not terminal events or owner disposal", () => {
+  const registry = new PluginToolInvocations();
+  const owner = {};
+  const old = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "old", toolName: "probe" });
+  registry.finish(old);
+  assert.equal(registry.isBusy(owner), true);
+  const next = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "new", toolName: "probe" });
+  registry.finish(next);
+  registry.endTurn("s", "old");
+  assert.equal(registry.isBusy(owner), true);
+  registry.endTurn("s", "new");
+  assert.equal(registry.isBusy(owner), false);
+  const pending = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "last", toolName: "probe" });
+  registry.endTurn("s", "last");
+  assert.equal(registry.isBusy(owner), true, "late RPC still prevents automatic unload");
+  registry.finish(pending);
+  assert.equal(registry.isBusy(owner), false);
+  registry.finish(registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "dispose", toolName: "probe" }));
+  registry.cancelOwner(owner, "unload");
+  assert.equal(registry.isBusy(owner), false);
+});
+
+test("native file watching preserves in-flight plugin calls and reloads changed source afterwards", { timeout: 10000 }, async t => {
+  const entered = deferred();
+  const release = deferred();
+  const reloaded = deferred();
+  const reloads = [];
+  const { id, runtime, tool, dir } = await fixture(t, async input => {
+    if (input.operation === "session/get") { entered.resolve(); await release.promise; }
+    return {};
+  }, { onPluginReloaded: event => { reloads.push(event); reloaded.resolve(event); } });
+  t.after(() => release.resolve());
+  runtime.watchDevPlugin(id);
+  assert.equal(runtime.isWatchingDevPlugin(id), true);
+  const source = join(dir, "main.js");
+  utimesSync(source, new Date(), new Date());
+  writeFileSync(source, PLUGIN);
+  mkdirSync(join(dir, ".native-cache"));
+  writeFileSync(join(dir, ".native-cache", "helper.dll"), "generated cache");
+  await delay(150);
+  assert.equal(reloads.length, 0);
+
+  let settled = false;
+  const pending = tool.execute({}, { sessionId: "active" }).then(
+    value => { settled = true; return { value }; },
+    error => { settled = true; return { error }; },
+  );
+  await entered.promise;
+  writeFileSync(source, PLUGIN.replace("Probe invocation isolation", "Updated probe"));
+  await delay(150);
+  assert.equal(settled, false, "source edits must not unload a running tool");
+  assert.equal(reloads.length, 0);
+  release.resolve();
+  const result = await pending;
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.context.sessionId, "active");
+  assert.equal((await reloaded.promise).ok, true);
+  assert.equal(runtime.getTools().find(entry => entry.name === "probe").description, "Updated probe");
+  await delay(100);
+  assert.equal(reloads.length, 1);
+});
 
 test("real plugin calls keep sender identity through concurrent out-of-order completion", { timeout: 5000 }, async (t) => {
   const enteredA = deferred();

@@ -18,7 +18,7 @@ const settingsStyles = require("node:fs").readFileSync(new URL("../src/styles/se
 const chatReadabilityStyles = require("node:fs").readFileSync(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
 const messagesStyles = require("node:fs").readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8");
 const composerStyles = require("node:fs").readFileSync(new URL("../src/styles/composer.css", import.meta.url), "utf8");
-const proseStyles = require("node:fs").readFileSync(new URL("../src/styles/prose.css", import.meta.url), "utf8");
+const proseStyles = require("node:fs").readFileSync(new URL("../../../packages/chat-ui/src/prose.css", import.meta.url), "utf8");
 const readabilityStyles = require("node:fs").readFileSync(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
 const wallpaperColorSource = require("node:fs").readFileSync(new URL("../src/lib/wallpaper-color.ts", import.meta.url), "utf8");
 const webWallGlUpstream = JSON.parse(require("node:fs").readFileSync(new URL("../resources/plugins/pi.wallpaper-engine/webwallgl/.upstream.json", import.meta.url), "utf8"));
@@ -357,9 +357,13 @@ test("does not double ambient or cursor light for duplicate Add31 lit layers", (
     patch.includes("duplicate normal and Add31 LIGHTING stacks")));
 });
 
-test("keeps wallpaper transcripts below the translucent conversation toolbar", () => {
-  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\{\s*padding-top:\s*var\(--ds-toolbar-height\);/s);
-  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\.thread-content\s*\{\s*padding-top:\s*20px;/s);
+test("keeps wallpaper transcripts clear of both translucent chrome bands", () => {
+  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\{\s*padding-top:\s*var\(--ds-toolbar-height\);[^}]*padding-bottom:\s*var\(--composer-dock-height,/s);
+  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\.thread-content\s*\{\s*padding-top:\s*20px;[^}]*padding-bottom:\s*calc\(8px \+ var\(--submitted-turn-runway, 0px\)\);/s);
+  // The dock's own plate stays transparent in wallpaper mode, so the reserved
+  // band is the only thing hiding scrolled rows. Reinstating an opaque plate
+  // would defeat the wallpaper; dropping the band is what let text leak.
+  assert.match(composerStyles, /\.app-shell:has\(\.app-scenic-backdrop\[data-active="true"\]\)[\s\S]*?\.composer-dock-docked\s*\{\s*background:\s*transparent;/s);
 });
 
 test("probes the local scene.pkg index and confirms the bundled WebWallGL payload", async (t) => {

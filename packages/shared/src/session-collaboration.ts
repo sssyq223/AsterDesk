@@ -1,5 +1,24 @@
+/** Desktop-only hand-back. Expected owner is a stale-view guard, not source authority. */
+export type ManualContinuationRequest = {
+  expectedSourceSessionId: string;
+  workerSessionId: string;
+  originalMessageId: string;
+  originalTurnId: string | null;
+};
+export type ManualContinuationCandidate = {
+  reportTurnId: string;
+  reportMessageId: string;
+  reportDigest: string;
+  /** Bounded exact plain text; never render as HTML or Markdown. */
+  report: string;
+};
+export type ManualContinuationCandidates = { candidates: ManualContinuationCandidate[]; alreadySent: boolean };
+export type ManualContinuationConfirmation = ManualContinuationRequest & Omit<ManualContinuationCandidate, "report"> & { confirmation: true };
+export type ManualContinuationResult = { message: SessionCollaborationMessage; callback: SessionCollaborationMessage; replayed: boolean };
+
 /** Host-owned provenance and delivery projections for durable session collaboration. */
 export type SessionMessageKind = "task" | "message" | "completion";
+export type SessionTaskOutcome = { state: "paused"; evidenceMessageId: string; note: string; recordedAt: string; recordedBySessionId: string };
 export type SessionMessageStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
 
 export type SessionMessageOrigin = {
@@ -24,6 +43,7 @@ export type SessionCollaborationMessage = {
   kind: SessionMessageKind;
   content: string;
   status: SessionMessageStatus;
+  taskOutcome?: SessionTaskOutcome;
   notifyOnCompletion: boolean;
   /** Host snapshot; a later settings change cannot elevate queued work. */
   permissionCeiling: "ask" | "accept-edits" | "auto";
@@ -40,6 +60,8 @@ export type SessionCollaborationSummary = {
   title: string;
   status: "idle" | "waiting_permission" | SessionMessageStatus;
   observedAt: string;
+  /** Transient runtime hint, scoped to one running receipt/turn; never a durable outcome. */
+  activity?: { state: "retrying"; messageId: string; turnId: string };
   modelKey?: string;
   providerName?: string;
   modelName?: string;
@@ -50,6 +72,7 @@ export type SessionCollaborationSummary = {
     senderSession: SessionReference;
     text: string;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     turnId?: string;
     createdAt: string;
   };
@@ -57,6 +80,7 @@ export type SessionCollaborationSummary = {
     messageId: string;
     turnId?: string;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     text?: string;
     error?: string;
   };
@@ -66,6 +90,7 @@ export type SessionCollaborationSummary = {
     peer: SessionReference;
     kind: SessionMessageKind;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     preview: string;
     createdAt: string;
   }>;
@@ -104,9 +129,13 @@ export type SessionCollaborationSpawnRequest = {
 };
 
 export type SessionCollaborationDelivery = {
+  /** Admission outcome, distinct from durable task completion. */
+  delivery?: "queued" | "started" | "steered";
+  cleanupPending?: boolean;
   sessionId: string;
   messageId: string;
   status: SessionMessageStatus;
+  taskOutcome?: SessionTaskOutcome;
   turnId?: string;
 };
 

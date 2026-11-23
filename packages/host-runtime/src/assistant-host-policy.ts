@@ -1,7 +1,7 @@
 /** Host-owned identity lookup. Never accept assistant flags from tool arguments. */
 export type AssistantSessionResolver = (sessionId: string) => Promise<boolean>;
 const maintenance = new Set([
-  "session.get", "session.appendMessage", "session.appendCompaction", "session.replaceMessages",
+  "session.get", "session.getContext", "session.appendMessage", "session.appendCompaction", "session.setCompactionProgress", "session.replaceMessages",
   "memory.settings.get", "provider.resolveAuth", "plans.pending", "app.health",
 ]);
 const unboundReads = new Set(["app.health", "workspace.get"]);
@@ -17,8 +17,9 @@ export async function enforceAssistantHostPolicy(
   source: unknown,
 ): Promise<void> {
   const sourceId = typeof source === "string" ? source.trim() : "";
-  const targetId = typeof params.sessionId === "string" ? params.sessionId.trim()
-    : method === "session.get" && typeof params.id === "string" ? params.id.trim() : "";
+  const readsHistory = method === "session.get" || method === "session.getContext";
+  const targetId = readsHistory && typeof params.id === "string" ? params.id.trim()
+    : typeof params.sessionId === "string" ? params.sessionId.trim() : "";
   // Only process-level health/workspace setup can omit provenance. Session reads cannot.
   if (!sourceId && !unboundReads.has(method)) denied("Session-bound Host request required");
   const caller = sourceId || targetId;
@@ -31,13 +32,13 @@ export async function enforceAssistantHostPolicy(
     denied("Cannot act as another assistant session");
   }
   if (!assistant) {
-    if (method === "tools.execute" && ["AssistantStatus", "AssistantProposeTask"].includes(String(params.toolName))) denied("Assistant identity required");
+    if (method === "tools.execute" && ["AssistantStatus", "AssistantProposeTask", "AssistantReminder"].includes(String(params.toolName))) denied("Assistant identity required");
     return;
   }
   if (targetId && targetId !== caller) denied("Assistant requests must stay in their own session");
-  if (typeof params.id === "string" && method === "session.get" && params.id !== caller) denied("Assistant history is session scoped");
+  if (typeof params.id === "string" && readsHistory && params.id !== caller) denied("Assistant history is session scoped");
   if (method === "tools.execute") {
-    if (targetId !== caller || !["AssistantStatus", "AssistantProposeTask", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant management tools only");
+    if (targetId !== caller || !["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant management tools only");
     return;
   }
   if (!maintenance.has(method)) denied("Assistant management requests only");

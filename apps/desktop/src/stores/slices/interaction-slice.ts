@@ -146,17 +146,11 @@ export function createInteractionSlice({
     resolveAsk: async (sessionId, resolution: AskToolResolution) => {
       const ask = headAsk(get().pendingAsks, sessionId);
       if (!ask || ask.requestId !== resolution.requestId) return;
-      try {
-        await api.resolveAskTool(resolution);
-      } finally {
-        set((state) => ({
-          pendingAsks: removeAsk(
-            state.pendingAsks,
-            sessionId,
-            resolution.requestId,
-          ),
-        }));
-      }
+      // A transport failure is retryable: retain both the pending request and its draft.
+      await api.resolveAskTool(resolution);
+      set((state) => headAsk(state.pendingAsks, sessionId) === ask ? ({
+        pendingAsks: removeAsk(state.pendingAsks, sessionId, resolution.requestId),
+      }) : {}); // A late completion cannot remove a replacement with a reused ID.
     },
 
     resolvePlan: async (resolution: PlanResolveRequest) => {
@@ -214,7 +208,9 @@ export function createInteractionSlice({
         (variant === "error" ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS);
       set((state) => {
         const kept = state.toasts.filter(
-          (item) => item.message !== message || item.variant !== variant,
+          (item) => options?.notificationId
+            ? item.notificationId !== options.notificationId
+            : item.notificationId !== undefined || item.message !== message || item.variant !== variant,
         );
         const next = [
           ...kept,
@@ -223,6 +219,7 @@ export function createInteractionSlice({
             message,
             variant,
             duration,
+            notificationId: options?.notificationId,
           },
         ];
         return { toasts: next.slice(-TOAST_STACK_LIMIT) };

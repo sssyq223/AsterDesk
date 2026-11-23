@@ -586,3 +586,27 @@ index c53dcaa..f19184f 100644
 +    },
 +};
 +//# sourceMappingURL=openai-codex.models.js.map
+diff --git a/dist/utils/estimate.js b/dist/utils/estimate.js
+index 057cde7e25b2339f8c7a98aaa8a1a63c75f32d6e..9284265051511dd07f029562e60f8d27fb5c91f2 100644
+--- a/dist/utils/estimate.js
++++ b/dist/utils/estimate.js
+@@ -38,9 +38,18 @@ export function estimateMessageTokens(message) {
+         else if (block.type === "thinking") {
+             chars += block.thinking.length;
+         }
+-        else {
++        else if (block.type === "toolCall") {
+             chars += block.name.length + safeJsonStringify(block.arguments).length;
+         }
++        else if (block.type === "image") {
++            chars += ESTIMATED_IMAGE_CHARS;
++        }
++        else {
++            // AsterDesk retains hosted search and other provider replay blocks.
++            // They are not function calls; estimate their serialized content
++            // without dropping or mutating the original replay payload.
++            chars += safeJsonStringify(block).length;
++        }
+     }
+     return Math.ceil(chars / CHARS_PER_TOKEN);
+ }

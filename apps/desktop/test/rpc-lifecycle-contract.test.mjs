@@ -15,6 +15,10 @@ const hostSource = await readFile(
   new URL("../../../packages/host-runtime/src/host-process.ts", import.meta.url),
   "utf8",
 );
+const rpcLimitsSource = await readFile(
+  new URL("../../../packages/shared/src/rpc-limits.ts", import.meta.url),
+  "utf8",
+);
 const mainSource = await readMainSource();
 const plansSource = await readMainModule("runtime/plans.ts");
 const shutdownModuleSource = await readMainModule("bootstrap/shutdown.ts");
@@ -109,7 +113,8 @@ test("host transport closes pending calls and listeners on process death", () =>
 test("host transport rejects oversized request lines before writing", () => {
   assert.match(hostSource, /MAX_HOST_STDIN_LINE_BYTES/);
   assert.match(hostSource, /errorCode: ErrorCodes.LIMIT_EXCEEDED/);
-  assert.match(hostSource, /request line exceeds 64 MiB/);
+  assert.match(hostSource, /host RPC request too large: \$\{method\} \(\$\{sizeBytes\} bytes; limit \$\{MAX_HOST_STDIN_LINE_BYTES\} bytes\)/);
+  assert.match(rpcLimitsSource, /MAX_HOST_STDIN_LINE_BYTES = 64 \* 1024 \* 1024/);
   assert.ok(
     hostSource.indexOf("Buffer.byteLength(payload") <
       hostSource.indexOf("this.child.stdin.write(payload"),
@@ -156,7 +161,7 @@ test("host disposal closes stdin, observes exit, and force-kills only after grac
 
 test("Bash defaults are finite and the tool advertises the effective timeout", () => {
   assert.match(runtimeSource, /DEFAULT_COMMAND_TIMEOUT_MS/);
-  assert.match(runtimeSource, /defaults to a 60-second timeout/);
+  assert.match(runtimeSource, /defaults to 60 seconds/);
   assert.match(runtimeSource, /expectedCommandShellDialect:[\s\S]*?timeoutMs,/);
   assert.match(rpcTimeoutSource, /DEFAULT_BASH_RPC_TIMEOUT_MS/);
   assert.match(rpcTimeoutSource, /return DEFAULT_BASH_RPC_TIMEOUT_MS/);

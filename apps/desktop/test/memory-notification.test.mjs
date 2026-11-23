@@ -19,7 +19,7 @@ test('pending memories stay visible and count toward the bell',()=>{assert.equal
 function catalogFixture(){
  let state={notifications:[memory,task],sessionOutcomes:{s:'failed'},unreadNotificationCount:2};const opened=[],selected=[],reads=[];
  const api={markNotificationRead:async id=>reads.push(id)};
- const {createCatalogSlice}=load('../src/stores/slices/catalog-slice.ts',{'../../lib/api':{api},'../../lib/sidebar-session-status':{latestSessionOutcomes},'../../lib/memory-notification':{openMemoryConfirmation:(...args)=>opened.push(args)}});
+ const {createCatalogSlice}=load('../src/stores/slices/catalog-slice.ts',{'../../lib/api':{api},'../../lib/sidebar-session-status':{latestSessionOutcomes},'../../lib/sidebar-assistant-identity':load('../src/lib/sidebar-assistant-identity.ts'),'../../lib/notification-inbox':load('../src/lib/notification-inbox.ts'),'../../lib/memory-notification':{openMemoryConfirmation:(...args)=>opened.push(args)}});
  const slice=createCatalogSlice({get:()=>state,set:update=>Object.assign(state,typeof update==='function'?update(state):update),catalogRuntime:{},sessionRuntime:{beginNavigationIntent:()=>1,navigationIntentIsCurrent:()=>true},decorateSessions:x=>x,withoutRecordKey:(record,key)=>Object.fromEntries(Object.entries(record).filter(([k])=>k!==key))});
  Object.assign(state,slice,{selectSession:async(...args)=>selected.push(args)});return {state,opened,selected,reads};
 }
@@ -29,10 +29,12 @@ const policy=load('../electron/main/notification-policy.ts');
 function nativeFixture(mode,focused=false){
  class FakeNotification extends EventEmitter {static isSupported(){return true;}show(){if(mode==='throw')throw Error('test');queueMicrotask(()=>this.emit(mode==='fail'?'failed':'show',{},'test-error'));}}
  const handlers=new Map();const {registerNotificationIpc}=load('../electron/main/ipc/notification-ipc.ts',{'@asterdesk/shared':shared,'electron':{Notification:FakeNotification},'../notification-policy':policy});
- registerNotificationIpc({registrar:{handle:(name,fn)=>handlers.set(name,fn)},getHost:()=>null,getMainWindow:()=>({isDestroyed:()=>false,isVisible:()=>true,isFocused:()=>focused}),getViewingSessionId:()=>focused?'s':null,setViewingSessionId:()=>{},sendToRenderer:()=>{}});
+ const {createNativeNotificationDelivery}=load('../electron/main/native-notification-delivery.ts');
+ const delivery=createNativeNotificationDelivery({supported:()=>true,allowed:notice=>policy.shouldShowNativeNotification({...notice,windowVisible:true,windowFocused:focused,viewingSessionId:focused?'s':null}),create:()=>new FakeNotification(),activate:()=>{},log:()=>{}});
+ registerNotificationIpc({registrar:{handle:(name,fn)=>handlers.set(name,fn)},getHost:()=>null,setViewingSessionId:()=>{},showNativeNotification:delivery.show});
  const {IPC}=shared;return handlers.get(IPC.invoke.notificationShowNative);
 }
 test('native success requires show acknowledgement',async()=>{assert.deepEqual(await nativeFixture('show')({id:'n',sessionId:'s',title:'Test'}),{shown:true});});
 test('native asynchronous failure is not reported as success',async()=>{assert.deepEqual(await nativeFixture('fail')({id:'n',sessionId:'s',title:'Test'}),{shown:false,reason:'delivery-failed'});});
 test('native synchronous exception is not reported as success',async()=>{assert.deepEqual(await nativeFixture('throw')({id:'n',sessionId:'s',title:'Test'}),{shown:false,reason:'show-threw'});});
-test('focused interactive suppression is retained; task announcements still show',async()=>{const notify=nativeFixture('show',true);assert.deepEqual(await notify({id:'n',sessionId:'s',title:'Test',kind:'interactive'}),{shown:false});assert.deepEqual(await notify({id:'n',sessionId:'s',title:'Test',kind:'task'}),{shown:true});});
+test('focused interactive suppression is retained; task announcements still show',async()=>{const notify=nativeFixture('show',true);assert.deepEqual(await notify({id:'n',sessionId:'s',title:'Test',kind:'interactive'}),{shown:false,reason:'visible-interactive-request'});assert.deepEqual(await notify({id:'n',sessionId:'s',title:'Test',kind:'task'}),{shown:true});});

@@ -10,7 +10,11 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const edge=process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 function cssFile(file,seen=new Set()){
  if(seen.has(file))return '';seen.add(file);
- return readFileSync(file,'utf8').replace(/@import\s+["']([^"']+)["'][^;]*;/g,(_,spec)=>spec.startsWith('.')?cssFile(resolve(dirname(file),spec),seen):'');
+ return readFileSync(file,'utf8').replace(/@import\s+["']([^"']+)["'][^;]*;/g,(_,spec)=>{
+  if(spec.startsWith('.'))return cssFile(resolve(dirname(file),spec),seen);
+  const shared=/^@asterdesk\/chat-ui\/(sidebar|messages|prose|readability)\.css$/.exec(spec);
+  return shared?cssFile(resolve(root,`../../packages/chat-ui/src/${shared[1]}.css`),seen):'';
+ }).replace(/^@theme\s*\{/gm,':root {');
 }
 const css=cssFile(join(root,'src/styles/globals.css'));
 const editorSource=readFileSync(join(root,'src/features/chat/composer/editor.ts'),'utf8');

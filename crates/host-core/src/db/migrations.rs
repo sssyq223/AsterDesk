@@ -6,6 +6,8 @@ const TASK_RUNS_KEEP: i64 = 100;
 impl Database {
     pub(crate) fn boot_maintenance(&self) -> Result<()> {
         let now = now_ms();
+        self.conn.execute("UPDATE kv SET value_json = json_set(value_json, '$.phase', 'interrupted')
+            WHERE ns = 'session.compaction-progress.v1' AND json_extract(value_json, '$.phase') = 'running'", [])?;
         let _ = self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_turns_ended_at ON turns(ended_at DESC)",
             [],
@@ -896,17 +898,26 @@ pub(crate) fn migrate_v20_to_v21(conn: &Connection, path: &Path) -> Result<()> {
 pub(crate) fn migrate_v21_to_v22(conn: &Connection, path: &Path) -> Result<()> {
     let backup = create_migration_backup(conn, path, 21)?;
     let tx = conn.unchecked_transaction()?;
-    tx.execute_batch("CREATE TEMP TABLE memory_records_v21_backup AS SELECT * FROM memory_records;
+    tx.execute_batch(
+        "CREATE TEMP TABLE memory_records_v21_backup AS SELECT * FROM memory_records;
         DROP TRIGGER memory_records_ai;
         DROP TRIGGER memory_records_ad;
         DROP TRIGGER memory_records_au;
         DROP TABLE memory_records_fts;
-        DROP TABLE memory_records;")?;
+        DROP TABLE memory_records;",
+    )?;
     tx.execute_batch(MEMORY_SCHEMA)?;
-    tx.execute_batch("INSERT INTO memory_records SELECT * FROM memory_records_v21_backup;
-        DROP TABLE memory_records_v21_backup;")?;
+    tx.execute_batch(
+        "INSERT INTO memory_records SELECT * FROM memory_records_v21_backup;
+        DROP TABLE memory_records_v21_backup;",
+    )?;
     tx.pragma_update(None, "user_version", 22i64)?;
-    tx.commit().with_context(|| format!("commit daily memory migration; backup {} remains", backup.display()))?;
+    tx.commit().with_context(|| {
+        format!(
+            "commit daily memory migration; backup {} remains",
+            backup.display()
+        )
+    })?;
     Ok(())
 }
 

@@ -35,6 +35,15 @@ export type PluginAppearance = {
   locale: string;
   /** The active contributed theme, when the preference selects one. */
   pluginTheme: { id: string; base: "light" | "dark"; css: string } | null;
+  /**
+   * Accents for surfaces that say "an agent is driving this right now", so a
+   * plugin drawing its own chrome can match the app instead of hard-coding a
+   * colour. `strong` is the hand-over frame, `link` is the browser AI tab. Both
+   * derive from APPEARANCE_PRESETS; the neutral preset keeps the shipped pair.
+   */
+  agentAccent: { strong: string; link: string };
+  /** Literal user-bubble palette for text-free agent pointers. */
+  agentCursor?: { fill: string; stroke: string };
 };
 
 export const PLUGIN_PANEL_LOCALE_ARGUMENT_PREFIX = "--pi-plugin-panel-locale=";

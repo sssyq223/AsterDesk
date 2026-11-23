@@ -56,8 +56,9 @@ const HOST_PROXY_ALLOWED = new Set([
   // remain UI-only and must not be exposed through the model sidecar.
   "memory.settings.get",
   "session.get",
+  "session.getContext",
   "session.appendMessage",
-  "session.appendCompaction",
+  "session.appendCompaction", "session.setCompactionProgress",
   "session.replaceMessages",
   "workspace.get",
   "plans.enter",
@@ -66,6 +67,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "plans.abort",
   "project.instructions.resolve",
   "provider.resolveAuth",
+  "network.resolveProxy",
   "provider.resolveSubagentModel",
   "app.health",
   // Trusted extensions (D387): answered by the embedding host, plus the
@@ -113,6 +115,8 @@ export type SidecarLaunch = {
 
 export type AgentSidecarOptions = {
   launch: SidecarLaunch;
+  /** Pool-owned identity. undefined retains the standalone multi-session transport. */
+  sessionId?: string | null;
   /** Receives raw stderr text as it arrives; the embedding host owns redaction and logging. */
   onStderr: StderrHandler;
 };
@@ -126,6 +130,7 @@ export type AgentSidecarOptions = {
  */
 export class AgentSidecar {
   private child: ChildProcessWithoutNullStreams;
+  private readonly sessionId: string | null | undefined;
   private pending = new Map<
     string,
     {
@@ -154,6 +159,7 @@ export class AgentSidecar {
   // The embedding host registers this binding from the host-owned session
   // record immediately before starting a runtime turn.
   private projectInstructionRoots = new Map<string, string>();
+  private systemProxyResolver?: (url: string) => Promise<string>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
   // Vendor-account rows this session was launched with. The sidecar can only
@@ -163,12 +169,18 @@ export class AgentSidecar {
 
   constructor(options: AgentSidecarOptions) {
     const { launch, onStderr } = options;
+    this.sessionId = options.sessionId;
     this.child = spawn(launch.command, launch.args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: launch.env ?? process.env,
       ...(launch.cwd ? { cwd: launch.cwd } : {}),
     });
 
+    // Pipe failures are transport failures, never uncaught main-process errors.
+    this.child.stdin.on("error", (error) => {
+      this.closeTransport(error);
+      this.notifyExit({ code: null, signal: null, intentional: this.disposed });
+    });
     this.child.stderr.setEncoding("utf8");
     this.child.stderr.on("data", (text: string) => {
       if (!text) return;
@@ -315,6 +327,10 @@ export class AgentSidecar {
     this.projectInstructionRoots.delete(sessionId.trim());
   }
 
+  setSystemProxyResolver(resolve: (url: string) => Promise<string>): void {
+    this.systemProxyResolver = resolve;
+  }
+
   setVendorAuthResolver(resolver: VendorAuthResolver): void {
     this.vendorAuthResolver = resolver;
   }
@@ -358,6 +374,8 @@ export class AgentSidecar {
       // through the sidecar delivered the dialog twice with the full args
       // payload re-serialized across two extra stdio hops.
       if (method === "permissions.request") return;
+      const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
+      if (this.sessionId !== undefined && sessionId !== undefined && sessionId !== this.sessionId) return;
       const payload =
         JSON.stringify({
           jsonrpc: "2.0",
@@ -453,8 +471,36 @@ export class AgentSidecar {
           );
         }
         const params = (msg.params?.params ?? {}) as Record<string, unknown>;
+        // Provenance is bound by the parent transport, not chosen by a worker.
+        if (this.sessionId !== undefined) {
+          const source = msg.params?.sourceSessionId;
+          // Only RPC identity fields are ownership claims. Tool arguments may
+          // legitimately name a destination session for delegation.
+          const request = params.request !== null && typeof params.request === "object"
+            ? params.request as Record<string, unknown> : undefined;
+          const targets = [params.sessionId, request?.sessionId];
+          if (["session.get", "session.getContext", "session.rename"].includes(method)) targets.push(params.id);
+          if ((source !== undefined && source !== this.sessionId) ||
+              targets.some((target) => target !== undefined && target !== this.sessionId) ||
+              (this.sessionId === null && method !== "app.health" && method !== "workspace.get" && method !== "network.resolveProxy")) {
+            throw Object.assign(new Error("Host request belongs to another session"), {
+              code: -32000, data: { errorCode: "PERMISSION_DENIED" },
+            });
+          }
+        }
+        if (method === "network.resolveProxy") {
+          if (!this.systemProxyResolver) throw new Error("System proxy resolver unavailable");
+          if (typeof params.url !== "string" || params.url.length > 8192) throw new Error("Invalid proxy target URL");
+          const url = new URL(params.url);
+          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+            throw new Error("Invalid proxy target URL");
+          }
+          const result = await this.systemProxyResolver(url.href);
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+          return;
+        }
         if (this.assistantSessionResolver) {
-          await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, msg.params?.sourceSessionId);
+          await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, this.sessionId ?? msg.params?.sourceSessionId);
         }
         const requestedToolName = String(params.toolName ?? "");
         const planLocalTool =
@@ -630,6 +676,7 @@ export class AgentSidecar {
         }, timeoutMs);
         const pending = this.pending.get(id);
         if (pending) pending.timer = timer;
+        else clearTimeout(timer);
       }
     });
   }

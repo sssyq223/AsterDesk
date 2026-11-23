@@ -38,3 +38,26 @@ stable tool output so the model can distinguish it from a missing tool result.
   require a protocol version bump.
 - Aborting a turn completes the outstanding tool call with skipped values so a
   pending card cannot strand the runtime.
+
+
+## Sidebar attention indicator (2026-10-31)
+
+- Pending asktool requests are visible in the desktop sidebar even when another
+  session is selected. A right-aligned, localized confirmation capsule replaces
+  the running dot while either the ask queue or permission queue is nonempty.
+- Opening the session does not clear pending interaction. Answer, skip, decline,
+  cancellation and turn cleanup use the existing queue lifecycle; only an empty
+  pending queue restores the ordinary status. Multiple asks retain the capsule.
+- The capsule occupies the status dot's trailing guide (`right: 4px`), stays
+  visible on hover/focus of the row, and shares the existing row renderer across
+  pinned, project and temporary sessions. The assistant entry uses the same
+  status resolver. No new durable state or permission grant is introduced.
+- The capsule sits out of flow on the same 4px inset as the running dot, so it
+  lands where the dot would have been rather than trailing the title, and the row
+  reserves its width on the title so a long title ellipsizes before it. The row's
+  24px actions slot keeps its position, so hovering reveals the session menu
+  without shifting it; the capsule fades out for that moment (mirroring how the
+  dot yields the edge) and returns when the pointer leaves, including when a
+  blurred window keeps `:hover` latched. The status resolver returns a single
+  value and prefers pending interaction, so the dot and the capsule never
+  co-exist on one row.

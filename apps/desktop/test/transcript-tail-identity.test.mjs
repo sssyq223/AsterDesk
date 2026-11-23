@@ -6,7 +6,7 @@ import ts from "typescript";
 const source = readFileSync(new URL("../src/features/chat/transcript/AssistantTurn.tsx", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("AssistantTurn.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const keySource = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "transcriptEntryKey").getText(parsed);
-const tailSource = parsed.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => declaration.name.getText(parsed) === "TranscriptTail")).getText(parsed);
+const tailSource = parsed.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => declaration.name.getText(parsed) === "TranscriptRow")).getText(parsed);
 const exports = {};
 const requireStub = (id) => {
   assert.equal(id, "react/jsx-runtime");
@@ -15,7 +15,7 @@ const requireStub = (id) => {
 new Function("require", "exports", "memo", "TranscriptEntryView", ts.transpileModule(keySource + tailSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText)(requireStub, exports, (component) => component, function TranscriptEntryView() {});
-const render = (entry) => exports.TranscriptTail({ entry, isRunning: true, isActive: true });
+const render = (entry) => exports.TranscriptRow({ entry, isRunning: true, isActive: true });
 
 test("tail identity isolates three consecutive turns while preserving same-turn streaming state", () => {
   let mounted;

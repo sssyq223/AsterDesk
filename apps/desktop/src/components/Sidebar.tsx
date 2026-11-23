@@ -18,7 +18,9 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
+import { unreadAssistantReports } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
+import { visibleAfterSessionDeletion } from "../lib/session-deletion";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
 import {
@@ -239,7 +241,6 @@ export function Sidebar({
   onToggleSidebar,
   onNewTask,
   onOpenSearch,
-  onOpenGitWorkspace,
   sidebarToggleShortcut,
   sidebarWidth,
   widthMax = SIDEBAR_WIDTH_MAX,
@@ -252,7 +253,6 @@ export function Sidebar({
   onToggleSidebar: () => void;
   onNewTask: () => void;
   onOpenSearch: () => void;
-  onOpenGitWorkspace?: () => void;
   sidebarToggleShortcut: string;
   sidebarWidth: number;
   widthMax?: number;
@@ -263,7 +263,9 @@ export function Sidebar({
   onAnimationEnd?: ReactAnimationEventHandler<HTMLElement>;
 }) {
   const { t } = useTranslation();
-  const sessions = useAppStore((s) => s.sessions);
+  const allSessions = useAppStore((s) => s.sessions);
+  const sessionDeletionStates = useAppStore((s) => s.sessionDeletionStates);
+  const sessions = useMemo(() => visibleAfterSessionDeletion(allSessions, sessionDeletionStates), [allSessions, sessionDeletionStates]);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectingSessionId = useAppStore((s) => s.selectingSessionId);
   const workspace = useAppStore((s) => s.workspace);
@@ -279,7 +281,10 @@ export function Sidebar({
   const projectSort = useAppStore((s) => s.projectSort);
   const runningSessions = useAppStore((s) => s.runningSessions);
   const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
+  const notifications = useAppStore((s) => s.notifications);
+  const openAssistantSession = useAppStore((s) => s.openAssistantSession);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
+  const pendingAsks = useAppStore((s) => s.pendingAsks);
   const setPage = useAppStore((s) => s.setPage);
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
@@ -288,6 +293,10 @@ export function Sidebar({
   const [assistantOpening, setAssistantOpening] = useState(false);
   const [assistantSessionId, setAssistantSessionId] = useState<string>();
   const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const assistantReportCount = useMemo(
+    () => unreadAssistantReports(notifications, assistantSessionIds).length,
+    [notifications, assistantSessionIds],
+  );
   useEffect(() => {
     let disposed = false;
     let revision = 0;
@@ -311,6 +320,7 @@ export function Sidebar({
   const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
   const forkSessionAction = useAppStore((s) => s.forkSession);
+  const pendingForkSessionIds = useAppStore((s) => s.pendingForkSessionIds);
   const openProject = useAppStore((s) => s.openProject);
   const refreshProject = useAppStore((s) => s.refreshProject);
   const clearProject = useAppStore((s) => s.clearProject);
@@ -540,15 +550,12 @@ export function Sidebar({
 
   const openAssistantChat = async () => {
     if (assistantOpeningRef.current) return;
-
-
     assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
     try {
-      const source = await api.assistantOpen();
-      setAssistantSessionId(source.sessionId);
-      setAssistantSessionIds(ids => new Set([...ids, source.sessionId]));
-      await selectSession(source.sessionId);
-      setPage("chat");
+      const sessionId = await openAssistantSession();
+      if (!sessionId) return;
+      setAssistantSessionId(sessionId);
+      setAssistantSessionIds(ids => new Set([...ids, sessionId]));
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
   };
@@ -1089,9 +1096,14 @@ export function Sidebar({
     selected: page === "chat" && activeSessionId === assistantSessionId,
     outcome: sessionOutcomes[assistantSessionId],
     hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,
+    hasPendingAsk: (pendingAsks[assistantSessionId]?.length ?? 0) > 0,
   }) : null;
 
   const renderSessionStatus = (status: SidebarSessionStatus) => {
+    if (status === "confirmation" || status === "permission") {
+      const label = t("nav.sessionAwaitingConfirmation", { defaultValue: "Pending confirmation" });
+      return <span className="thread-item-confirmation" aria-label={label} title={label}>{label}</span>;
+    }
     const labelKey =
       status === "running"
         ? "nav.sessionRunning"
@@ -1161,8 +1173,11 @@ export function Sidebar({
         });
         return true;
       }
+      // A revisit of the active row does not change the draft owner.
+      if (useAppStore.getState().activeSessionId === session.id) {
+        document.querySelector<HTMLElement>('.chat-surface .composer-input[contenteditable="true"]')?.focus({ preventScroll: true });
+      }
       await selectSession(session.id);
-      focusComposer();
       return true;
     } catch (error) {
       reportError(error);
@@ -1219,8 +1234,8 @@ export function Sidebar({
       const known = useAppStore.getState().sessions.some((session) => session.id === sessionId);
       if (!known) {
         const detail = await api.getSession(sessionId, {
-          messageLimit: 1, contentLimit: 64 * 1024,
-          toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+          conversationLimit: 10, contentLimit: 64 * 1024,
+          toolContentLimit: 4096,
         });
         if (!detail.session) {
           reportError(new Error(t("sessionCollaboration.sessionMissing")));
@@ -1341,7 +1356,10 @@ export function Sidebar({
       : undefined;
     try {
       await deleteSessionAction(session.id);
-      if (wasActive) {
+      const current = useAppStore.getState();
+      // A slow cleanup must not navigate away from a conversation the user
+      // opened while the deletion was pending.
+      if (wasActive && !current.activeSessionId && !current.selectingSessionId && current.page === "chat") {
         if (next) await selectProjectSession(next);
         else await newSession({ projectPath: session.projectPath ?? null });
       }
@@ -1413,12 +1431,8 @@ export function Sidebar({
 
   const forkSession = async (session: SessionSummary) => {
     closeMenus(false);
-    try {
-      await forkSessionAction(session.id);
-      focusComposer();
-    } catch (error) {
-      reportError(error);
-    }
+    // The store owns feedback and navigation; do not steal focus after a slow fork.
+    await forkSessionAction(session.id);
   };
 
   const copyConversationId = async (session: SessionSummary) => {
@@ -1685,6 +1699,7 @@ export function Sidebar({
       selected: active,
       outcome: sessionOutcomes[session.id],
       hasPendingPermission,
+      hasPendingAsk: (pendingAsks[session.id]?.length ?? 0) > 0,
     });
     return (
       <div
@@ -1725,7 +1740,6 @@ export function Sidebar({
           );
         }}
       >
-        {status ? renderSessionStatus(status) : null}
         <button
           type="button"
           className="thread-item-main"
@@ -1776,6 +1790,7 @@ export function Sidebar({
             ) : null}
           />
         </button>
+        {status ? renderSessionStatus(status) : null}
         <div className="sidebar-row-actions">
           <TooltipButton
             type="button"
@@ -2116,11 +2131,13 @@ export function Sidebar({
                 type="button"
                 role="menuitem"
                 data-action="fork-session"
-                disabled={Boolean(runningSessions[session.id])}
+                disabled={Boolean(runningSessions[session.id] || pendingForkSessionIds[session.id])}
+                title={t(pendingForkSessionIds[session.id] ? "chat.forkPending" : runningSessions[session.id] ? "errors.AGENT_BUSY" : "nav.createBranch")}
+                aria-busy={Boolean(pendingForkSessionIds[session.id])}
                 onClick={() => void forkSession(session)}
               >
                 <IconBranch size={14} />
-                {t("nav.createBranch")}
+                {t(pendingForkSessionIds[session.id] ? "chat.forkPending" : "nav.createBranch")}
               </button>
             ) : null}
             {settings?.developerMode === true ? (
@@ -2299,6 +2316,7 @@ export function Sidebar({
         </button>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
+            {assistantReportCount > 0 ? <span className="assistant-report-unread" aria-label={t("notifications.assistantReportUnread", { count: assistantReportCount })}>{assistantReportCount > 99 ? "99+" : assistantReportCount}</span> : null}
             {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
           <AssistantMenu operationBusy={assistantOpening}
             beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}

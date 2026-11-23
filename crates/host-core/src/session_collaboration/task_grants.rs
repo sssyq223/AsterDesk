@@ -62,7 +62,10 @@ fn active(db: &Database, grant: &Grant) -> Result<()> {
         return Err(anyhow!("PERMISSION_DENIED: task grant revoked or expired"));
     }
     permissions::check_target(db, &grant.source_session_id, &grant.permission_ceiling)?;
-    if !(grant.plugin_id == DESKTOP_ASSISTANT && crate::assistant_identity::is_assistant(db, &grant.source_session_id)?) && session_scope(db, &grant.source_session_id)?.0 != grant.project_path {
+    if !(grant.plugin_id == DESKTOP_ASSISTANT
+        && crate::assistant_identity::is_assistant(db, &grant.source_session_id)?)
+        && session_scope(db, &grant.source_session_id)?.0 != grant.project_path
+    {
         return Err(anyhow!("PERMISSION_DENIED: source workspace changed"));
     }
     Ok(())
@@ -99,9 +102,19 @@ fn create(db: &Database, input: &Value) -> Result<Value> {
 // Only the trusted desktop IPC adapter calls this Host RPC; never a plugin operation.
 fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
-    let turn = if desktop { "" } else { string(input, "sourceTurnId", 256)? };
-    let plugin = if desktop { DESKTOP_ASSISTANT } else { string(input, "pluginId", 256)? };
-    if !desktop && plugin == DESKTOP_ASSISTANT { return Err(anyhow!("PERMISSION_DENIED: reserved desktop principal")); }
+    let turn = if desktop {
+        ""
+    } else {
+        string(input, "sourceTurnId", 256)?
+    };
+    let plugin = if desktop {
+        DESKTOP_ASSISTANT
+    } else {
+        string(input, "pluginId", 256)?
+    };
+    if !desktop && plugin == DESKTOP_ASSISTANT {
+        return Err(anyhow!("PERMISSION_DENIED: reserved desktop principal"));
+    }
     let task = string(input, "taskId", 128)?;
     let provider = string(input, "providerId", 256)?;
     let model = string(input, "modelId", 512)?;
@@ -140,17 +153,29 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     permissions::check_target(db, source, &ceiling)?;
     let source_project = session_scope(db, source)?.0;
     let path = if let Some(path) = input.get("projectPath").and_then(Value::as_str) {
-        if !desktop || !crate::assistant_identity::is_assistant(db, source)? { return Err(anyhow!("PERMISSION_DENIED: task project override requires trusted assistant authorization")); }
+        if !desktop || !crate::assistant_identity::is_assistant(db, source)? {
+            return Err(anyhow!(
+                "PERMISSION_DENIED: task project override requires trusted assistant authorization"
+            ));
+        }
         let resolved = std::fs::canonicalize(path)?;
-        let canonical = canonical_project_path(&resolved.to_string_lossy()).ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
-        if !resolved.is_dir() || !db.list_projects()?.iter().any(|p| {
-            canonical_project_path(&p.path).as_ref() == Some(&canonical)
-                || worktree::same_registered_repository(&resolved, std::path::Path::new(&p.path))
-        }) {
+        let canonical = canonical_project_path(&resolved.to_string_lossy())
+            .ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
+        if !resolved.is_dir()
+            || !db.list_projects()?.iter().any(|p| {
+                canonical_project_path(&p.path).as_ref() == Some(&canonical)
+                    || worktree::same_registered_repository(
+                        &resolved,
+                        std::path::Path::new(&p.path),
+                    )
+            })
+        {
             return Err(anyhow!("PERMISSION_DENIED: task workspace is not a registered project or verified Git worktree"));
         }
         canonical
-    } else { source_project };
+    } else {
+        source_project
+    };
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
     if let Some(id) = existing {
         let grant = get(db, &id)?;
@@ -216,12 +241,22 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
         // Idempotent replay has already returned above. Only a new delivery
         // needs an idle target; never enqueue over another in-flight task.
         let status = super::projections::status(db, target_id)?;
-        if !matches!(status.as_str(), "idle" | "completed" | "failed" | "cancelled") {
-            return Err(anyhow!("SESSION_BUSY: selected work session is busy; confirm another session"));
+        if !matches!(
+            status.as_str(),
+            "idle" | "completed" | "failed" | "cancelled"
+        ) {
+            return Err(anyhow!(
+                "SESSION_BUSY: selected work session is busy; confirm another session"
+            ));
         }
         super::send_record_with_hops(db, &args, target_id, "task", Some(grant.remaining_hops))?
     } else {
-        let result = super::spawn_record(db, &args, Some(grant.remaining_hops), Some(&grant.project_path))?;
+        let result = super::spawn_record(
+            db,
+            &args,
+            Some(grant.remaining_hops),
+            Some(&grant.project_path),
+        )?;
         repository::get(db, string(&result["message"], "id", 256)?)?
             .ok_or_else(|| anyhow!("NOT_FOUND: spawned task delivery"))?
     };

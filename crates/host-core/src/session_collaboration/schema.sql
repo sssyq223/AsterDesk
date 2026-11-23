@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_session_collaboration_target
   ON session_collaboration_messages(target_session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_session_collaboration_source
   ON session_collaboration_messages(source_session_id, created_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_session_collaboration_turn
+CREATE INDEX IF NOT EXISTS idx_session_collaboration_turn
   ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_session_collaboration_receipt
   ON session_collaboration_messages(reply_to_message_id) WHERE kind = 'completion';

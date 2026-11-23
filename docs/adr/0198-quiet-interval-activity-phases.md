@@ -25,7 +25,10 @@ Extend `AgentActivity` so every user-visible quiet interval has a named
 phase, and enrich `waiting-subagents` with a live snapshot of running
 targets:
 
-1. `starting` is rendered instead of generic `Working…`.
+1. Updated 2026-11-05: initial prompt preparation uses `waiting-model` with
+   the same label, icon and clock as the first provider wait. Issuing the
+   request does not reset that clock. Legacy `starting` payloads render as
+   `waiting-model`; the separate startup label is retired.
 2. `preparing` covers the gap after a tool batch and before the next
    provider request.
 3. `compacting` covers an in-progress checkpoint and carries the reason

@@ -16,16 +16,8 @@
   .plugins-row-controls {
     align-self: flex-start;
   }
-
-  /*
-   * The conversation minimap is positioned on the transcript's left edge.
-   * When the desktop pane is narrow, the transcript must reserve that rail or
-   * its markers sit on top of the first characters of every row.
-   */
-  .thread-content {
-    padding-inline-start: 34px;
-  }
 }
+
 
 /* The work panel is a second desktop column.  In that layout the window can
  * still be wide while the conversation's own container is only 450px wide,
@@ -43,15 +35,12 @@
   .plugins-row-controls {
     align-self: flex-start;
   }
-
-  .thread-content {
-    padding-inline-start: 34px;
-  }
 }
 
 
-/* The transcript reserves the minimap rail on narrow panes. Keep the docked
- * composer on the same horizontal band so message and input edges remain exact. */
+/* The docked composer keeps its own 20px side rails. The transcript now uses
+ * the identical band (`min(100% - 40px, cap)`), so message and input edges stay
+ * exact at every pane width, including under a squeezed work panel. */
 @container main-pane (max-width: 760px) {
   .composer-dock-docked {
     padding-inline: 20px;

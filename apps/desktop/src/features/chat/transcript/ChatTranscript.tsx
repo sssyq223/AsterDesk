@@ -3,9 +3,10 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
-import { memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
+import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
@@ -24,7 +25,7 @@ import {
   RunActivityIndicator,
 
 } from "./ActivityGroup";
-import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
+import { TranscriptRow, transcriptEntryKey, useSettledTranscriptRows } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import {
@@ -46,6 +47,7 @@ import { TurnProcessTimingContext, TurnProcessDisclosureContext, type TurnProces
 import {
   firstTurnRequest,
   projectRuntimeTurnTimings,
+  requestOwnsRuntimeTurn,
   projectTurnProcess,
   turnProcessStepCount,
   type RuntimeTurnTiming,
@@ -54,6 +56,8 @@ import {
 type ChatTranscriptProps = {
   sessionId: string | undefined;
   messages: UiMessage[];
+  /** Physical page progress before assistant-only presentation filtering. */
+  historyPageHead?: string;
   hasMoreBefore?: boolean;
   onLoadOlder?: () => Promise<void>;
   isRunning: boolean;
@@ -74,7 +78,7 @@ type ChatTranscriptProps = {
   onLoadNewer?: () => Promise<void>;
   onReturnToLatest?: () => void;
   navigationLoading?: boolean;
-  /** Initial durable history read, rendered by the same stable veil as layout settling. */
+  /** Initial durable history read; only an empty cold entry conceals its rows. */
   sessionLoading?: boolean;
   /** Whether the pane belongs to a session with durable history. */
   settleInitial?: boolean;
@@ -93,9 +97,11 @@ export const ChatTranscript = memo(function ChatTranscript(
   const visibleMessages = useMemo(() => assistantVisibleMessages(props.messages, assistant), [assistant, props.messages]);
   return (
     <AssistantPresentationContext.Provider value={assistant}>
-    <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
+    <ToolDetailSessionContext.Provider value={props.sessionId}>
     <TranscriptMenuProvider>
-      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
+      <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
+        {assistant ? <TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} />}
+      </AssistantTimeProvider>
     </TranscriptMenuProvider>
     </ToolDetailSessionContext.Provider>
     </AssistantPresentationContext.Provider>
@@ -105,6 +111,7 @@ export const ChatTranscript = memo(function ChatTranscript(
 function TranscriptBody({
   sessionId,
   messages,
+  historyPageHead,
   hasMoreBefore = false,
   onLoadOlder,
   isRunning,
@@ -203,14 +210,22 @@ function TranscriptBody({
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
-  const timingRef = useRef<{ sessionId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
+  const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
-    timingRef.current.timings, readingWindow ? undefined : request,
+    // Idle history must not seed a pending clock for a later background turn.
+    timingRef.current.timings, readingWindow || !transcriptRunning ? undefined : request,
     transcriptRunning ? runtimeTurnId : undefined, latestTurnResult,
     transcriptRunning ? runtimeTurnStartedAt : undefined,
+    messages, timingRef.current.requestId,
   );
-  // Lives above Tail/History: moving a turn between them remounts its row.
+  if (!readingWindow && transcriptRunning) timingRef.current.requestId = request?.id;
+  // Keep the live lane/runway mounted, but do not move an old runtime phase
+  // under a new prompt whose turn identity has not been acknowledged yet.
+  const requestOwnsRuntime = requestOwnsRuntimeTurn(
+    request ? timingRef.current.timings.get(request.id) : undefined, runtimeTurnId,
+  );
+  // Disclosure choices also survive navigation and history page replacement.
   const disclosuresRef = useRef<{ sessionId?: string; choices: TurnProcessDisclosures }>({ sessionId, choices: new Map() });
   if (disclosuresRef.current.sessionId !== sessionId) disclosuresRef.current = { sessionId, choices: new Map() };
   const {
@@ -226,6 +241,7 @@ function TranscriptBody({
     minimapMessages,
     hasEarlierHistory,
     transcriptOverlayCovering,
+    coldEntryLoading,
     handleScroll,
     revealEarlierHistory,
     jumpToLatest,
@@ -233,6 +249,7 @@ function TranscriptBody({
   } = useTranscriptScroll({
     sessionId,
     messages,
+    historyPageHead,
     compactions,
     hasMoreBefore,
     onLoadOlder,
@@ -249,8 +266,7 @@ function TranscriptBody({
     searchTarget,
     readingWindow,
   });
-  // Keep the renderer's existing veil contract while extending it to cover
-  // the initial durable read as well as the post-mount settle pass.
+  // Preparation gates floating controls on warm entries too, never their body.
   const veilCovering = transcriptOverlayCovering;
 
   const lastEntry = tailEntry;
@@ -285,19 +301,28 @@ function TranscriptBody({
     lastTurnPart?.kind === "message" &&
     lastTurnPart.message.status === "streaming" &&
     Boolean((lastTurnPart.message.content || "").trim());
-  const specializedActivity = agentActivity;
+  const specializedActivity = requestOwnsRuntime ? agentActivity : undefined;
   const hasSpecializedActivity = specializedActivity !== undefined;
   // A reconnect is transient: the phase row reports the attempt while it is
   // happening and empties as soon as the provider resumes, so the resumed
   // thinking/answer continues where the reconnect text was. A retry outranks
   // tool activity — a provider that dropped mid-batch must still say so.
   const reconnecting =
-    agentActivity?.phase === "retrying" ||
-    (agentActivity?.phase === "waiting-model" &&
-      agentActivity.retryAttempt !== undefined);
+    specializedActivity?.phase === "retrying" ||
+    (specializedActivity?.phase === "waiting-model" &&
+      specializedActivity.retryAttempt !== undefined);
+  // A final text/tool event can beat the status update that clears waiting.
+  // A later retry still owns its slot above any output from the old attempt.
+  const outputAt = lastTurnPart?.kind === "activity" && activeToolGroup
+    ? lastTurnPart.items.at(-1)?.message.createdAt
+    : lastTurnPart?.kind === "message" && lastTurnPart.message.role === "assistant" &&
+      lastTurnPart.message.content.trim() ? lastTurnPart.message.createdAt : undefined;
+  const waitingReplaced = specializedActivity?.phase === "waiting-model" &&
+    outputAt !== undefined && Date.parse(outputAt) >= specializedActivity.since;
   const showRunActivity =
     transcriptRunning &&
     hasSpecializedActivity &&
+    !waitingReplaced &&
     !pendingPermission &&
     !askPending &&
     !approvalPending &&
@@ -311,6 +336,7 @@ function TranscriptBody({
   // the composer. The Composer mode chip keeps pulsing for the turn.
   const showPlanning =
     transcriptRunning &&
+    requestOwnsRuntime &&
     planningState === "planning" &&
     !approvalPending &&
     !pendingPermission &&
@@ -350,7 +376,9 @@ function TranscriptBody({
   // of this lane prevents recovery/compaction rows from appearing beside the
   // elapsed header and then shifting the answer when that phase changes.
   // Planning keeps its existing goal slot for now.
-  const processRuntimePhase = showRunActivity && specializedActivity
+  const compactionHasOwnRow = specializedActivity?.phase === "compacting" &&
+    compactions?.some(mark => mark.phase === "running");
+  const processRuntimePhase = showRunActivity && specializedActivity && !compactionHasOwnRow
     ? <RunActivityIndicator activity={specializedActivity} />
     : null;
   // The live phase is the only reconnect surface: nothing is latched past the
@@ -385,6 +413,21 @@ function TranscriptBody({
       </div>
     </div>
   )) : null;
+
+  const historyRows = useSettledTranscriptRows(historyEntries, transcriptRunning);
+  const afterRows = useSettledTranscriptRows(tailAfterEntries, transcriptRunning);
+  const terminalTiming = !readingWindow && !transcriptRunning &&
+    tailEntry?.kind === "assistant-error" &&
+    latestTurnResult?.status === "failed" &&
+    request &&
+    Number.isFinite(timingRef.current.timings.get(request.id)?.endedAt) ? (
+    <div className="transcript-runtime-timing transcript-terminal-timing" aria-label={t("chat.turnFailed")}>
+      <TurnProcessLabel
+        timing={timingRef.current.timings.get(request.id) ?? {}}
+        status="failed"
+      />
+    </div>
+  ) : null;
 
   /*
     The background menu answers the right-clicks no row claimed: the space below
@@ -428,21 +471,17 @@ function TranscriptBody({
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
     >
-      {/* The minimap measures row positions against a rendered scroller. A
-        * hidden pane has none, so measuring there would cache junk offsets and
-        * reuse them on reveal. It is out of flow and re-measures on mount, so
-        * leaving it out while hidden costs nothing. It also waits for the
-        * settle veil to lift: mounting it against still-moving rows would cache
-        * offsets the settled layout no longer matches. */}
-      {paneVisible && !veilCovering ? (
-        <ConversationMinimap
-          scrollRef={scrollRef}
-          messages={minimapMessages}
-          hasEarlier={hasEarlierHistory}
-          loadingEarlier={loadingOlder}
-          onRevealEarlier={revealEarlierHistory}
-        />
-      ) : null}
+      {/* Retain the rail alongside its pane. Recreating hundreds of markers on
+        * every reveal invalidates layout immediately after the scroll owner has
+        * measured it. Inactive rails disconnect observers and never read geometry. */}
+      <ConversationMinimap
+        active={paneVisible && !veilCovering}
+        scrollRef={scrollRef}
+        messages={minimapMessages}
+        hasEarlier={hasEarlierHistory}
+        loadingEarlier={loadingOlder}
+        onRevealEarlier={revealEarlierHistory}
+      />
       {paneVisible && !veilCovering ? (
         <SideAskMinimap sessionId={sessionId} scrollRef={scrollRef} />
       ) : null}
@@ -454,8 +493,12 @@ function TranscriptBody({
         onScroll={handleScroll}
         role="log"
         aria-live="polite"
+        aria-busy={coldEntryLoading || undefined}
       >
         <div className="thread-content" ref={contentRef}>
+          {coldEntryLoading ? (
+            <div className="transcript-cold-entry-loading" role="status">{t("chat.loadingSession")}</div>
+          ) : null}
           <div
             ref={historyBoundaryRef}
             className="transcript-history-loading"
@@ -465,41 +508,23 @@ function TranscriptBody({
           >
             {loadingOlder ? t("chat.loadingEarlierMessages") : null}
           </div>
-          <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
-          {!readingWindow && !transcriptRunning &&
-          tailEntry?.kind === "assistant-error" &&
-          latestTurnResult?.status === "failed" &&
-          request &&
-          Number.isFinite(timingRef.current.timings.get(request.id)?.endedAt) ? (
-            <div className="transcript-runtime-timing transcript-terminal-timing" aria-label={t("chat.turnFailed")}>
-              <TurnProcessLabel
-                timing={timingRef.current.timings.get(request.id) ?? {}}
-                status="failed"
+          {[
+            ...historyRows,
+            <Fragment key="status:before-tail">
+              {terminalTiming}
+              {runtimeStatusBeforeError ? runtimeStatusRow : null}
+            </Fragment>,
+            tailEntry ? (
+              <TranscriptRow key={`row:${transcriptEntryKey(tailEntry)}`} entry={tailEntry}
+                isRunning={tailEntry.kind === "message" && transcriptRunning}
+                isActive={hasAssistantTail && transcriptRunning}
+                runtimePhase={hasAssistantTail && !promptAfterTail && processRuntimePhase ? processRuntimePhase : undefined}
               />
-            </div>
-          ) : null}
-          {runtimeStatusBeforeError ? runtimeStatusRow : null}
-          {tailEntry && tailEntry.kind !== "assistant-turn" ? (
-            <TranscriptTail
-              entry={tailEntry}
-              isRunning={transcriptRunning}
-              isActive={false}
-            />
-          ) : null}
-          {runtimeStatusLane && !runtimeStatusDocked && !runtimeStatusBeforeError
-            ? runtimeStatusRow
-            : null}
-          {tailEntry?.kind === "assistant-turn" ? (
-            <TranscriptTail
-              entry={tailEntry}
-              isRunning={transcriptRunning}
-              isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimePhase={promptAfterTail ? null : processRuntimePhase}
-            />
-          ) : null}
-          {tailAfterEntries.length > 0 ? (
-            <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
-          ) : null}
+            ) : null,
+            runtimeStatusLane && !runtimeStatusDocked && !runtimeStatusBeforeError
+              ? <Fragment key="status:after-tail">{runtimeStatusRow}</Fragment> : null,
+            ...afterRows,
+          ]}
           {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}
           {runtimeStatusDocked ? (assistant ? null : (
             <div
@@ -543,7 +568,7 @@ function TranscriptBody({
           ) : null}
         </div>
       </div>
-      {navigationLoading ? (
+      {navigationLoading && !coldEntryLoading ? (
         <div className="transcript-navigation-loading" role="status">{t("chat.loadingSession")}</div>
       ) : null}
       {showJump && !veilCovering ? (

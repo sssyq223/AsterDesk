@@ -1,10 +1,12 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
+import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
   boundTranscriptToConversationPage,
+  preserveTranscriptPaintAhead,
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
-import { prepareTranscriptAction } from "../runtime/transcript-action";
 import type {
   Mode,
   PlanProposal,
@@ -133,6 +135,44 @@ export function createSessionSlice({
   | "abortSession"
   | "retryNow"
 > {
+  // Claim synchronously, before navigation or IPC, across every fork entry point.
+  const pendingForks = new Map<string, symbol>();
+  function beginFork(id: string | undefined): (() => void) | undefined {
+    const state = get();
+    if (!id || !state.sessions.some((session) => session.id === id)) {
+      state.showToast(i18n.t("errors.sessionNotFound"), { variant: "error" });
+      return;
+    }
+    if (pendingForks.has(id)) {
+      state.showToast(i18n.t("chat.forkPending"), { variant: "info" });
+      return;
+    }
+    if (state.runningSessions[id] || state.agentStatuses[id]?.isRunning ||
+        (state.activeSessionId === id && state.isRunning)) {
+      state.showToast(i18n.t("errors.AGENT_BUSY"), { variant: "info" });
+      return;
+    }
+    const token = Symbol(id);
+    pendingForks.set(id, token);
+    set((current) => ({ pendingForkSessionIds: { ...current.pendingForkSessionIds, [id]: true } }));
+    state.showToast(i18n.t("chat.forkPending"), { variant: "info" });
+    return () => {
+      if (pendingForks.get(id) !== token) return;
+      pendingForks.delete(id);
+      set((current) => ({ pendingForkSessionIds: withoutRecordKey(current.pendingForkSessionIds, id) }));
+    };
+  }
+
+  function reportForkError(error: unknown): void {
+    const code = (error as { code?: string; errorCode?: string })?.code ??
+      (error as { errorCode?: string })?.errorCode;
+    const message = code === "AGENT_BUSY" || code === "CONFLICT"
+      ? i18n.t("errors.AGENT_BUSY")
+      : code === "NOT_FOUND"
+        ? i18n.t("chat.forkTargetMissing")
+        : error instanceof Error ? error.message : String(error);
+    get().showToast(message, { variant: "error" });
+  }
   async function forkAssistantMessageIntoBranch(
     messageId: string,
     sideAsk: boolean,
@@ -140,18 +180,19 @@ export function createSessionSlice({
     selectedText?: string,
     displayQuestion?: string,
   ): Promise<boolean> {
-    const intent = runtime.beginNavigationIntent();
-    const state = await prepareTranscriptAction({ get, set }, runtime, messageId);
-    if (!state || !runtime.navigationIntentIsCurrent(intent)) return false;
+    const state = get();
     const sessionId = state.activeSessionId;
-    if (!sessionId || state.runningSessions[sessionId]) return false;
-    const message = state.messages.find((candidate) => candidate.id === messageId);
-    const source = state.sessions.find((session) => session.id === sessionId);
-    if (!message || message.role !== "assistant" || !source) return false;
-    const sideAskQuestion = question?.trim();
-    if (sideAsk && !sideAskQuestion) return false;
-
+    const release = beginFork(sessionId);
+    if (!release || !sessionId) return false;
     try {
+      const message = state.messages.find((candidate) => candidate.id === messageId);
+      const source = state.sessions.find((session) => session.id === sessionId);
+      if (!message || message.role !== "assistant" || !source) {
+        throw new Error(i18n.t("chat.forkTargetMissing"));
+      }
+      const sideAskQuestion = question?.trim();
+      if (sideAsk && !sideAskQuestion) throw new Error(i18n.t("chat.forkTargetMissing"));
+      const intent = runtime.beginNavigationIntent();
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
       const sideAskParent = sideAsk
         ? {
@@ -183,7 +224,7 @@ export function createSessionSlice({
       // conversation.
       persistCurrentSidebar();
       const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
-      if (accepted) {
+      if (accepted && runtime.navigationIntentIsCurrent(intent)) {
         set({
           sideAskPanelTarget: {
             sessionId,
@@ -197,11 +238,10 @@ export function createSessionSlice({
       }
       return accepted;
     } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : String(error),
-        errorCode: (error as { code?: string })?.code ?? null,
-      });
+      reportForkError(error);
       return false;
+    } finally {
+      release();
     }
   }
 
@@ -221,7 +261,7 @@ export function createSessionSlice({
       }
       return {
         sessionMeta,
-        sessions: decorateSessions(result.sessions, sessionMeta),
+        sessions: decorateSessions(visibleAfterSessionDeletion(result.sessions, state.sessionDeletionStates), sessionMeta),
       };
     });
     if (importedSideAskMeta) persistCurrentSidebar();
@@ -330,8 +370,7 @@ export function createSessionSlice({
         conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
         toolContentLimit: 4096,
-        historyByteBudget: 512 * 1024,
-        historyRecordBudget: 256,
+        foldedToolDetails: true,
       });
     },
 
@@ -340,6 +379,48 @@ export function createSessionSlice({
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
       const runningAtSelection = stateAtStart.runningSessions[id] === true;
+      // A retained pane already owns its rows, reading cursor and scroll state.
+      // Revalidate its durable tail without turning navigation into cold entry.
+      const warmSelection = stateAtStart.retainedSessionIds.includes(id) && Boolean(
+        (stateAtStart.activeSessionId === id ? stateAtStart.messages : stateAtStart.retainedTranscripts[id])?.length,
+      );
+      // Start the read with the page, not from a post-paint composer effect.
+      // Never wait for it: a stalled context reader must not conceal ready rows.
+      let contextSource = stateAtStart.sessions.find(session => session.id === id);
+      // History navigation can precede list hydration. In that case defer the
+      // status read until the detail establishes identity; do not guess a source.
+      let detailContextSource: SessionSummary | undefined;
+      const contextStatusAtStart = stateAtStart.agentStatuses[id];
+      let preparedContext: Awaited<ReturnType<typeof api.getStatus>>["status"] | undefined;
+      let committedMessages = stateAtStart.activeSessionId === id ? stateAtStart.messages : undefined;
+      let contextInvalidated = false;
+      let pageCommitted = false;
+      const contextPatch = (state: AppState) => {
+        const current = state.sessions.find(session => session.id === id) ?? detailContextSource;
+        const mark = state.sessionCompactions[id]?.findLast(mark => !mark.phase);
+        if (!preparedContext || !contextSource || !current ||
+          contextInvalidated || !runtime.navigationIntentIsCurrent(intent) ||
+          state.agentStatuses[id] !== contextStatusAtStart ||
+          state.runningSessions[id] || runningAtSelection ||
+          contextStatusAtStart?.isRunning || contextStatusAtStart?.currentTurnId ||
+          current.source !== contextSource.source || current.updatedAt !== contextSource.updatedAt ||
+          current.messageCount !== contextSource.messageCount || current.providerId !== contextSource.providerId ||
+          current.modelId !== contextSource.modelId || current.thinkingLevel !== contextSource.thinkingLevel ||
+          preparedContext.sessionId !== id || preparedContext.modelId !== current.modelId ||
+          preparedContext.isRunning || preparedContext.currentTurnId || !hasContextEstimate(preparedContext) ||
+          (preparedContext.contextGeneration ?? 0) !== (mark?.generation ?? 0)) return {};
+        return { agentStatuses: { ...state.agentStatuses, [id]: preparedContext } };
+      };
+      const readEntryContext = async () => {
+        try {
+          preparedContext = (await api.getStatus(id)).status;
+          // If the page won the race, publish only against that exact projection.
+          // A newer live status, navigation, model or transcript owns its own read.
+          if (pageCommitted && get().activeSessionId === id && get().messages === committedMessages) {
+            set(state => contextPatch(state));
+          }
+        } catch { /* The hook retains foreground retries; unknown is never zero. */ }
+      };
       if (runningAtSelection) runtime.liveSessionTranscripts.add(id);
       if (stateAtStart.activeSessionId) {
         runtime.cacheSessionTranscript(
@@ -348,7 +429,7 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: id, page: "chat", error: null, errorCode: null, errorRetriable: null });
+      set({ selectingSessionId: warmSelection ? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null });
 
       const commitSelection = (
         messages: UiMessage[],
@@ -366,21 +447,43 @@ export function createSessionSlice({
             messageStart: 0,
             hasMoreBefore: false,
           },
+        paintAheadSource?: UiMessage[],
       ) => {
         const record = opts?.record !== false;
-        const commit = (state: AppState) => ({
-          ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
-          ...retainSessionPane(state, id, messages),
-          activeSessionId: id,
-          error: null,
-          errorCode: null,
-          errorRetriable: false,
-          selectingSessionId: revalidating ? id : undefined,
-          messages,
-          sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
-          isRunning: state.runningSessions[id] ?? false,
-        });
+        const commit = (state: AppState) => {
+          // An optimistic prompt can precede running/status publication. Never
+          // attach the entry read to that newer request, even if the page wins.
+          if (state.activeSessionId === id && committedMessages && state.messages !== committedMessages) {
+            contextInvalidated = true;
+          }
+          const context = !revalidating ? contextPatch(state) : {};
+          committedMessages = messages;
+          pageCommitted = !revalidating;
+          const view = state.transcriptViews[id];
+          // Local clamping happens before the durable page reports its physical
+          // boundary. Retain only previously displayed rows, in the same commit
+          // that reveals the pane, without guessing a cursor from row counts.
+          const preserved = paintAheadSource && state.retainedSessionIds.includes(id)
+            ? preserveTranscriptPaintAhead(view, state.retainedTranscripts[id] ?? [],
+                paintAheadSource, messages, state.sessionHistory[id])
+            : view;
+          return {
+            ...context,
+            ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
+            ...retainSessionPane(state, id, messages),
+            ...(preserved && preserved !== view
+              ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } } : {}),
+            activeSessionId: id,
+            error: null,
+            errorCode: null,
+            errorRetriable: false,
+            selectingSessionId: revalidating && !warmSelection ? id : undefined,
+            messages,
+            sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
+            page: "chat" as const,
+            isRunning: state.runningSessions[id] ?? false,
+          };
+        };
         if (!record) {
           set(commit);
           return;
@@ -431,22 +534,21 @@ export function createSessionSlice({
           conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
           contentLimit: 64 * 1024,
           toolContentLimit: 4096,
-          historyByteBudget: 512 * 1024,
-          historyRecordBudget: 256,
+          foldedToolDetails: true,
         });
+        // Queue the visible page first on the shared host. The usage estimate
+        // still starts in the same turn and can publish independently.
+        if (contextSource) void readEntryContext();
         let detail: Awaited<typeof detailPromise> | undefined;
         const retainedMessages =
           runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id];
         // Change marker: cold sessions reveal their pane before the bounded
         // transcript detail settles; the newest complete conversation page replaces it later.
         if (retainedMessages && get().activeSessionId !== id && summary) {
-          // Paint-ahead only. The stored snapshot may be a whole live turn's worth
-          // of rows (or the entire history after an abort), so it is clamped to the
-          // conversation page its window describes before it reaches the pane;
-          // otherwise the reselect renders everything and the pager has nothing
-          // left to fetch.
-          const paintAhead = boundTranscriptToConversationPage(retainedMessages);
-          commitSelection(paintAhead, true);
+          // Reuse the warm projection verbatim. Only an evicted/unseen cache is
+          // clamped locally; the physical response owns later page retirement.
+          const paintAhead = warmSelection ? retainedMessages : boundTranscriptToConversationPage(retainedMessages);
+          commitSelection(paintAhead, true, undefined, retainedMessages);
         } else if (summary && get().activeSessionId !== id) {
           // Reveal the destination pane immediately. The bounded detail request
           // continues in the background and replaces this empty snapshot in
@@ -469,6 +571,35 @@ export function createSessionSlice({
         } else {
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
+          if (!contextSource && detail.session?.id === id) {
+            const loaded = detail.session;
+            // Publish only list metadata: detail can contain base64 message bodies,
+            // navigation parents and retained compaction tails. Composer needs the
+            // same identity as the status guard, not a private selection fallback.
+            const bounded: SessionSummary = {
+              id: loaded.id, source: loaded.source, capabilities: loaded.capabilities,
+              readOnlyReason: loaded.readOnlyReason, sideAskParent: loaded.sideAskParent,
+              title: loaded.title, messageCount: loaded.messageCount,
+              projectPath: loaded.projectPath, modelId: loaded.modelId,
+              providerId: loaded.providerId, mode: loaded.mode,
+              thinkingLevel: loaded.thinkingLevel, permissionMode: loaded.permissionMode,
+              supportsReasoning: loaded.supportsReasoning, supportsVision: loaded.supportsVision,
+              supportedThinkingLevels: loaded.supportedThinkingLevels,
+              updatedAt: loaded.updatedAt, createdAt: loaded.createdAt,
+            };
+            detailContextSource = bounded;
+            contextSource = bounded;
+            set(state => {
+              // A concurrent list/configuration update owns its summary, including
+              // a changed source. Never replace it with this older detail.
+              if (!runtime.navigationIntentIsCurrent(intent) ||
+                state.sessions.some(session => session.id === id) ||
+                state.runningSessions[id] || state.agentStatuses[id] !== contextStatusAtStart ||
+                contextStatusAtStart?.isRunning || contextStatusAtStart?.currentTurnId) return {};
+              return { sessions: decorateSessions([...state.sessions, bounded], state.sessionMeta) };
+            });
+            void readEntryContext();
+          }
           // The project path only arrives with the detail, so this alignment
           // cannot start earlier - but it still must not gate the commit.
           void runtime.queueWorkspaceAlignment(() =>
@@ -479,6 +610,7 @@ export function createSessionSlice({
         const cachedMessages = runtime.sessionTranscriptCache.get(id);
         if (
           cachedMessages &&
+          !warmSelection &&
           (cachedMessages.length > 0 || retainedMessages) &&
           runtime.navigationIntentIsCurrent(intent)
         ) {
@@ -494,8 +626,15 @@ export function createSessionSlice({
           );
         }
 
-        detail ??= await detailPromise;
-        if (!runtime.navigationIntentIsCurrent(intent)) return;
+        if (!detail) {
+          detail = await detailPromise;
+        }
+        if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) {
+          return;
+        }
+        if (opts?.assistantReportIds?.length && !detail.session) {
+          throw new Error(i18n.t("notifications.actionFailed"));
+        }
         const historyWindow = detail.session
           ? {
               messageStart: detail.session.messageStart ?? 0,
@@ -527,6 +666,9 @@ export function createSessionSlice({
         if (detail.session) {
           runtime.cacheSessionTranscript(id, selectedMessages, historyWindow);
         }
+        // Publish the checkpoint before ending the loading phase. Otherwise a
+        // ready transcript can briefly be mistaken for an uncompacted session.
+        rememberSessionCompactions(id, detail.session);
         commitSelection(selectedMessages, false, historyWindow);
         if (
           currentState.runningSessions[id] !== true &&
@@ -534,7 +676,6 @@ export function createSessionSlice({
         ) {
           runtime.liveSessionTranscripts.delete(id);
         }
-        rememberSessionCompactions(id, detail.session);
         void get().restorePendingPlan(id);
         void get().acknowledgeSessionOutcome(id);
         const selected = get().sessions.find((session) => session.id === id);
@@ -572,6 +713,14 @@ export function createSessionSlice({
                 modelId: pin.modelId,
               });
             }
+          }
+        }
+        // Only explicit report opens may acknowledge these exact, pre-load IDs.
+        for (const notificationId of opts?.assistantReportIds ?? []) {
+          if (!runtime.navigationIntentIsCurrent(intent) || get().activeSessionId !== id || get().page !== "chat") break;
+          const report = get().notifications.find((item) => item.id === notificationId);
+          if (report?.assistantReport && report.sessionId === id && !report.readAt) {
+            await get().markNotificationRead(notificationId);
           }
         }
       } finally {
@@ -653,38 +802,35 @@ export function createSessionSlice({
     },
 
     forkSession: async (id) => {
-      const intent = runtime.beginNavigationIntent();
-      const state = get();
-      if (!id || state.runningSessions[id]) return;
-      const source = state.sessions.find((session) => session.id === id);
-      if (!source) throw new Error(i18n.t("errors.sessionNotFound"));
-
-      if (source.projectPath) {
-        if (
-          !sessionMatchesProject(
-            { projectPath: state.activeProjectPath },
-            source.projectPath,
-          )
-        ) {
-          const workspace = await get().activateProject(source.projectPath, {
-            navigationIntent: intent,
-          });
+      const release = beginFork(id);
+      if (!release) return;
+      try {
+        const intent = runtime.beginNavigationIntent();
+        const state = get();
+        const source = state.sessions.find((session) => session.id === id)!;
+        if (source.projectPath) {
+          if (!sessionMatchesProject({ projectPath: state.activeProjectPath }, source.projectPath)) {
+            const workspace = await get().activateProject(source.projectPath, { navigationIntent: intent });
+            if (!runtime.navigationIntentIsCurrent(intent)) return;
+            if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
+          }
+        } else if (state.workspace) {
+          await get().clearProject({ navigationIntent: intent });
           if (!runtime.navigationIntentIsCurrent(intent)) return;
-          if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
         }
-      } else if (state.workspace) {
-        await get().clearProject({ navigationIntent: intent });
-        if (!runtime.navigationIntentIsCurrent(intent)) return;
+        const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
+        const result = await api.forkSession(
+          id,
+          i18n.t("nav.branchTitle", { title: sourceTitle }),
+        );
+        commitForkedSession(result.session, {
+          activate: runtime.navigationIntentIsCurrent(intent),
+        });
+      } catch (error) {
+        reportForkError(error);
+      } finally {
+        release();
       }
-
-      const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
-      const result = await api.forkSession(
-        id,
-        i18n.t("nav.branchTitle", { title: sourceTitle }),
-      );
-      commitForkedSession(result.session, {
-        activate: runtime.navigationIntentIsCurrent(intent),
-      });
     },
 
     forkAssistantMessage: async (messageId) => {
@@ -796,9 +942,25 @@ export function createSessionSlice({
     },
 
     retryNow: async () => {
-      const sessionId = get().activeSessionId;
-      if (!sessionId) return;
-      await api.retryNow(sessionId);
+      const sourceSessionId = get().activeSessionId;
+      if (!sourceSessionId) return;
+      const sourceIsVisible = () => {
+        const state = get();
+        return state.activeSessionId === sourceSessionId &&
+          (!state.selectingSessionId || state.selectingSessionId === sourceSessionId);
+      };
+      try {
+        const { requested } = await api.retryNow(sourceSessionId);
+        if (!sourceIsVisible()) return;
+        get().showToast(i18n.t(requested ? "chat.retryNowRequested" : "chat.retryNowUnavailable"), {
+          variant: "info",
+        });
+      } catch (error) {
+        if (!sourceIsVisible()) return;
+        get().showToast(i18n.t("chat.retryNowFailed", {
+          message: error instanceof Error ? error.message : String(error),
+        }), { variant: "error" });
+      }
     },
 
     /** Abort one session's running turn, whether or not it is the visible one. */

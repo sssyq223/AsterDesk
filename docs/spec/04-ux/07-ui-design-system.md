@@ -52,6 +52,10 @@ selection is suppressed for chrome by default. The selection contract is:
   users can edit drafts, search, and use native `Cmd/Ctrl+A/C/V` behavior.
 - Transcript message bodies, rendered Markdown, code blocks, and tool
   input/output remain selectable for copy and inspection.
+- Transcript context-menu Copy uses the live selection inside the clicked
+  message when present. Capture it before menu focus, preserve all characters
+  without trimming/truncation, and do not reuse a previous SideAsk selection.
+  With no current selection, retain the existing whole-message copy behavior.
 - Transient surfaces whose text a user may need to keep — toast messages in
   particular — remain selectable; a toast's icon and dismiss control stay
   non-selectable chrome.
@@ -190,6 +194,7 @@ All color references in components use **semantic token names**, never raw hex v
 | `--color-accent` | `#FFFFFF` (dark) / `#1a1c1f` (light) | inverted gray ink | Primary accent, CTA |
 | `--color-accent-hover` | `#EDEDED` (dark) / `#303030` (light) | gray-100 / gray-700 | Accent hover |
 | `--color-accent-soft` | `#AFAFAF` (dark) / `#5d5d5d` (light) | gray-300 / gray-500 | Soft accent, links |
+| `--color-accent-foreground` | `#0d0d0d` (dark) / `#FFFFFF` (light) | gray-1000 / gray-0 | Ink on a solid accent fill: badge numerals, filled chips, checkmarks. Must stay defined in both themes — an undefined foreground makes filled numerals inherit body ink and read as a solid dot. |
 | `--color-success` | `#22C55E` | `text-green-500` | Success, run complete |
 | `--color-warning` | `#F59E0B` | `text-amber-500` | Warning, caution |
 | `--color-error` | `#EF4444` | `text-red-500` | Error, denied |
@@ -668,6 +673,10 @@ and give plain tool blocks a fill in light only.
 ## 7. Iconography
 
 ### 7.1 Icon set
+
+Managed background-process start rows use the SquarePlay glyph at the shared
+tool-icon size, stroke and color. Single-action folded groups use the same glyph;
+mixed-action settled groups retain the generic tools glyph.
 
 - **Primary:** Lucide (SVG, MIT license, 24×24 default grid)
 - **Alternative:** Heroicons v2 (outline variant)
@@ -1210,7 +1219,12 @@ title blocks inheritance. Explicit shared-tooltip triggers take precedence.
 Title-only controls receive a fallback `aria-label` only when they lack an
 existing accessible name; explicit ARIA, visible text, associated form labels,
 and image alternatives are not replaced. Generated labels track title changes
-and are removed when no longer owned.
+and are removed when no longer owned. Each mutation delivery computes accessible
+names before applying title/name attributes, skips unchanged writes, and models
+pending descendant labels without forcing a style read/write cycle per control.
+Nameless icon/vector subtrees do not require computed-style reads; subtrees with
+potential names retain visibility checks. This must not replace explicit ARIA or
+promote hidden text into a name.
 
 Leaving a native-title trigger, scrolling, clicking, Escape, focus/window blur,
 a hidden document, trigger removal, or session/page switching dismisses the

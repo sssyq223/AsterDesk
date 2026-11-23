@@ -395,6 +395,7 @@ function buildApi() {
       evaluate: (input) => call("browser.evaluate", [input]),
       console: (input) => call("browser.console", [input ?? {}]),
       cdp: (input) => call("browser.cdp", [input]),
+      automation: (input) => call("browser.automation", [input]),
     },
     net: {
       fetch: (input) => call("net.fetch", [input]),

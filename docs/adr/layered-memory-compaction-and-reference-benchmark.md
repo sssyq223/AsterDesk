@@ -1,4 +1,4 @@
-# ADR 0247: Host-owned layered memory and pre-compaction persistence
+# ADR: Host-owned layered memory and pre-compaction persistence
 
 > Superseded implementation decision (2026-10-23): active memory is default-off,
 > explicitly enabled per pilot session, and invoked by the main model during work.
@@ -8,10 +8,19 @@
 > `docs/architecture/agent-memory-development.md`. The original decision and reference
 > analysis below are retained as historical research, not runtime requirements.
 
-- Status: Accepted for implementation in `feature/agent-memory`
+- Status: Superseded implementation decision (2026-10-23); originally accepted for implementation in `feature/agent-memory`
 - Date: 2026-10-17
 - Scope: project/session/global durable memory, pre-compaction refiner, `MEMORY.md` projection
 - Decision owner: AsterDesk Host
+
+## Context
+
+The original proposal compared reference memory systems to decide how durable
+project/session/global memory, pre-compaction refinement and a readable
+`MEMORY.md` projection could fit AsterDesk's Host-owned storage and permission
+boundaries. The pinned research below explains the adopted, adapted and rejected
+approaches. The 2026-10-23 supersession notice above governs current behavior;
+the original proposal remains historical evidence, not an active runtime contract.
 
 ## Decision
 

@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { Script } from "node:vm";
 import { WebSocket } from "ws";
+import { assertMobileTranscriptRendering, mobileSection } from "./helpers/mobile-transcript-rendering.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -139,13 +140,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const mobileMessageId = new Script(`${script.slice(uuidHelperStart, uuidHelperEnd)};mobileUuid()`).runInNewContext({ Math, Uint8Array });
     assert.match(mobileMessageId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     assert.match(script, /id:mobileUuid\(\)/, "mobile optimistic and durable user rows should share one UUID");
-    const renderTranscriptStart = script.indexOf("function renderTranscript()");
-    const renderTranscriptEnd = script.indexOf("\nfunction formatTokens", renderTranscriptStart);
-    const renderTranscriptSource = script.slice(renderTranscriptStart, renderTranscriptEnd);
-    assert.ok(
-      renderTranscriptSource.indexOf("const process=buildProcessNode()") < renderTranscriptSource.indexOf("for(const part of groupResponseParts(group.responses))"),
-      "mobile turn timing should render before the streamed response",
-    );
+    await assertMobileTranscriptRendering(script);
     assert.match(script, /function formatMessageTimestamp\(value,now=Date\.now\(\)\)/, "mobile messages should format their recorded time like desktop messages");
     const timestampHelperStart = script.indexOf("function formatMessageTimestamp(value");
     const timestampHelperEnd = script.indexOf("\nfunction messageModelLabel", timestampHelperStart);
@@ -161,13 +156,10 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.deepEqual([...formattedModels], ["GPT-5.6 Sol", "GPT-6 Astra", "DeepSeek-V4-Flash"], "mobile model labels should match desktop capitalization without changing other brands");
     assert.match(script, /modelLabel'\)\.textContent=chosen\?formatModelDisplayName/, "the compact composer model label should use the formatted name");
     assert.match(script, /menuOption\(formatModelDisplayName\(model\.label\|\|model\.modelId\)/, "the mobile model menu should use the same display name");
-    assert.match(script, /message\.role==='assistant'\?\(message\.modelId\|\|metadata\.modelId\):''/, "only assistant messages should inherit the recorded turn model");
-    assert.match(script, /buildMessageNode\(part\.message,turnMeta\)/, "assistant fragments should share their turn model metadata");
     assert.match(page, /\.message-meta-time\{[^}]*font-variant-numeric:tabular-nums/, "message times should use the quiet desktop metadata treatment");
     assert.match(script, /function scrollRoot\(\)\{return document\.scrollingElement\|\|document\.documentElement\}/, "mobile transcript should scroll the page viewport");
     assert.match(script, /setDrawer\(false\);scrollToLatest\(\)/, "opening a mobile session should start at its latest message");
     assert.doesNotMatch(script, /chat\.scrollTop=chat\.scrollHeight/, "mobile transcript should not scroll a non-scrollable message element");
-    assert.match(script, /segments\.push\('用时 '\+formatElapsed\(duration\)\)/, "completed mobile turns should freeze their elapsed time in place");
     assert.match(
       script,
       /turnState\.endedAt=turnState\.visibleEndedAt\|\|endedAt/,
@@ -184,16 +176,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /snapshot\.activeItems\|\|\[\]/, "mobile client should restore active streamed items");
     assert.match(script, /item\.delta/, "mobile client should consume stream deltas");
     assert.match(script, /tool\.progress/, "mobile client should consume tool progress");
-    const toolGroupingStart = script.indexOf("function groupResponseParts(messages)");
-    const toolGroupingEnd = script.indexOf("\nfunction mobileToolAction", toolGroupingStart);
-    assert.ok(toolGroupingStart >= 0 && toolGroupingEnd > toolGroupingStart, "mobile transcript should expose deterministic tool batching");
-    const groupedTools = new Script(
-      `${script.slice(toolGroupingStart, toolGroupingEnd)};JSON.stringify(groupResponseParts([{id:'b1',role:'tool'},{id:'b2',role:'tool'},{id:'a1',role:'assistant'},{id:'b3',role:'tool'}]).map(part=>part.kind==='tools'?part.messages.map(message=>message.id):part.message.id))`,
-    ).runInNewContext();
-    assert.equal(groupedTools, '[["b1","b2"],"a1",["b3"]]', "adjacent Bash calls should collapse together without crossing assistant prose");
-    assert.match(script, /function buildToolActivityGroup\(messages\)/, "mobile tool batches should render as one disclosure");
-    assert.match(script, /part\.kind==='tools'\?buildToolActivityGroup\(part\.messages\)/, "mobile transcript should render grouped tool disclosures");
-    assert.match(script, /run:running\?'正在运行命令':'已运行命令'/, "Bash batches should use the desktop command summary copy");
+    // Tool grouping, summary copy and disclosure state are checked against the
+    // actual shared React output by assertMobileTranscriptRendering above.
     assert.match(page, /\.tool-activity-group\[open\]>summary \.tool-activity-caret\{transform:rotate\(90deg\)\}/, "mobile tool disclosure should show its expanded state");
     assert.match(page, /\.composer-toolbar button,\.composer-toolbar select,\.composer-toolbar \.menu-trigger\{font-size:12px;font-weight:400\}/, "mobile composer controls should use the desktop toolbar type weight");
     assert.match(script, /function isMobileThinkingActive\(message\)/, "mobile thinking rows should share the desktop active-state rule");
@@ -204,7 +188,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /call\('session\/create'/, "mobile client should create sessions through RACP");
     assert.match(script, /openProjects/, "mobile client should keep project accordion state");
     assert.match(script, /aria-expanded/, "mobile project rows should expose their expanded state");
-    assert.match(script, /M7\.5 5\.5L12 10l-4\.5 4\.5/, "mobile project and session rows should use centered SVG chevrons");
+    // Shared sidebar chevrons and expanded-state semantics are checked against
+    // the rendered React output by assertMobileTranscriptRendering above.
     assert.match(script, /function bindSwipe\(row,content\)/, "mobile project and session rows should support horizontal swipe gestures");
     assert.match(script, /call\('session\/delete'/, "mobile session deletion should use RACP");
     assert.match(script, /call\('project\/delete'/, "mobile project deletion should use RACP");
@@ -225,22 +210,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const swipeThresholds = new Script(`${script.slice(swipeHelperStart, swipeHelperEnd)};[swipeShouldOpen(false,-39),swipeShouldOpen(false,-37),swipeShouldOpen(true,37),swipeShouldOpen(true,39)]`).runInNewContext();
     assert.deepEqual([...swipeThresholds], [true, false, true, false]);
     assert.match(script, /PINNED_SESSIONS_KEY/, "mobile session pins should persist on the paired phone");
-    assert.match(script, /text:pinned\?'取消置顶':'置顶'/, "mobile session swipe actions should toggle pinning");
-    assert.match(script, /className:'swipe-delete'/, "mobile swipe actions should retain deletion");
+    // The shared phone sidebar now uses flat session rows with a delete action;
+    // its rendered controls and working swipe gesture are exercised above.
     assert.match(script, /groupTranscriptTurns/, "mobile transcript should group each request with its response activity");
     assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
     assert.doesNotMatch(script, /function roleLabel/, "mobile transcript should not prefix messages with speaker labels");
-    assert.match(script, /function renderMarkdown\(root,value\)/, "mobile transcript should render Markdown into safe DOM nodes");
-    assert.match(script, /document\.createElement\('strong'\)/, "mobile Markdown should render inline emphasis");
-    assert.match(script, /document\.createElement\('pre'\)/, "mobile Markdown should render fenced code blocks");
+    // Markdown emphasis, code, GFM table alignment and safe URLs are exercised
+    // through the shared renderer above; retain the mobile viewport style check.
     assert.match(page, /\.markdown-table-wrap\{[^}]*overflow-x:auto/, "mobile Markdown tables should scroll within the narrow viewport");
-    const tableHelperStart = script.indexOf("function splitMarkdownTableRow(line)");
-    const tableHelperEnd = script.indexOf("\nfunction renderMarkdown", tableHelperStart);
-    assert.ok(tableHelperStart >= 0 && tableHelperEnd > tableHelperStart, "mobile Markdown should recognize GFM table rows");
-    const parsedTable = JSON.parse(new Script(
-      `function text(value){return value===undefined||value===null?'':String(value)};${script.slice(tableHelperStart, tableHelperEnd)};JSON.stringify(markdownTableAt(['| 方案 | 可行性 | 说明 |','| --- | :---: | ---: |'],0))`,
-    ).runInNewContext());
-    assert.deepEqual(parsedTable, { headers: ["方案", "可行性", "说明"], alignments: ["left", "center", "right"] });
     assert.match(script, /call\('model\/list'\)/, "mobile client should load the non-secret model catalog");
     assert.match(script, /call\('session\/configure'/, "mobile composer should configure its active session");
     assert.match(script, /call\('prompt\/enhance'/, "mobile composer should enhance a draft through RACP");
@@ -251,12 +228,18 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /event\?\.reason!=='manual'&&activeTurnId/, "automatic compaction should return to the running turn instead of ending it");
     assert.match(script, /activeItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching to a session should restore its live compaction state");
     assert.match(script, /startTimer\(Date\.now\(\),'正在压缩上下文…','compaction'\)/, "manual compaction should show status immediately after acceptance");
-    assert.match(script, /上下文压缩完成'\)\+' · 用时 '/, "manual compaction should leave a timed completion state");
-    assert.match(script, /function turnProcessMetrics\(group\)/, "mobile transcript should retain elapsed time and process-step totals for completed turns");
-    const metricsHelperStart = script.indexOf("function turnProcessMetrics(group)");
-    const metricsHelperEnd = script.indexOf("\nfunction buildProcessNode", metricsHelperStart);
+    const timingApi = new Script(`
+      let turnState={active:true,startedAt:1000,endedAt:0,visibleEndedAt:0,status:'',activity:'turn'},activeTurnId='turn',timerHandle;
+      const renderTranscript=()=>{},renderComposerControls=()=>{},clearInterval=()=>{};
+      ${mobileSection(script, "function envelopeTime(envelope)", "function applyMessageEvent")}
+      trackVisibleTurnBoundary({type:'message_end',message:{role:'assistant'}},{occurredAt:'1970-01-01T00:00:03.000Z'});
+      finishTimer('已完成',9000);
+      turnState.endedAt;
+    `).runInNewContext({ Date, Number });
+    assert.equal(timingApi, 3000, "finishing after host cleanup must retain the last visible completion time");
+    const metricsSource = mobileSection(script, "function turnProcessMetrics(group)", "let transcriptScrollSignature=");
     const metrics = JSON.parse(new Script(
-      `${script.slice(metricsHelperStart, metricsHelperEnd)};JSON.stringify(turnProcessMetrics({request:{role:'user',createdAt:'2026-01-01T00:00:00.000Z'},responses:[{role:'assistant',text:'progress',status:'complete',createdAt:'2026-01-01T00:00:01.000Z',responseDurationMs:1000},{role:'tool',createdAt:'2026-01-01T00:00:04.000Z'},{role:'assistant',text:'answer',status:'complete',createdAt:'2026-01-01T00:00:07.000Z',responseDurationMs:1000}]}))`,
+      `${metricsSource};JSON.stringify(turnProcessMetrics({request:{role:'user',createdAt:'2026-01-01T00:00:00.000Z'},responses:[{role:'assistant',text:'progress',status:'complete',createdAt:'2026-01-01T00:00:01.000Z',responseDurationMs:1000},{role:'tool',createdAt:'2026-01-01T00:00:04.000Z'},{role:'assistant',text:'answer',status:'complete',createdAt:'2026-01-01T00:00:07.000Z',responseDurationMs:1000}]}))`,
     ).runInNewContext());
     assert.deepEqual(metrics, { steps: 2, durationMs: 8000 });
     assert.match(script, /call\('attachment\/create'/, "mobile composer should upload attachments through RACP");
@@ -273,7 +256,21 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.equal(fallbackHash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert.match(page, /id="newSessionForm"/, "mobile page should expose the new-session form");
     assert.match(page, /id="headerNewSession"/, "mobile conversation header should expose a new-session action");
-    assert.match(script, /\$\('#headerNewSession'\)\.onclick=showNewSessionForm/, "header new-session action should open the existing creation form");
+    const newSessionActions = [];
+    const newSessionControls = new Map();
+    const newSessionControl = selector => {
+      if (!newSessionControls.has(selector)) newSessionControls.set(selector, {});
+      return newSessionControls.get(selector);
+    };
+    new Script(mobileSection(script, "$('#newSessionButton').onclick=", "\n$('#send').onclick=")).runInNewContext({
+      $: newSessionControl,
+      showNewSessionForm: () => newSessionActions.push("form"),
+      clearSelectedSession: () => newSessionActions.push("clear"),
+      createSession: () => newSessionActions.push("create"),
+    });
+    newSessionControl("#headerNewSession").onclick();
+    newSessionControl("#newSessionButton").onclick();
+    assert.deepEqual(newSessionActions, ["clear", "form"], "the header starts a blank conversation while the drawer opens the creation form");
     assert.match(page, /id="headerSideAsk"[\s\S]*id="headerNewSession"/, "mobile Side Ask should sit immediately before the new-session action");
     assert.match(page, /id="copySelection"[\s\S]*id="sideAskSelection"/, "selected assistant text should expose copy and Side Ask actions");
     assert.match(page, /\.conversation-head\{grid-template-columns:34px minmax\(0,1fr\) 34px 34px\}/, "mobile conversation header should reserve aligned slots for Side Ask and compose");
@@ -284,9 +281,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /\$\('#headerSideAsk'\)\.onclick=openSideAskHistory/, "the fixed Side Ask button should open Side Ask history");
     assert.match(page, /id="sideAskHistory" class="sideask-history"/, "mobile Side Ask should expose a touch-friendly history sheet");
     assert.match(script, /SIDEASK_HISTORY_KEY/, "mobile-created Side Ask relationships should persist for history navigation");
-    assert.match(script, /button\.className='message-meta-sideask'/, "each completed assistant reply should expose an explicit Side Ask button");
-    assert.match(page, /class="sideask-icon"[\s\S]*M19 4\.5v5M16\.5 7h5/, "mobile Side Ask should use the dedicated conversation-plus icon");
-    assert.match(script, /openSideAskForMessage\(message\.id\)/, "reply actions should target the selected historical assistant message");
+    assert.match(script, /onSideAsk:openSideAskForMessage/, "the React reply action should use the client Side Ask handler");
+    assert.match(page, /id="headerSideAsk"[^>]*aria-label="Side Ask"[^>]*><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11\.5/, "mobile Side Ask should retain its accessible button and dedicated conversation icon");
+    assert.match(script, /function openSideAskForMessage\(messageId,selectedText=''/, "reply actions should target the selected historical assistant message");
     assert.match(script, /\$\('#sideAskSelection'\)\.onclick=\(\)=>openSideAskPanel\(true\)/, "selected assistant text should remain the direct Side Ask creation path");
     assert.match(page, /id="openMobileSettings"/, "mobile drawer should expose phone settings");
     assert.match(page, /\.drawer-view>#sessions\{[^}]*overflow-y:auto/, "mobile session list should scroll without hiding the settings entry");
@@ -295,7 +292,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.doesNotMatch(page, /手机端设置/, "mobile settings should use the same concise label as desktop");
     assert.match(page, /消息字号/, "mobile settings should expose readable transcript sizing");
     assert.match(script, /MOBILE_PREFERENCES_KEY/, "mobile preferences should persist on the phone");
-    assert.match(script, /details\.open=mobilePreferences\.expandTools===true\|\|openToolGroups\.has\(key\)/, "mobile settings and reader choice should control grouped tool expansion");
+    assert.match(script, /expandTools:mobilePreferences\.expandTools/, "the client should pass the saved expansion preference to React");
     assert.match(script, /permissionMode:mobilePreferences\.defaultPermission/, "new mobile sessions should use the configured approval default");
     assert.match(script, /return session\.workspaceLabel\|\|'无项目会话'/, "sessions without a project should use a clear group label");
     assert.match(page, /id="permission"/, "mobile page should expose the approval mode selector");
@@ -325,18 +322,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /call\('input\/respond'/, "mobile input requests should resolve through RACP");
     assert.match(script, /snapshot\.pendingApprovals\|\|\[\]/, "mobile client should restore pending approvals");
     assert.match(script, /snapshot\.pendingInputs\|\|\[\]/, "mobile client should restore pending input requests");
-    assert.match(script, /decision:'allow-once'/, "mobile tool approvals should support one-time allowance");
-    assert.match(script, /decision:'allow-session'/, "mobile tool approvals should support session allowance");
-    assert.match(script, /decision:'deny'/, "mobile tool approvals should support denial");
-    assert.match(script, /permissionMode:selectedMode/, "mobile plan and goal approvals should preserve the selected permission mode");
-    assert.match(script, /question\.multiSelect\?'checkbox':'radio'/, "mobile input requests should support single and multiple choice");
+    // The real shared approval and question cards above cover allowed actions,
+    // approval modes and single/multiple choice; the client owns RPC routing.
+    assert.match(script, /resolve:payload=>resolveInteraction\(item,payload\)/, "shared cards should submit through the client interaction handler");
     assert.doesNotMatch(script, /window\.prompt\(/, "mobile input requests should avoid native prompt dialogs");
     assert.match(script, /call\('turn\/prioritize'/, "mobile queue controls should prioritize a waiting turn");
     assert.match(script, /call\('turn\/cancel'/, "mobile queue controls should cancel a waiting turn");
     assert.match(script, /snapshot\.queuedTurns\|\|\[\]/, "mobile client should restore queued turns");
-    assert.match(script, /已加入队列/, "mobile transcript should label queued messages");
-    assert.match(script, /call\('session\/history'/, "mobile client should load older history pages");
-    assert.match(script, /加载更早消息/, "mobile transcript should expose older history loading");
+    // Queued state and history button labels are asserted on actual React output.
     assert.match(script, /DRAFT_KEY_PREFIX/, "mobile text drafts should persist per session");
     assert.match(script, /saveCurrentDraft\(\)/, "mobile client should save a draft before switching sessions");
     assert.match(script, /applyDraft\(loadDraft\(session\.id\)\)/, "mobile client should restore the selected session draft");

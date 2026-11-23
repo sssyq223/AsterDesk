@@ -12,6 +12,7 @@ import type {
 } from "@asterdesk/shared";
 import {
   applyMessageUpdate,
+  compactionProgressMark,
   mergeAgentEventEnvelopes,
 } from "@asterdesk/shared";
 import { createFrameBatcher } from "../../lib/frame-batcher";
@@ -200,9 +201,6 @@ export function createEventsSlice({
         settledEventTurnIds.delete(envelope.sessionId);
         latestStatusTimes.delete(envelope.sessionId);
       }
-      if (event.type === "compaction_start") {
-        compactingSessions.add(envelope.sessionId);
-      }
       const latestTurnId = latestEventTurnIds.get(envelope.sessionId);
       const settledTurnId = terminal?.turnId ?? settledEventTurnIds.get(envelope.sessionId);
       const currentStatus = get().agentStatuses[envelope.sessionId];
@@ -217,6 +215,7 @@ export function createEventsSlice({
       const allowAfterSettlement =
         event.type === "user_message_persisted" ||
         event.type === "compaction_end" ||
+        backgroundCompactionStart ||
         advancesContextGeneration;
       if (
         !startsTurn &&
@@ -226,6 +225,15 @@ export function createEventsSlice({
           (settledTurnId && incomingTurnId === settledTurnId))
       ) {
         return;
+      }
+      if (event.type === "compaction_start") {
+        if (event.progress) {
+          const previous = get().sessionCompactions[envelope.sessionId];
+          const marks = withCompactionMark(previous, compactionProgressMark(event.progress));
+          if (marks === previous) return;
+          set(state => ({ sessionCompactions: { ...state.sessionCompactions, [envelope.sessionId]: marks } }));
+        }
+        compactingSessions.add(envelope.sessionId);
       }
       if (event.type === "error" || event.type === "agent_end") {
         if (incomingTurnId) {
@@ -338,6 +346,9 @@ export function createEventsSlice({
                 ...event.status,
                 contextWindow: previous.contextWindow,
                 contextTokens: previous.contextTokens,
+                contextUsageState: previous.contextUsageState,
+                contextDisplayTokens: previous.contextDisplayTokens,
+                contextImageCount: previous.contextImageCount,
                 contextGeneration: previous.contextGeneration,
                 contextDiagnostics: previous.contextDiagnostics,
               }
@@ -356,6 +367,8 @@ export function createEventsSlice({
               activity: previous.activity };
           }
           return {
+            ...(status.compactionProgress ? { sessionCompactions: { ...state.sessionCompactions,
+              [envelope.sessionId]: withCompactionMark(state.sessionCompactions[envelope.sessionId], compactionProgressMark(status.compactionProgress)) } } : {}),
             agentStatuses: {
               ...state.agentStatuses,
               [envelope.sessionId]: status,
@@ -376,6 +389,8 @@ export function createEventsSlice({
                 ),
               }
             : {}),
+          ...(!event.ok && event.progress ? { sessionCompactions: { ...state.sessionCompactions,
+            [envelope.sessionId]: withCompactionMark(state.sessionCompactions[envelope.sessionId], compactionProgressMark(event.progress)) } } : {}),
           ...(event.ok && event.mark
             ? {
                 sessionCompactions: {
@@ -399,6 +414,9 @@ export function createEventsSlice({
                       ? {
                           contextWindow: pendingStatus.contextWindow,
                           contextTokens: pendingStatus.contextTokens,
+                          contextUsageState: pendingStatus.contextUsageState,
+                          contextDisplayTokens: pendingStatus.contextDisplayTokens,
+                          contextImageCount: pendingStatus.contextImageCount,
                           contextGeneration: pendingStatus.contextGeneration,
                           contextDiagnostics: pendingStatus.contextDiagnostics,
                         }

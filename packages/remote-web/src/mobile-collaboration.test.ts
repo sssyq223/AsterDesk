@@ -84,7 +84,7 @@ describe("shared mobile collaboration presentation", () => {
     let props: any;const notices: string[]=[];
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
-      const $=()=>chat,viewportNearBottom=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,mobileToolAction=()=>'',mobileToolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
+      const $=()=>chat,viewportNearBottom=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
     render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
   });
@@ -171,7 +171,7 @@ describe("snapshot and subscription recovery", () => {
     const sockets: any[] = [];
     class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
     const api = new Function("WebSocket", "restore", `let reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[];const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
-      const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{},selectSession=async session=>restore(session.id),clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
+      const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{},setView=()=>{},selectSession=async session=>restore(session.id),clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
       ${section("async function connect(){", "async function selectSession(")}; return {connect};`)(Socket, (id: string) => restored.push(id));
     const connected = api.connect(); await sockets[0].onopen(); await connected;
     expect(restored).toEqual(["s"]);

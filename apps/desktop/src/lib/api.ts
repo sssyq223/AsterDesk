@@ -1,5 +1,12 @@
 import type {
+  SidebarPersistenceState,
+  SidebarPreferencesLoad,
+  SidebarPreferencesPatch,
   ActivationScope,
+  ManualContinuationRequest,
+  ManualContinuationConfirmation,
+  ManualContinuationCandidates,
+  ManualContinuationResult,
   AgentCapabilityMove,
   AgentCapabilityQuery,
   AgentEventEnvelope,
@@ -136,6 +143,8 @@ import {
   normalizeChatContentMaxWidth,
   validateNetworkProxy,
   validateSpeechSettings,
+  validateSmartStopRequest,
+  type SmartStopRequest,
 } from "@asterdesk/shared";
 
 export type ImportSource = "claude-code" | "opencode" | "codex" | "pi";
@@ -306,6 +315,7 @@ declare global {
       channels: typeof IPC;
       platform: NodeJS.Platform;
       workPanelGuestBackend?: "native" | "webview";
+      scrollDiagnosticsEnabled?: boolean;
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */
@@ -361,6 +371,7 @@ export type SessionHistoryReadOptions = {
   contentLimit?: number;
   /** Tool-only display preview; ordinary text keeps contentLimit. */
   toolContentLimit?: number;
+  foldedToolDetails?: boolean;
   /** Soft whole-conversation budgets selected before transcript decoding. */
   historyByteBudget?: number;
   historyRecordBudget?: number;
@@ -558,8 +569,10 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   assistantRestart: (input: { requestId: string; confirmed: true }) => invoke<{sessionId:string;retiredSessionIds:string[]}>(IPC.invoke.assistantRestart, input),
+  assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath?: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),
@@ -631,6 +644,10 @@ export const api = {
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
+  getManualContinuationCandidates: (input: ManualContinuationRequest) =>
+    invoke<ManualContinuationCandidates>(IPC.invoke.manualContinuationCandidates, input),
+  confirmManualContinuation: (input: ManualContinuationConfirmation) =>
+    invoke<ManualContinuationResult>(IPC.invoke.manualContinuationConfirm, input),
   deleteSession: (id: string) => invoke(IPC.invoke.sessionDelete, id),
   getSessionScratchPath: (sessionId: string) =>
     invoke<{ path: string }>(IPC.invoke.sessionGetScratchPath, { sessionId }),
@@ -676,11 +693,16 @@ export const api = {
   runImportModelConfigs: (items: ModelConfigImportCandidate[]) =>
     invoke<ImportRunResult>(IPC.invoke.modelConfigImportRun, items),
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
+  loadSidebarPreferences: (legacy: SidebarPersistenceState) =>
+    invoke<SidebarPreferencesLoad>(IPC.invoke.sidebarPreferencesLoad, legacy),
+  saveSidebarPreferences: (patch: SidebarPreferencesPatch) =>
+    invoke<SidebarPersistenceState>(IPC.invoke.sidebarPreferencesSave, patch),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
-  setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean) => {
+  setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean, assistantName?: string) => {
     if (assistantPersona.length > 8000) throw new Error("Assistant role must be at most 8000 characters");
-    return invoke(IPC.invoke.settingsSet, { assistantPersona, ...(assistantTimeAwareness === undefined ? {} : { assistantTimeAwareness }) });
+    if (assistantName !== undefined && (assistantName.length > 40 || /[\u0000-\u001f\u007f]/.test(assistantName))) throw new Error("Assistant name must be a single line of at most 40 characters");
+    return invoke(IPC.invoke.settingsSet, { assistantPersona, ...(assistantTimeAwareness === undefined ? {} : { assistantTimeAwareness }), ...(assistantName === undefined ? {} : { assistantName: assistantName.trim() }) });
   },
   getDataDir: () =>
     invoke<{ path: string; restartRequired: boolean; configurable: boolean }>(
@@ -911,8 +933,10 @@ export const api = {
     ),
   deleteSessionMessage: (sessionId: string, messageId: string) =>
     invoke<{ ok: boolean; deletedCount: number }>(IPC.invoke.sessionDeleteMessage, { sessionId, messageId }),
-  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
-    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
+  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string, smartStop?: SmartStopRequest) =>
+    invoke(IPC.invoke.sessionReplaceMessages, smartStop
+      ? { sessionId, smartStop: validateSmartStopRequest(sessionId, smartStop) }
+      : { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {
     sessionId: string;
     rootUserId: string;
@@ -1350,6 +1374,8 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
+  scrollDiagnostics: () => invoke<{ enabled: boolean }>(IPC.invoke.scrollDiagnostics),
+  recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),
@@ -1419,7 +1445,7 @@ export const api = {
       { theme, color },
     ),
   windowControl: (action: WindowControlAction) =>
-    invoke<{ maximized: boolean }>(IPC.invoke.windowControl, { action }),
+    invoke<{ maximized: boolean; alwaysOnTop: boolean }>(IPC.invoke.windowControl, { action }),
   getCloseBehavior: () =>
     invoke<{ behavior: CloseBehavior; supported: boolean }>(
       IPC.invoke.closeBehaviorGet,
@@ -1506,9 +1532,9 @@ export const api = {
   },
   onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.agentMessage, (payload) =>
-      listener(payload as AgentEventEnvelope),
-    );
+    return window.piDesktop.on(IPC.event.agentMessage, (payload) => {
+      listener(payload as AgentEventEnvelope);
+    });
   },
   onAgentQueueChanged: (listener: (event: AgentQueueChangedEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;

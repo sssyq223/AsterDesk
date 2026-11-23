@@ -19,6 +19,7 @@ const transcriptSource = await readTranscriptSource();
 const transcriptSharedSource = await readTranscriptModule("shared.tsx");
 const transcriptToolRowSource = await readTranscriptModule("ToolRow.tsx");
 const transcriptActivityGroupSource = await readTranscriptModule("ActivityGroup.tsx");
+const transcriptViewSource = await readFile(new URL("../../../packages/chat-ui/src/transcript.tsx", import.meta.url), "utf8");
 const appSource = await readFile(
   new URL("../src/components/ChatSurface.tsx", import.meta.url),
   "utf8",
@@ -207,8 +208,9 @@ test("transcript keeps assistant thinking in a separate disclosure", () => {
   assert.match(transcriptSource, /thinking-prose[\s\S]*?Markdown source=\{text\}/);
   assert.match(transcriptSource, /CopyButton text=\{content\}/);
   assert.match(transcriptSource, /messageThinking as thinkingText/);
-  assert.match(transcriptSharedSource, /state.settings\?\.showThinking === true/);
-  assert.match(transcriptSharedSource, /if \(!showThinking \|\| !text\.trim\(\)\) return null/);
+  assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
+  assert.match(transcriptActivityGroupSource, /if \(!showThinking\) return null;\s*return <ThinkingRow/);
+  assert.match(transcriptSharedSource, /if \(!text\.trim\(\)\) return null/);
   assert.match(transcriptSharedSource, /\{open \? \([\s\S]*?Markdown source=\{text\}/);
   assert.doesNotMatch(transcriptSharedSource, /className="tool-row-thinking-preview"/);
   assert.match(transcriptSource, /onlyThinking = items\.every/);
@@ -222,17 +224,40 @@ test("expanded assistant activity rails collapse their disclosures", () => {
   );
   assert.match(
     transcriptToolRowSource,
-    /className="tool-row-body"[\s\S]*?<DisclosureCollapseRail[\s\S]*?onCollapse=\{collapseRow\}/,
+    /details=\{inlineOpen && [^\n]*\? <>\s*<DisclosureCollapseRail\s*label=\{t\("chat\.collapseDetails"\)\}\s*onCollapse=\{collapseRow\}/,
   );
+  assert.match(transcriptToolRowSource, /return <ToolRowView/);
+  assert.match(transcriptViewSource, /details \? <div className="tool-row-body" id=\{detailsId\}>\{details\}<\/div>/);
   assert.match(
     transcriptActivityGroupSource,
-    /className="tool-activity-body"[\s\S]*?<DisclosureCollapseRail[\s\S]*?onCollapse=\{collapseDisclosure\}/,
+    /<ActivityGroupView[\s\S]*?<DisclosureCollapseRail[\s\S]*?onCollapse=\{collapseDisclosure\}/,
   );
+  assert.match(transcriptViewSource, /className="tool-activity-body" id=\{detailsId\}><ActivityDetails open=\{open\}>\{children\}<\/ActivityDetails>/);
   assert.match(
     stylesSource,
     /\.disclosure-collapse-rail\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?width:\s*16px;[\s\S]*?cursor:\s*pointer;/,
   );
   assert.match(stylesSource, /\.disclosure-collapse-rail:focus-visible\s*\{/);
+});
+
+test("the live thinking ticker follows the calls it belongs to", () => {
+  // The ticker only exists while the model is still thinking, so it is always
+  // the newest activity in the turn. Rendered above the items it read as the
+  // oldest step and pushed every visible call down once the group expanded.
+  const items = transcriptActivityGroupSource.indexOf("{renderActivityItems()}");
+  const ticker = transcriptActivityGroupSource.indexOf(
+    'className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(transientThinking)}',
+  );
+  assert.ok(items > -1, "the activity body renders its items");
+  assert.ok(ticker > -1, "the transient thinking ticker belongs to the activity body");
+  assert.ok(items < ticker, "the thinking ticker must render after the activity items");
+  // One body, one rail: two identical absolute rails only added a duplicate
+  // control to the accessibility tree.
+  assert.equal(
+    (transcriptActivityGroupSource.match(/<DisclosureCollapseRail/g) ?? []).length,
+    1,
+    "the activity body renders exactly one collapse rail",
+  );
 });
 
 test("thinking groups use opt-in disclosures while tool summaries remain visible", () => {

@@ -41,7 +41,7 @@ const [
   readComposerModule("ComposerToolbar.tsx"),
   readComposerModule("hooks/useComposerSubmit.ts"),
   readComposerModule("hooks/useComposerDraft.ts"),
-]);
+]).then(parts => parts.map(text => text.replaceAll("\r\n", "\n")));
 
 const queuedPromptsLib = await read("../src/lib/queued-prompts.ts");
 
@@ -229,14 +229,14 @@ test("cross-session agent_end cannot clear the active session's running flag", (
 
 test("send clears the composer before the round trip and restores a rejected draft (D287)", () => {
   const submit = submitHook.match(
-    /const submit = async \(mode: boolean \| "immediate" = false\) => \{[\s\S]*?\n  \};/,
+    /const submit = async \(mode: boolean \| "immediate" \| "yield" = false\) => \{[\s\S]*?\n  \};/,
   )?.[0] ?? "";
   assert.ok(submit.length > 0, "composer submit implementation not found");
   // The DOM value is the source of truth for what gets sent: a state update
   // still pending under load must not drop the last characters typed.
   assert.match(
     submit,
-    /const text = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
+    /const currentText = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
   );
   assert.match(submit, /serializeInlineComposerFileReferences\(\s*text,\s*submitReferences\s*\)/);
   // Blocked and not-ready states are said, not swallowed.
@@ -244,14 +244,10 @@ test("send clears the composer before the round trip and restores a rejected dra
   assert.match(submit, /else\s*\{\s*showToast\(t\("chat\.nativeSessionBusy"\)/);
   assert.match(
     submit,
-    /if \(!steering && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return;\s*\}/,
+    /if \(!steering && lane !== "steer" && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return;\s*\}/,
   );
   // Optimistic clear, restore on rejection. The clear must precede the await
   // for ordinary Enter and Ctrl/Cmd+Enter alike.
-  const clearAt = submit.indexOf(
-    "draft.clearDraftForKey(submittedDraftKey);\n    const accepted = steering",
-  );
-  assert.ok(clearAt > 0, "draft must be cleared before awaiting sendPrompt");
   assert.match(
     submit,
     /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering/,
@@ -273,14 +269,14 @@ test("send clears the composer before the round trip and restores a rejected dra
 
 test("mode slash prefixes send the trailing prompt and retain failed drafts", () => {
   const submit = submitHook.match(
-    /const submit = async \(mode: boolean \| "immediate" = false\) => \{[\s\S]*?\n  \};/,
+    /const submit = async \(mode: boolean \| "immediate" \| "yield" = false\) => \{[\s\S]*?\n  \};/,
   )?.[0] ?? "";
   assert.ok(submit.length > 0, "composer submit implementation not found");
   assert.match(submit, /const commandBody =/);
   assert.match(submit, /const isModeCommand =/);
   assert.match(
     submit,
-    /if \(isModeCommand\)[\s\S]*?const bodyDraft = draft\.draftSnapshot\(visibleCommandBody\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?bodyDraft,[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
+    /if \(isModeCommand\)[\s\S]*?const bodyDraft: ComposerDraftSnapshot = \{[\s\S]*?text: visibleCommandBody,[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?bodyDraft,[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(
     submit,
@@ -288,7 +284,7 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     submit,
-    /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering[\s\S]*?await steerPrompt\(inlineContent, submittedDraft\)[\s\S]*?await sendPrompt\(inlineContent, submittedDraft, undefined, immediate\);[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
+    /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering[\s\S]*?await steerPrompt\(inlineContent, submittedDraft, yieldWait\)[\s\S]*?await sendPrompt\(inlineContent, submittedDraft, undefined, immediate\);[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(store, /draft\?: ComposerDraftSnapshot/);
   const sendPrompt = queueSlice.slice(
@@ -389,14 +385,14 @@ test("the user row is inserted before the host round trip and echoed under the s
 });
 
 test("immediate composer draft clears at submission; duplicate shortcuts and newer typing are safe", async () => {
-  const code = submitHook.match(/const submit = async \(mode: boolean \| "immediate" = false\) => \{[\s\S]*?\n  \};/)?.[0]
-    .replace('mode: boolean | "immediate" = false', 'mode = false');
+  const { default: ts } = await import("typescript");
+  const code = submitHook.match(/const submit = async \(mode: boolean \| "immediate" \| "yield" = false\) => \{[\s\S]*?\n  \};/)?.[0];
   assert.ok(code);
   let finish, sends = 0, clears = 0;
   let viewing = "s1";
   const editor = { text: "hello" };
   const env = {
-    submittingRef: { current: false }, queueSubmittingRef: { current: false }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
+    submittingRef: { current: new Set() }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
     draft: {
       ref: { current: editor },
       draftSnapshot: (text) => ({ text, fileReferences: [] }),
@@ -411,14 +407,15 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
     readEditorValue: (element) => element.text,
     serializeInlineComposerFileReferences: (text) => text,
     serializeComposerFileReferences: (text) => text,
-    sendBlocked: false, pasting: false, modelReady: true,
+    sendBlocked: false, pasting: false, waitForPasting: () => null, modelReady: true,
     invalidatePromptEnhancement() {}, showToast() {}, t: (key) => key,
     sendPrompt: async () => { sends++; return new Promise((resolve) => { finish = resolve; }); },
     draftKeyForSession: (id) => id,
     readComposerDraft: () => ({ text: "hello", fileReferences: [] }),
-    useAppStore: { getState: () => ({ activeSessionId: viewing }) },
+    useAppStore: { getState: () => ({ activeSessionId: viewing, runningSessions: {} }) },
   };
-  const submit = new Function(...Object.keys(env), `${code}; return submit;`)(...Object.values(env));
+  const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const submit = new Function(...Object.keys(env), `${js}; return submit;`)(...Object.values(env));
   const sending = submit("immediate");
   await submit("immediate");
   assert.equal(sends, 1); assert.equal(clears, 1);
@@ -434,4 +431,24 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
   editor.text = "hello";
   const navigating = submit("immediate"); viewing = "s2"; editor.text = "other session"; finish(true); await navigating;
   assert.equal(clears, 5, "accepted unchanged source draft clears even after navigation");
+
+  // A command is still running while the first steering receipt is pending.
+  // The existing turn owns its model even when the selector is refreshing.
+  viewing = "s1";
+  env.modelReady = false;
+  env.useAppStore.getState = () => ({ activeSessionId: viewing, runningSessions: { s1: true } });
+  const receipts = [];
+  env.sendPrompt = (content) => new Promise(resolve => receipts.push({ content, resolve }));
+  const steer = new Function(...Object.keys(env), `${js}; return submit;`)(...Object.values(env));
+  editor.text = "first guide";
+  const firstGuide = steer("immediate");
+  await steer("immediate"); // key repeat on the cleared editor
+  editor.text = "second guide";
+  const secondGuide = steer("immediate");
+  assert.deepEqual(receipts.map(r => r.content), ["first guide", "second guide"]);
+  assert.equal(editor.text, "");
+  editor.text = "first guide"; // freshly typed, even though the text matches
+  receipts.forEach(r => r.resolve(true));
+  await Promise.all([firstGuide, secondGuide]);
+  assert.equal(editor.text, "first guide");
 });

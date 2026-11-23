@@ -5,11 +5,21 @@ describe("assistant management tool policy", () => {
   it("allows only exact registered management names", () => {
     expect(assistantToolAllowed("AssistantStatus")).toBe(true);
     expect(assistantToolAllowed("AssistantProposeTask")).toBe(true);
+    expect(assistantToolAllowed("AssistantReminder")).toBe(true);
+    expect(assistantToolAllowed("AssistantReminder ")).toBe(false);
     expect(assistantToolAllowed("plugin_pi_session_orchestrator_SessionTask")).toBe(true);
     for (const name of ["plugin_pi_session_orchestrator_SessionTask ", "plugin_pi_session_orchestrator_Exec", "plugin_evil_SessionTask"]) expect(assistantToolAllowed(name)).toBe(false);
     for (const name of ["Bash", "Read", "Write", "Edit", "PatchEdit", "ToolSearch", "Skill", "SessionTask", "AssistantStatus ", "assistantstatus", "AssistantDispatch", "plugin_pi_browser_Browser", "mcp_execute", ""]) {
       expect(assistantToolAllowed(name)).toBe(false);
     }
+  });
+  it("allows only the exact local question tool, not interaction-like execution tools", () => {
+    expect(assistantToolAllowed("asktool")).toBe(true);
+    for (const name of ["AskTool", "asktool ", "asktool.execute", "plugin_asktool", "extensions.ui.request"]) {
+      expect(assistantToolAllowed(name)).toBe(false);
+    }
+    const tools = [{ name: "asktool" }, { name: "Bash" }, { name: "Write" }, { name: "plugin_asktool" }];
+    expect(restrictAssistantTools(tools, true)).toEqual([tools[0]]);
   });
   it("filters tools without mutating the original collection", () => {
     const tools = [{ name: "Bash" }, { name: "AssistantStatus" }, { name: "ToolSearch" }];

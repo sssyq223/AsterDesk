@@ -36,8 +36,9 @@ test("streaming state stays inside the chat render boundary", () => {
   assert.match(chatSurface, /const StableComposer = memo\(Composer\)/);
 });
 
-test("chat configuration errors still navigate to agent settings", () => {
-  assert.match(chatSurface, /store\.setSettingsTab\("agent"\)/);
+test("chat configuration errors use the shared recovery destination", () => {
+  assert.match(chatSurface, /assistantErrorRecovery\(errorCode, errorRetriable, isRunning\)/);
+  assert.match(chatSurface, /store\.setSettingsTab\(errorSettingsTab\)/);
   assert.match(chatSurface, /store\.setPage\("settings"\)/);
 });
 
@@ -60,8 +61,10 @@ test("bootstrap cannot replay navigation after destination state changes", () =>
   assert.doesNotMatch(subscriptions, /bootstrap\(\)/);
 });
 
-test("stream rendering avoids duplicate frame state and coalesces following", () => {
-  assert.match(transcript, /const displayed = message\.content \|\| "";/);
+test("stream rendering scopes buffered reveal to one owner and coalesces following", () => {
+  assert.match(transcript, /const displayed = useStreamingText\(\s*message\.content \|\| "",\s*isActive && message\.status === "streaming",\s*animate,/);
+  assert.match(transcript, /useContext\(StreamingRevealContext\) === message\.id/);
+  assert.match(transcript, /<StreamingRevealContext\.Provider value=\{latestRevealMessageId\(messages, paneVisible && !readingWindow\)\}/);
   assert.doesNotMatch(transcript, /useTypewriter/);
   assert.doesNotMatch(transcript, /setVisibleLen/);
   assert.match(transcript, /const scheduleFollowScroll = useCallback/);
@@ -77,18 +80,18 @@ test("stream rendering avoids duplicate frame state and coalesces following", ()
     transcript,
     /buildTranscriptEntries\(renderedMessages, renderedCompactions\)/,
   );
-  assert.match(transcript, /const TranscriptHistory = memo/);
-  assert.match(transcript, /const TranscriptTail = memo/);
+  assert.match(transcript, /function useSettledTranscriptRows/);
+  assert.match(transcript, /const TranscriptRow = memo/);
   assert.match(transcript, /function transcriptEntryEqual/);
   // Memoized on `entries`: a re-render that changed no message must hand
-  // `TranscriptHistory` the same array so its comparator bails on identity
+  // the settled row hook the same array so its memo bails on identity
   // instead of deep-walking every mounted row (D261).
   assert.match(
     transcript,
     /const allHistoryEntries = useMemo\([\s\S]*?entries\.slice\(0, Math\.max\(0, liveTailIndex\)\)/,
   );
-  assert.match(transcript, /<TranscriptHistory entries=\{historyEntries\}/);
-  assert.match(transcript, /<TranscriptTail[\s\S]*?entry=\{tailEntry\}/);
+  assert.match(transcript, /useSettledTranscriptRows\(historyEntries, transcriptRunning\)/);
+  assert.match(transcript, /<TranscriptRow[\s\S]*?entry=\{tailEntry\}/);
   assert.match(transcript, /activityGroupPropsEqual/);
   assert.match(transcript, /assistantTurnPropsEqual/);
 });
@@ -147,7 +150,8 @@ test("a new user turn reserves answer space before bottom follow", () => {
   const turnStartEffect = transcript.match(
     /\/\/ A new user turn starts with a Codex-style reading window[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
   )?.[1] ?? "";
-  assert.match(turnStartEffect, /const turnStarted = isRunning && !wasRunningRef\.current/);
+  assert.match(turnStartEffect, /const turnStarted = insertedUser \|\| \(presentingTurn && !wasRunningRef\.current && !continuingQueuedTurn\) \|\| queuedTurnStarted/);
+  assert.match(turnStartEffect, /const insertedUser = sameSession && previousStartup\.acceptingSubmission &&\s*!sessionLoading && !readingWindow && latestUserId !== undefined/);
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
   assert.match(turnStartEffect, /submittedTurnActiveRef\.current = true/);
   assert.match(turnStartEffect, /pinnedRef\.current = false/);
@@ -170,7 +174,7 @@ test("layout clamps after send cannot release transcript follow as a gesture", (
     /isScrollGestureInput\(event\.type as ScrollInputType, input\)/,
   );
   assert.match(transcript, /el\.addEventListener\("wheel", markScrollGesture/);
-  assert.match(transcript, /className="thread-wrap"\s+ref=\{wrapRef\}/);
+  assert.match(transcript, /className=\{`thread-wrap\$\{assistant \? " assistant-conversation" : ""\}`\}\s+ref=\{wrapRef\}/);
   assert.match(transcript, /const gesturing = isRecentScrollGesture\(/);
   assert.match(
     transcript,
@@ -193,7 +197,7 @@ test("session activation pins the latest record before the first paint", () => {
   // first layout: settle at the newest turn with no cross-session state to
   // unwind, before the first paint.
   const activationEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{\s*releaseDisclosureAnchor\(\);([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(activationEffect);
   assert.match(activationEffect, /cancelFollowScroll\(\)/);
@@ -208,7 +212,7 @@ test("a revealed pane restores its own scroll position in the layout phase", () 
   // scroller can be clamped while its content grows off screen, and a passive
   // effect would leave one visible frame at the wrong offset (ADR 0137).
   const revealEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, releaseDisclosureAnchor, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{(\s*const el = scrollRef\.current;\s*const becameHidden =[\s\S]*?)\n  \}, \[cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(revealEffect, "the reveal must restore position in a layout effect");
   assert.match(revealEffect, /retainedScrollTopRef\.current = lastLaidOutScrollTopRef\.current/);
@@ -225,13 +229,17 @@ test("a pane mounts its complete loaded history in one stable projection", () =>
   assert.match(transcript, /const minimapMessages = useMemo\(\(\) => visible, \[visible\]\);/);
 });
 
-test("a long pane hides settle work without paging its visible rows", () => {
+test("a long pane enters from primary data without geometry polling or speculative paging", () => {
   assert.match(
     transcript,
-    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;/,
+    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit;/,
   );
   assert.match(transcript, /if \(!veilCovering \|\| !paneVisible\) return;/);
-  assert.match(transcript, /reduceTranscriptSettle\(/);
+  assert.match(transcript, /new TranscriptEntryPreparation\(\)\.step\(\{\s*loading: sessionLoading && entries\.length === 0,/);
+  const preparation = transcript.match(/useLayoutEffect\(\(\) => \{\s*if \(!veilCovering \|\| !paneVisible\) return;[\s\S]*?\n  \}, \[/)?.[0];
+  assert.ok(preparation, "primary-data entry is resolved in the layout phase");
+  assert.doesNotMatch(preparation, /reduceTranscriptSettle|requestAnimationFrame|loadOlder|scrollHeight|clientHeight/);
+  assert.match(preparation, /if \(action === "reveal"\) \{\s*setVeilPhase\("leaving"\);\s*finishColdEntry\(\)/);
   assert.doesNotMatch(transcript, /setHydrated\(|setWindowSize\(/);
 });
 
@@ -276,24 +284,21 @@ test("minimap hover magnification never measures geometry per dash", () => {
   // gap is marker-count dependent and its height follows the composer).
   assert.match(
     minimap,
-    /\}, \[markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow\]\)/,
+    /\}, \[active, markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow, updateActive\]\)/,
   );
   const resize = minimap.slice(
     minimap.indexOf("const scheduleResize"),
-    minimap.indexOf("// Initial offset computation"),
+    minimap.indexOf("// Initial/reveal measurements"),
   );
   assert.match(resize, /measureMagnifyCenters\(\)/);
 });
 
 test("minimap re-measures dash centers when the rail's own box changes", () => {
-  // The rail's height is `calc(var(--composer-dock-height) + 16px)` and the
-  // composer republishes that variable on documentElement as its draft grows.
-  // That moves every dash without changing the marker set and without a window
-  // resize, so observing only the thread content left magnification tracking
-  // stale positions while the user typed a multi-line prompt.
+  // Pane layout can move the centered stack without changing its markers or
+  // resizing the window. Observe the rail itself to keep hover centers current.
   assert.match(minimap, /new ResizeObserver\(\(\) => \{[\s\S]*?measureMagnifyCenters\)/);
   const railObserver = minimap.slice(
-    minimap.indexOf("const rail = railRef.current;\n    if (!rail || typeof ResizeObserver"),
+    minimap.indexOf("const rail = railRef.current;\n    if (!active || !rail || typeof ResizeObserver"),
     minimap.indexOf("const jumpTo = useCallback("),
   );
   assert.ok(railObserver.length > 0, "the rail must be observed for its own resizes");
@@ -301,12 +306,7 @@ test("minimap re-measures dash centers when the rail's own box changes", () => {
   assert.match(railObserver, /observer\.disconnect\(\)/);
   assert.match(railObserver, /cancelAnimationFrame\(frame\)/);
   // `overflows` gates whether the rail is mounted, so the observer must reattach.
-  assert.match(railObserver, /\}, \[measureMagnifyCenters, overflows\]\)/);
-  // The composer is the source of that variable.
-  assert.match(
-    composer,
-    /setProperty\(\s*"--composer-dock-height"/,
-  );
+  assert.match(railObserver, /\}, \[active, measureMagnifyCenters, overflows\]\)/);
 });
 
 test("motion feedback is composited, bounded, and accessible", () => {

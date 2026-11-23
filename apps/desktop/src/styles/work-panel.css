@@ -5,6 +5,36 @@
 
 /* ---------- Work panel (review / browser / files / plugin views) ---------- */
 
+/* Sidebar toggles transfer space to the right dock. One animation owns the
+   sidebar width; flex distributes its freed pixels without rewrapping chat.
+   Override animation values, not animation-name: restoring the latter would
+   replay the panel's entrance after the sidebar transition finishes. */
+.app-shell.sidebar-space-transfer > .main-pane {
+  flex: 0 0 var(--sidebar-transfer-main-width);
+}
+.app-shell.sidebar-space-transfer > .work-panel {
+  flex: 1 1 0 !important;
+  width: 0 !important;
+}
+.app-shell.sidebar-space-transfer > .work-panel[data-guest-backend="webview"] .work-panel-main {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Session navigation restores an already chosen layout. Only explicit panel
+   toggles animate: never rewrap a long transcript through intermediate widths. */
+.app-shell.session-width-instant .main-pane {
+  --chat-width-transition: 0s;
+}
+.app-shell.session-layout-instant .work-panel {
+  animation: none !important;
+}
+.app-shell.session-width-instant .main-pane,
+.app-shell.session-width-instant .chat-pane {
+  transition: none !important;
+}
+
+
 .work-panel {
   position: relative;
   display: flex;
@@ -35,7 +65,11 @@
 
 .work-panel.is-exiting {
   overflow: hidden;
-  animation: work-panel-out var(--motion-duration-fast) var(--motion-ease-in)
+  /* Matches `sidebar-in` frame for frame: when a sidebar click dismisses the
+     dock and returns the sidebar, the two columns have to read as one motion.
+     A faster, ease-in exit made the dock finish first and hand off to a still
+     moving sidebar, which is perceived as a flash. */
+  animation: work-panel-out var(--motion-duration-normal) var(--motion-ease-out)
     both;
 }
 
@@ -155,7 +189,7 @@
   align-items: center;
   gap: var(--ds-work-panel-control-gap);
   background: var(--ds-bg-dock-raised);
-  padding: 0 12px;
+  padding: 0 0 0 12px;
   -webkit-app-region: drag;
 }
 
@@ -186,6 +220,7 @@
    the shared control lane and 120px margin reserve the toggle and native
    controls without allowing the strip to claim either hit target. */
 .work-panel-tab-strip-wrap {
+  position: relative;
   display: flex;
   min-width: 0;
   flex: 1 1 0;
@@ -194,6 +229,7 @@
 }
 
 .work-panel-tab-strip {
+  --work-panel-tab-max-width: min(180px, 100%);
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -205,8 +241,51 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
-  scroll-padding-inline: 2px 28px;
+  scroll-padding-inline: 0;
   scrollbar-width: none;
+}
+
+.work-panel-tab-strip[data-multiple="true"] {
+  --work-panel-tab-max-width: min(180px, max(48px, calc(100% - 48px)));
+  scroll-padding-inline: 24px;
+}
+
+.work-panel-tab-scroll {
+  position: absolute;
+  top: 2px;
+  z-index: 3;
+  display: inline-flex;
+  width: 24px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--ds-bg-dock-raised);
+  color: var(--ds-text-muted);
+}
+
+.work-panel-tab-scroll:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.work-panel-tab-scroll:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: -2px;
+}
+
+.work-panel-tab-scroll-back { left: 0; }
+.work-panel-tab-scroll-forward { right: 0; }
+
+/* Clip tab text below the edge controls, including with translucent themes. */
+.work-panel-tab-strip-wrap[data-overflow-left] .work-panel-tab-strip {
+  clip-path: inset(0 0 0 24px);
+}
+.work-panel-tab-strip-wrap[data-overflow-right] .work-panel-tab-strip {
+  clip-path: inset(0 24px 0 0);
+}
+.work-panel-tab-strip-wrap[data-overflow-left][data-overflow-right] .work-panel-tab-strip {
+  clip-path: inset(0 24px);
 }
 
 .work-panel-tab-strip::-webkit-scrollbar {
@@ -222,8 +301,8 @@
 .work-panel-tab {
   position: relative;
   display: inline-flex;
-  min-width: 92px;
-  max-width: 180px;
+  min-width: min(92px, var(--work-panel-tab-max-width));
+  max-width: var(--work-panel-tab-max-width);
   height: 28px;
   flex: 0 0 auto;
   align-items: center;
@@ -263,13 +342,10 @@
   right: -4px;
 }
 
-/* Browser pages use a Chrome-like fixed tab seat: long titles truncate while
-   every page keeps the same favicon/title/close-button geometry. */
+/* Fit one complete tab in a narrow strip; ellipsize only its title. */
 .work-panel-tab-browser {
   width: 180px;
-  min-width: 180px;
-  max-width: 180px;
-  flex: 0 0 180px;
+  flex: 0 0 auto;
 }
 
 .work-panel-tab:hover,
@@ -355,18 +431,26 @@
   color: var(--ds-text-primary);
 }
 
-/* One button group with the viewport-fixed collapse toggle: the same control
-   gap the header reserves for it, and no divider, inset, or margin of its own.
-   The rule owns spacing only — `+` and maximize take the shared chrome-control
-   geometry and transparent seat from chrome.css, beside the subagent back
-   control's own matching rule, so the group reads as quiet icon controls. */
+/* Titlebar actions share the native window controls' full-height hit targets.
+   Keep ordinary toolbar buttons and subagent back controls compact. */
 .work-panel-actions {
   position: relative;
   z-index: 2;
   display: flex;
   flex: 0 0 auto;
+  align-self: stretch;
   align-items: center;
-  gap: var(--ds-work-panel-control-gap);
+  gap: 0;
+}
+
+.work-panel-actions > :is(.work-panel-new-tab, .work-panel-close, .work-panel-maximize) {
+  width: var(--ds-titlebar-button-width);
+  min-width: var(--ds-titlebar-button-width);
+  height: var(--ds-toolbar-height);
+  flex: 0 0 var(--ds-titlebar-button-width);
+  border-radius: 0;
+  padding: 0;
+  -webkit-app-region: no-drag;
 }
 
 .work-panel-subagent-back {
@@ -503,7 +587,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 /* Sticky identity so the sheet keeps the agent in view while the process scrolls. */
@@ -515,7 +599,7 @@
   flex-direction: row;
   align-items: center;
   gap: 10px;
-  padding: 16px 16px 12px;
+  padding: 16px 16px 6px;
   background: var(--ds-bg-dock);
 }
 
@@ -607,7 +691,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ds-text-muted);
-  font-family: var(--font-mono);
+  font-family: inherit;
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-overflow: ellipsis;
@@ -681,11 +765,6 @@
   white-space: nowrap;
 }
 
-.subagent-detail-task,
-.subagent-detail > .subagent-run {
-  padding: 0 16px;
-}
-
 /* Issue #161: the failure card closes out a settled delegate, so it lines up
    with the task card and the run rows instead of the panel's own edges. The
    card carries its own padding, so it is inset with margins. */
@@ -694,142 +773,32 @@
   margin: 0 16px;
 }
 
-.subagent-detail-section-label,
-.subagent-detail > .subagent-run .subagent-run-heading.is-dock {
-  min-height: 20px;
+/* Delegate content uses the transcript's typography and disclosure rhythm.
+   Only the dock inset differs; it has no composer runway or timeline rail. */
+.subagent-transcript.thread-content {
+  width: 100%;
+  max-width: 100%;
   margin: 0;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-wide);
-  line-height: var(--leading-row);
-  text-transform: uppercase;
-}
-
-:lang(zh-CN) .subagent-detail-section-label,
-:lang(zh-CN) .subagent-detail > .subagent-run .subagent-run-heading.is-dock,
-:lang(zh-TW) .subagent-detail-section-label,
-:lang(zh-TW) .subagent-detail > .subagent-run .subagent-run-heading.is-dock,
-:lang(ko) .subagent-detail-section-label,
-:lang(ko) .subagent-detail > .subagent-run .subagent-run-heading.is-dock {
-  letter-spacing: var(--tracking-normal);
-  text-transform: none;
-}
-
-.subagent-detail-task {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.subagent-detail-task-card {
-  min-width: 0;
-  border-radius: var(--radius-md);
-  background: var(--ds-tile);
-  padding: 12px 14px;
-}
-
-.subagent-task-message-body {
-  color: var(--ds-text-primary);
-  font-size: var(--text-md);
-  line-height: var(--leading-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.subagent-task-message-body.is-collapsed {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-
-.subagent-task-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 8px;
   padding: 0;
-  color: var(--ds-text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-row);
+  transition: none;
 }
 
-.subagent-task-toggle svg {
-  flex: none;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+/* Halve the identity-to-first-message gap, including the shared transcript's
+   platform titlebar inset. Later conversation rows keep their normal rhythm. */
+:root[data-platform] .subagent-detail .subagent-transcript.thread-content {
+  padding-top: calc(var(--ds-toolbar-height) / 2);
 }
 
-.subagent-task-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
-.subagent-task-toggle:hover {
-  color: var(--ds-text-primary);
+.subagent-detail .subagent-transcript > .message-row:first-child {
+  padding-top: 6px;
 }
 
 .subagent-detail > .subagent-run {
-  /* This is a flex child of the detail column. Without an explicit zero
-     minimum, a long command/path can win the min-content calculation and push
-     the whole side sheet past the work-panel edge. */
   min-width: 0;
+  padding: 0 16px;
   margin: 0;
   border-radius: 0;
   background: transparent;
-  padding: 0 16px;
-}
-
-.subagent-detail > .subagent-run .subagent-run-heading.is-dock {
-  gap: 8px;
-}
-
-.subagent-detail > .subagent-run .subagent-run-heading.is-dock .subagent-run-count {
-  color: var(--ds-text-muted);
-  font-family: var(--font-sans);
-  font-size: var(--text-xs);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-normal);
-  text-transform: none;
-}
-
-.subagent-detail > .subagent-run .subagent-run-rows {
-  position: relative;
-  margin-top: 6px;
-  padding: 2px 0 8px 16px;
-  border-left: 1px solid var(--ds-border-subtle);
-  border-radius: 0;
-  background: transparent;
-}
-
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row,
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .subagent-answer {
-  position: relative;
-  min-width: 0;
-}
-
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row::before,
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .subagent-answer::before {
-  position: absolute;
-  top: 12px;
-  left: -20px;
-  width: 7px;
-  height: 7px;
-  border: 2px solid var(--ds-bg-dock);
-  border-radius: var(--radius-round);
-  background: var(--ds-text-muted);
-  content: "";
-}
-
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row:last-child::before,
-.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .subagent-answer:last-child::before {
-  background: var(--ds-accent);
 }
 
 /* Shared per-tool empty state used by Files and plugin fallback surfaces. */
@@ -1321,6 +1290,7 @@
   overflow: hidden;
 }
 
+/* Distinguish the AI-connected target from the user-selected browser tab. */
 /* Distinguish the AI-connected target from the user-selected browser tab. */
 .work-panel-tab.is-agent-connected {
   box-shadow: inset 0 -2px 0 var(--ds-text-link, #5186d8);

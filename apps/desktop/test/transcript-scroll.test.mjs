@@ -46,6 +46,18 @@ test("a later submitted turn replaces the previous runway measurement", () => {
   );
 });
 
+test("reader-selected answer space can keep the prompt above the viewport and is consumed by output", () => {
+  const base = { rowTop: 1000, anchorTop: 1120, readingPosition: true,
+    clientHeight: 600, bottomInset: 100 };
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1500 }),
+    { runway: 220, targetTop: 1120 });
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1800, currentRunway: 220 }),
+    { runway: 140, targetTop: 1120 });
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1860, currentRunway: 140 }),
+    { runway: 0, targetTop: 1120 });
+  assert.equal(submittedTurnPlacement({ ...base, readingPosition: false, scrollHeight: 1500 }).targetTop, 1000);
+});
+
 test("composer padding does not count as unread transcript below the viewport", () => {
   assert.equal(
     transcriptMeaningfulDistanceFromBottom({
@@ -65,6 +77,29 @@ test("composer padding does not count as unread transcript below the viewport", 
     }),
     400,
   );
+});
+
+test("composer occlusion reduces readable height while runway remains blank", () => {
+  for (const runway of [0, 900]) {
+    for (const distance of [24, 25]) {
+      assert.equal(transcriptMeaningfulDistanceFromBottom({
+        scrollHeight: 1200 + 216 + runway,
+        paddingBottom: 216 + runway,
+        bottomInset: 216,
+        scrollTop: 616 - distance,
+        clientHeight: 800,
+      }), distance);
+    }
+  }
+});
+
+test("meaningful geometry clamps inset and preserves invalid-padding defense", () => {
+  const base = { scrollHeight: 900, paddingBottom: 100, scrollTop: 200, clientHeight: 500 };
+  for (const bottomInset of [NaN, Infinity, -100, 0]) {
+    assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, bottomInset }), 100);
+  }
+  assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, bottomInset: 1000 }), 600);
+  assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, paddingBottom: NaN, bottomInset: 100 }), 300);
 });
 
 test("the first small upward scroll releases transcript follow", () => {
@@ -253,4 +288,12 @@ test("a pinned overflowing transcript is suppressed anywhere in the band", () =>
     ),
     false,
   );
+});
+
+
+test("an underfilled submitted turn reserves empty viewport space instead of releasing its anchor", () => {
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:382,clientHeight:800,bottomInset:140}), {runway:418,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:800,clientHeight:800,bottomInset:140,currentRunway:418}), {runway:418,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:600,clientHeight:800,bottomInset:140}), {runway:200,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:900,clientHeight:800,bottomInset:140}), {runway:0,targetTop:0});
 });

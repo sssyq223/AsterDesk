@@ -13,6 +13,7 @@ const [store, sidebarPreferences, api, app, main, protocol, runtime] = await Pro
   read("../../../packages/shared/src/protocol.ts"),
   read("../../../packages/agent-runtime/src/session-title-summarize.ts"),
 ]);
+const sidebarPreferenceTypes = await read("../../../packages/shared/src/sidebar-preferences.ts");
 
 test("session title summarization is wired through the full desktop path", () => {
   assert.match(protocol, /sessionSummarizeTitle: "asterdesk\/session\/summarizeTitle"/);
@@ -38,10 +39,14 @@ test("automatic title generation starts after prompt admission and retries after
   assert.match(store, /promptFallbackSessionTitle\(firstUser\.content, ""\)/);
   assert.match(store, /initialSidebarPreferences\.sessionMeta/);
   assert.match(store, /manualTitle: true/);
-  assert.match(sidebarPreferences, /manualTitle\?: boolean/);
+  assert.match(sidebarPreferenceTypes, /manualTitle\?: boolean/);
   assert.match(sidebarPreferences, /raw\.manualTitle/);
   assert.match(store, /kind: "interactive"/);
-  assert.match(app, /kind: "task"/);
+  // Task outcomes retain their native kind, but delivery now belongs to Main
+  // so a suspended renderer cannot lose the notification.
+  assert.match(main, /function taskNotificationNotice\([\s\S]*?kind: "task"/);
+  assert.match(main, /const notice = taskNotificationNotice\(notification, updaterLocale\);\s*if \(notice\) void nativeNotifications\.show\(notice\);/);
+  assert.match(app, /api\.onNotificationChanged\(\(notification\) => \{[\s\S]*?receiveNotification\(notification\)/);
   assert.match(main, /kind\?: "task" \| "interactive"/);
   assert.match(main, /shouldShowNativeNotification\(/);
 });

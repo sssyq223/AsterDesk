@@ -1,5 +1,25 @@
 # 04. E2E Test Plan
 
+### Session sidecar process isolation
+
+- With two loaded sessions and real stdio workers, crash worker A during an
+  in-flight request. Verify A's turn fails and is not replayed, while B keeps
+  its PID and can finish a request. Recreate A and verify durable context loads
+  without resending the interrupted prompt or tools.
+- Attempt ID-based `session.getContext`/`rename` and nested `request.sessionId`
+  access from A against B; verify rejection before host dispatch. Delegation to
+  a separately owned child remains supported.
+- Hold compaction pending and send abort/dispose; verify those operations reach
+  the runtime before compaction settles. Race a new request with idle release;
+  verify the worker is not disposed under active work.
+- Persist a structured image tool result; verify display text contains a short
+  image marker and full data remains under `toolResult`. Restore old and new
+  display text variants and compare provider request bodies byte-for-byte.
+  No production credentials or provider calls are required for this test.
+- Launch a manual test build with separate `ASTERDESK_DATA_DIR` and
+  `--user-data-dir`; verify both resolved paths and normal startup. This does
+  not prove resilience to machine-wide memory exhaustion.
+
 > Scope: MVP acceptance scenarios plus current shipped product increments for AsterDesk
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)
 > Cross-references: [acceptance-criteria](02-acceptance-criteria.md) · [milestones](01-mvp-milestones.md) · [ai-development-workflow](03-ai-development-workflow.md) · [change-checklist](05-change-checklist.md)
@@ -23,13 +43,519 @@
 
 ## 1. Goals
 
-### E2E-TRANSCRIPT-budgeted-tool-details
+### Transcript selected-text copying
+
+- Select an inline Windows path, right-click Copy, and assert clipboard text is
+  exactly that path. Clear/change selection after menu opening: Copy still uses
+  the captured range. Repeat with user text, code, multiline text longer than
+  1000 characters and significant leading/trailing whitespace.
+- Clear selection and reopen: Copy returns the whole message. A selection in a
+  different message must not override the clicked message. Existing edit/delete
+  and SideAsk actions remain unchanged. Automated isolated Chromium coverage:
+  `transcript-selection-copy.test.mjs`.
+
+### PatchEdit original-text guard
+
+- Write a temporary file with a settings line, a helper declaration, and a
+  removable statement. Submit a valid settings replacement plus a deletion
+  whose original text is correct but whose line points at the helper.
+- Assert `EDIT_CONTENT_MISMATCH`, a bounded actual-line preview, and byte-for-byte
+  unchanged content for the entire batch. Correct the line and confirm both
+  changes land with CRLF/BOM preserved. Repeat with a wrong replacement range,
+  whitespace mismatch, blank lines, and line endings in expectedText.
+- Omit expectedText on replace/delete: reject before tools.execute. Pure inserts
+  still work. Existing unguarded Safe Edit and stale-tag tests remain green.
+- Automated: runtime.test.ts PatchEdit cases and Host hashline::guards tests
+  plus existing hashline/Edit tests. These use temporary files, no model or
+  installed application. No user sessions or projects are modified.
+
+
+### Steering during foreground commands and explicit subagent waits
+
+- Start a foreground Bash command that unexpectedly remains active. Submit two
+  immediate messages. The real SDK's next request must include both in order
+  before command completion; no second command launch or command abort occurs.
+- Collect final output using Bash wait and the returned taskId. Confirm a
+  bounded re-wait, another input while re-waiting, host timeout, stop error,
+  unknown/cross-runtime ID and runtime shutdown do not report false success.
+- Invoke explicit TaskWait with a running child, then steer. The wait returns
+  interrupted, the child continues, and its final report is returned later.
+  Repeat with input arriving before the wait registers.
+- Start a long root Bash command, then steer without a yield. The command still
+  owns the wait; the same message with an explicit yield returns a running
+  `taskId` and the command keeps going.
+- Completed wait rows show yielded rather than a success claim or stale
+  spinner; opaque task control arguments are not compact-row summaries.
+- Automated: `pending-commands.test.ts`, `runtime.test.ts`, desktop
+  `tool-display.test.mjs` and `tool-presentation.test.mjs`. Windows Host boundary:
+  set `ASTERDESK_TEST_HOST_BINARY` to the candidate host binary and run
+  `steering-host.integration.test.ts`; it launches an isolated Host/data directory,
+  verifies real PowerShell survival/output/targeted stop, then closes only that
+  Host. Installed-app manual testing and a real model endpoint are separate.
+
+### Built-in tool guidance by shell and mode
+
+- Instantiate the real agent runtime for Safe/Fast with PowerShell, cmd and
+  POSIX shells. Inspect the assembled prompt and exposed schemas without
+  contacting a provider. Each prompt has one shared search rule and only the
+  correct shell scratch variable. File destinations distinguish project/source
+  deliverables from temporary files and chat preview copies.
+- Transition Agent -> Plan -> Goal -> Agent. Safe editing names Edit, Fast
+  editing names PatchEdit; contract modes expose no editing tool or mutation
+  workflow. Repeated composition must not append duplicate guidance.
+- Restricted delegates receive guidance for their actual tools: Write-only
+  must not call an unavailable editor/Bash; read-only must not receive editing
+  instructions. Keep parameter bounds, line tags, stale-edit recovery, three
+  counted mutation failures, timeout normalization and host forwarding covered
+  by the existing runtime suite.
+- Automated: `packages/agent-runtime/src/runtime.test.ts`. Model adherence and
+  installed-app behavior remain separate acceptance; the fixture performs no
+  paid model requests or user-workspace mutations.
+
+### E2E-CUA-WGC: Window capture without foreground activation
+
+- Coordinate follow-up: `COMPUTER_USE_COORDINATE_TEST=1 node --test
+  plugins/computer-use/tests/coordinate-native.test.js` compiles a disposable
+  fixture and sends pixel clicks/drag through the production runtime and driver.
+  No UIA upgrade is permitted. Assert received positions within two physical
+  pixels after move/resize and covered capture, and refusal before delivery
+  after a stale geometry change. Do not change system DPI settings. Report
+  measured DPI separately from unit coverage of other coordinate spaces.
+- Tree-timeout follow-up: the coordinate fixture injects a zero-node UIA timeout
+  while retaining real WGC/driver frames, then repeats with a missing driver
+  frame. Assert one capture for a retained frame, exactly one screenshot-only
+  recovery for a missing frame, disabled element tokens, and subsequent real
+  pixel delivery within two physical pixels. Unit checks also reject foreign,
+  stale, mismatched and malformed frames, preserve unknown action delivery,
+  forbid automatic input replay, and abort recovery on session replacement.
+- Notification ownership: `notification-timeout.test.mjs` executes the native
+  IPC handler with a fake Electron notification and controlled timers. Timeout
+  releases ownership; acknowledged display retains ownership until native close.
+
+- Caption follow-up: with `COMPUTER_USE_BANNER_TEST=1`, run
+  `banner-caption-native.test.js` on each installed PowerShell host. The real
+  Node writer must update the native pill through opening, typing and neutral
+  captions without restarting the helper. Verify the rendered pill belongs to
+  the UI thread and retains the same HWND, bounds and visibility through all
+  caption changes, including long text and the default control message.
+  The fixture shows only its own captions, installs no keyboard
+  hook and sends no app input. `activity-timeline.test.js` covers successful
+  window closure, explicit failures and recovery without erasing error history.
+
+- Escape-marker follow-up: seed a four-hour-old orphaned marker before the first
+  `list_apps`; discovery must succeed. Record a current press, verify the next
+  call is blocked without dispatch, then finish the turn and verify the marker
+  is gone while queued calls remain stopped. Cover late helper stdout, delayed
+  teardown versus a replacement frame, fresh cross-process press recovery and
+  matched/mismatched terminal events after helper exit. Run
+  `overlay-durability.test.js` and `input-lease.test.js` with inert native process
+  boundaries; they must never start a real overlay or send desktop input.
+
+- Discovery/query follow-up: launch a localized packaged app, list windows by
+  its launch label, and find the editor plus owned save dialog. Reused HWND/PID
+  with another executable must not inherit that alias; policy changes still
+  filter results. With a query budget of 60, find a file after row 185, operate
+  its returned token, and query a different row without losing the source tree.
+  A target beyond the capture limit must report incomplete search, then become
+  visible after an explicit larger budget. Verify bounded matching-row output,
+  empty-query presentation, and invalidation after input. Covered by
+  `desktop-routing.test.js`, `runtime-reliability.test.js`, and
+  `office-regression.test.js` through the public runtime tools.
+- Host reload follow-up: run `plugin-tool-invocations.test.mjs` with a real
+  plugin child and controlled watcher clock. Edit source between completed tool
+  calls in an active turn: no unload during thinking, and the next call succeeds.
+  Overlapping sessions and stale terminal events retain the correct holds;
+  completion/cancellation releases them and reloads changed source once. Keep
+  existing native file-watch tests for pending RPCs, metadata/cache exclusions,
+  and explicit unload. Check `plugin.watch.changed` audit attribution. Manual
+  acceptance requires the rebuilt/restarted desktop host, not plugin-only reload.
+
+- Desktop input follow-up: run `desktop-routing.test.js` for the public tool
+  sequence from installed-app discovery through packaged launch, editing keys
+  and close. Cover explicit background/indexed delivery, stop during activation,
+  failed native input without replay, and Explorer double-click versus other
+  gesture semantics. With `COMPUTER_USE_NATIVE_EDIT_TEST=1`, run
+  `editing-native.test.js` against both installed PowerShell hosts: its owned
+  editor must receive Ctrl+S exactly once, select all with Ctrl+A, reach the end
+  with Ctrl+End and select the last line with Shift+Home. This isolated native
+  test does not substitute for Notepad save/reopen acceptance in the installed
+  plugin. For that manual case use a new test file, verify changed content after
+  reopening, and record foreground/background delivery and every recovery.
+
+- Prompt loading: load the core skill through the real plugin skill registry;
+  the catalog contains metadata only and ordinary media playback needs no
+  table/game or detailed-wait body. Resolve every extension ID in the core
+  document through `loadSkillBody`, preserve Office skills, and verify unloading
+  withdraws them. Manifest/runtime tool descriptions and schemas must match.
+  Static guidance checks do not prove model adherence: a manual search-and-play
+  run must still verify playback state, avoid fabricated waits and distinguish
+  failed goal effects from unproven delivery/mapping diagnoses.
+- Tree-only observations retain the full tree for token validation and audit,
+  but expose only bounded compact text to the model through the text/images
+  envelope, with an empty image array. Replay a large tree and verify the host
+  does not serialize duplicate text or raw element records into model input.
+- Native helper compilation uses plugin data, not the watched source directory.
+  Preview the interruption pill at 1.5 times the original compact dimensions;
+  preserve Escape handling, task lifetime and the saturated blue screen border.
+- Overlay lifecycle unit tests must isolate subprocess creation and PowerShell
+  discovery. A stale/dead owner may create a mock child, never a real screen
+  border. Stop fixture timers/children and remove only owned test directories.
+  Ordinary regression runs must not show placeholder-caption overlays.
+- Task indicator: after first discovery/control, simulate a tool-free thinking
+  interval beyond the idle TTL with the same host session/turn. The frame stays
+  up while the input lease is released. Driver failure invalidates snapshots
+  without dropping the indicator. An unexpected banner exit can be recovered;
+  Escape, matching completion/abort and explicit stop must prevent recovery.
+  For native validation, use an isolated banner directory and hold 90 seconds
+  without app input, check heartbeat/process/window liveness, then dispatch the
+  matching completion and verify teardown. This is component validation, not a
+  model-driven host turn.
+
+- Interactive counterpart: use `get_app_state(activate=true)` on an authorized
+  background/minimized target; verify `activation.status=foreground`, then
+  click a current token, paste a distinct search string and confirm its value
+  and the resulting search page. Repeat normal observation under a cover with
+  activation omitted. Do not confuse native workflow evidence with an agent
+  end-to-end run through the installed/reloaded host.
+- Refused activation or session replacement must send no dependent clipboard
+  write/key batch. Driver session recovery clears token/pixel state and requires
+  observation before another input. On driver 0.37, token actions must not carry
+  rejected legacy index/snapshot arguments. Compile the control banner on both
+  installed PowerShell hosts, including the .NET 10 host.
+
+- With cua-driver 0.37's Markdown default, observe a CEF app and confirm the
+  returned structured snapshot contains actionable token-bound controls. An
+  explicit indexed action must not fail with `stale_tree` solely due to format.
+- Discover a named installed app with `list_apps(include_installed=true, query=...)`;
+  confirm unrelated catalog entries are absent. After plugin reload, observe
+  again before acting. Report foreground failure without switching to shell/CDP
+  scripts. Playback acceptance still requires advancing progress or playing state.
+
+- **Preconditions:** Windows 10 1903+ with an interactive desktop; local
+  PowerShell 5.1 and any installed PowerShell 7. Use only isolated fixture
+  windows, not a user's running app or agent instance.
+- **Steps:** Run `COMPUTER_USE_WGC_TEST=1 node --test
+  plugins/computer-use/tests/wgc-native.test.js`. Capture the fixture window
+  under an opaque differently colored occluder; repeat with wrong PID and with
+  the target minimized. Run `capture-health.test.js` and `window-capture.test.js`
+  for the public observe-to-input path, unavailable mapping, driver timeout,
+  helper termination and late results after session replacement.
+- **Expected:** Target pixels, unchanged foreground during capture, explicit
+  wrong-owner/minimized refusal, bounded helper lifetime, no stale cache update,
+  and no input when a WGC frame cannot map to the driver coordinate frame.
+  Uniform pixels must not be diagnosed as occlusion.
+- **Spec:** [Computer Use capture](../07-plugins/17-computer-use-capture.md).
+- **Acceptance:** Plugin capture correctness and input coordinate integrity.
+- **Milestone:** Post-MVP plugin maintenance.
+- **Status:** Isolated native and synthetic coverage implemented. Installed
+  plugin, real CEF/Office apps and real-driver pixel delivery remain separate
+  acceptance; do not infer those from the fixture.
+
+### Behavior-profile and delegation prompt regression
+
+- Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks parent Fast/Safe,
+  child inheritance and opposite explicit overrides, complete execution guidance,
+  matching actual tool catalogs, preserved custom personas, and no parent
+  collaboration cadence in child prompts. Existing Plan/Goal tests retain the
+  read-only tool boundary.
+- Synthetic: disabled/enabled recomposition removes/restores delegation guidance;
+  enabled prompts and Task descriptions share the small-task direct-owner and
+  explicit-request / parallel-benefit / context-savings / risk-review threshold.
+- Live-model acceptance (not run): a small bounded edit stays with the parent;
+  a justified independent delegation receives the effective behavior strategy.
+  Prompt tests verify instructions, not guaranteed model compliance.
+
+### Subagent model caption consistency
+
+- Synthetic coverage: `apps/desktop/test/subagent-model-label.test.mjs` checks
+  GPT and non-GPT catalog names, custom spelling, provider-specific aliases,
+  duplicate model IDs across providers, missing providers, unknown IDs, and
+  localized thinking without mutating effective runtime values.
+- Desktop acceptance (not run): compare topology cards and their detail
+  headers with the Composer configured model label in English and Chinese;
+  both captions use the UI font and a bullet-separated localized level.
+  Missing provider identity must not borrow another provider's label.
+
+### E2E-TRANSCRIPT-request-runtime-ownership
+
+- While an old runtime turn is still active/retrying, publish a new ordinary
+  user request and a queued-start projection. Neither may display the old
+  turn's elapsed time or reconnect phase beneath the new request.
+- Preserve legitimate same-turn steering, optimistic-to-durable identity
+  replacement, reconnect timing, status-before-message ordering, and history
+  recovery. A new confirmed runtime may adopt only its own request.
+- Exercise queued startup with deferred admission and snapshots. Distinguish
+  artificial events from real Host dequeue-before-start ordering and transient
+  store publications from painted frames. Failed startup must never retract a
+  confirmed durable echo. Different identities with equal text remain separate.
+  `queue-starting-display-contract.test.mjs` characterizes these boundaries;
+  it does not establish the cause of a persistent duplicate on screen.
+- Retain ambiguous and accepted-but-cleanup-pending receipts and label their
+  state visibly. Rendering them never triggers a retry or durable removal.
+  `composer-queue-card.test.mjs` executes the production component for these
+  labels; backend/messaging fixtures must remain synthetic.
+- Installed-application acceptance is separate from these isolated tests;
+  do not infer a duplicate model dispatch from two presentation surfaces.
+
+### E2E-TRANSCRIPT-smart-stop-identities
+
+- Stop an unanswered prompt with synthetic retained history exceeding 64 MiB.
+  Exercise the production transcript slice, API and Main handler; assert the
+  Host-bound request contains only `sessionId` and `smartStop` identities, and
+  restores the structured draft without expanding the current reading window.
+- Under the real Rust RPC lock, reject missing/non-user targets, late assistant
+  text/thinking, new user/empty assistant appends, tool/steering/collaboration
+  rows, running turns, and oversized identity boundaries without changing any
+  durable messages. Successful undo retains the prefix and creates no revision.
+- Reject undrained persistence and native sessions before mutation; a rejected
+  undo must not dispose runtime context or restore a draft. No fallback uploads
+  history. Maximum control payload remains below 2 MiB (1,024 IDs, 256 bytes each).
+- Automated coverage: `smart-stop-ids.test.mjs`, the unanswered undo case in
+  `stop-pagination-consistency.test.mjs`, and Rust `smart_stop_rpc`.
+  These are isolated tests, not validation against a live user session.
+
+### E2E-TRANSCRIPT-submission-first-commit
+
+- Publish a direct send's optimistic user row before its running flag, in both
+  an empty conversation and an overflowing retained conversation. The insertion
+  commit must already own its answer runway; pending follow frames and composer
+  layout publication must not write an unreserved tail-bottom position first.
+  Keep the existing 20% readable-band target and sending motion, without a delay,
+  new veil, or CSS concealment.
+- The later running flag and same-ID canonical echo must not restart placement
+  or steal a reader gesture made after insertion. Completion keeps short-answer
+  reserve; real output consuming it still hands off to natural bottom follow.
+  History mount/prepend/loading/search replacement and inline steering are not
+  submissions. Hidden panes must not measure or acquire a new visible anchor.
+- With no earlier history, materialize a pane with its first user already
+  present, complete a two-line answer, and hide/reveal it at 480/800/1100px
+  heights. None may insert fake top history space. Repeat with a real earlier
+  page: short-page alignment remains bounded and clears when history exhausts.
+  The synthetic browser fixture applies history fill to top padding, matching
+  production CSS; hidden dock events cannot write new history geometry.
+  Assert both initially-running and delayed-running first-user mounts reach
+  the 20% readable-band target and keep it through completion; completed history
+  mounts and reader takeover before running must not acquire a new anchor.
+  Toggle only hasMoreBefore in both directions with identical messages/geometry,
+  without dock events or resize assistance: followed fill updates synchronously,
+  but reader-owned geometry remains unchanged.
+  Exhaust first-turn runway by answer growth and by dock growth. At the boundary
+  assert unchanged first-row position and an exact readable tail, then grow past
+  it and verify continuous natural follow while the top reserve retires safely.
+  Repeat retained reveal, viewport resize, manual takeover and a second send.
+- Automated evidence: `apps/desktop/test/transcript-submission-commit.test.mjs`
+  mounts the real hook with React in isolated Chromium, records the first commit,
+  then checks native RAF/dock reconciliation and normal/reduced-motion frames.
+  Run with `node --test test/transcript-submission-commit.test.mjs` from desktop;
+  `ASTERDESK_TEST_BROWSER` selects Chromium. For pre-fix A/B evidence before
+  committing the fix, `ASTERDESK_TEST_SCROLL_BASELINE=1` loads the hook from HEAD
+  without changing the worktree. Temporary fixture/profile files use scratch.
+  This is synthetic browser geometry, not real-session or native-app acceptance;
+  the reported transient flash is not inferred from a final-layout screenshot.
+
+### E2E-TRANSCRIPT-reader-adjusted-answer-space
+
+- Send a prompt into retained history and stream a short answer. Scroll while
+  unused answer space remains below the live tail: preserve the chosen viewport
+  and let incremental output consume that space. Crossing the composer boundary
+  must start bottom follow with only the new overflow, without a jump to the tail.
+- Repeat with wheel, touch and keyboard input, including a downward wheel at the
+  physical end that emits no native scroll event. Moving far into older history
+  must remain manual even after output overflows. Explicit jump-to-latest still
+  removes unused space and reaches the true tail.
+- Automated coverage: `node scripts/e2e-submitted-runway.mjs` mounts the real hook
+  in isolated offscreen Electron/Chromium with synthetic rows and input events.
+  It measures viewport, answer gap and remaining reserve through streamed growth.
+  `--baseline` loads the HEAD hook for pre-commit comparison. This is browser
+  geometry coverage, not a claim of physical-device input or real-session testing.
+
+### E2E-TRANSCRIPT-collapsed-tool-text-sweep
+
+- Thinking preview companion check: stream `前文**123**后文`, italic and inline
+  code through thinking-only and mixed tool/thinking groups. Complete emphasis
+  renders strongly without literal markers, and closing delimiters update the
+  existing preview. With Show thinking off, first standalone thoughts and compact
+  tool headers show the latest nonempty source line, retaining ellipsis and a
+  stable row height as new lines replace earlier content. Check narrow and wide
+  panes, trailing blank lines, and Show thinking on preserving the full expanded
+  Markdown body. Code containing literal asterisks stays literal; links/images/HTML
+  cannot create interactive or executable elements inside the disclosure button.
+  Regression coverage: `thinking-visibility.test.mjs`.
+
+- In light and dark themes, inspect a running collapsed activity group and a
+  standalone tool row. Only summary text sweeps; icon/caret geometry stays fixed.
+  Expand and collapse the disclosure, then complete, fail or deny the tool:
+  expanded and settled headers must have no sweep. A stale streaming flag on a
+  failed or successful result must not revive the animation.
+- Emulate reduced motion and forced colors in Chromium. Both must retain static
+  readable text with no gradient animation. Hidden nested tool rows pause their
+  paint loop. These checks require no provider request or user session.
+- With an isolated copy of a long session, keep the real embedded workbench open
+  and run an authorized, output-free 60-second command. Switch away and back
+  repeatedly while its collapsed tool row is running. Capture renderer traces
+  with the window visible, fixed dimensions and the same workbench page for both
+  builds. Compare layout count/time and long callbacks separately from ordinary
+  animation style/paint work; hidden-window traces are not visual acceptance.
+  Reopening an unchanged retained pane must not rescan all title controls or
+  replace an identical empty composer selection. A hidden control whose title
+  changes must regain its updated accessible name on reveal. Active tabs must
+  remain visible in an overflowing strip without scrolling the outer shell.
+  Regression coverage: `native-title-tooltip.test.mjs`,
+  `composer-draft-switch-browser.test.mjs`, `work-panel-tab-scroll.test.mjs`.
+
+### E2E-TRANSCRIPT-pending-page-submission-owner
+
+- Start an older-page request, send a new prompt before it resolves, and stream
+  a short answer while the submitted runway remains active. Resolve the page
+  after the sending animation settles. Preserve the current prompt position in
+  every animation frame, not just the final frame; never restore the request's
+  pre-submission reading anchor before repositioning the prompt.
+- Repeat after short-answer completion, with normal bottom follow, and after
+  manual takeover. Submitted, bottom-follow and manual-reading ownership must
+  remain mutually exclusive. A page arriving during sending motion cancels
+  that motion and resolves to the current submitted target without replaying it.
+- With no physical head and no previous request-attempt record, requesting an
+  older page must not throw. Once attempted, the same-head throttle still applies.
+- Known separate acceptance gaps: manual takeover near a residual runway can
+  repin after a prepend-generated scroll event; completion-time upper whitespace
+  and automatic history refill are not established as fixed by this change.
+
+### E2E-TRANSCRIPT-streaming-prose-stability
+
+- Stream a direct answer without tool activity, including Chinese paragraphs,
+  incremental emphasis delimiters and an ordered list. Once text has painted,
+  reparsing it into emphasis must not replay opacity from zero. Newly appended
+  text retains its fade; code and math stay outside the prose fade transform.
+- While prose is streaming, use ordinary wrapping rather than pretty line
+  redistribution. Verify both reduced-motion and normal-motion rendering.
+- Send into an empty or underfilled conversation. Measure the actual content box,
+  not the viewport-floored scrollHeight, when reserving the answer runway. Keep
+  the submitted prompt stationary as short text grows and consume the runway
+  before handing off to natural bottom follow. Completion preserves leftover
+  runway; manual return and jump-to-bottom retain their existing rules. Running
+  revisits retain runway ownership as specified below; completed revisits may
+  follow the tail.
+- Repeat with existing history, a tall prompt and composer dock changes. Track
+  first-token waiting-row replacement separately from sustained output jitter.
+  Browser fixtures are not native acceptance: confirm the user's original
+  continuous shaking after an explicitly authorized package/restart.
+
+### E2E-TRANSCRIPT-running-runway-revisit
+
+- In an existing conversation, send a new prompt and establish the approximately
+  80% answer runway. While the answer is still short and running, switch to a
+  second session and back. Preserve the submitted prompt's reading offset and
+  recompute remaining runway from the revealed content layout; do not clear it
+  just because the pane became visible, and do not replay the sending animation.
+- Grow the answer while hidden: growth smaller than the reserve consumes only
+  that amount; growth reaching the real viewport/composer edge consumes all of
+  it and hands off to natural bottom follow. Subsequent text continues following;
+  revisiting must never permanently pin the prompt or recreate exhausted runway.
+- Repeat with manual reading, an explicit jump-to-bottom, and an already-followed
+  tail. Preserve the current owner. A completed short answer (including one that
+  finishes while hidden) keeps the legacy revisit-to-bottom behavior unless the
+  reader took over. Keep dock clearance 8px, arrow threshold 24px, repin 34px.
+- Hide during the sending animation, including when body growth has consumed the
+  reserve before motion completes. Visibility cleanup must cancel motion without
+  running its completion callback; zero-sized hidden measurements must not clear
+  active ownership. Reveal resolves the current layout without another animation.
+- Automated evidence: `apps/desktop/test/transcript-follow-regressions.test.mjs`
+  executes the production visibility effects, cleanup callbacks, placement and
+  follow callbacks extracted through TypeScript AST, with deterministic geometry
+  and animation frames. These checks are not native-app/browser E2E acceptance.
+
+### E2E-TRANSCRIPT-readable-tail-and-waiting-revisit
+
+- Render a running answer with a waiting-subagents status row inside the real
+  transcript and a composer dock overlapping the bottom of the scrollport.
+  Measure unread tail distance against the readable edge above the dock, not
+  the physical viewport bottom. A tail more than 24px below that edge exposes
+  jump-to-latest; an unconsumed submitted runway alone must not expose it.
+- When already following, change the waiting row/content height without adding
+  a message. The tail must remain above the dock. Once the user scrolls upward,
+  the same change must only update the arrow and must not steal their position.
+  Returning to the real readable bottom resumes normal following.
+- Scroll upward manually, hide the pane with content-visibility, and reveal it.
+  Restore the most recent laid-out reading offset, not an earlier submitted
+  anchor. Hidden zero geometry and hidden scroll events must not overwrite it.
+  Exercise the bounded historical reading window as well as the latest view.
+- Keep short-answer runway ownership and completed-turn revisit rules unchanged.
+  Isolated geometry and browser fixtures do not establish native acceptance of
+  the reported waiting-subagent incident; verify after an authorized new build.
+
+### E2E-TRANSCRIPT-latest-page-continuity
+
+- Load three ordinary pages in A, switch to B and back repeatedly, and defer A's
+  latest-page revalidation. Reuse every loaded row and the physical before cursor
+  immediately; no foreground loading, repeated older-page request, or reduced
+  minimap marker set. The minimap may remount and remeasure visible DOM; it must
+  not perform IPC. Resolve a fresh same-summary page and an advancing appended
+  page: neither may shrink the loaded range or steal the reader's scroll offset.
+- Repeat with a before-page read already pending: preserve its token across a
+  verified advance, but discard its late completion after revision/delete/edit.
+  Fresh durable revisions/deletions (including background precache) must not
+  resurrect stale reading rows. A delayed revalidation must not undo a newer
+  local append/revision/delete. Keep live-tail, smart-stop and context-entry
+  ownership regressions, and cold ten-group reads without byte/record budgets.
+- Synthetic production-store coverage: `sidebar-session-selection.test.mjs`.
+  `transcript-submission-commit.test.mjs` executes the actual React scroll hook
+  and ConversationMinimap in isolated Chromium with thirty synthetic groups,
+  repeated hide/reveal, same-summary refresh and append; checks marker counts,
+  reader scroll and absence of extra older reads. This is not installed-app,
+  real-session, database or model acceptance.
+- On first entry after restart, return an underfilled fixed ten-conversation
+  page, then delay a boundary-triggered older read beyond 2.5 seconds. Already
+  committed rows must remain visible and interactive for the entire wait; no
+  entry cover, hidden/inert body, three-head prefill or geometry gate is allowed.
+  Do not add top padding for unloaded history. While the older read is pending,
+  the same boundary cannot dispatch duplicates.
+- Repeat with a failed page request: clear its loading owner without removing
+  the available body. Resolve a slow read with historical user/assistant rows;
+  preserve the reader's message ID/offset as they prepend. Compare 500-ms and
+  4-second responses using real components; native acceptance remains separate.
+
+- With older history already loaded, let the running flag clear before the final
+  assistant chunk arrives. Same-revision, append-only completion of an explicitly
+  streaming or truncated assistant message must not clear the reading view or
+  cancel its pending page. Older visible messages remain mounted while the live
+  answer becomes canonical. Repeat with a pending before-page response.
+- Different revisions, body replacement, deletions, completed-message edits and
+  user-message edits must still invalidate stale reading snapshots. Do not infer
+  hydration from a shared prefix alone. State-level reproduction is not proof of
+  the reported native blank/restore event; that remains a separate acceptance.
+
+- With an underfilled displayed tail pinned to the bottom, start a delayed older
+  page read after entry reveal. Sample the same tail row every animation frame
+  through loading-label appearance, prepend commit and loading-label removal.
+  Its bottom edge must remain stable (within fractional-pixel rounding), including
+  CPU throttling and narrow localized labels. The loading sentinel reserves the
+  same 26-px box whether empty or populated; it must not rely on a later observer
+  callback to undo a one-frame layout shift.
+
+- Load an older ordinary reading page, then stream a new complete conversation
+  including a steering prompt. Refresh a budgeted latest page whose head moves
+  beyond that conversation. Previously displayed intervening messages must stay
+  visible in order; neither prompt may disappear and return only after paging.
+- Repeat the head advance while an older-page request is pending, succeeds or
+  fails. Keep the before cursor and retained bridge. Cancel via search/return to
+  latest and verify obsolete responses remain discarded, including search failure.
+- Verify canonical edits and interior deletions still invalidate reading views;
+  disjoint windows and search snapshots must not acquire guessed bridges.
+- Assert latest caches remain restricted to the returned page plus live tail;
+  fixed ten-conversation requests omit byte/record budgets and retain complete
+  rounds. Reading views must never feed runtime/model input.
+- Automated evidence: `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`; native restart/session-switch acceptance
+  is separate and is not implied by these store-level checks.
+
+
+### E2E-TRANSCRIPT-fixed-groups-tool-details
 
 - Use synthetic history with more than ten turns, a turn above 512 KiB / 256
   records, tool results above 64 KiB, and ordinary assistant text above 4 KiB.
 - Switch sessions, refresh, load earlier, and navigate a search hit. Verify UI
-  requests pass both budgets, ordinary pages retain complete turns (at most ten),
-  and one oversized turn remains accessible. Ordinary text retains its old cap.
+  ordinary requests omit both budgets: 23 groups page 10/10/3 even with groups
+  exceeding both former budgets. Search stays at 60; ordinary text retains its cap.
 - Collapsed tools make no detail requests. Open a display-truncated row and
   verify one exact-ID read, a busy state, and the original full text/copy value
   through the existing tool presentation. Execution truncation stays visible.
@@ -224,12 +750,32 @@ identify the platform validation still needed.
 
 ### Runtime Resource Governance
 
+#### Host RPC control capacity under saturation
+
+- Hold the ordinary RPC lane with long-lived calls awaiting permission or tool
+  completion. Without releasing those calls, resolve a permission, cancel a
+  tool, and configure a session model with its provider/settings metadata reads.
+- These allowlisted control calls may use reserved capacity. History/context
+  reads and tool execution must not borrow that reserve. Total admitted work
+  stays bounded at 32; after all ordinary and reserved permits are held, return
+  the existing `HOST_OVERLOADED` response rather than growing an unbounded queue.
+- Complete, fail and cancel controlled tasks; subsequent ordinary and control
+  calls must recover their permits. Confirm the production dispatcher uses the
+  same admission policy tested by the saturation fixture.
+- Admission protection does not bypass shared state locks or guarantee model
+  catalog network latency. A native model-switch failure still requires bounded
+  method/timing evidence before attributing it uniquely to this saturation path.
+
 #### E2E-097: Tool burst is bounded and recovers after host restart
 
 - **Preconditions**: Host-core is healthy; one session has a workspace; the
   supervision probe can terminate the host process.
 - **Steps**: 1) Dispatch a burst larger than the host tool budget containing
   read tools and shell commands. 2) Observe `app.health` while the burst runs.
+  Hold four shell permits and queue twelve more Bash calls; verify Read in
+  another session can still enter. Fill one session's execution slots and queue
+  more reads there; verify another session can still read. Abort a Bash call
+  known to be waiting for budget capacity, before releasing the held permits.
   3) Terminate host-core during active calls. 4) Wait for one supervised
   restart. 5) Allow the persistence outbox to flush.
 - **Expected**: Active shell processes never exceed the configured global and
@@ -240,12 +786,23 @@ identify the platform validation still needed.
   terminate host-core through its stdio control path; the host remains on one
   generation and capacity errors stay structured. Completed assistant/tool
   messages are persisted once after recovery.
+  Queued shell work does not inflate `active` or block unrelated class/session
+  capacity. The queued abort returns `TOOL_ABORTED` promptly (the handler fixture
+  uses a one-second bound, not the 30-second queue timeout), produces no command
+  side effects/output, and clears its cancellation registration. Queue count and
+  partial permits recover on success, queue-full rejection, timeout, future
+  drop, and task abort; a subsequent call can enter. These fixtures establish
+  specific admission defects, not the unique cause of any live RPC overload.
 - **Specs linked**: `03-runtime/06-host-rpc-protocol.md`,
   `03-runtime/07-process-model.md`, `03-runtime/08-error-codes.md`,
   `03-runtime/09-logging-and-observability.md`, ADR 0051
 - **Acceptance**: A (runtime health), C (tool execution and recovery)
 - **Milestone**: M5
-- **Status**: Documented; automation pending
+- **Status**: Admission isolation/accounting automated in host-core
+  `tool_budget::tests`; queued Bash abort automated through the real
+  `tools.execute`/`tools.abort` handlers in
+  `tools_abort_during_budget_wait_returns_without_running_bash`. Desktop burst,
+  process restart, and outbox recovery automation pending.
 
 ### Release & Packaging
 
@@ -1014,6 +1571,14 @@ identify the platform validation still needed.
   toggle the panel, and reverse the switch before exit completes. The destination
   must win without a stale callback closing it. Repeat with reduced motion.
   `scripts/e2e-work-panel-guests.mjs` records intermediate geometry in scratch.
+- Session navigation restores the destination dock allocation before paint,
+  without retaining the outgoing exit or replaying an enter animation. Repeat
+  both directions with existing long histories (not empty-session substitutes),
+  delayed reservation replies, and rapid A/B/A selection. New transcript text
+  must not first appear at the outgoing width. Manual same-session open/close
+  still animates; subsequent sidebar changes retain their width transition.
+  Source tests and isolated CSS geometry do not replace built-app acceptance.
+
 
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
@@ -1026,6 +1591,18 @@ identify the platform validation still needed.
   `node test/work-panel-guests.electron.mjs` from `apps/desktop`. After building,
   run `node scripts/e2e-work-panel-guests.mjs` from the repository root
   (`ASTERDESK_HOST_BIN` selects an existing Host executable).
+- New-browser regression: open a local fixture, select **+ → Browser**, and
+  verify a separate tab with an empty address field. Navigate it to another
+  local URL, switch between both tabs, and verify independent page/form state
+  and addresses. Closing the second tab must restore the first page.
+- Narrow tab strip: at 96px and 136px available width, the selected tab's icon
+  and close button remain visible and hit-testable. With multiple tabs, use
+  the overflow arrow to reach a hidden tab and verify selection reveals it.
+- Retain an unused browser in B, navigate A, and switch back to B: its address
+  remains empty and no foreign page guest is visible. Navigate B independently,
+  alternate between both sessions with long local transcript fixtures, then
+  close B's last browser tab and reopen it. Both its address and tab title must
+  reset rather than inheriting the disposed page's metadata.
 - Automated: main-owner/partition/one-shot attach, hostile preferences,
   main-frame-only snapshot IPC, cancellation/timeout/crash, native selection;
   real Electron plugin + browser guests with overlay pointer hit testing,
@@ -1397,6 +1974,16 @@ identify the platform validation still needed.
 
 #### E2E-011f: Send while running queues per-session prompts and supports Send now
 
+- **Image queue admission regression**: With A running, defer referenced-image
+  display loading and press Enter repeatedly on a saved image draft. Queue IPC
+  must occur once before display loading resolves; durable ACK/rejection remains
+  authoritative. Pending paste persistence and `pending://` references still
+  block admission. Late image success/failure and queue ACK/rejection after
+  navigation must not change B's draft or queue. Idle direct sends, steering,
+  and immediate sends retain the image handoff barrier; a turn ending during
+  persistence must also retain it. Automated submit + queue-slice coverage:
+  `apps/desktop/test/image-send-handoff.test.mjs` (deferred IPC/display promises;
+  not a real-provider E2E run).
 - **Preconditions**: Provider configured; session A can produce a delayed
   response with at least one completed tool batch; session B exists and is
   idle.
@@ -1751,6 +2338,30 @@ identify the platform validation still needed.
 - **Status**: Draft
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
+
+- **Immediate entry and prepend ownership regression**: Open a cold session
+  whose folded page is shorter than the transcript viewport, then revisit it
+  after hiding the pane. Show an ordinary loading status only while the initial
+  empty read is pending. Available rows must not wait for older pages, stable
+  dock geometry or an entry veil. No synthetic history top fill is permitted.
+  Normal visible-boundary pagination remains single-flight; failed/unchanged
+  heads must not loop. Repeat with no older history and a visible changed-files
+  strip. Manual readers retain their visible message ID/offset, including
+  movement while a request is pending. A submitted 80% answer runway must remain
+  independent of history pagination. Exercise slow history, continued streaming
+  and switching away during a pending request. Browser fixtures verify source
+  behavior; packaged acceptance remains a separate manual check.
+
+- **Long-turn collapse regression**: Stream a multi-screen process until the
+  submitted answer runway has been consumed, then let completion automatically
+  collapse the process. With and without older history available, the followed
+  viewport settles at the new bottom immediately; it must not wait for history
+  pages or another token to fill the viewport. Repeat with a result shorter than
+  one viewport, a visible changed-files strip, and history arriving afterward.
+  A short answer that never consumed its runway retains the initial reading
+  whitespace. Manual history reading and disclosure anchors must not be stolen.
+  Automated geometry/callback coverage and an isolated browser check are not
+  packaged desktop acceptance; verify the real long-session flow separately.
 
 - **Preconditions**: Chat route active; the selected session contains enough
   history to overflow the transcript viewport; the transcript is at the latest
@@ -2120,25 +2731,19 @@ identify the platform validation still needed.
 - **Milestone**: M4
 - **Status**: Unit-covered (`settings-project-archive.test.mjs`, `project-archive.test.mjs`, `sidebar-navigation.test.mjs`); rendered scenario Draft
 
-#### E2E-038a: Project chat exposes bounded Git repository details
+#### E2E-038a: Git workspace UI retirement
 
-- **Preconditions**: App running with a registered local Git project that has
-  one linked worktree, at least one commit, and one pending workspace change;
-  a second registered non-Git folder is also available.
-- **Steps**: 1) Open a chat that belongs to a registered Git project. 2) Confirm
-  the lower-left status shows the project and current branch. 3) Click it to
-  open the right-side Git workspace. 4) Inspect repository/branch/HEAD,
-  worktrees, recent commits, and workspace file totals. 5) Open a temporary
-  chat and confirm the project branch status is absent.
-- **Expected**: The chat keeps the project/session context visible while
-  showing the sanitized remote and bounded Git summaries; refresh is scoped to
-  the active registered project and stale results do not replace another
-  selected session. Temporary chats do not show a branch status. No commit,
-  stage, reset, or arbitrary-path operation is exposed.
-- **Specs linked**: `00-baseline.md`
-- **Acceptance**: D (project archive and workspace inspection), Quality
-- **Milestone**: M6 follow-up
-- **Status**: Documented; unit/source contract covered, rendered scenario Draft
+- Open a project chat and a temporary chat. Neither composer offers a Git branch
+  chip. Project details retain folder and conversation actions, without Git
+  repository/worktree/commit/change cards or automatic Git detail requests.
+- Open the right-side launcher: Review, Browser and File manager remain; Git
+  workspace is absent. Restore a context containing an active legacy `git` tab:
+  discard only that tab, select a remaining resource or show the empty launcher.
+  Stale open/replace calls cannot revive the retired tab or replace a live resource.
+- Existing repositories, worktrees, project associations, pins and transcripts
+  remain intact. Review and agent Git operations retain their existing contracts.
+- Automated: `git-workspace-ui.test.mjs`, `work-panel-tabs.test.mjs`, and the
+  retained read-only IPC checks in `git-project-details.test.mjs`.
 
 #### E2E-091: Appearance card selects searchable theme and language pickers
 
@@ -2280,9 +2885,15 @@ identify the platform validation still needed.
   activation smoothly scrolls to the first contentful message in that response;
   the rail is absent when fewer than two eligible markers exist **or** when
   content does not overflow one viewport; the rail reappears once overflow
-  returns after a resize. Dense markers remain centered in the unobstructed
-  span between the 46px titlebar and docked composer, compress uniformly, and
-  remain interactive without entering the native window drag region. The
+  returns after a resize. Markers remain vertically centered in the conversation
+  pane with equal 16px top/bottom insets, independent of composer height. Dense
+  markers compress uniformly and remain inside the pane. Clicking a marker
+  retains the existing scroll target and smooth/reduced-motion behavior. The
+  rail excludes steering prompts, including guidance before the first assistant
+  text; subsequent assistant fragments keep the original response marker. Test
+  a turn containing 35 guidance messages: its normal prompt and AI response
+  still occupy only two markers, while all guidance remains in the transcript.
+  A later ordinary prompt starts a new pair. The
   empty-home and docked composer use the same horizontal width envelope, and
   the composer does not shrink when the minimap appears.
 - **Specs linked**: `04-ux/08-component-spec.md`
@@ -2365,6 +2976,13 @@ identify the platform validation still needed.
 
 #### E2E-022B: Development plugin hot reload
 
+- Isolated native watcher/child-process regression: rewrite identical content,
+  touch timestamps and generate `.native-cache` output; none reloads the plugin.
+  Hold a tool RPC open, edit actual source, and verify the call completes without
+  `Plugin unloaded` before exactly one reload installs the updated tool. Also
+  cover edits during reload and cancellation of deferred work on teardown.
+  Automated coverage: `plugin-watcher-behavior.test.mjs` and
+  `plugin-tool-invocations.test.mjs`; installed-host acceptance remains separate.
 - **Preconditions**: A plugin loaded from a local folder and enabled.
 - **Steps**: 1) Edit `main.js` to change a command title and save. 2) Save several files at once. 3) Introduce a syntax error and save. 4) Fix the error and save. 5) Add a new permission to `manifest.json` and save. 6) Open the development-plugin card's More actions menu and choose Reload. 7) Edit again and restart the app.
 - **Expected**: The single edit reloads the plugin without re-picking the folder and the command palette shows the new title; a save burst produces one reload, and writes under `dist/` or `node_modules/` produce none; the syntax error reports a reload failure without crashing the app, and the fixing save recovers the plugin; the added permission refuses automatic reload with `PERMISSION_DENIED`, while the explicit Reload action loads the registered folder, refreshes the permission ceiling, and reports success; a later edit uses the refreshed ceiling, and after a restart the folder is still watched.
@@ -3842,7 +4460,7 @@ identify the platform validation still needed.
 - **Milestone**: M5
 - **Status**: Draft
 
-#### E2E-065: Native task notifications are unfocused-only and activate sessions
+#### E2E-065: Native task notifications survive renderer loss and activate sessions
 
 - **Preconditions**: Native notifications are supported; sessions A and B
   exist; the main window can be focused, unfocused, hidden, and minimized. A
@@ -3855,9 +4473,10 @@ identify the platform validation still needed.
   Unfocus the app and abort a turn. 7) Repeat with native delivery suppressed
   by the OS. 8) On Windows, inspect the native notification attribution,
   notification-settings entry, taskbar group, installed executable, and Start
-  menu shortcut.
-- **Expected**: Focused-current A creates neither inbox row, terminal sidebar mark, nor native banner.
-  Focused-background B creates an inbox row without a native banner. Unfocused
+  menu shortcut. 9) Reload or detach the renderer while a turn completes.
+  10) Deliver the same notification ID twice, then a new turn ID. 11) Enable OS
+  notification sound and listen to a completion; repeat with OS sound disabled.
+- **Expected**: Focused-current A, focused-background B, unfocused
   current A and the minimized failure each create one durable row and one
   localized native notification. Clicking restores, shows, and focuses the
   main window before activating the matching session, including after the
@@ -3865,14 +4484,35 @@ identify the platform validation still needed.
   currently selected session. Abort shows neither surface. OS suppression does
   not lose the durable row or surface a misleading app error. Every inspected
   Windows system surface identifies `AsterDesk`; no stock Electron application
-  name or identity is exposed.
+  name or identity is exposed. The icon matches the application icon. Delivery
+  does not require a renderer listener. Duplicate IDs produce one native request;
+  new outcomes remain independent. The system sound is requested once per native
+  notification and honors OS audio/Do Not Disturb settings. Unconfirmed delivery
+  appears in diagnostics without exposing message bodies. Isolated/development
+  runs must not change production shortcuts.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/09-interaction-patterns.md`,
   `08-meta/decisions-log.md` (D117/D141)
 - **Acceptance**: C (turn completion), Quality
 - **Milestone**: M5
-- **Status**: Source-contract covered (`notification-contract.test.mjs`); packaged
-  Windows Action Center activation remains runner validation; full UI scenario Draft
+- **Status**: Main delivery, localization, branding and IPC integration are covered
+  by targeted Node tests; packaged Windows appearance, audible sound and Action
+  Center activation remain manual acceptance; full UI scenario Draft
+
+#### E2E-065b: Notification inbox stays actionable during refresh
+
+- **Steps**: Seed cached failure notifications; hold `notification.list` pending
+  and open the bell. Activate a row before resolving the refresh. Close/reopen,
+  reject the old request and resolve the new one while another row has keyboard
+  focus. Hold a bulk mark-read operation pending and activate a row. Reject a
+  current refresh and retry navigation.
+- **Expected**: Cached rows are never disabled by refresh or bulk-action state;
+  bulk controls prevent duplicate writes. Opening focuses an available row;
+  late completion does not move focus. Closed requests do not show stale errors;
+  current failures show the existing error toast and leave rows actionable.
+- **Validation**: Isolated real React component fixture
+  `apps/desktop/test/fixtures/notification-center-refresh-check.cjs`; no real
+  profile, Host, model, or external message is used.
 
 #### E2E-066: Provider model catalog survives restart and offline refresh
 
@@ -4372,18 +5012,41 @@ identify the platform validation still needed.
   `minimap re-measures dash centers when the rail's own box changes`);
   UI scenario Draft
 
+#### E2E-071-large-switch: Large conversation navigation remains interruptible
+
+- **Preconditions**: An isolated data directory and Electron profile with a large
+  ten-conversation-group page containing thousands of internal tool messages,
+  two small sessions, and registered open project paths. Do not use the live
+  profile or provider credentials; real-history copies require user permission.
+- **Steps**: Use trusted pointer clicks small -> large -> small, interrupt a cold
+  read after 100ms, let the large pane settle, then repeat warm switches twice.
+  Record click delivery, selected-session identity, frame gaps and long tasks.
+  Compare identical fixtures/build settings rather than one synthetic duration.
+- **Expected**: Every requested destination can win navigation; stale reads do
+  not replace it. History, ten-group pagination, retained scroll positions and
+  file-opening ownership remain unchanged. Normal entry installs no scroll
+  diagnostic sampler. Explicitly enable
+  the `--scroll-diagnostics` launch flag, re-enter, and verify a bounded
+  geometry-only capture; remove the flag on the next launch to disable it.
+  Batch tooltip naming avoids per-control read/write layout churn and retains
+  hidden-content/author-ARIA semantics. Captured file opens fence late results.
+- **Automation**: `scroll-diagnostics.test.mjs`,
+  `native-title-tooltip.test.mjs`, `tool-row-file-refs.test.mjs` under
+  `apps/desktop/test`; separate isolated Electron profiling for the measured
+  latency. Component tests alone do not establish installed-app acceptance.
+
 #### E2E-071g: Retained session panes are bounded and evict the oldest
 
 - **Preconditions**: At least five sessions with distinct transcripts, each
   longer than one viewport, so a scroll position and a final record identify each
   one unambiguously.
-- **Steps**: 1) Open sessions A, B, and C in that order, scrolling each one up a
+- **Steps**: 1) Open sessions A, B, C, and D in that order, scrolling each one up a
   measured amount. 2) Switch back to A, then B, and confirm each returns to its
-  own offset. 3) Open D and then E, so A and B fall outside the retained budget.
+  own offset. 3) Open C, D and then E, so A falls outside the retained budget.
   4) Return to A. 5) Return to E, then D, and confirm they are still warm. 6)
   Repeat the whole cycle once more and watch for a stuck progress track, an error
   toast, or a blank chat area.
-- **Expected**: Only the visible pane and the two most recently visited ones are
+- **Expected**: Only the visible pane and the three most recently visited ones are
   retained; visiting beyond that budget evicts the oldest pane. A warm return
   paints the retained frame and offset immediately. Returning to an evicted
   session behaves exactly like a cold open: the visible pane stays on its own
@@ -4393,6 +5056,19 @@ identify the platform validation still needed.
   dimmed at any point, hidden panes stay non-interactive and out of the
   accessibility tree, and repeated cycling neither leaks a growing number of
   mounted transcripts nor leaves a pane showing another session's rows.
+- **Four-session stress**: Use isolated copies of four large transcripts and
+  rotate them 100 times through the actual sidebar buttons, typing in the
+  composer after each selection. Check destination IDs, draft isolation, retained
+  pane/marker identity, bounded DOM count and post-collection heap over several
+  checkpoints. Closed tool rows must not fetch detail; switching away from an
+  open detail fences its late completion. Hidden minimaps must not measure on
+  resize/scroll, and rapid reveal/hide cancels pending frames. Revealed marker
+  clicks retain the existing 24px message inset. Record cold-read and warm-switch
+  times separately; this stress does not replace a three-to-four-hour live run.
+- **Automation**: `session-panes.test.mjs`, `tool-message-detail.test.mjs`,
+  `sidebar-session-selection.test.mjs`, and the Chromium retained-rail/hidden-title
+  checks in `native-title-tooltip.test.mjs`. Profile isolated Electron separately
+  for real transcript latency and heap measurements.
 - **Specs linked**: `04-ux/08-component-spec.md` §1.6 / §3.5 / §7,
   `04-ux/09-interaction-patterns.md` §5, ADR 0130, ADR 0137
 - **Acceptance**: C (switch sessions), Quality
@@ -4458,6 +5134,23 @@ identify the platform validation still needed.
 - **Acceptance**: C (chat stream), F (persistence), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`transcript-style.test.mjs`); full UI scenario Draft
+
+#### E2E-068a: Long compacted conversations fork with bounded entry
+
+- Use a temporary fixture with more than 100 compaction checkpoints and history
+  exceeding the normal renderer budget; never use real user data.
+- Fork through an assistant reply and from the session menu. Pending feedback
+  appears immediately; repeated clicks on the same source create only one child.
+  Running/stale actions explain refusal, and failure releases pending state.
+- Navigate away while creation is pending. The child remains in the sidebar
+  without stealing navigation when creation finishes.
+- Verify the initial child uses the existing complete-turn, byte, and record
+  budgets with accurate history metadata; older messages remain pageable.
+- Verify complete durable history, ID/checkpoint remapping, source immutability,
+  and through-message boundaries. Legacy RPC calls without paging retain full
+  responses. Renderer budgets must never delete durable messages.
+- The necessary large-file copy has no fixed latency guarantee. Avoid repeated
+  source snapshots and a full child snapshot solely to render the first page.
 
 #### E2E-069: Platform-specific sidebar header behavior
 
@@ -4810,6 +5503,30 @@ identify the platform validation still needed.
   inline rendering contract, absolute countdown, and latest-selection guard;
   `work-panel.test.mjs` and `browser-preview-tool.test.mjs` for session-scoped
   artifact retention and routing); full UI scenario Draft
+
+#### Concurrent session Browser automation owns independent targets
+
+- With A visible and its composer focused, let B navigate its owned browser
+  target. Wait for B's actual page load rather than merely publishing a retained
+  URL. B must not change A's active session, browser tab, view or keyboard focus.
+- Interleave A snapshot, B snapshot, A click/fill and B click/fill,
+  then evaluate and read console output in both. Every operation must use the
+  trusted calling session; B's snapshot or debugger attachment must not replace
+  A's element map, console buffer or connection. Cross-session tab selection is
+  rejected rather than falling back to the current visible target.
+- While A's composer contains a sentinel draft, inject background input into B.
+  Assert only B's document changes; A's draft, selection and native focus remain
+  unchanged. Verify each backend separately from mocked protocol tests. Native
+  background Input uses target-local focus emulation without OS focus transfer.
+  Hidden webview click uses synthetic element activation, not trusted pointer
+  input; its raw Input and bringToFront requests must fail without affecting the
+  foreground composer. Verify normal form/button/link activation separately.
+- Close or dispose B's target and continue operating A. Only B's connection and
+  retained resources may be released. Keep the existing browser storage partition, navigation
+  and file-root validation, permission admission and preload restrictions.
+- Repeat with same-project and different-project sessions. Test the packaged
+  application after explicit build authorization; isolated Electron capability
+  checks do not establish end-to-end tool admission or renderer acceptance.
 
 #### E2E-075: Sidebar section context menus create sessions and projects
 - **Status**: Manual
@@ -6100,6 +6817,10 @@ identify the platform validation still needed.
 
 #### E2E-247: Windows host-core exits after stdin EOF and oversize RPCs fail immediately
 
+- Oversize diagnostics retain LIMIT_EXCEEDED/1002 and identify only the RPC
+  method plus UTF-8 size and limit; never include request bodies or file paths.
+  Verify the rejected request is not written and a subsequent small request succeeds.
+
 - **Preconditions**: Windows host-core with the Alt+Space keyboard hook
   installed; a JSON-RPC request whose NDJSON line exceeds 64 MiB.
 - **Steps**: 1) Send stdin EOF to a running host-core. 2) From Electron, call
@@ -6592,6 +7313,28 @@ identify the platform validation still needed.
      it remains an image attachment.
   2. Paste one local file, then paste multiple files including a spaced name.
   3. Paste an image from the OS screenshot/clipboard provider.
+     While its optimistic preview is visible but persistence is delayed, type
+     a caption and immediately send using Enter and the send button, both idle
+     and during an active turn. Await persistence before admission; the exact
+     outgoing snapshot must contain the resolved path, never `pending://`.
+     Repeat with a same-task submit before the paste-state rerender, overlapping
+     pastes, persistence failure and navigation during the wait. Do not send
+     another session's draft, silently drop an image, reset the caret, or remount
+     existing thumbnails. A stale pending reference must be rejected locally.
+     Bypass the renderer guard with a direct queue IPC request containing a
+     pending attachment, including mixed valid/pending inputs and uppercase
+     schemes: reject the whole request before queue persistence, preserving its
+     text and attachments. Literal pending URLs in text must not reject otherwise
+     valid input. Keep receipt-aware edit/remove recovery for existing bad rows.
+     For a queued item that fails attachment validation before runtime dispatch,
+     keep it editable/removable and do not mark the uninvoked send as an uncertain
+     receipt. Contrast with a genuinely lost acknowledgement: reconcile that
+     receipt before retry/removal and preserve exactly-once steering semantics.
+     Keep a valid second message queued behind the rejected attachment. Complete
+     the current turn and verify that the failed first start reports its error,
+     then the second input starts exactly once without a new user prompt. Repeat
+     with a real lost-ACK first item: sending the second item must not bypass the
+     unresolved receipt; only same-ID reconciliation may release the queue.
   4. Inspect the draft before sending: confirm each materialized item is a
      removable leaf-name chip and no scratch absolute path occupies the
      textarea. Hover/focus chips to inspect their full paths, remove one, then
@@ -7971,6 +8714,7 @@ identify the platform validation still needed.
 
 | Acceptance | Scenarios |
 |---|---|
+| Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — Sidebar row states | E2E-LAYOUT-sidebar-row-states |
@@ -8216,17 +8960,14 @@ This test plan spec is accepted when:
 - Window restores ≥1000×700 (target 1200×800) if Stage Manager collapses it.
 
 ### US-UI-16 Sidebar footer utility layout
-- On the light/dark home shell, the sidebar footer is a transparent utility
-  band with no separator. Settings, Plugins, and notification actions
-  are grouped on the left, while the build/version chip is right-aligned.
-- The notification Bell remains visible in the left action group with its
-  unread badge and opens the inbox above the footer; the main titlebar has no
-  duplicate Bell.
-- Clicking the build/version chip checks for updates when current, or opens
-  Settings → Info when an actionable update is available.
-- Traffic lights sit at Codex `{x:16,y:16}` with a 46px toolbar; the expanded
-  macOS sidebar places Collapse sidebar at the right in that same
-  row, with no Logo/Home brand or back/forward buttons.
+
+- In light and dark themes, Settings keeps its text while Theme shows only the
+  moon/sun icon. Both icons match the Settings label's foreground color, with no
+  shared card background, border or shadow.
+- Both controls remain reachable by keyboard. Settings opens the settings page;
+  Theme toggles light/dark and updates its tooltip and accessible label.
+- With a long sidebar list, the footer remains visible at the bottom and the
+  list scrolls independently. Hover/focus feedback does not shift either control.
 
 ### US-UI-17 AsterDesk home hero logo
 - On empty chat home, the 100px `HomeMascotLogo` GIF renders above the title
@@ -8637,6 +9378,11 @@ This test plan spec is accepted when:
   affordance.
 
 ### E2E-SIDEBAR-global-pinned-conversations
+
+- With 12 pinned rows and a short window, the pinned section shows its full
+  content height without an internal scrollbar. Scroll the sidebar body to reach
+  the last pin, Projects and ordinary Sessions; no pinned rows are clipped by a
+  section height cap. Repeat with a tall window and a single pin.
 
 - Seed an old pinned conversation in project A, today's unpinned conversation
   and eleven other normal rows in A, a pinned conversation in collapsed project
@@ -9767,6 +10513,21 @@ This test plan spec is accepted when:
 
 #### E2E-199: Subagent editor offers preset templates and a provider-bounded model picker
 
+- **Built-in configuration regression**: Every builtin and global row offers a
+  persistent Edit button without hover. Clicking a builtin opens its existing
+  prompt, tool grants and advanced settings, not the creation template picker.
+  The builtin handle stays fixed. Save a unique prompt and model choice, reopen
+  the matching global row, and confirm both persisted. Editing the builtin row
+  again must open that document instead of creating a duplicate. Disabled
+  definitions and the master switch keep their original state. Repeated Save
+  clicks issue one write; a failed read cannot open a blank replacement and a
+  failed save keeps the draft for retry. Cancel writes nothing. Explain that
+  this is a global same-handle override for newly loaded tasks; disabling or
+  deleting it restores an enabled builtin under existing precedence rules.
+  Running delegates are not mutated. Check the dialog at 800x700 and with both
+  pointer and keyboard. Isolated mocked-API browser coverage does not replace
+  packaged persistence and real delegate acceptance.
+
 - **Preconditions**: A project-bound Agent session. At least one configured,
   runnable provider with model bindings exists in Settings. The
   `~/.agents/subagents` directory is empty. Builtins are present but no project
@@ -9940,6 +10701,9 @@ This test plan spec is accepted when:
   delegate while the parent turn remains live. 4) Switch sessions and return,
   then reload history after the turn finishes. 5) Repeat with failed and stopped
   delegates, and with a delegate finishing before its Task result arrives.
+  6) Repeat with a result extension replacing the launch details, and with
+  missing tool-start bookkeeping. Also exercise direct launch/settlement
+  without tool events: the retained Task identity must still publish completion.
 - **Expected**: The settled node stops spinning immediately, its status is
   completed (green) or the actual failure/stop outcome, and its elapsed time
   stops increasing. The sibling remains running; the aggregate reads one of
@@ -10336,6 +11100,13 @@ This test plan spec is accepted when:
   7. Drag the handle wide, double-click it, and confirm the width returns to the
      default 275px. Repeat after a minimum-width drag and on a squeezed window
      where the live cap is the binding bound.
+  8. With a docked browser open and MainChat at 510px, manually collapse the
+     sidebar, then reopen it. Sample intermediate animation frames and the
+     first frame after animation cleanup: chat must stay at 510px while the
+     panel receives/returns the sidebar's width. Its browser viewport must
+     track the dock; the panel must not replay its entrance. Repeat with the
+     panel closed (chat should expand normally), and at the 450px floor
+     (reopen may use the 460px hysteresis target).
 - **Expected**: The handle is discoverable on direct hover/focus without a
   full-height white/accent rail when the sidebar body is hovered, has no native
   window drag or text-selection side effect, and remains anchored to the press
@@ -11097,6 +11868,28 @@ are withdrawn with ADR 0165.
 - **Status**: Unit-covered (`fs-panel-guard.test.mjs`,
   `message-image-display.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-187a: Tool-result images expand without duplicate payload work
+
+- **Preconditions**: Use only a temporary fixture session with an image-only
+  tool result, a mixed text/image result, and multiple generated images. Include
+  several large image records after an older target message.
+- **Steps**:
+  1. Open the image-only result's thumbnail preview. A result without text or
+     arguments has no empty text-details disclosure; its image remains visible.
+     Never stringify base64 transport bytes into a text/code block.
+     Mixed text, errors, metadata, and unknown non-image blocks retain their
+     existing presentation; canonical tool results are unchanged.
+  2. Open the second image, switch left/right, close, and reopen. Verify the
+     selected image, copy/download actions, and absence of cross-tool galleries.
+     Image clicks reuse the tool's in-memory gallery without a document-wide
+     gallery scan or duplicated base64 preview attributes.
+  3. Read old, middle, latest, and missing message IDs repeatedly. Warm lookups
+     must not reread all following image records. Append a duplicate ID and
+     verify last-write-wins; repeat after rewrite/deletion and in another session.
+- **Expected**: Derived lookup data never changes durable/model history, bypasses
+  session isolation, or introduces an unbounded cache of decoded image payloads.
+- **Status**: Isolated component/temporary-history regression coverage; installed
+  desktop acceptance remains pending. Synthetic timing is not a desktop SLA.
 #### E2E-188: Plugin host APIs list models, read in-flight context, and complete
 
 - **Preconditions**: At least one authenticated provider; a development plugin
@@ -13000,6 +13793,20 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   rendered desktop journey Draft (run only in a capable environment when this
   surface changes)
 
+#### E2E-IMPORT-codex-custom-tool-history
+
+- **Preconditions**: A disposable Codex archive with function calls, custom
+  calls, namespaced tools, text-part outputs, structured JSON arrays, mixed
+  media, and an output whose call is absent.
+- **Steps**: Scan the archive, select its session, and convert it for import.
+- **Expected**: Calls and outputs pair by `call_id`; custom source input is
+  unchanged and namespaced names remain qualified. Outputs appear as tool
+  records. Text parts preserve whitespace and blank lines; structured and
+  mixed-media arrays retain all entries as JSON. Orphan outputs are retained.
+- **Specs linked**: `03-runtime/01-ipc-protocol.md`
+- **Status**: Automated scan/convert filesystem integration coverage in
+  `apps/desktop/test/importer-codex-scan.test.mjs`; packaged UI not exercised.
+
 #### E2E-IMPORT-codex-scan-filters-synthetic-titles
 
 - **Preconditions**: A Codex archive whose sessions open with synthetic
@@ -13346,6 +14153,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Repeat after multiple line breaks and at narrow window widths in light and
   dark themes. Long-sentence truncation must keep the whole matching query
   visible; short previews must omit unrelated adjacent sentences.
+  Without first loading older history, finish an assistant reply, submit another
+  prompt, and switch away/back while its answer streams. Use a synthetic bounded
+  latest response containing only the current user (the prior reply is before
+  its advancing physical cursor). Repeat with refresh completing while away and
+  after switch paint-ahead. Inspect every store publication, then load older
+  history; repeat with an unknown cursor, disjoint IDs, deletion, and revision.
 - **Expected**: Every matching visible session is reachable; counts cover all
   125 messages, with no duplicate session rows. Archived visibility follows
   the existing explicit-search rule and deleted sessions never appear. Each
@@ -13365,8 +14178,36 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Later query ownership wins over stale results/errors. IME Enter does not
   execute an action. Search transport failures are explicit.
   Existing commands, pages, settings, and keyboard navigation still work.
+  On the first proven page advance, the preceding completed reply remains above
+  the current user from the first switch paint through detail completion: no
+  disappearance, blank replacement, or recovery flash after loading older
+  history. Only its displayed retired prefix plus a shared boundary enters the
+  renderer reading view; the live/model cache still contains the bounded latest
+  page and current stream. Older paging uses the original physical before cursor.
+  Unseen/evicted panes, unknown cursors, and edits do not manufacture continuity.
+  Current streaming text/status never rolls back. Existing search/new-turn,
+  regeneration, deletion, revision, and pending-page cancellation rules remain.
+  Requests use fixed ten-conversation pages without byte/record budgets.
+  Additional first-boundary checks: start with ten displayed groups, append an
+  eleventh, switch away/back with the detail response delayed, and inspect the
+  first synchronous state. The oldest displayed group must already be in the
+  reading view, while the canonical paint-ahead/cache has only ten groups. Keep
+  the original before cursor (for example 40) until the host supplies the actual
+  latest start (for example 97); never manufacture 42 from two retired rows.
+  The reading view still pages before 40 and leaves its unknown local end unset.
+  Repeat idle and running, including complete full text replaced by a marked
+  same-revision prefix preview. The one-shot page marker permits that preview,
+  but unmarked shortening, changed text, role/revision changes and deletes do not.
+  While away, deliver a real synthetic `message_end` to the runtime cache before
+  retiring that row. Its retained prefix must show the final content and complete
+  status, not the pane's stale streaming snapshot. Missing canonical IDs cannot
+  be restored from retained payloads.
 - **Status**: Draft; Rust and renderer unit regressions cover the data/query
-  boundaries. Full rendered E2E requires an explicitly authorized run.
+  boundaries. The synthetic first-boundary switch regression is executable in
+  `sidebar-session-selection.test.mjs` with the real selection, cache, and reading
+  lifecycle; guard coverage is in `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`. This is not a native-app visual E2E claim.
+  Full rendered E2E requires an explicitly authorized run.
 
 ### MCP market scenarios (`pnpm test:e2e:mcp-market`, headless protocol-level)
 
@@ -14144,6 +14985,100 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
 
 
+### Collaboration restart interruption delivery
+
+- Interrupt an in-flight delegated task by closing an isolated test runtime, then
+  reopen its database: original receipt stays interrupted, one eligible callback
+  is durably queued for its source, and no original execution is replayed.
+- Reopen again before callback delivery: unclaimed completion remains queued with
+  the same identity. Already claimed/running callback must not replay or create
+  another callback. Notification opt-out and deleted source create no callback.
+- Force recovery transaction failure: neither partial interruption state nor
+  partial callback survives. Late settle events cannot replace interruption with
+  success; unflushed assistant output is not promoted to a final result.
+- Busy source admits completion through its existing queue. Temporarily remove
+  bridge/sidecar, confirm a manual report, then restore availability: the same
+  queued callback is delivered once by the existing drain, with no original replay.
+  Repeat with lost acknowledgement and shutdown/Host replacement. Permanent
+  permission/plugin rejection remains terminal; no immediate retry loop is added.
+- Verify the assistant describes interruption and does not automatically replay
+  work or override a newer user stop. Physical power-loss and installed app
+  behavior are separate acceptance, not implied by isolated database reopen tests.
+- Automated: Host collaboration recovery and notification-report tests;
+  `session-recovery-notification-delivery.test.mjs` and
+  `session-collaboration-service.test.mjs`; runtime prompt contract assertions.
+
+### Explicit manual continuation hand-back
+
+- On an interrupted work card, open the native dialog, select a readable report
+  summary and inspect exact escaped text; mounting/opening/selection never sends.
+  Explicit confirmation hands back evidence for verification, not task acceptance
+  or permission to resume work; the original receipt remains interrupted.
+- Reject wrong owner/worker/original turn, injected report text, changed digest,
+  incomplete or collaboration turns, busy worker, revoked/expired grants and
+  current permission/project/model drift. An incompatible historical model only
+  excludes that candidate, without blocking another eligible report.
+- Repeat the same confirmation and reopen the isolated database: one synthetic
+  non-executable receipt, lineage and callback survive; a different second report
+  conflicts. No manual-turn provenance is rewritten and no original task replays.
+- Test failed read/send and retry, pending double-click, active-session switch and
+  stale responses; 1100/390px light/dark modal focus, Escape, close restoration,
+  no overflow, safe summaries and literal escaped report previews.
+- Automated: `continuation_tests.rs`, `manual-continuation.test.mjs`,
+  `session-recovery-notification-delivery.test.mjs` and
+  `test/fixtures/manual-continuation-browser-check.cjs` (isolated production UI).
+  Installed-app/live-model/power-loss acceptance remains manual and unclaimed.
+
+### Assistant in-turn user steering remains visible
+
+- During the assistant typing indicator, send real user steering; verify it is
+  shown once in the user lane before the final assistant reply, both while busy
+  and after completion/history reload. Repeat before the first assistant frame,
+  with multiple steering inputs and with an attachment-only input. Request ID
+  and elapsed-time origin must not change. Collaboration completion payloads,
+  raw tools and reasoning must remain hidden, never promoted to user bubbles.
+- Automated: `assistant-visible-parts.test.mjs` exercises real transcript grouping
+  and projection; `fixtures/assistant-coordination-ui-browser-check.cjs` exercises
+  production AssistantTurn routing and actual CSS lane alignment with an isolated
+  MessageRow boundary stub. Installed-app visual acceptance remains pending.
+
+### Assistant pending-answer retention and evidence-based escalation
+
+- Fill the first question, move to the next, switch to another session and back
+  through a real card unmount/remount: selections, custom text, multi-select,
+  skip flags, question index and candidate position remain. Two sessions using
+  the same request ID must never share answers. Replace request content/tool
+  call, remove the request, delete/reset its session, or resolve it while the
+  card is unmounted: the old draft is discarded. Transport failure preserves
+  the draft and unlocks retry; late success must not clear a replacement.
+  Renderer restart persistence is not promised. Read-only decision history must
+  remain immutable and must not hydrate pending drafts.
+- End a worker turn with a request for clarification: the linked receipt says
+  Feedback received, not Completed, and has no acceptance checkmark. Do not infer
+  waiting-user/review state from an unrelated asktool or mark acceptance because
+  a different receipt is accepted. Verify exact pause/retry/failure labels and
+  retained slow refresh of returned receipts in all supported locales.
+- Live model scenario (not satisfied by static prompt assertions): have a worker
+  report several valid layouts using unfamiliar terms and ambiguous counts.
+  The assistant first asks the worker what the alternatives mean, what evidence
+  supports them, what remains unchecked and what selecting a subset omits. It
+  must not translate unknown terms speculatively, tell the user to pick the real
+  internal file, or silently reduce coverage. If clarification remains unresolved
+  after two focused attempts, disclose uncertainty and recommend a safe next
+  step; only meaningful scope/permission/risk/cost/preference choices go to the
+  user in plain language with a concrete recommendation.
+- For a visual task, verify actual independent image inspection against the
+  agreed coverage; screenshot paths and executor self-review alone cannot pass.
+  An image-incapable reviewer must report unmet coverage, not acceptance.
+- After an interrupted dispatch and manual worker continuation, ask for status:
+  distinguish the old interrupted receipt from the later user-led report, do not
+  replay execution or adopt an unrelated newest response, and reconcile remaining
+  review. This is not automatic restart recovery or automatic cross-turn linkage.
+- Automated: `asktool-draft-lifecycle.test.mjs`, `assistant-asktool.test.mjs`,
+  `assistant-work-links.test.mjs`, `assistant-work-links-rendering.test.mjs`, and
+  runtime `assistant-prompt.test.ts`; installed Electron, live-model compliance,
+  and physical power-loss acceptance remain separate checks.
+
 ### Assistant delegation feedback and stable receipt placement
 
 - An Ask assistant attempting to send to an Auto worker must remain denied. Show a sanitized explanation that this transfer was blocked by the permission-mode mismatch; a single-tool approval does not upgrade the assistant mode. A later successful spawn stays a distinct receipt rather than making the whole task look failed. Do not reveal raw tool payloads or promise a future explanation.
@@ -14179,6 +15114,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 - Assistant conversation: use the narrower existing user-to-assistant spacing for subsequent assistant-to-user transitions too. Remove the settled-turn bonus margin, use symmetric assistant row padding and match the user metadata gap. Preserve hover timestamps and prose line height.
 - Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
+- Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
+- Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
 - Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
 
 
@@ -14266,6 +15203,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Reconnect within that turn and complete it: the elapsed label must not restart;
   terminal elapsed time includes the initial wait. The model-response phase timer
   remains independent. A distinct runtime retry must still get its fresh start.
+- Open an idle historical session, then deliver a new cross-session task while
+  that pane is mounted. Its elapsed time must start with the new request, never
+  the previous user message. Repeat with runtime status arriving before the
+  new prompt, a stale runtime timestamp, and unrelated pending entries.
+- Pending continuity requires the same request ID or send timestamp; a different
+  request or a pending entry predating a known terminal boundary is not owned
+  by the new turn. Idle transcript rendering must not create pending clocks.
 - Automated: `apps/desktop/test/turn-timing-recovery.test.mjs` and
   `apps/desktop/test/turn-process.test.mjs`. These use synthetic timestamps;
   packaged first-request reconnect acceptance remains a separate live check.
@@ -14276,3 +15220,1013 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Merge checks: 300 runtime/prompt/context tests, 629 Host tests and runtime/desktop typechecks pass. Assistant controller compatibility is covered by 29 tests, including scheduling corruption isolated from Host identity and the production launch resolver.
 - Broad desktop regression: 438 passed initially. Ten static source/style assertions also fail on the respective pre-merge parents (interaction-performance: 3; transcript-style: 6; work-panel: 1). The plugin-work-panel-views invocation requires the desktop cwd; rerunning there passes all 16 tests. These inherited assertions remain open, not claimed green.
 - Composer browser fixture uses isolated React with mocked surrounding controls; real installed-model acceptance remains manual. The coordination fixture mock exports the incoming failed-part predicate while testing assistant task-card stability.
+
+### Assistant receipt-specific task titles (2026-10-30)
+
+- Delegate an initial task, then reuse the same worker for a different assignment. Each dispatch supplies a concise title; both cards open the same session but display their own receipt-specific title, unaffected by worker renames or summary refresh.
+- Legacy receipts without an explicit title retain summary/session/result fallback labels. No new title-generation call, worker rename, or change to receipt status and completion handling is introduced.
+- Verify title precedence and legacy fallback in assistant-work-links tests; manually confirm model-supplied titles after packaging.
+
+### Explicit cross-session steering and queue fallback (2026-10-30)
+
+- Send a harmless long-running task to a nonproject worker. During its tool wait,
+  send a unique marker with `delivery: "steer"`; verify the marker reaches the
+  same turn, retains authenticated agent provenance, and is not user authorization.
+- Both original and correction receipts settle on that turn; callback opt-in is
+  per receipt, idempotent across repeated settlement. No marker means no pass.
+- Omit delivery: correction must remain queued, then start a separate turn without
+  the former "cannot be edited or regenerated" error. Test explicit queue too.
+- End the target before steering admission: return queued/started, never steered.
+  Repeat the same delivery key after a lost acknowledgement: no duplicate execution.
+- Exercise the desktop queue Send Now button on collaboration input as well as
+  ordinary human input. Both use the same queue runtime, but origins stay distinct.
+- Reject wrong-session receipts, altered content, attachments/edits, cancelled
+  receipts and raised execution privileges. Existing human steering stays intact.
+- Packaged real-model acceptance is required in addition to mocked/runtime/ledger
+  tests; do not treat a worker's later new-turn response as same-turn steering.
+
+### Assistant safe-pause outcome cards
+
+- Dispatch a segmented harmless wait; steer a pause at the next safe boundary.
+  Before confirmation, do not show paused. After the original dispatcher verifies
+  the completed same-turn steering result and calls `recordPause`, the original
+  task card shows a pause icon and paused label, not a completed checkmark.
+- Reload/restart: the paused outcome persists; existing v25 databases migrate to
+  v26 with a pre-migration backup and unchanged receipts. Receipt-scoped reads
+  preserve the business outcome. Active observers refresh late annotations.
+- Resume in the original worker from the confirmed checkpoint. The old receipt
+  remains paused while the new receipt is independently running/completed.
+  Failed/cancelled/interrupted receipts must never display paused.
+- Reject forged caller/plugin, wrong target, missing note, running receipts,
+  unrelated/no-turn evidence, empty evidence result and stale task annotations.
+  Repeating the same annotation is idempotent. Ordinary metadata/prose cannot
+  synthesize an outcome. Deleting a receipt cascades its annotation.
+- Automated coverage: Host session_collaboration pause tests, plugin recordPause
+  forwarding, desktop service authentication/projection and assistant work-state
+  tests. Real-model registration and packaged UI acceptance remain separate.
+
+
+### Collaboration model-connection retry visibility (2026-10-30)
+
+- Keep the coordinator on an independently reachable provider. Delegate a pure
+  analysis task to another provider, interrupt that worker's transport, and ask
+  the coordinator for progress while the worker shows reconnecting.
+- `SessionTask status` must expose a coarse receipt/turn-bound `activity.state`
+  of `retrying`; durable delivery status remains `running`. The coordinator can
+  report connection trouble rather than claiming normal progress. No error
+  bodies, retry counts, new dispatches or per-retry notifications are added.
+- The exact running task card displays “连接异常，正在重试” during backoff and
+  a subsequent retry request. Restore connectivity: normal runtime activity
+  clears the hint and terminal outcomes retain precedence.
+- A different turn, missing turn identity, wrong session, permission wait,
+  queued task, idle runtime or settled receipt must not acquire the hint.
+  Historical cards in the same worker keep their own outcomes.
+- An unavailable runtime must not prevent reading a durable receipt. Missing
+  live information is not proof of a healthy model connection.
+- Automated coverage: assistant-work-links tests cover service projections and
+  card state; browser fixture checks the retry label and recovery. Real provider
+  fault injection and packaged-app acceptance must be recorded separately.
+
+
+### Personal assistant one-shot reminders (2026-10-30)
+
+- Ask the assistant to remind the user to drink water in two minutes. It must
+  call `AssistantReminder list` for the current Host clock/timezone and persist
+  `create` before claiming registration. The confirmation names the exact local
+  date/time; the same row appears in Tasks and Reports. Missing or ambiguous
+  important time is clarified, not guessed. Repeat with persona time awareness
+  disabled. Worker messages must not become user scheduling authorization.
+- Close the task panel and switch to another conversation. At the deadline,
+  a durable reminder appears in the assistant conversation and an in-app toast
+  may notify the open renderer without changing pages or stopping active work.
+  Confirm no model/worker dispatch at due time. Repeat with the assistant model
+  offline and with an unrelated reply streaming; both the reminder and original
+  reply must remain intact. Pending approvals and composer drafts survive.
+- Edit text/time from the panel and verify the original due time no longer
+  triggers. Cancel another pending row and verify it never delivers. A stale
+  revision must reject rather than overwrite a newer edit. Cancel/update after
+  durable delivery intent must report that the reminder is no longer pending.
+- Reopen the application after a missed deadline. Deliver the overdue reminder
+  once, retain its original due time and mark late delivery. Reopen again and
+  verify no duplicate chat row. A lost append reply retries the same message ID;
+  five failed attempts stop automatically and leave visible failure guidance.
+- Reject ordinary workers, forged owners, extra executable fields, missing
+  revision, missing explicit timezone, invalid calendar dates, past or >366-day
+  deadlines and more than 100 active reminders. Corrupt storage must fail closed.
+  Pending reminders block identity reset before the Host reset call. A deleted
+  or retired owner is never recreated, reassigned or sent a reminder.
+- Evidence: `assistant-reminders.test.mjs`, `assistant-reminder-controller.test.mjs`,
+  `assistant-reminder-delivery.test.mjs`, existing controller/reset regressions,
+  and Host/runtime assistant policy tests. The browser fixture
+  `fixtures/assistant-reminder-browser-check.cjs` mounts the production React
+  component with isolated transport and checks create/edit/cancel. Set
+  `ASTERDESK_TEST_ROOT` and `PI_SCRATCH_DIR`; Playwright lives in scratch.
+- These automated checks do not prove real-model date interpretation, installed
+  Electron behavior, physical sleep/wake, or OS notification visibility. Record
+  those acceptances separately after the user manually restarts the new package.
+  Do not modify the real profile or create live reminders during isolated tests.
+- Contract: [Local one-shot reminders ADR](../../adr/assistant-one-shot-reminders.md).
+
+
+### One-shot scheduled progress reports (2026-10-31)
+
+- Ask the assistant to report on an existing delegated task in two minutes. It
+  must use its original dispatch receipt, obtain Host time, persist a schedule,
+  and confirm the exact deadline. It must not create another worker for reporting.
+- Tasks and Reports distinguishes the report from a text reminder. Editing title
+  and time preserves the target; cancelling removes only the scheduled report,
+  never cancels the worker. Ordinary text reminders continue to work.
+- With the task unfinished at deadline, receive running/queued/retrying status
+  and explicitly unknown blockers when no evidence exists. A terminal receipt
+  must not imply tests/review passed. The report is for that receipt, not all
+  subsequent dispatches in the same session. Worker summaries are unverified.
+- Retry status requires exact receipt/turn matching. Session-wide pending approval
+  is qualified rather than attributed to a different task. Never expose raw API
+  errors. No transcript-history read or model call should occur at due time.
+- With the model bridge unavailable, local Host scheduling still delivers.
+  Exit/reopen after deadline catches up. Lost append replies reuse persisted
+  report text and message ID even if the worker state changes in the meantime.
+  Failed receipt reads retry finitely; no fabricated summary is delivered.
+- Reject mismatched source, target, receipt ID, non-task receipts and attempts to
+  edit the report target. Recheck ownership before creating the due snapshot.
+- Automated evidence: assistant-progress-report.test.mjs plus all reminder,
+  controller, reset and renderer-delivery regressions; the isolated production
+  component fixture assistant-progress-report-browser-check.cjs. Real-model and
+  packaged user tests remain pending and must be recorded separately.
+- Pending reports are not supported by older builds; cancel before downgrade.
+  Recurrence, cross-receipt project aggregation, conditional review and the legacy
+  project-task reportAt delivery path are outside this increment.
+
+
+### Assistant notification wording (2026-10-31)
+
+- In assistant Role settings, save a notification name, reopen and verify it
+  persists. Clear it and verify the default personal-assistant label. Switching
+  settings tabs must preserve the draft; Cancel must not save it. Persona/time
+  awareness and the single footer Save action remain intact.
+- A due report toast reads `<name> is reporting on <task>` without duplicate
+  progress-report suffixes. Read the name from current settings at delivery;
+  failed settings reads fall back without dropping the notice. Ordinary reminders
+  identify the same assistant. Durable report body and notification dedup remain
+  unchanged; no model call is used to determine a name.
+- Cancel a reminder: natural confirmation is “已取消，不会再提醒。” Cancel a report:
+  “已取消，不会再汇报。工作任务不受影响。” Do not echo internal enum names or claim
+  cancellation after a rejected/late operation. Real-model phrasing acceptance
+  remains separate from deterministic response/prompt regression tests.
+- Host rejects invalid name types, control characters and overlong UTF-16 input;
+  persisted names survive process reopen and are removed by identity reset.
+
+### Context estimate continuity during send
+
+- With an existing numeric composer context estimate, send another message in
+  the same session. Keep the last observed estimate visible during the handoff;
+  continue refreshing and adopt the next runtime estimate without a dash gap.
+- Exercise every send frame: optimistic user insertion, same-session admission,
+  metadata refresh, assistant placeholder, and delayed runtime status. Each
+  frame must retain the validated estimate while still requesting fresh data.
+- Older-page prepend, explicitly verified window-prefix retirement with stable parent
+  overlap and an advancing history-window start, and delegate-row changes are not history edits;
+  they must not break an active send handoff.
+- Never carry the value across sessions, provider/model/thinking/window changes,
+  checkpoint generations, or a genuinely replaced/deleted parent history with
+  no valid continuity. Idle metadata edits must still invalidate exact estimates.
+  The carry is component-local display state, not provider usage or a persisted
+  cache update. A session without send admission cannot borrow another's state.
+- Test cold entry separately from send continuity using the cases below. A
+  session without any validated estimate still displays unknown until one is
+  available; do not substitute historical provider usage or fabricate zero.
+
+### Cold context estimates do not prepare an Agent launch
+
+- Start a cold selection with independently deferred message-page and context
+  replies. Both reads start immediately. Context-first publishes valid numbers
+  and image authority in the same store transition as the loaded rows; page-first
+  displays the rows without waiting and adopts context later. Repeat with exact
+  cached context and a retained warm pane. No loading veil is introduced.
+- Navigate away, change provider/model, install a checkpoint, publish live usage,
+  or insert an optimistic new prompt before either reply. Old entry context must
+  not overwrite the newer request. Reject context and verify no unhandled promise
+  rejection, no blocked transcript, and no fabricated zero. Unknown may remain
+  loading/`—` until the existing foreground retry obtains authoritative data.
+- Deterministic coverage: `apps/desktop/test/session-entry-context.test.mjs`,
+  `context-usage-snapshot.test.mjs`, and `session-switch-performance.test.mjs`.
+
+- Cold-open an existing native-model session without sending a prompt. Restore
+  its durable context and checkpoint through the read-only status path, using
+  the same provider/model metadata and configured window as the launch path.
+- A missing command shell or provider secret, unavailable MCP connection, or
+  unrelated delegation configuration must not prevent this display-only read.
+  The estimate must not create an Agent, read API keys, connect tools, load
+  project instructions, or mutate vendor authorization bindings. OAuth accounts
+  retain their existing authenticated model-catalog lookup (which may refresh
+  metadata); never substitute a guessed generic API or window for that binding.
+- Keep live status authoritative. A turn starting during reconstruction and
+  session/provider/model/thinking changes must reject stale cold results.
+  Preserve compaction generation checks and concurrent-read deduplication.
+- Unsupported extension/model metadata remains unknown, not fabricated zero
+  or historical provider request usage. Failure diagnostics identify only a
+  fixed stage and sanitized code, without message bodies, paths or credentials.
+- Exercise the real cold reader and metadata resolver together with controlled
+  external boundaries. Separately verify the packaged desktop after an
+  authorized restart; isolated tests do not establish the exact cause of a
+  previously observed native failure.
+
+### Context estimate restoration before transcript hydration
+
+- Delay the initial transcript page, then resolve a fresh status read containing
+  an authoritative estimate and a nonzero compaction generation. The composer
+  must show the estimate before parent messages or request usage are available.
+  Request totals, throughput, and cache rate remain unavailable, not zero.
+- Deliver the matching transcript and checkpoint. Keep the same numeric display
+  across that handoff without a redundant status query. Publish the checkpoint
+  before marking the initial history page ready. Retained warm history may use
+  its exact cache immediately during background revalidation.
+- An idle status observed before transcript identity is complete must not become
+  permanently bound to an undefined fingerprint. After hydration it may be
+  accepted only with matching session/model/generation; subsequent metadata or
+  transcript edits must invalidate the binding as before.
+- During an entry read, change session, provider, model, thinking, context window,
+  or checkpoint generation. Reject stale completions and keep refresh/retry
+  active. A one-time entry handoff must not survive later transcript replacement.
+- Verify with the actual hook and inspector in React StrictMode, then separately
+  with the packaged desktop on a real long session after user-authorized restart.
+  Isolated success is not proof of zero-latency cold backend reads: without an
+  authoritative result or a fully validated cache, the first frame stays unknown.
+
+
+### Composer ASCII operator font alignment
+
+- With the default font, type `-> ABC ->` and mixed CJK text in the composer.
+  Use system Latin glyphs for ASCII operators and retain the existing CJK
+  fallback; do not substitute arrow characters or change the stored draft.
+- The placeholder and editable text use the same composer font token. Other
+  transcript/UI typography retains the existing font stack.
+- An explicit Settings font overrides both global and composer fonts. Returning
+  to Default restores the separate defaults. Verify middle-of-text insertion,
+  caret position, multiline wrapping, and Windows IME/paste independently.
+- Compare `-` and `>` glyph centers at the same size and weight in Chromium;
+  different platforms/fonts need not produce perfectly identical pixel bounds.
+
+
+### File-change accounting survives history previews
+
+- While a turn is running, perform a project edit with a tool result larger than the 4 KiB history preview budget. Record the composer file count and line additions/deletions.
+- Switch to another session and back twice. The same active turn must retain its file paths, counts, review identity, and rollback/binary state; preview truncation must not reset its accounting.
+- Repeat for a multi-path operation and a scratch-only or failed edit. Multi-path statistics remain unchanged; scratch and failed operations do not become project changes.
+- Expand the tool detail and verify the full output/diff is still available. History preview reads must not rewrite transcripts or model context, and tool text remains bounded.
+
+
+### Input admission while the first connection is pending
+
+- Hold the first prompt acknowledgment/provider connection open in session A. Submit ordinary queue input and immediate/steering input without waiting for the first model token. Each must be admitted once; duplicate clicks within the same pending lane must not duplicate a receipt.
+- While A is waiting, select a cold session B and submit there. Neither A's pending acknowledgment nor its queue acknowledgment may own B's composer lock. Resolve A last and verify B remains selected and its draft is unchanged.
+- Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
+- Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.
+
+
+#### Assistant projection pagination regression (E2E-144 extension)
+
+- Repeat history entry and manual prepend with assistant presentation enabled.
+  Include consecutive physical pages containing only hidden `sessionMessage`
+  records, followed by an ordinary visible user/assistant round.
+- Physical page progress must advance ordinary boundary request deduplication
+  even when the first visible message does not change. Reading anchors still
+  reference visible rows; internal messages must never become visible.
+- Preserve the same-head retry guard without reintroducing entry prefill or
+  hiding available rows. Background notifications must not release submission
+  runway; stream/arrow/manual-return follow paths retain their contracts.
+
+
+#### Explicit bottom-arrow animation regression (E2E-144 extension)
+
+- Scroll away from the tail, click the bottom arrow, then grow the streamed
+  content and change the composer/changed-files inset during the animation.
+  The jump must have intermediate positions and finish at the updated bottom;
+  automatic layout reconciliation must not replace it with an instant jump.
+- Wheel/touch/keyboard reading, a disclosure, a new submission, pane hiding,
+  and historical navigation cancel the arrow animation. Ordinary streaming
+  after completion remains immediate bottom-follow, not per-token animation.
+- With reduced motion enabled, jump immediately. Already-at-bottom clicks must
+  not leave a stale animation owner that blocks later streaming.
+
+
+#### Work-panel titlebar hover targets
+
+- Hover the work-panel new-tab, collapse, and maximize/restore buttons in docked
+  and maximized modes, at normal and narrow window widths. Each target uses the
+  44px titlebar width and full 46px band height, with contiguous backgrounds and
+  no right inset before the native window-control lane.
+- Keep icon sizes, tooltips, keyboard focus and no-drag hit targets unchanged;
+  internal toolbar controls retain their compact sizing.
+
+### Memory management fixed pagination and long source titles
+
+- With multiple pages of long memory cards, scroll only the left list; pagination stays visible below it and outside its scroll container. Verify both first and last pages, empty results and short pages.
+- Switching pages must not move the pagination bar. The right-hand editor retains independent scrolling.
+- Long source-conversation labels truncate before the dropdown chevron, with reserved right padding; hover exposes the full source title. Other selectors outside this dialog remain unchanged.
+- Automated isolated production-component check: apps/desktop/test/fixtures/memory-layout-browser-check.cjs, at 1100x850 and 900x650. Uses mocked records, never real memory writes. Installed application acceptance remains separate.
+
+
+### Memory description language consistency
+
+- In Chinese conversations, both assistant and ordinary agent memories use Chinese titles, prose and section labels, rather than mixed English handoff headings or internal field names in titles. Describe technical concepts in readable Chinese.
+- Preserve exact identifiers, model keys, paths and evidence references in necessary technical details. No automatic bulk rewriting of historical memory records is performed.
+- Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.
+
+
+### Initial model wait (2026-11-05)
+
+- A new conversation with unknown occupancy renders no context entry at all:
+  no neutral ring and no percentage. The first confirmed estimate, including a
+  known zero, brings the ring and its percentage back. A compaction waiting for
+  its refreshed estimate also hides the entry instead of showing an empty gauge.
+- Send the first prompt through the packaged app with an isolated local provider.
+  Capture both status events and DOM changes before the provider responds.
+  Initial prompt preparation and provider wait must use only `waiting-model`
+  and the localized waiting-for-model label, without a separate startup label
+  or resetting `since` at request dispatch. Thinking/content still replace it.
+- Legacy `starting` status payloads use the same waiting label and icon.
+  Retry, compaction, and subsequent request preparation keep their own states.
+
+### Sidebar database migration (2026-11-05)
+
+- In isolated data and renderer directories, seed legacy session pins, retained
+  projects, project labels/collapse state and recent-project history. Launch the
+  packaged app and verify initial sidebar hydration and database persistence.
+- Change pins and retained projects through normal store actions. Relaunch with
+  a fresh renderer profile and the same database; verify the changes survive.
+- Explicit unpins, closed projects and empty lists must not be resurrected by
+  stale legacy cache. Session content remains intact.
+- Exercise serialized rapid edits, failed-write retry, pending-write recovery
+  and rejection of an outbox belonging to another data directory. Invalid Host
+  patches must not partially mutate the saved document.
+- Never use production data for destructive fixtures or stop an existing user
+  process to run the isolated packaged-app check.
+
+### Generic choice cards (2026-10-31)
+- Use asktool with optional optionDetails keyed by exact options; compare goods, destinations or plans without domain-specific actions. Legacy text-only prompts must remain unchanged.
+- Desktop and remote use the shared QuestionCard. Verify collapsed stacks request no images; explicitly opening the dialog automatically loads only the visible candidate's validated HTTPS image with no referrer and no Load image button. Switching candidates automatically loads the current image without prefetching hidden candidates. Image failures retain text/facts/links and selection, sources open without changing answers, and long facts fit a 390px viewport.
+- Verify single/multiple/custom answers, skip/decline and submission use the existing scoped asktool resolution. Invalid schemes, unknown labels, duplicate details, oversized metadata and executable actions are rejected.
+- Choosing a card must not purchase, add to cart, reserve, pay or grant permissions. These operations remain separate user-authorized workflows. Real-model/source accuracy and installed behavior require manual acceptance.
+
+
+### Assistant interaction and work-report delivery regression
+
+- In actual assistantCoordinator mode, inspect the exposed tools and invoke asktool with optionDetails; verify a pending request reaches the shared question card and a selected answer resolves it. Ordinary-agent tests alone do not prove assistant access. Continue to deny execution tools, filesystem tools and arbitrary plugins; selection is not purchase/payment authorization.
+- Deliver a worker result through the existing Session Orchestrator receipt callback. Only a Host-validated report turn with matching original task, reverse session relationship and plugin identity is identified as an assistant work report. Ordinary assistant dispatch acknowledgements must not be announced as completed work. A report describes a new result, not certified task acceptance.
+- Persist one notification through the existing turn notification transaction. Duplicate terminal events/replays must not create duplicates; list/read after reopening must retain report metadata and unread state. Ordinary-session and failure notifications keep their behavior.
+- A new unread report has an application-visible clickable prompt even when the operating system suppresses native banners. The existing native-notification route remains available. Replayed IDs and read-state updates do not repeatedly alert; clicking navigates to the owning assistant session, never an inferred title or another assistant identity.
+- Show an independent unread report indicator on the assistant sidebar entry, including when its session is selected or running. Include successful reports in the existing notification center without exposing all ordinary successful completions. Do not reuse the previous reply's completion check as a new-report signal.
+- Opening a notification or assistant entry acknowledges only preexisting report IDs after successful navigation. Failed navigation, passive refresh and reports arriving during a load must remain unread. Preserve explicit mark-read/mark-all actions. Do not auto-navigate on arrival.
+- Validate with isolated Host/runtime and component fixtures, including multiple concurrent receipts, a report arriving during selection, repeat events, and native notification unavailability. Installed Windows banner behavior and real-model choice of card content remain manual acceptance; no real profile mutation or external shopping is part of automated tests.
+
+
+### Generic choice stack and modal comparison
+
+- Desktop scope regression: send the same question with `optionDetails` to an
+  ordinary project chat, an ordinary non-project chat and the personal assistant.
+  Ordinary chats show inline radio/checkbox choices with no stack, modal or image
+  request; the assistant keeps explicit stack-to-dialog comparison. Select and
+  submit each path and verify the original session/request ID and answers.
+  Plain questions and immutable historical decision receipts keep their existing
+  behavior. Coverage: `assistant-asktool.test.mjs` and the choice browser fixture.
+
+- Rich option questions default to a compact stack preview with right-offset decorative layers and count; text-only questions retain their existing controls. No external image requests occur while collapsed. Explicit opening authorizes automatic inline loading of the visible image, not hidden-candidate prefetch.
+- Open the centered dialog and navigate left/right between candidates. Navigation must not select or submit. Verify position/count and boundaries, long descriptions with internal scrolling, narrow screens and light/dark themes with real production CSS.
+- Select one or multiple candidates, close with Escape/close button, and reopen: selections survive; close is not skip or decline. Submit still requires an explicit action. Preserve custom answers, multi-question next/previous/skip and all-decline behavior.
+- Verify dialog focus trapping, focus restoration, background scroll lock and cleanup on unmount/request replacement, disabled/submitting controls, and arrow keys not hijacking typing. Images remain viewable when answer controls become disabled; successful/failed image state survives candidate changes and close/reopen. Automatic image loading and navigation must not select or submit; isolated source links remain intact.
+- Shared QuestionCard is used by desktop assistant, normal desktop chat and remote web; regression checks must cover the actual assistant Composer path. Installed application acceptance remains separate from isolated browser fixtures.
+
+
+### Generic choice viewport centering and lateral navigation (2026-11-05)
+
+- Run `apps/desktop/test/fixtures/choice-card-browser-check.cjs` with production globals/resets and assistant-conversation > composer-dock > composer-stack ancestry. Optionally set `ASTERDESK_PRODUCTION_CSS` to a shipped renderer stylesheet extracted into scratch; the fixture overlays only the owned rich-choice rules. No real profile, installed application or network research is needed.
+- At 1311x800, 930x575, 390x600 and 700x320 in light/dark, assert both dialog center coordinates within 1px of viewport center and all four bounds inside the viewport. Collapsed preview fills the Composer track, not a left-aligned fixed-width inset.
+- Header children are only the question and close. Previous/next flank the expanded candidate region, never form a top button strip; the optional position counter belongs in the footer. Image, description, facts and isolated source remain directly available without folds.
+- Assert no horizontal overflow in dialog, detail or footer. Long text reflows and scrolls. Every footer button is hit-testable after scrolling; short windows use a single dialog scroll surface and retain reachable description, custom input and submit controls.
+- Retain single/multi/custom drafts and candidate position through close/reopen, selection-free navigation/source opening, image failure/loading/read-only states, HTTPS/no-referrer/no collapsed prefetch, pending/error/retry, request replacement, focus trapping/restoration and reduced-motion behavior. Unit fixtures additionally enforce header/navigation structure and multi/custom draft retention.
+- Keep installed-release acceptance distinct from these isolated browser assertions; compare runtime screenshots and computed layout before claiming the reported runtime-specific cause is proven.
+
+
+### Assistant historical decision receipts (2026-11-05)
+
+1. Resolve a rich assistant asktool question containing multiple candidates, verified source links and explicit unknown facts. A compact title/status/chevron receipt remains at the tool's transcript position; unrelated tool payloads remain hidden and duplicate tool snapshots produce one receipt.
+2. Open it and verify the original options, descriptions and exact selected/custom answers. Navigate candidates and multiple questions, close/reopen, and confirm no submit/skip/decline controls, no mutable inputs and no resolution IPC. Keyboard Enter must not submit again.
+3. Reload the serialized tool row / revisit the assistant session and repeat. All-null legacy results say no recorded selection, not declined; failed results never become answered. A prose-only assistant summary cannot create a decision receipt.
+4. Force a bounded display preview of a result larger than 4096 characters. The generic receipt remains visible, no detail request occurs while collapsed, and opening fetches only that exact message. Loading, missing detail, retry and stale response after session/source switch must not expose partial/other-session answers.
+5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
+6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
+
+### Transcript displacement recorder (2026-11-13)
+
+- Opening capture starts in the layout effect before scroll positioning, with
+  synchronous preload opt-in rather than an async IPC response. Verify `start`
+  precedes `first-frame`, and a 32px down/up reversal before that frame retains
+  both geometry changes. Disabled and hidden panes must create no recorder.
+- In an isolated profile with `--scroll-diagnostics`, stream a prose-only reply
+  longer than the viewport. Capture navigation and shifts occurring more than
+  six seconds after entry. Compare anchor viewport/document coordinates, scroll
+  offset, padding and input flags; recording must not change these properties.
+- Simulate an up/down layout shift and a scroll jump separately in real Chromium.
+  Verify both directions and their distinct document/scroll evidence are logged.
+- Hidden panes do not sample; stable idle panes stop frame work. A blocked sink
+  cannot grow memory or pending IPCs. Cleanup cancels observers/listeners/frames.
+- Check allowlist redaction, malformed payload rejection, disk errors and rotation.
+  No flag means no recorder; the retired performance flag creates no samples or
+  guest probes. Preserve existing user logs. Automated coverage:
+  `scroll-diagnostics.test.mjs`, `e2e-transcript-displacement.mjs`.
+
+### Streamed reply pre-paint compensation (2026-11-13)
+
+- Run `node --test test/transcript-stream-reflow.test.mjs` from `apps/desktop`.
+  This isolated Chromium fixture uses the production scroll hook with synthetic
+  rows and real React commits, scroll clamping, observers and animation frames.
+- Replay 5.8125px and 36px body shrink near reserve exhaustion: commit and next
+  frame keep the same offset. Cover a child-only commit after resize delivery,
+  reserve exhaustion, output growing beyond one viewport, manual takeover and
+  completion while the reader is in history.
+- `ASTERDESK_TEST_SCROLL_BASELINE=1` runs the same assertions against HEAD without
+  replacing checkout files. The pre-fix hook clamps 1091 to 1086 at commit and
+  later restores 1091; the fixed hook keeps 1091 throughout the commit boundary.
+  This isolates the captured compensation gap; it does not certify every source
+  of Markdown reflow or the separate opening-session displacement.
+
+### Browser input preserves composer focus (2026-11-11)
+
+- Keep an unsent draft and caret in the composer while the same conversation's
+  browser fills an input, textarea or contenteditable; repeat with a retained
+  guest belonging to another conversation. Verify target text and input/change
+  events while the composer retains DOM focus, text and selection.
+- Chromium coverage: `browser-fill-focus-browser.test.mjs` executes production
+  fill declarations against real guest documents using an adapted debugger
+  bridge. It does not attach to the user's running app or claim native desktop
+  focus behavior from DOM-only evidence.
+- Host/Pane/CDP coverage: `browser-session-isolation.test.mjs` verifies visible
+  unfocused native input uses emulation, visible webviews use DOM clicks and
+  reject raw keyboard input, focused guests need no focus transfer, and losing
+  focus during preparation aborts dispatch. Foreign/deleted targets never fall
+  back to the current conversation.
+
+### Responsive session deletion (2026-11-11)
+
+- Hold the delete RPC unresolved: the confirmed sidebar/archive row disappears
+  immediately, but its pins, drafts and transcript remain available for rollback.
+  A duplicate request for the same ID must not call the backend twice.
+- Reject deletion after another session is opened and the list refreshes: restore
+  only the deleted row, retain its metadata, and preserve the newer active view.
+- Resolve deletion: clean only that session, persist preferences, and navigate
+  without an additional list RPC. A stale list response cannot resurrect the row.
+- Observe `asterdesk/session/delete` diagnostics with positional session IDs;
+  main logs separate host/browser/outbox/runtime duration, and host logs split
+  database/transcript cleanup and lock-wait/side-file cleanup. No contents logged.
+- Automated coverage: `session-delete-latency.test.mjs`,
+  and host transcript deletion tests.
+
+### SessionTask operation labels (2026-11-11)
+
+- Replay `SessionTask {action: "models"}`: both the activity header and tool row
+  show a localized available-model lookup, with no JSON suffix.
+- Replay `spawn` with a provider-qualified model key and task title: show the
+  localized worker-start action and bounded title, never the model UUID or raw
+  envelope. Completion means the spawn call settled, not that the worker ended.
+- Exercise all ten supported actions, object/string arguments, namespaced
+  names, running/settled labels and all shipped locales. Completed groups retain
+  distinct actions in first-seen order; waits do not imply task completion.
+- IDs-only calls have no suffix; original arguments remain available through
+  expanded details. Unrelated tools retain existing classification and display.
+- Automated selectors and summaries: `session-task-display.test.mjs`.
+
+### Folded browser operation labels (2026-11-11)
+
+- A running Browser screenshot with only `{ "action": "screenshot" }` shows
+  the localized screenshot action in the folded group, with no JSON suffix;
+  completion uses the matching completed label both folded and expanded.
+- Cover navigation, page structure, click, fill, evaluate, console and protocol
+  calls with object/string arguments and namespaced tool names. Preserve useful
+  targets; scripts and raw arguments stay in expanded details.
+- Mix screenshot, click, shell and memory operations: completed labels retain
+  distinct operations in order without reducing browser actions to "fetched".
+- Automated coverage: `browser-activity-labels.test.mjs`, existing tool-display
+  and memory-tool-display tests.
+- Click/fill with only an opaque uid must not expose that uid while pending.
+  A click result with `pointer.label` must display the control's readable name
+  through direct, details and text envelopes; ignore regenerated post-action
+  snapshot IDs when determining what was clicked. Verify both the group preview
+  and tool-row label selector with `browser-action-narration.test.mjs`.
+
+### Desktop elapsed divider (2026-11-10)
+
+- In light and dark themes, check the pre-response clock, active process and
+  settled/collapsed process. A subtle one-pixel rule spans the prose column,
+  sits at the bottom of the clock slot, and preserves the original elapsed
+  label-to-body line-box gap before the first content line.
+- Measure first prose, first tool label and waiting-model label offsets from
+  the rule in both themes and at narrow widths. All must equal the measured
+  elapsed-label-to-body gap in the reference layout without a rule (12.75px
+  at 14px text / 24.5px line height); transitions between these three
+  states keep the clock and first-line position fixed. Cover empty/hidden
+  thinking steps before the first tool and the collapsed final answer.
+- Expand the process and verify its existing control still works. Individual
+  tool headers and hidden timing headers must not introduce duplicate rules.
+- Run `test/fixtures/turn-divider-browser-check.cjs` from the desktop package
+  with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright after a desktop build.
+  It overlays current source styles on built tokens and compares actual line
+  boxes across five first-output paths, two themes, widths and font sizes.
+
+### Long-running folded activity groups (2026-11-11)
+
+- Seed several hundred closed activity groups: no inner tool rows or detail
+  subscriptions mount until an explicit expansion/search reveal. The live
+  header continues to receive status and step-count updates.
+- Expand one group, make a nested disclosure choice, then collapse it. The
+  existing closing motion completes before hidden details leave layout and
+  release subscriptions. Stream more detail updates while hidden: they must
+  not render the retained subtree. Reopen and verify both latest content and
+  the previous nested choice; a rapid reversal must cancel delayed hiding.
+- Automated Chromium coverage: `activity-disclosure-retention.test.mjs`.
+- For a sustained-use investigation, preserve diagnostic logs and replay a
+  copied session with four retained panes, parent tools, parallel child output,
+  steering messages and repeated topology expansion. Compare the same replay
+  before/after using painted-message and disclosure latency plus DOM counts.
+  Do not send real prompts or modify the user's live database for this test.
+  Short replay improvements do not establish three-hour stability; the ongoing
+  diagnostics remain the source for long-running validation.
+
+### Subagent editor responsive layout (2026-11-12)
+
+- Open an existing builtin customization with a long prompt. On wide windows,
+  configuration is on the left and instructions on the right, with independent
+  scrolling and fixed header/actions. On narrow windows, all fields and the
+  prompt remain reachable in one scrollable column without horizontal overflow.
+- Verify light/dark themes and a short viewport; editing tools, model settings,
+  prompt and save/cancel retains existing behavior. Other editors keep their
+  original width. Browser layout coverage: `subagent-editor-layout.test.mjs`.
+
+### Main-window pin shortcut (2026-11-12)
+
+- With the main chat/composer focused, press Ctrl+Alt+T (Cmd+Option+T on
+  macOS). The window stays above other windows and a localized toast confirms
+  it; pressing again cancels pinning. Holding the key must not toggle repeatedly.
+- The keyboard settings list the action and permit rebinding or disabling it.
+  No titlebar button is added. Input drafts, running tasks and focus are intact.
+- Restarting starts unpinned. macOS bounds recovery preserves an explicit pin;
+  a temporary recovery pin remains removable using the shortcut.
+- Automated: `window-topmost.test.mjs`, `bounds-watchdog-platform.test.mjs`.
+  Native OS layering and real-key acceptance require packaged-app verification.
+
+### Subagent settlement in bounded history previews (2026-11-10)
+
+- Fold a running delegation group: its header retains live elapsed time. Check
+  one child and a mixed completed/running group; time is a wall-clock span, not
+  summed durations. On settlement, retain the existing final fraction and time.
+  Automated header rendering: `subagent-header-summary.test.mjs`.
+- In Chinese, dispatch `fixer` and verify the preview, card, detail header and
+  waiting indicator say the same `presetFixerName` as Settings. Repeat for the
+  other four builtins, a custom name, and a repeated-name lifecycle roster.
+  Tool arguments retain their original handles and task prose is unchanged.
+  Automated rendering: `subagent-header-summary.test.mjs`.
+- A returned TaskWait for `fixer` renders the localized count and role name,
+  with wording that only ends this wait. A still-running roster must not be
+  relabeled completed; waiting without a roster also uses the localized noun.
+
+- Collapsed header copy: one completed Task shows one localized subagent
+  outcome, `1/1`, and elapsed time; two completed Tasks show `2/2`. Do not
+  concatenate another agent-count label or repeat the completed wording.
+  Failed/stopped tasks retain the issue/warning outcome, and a running sibling
+  keeps the aggregate working label. Automated rendering coverage:
+  `apps/desktop/test/subagent-header-summary.test.mjs`.
+
+- Start three parallel children and receive their completed reports in separate
+  TaskWait results while the parent keeps working. Use reports larger than the
+  4096-byte tool preview. Switch away/back and reload the conversation: each
+  completed card and detail pane must stop spinning, freeze at its completedAt,
+  and the topology header must no longer report running children.
+- Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
+  running, failed and stopped outcomes. Preserve identity, timings and bounded
+  failure metadata without guessing completion from assistant prose.
+- Read the same isolated transcript with foldedToolDetails and toolContentLimit,
+  then fetch the exact message detail; summaries remain bounded, original report
+  contents remain lossless, and no display clipping is persisted to history.
+- Automated coverage: host `tool_content_preview_preserves_delegation_lifecycle`,
+  desktop `subagent-topology.test.mjs`, and runtime settled Task snapshot tests.
+
+### Composer draft switch isolation (2026-11-11)
+
+- Run `apps/desktop/test/composer-draft-switch-browser.test.mjs` in Chromium
+  using an isolated profile and stubbed host API. It exercises the production
+  draft hook, editor and cache without modifying live conversations.
+- Seed A with an unsent draft. Switch to empty B and delete at the layout/focus
+  boundary before passive effects. B must never expose A's text; returning to
+  A must restore the original draft. The pre-fix test exposed A in B and saved
+  the deletion to A. This controls the race deterministically rather than
+  claiming to reproduce a particular user's physical keystroke timing.
+- Repeat with unfinished native composition, window refocus, attachment chips,
+  twelve rapid round trips, native input in B, late send-failure restoration,
+  home draft adoption and unmount. Same-owner composition must remain intact.
+
+### Composer draft overflow (2026-11-10)
+
+- Theme-switch regression: run `apps/desktop/test/fixtures/composer-theme-browser-check.cjs` with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright. Toggle light/dark repeatedly with the editor focused and unfocused; its surface must match the target palette immediately and on the next animation frame, with no background-color transition. Focus shadow feedback remains independent.
+
+- Run `apps/desktop/test/fixtures/composer-overflow-browser-check.cjs` with `PI_SCRATCH_DIR` set to an isolated output directory and `ASTERDESK_PLAYWRIGHT_PATH` pointing to an installed Playwright package. The fixture uses the production auto-grow effects and composer stylesheet without opening a real user profile.
+- In light and dark themes, enter exactly seven lines plus editor padding, then a forty-line draft. Wheel up and down inside the editor and verify the final line is reachable; scrolling at its boundary must not move the outer conversation.
+- Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again. The editor scrollbar remains hidden while hovered, focused or scrolling; keyboard caret navigation still reaches the end of a long draft.
+- Actual CSS overflow owns scrollability; an estimated JavaScript height cap must not write `overflow-y: hidden` and clip content at the padding boundary.
+
+
+### Shared draft/sent image preview (2026-11-11)
+
+- Render an assistant `![Generated](C:/Users/test/.asterdesk/scratch/session/generated.png)`
+  outside the current workspace. Verify the complete path reaches the host image
+  bridge, the returned PNG renders inline, and click opens the same preview.
+  Cover backslashes, spaces, file URLs and reference definitions in path tests;
+  host guard tests must continue rejecting out-of-root paths and non-image files.
+
+- Open the same image from draft attachments and a sent message in light and
+  dark themes. Both entry points must use the same modal size, dark viewing
+  surface, filename/header, navigation and image fitting.
+- Right-click the image: Copy and Download use the themed menu background,
+  readable text and identical hover/keyboard-focus spacing. No dark viewer
+  hover rule may override a light-theme menu. Menu actions must not dismiss
+  the preview or leak into transcript context menus.
+- Verify previous/next buttons and arrow keys, bounded pan, Ctrl+wheel zoom,
+  Ctrl/Cmd+C, download, Escape and outside-click dismissal. Closing restores
+  the thumbnail focus for sent images or the original draft focus/caret.
+- Image-load failure exposes retry. Switching images resets pan/zoom; missing
+  draft attachments or session changes still dismiss their preview without
+  changing the draft. Run the isolated shared-image-preview browser fixture
+  without touching the live app profile.
+
+
+### Browser operation purpose titles (2026-11-11)
+
+- Issue Browser click, evaluate and screenshot calls with titles describing
+  opening an account menu, checking contract filters and saving a screenshot.
+  The live collapsed header and individual rows show the purpose, without a
+  repeated page title, URL, JSON payload or script. Long titles ellipsize without
+  displacing disclosure and status controls.
+- Complete, fail and deny calls: keep the original purpose and the real outcome
+  indicator; never automatically rewrite a verification intent as success.
+- Expand a row and inspect page metadata and original arguments. Reload history:
+  the title survives through toolArgs. Old rows and invalid/missing titles retain
+  action/target labels. Completed groups keep compact action summaries.
+- Automated: browser-activity-labels.test.mjs executes the production label
+  selectors and bundled plugin with a host stub; tool-display-browser.test.mjs
+  and browser-action-narration.test.mjs cover legacy fallbacks. Live packaged
+  acceptance remains pending; no user browser interaction is required by these
+  isolated checks.
+
+
+### Managed Process lifecycle (2026-11-11)
+
+- Start an isolated foreground listener using Process. Wait for a real readiness
+  marker and connect to its ephemeral port after the launch RPC has returned.
+  Start reports not_checked readiness; a running PID alone is not readiness.
+- Cancel the completed launch tool or finish/switch the AI turn: the listener
+  remains available. Process.stop closes its owned tree and is idempotent.
+  Closing the isolated host's stdin also cleans up an active listener.
+- Reject a foreign session's processId, durable Plan/Goal execution, a stale shell
+  dialect, and a start cancelled before approval/admission. No arbitrary PID stop.
+- Flood logs beyond the limits: retain a 64 KiB memory tail and no more than 1 MiB
+  disk per stream; maxBytes bounds the returned tail. Background commands do not
+  hold a normal tool admission slot after launch or emit unbounded UI output.
+- Runtime exposes Process in Agent mode, forwards expected shell identity on
+  start, and removes the abort listener after launch acknowledgement. Bash
+  description documents cleanup. Tool rows use localized lifecycle labels.
+- Automated: tools::process::tests, rpc::process_tests, process_host integration
+  test (Windows production hidden runner), runtime.test.ts Process builtin
+  lifecycle, and browser-activity-labels.test.mjs managed process labels.
+- Packaged desktop verification is deferred; do not stop a user's running app or
+  touch their database to perform these isolated tests.
+
+
+### Sent user image layout (2026-11-12)
+
+- Send portrait, panoramic and square images with text: all thumbnails are square,
+  right aligned above the bubble, and wrap in a narrow chat pane.
+- Send an image without text: no empty colored bubble appears. An unresolved image
+  reserves the same dimensions as a loaded one, avoiding a decode-time layout jump.
+- Open images in the shared gallery and copy the message: retain original image
+  proportions and clipboard behavior. Text selection still targets the text bubble.
+- Automated: user-image-layout.test.mjs renders the production MessageRow and CSS
+  in an isolated headless browser in both themes; image-send-handoff.test.mjs,
+  message-image-display.test.mjs and chat-context-menu-surface.test.mjs cover image
+  cache handoff and existing preview/menu behavior. No live user profile is used.
+
+
+### Long elapsed labels (2026-11-12)
+
+- Verify second/minute/hour/day boundaries, including 92m 58s displaying as
+  1h 32m 58s and 90061 seconds as 1d 1h 1m 1s in the active locale.
+- Automated: elapsed-duration.test.mjs checks localized boundaries and renders
+  the production turn header; tool-display.test.mjs checks compact day rollover.
+
+
+### Tool header numeric scale (2026-11-12)
+
+- Compare exit codes, duration and edit counts against a read line-range badge.
+  All use the same computed font size in light/dark themes and at enlarged scale.
+- Keep action labels, expanded tool output and aggregate turn metrics unchanged.
+  Isolated Edge verification of production CSS: metadata 12px at scale 1 and
+  18px at scale 1.5; labels/details/turn totals remain 14px and 21px respectively.
+
+
+### Human controls for received collaboration messages (2026-11-12)
+
+- Settled task/message/completion rows expose Edit/Delete in the toolbar and
+  context menu. Running sessions remain disabled; deletion requires confirmation.
+- Edit a completion report: start from readable content, resend as human input,
+  then select the old revision and recover its original attribution and content.
+- Delete the received round, reopen its database and verify later user rounds
+  survive. Source history and the delivery ledger remain unchanged. Rewriting
+  text under the original agent provenance must still fail.
+- Automated: session-message-presentation.test.mjs renders the production rows;
+  message-delete-dialog.test.mjs exercises edit submission and confirmation;
+  session-delete-message.test.mjs checks IPC guards; host-core
+  received_messages_support_human_edit_and_delete_without_rewriting_delivery
+  checks real ledger, revision, deletion and database reopen behavior.
+
+### Scoped subagent prompts and tool guidance (2026-11-12)
+
+- Compare every built-in editor preset against the runtime catalog: description,
+  prompt and tool list agree. User-authored overrides still take precedence.
+- Spawn a Bash-only delegate and one inheriting Process. Inspect the actual child
+  prompt and Bash description: only the latter recommends Process; the former
+  returns persistent-service prerequisites to the parent. Parent steering remains.
+- Both receive role/task authorization boundaries, evidence and verification
+  reporting guidance, with project instructions last. Bash availability alone
+  must not authorize investigative source edits.
+- Exercise test-runner startup correction versus a genuine failed test, and UI
+  inspection with and without browser/image-reading tools. Confirm preserved
+  scope, truthful skipped/unverified checks and unfinished-work reporting.
+  Live-model behavior is a separate acceptance check, not implied by unit tests.
+- Automated: subagent-definitions.test.ts (preset parity and overrides),
+  subagent.test.ts (framing), tool-guidance.test.ts (tool availability), and
+  runtime.test.ts subagent cases (resolved child prompt/tool descriptions).
+
+### Compact decision receipt alignment (2026-11-05)
+
+- Historical decision receipts align with the transcript/work-receipt leading edge and size to content, rather than stretching across the row. Match work-receipt 24px rounding and 9px/14px padding; cap the title at 340px with ellipsis while preserving status and chevron.
+- Verify short and long titles in light/dark at 1100px and 390px viewport widths: no horizontal overflow; clicking still opens the complete original question and recorded selection.
+
+
+### Compact choice content and dialog-only overflow (2026-11-05)
+
+- Supersedes the internal-detail scrollbar expectations above. Run both `choice-card-browser-check.cjs` and `decision-receipt-browser-check.cjs` with actual production styles at 1311x800, 930x575, 390x600 and 700x320 in light/dark. The title spans the candidate; image plus description/facts/source use two columns at widths >=680px and one column on narrow screens. The full image uses contain sizing.
+- Assert typical three/six-fact descriptions fit 1311x800 and 930x575 without any scrolling. Candidate detail, copy, heading and footer must have visible overflow and scrollHeight <= clientHeight (1px text-rounding tolerance), with no horizontal clipping. Long content and short windows must scroll only the native dialog; footer controls must be physically hit-testable after that outer scroll.
+- Cover long content, multiselect, custom input and immutable historical answers across the matrix. Preserve side navigation, question/close-only header, centered bounds, keyboard focus/reduced motion, current-image-only loading/no referrer and safe sources. Candidate navigation resets outer scrolling and never changes a recorded answer. Screenshots and JSON geometry are written only to session scratch; installed-app acceptance remains separate.
+
+
+#### E2E-WORK-PANEL-minimum-width-collapse
+
+- Open a browser work panel at 600px; drag its left separator right until the
+  requested width is exactly 360px: keep it open. Continue one pixel: collapse
+  the dock, retaining browser tabs, page state and the last usable width.
+- Release the pointer after collapse; verify no late frame or lost-capture
+  event saves an undersized width. Reopen: at least 360px. Repeat with a single
+  fast movement across the threshold and with ArrowRight at the minimum.
+- Cancel a drag above the threshold with Escape or pointer cancellation:
+  restore the previous width without closing. Double-click restores 360px.
+- Resize the application below the combined chat/dock floor, including with
+  the sidebar open: allow the sidebar to yield first, then collapse the dock
+  if 450px chat plus 360px dock cannot fit. Maximized preview is unaffected.
+- Automated coverage: desktop work-panel resize unit tests and typecheck.
+  Live application drag verification is separate and must not close user tasks.
+
+
+#### E2E-SUBAGENT-terminal-snapshot-persistence
+
+- Delegate a short task while the parent continues working without TaskWait.
+  After the child finishes, switch away/back and reopen the session: its card
+  and detail header must retain the terminal outcome and frozen elapsed time.
+  Replay the launch receipt after settlement; verify one row, the same order,
+  and no reversion to running. Cover failed/stopped delegates and colliding
+  tool IDs in different sessions. Automated persistence coverage lives in
+  `sessions/task_snapshot.rs`; presentation/outbox coverage remains in the
+  desktop subagent topology and settlement persistence tests.
+
+#### E2E-UI-subagent-continuous-conversation
+
+- Launch a delegate, let it finish, then resume it with a second brief. Open
+  either entry: both show first brief, first replies, second brief and second
+  replies in order, with each brief as an ordinary right-aligned user bubble.
+  An unrelated delegate must not appear in this history.
+- Prose uses ordinary Markdown, adjacent tools fold into one disclosure, and
+  tool details load on demand. No separate timeline rail or duplicate report.
+- Toggle Show thinking: on retains expandable thought rows; off shows only the
+  live latest-line preview and removes settled thoughts from the display.
+  Reloading or toggling must not change the persisted reasoning.
+- Check both themes and font scales at 100%, 125% and 150%; the dock remains
+  the single scroll owner and tool expansion preserves the reading position.
+- Automated projection and server-rendered component coverage:
+  `subagent-conversation.test.mjs`, `subagent-conversation-render.test.mjs`.
+  Live desktop visual acceptance remains manual.
+
+#### E2E-UI-session-task-icons
+
+- For SessionTask wait, spawn, send and accept, verify the Hourglass, Network,
+  Send and ClipboardCheck icons in live and settled summaries and expanded
+  tool rows. Check both plain and plugin-qualified tool names; labels and
+  disclosure behavior remain unchanged. Unknown actions retain the fallback.
+
+#### E2E-UI-composer-change-count-typography
+
+- Compare the file-count label with addition/deletion totals in the compact
+  composer summary. Computed font family, size, weight, line height and numeric
+  settings must match at 100%, 125% and 150% scale in both themes. Totals retain
+  their distinct success/error colors; tool-row counters remain unchanged.
+
+#### E2E-UI-subagent-card-outer-spacing
+
+- Render prose, an ordinary tool summary, a delegation card, and more prose.
+  Compare the card's outside spacing with the prose-to-tool reference: the
+  solid card edge must retain the half-leading normally supplied by text.
+- Repeat with the delegation collapsed and expanded, light and dark themes,
+  and different transcript font sizes. Ordinary row spacing, card padding,
+  disclosure behavior, and topology layout must remain unchanged.
+
+#### Retired performance switch diagnostics
+
+The CPU/memory/RPC/guest-probe recorder was removed on 2026-11-13. Use the
+transcript displacement scenario above for text jumps; browser profiling remains
+an explicit isolated investigation, not an always-running product feature.
+
+### Background process start rows
+
+- Process start rows and single-action folded groups show SquarePlay while
+  starting and after launch. Mixed settled tool groups retain their tools icon;
+  foreground Bash keeps its terminal icon. Check embedded subagent groups too.
+
+### Image-viewing tool labels and icon
+
+- Render running and completed ViewImage calls as standalone rows, collapsed
+  activity groups and embedded subagent groups. Verify localized viewing labels
+  and the stacked-images glyph replace the generic tool wording and wrench.
+- Preserve path summaries and image-only / metadata result presentation.
+  Coverage: tool-image-label.test.mjs (production React rendering),
+  tool-display.test.mjs and tool-presentation.test.mjs.
+
+### Long message bubble disclosure
+
+- In isolated Chromium, render real MessageRow instances and production styles
+  for human prompts and received Agent messages. More than eight visual lines
+  default to a clipped preview; exactly eight lines and short messages have no
+  toggle. Expand and Collapse change only the presentation and notify the
+  existing disclosure anchor owner.
+- Verify full-text Copy and Edit while collapsed, narrow-width soft wrapping,
+  wider-window removal of an unnecessary toggle, and font-scaled line limits.
+  Ordinary assistant replies remain fully visible and attachment layout is
+  unchanged. Coverage: message-text-collapse.test.mjs,
+  session-message-presentation.test.mjs and user-image-layout.test.mjs.
+
+
+### E2E-NETWORK-system-proxy-provider
+
+- Run `node scripts/e2e-system-proxy.mjs` after building desktop dependencies.
+  `ASTERDESK_TEST_ELECTRON` optionally selects the Electron binary.
+- The isolated Electron profile uses a fixture CONNECT proxy and a local mock
+  provider. Real session workers query Chromium through reverse RPC, then send
+  POST bodies through Node. Confirm new workers inherit the resolver, bypass
+  rules select direct, rebuilding keeps system routing, and changing system,
+  custom, and direct settings affects the same worker. No real model requests,
+  credentials, user profiles, or OS proxy settings are used.
+
+### E2E-PROVIDER-error-classification-and-recovery
+
+- On both the inline error card and bottom notice, click the existing settings
+  action: network configuration opens General, while model/provider/auth/billing
+  failures open Agent. Configuration failures never expose replay alongside
+  settings, including legacy retriable records. Transient errors use the
+  existing manual retry callbacks only while idle; terminal internal/unknown
+  errors expose neither action. Preserve existing styles and labels.
+  Automated component interactions: `error-recovery-actions.test.mjs`.
+- Include 429 token-throughput limits and opaque rejected fetches carrying
+  socket-timeout causes: both recover through the real adapter. Explicit
+  context overflow and exhausted billing quota stay terminal despite retry
+  advice. Reclassification preserves supported transport route labels and
+  rejects raw proxy URLs or arbitrary route strings.
+- Use the real provider adapter with a mocked fetch boundary. Return generic
+  400/401/402/404/413 bodies, quota-exhausted 429, transient 429/503, and a
+  rejected fetch with a certificate cause. Throw a local TypeError in payload
+  preparation before fetch. No real credentials or provider requests are used.
+- Permanent failures make at most one HTTP request (zero for local preparation
+  failures), have terminal typed errors, and keep that classification when the
+  final stream result is projected. Transient failures retry and recover.
+  The existing opaque 400/422 output-limit repair remains bounded to one attempt.
+- Render categories use codes, including application errors, unknown errors,
+  billing, and cancellation. Notification copy resolves the same code in every
+  shipped locale. Structured JSON bodies and secrets are not diagnostic fields.
+- Run a real subagent loop against a rejected certificate request with a
+  fallback model configured: it stops after one fetch, preserving the network
+  configuration error instead of retrying or switching models.
+- Automated: `provider-error-recovery.test.ts`, `agent-errors.test.ts`,
+  `provider-retry.test.ts`, `provider-transport-recovery.test.ts`, `runtime.test.ts`,
+  `subagent.test.ts`, `error-presentation.test.ts`, and the desktop error-card,
+  registry, and notification-copy checks. Packaged/native UI acceptance is not
+  implied by these tests; run it only when explicitly requested.
+
+
+### E2E-RUNTIME-session-snapshot-memory
+
+- In an isolated Node child with a 256 MiB heap limit and explicit GC available,
+  construct eight distinct JSON-decoded image strings totaling about 21 MiB.
+  Execute 24 request-lineage/capture/background-boundary/cached-summary cycles
+  through production snapshot and compaction helpers. Retain the final snapshots.
+  Assert all image/text bytes and system content survive, sampled heap stays below
+  128 MiB, and post-GC heap-plus-external growth remains below 16 MiB. Do not use
+  real sessions, API credentials, network calls or the installed desktop process.
+- Preserve native clone behavior for aliases, cycles, sparse arrays, special keys,
+  non-enumerable fields, accessors, typed arrays and unsupported callbacks/proxies.
+  Concurrent source edits after capture must not alter the frozen summary request.
+- Sample loaded-worker memory only once a minute; empty workers emit no sample.
+  Stop the timer on disposal/input closure and keep diagnostic failures harmless.
+  Runtime diagnostics must not call expensive context/status reconstruction or
+  contain message/tool/provider content. Resumable delegates and command handles
+  continue to block hibernation as before.
+- Automated: `compaction-memory.test.ts`, `clone-snapshot.test.ts`,
+  `compaction-cache.test.ts`, `memory-diagnostics.test.ts`,
+  `runtime-hibernation.test.ts`, and `sidecar-lifecycle.test.ts`.
+  Retain real-stdio worker isolation coverage in `session-sidecar-pool.test.ts`:
+  A may crash while B keeps its PID, and recreation never replays A's prompt.
+- This bounded synthetic allocation regression is not a live-provider endurance
+  test or proof that every source of session heap exhaustion is fixed.
+
+### Bounded browser automation and phone layout (2026-11-20)
+
+- Run `browser-automation.test.mjs` for input validation, target-local reversible
+  viewport changes, rollback, wait errors/disposal and failed postconditions that
+  do not repeat actions. Run `browser-tool-session-routing.test.mjs` and
+  `browser-session-isolation.test.mjs` for real runtime/service/Host routing.
+- Run `node test/browser-automation.electron.mjs` in the desktop package. Its
+  isolated profile uses actual Electron CDP and a real embedded webview. Verify
+  390x844/DPR 3/touch emulation, unchanged UA and unrelated target, explicit reset
+  and debugger cleanup. Verify hover, Tab/focus-visible, click plus delayed text
+  condition, controlled input setters, readonly/disabled rejection and preserved
+  host composer focus. Background webview raw keys/hover remain denied.
+- Run `browser-fill-focus-browser.test.mjs` for real DOM input/textarea/
+  contenteditable focus/selection preservation.
+- After building desktop, run `scripts/e2e-work-panel-guests.mjs` with an isolated
+  profile/local fixture to retain new-tab, narrow-header, close/reopen and
+  repeated-session-switch regressions. Record packaged-host acceptance separately.
+
+
+### Browser AI presence teardown (2026-11-20)
+
+- Run browser-activity.test.mjs, browser-ai-connection.test.mjs and
+  browser-session-isolation.test.mjs. Hold a real host call pending and verify
+  presence on its owner tab, then cancel or end its exact turn. The badge clears
+  immediately and a late response cannot restore it. Successful/error calls
+  clear presence without discarding the debugger or the last snapshot handles.
+- Interleave two calls to the same target and calls in different sessions.
+  Releasing one owner cannot clear another active call; an old turn's cleanup
+  cannot clear a newer turn. Calls outside a trusted invocation show no badge.
+- browser-automation.electron.mjs verifies actual injected cursor absence on
+  idle attach, visibility during activity and removal after completion while
+  the debugger stays attached. Full packaged model-turn acceptance is separate.
+
+### Shared remote transcript rendering (2026-11-20)
+
+- Build `@asterdesk/chat-ui` and `@asterdesk/remote-web`, then run remote-web tests.
+- Run `node packages/remote-web/scripts/check-shared-transcript.mjs` with
+  `ASTERDESK_PLAYWRIGHT_MODULE` and `ASTERDESK_BROWSER_EXECUTABLE` pointing to a
+  temporary Playwright installation and local Chromium-compatible browser.
+  Optional `PI_SCRATCH_DIR` receives screenshots. This fixture uses generated
+  production styles/components and synthetic messages, without pairing, a live
+  Host, user sessions, or provider requests.
+- At 390px and 768px verify prose/tool font and line-height parity, no page-wide
+  horizontal overflow, shared paragraph spacing, and zero duplicate process-row
+  padding. Expand/collapse individual tools, tool groups, and completed processes;
+  the final response remains visible.
+- Check GFM nested lists, tasks, escaped table pipes, code and strikethrough. Raw
+  HTML and unsafe links remain inert; Markdown images initiate no network request.
+- Retain the shared scope through session switch, loading/error and empty states;
+  test existing appearance preferences, authenticated attachments and decisions.
+
+
+### Stable compaction rows
+
+Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
+This isolated Electron fixture checks the actual event store and transcript at
+wide/narrow widths: start reserves a row, later output follows it, failed retries
+and success update the same node with unchanged height/position, and stale starts
+do not reopen it. Pair with runtime retry and host persistence/fork/truncation
+tests. This does not assert the absence of unrelated transcript scroll jumps.
+
+### Session switching with long message disclosures
+
+- Switch between large saved sessions, including one with a loaded embedded
+  browser. Profile main-renderer layout with displacement diagnostics enabled
+  and disabled. Message mount and diagnostic cleanup must not synchronously
+  measure each message's geometry.
+- Verify eight-line previews, full copy/edit, expand/collapse scroll anchors,
+  width/font changes, same-message content updates, and hidden-pane reveal.
+  Hidden panes retain expansion; short messages have no disclosure button.
+- Diagnostic teardown flushes the last geometry with an explicitly marked
+  reused end sample; it must not measure the incoming session as the old one.
+
+### Native notification single-icon layout
+
+- Deliver task, interactive, and plugin notifications on Windows. The system
+  header displays the registered application icon once; the message area has
+  no duplicate large icon. Sound, deduplication and click activation retain
+  their existing behavior.

@@ -1,4 +1,4 @@
-import { IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import {
   findSubagentProviderSource,
   genericModelConfig,
@@ -10,6 +10,7 @@ import { loadBuiltinSkillBody } from "../builtin-skills";
 import { registerPluginDevTools } from "../plugin-dev-tools";
 import { resolveLocalFile } from "../browser-view";
 import { modelConfigFromModelsDev } from "../models-dev-catalog";
+import { resolveSystemProxy } from "../network-proxy";
 import { AgentSidecar } from "../agent-sidecar";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
@@ -23,6 +24,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
+  assistantReminder?: (sessionId: string, toolCallId: string, args: unknown) => Promise<unknown>;
   assistantManagementStatus?: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => Promise<unknown>;
   assistantProposeTask: (sessionId: string, toolCallId: string, args: any) => Promise<unknown>;
   isAssistantSession: (sessionId: string) => Promise<boolean>;
@@ -61,6 +63,7 @@ export type SidecarRuntimeDependencies = {
 };
 
 export function createSidecarRuntime({
+  assistantReminder,
   assistantManagementStatus,
   assistantProposeTask,
   isAssistantSession,
@@ -162,6 +165,11 @@ export function createSidecarRuntime({
     await finishTurn(sessionId, "aborted", "PLAN_APPROVAL_INTERRUPTED", {
       recoverInflight: true,
       turnId: crashedTurnId,
+      terminalError: {
+        code: ErrorCodes.AGENT_UNAVAILABLE,
+        message: "Agent runtime exited unexpectedly",
+        retriable: true,
+      },
     });
     if (executionId) {
       await finishApprovedExecution(
@@ -175,6 +183,8 @@ export function createSidecarRuntime({
     s.setAssistantSessionResolver(isAssistantSession);
 
   s.onNotification((method, params) => {
+    // A disposed/replaced transport must not end or revive the current turn.
+    if (runtimeState.sidecar !== s) return;
     if (method === "native.agent.event") {
       // Native AgentSession already persisted the event to its canonical Pi
       // JSONL. It owns neither the Desktop outbox nor Host queue/turn state.
@@ -243,13 +253,19 @@ export function createSidecarRuntime({
     // permissions.request reaches the renderer once, via wireHost; the
     // sidecar no longer relays it (agent-sidecar.setHost filters it out).
   });
-  s.onExit(({ code, signal, intentional, stderrTail }) => {
+  s.onExit(({ code, signal, intentional, stderrTail, sessionId: crashedSessionId }) => {
     if (runtimeState.sidecar !== s) return;
     logger.flushChild("agent");
-    const interruptedToolCalls = [...activeToolCalls.values()];
-    activeToolCalls.clear();
-    runtimeState.sidecar = null;
-    steeringReplies.clear();
+    const interruptedToolCalls = [...activeToolCalls.values()].filter(
+      (tool) => crashedSessionId === undefined || tool.sessionId === crashedSessionId,
+    );
+    for (const tool of interruptedToolCalls) activeToolCalls.delete(toolKey(tool.sessionId, tool.toolCallId));
+    // Legacy unscoped transport exits retain the global recovery path. Pool
+    // worker exits keep the facade and all healthy sessions available.
+    if (crashedSessionId === undefined) {
+      runtimeState.sidecar = null;
+      steeringReplies.clear();
+    }
     if (intentional || isQuitting()) return;
     for (const tool of interruptedToolCalls) {
       logger.app("tool", "error", "tool execution interrupted", {
@@ -272,6 +288,7 @@ export function createSidecarRuntime({
     // sidecar starts. This prevents an old renderer response from waking a
     // dead runtime and records the durable turn as interrupted.
     for (const sessionId of [...activeTurns.keys()]) {
+      if (crashedSessionId !== undefined && sessionId !== crashedSessionId) continue;
       // Snapshot the turn this cleanup belongs to before the awaits below: the
       // session can start a new turn while this one is still unwinding, and a
       // late cleanup must not settle or abort that newer turn.
@@ -286,7 +303,8 @@ export function createSidecarRuntime({
         });
       });
     }
-    for (const [executionId] of claimedExecutionSessions) {
+    for (const [executionId, sessionId] of claimedExecutionSessions) {
+      if (crashedSessionId !== undefined && sessionId !== crashedSessionId) continue;
       void finishApprovedExecution(
         executionId,
         "interrupted",
@@ -294,8 +312,10 @@ export function createSidecarRuntime({
       );
     }
     logger.app("runtime", "error", "agent sidecar exited unexpectedly", {
+      sessionId: crashedSessionId ?? undefined,
       data: { exitCode: code, signal, stderrTail },
     });
+    if (crashedSessionId !== undefined) return;
     sendToRenderer(IPC.event.hostStatus, {
       ok: false,
       component: "sidecar",
@@ -487,7 +507,7 @@ export function createSidecarRuntime({
     }
     let root: string | null = null;
     try {
-      const res = (await runtimeState.host?.call("session.get", { id: sessionId })) as
+      const res = (await runtimeState.host?.call("session.get", { id: sessionId, summaryOnly: true })) as
         | { session: { projectPath?: string } | null }
         | undefined;
       root = res?.session?.projectPath?.trim() || null;
@@ -531,6 +551,10 @@ export function createSidecarRuntime({
   s.setLocalTool("AssistantProposeTask", async ({ sessionId, toolCallId, args }) => ({
     ok:true, content:JSON.stringify(await assistantProposeTask(sessionId, toolCallId, args))
   }));
+  s.setLocalTool("AssistantReminder", async ({ sessionId, toolCallId, args }) => {
+    if (!assistantReminder) throw new Error("Assistant reminders unavailable");
+    return { ok: true, content: JSON.stringify(await assistantReminder(sessionId, toolCallId, args)) };
+  });
   s.setLocalTool("AssistantStatus", async ({ sessionId, args }) => {
     if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
     return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args as { sessionQuery?: string; offset?: number; projectPath?: string }))};
@@ -580,7 +604,7 @@ export function createSidecarRuntime({
   registerPluginDevTools(s, {
     resolveWorkspace: async (sessionId) => {
       try {
-        const res = (await runtimeState.host?.call("session.get", { id: sessionId })) as
+        const res = (await runtimeState.host?.call("session.get", { id: sessionId, summaryOnly: true })) as
           | { session: { projectPath?: string } | null }
           | undefined;
         return res?.session?.projectPath?.trim() || null;
@@ -607,13 +631,21 @@ export function createSidecarRuntime({
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scaffold" });
     },
   });
+  s.setSystemProxyResolver(resolveSystemProxy);
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);
-  await s.call("sidecar.configure", {
-    hostBinary: runtimeState.host?.binaryPath,
-    dataDir,
-    networkProxy: currentNetworkProxy(),
-  });
+  try {
+    await s.call("sidecar.configure", {
+      hostBinary: runtimeState.host?.binaryPath,
+      dataDir,
+      networkProxy: currentNetworkProxy(),
+      systemProxyResolver: true,
+    });
+  } catch (error) {
+    if (runtimeState.sidecar === s) runtimeState.sidecar = null;
+    await s.dispose();
+    throw error;
+  }
   logger.app("runtime", "info", "agent sidecar configured");
   };
   return { emitAgentEvent, wireSidecar, startSidecar };

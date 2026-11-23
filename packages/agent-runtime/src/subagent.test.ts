@@ -90,7 +90,7 @@ function assistantMessage(overrides: {
 }
 
 describe("composeSubagentSystemPrompt", () => {
-  it("states the read-only boundary and keeps project guidance last", () => {
+  it("separates task authorization from tools and keeps project guidance last", () => {
     const prompt = composeSubagentSystemPrompt({
       definition: definition(),
       guidance: ["Follow the project rules."],
@@ -98,7 +98,10 @@ describe("composeSubagentSystemPrompt", () => {
 
     expect(prompt).toContain('You are the "explorer" subagent');
     expect(prompt).toContain("Read, Glob, Grep");
-    expect(prompt).toContain("no tools that change files");
+    expect(prompt).toContain("investigation and review do not authorize source edits");
+    expect(prompt).toContain("exact blocker to the main agent");
+    expect(prompt).toContain("checks actually run and their results");
+    expect(prompt).toContain("unfinished work");
     expect(prompt).toContain("Find the answer and report it.");
     expect(prompt.indexOf("Find the answer and report it.")).toBeLessThan(
       prompt.indexOf("Follow the project rules."),
@@ -110,8 +113,8 @@ describe("composeSubagentSystemPrompt", () => {
       definition: definition({ tools: ["Read", "Edit"] }),
     });
 
-    expect(prompt).toContain("You may change files");
-    expect(prompt).not.toContain("no tools that change files");
+    expect(prompt).toContain("Implementation tasks may change only the scoped files");
+    expect(prompt).toContain("Tool availability is not permission");
   });
 
   it("lists resolved inherit tools and treats them as mutating when they write", () => {
@@ -121,13 +124,37 @@ describe("composeSubagentSystemPrompt", () => {
     });
 
     expect(prompt).toContain("Read, Skill, Edit");
-    expect(prompt).toContain("You may change files");
-    expect(prompt).not.toContain("no tools that change files");
+    expect(prompt).toContain("Tool availability is not permission");
     expect(prompt).not.toContain("inherit (parent tools)");
+  });
+
+  it("does not authorize source edits just because an investigator has Bash", () => {
+    const prompt = composeSubagentSystemPrompt({
+      definition: definition({ tools: ["Read", "Bash"] }),
+    });
+    expect(prompt).toContain("Read, Bash");
+    expect(prompt).toContain("investigation and review do not authorize source edits");
+    expect(prompt).toContain("test/build artifacts and authorized scratch files are allowed");
+    expect(prompt).not.toContain("You may change files");
   });
 });
 
 describe("SubagentRun event forwarding", () => {
+  it("stops on certificate configuration errors without retry or model fallback", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed", {
+      cause: Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }),
+    }));
+    try {
+      const { run } = createRun({ fallbackModels: [{ key: "fallback", provider: { ...provider, modelId: "fallback" } }] });
+      const result = await run.run();
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("NETWORK_CONFIGURATION_ERROR");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("keeps the no-pass selection out of the agent's canonical state", () => {
     const { run } = createRun({ thinkingLevel: "omit" });
 

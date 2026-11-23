@@ -81,27 +81,25 @@ test("only the latest navigation may commit a loaded transcript", () => {
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /set\(\{ selectingSessionId: id, page: "chat" \}\)/);
+  assert.match(selection, /set\(\{ selectingSessionId: warmSelection \? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null \}\)/);
   assert.match(selection, /navigationIntentIsCurrent\(intent\)/);
   assert.match(
     selection,
     /commitSelection\(selectedMessages, false, historyWindow\)/,
   );
   assert.ok(
-    selection.indexOf("const detailPromise = runtime.loadSessionDetail(id)") <
+    selection.indexOf("const detailPromise = runtime.loadSessionDetail(id, {") <
       selection.indexOf("runtime.queueWorkspaceAlignment"),
     "the detail read must start before workspace alignment",
   );
-  // A warm switch must be revealed before any await, otherwise a session that is
-  // already fully painted still waits for workspace alignment to show up. The
-  // retained snapshot is clamped to one conversation page first, so a pane that
-  // accumulated a whole turn (or the entire history after an abort) cannot paint
-  // a full transcript on reselect.
+  // Warm retained panes reuse their projection before any await. An evicted
+  // cache may still need a local clamp; only the durable physical page retires
+  // a warm canonical prefix into the existing reading range.
   assert.match(
     selection,
-    /const paintAhead = boundTranscriptToConversationPage\(retainedMessages\)/,
+    /const paintAhead = warmSelection \? retainedMessages : boundTranscriptToConversationPage\(retainedMessages\)/,
   );
-  assert.match(selection, /commitSelection\(paintAhead, true\)/);
+  assert.match(selection, /commitSelection\(paintAhead, true, undefined, retainedMessages\)/);
   assert.ok(
     selection.indexOf("const retainedMessages") <
       selection.indexOf("runtime.queueWorkspaceAlignment"),
@@ -156,7 +154,7 @@ test("each retained session keeps its own mounted pane", () => {
   // The retention bound lives in a pure module, so eviction is unit-testable
   // (see session-panes.test.mjs) and other store paths can release a pane
   // without reaching into the component tree.
-  assert.match(panes, /export const RETAINED_SESSION_PANE_LIMIT = 3/);
+  assert.match(panes, /export const RETAINED_SESSION_PANE_LIMIT = 4/);
   assert.match(panes, /\.slice\(0, RETAINED_SESSION_PANE_LIMIT\)/);
   assert.match(panes, /export function retainSessionPane\(/);
   assert.match(panes, /export function releaseSessionPane\(/);
@@ -193,9 +191,9 @@ test("a hidden pane does no reading work off screen", () => {
   assert.match(transcript, /if \(!paneVisible\) return;\n\s*let frame = 0;/);
   assert.match(
     transcript,
-    /const loadOlder = useCallback\(\(\) => \{[\s\S]*?if \(!paneVisibleRef\.current\) return;/,
+    /const loadOlder = useCallback\(\(preparingEntry = false\) => \{[\s\S]*?if \(!paneVisibleRef\.current\) return;/,
   );
-  assert.match(transcript, /\{paneVisible && !veilCovering \? \(\s*<ConversationMinimap/);
+  assert.match(transcript, /<ConversationMinimap\s+active=\{paneVisible && !veilCovering\}/);
 });
 
 test("reopening a running session never lets durable detail erase its live tail", () => {

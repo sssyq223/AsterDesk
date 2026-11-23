@@ -16,23 +16,39 @@ focused on another session, violating D117 and E2E-065.
 
 ## Decision
 
-Add an explicit `kind` to the Electron-only native notification request:
-`task` or `interactive`. A task completion is never shown natively while the
-main window is both visible and focused, regardless of which session is
-currently selected. It remains eligible when the window is hidden, minimized,
-or unfocused. Interactive prompts retain their previous rule: suppress only the
+Updated 2026-11-20 to match the current completion policy and remove the
+renderer dependency in native delivery. The earlier unfocused-only policy
+below is historical context, not the current contract.
+
+The Electron-only native notification request has a `kind`: `task` or
+`interactive`. Task outcomes are eligible even in the focused current session,
+as well as when the window is hidden, minimized, or unfocused. Interactive
+prompts retain their previous rule: suppress only the
 exact visible focused session, while a focused background request remains
 visible so the user can answer it.
 
-The durable task insertion policy is unchanged: the exact visible focused
-session suppresses the inbox row, while background, hidden, unknown, and
-unfocused state creates it. Plugin-native notifications remain on their separate
-permission-gated path.
+Main formats task copy from the shipped catalogs and delivers directly from
+the Host completion event, before attempting renderer delivery. The renderer
+only updates its inbox; it no longer forwards task notifications back to Main.
+A bounded process-local ID fence prevents duplicate banners and sounds from
+concurrent announcements. No historical inbox is replayed at startup.
+
+The runtime's existing focus-independent durable insertion policy is unchanged.
+Host deduplication and private-assistant report eligibility remain authoritative.
+Plugin-native notifications remain on their separate permission-gated path.
+
+Windows notifications use the same icon resource as the application window and
+request the system notification sound (`silent: false`). Production startup
+repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
+development and isolated profiles do not modify the user's shortcuts. Windows
+notification, volume, and Do Not Disturb settings remain authoritative.
 
 ## Consequences
 
-- Focused-background completions produce the durable inbox row without a
-  duplicate native banner.
+- Current and background completions can notify even during renderer reload or
+  loss. Native acknowledgements/failures are logged without notification bodies.
+- Native objects remain alive for Action Center activation; clicking waits for
+  renderer readiness before selecting the originating session.
 - Interactive requests remain actionable when another session is selected.
 - The behavior is unit-testable without launching Electron, and old callers
   without a kind fail closed to the task behavior.

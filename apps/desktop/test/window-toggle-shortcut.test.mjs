@@ -93,8 +93,9 @@ test("the catalog ships one window toggle on Alt+Shift+W, with no summon chord",
   assert.equal(isReservedKeybinding("Mod+W", "darwin"), true);
   assert.deepEqual(
     windowGroup.map((shortcut) => shortcut.id),
-    ["toggleWindow", "resetZoom", "zoomIn", "zoomOut", "toggleFullScreen"],
+    ["toggleWindow", "toggleAlwaysOnTop", "resetZoom", "zoomIn", "zoomOut", "toggleFullScreen"],
   );
+  assert.equal(KEYBOARD_SHORTCUTS.find((shortcut) => shortcut.id === "toggleAlwaysOnTop")?.defaultBinding, "Mod+Alt+T");
 });
 
 test("a visible, focused window hides; anything else comes back", () => {

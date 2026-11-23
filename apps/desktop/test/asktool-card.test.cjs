@@ -6,14 +6,16 @@ const src=fs.readFileSync(require('node:path').join(__dirname,'../../../packages
 function harness(questions,queued=0){
  let state=[],cursor=0,sent=[];
  const element=(type,props)=>typeof type==='function'?type(props):({type,props});
- const mocks={'@asterdesk/shared':require('../../../packages/shared/dist/chat-presentation.js'),'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
+ const mocks={'@asterdesk/shared':require('../../../packages/shared/dist/index.js'),'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
+ mocks.react.useLayoutEffect=()=>{};mocks.react.useId=()=> 'fixture-title';
+ mocks.react.useRef=value=>mocks.react.useState(()=>({current:value}))[0];
  const viewExports={};
  mocks.react.createElement=(type,props,...children)=>element(type,{...props,children});
  const sharedUi=require('../../../packages/shared/dist/chat-ui.js');
  new Function('require','exports',ts.transpileModule(fs.readFileSync(require('node:path').join(__dirname,'../../../packages/chat-ui/src/shared-chat-view.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2023}}).outputText)(id=>id==='@asterdesk/shared'?sharedUi:mocks[id],viewExports);
  mocks['./shared-chat-view.js']=viewExports;mocks['./button.js']={Button:'button'};
  const exp={};new Function('require','exports',ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2023}}).outputText)(id=>{assert.ok(id in mocks,id);return mocks[id]},exp);
- return {render(){cursor=0;return exp.QuestionCard({request:{requestId:'fixture',questions},queued,t:k=>k,onSubmit:async answers=>{sent.push(['session',{answers}])},onError:()=>{}})},sent};
+ return {render(props={}){cursor=0;return exp.QuestionCard({request:{requestId:'fixture',questions},queued,t:k=>k,onSubmit:async answers=>{sent.push(['session',{answers}])},onError:()=>{},...props})},sent};
 }
 function all(node){if(!node||typeof node!=='object')return[];if(Array.isArray(node))return node.flatMap(all);return[node,...all(node.props?.children)]}
 const q={question:'请选择',options:['选项一','选项二']};
@@ -45,4 +47,84 @@ test('IME confirmation, modifiers, other keys and key repeat do not submit',()=>
 });
 test('empty custom Enter does not silently skip the question',()=>{
  const h=harness([q]);openCustom(h,'   ');customInput(h).props.onKeyDown(enterEvent());assert.equal(h.sent.length,0);
+});
+
+const richQuestion = {...q, optionDetails:q.options.map((option,i)=>({option,description:`Description ${i}`,imageUrl:`https://example.com/${i}.png`,sourceUrl:`https://example.com/${i}`,facts:[{label:'Status',value:'Unverified'}]}))};
+const byClass = (tree,name) => all(tree).find(n=>n.props?.className===name);
+const byLabel = (tree,label) => all(tree).find(n=>n.props?.['aria-label']===label);
+const imageIn = tree => all(tree).find(n=>n.type==='img');
+test('rich cards auto-load only the visible image after opening, without selecting or submitting',()=>{
+ const h=harness([richQuestion]);
+ assert.equal(imageIn(h.render()),undefined);
+ byClass(h.render(),'asktool-stack-front').props.onClick();
+ let tree=h.render(),image=imageIn(tree);
+ assert.equal(image.props.src,'https://example.com/0.png');assert.equal(image.props.referrerPolicy,'no-referrer');
+ assert.equal(byClass(tree,'asktool-choice-image').props['aria-busy'],true);
+ assert.ok(!all(tree).some(n=>n.props?.children==='askTool.loadImage'));
+ assert.equal(all(tree).filter(n=>n.type==='img').length,1);
+ image.props.onLoad();assert.equal(byClass(h.render(),'asktool-choice-image').props['aria-busy'],false);
+ assert.equal(options(h.render())[0].props['aria-checked'],false);assert.deepEqual(h.sent,[]);
+ byLabel(h.render(),'askTool.nextCandidate').props.onClick();
+ tree=h.render();assert.equal(imageIn(tree).props.src,'https://example.com/1.png');
+ assert.equal(all(tree).filter(n=>n.type==='img').length,1);
+ assert.equal(options(tree)[0].props['aria-checked'],false);assert.deepEqual(h.sent,[]);
+ imageIn(tree).props.onError();tree=h.render();assert.equal(imageIn(tree),undefined);
+ assert.ok(all(tree).some(n=>n.props?.children==='askTool.imageUnavailable'));
+ assert.ok(all(tree).some(n=>n.type==='p'&&n.props.children==='Description 1'));
+ assert.ok(all(tree).some(n=>n.type==='dd'&&n.props.children==='Unverified'));
+ assert.equal(all(tree).find(n=>n.type==='a').props.href,'https://example.com/1');
+ options(tree)[0].props.onClick();
+ byLabel(h.render(),'askTool.previousCandidate').props.onClick();
+ assert.equal(imageIn(h.render()).props.src,'https://example.com/0.png');
+ assert.equal(byClass(h.render(),'asktool-choice-image').props['aria-busy'],false);
+ byClass(h.render(),'asktool-dialog-close').props.onClick();assert.equal(imageIn(h.render()),undefined);
+ byClass(h.render(),'asktool-stack-front').props.onClick();assert.equal(imageIn(h.render()).props.src,'https://example.com/0.png');
+ byLabel(h.render(),'askTool.nextCandidate').props.onClick();tree=h.render();
+ assert.equal(imageIn(tree),undefined);assert.ok(all(tree).some(n=>n.props?.children==='askTool.imageUnavailable'));
+ assert.equal(options(tree)[0].props['aria-checked'],true);assert.deepEqual(h.sent,[]);
+ all(tree).find(n=>n.props?.variant==='primary').props.onClick();assert.deepEqual(h.sent[0][1].answers,[[q.options[1]]]);
+});
+test('visible image loads and settles while answer controls are disabled/read-only',()=>{
+ const h=harness([richQuestion]);assert.equal(imageIn(h.render({disabled:true})),undefined);
+ byClass(h.render(),'asktool-stack-front').props.onClick();
+ let tree=h.render({disabled:true});assert.equal(imageIn(tree).props.src,'https://example.com/0.png');
+ assert.equal(options(tree)[0].props.disabled,true);
+ imageIn(tree).props.onLoad();tree=h.render({disabled:true});
+ assert.equal(byClass(tree,'asktool-choice-image').props['aria-busy'],false);
+ options(tree)[0].props.onClick();byLabel(tree,'askTool.nextCandidate').props.onClick();
+ all(tree).find(n=>n.props?.variant==='primary').props.onClick();
+ tree=h.render({disabled:true});assert.equal(imageIn(tree).props.src,'https://example.com/0.png');
+ assert.equal(options(tree)[0].props['aria-checked'],false);assert.deepEqual(h.sent,[]);
+});
+test('unsafe image URLs fall back to usable text-only options without an image',()=>{
+ for(const imageUrl of ['http://example.com/a.png','javascript:alert(1)','data:image/png;base64,abc','https://user:secret@example.com/a.png']) {
+  const h=harness([{...q,optionDetails:[{option:q.options[0],description:'Unsafe image',imageUrl},{option:q.options[1],description:'Safe text detail'}]}]);
+  assert.equal(byClass(h.render(),'asktool-stack-front'),undefined,imageUrl);
+  assert.equal(options(h.render()).length,2);
+  assert.equal(imageIn(h.render()),undefined,imageUrl);
+ }
+});
+
+test('rich dialog header is only the question and close; navigation flanks expanded content',()=>{
+ const h=harness([richQuestion]);byClass(h.render(),'asktool-stack-front').props.onClick();
+ const tree=h.render(),heading=byClass(tree,'asktool-dialog-heading'),nav=byClass(tree,'asktool-candidate-nav');
+ assert.deepEqual(heading.props.children.map(n=>n.type),['h2','button']);
+ assert.equal(heading.props.children[0].props.children,q.question);
+ assert.deepEqual(nav.props.children.map(n=>n.type),['button','div','button']);
+ assert.equal(nav.props.children[1].props.className,'asktool-candidate-detail');
+ assert.equal(nav.props.children[0].props['aria-label'],'askTool.previousCandidate');
+ assert.equal(nav.props.children[2].props['aria-label'],'askTool.nextCandidate');
+ assert.ok(byClass(byClass(tree,'asktool-dialog-footer'),'asktool-candidate-position'));
+ assert.ok(!all(nav).some(n=>n.type==='details'||n.type==='summary'));
+});
+test('multi selections and custom draft survive closing and reopening the side-navigation dialog',()=>{
+ const h=harness([{...richQuestion,multiSelect:true}]);byClass(h.render(),'asktool-stack-front').props.onClick();
+ options(h.render())[0].props.onClick();byLabel(h.render(),'askTool.nextCandidate').props.onClick();
+ options(h.render())[0].props.onClick();openCustom(h,'Retained custom answer');
+ byClass(h.render(),'asktool-dialog-close').props.onClick();assert.deepEqual(h.sent,[]);
+ byClass(h.render(),'asktool-stack-front').props.onClick();
+ assert.equal(customInput(h).props.value,'Retained custom answer');assert.equal(options(h.render())[0].props['aria-checked'],true);
+ byLabel(h.render(),'askTool.previousCandidate').props.onClick();assert.equal(options(h.render())[0].props['aria-checked'],true);
+ all(h.render()).find(n=>n.props?.variant==='primary').props.onClick();
+ assert.deepEqual(h.sent[0][1].answers,[[...q.options,'Retained custom answer']]);
 });

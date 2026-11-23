@@ -1,6 +1,7 @@
 import type { BrowserState } from "@asterdesk/shared";
 import type { BrowserPane } from "./browser-view";
 import { BrowserCdp } from "./browser-cdp";
+import { BrowserActivity, type BrowserActivityContext } from "./browser-activity";
 import { planNavigateTab } from "./browser-tab-plan";
 import type { NavigateTabPlan } from "./browser-tab-plan";
 import { isRemoteFavicon } from "./favicon-data";
@@ -85,14 +86,21 @@ type ChromeSurface = {
 };
 
 /**
- * Public `pi.browser.*` implementation: one host-owned guest WebContentsView,
- * driven by plugin chrome through a clamped hole, plus CDP for the agent.
+ * Public `pi.browser.*`: session-owned agent tabs and per-guest CDP state.
+ * The visible chrome/hole is presentation only, never an automation target.
  */
 export class BrowserHost {
+  private readonly activity = new BrowserActivity();
+
+  withActivity<T>(context: BrowserActivityContext, operation: () => Promise<T>): Promise<T> {
+    return this.activity.run(context, operation);
+  }
+
+  endActivity(sessionId: string, turnId?: string): void {
+    this.activity.clear(sessionId, turnId);
+  }
   private readonly pane: BrowserPane;
-  private readonly cdp = new BrowserCdp((wc, connected) => {
-    this.pane.setAgentConnected(wc.id, connected);
-  });
+  private readonly controllers = new Map<number, BrowserCdp>();
   private readonly deps: BrowserHostDeps;
   private chrome: ChromeSurface | null = null;
   private hole: BrowserRect | null = null;
@@ -114,6 +122,9 @@ export class BrowserHost {
   }
   private readonly locations = new Map<string, string>();
   private started = false;
+  private guestGeneration = 0;
+  private chromeNavigationSequence = 0;
+  private readonly sessionVersions = new Map<string, number>();
 
   constructor(deps: BrowserHostDeps) {
     this.deps = deps;
@@ -143,6 +154,7 @@ export class BrowserHost {
     // second report repeats identical arguments and used to return early,
     // stranding the guest as permanently unnamed.
     // Publish adoption under its new visible owner, never the previous tab.
+    if (next !== this.chromeSessionId || nextTab !== this.chromeTabId) this.chromeNavigationSequence++;
     this.chromeSessionId = next;
     this.chromeTabId = nextTab;
     if (this.pane.adoptPending(nextTab ?? undefined, next ?? undefined)) {
@@ -162,7 +174,7 @@ export class BrowserHost {
 
   /**
    * Content-relative hole inside the calling plugin view. Last writer wins
-   * (v1 is a singleton guest).
+   * for the visible chrome only; background guests retain their own viewport.
    */
   setGuestHole(pluginId: string, hole: unknown): BrowserRect | null {
     const rect = asRect(hole);
@@ -198,56 +210,55 @@ export class BrowserHost {
     announce = true,
     tabId?: string,
   ): Promise<BrowserState | null> {
-    const target = String(input.path ?? input.url ?? "").trim();
-    if (!target) return this.pane.getState();
-    const background =
-      Boolean(sessionId) &&
-      Boolean(this.chromeSessionId) &&
-      sessionId !== this.chromeSessionId;
-    const locationKey = tabId?.trim() ||
-      (sessionId ? sessionId.trim() : this.chromeTabId ?? this.chromeSessionId ?? undefined);
-    this.rememberLocation(sessionId ?? this.chromeSessionId ?? undefined, target, locationKey);
-    // A browsing session is a run of pages in one place, not one tab per URL:
-    // the agent keeps one tab and navigates inside it, so the user's own pages
-    // are never buried. See `planNavigateTab` for the full rule set.
-    const plan = planNavigateTab({
-      announce,
-      newTab: input.newTab,
-      tabId,
-      chromeTabId: this.chromeTabId,
-      agentTabId: this.agentTabId,
-    });
-    if (background) {
-      // Queue the owning session's tab, never rebind the visible session's guest.
-      this.deps.onNavigate?.(sessionId, target);
-      return null;
-    }
-    const owner = this.chromeSessionId;
+    const owner = announce ? this.requireSession(sessionId) : this.chromeSessionId;
     const chromeTab = this.chromeTabId;
-    const root = await this.deps.getFileRoot(sessionId ?? owner ?? undefined);
-    if (owner !== this.chromeSessionId || chromeTab !== this.chromeTabId) {
+    const target = String(input.path ?? input.url ?? "").trim();
+    if (!target) return this.getState(announce ? owner ?? undefined : undefined);
+    if (announce && tabId && tabId !== this.agentTabs.get(owner!)) {
+      throw new Error("Browser tab does not belong to the calling session");
+    }
+    const sequence = announce ? undefined : ++this.chromeNavigationSequence;
+    const generation = this.guestGeneration;
+    const version = this.sessionVersions.get(owner ?? "");
+    const root = await this.deps.getFileRoot(owner ?? undefined);
+    if (generation !== this.guestGeneration || version !== this.sessionVersions.get(owner ?? "")) {
+      throw new Error("Browser session or guest closed before navigation started");
+    }
+    if (!announce && (owner !== this.chromeSessionId || chromeTab !== this.chromeTabId)) {
       throw new Error("Browser session changed before navigation started");
     }
-    if (plan.announceNewTab) this.pane.beginPendingTab(target, sessionId ?? owner ?? undefined);
-    this.started = true;
-    // Bind/create the guest before announcing it; renderer adoption may race
-    // with load completion, but must never create a second guest for the URL.
-    const loading = this.pane.navigateAndWait(target, root, undefined, plan.tab);
-    if (plan.announceNewTab) this.deps.onNavigate?.(sessionId ?? owner ?? undefined, target);
+    if (!announce && sequence !== this.chromeNavigationSequence) {
+      throw new Error("Browser navigation was superseded");
+    }
+    const background = announce && owner !== this.chromeSessionId;
+    const plan = planNavigateTab({
+      announce, newTab: input.newTab, tabId: announce ? undefined : tabId,
+      chromeTabId: this.chromeTabId,
+      agentTabId: owner ? this.agentTabs.get(owner) : undefined,
+    });
+    let key = plan.tab;
+    if (plan.announceNewTab) {
+      key = this.pane.beginPendingTab(target, owner ?? undefined, background);
+      this.agentTabs.set(owner!, key);
+    }
+    this.rememberLocation(owner ?? undefined, target, key);
+    if (!background) this.started = true;
+    const loading = this.pane.navigateAndWait(target, root, undefined, key, background);
+    if (plan.announceNewTab) this.deps.onNavigate?.(owner ?? undefined, target);
     const state = await loading;
-    if (owner === this.chromeSessionId) {
+    if (!background && owner === this.chromeSessionId) {
       this.applyGuest();
       if (state) this.deps.onState(state);
     }
     return state;
   }
 
-  action(action: "back" | "forward" | "reload" | "stop"): void {
-    this.pane.action(action);
+  action(action: "back" | "forward" | "reload" | "stop", sessionId?: string): void {
+    this.pane.action(action, sessionId === undefined ? undefined : this.requireAgentTab(sessionId));
   }
 
-  getState(): BrowserState | null {
-    return this.pane.getState();
+  getState(sessionId?: string): BrowserState | null {
+    return this.pane.getState(sessionId === undefined ? undefined : this.requireAgentTab(sessionId));
   }
 
   async getHistory() {
@@ -269,19 +280,19 @@ export class BrowserHost {
   removeHistory(url: unknown) { return this.pane.history.remove(url); }
   clearHistory() { return this.pane.history.clear(); }
 
-  openExternal(): void {
-    this.pane.openExternal();
+  openExternal(sessionId?: string): void {
+    this.pane.openExternal(sessionId === undefined ? undefined : this.requireAgentTab(sessionId));
   }
 
-  async snapshot(): Promise<{
+  async snapshot(sessionId?: string): Promise<{
     tree: string;
     url: string;
     title: string;
     favicon?: string;
   }> {
-    const wc = this.requireWebContents();
-    const snapshot = await this.cdp.snapshot(wc);
-    const state = this.pane.getState();
+    const wc = this.requireWebContents(sessionId);
+    const snapshot = await this.controller(wc).snapshot(wc);
+    const state = this.getState(sessionId);
     return state?.favicon ? { ...snapshot, favicon: state.favicon } : snapshot;
   }
 
@@ -289,9 +300,9 @@ export class BrowserHost {
     input: { fullPage?: boolean } = {},
     sessionId?: string,
   ): Promise<{ mimeType: string; data: string; path?: string }> {
-    const wc = this.requireWebContents();
-    const shot = await this.cdp.screenshot(wc, input);
-    const scratch = this.deps.getScratchDir?.(sessionId ?? this.chromeSessionId ?? undefined);
+    const wc = this.requireWebContents(sessionId);
+    const shot = await this.controller(wc).screenshot(wc, input);
+    const scratch = this.deps.getScratchDir?.(sessionId);
     if (!scratch) return shot;
     try {
       mkdirSync(scratch, { recursive: true });
@@ -303,28 +314,36 @@ export class BrowserHost {
     }
   }
 
-  async click(uid: string): Promise<{ x: number; y: number; label: string }> {
-    return this.cdp.click(this.requireWebContents(), uid);
+  async click(uid: string, sessionId?: string): Promise<{ x: number; y: number; label: string }> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).click(wc, uid);
   }
 
-  async fill(
-    uid: string,
-    text: string,
-  ): Promise<{ label: string }> {
-    return this.cdp.fill(this.requireWebContents(), uid, text);
+  async fill(uid: string, text: string, sessionId?: string): Promise<{ label: string }> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).fill(wc, uid, text);
   }
 
-  async evaluate(expression: string): Promise<unknown> {
-    return this.cdp.evaluate(this.requireWebContents(), expression);
+  async evaluate(expression: string, sessionId?: string): Promise<unknown> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).evaluate(wc, expression);
   }
 
-  console(limit?: number): { messages: ReturnType<BrowserCdp["console"]> } {
-    this.ensureCdp();
-    return { messages: this.cdp.console(limit) };
+  async console(limit?: number, sessionId?: string): Promise<{ messages: ReturnType<BrowserCdp["console"]> }> {
+    const wc = this.requireWebContents(sessionId);
+    const cdp = this.controller(wc);
+    await cdp.attach(wc);
+    return { messages: cdp.console(limit) };
   }
 
-  async cdpCommand(method: string, params?: unknown): Promise<unknown> {
-    return this.cdp.send(this.requireWebContents(), method, params);
+  async cdpCommand(method: string, params?: unknown, sessionId?: string): Promise<unknown> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).send(wc, method, params);
+  }
+
+  async automation(input: unknown, sessionId?: string): Promise<unknown> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).automation(wc, input);
   }
 
   /**
@@ -356,12 +375,37 @@ export class BrowserHost {
   }
 
   disposeGuest(): void {
-    this.cdp.detach(this.pane.getWebContents() ?? undefined);
+    this.activity.clear();
+    this.guestGeneration++;
+    this.sessionVersions.clear();
+    this.locations.clear();
+    for (const cdp of this.controllers.values()) cdp.detach();
+    this.controllers.clear();
     this.pane.dispose();
     this.agentTabs.clear();
     this.started = false;
     this.hole = null;
     this.holePluginId = null;
+  }
+
+  /** Release all of a deleted session's guests, including unnamed pending tabs. */
+  disposeSession(sessionId: string): void {
+    this.activity.clear(sessionId);
+    const owner = this.requireSession(sessionId);
+    this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
+    const key = this.agentTabs.get(owner);
+    if (key) this.disposeTab(key);
+    this.pane.disposeSession(owner);
+    this.agentTabs.delete(owner);
+    this.locations.delete(owner);
+    for (const locationKey of this.locations.keys()) {
+      if (locationKey.startsWith(`session:${encodeURIComponent(owner)}:`)) this.locations.delete(locationKey);
+    }
+    if (this.chromeSessionId === owner) {
+      this.chromeSessionId = null;
+      this.chromeTabId = null;
+      this.started = false;
+    }
   }
 
   /** Release one closed tab's page; the other tabs keep their live state. */
@@ -376,7 +420,10 @@ export class BrowserHost {
     // makes the next navigation open a tab of its own instead of loading into
     // a guest that no longer exists.
     for (const [owner, agentTab] of this.agentTabs) {
-      if (agentTab === tabId.trim()) this.agentTabs.delete(owner);
+      if (agentTab === tabId.trim()) {
+        this.agentTabs.delete(owner);
+        this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
+      }
     }
   }
 
@@ -415,32 +462,44 @@ export class BrowserHost {
     this.applyGuest();
   }
 
-  private requireWebContents() {
-    // Agent actions belong to the agent's own tab. Without this, switching tabs
-    // by hand would silently redirect the next click or snapshot onto whatever
-    // page the user happens to be looking at.
-    if (this.agentTabId && this.agentTabId !== this.chromeTabId) {
-      this.pane.setTabId(this.agentTabId);
-    }
-    // An agent action is the first moment this guest is known to be the page the
-    // user is looking at, so name the pending guest here. Waiting for the
-    // renderer to re-report the session kept the tab unnamed for the whole turn
-    // - it has no reason to repeat an unchanged session - and an unnamed guest
-    // cannot carry a title or an agent badge.
-    const adoptTarget = this.agentTabId ?? this.chromeTabId;
-    if (adoptTarget) this.pane.adoptPending(adoptTarget, this.chromeSessionId ?? undefined);
-    this.pane.assertNavigationReady();
-    const wc = this.pane.getWebContents();
+  private requireSession(sessionId?: string): string {
+    const owner = sessionId?.trim();
+    if (!owner) throw new Error("Browser automation requires a calling session");
+    return owner;
+  }
+
+  private requireAgentTab(sessionId?: string): string {
+    const key = this.agentTabs.get(this.requireSession(sessionId));
+    if (!key) throw new Error("Browser session guest is not available; navigate first");
+    return key;
+  }
+
+  private requireWebContents(sessionId?: string) {
+    const key = this.requireAgentTab(sessionId);
+    this.pane.assertNavigationReady(key);
+    const wc = this.pane.getWebContents(key);
     if (!wc || wc.isDestroyed()) {
-      throw Object.assign(new Error("browser guest is not available"), {
-        code: "UNAVAILABLE",
-      });
+      throw Object.assign(new Error("browser guest is not available"), { code: "UNAVAILABLE" });
     }
     return wc;
   }
 
-  private ensureCdp(): void {
-    const wc = this.pane.getWebContents();
-    if (wc && !wc.isDestroyed()) void this.cdp.attach(wc);
+  private controller(wc: NonNullable<ReturnType<BrowserPane["getWebContents"]>>): BrowserCdp {
+    let cdp = this.controllers.get(wc.id);
+    if (!cdp) {
+      cdp = new BrowserCdp((guest, connected) => this.pane.setAgentConnected(guest.id, connected),
+        () => this.pane.isInputTarget(wc.id),
+        () => this.pane.isBackgroundInputTarget(wc.id),
+        () => this.pane.isBackgroundDomClickTarget(wc.id));
+      this.controllers.set(wc.id, cdp);
+      const owned = cdp;
+      wc.once("destroyed", () => {
+        owned.detach();
+        this.controllers.delete(wc.id);
+      });
+    }
+    const target = cdp;
+    this.activity.touch(wc.id, active => target.setAgentActive(wc, active));
+    return cdp;
   }
 }

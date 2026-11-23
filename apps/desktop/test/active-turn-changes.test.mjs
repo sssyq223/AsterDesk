@@ -55,20 +55,20 @@ test("completed summary is not rendered after the conclusion", async () => {
 test("completed changes use the compact centered pill", async () => {
   const source = await read("src/features/chat/transcript/CompletedTurnChangesSummary.tsx");
   assert.match(source, /className=\"transcript-completed-changes is-compact\"/);
-  const css = await read("src/styles/messages.css");
+  const css = await read("../../packages/chat-ui/src/messages.css");
   assert.match(css, /\.transcript-completed-changes\.is-compact[\s\S]*?background: var\(--ds-tile\);/);
   assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-files[\s\S]*?display: none;/);
 });
 
 test("completed change totals share the label typography and baseline", async () => {
-  const css = await read("src/styles/messages.css");
+  const css = await read("../../packages/chat-ui/src/messages.css");
   assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-heading\s*\{[^}]*align-items: baseline;/);
   assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals\s*\{[^}]*align-items: baseline;[^}]*font: inherit;/);
   assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals > \.diff-counts,\s*\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals > \.diff-counts > span[\s\S]*?font: inherit;/);
 });
 
 test("the completed changes card is a top-level rule, not nested in another", async () => {
-  const css = await read("src/styles/messages.css");
+  const css = await read("../../packages/chat-ui/src/messages.css");
   const at = css.indexOf(".transcript-completed-changes {");
   assert.ok(at > 0, "the card has a root rule");
   const before = css.slice(0, at).replace(/\/\*[\s\S]*?\*\//g, "").trimEnd();
@@ -82,7 +82,7 @@ test("the completed changes card is a top-level rule, not nested in another", as
 });
 
 test("completed change rows share one pinned grid, like the composer card", async () => {
-  const css = await read("src/styles/messages.css");
+  const css = await read("../../packages/chat-ui/src/messages.css");
   const cardStart = css.indexOf(".transcript-completed-changes {");
   // Anchor on the line start: `.message-error {` is also the tail of the
   // earlier `.run-activity-error-popover.message-error {` selector.

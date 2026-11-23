@@ -57,8 +57,10 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
     const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
     const { ThinkingRow } = await server.ssrLoadModule("/src/features/chat/transcript/shared.tsx");
     const { ActivityGroup } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
+    const { ThinkingPreview, latestThinkingPreviewLine } = await server.ssrLoadModule("/src/features/chat/transcript/ThinkingPreview.tsx");
     const { ThinkingDisplayModeRow } = await server.ssrLoadModule("/src/components/settings/ThinkingDisplayModeRow.tsx");
     const { AssistantTurn } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const { buildTranscriptEntries } = await server.ssrLoadModule("/src/lib/assistant-turns.ts");
     const { validateSettingsWrite } = await server.ssrLoadModule("/src/lib/api.ts");
     const i18n = createInstance();
@@ -67,6 +69,43 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
     // This is a separate in-memory SSR store, not the running desktop's store.
     const initial = useAppStore.getInitialState();
     const message = thought("reasoning", "UNIQUE_RETURNED_REASONING", "streaming").message;
+    initial.settings = { showThinking: false };
+    assert.equal(latestThinkingPreviewLine("FIRST_LINE\r\n\r\n## **SECOND_LINE**\r\n  "), "**SECOND_LINE**");
+    for (const mixed of [false, true]) {
+      for (const source of ["FIRST_LINE", "FIRST_LINE\n**SECOND_LINE**", "FIRST_LINE\n**SECOND_LINE**\n\n", "FIRST_LINE\nSECOND_LINE\nTHIRD_LINE"]) {
+        const items = [...(mixed ? [tool] : []), thought("ticker", source, "streaming")];
+        const html = render(h(ActivityGroup, { items, isActive: true }));
+        assert.ok(html.includes(latestThinkingPreviewLine(source).replaceAll("**", "")));
+        if (source.includes("SECOND_LINE")) assert.doesNotMatch(html, /FIRST_LINE/);
+        if (source.includes("THIRD_LINE")) assert.doesNotMatch(html, /SECOND_LINE/);
+        assert.doesNotMatch(html, /thinking-prose/);
+        const settled = render(h(ActivityGroup, { items, isActive: false, responseStarted: true }));
+        assert.doesNotMatch(settled, /FIRST_LINE|SECOND_LINE|THIRD_LINE|tool-activity-thinking-inline/);
+      }
+    }
+    initial.settings = { showThinking: true };
+    const expandedThought = render(h(ActivityGroup, {
+      items: [thought("full", "FIRST_LINE\n\n**SECOND_LINE**", "streaming")], isActive: true,
+    }));
+    assert.match(expandedThought, /thinking-prose/);
+    assert.match(expandedThought, /FIRST_LINE/);
+    assert.match(expandedThought, /SECOND_LINE/);
+    initial.settings = { showThinking: false };
+    for (const items of [[thought("md", "前文**123**后文 *斜体* 与 `code`", "streaming")],
+      [tool, thought("md", "前文**123**后文 *斜体* 与 `code`", "streaming")]]) {
+      const preview = render(h(ActivityGroup, { items, isActive: true }));
+      assert.match(preview, /前文<strong(?: [^>]*)?>123<\/strong>后文/);
+      assert.match(preview, /<em(?: [^>]*)?>斜体<\/em>/);
+      assert.match(preview, /<code(?: [^>]*)?>code<\/code>/);
+      assert.doesNotMatch(preview, /\*\*123\*\*/);
+    }
+    const partial = render(h(ThinkingPreview, { source: "**123" }));
+    assert.doesNotMatch(partial, /<strong>/, "do not invent an unreceived closing delimiter");
+    assert.match(render(h(ThinkingPreview, { source: "**123**后文" })), /<strong>123<\/strong>后文/);
+    const safe = render(h(ThinkingPreview, { source: "`**literal**` [链接](https://example.com) ![图片](https://example.com/a.png) <script>alert(1)</script>" }));
+    assert.match(safe, /<code>\*\*literal\*\*<\/code>/);
+    assert.doesNotMatch(safe, /<(?:a|img|script|button)\b/, "disclosure previews must stay noninteractive");
+    assert.match(render(h(ThinkingPreview, { source: "第一段\n\n第二段" })), /第一段[\s\S]*\s第二段/);
     for (const thinkingDisplayMode of ["compact", "detailed"]) {
       for (const showThinking of [undefined, false, true]) {
         initial.settings = { thinkingDisplayMode, showThinking };
@@ -100,7 +139,12 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
           { ...tool.message, createdAt: message.createdAt },
           { id: "answer", role: "assistant", content: "FINAL_ANSWER", status: "done", createdAt: message.createdAt },
         ]).entries;
-        const html = render(h(AssistantTurn, { entry: entries[1], isActive: true }));
+        // Collapsed groups intentionally do not mount their detail payloads.
+        // Reveal this thought via the real navigation context before asserting
+        // that its persistent row lives inside the tool group's body.
+        const html = render(h(TranscriptSearchContext.Provider, {
+          value: showThinking ? { messageId: message.id, requestId: 1 } : null,
+        }, h(AssistantTurn, { entry: entries[1], isActive: true })));
         assert.match(html, /FINAL_ANSWER/);
         assert.match(html, /tool-activity/);
         // Reasoning never becomes a block beside the prose. With the toggle on it
@@ -127,7 +171,9 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
             message,
           ]).entries;
           const liveHtml = render(h(AssistantTurn, { entry: liveEntries[1], isActive: true }));
-          assert.match(liveHtml, /tool-activity-thinking-inline[^>]*>UNIQUE_RETURNED_REASONING/);
+          assert.match(liveHtml, /tool-activity-thinking-inline/);
+          assert.doesNotMatch(liveHtml, /thinking-prose/);
+          assert.match(liveHtml, /UNIQUE_RETURNED_REASONING/);
           assert.ok(liveHtml.indexOf("tool-activity-thinking-inline") > liveHtml.indexOf("tool-activity-group"));
           assert.doesNotMatch(liveHtml, /tool-row thinking/);
           // Settled: the note is gone, and no block or row replaces it.

@@ -250,6 +250,39 @@ function runtimeMatches(
   });
 }
 
+function expectPhaseCollaboration(prompt: string) {
+  for (const rule of [
+    "answer in the user's language",
+    "Always give one brief opening: goal and next action",
+    "emit tool calls without accompanying visible text",
+    "Count actual tool calls since the last visible update",
+    "the opening resets this count",
+    "Do not emit routine updates before 4 calls",
+    "Normally update once after 4–8 actual tool calls at a meaningful boundary",
+    "aggregating discoveries rather than each read result",
+    "Accumulate ordinary root-cause confirmations, test setup, and edits",
+    "do not label every result a new phase",
+    "Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below",
+    "Never withhold meaningful failures",
+    "At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing",
+    "never fabricate progress",
+    "After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls",
+    "Do not manufacture calls or repeat status",
+    "Carry work through end to end",
+    "On completion, answer immediately regardless of count",
+    "Make the final message self-contained: outcome, changes, verification, and unresolved issues",
+    "Hidden reasoning, tool cards, and activity rows never replace the visible result",
+    "This cadence is prompt guidance, not a timer",
+  ]) expect(prompt).toContain(rule);
+  for (const obsolete of [
+    "Before each", "Before issuing another batch", "Limit a batch",
+    "at most six tool calls", "four tool calls", "every 30 seconds",
+    "required intent and milestone sentences", "<visible_progress_checkpoint>",
+    "important root cause, blocker, or change of direction immediately",
+    "A single routine read is not a phase",
+  ]) expect(prompt).not.toContain(obsolete);
+}
+
 describe("DesktopAgentRuntime configuration matching", () => {
   it("injects fresh device time only for opted-in assistants", () => {
     const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
@@ -290,8 +323,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(prompt).not.toContain("read the evidence quietly");
       expect(prompt).toContain("rely on task cards instead of intermediate chat messages");
       expect(prompt).not.toContain("briefly acknowledge it");
-      expect(prompt).not.toContain("Before each coherent batch of tool calls");
-      expect((worker as any).baseSystemPrompt).toContain("Before each batch of tool calls");
+      expect(prompt).not.toContain("4–8 actual tool calls");
+      expectPhaseCollaboration((worker as any).baseSystemPrompt);
       for (const runtime of [assistant, worker]) {
         const messages = [{ role: "assistant", stopReason: "toolUse", content: [] }];
         const result = await (runtime as any).prepareNextTurn({
@@ -299,8 +332,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
           messages, message: messages[0], toolResults: [{ role: "toolResult", toolName: "memory_get", content: [] }],
           signal: new AbortController().signal,
         });
-        if (runtime === assistant) expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
-        else expect(result.context.systemPrompt).toContain("<visible_progress_checkpoint>");
+        expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
+        expect(result.context.systemPrompt).toBe((runtime as any).agent.state.systemPrompt);
       }
     } finally { await assistant.dispose(); await worker.dispose(); }
   });
@@ -310,7 +343,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
     finally { runtime.dispose(); }
   });
-  it("assistant coordinator exposes only management tools and rejects direct execution", async () => {
+  it("assistant coordinator exposes management and local interaction tools but rejects execution", async () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
       {name:"AssistantStatus",description:"status",parameters:{type:"object",properties:{}}},
@@ -318,11 +351,19 @@ describe("DesktopAgentRuntime configuration matching", () => {
       {name:"evil_execution",description:"execute",parameters:{type:"object",properties:{}}}
     ]});
     try {
-      expect([...(runtime as any).toolCatalog.keys()]).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
-      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
-      expect((runtime as any).isToolAllowedInMode("ToolSearch")).toBe(false);
-      const bash=(runtime as any).buildToolDefinitions().find((t:any)=>t.name==="Bash");
-      await expect(bash.execute("forged",{command:"echo forbidden"})).rejects.toThrow("management tools only");
+      const expected = ["asktool", "AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"];
+      expect([...(runtime as any).toolCatalog.keys()]).toEqual(expected);
+      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(expected);
+      expect((runtime as any).agent.state.tools.map((t:any)=>t.name)).toEqual(expected);
+      expect((runtime as any).deferredToolNames.has("asktool")).toBe(false);
+      for (const name of ["Bash", "Read", "Write", "Edit", "ToolSearch", "Task", "evil_execution"]) {
+        expect((runtime as any).isToolAllowedInMode(name)).toBe(false);
+      }
+      for (const name of ["Bash", "Read", "Write", "Edit", "evil_execution"]) {
+        const tool = (runtime as any).buildToolDefinitions().find((t:any) => t.name === name);
+        expect(tool).toBeDefined();
+        await expect(tool.execute("forged", { path: "forbidden.txt", command: "echo forbidden", content: "forbidden" })).rejects.toThrow("management tools only");
+      }
       expect(host.call).not.toHaveBeenCalled();
       host.call.mockResolvedValue({ok:true,content:{sessionId:"worker",messageId:"receipt"}});
       const collaboration=(runtime as any).activeTools().find((t:any)=>t.name==="plugin_pi_session_orchestrator_SessionTask");
@@ -387,8 +428,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
           startLine: 2,
           endLine: 3,
           content: "const value = 1;\nreturn value;",
+          expectedText: "const value = 0;\nreturn value;",
         },
-        { operation: "delete", startLine: 8, endLine: 8 },
+        { operation: "delete", startLine: 8, endLine: 8, expectedText: "obsolete();" },
       ],
     });
 
@@ -401,11 +443,46 @@ describe("DesktopAgentRuntime configuration matching", () => {
         path: "src/example.ts",
         tag: "ABCD",
         ops: expect.stringContaining("PUT 2.=3:"),
+        expectedRanges: [
+          { startLine: 2, endLine: 3, expectedText: "const value = 0;\nreturn value;" },
+          { startLine: 8, endLine: 8, expectedText: "obsolete();" },
+        ],
       },
     });
     expect(executeCall[1].args.ops).toContain("+const value = 1;");
     expect(executeCall[1].args.ops).toContain("CUT 8.=8");
     expect(executeCall[1].args.ops).not.toContain("+CUT");
+    await runtime.dispose();
+  });
+
+  it("rejects PatchEdit replace/delete without original text before host mutation", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ entries: [] }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    const tool = (runtime as any).toolCatalog.get("PatchEdit");
+    for (const operation of ["replace", "delete"]) {
+      const schema = tool.parameters.properties.changes.items.anyOf.find(
+        (item: any) => item.properties.operation.const === operation,
+      );
+      expect(schema.required).toContain("expectedText");
+      await expect(tool.execute(`missing-${operation}`, {
+        path: "sample.js", tag: "ABCD",
+        changes: [{ operation, startLine: 62, endLine: 62, content: "rise: 4.2," }],
+      })).rejects.toThrow("requires expectedText");
+    }
+    expect(host.call.mock.calls.some((call: unknown[]) => call[0] === "tools.execute")).toBe(false);
+    await runtime.dispose();
+  });
+
+  it("keeps pure PatchEdit insertions available without original text", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ ok: true, entries: [], content: "done" }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    await (runtime as any).toolCatalog.get("PatchEdit").execute("insert", {
+      path: "sample.js", tag: "ABCD",
+      changes: [{ operation: "insert", afterLine: 0, content: "// header" }],
+    });
+    expect(host.call.mock.calls.find((call: unknown[]) => call[0] === "tools.execute")?.[1]).toMatchObject({
+      toolName: "Edit", args: { ops: "PUT <1:\n+// header", expectedRanges: [] },
+    });
     await runtime.dispose();
   });
 
@@ -511,7 +588,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(prompt).toContain("do not create or hand-edit unified-diff files");
     expect(prompt).toContain("Do not invoke shell apply_patch, git apply, or patch commands");
-    expect(prompt).toContain("Never issue concurrent Write/Edit calls for the same path");
+    expect(prompt).toContain("Never issue concurrent mutations for the same path");
     expect(prompt).toContain("A path may have three counted failures per prompt");
 
     const edit = (runtime as any).agent.state.tools.find(
@@ -536,64 +613,51 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("requires visible progress updates and the user's language", async () => {
-    const runtime = createRuntime();
-    const prompt = (runtime as any).agent.state.systemPrompt as string;
-
-    expect(prompt).toContain("answer in the same language the user writes in");
-    expect(prompt).toContain(
-      "never leave the user with no new text for more than one tool batch or 30 seconds",
-    );
-    expect(prompt).toContain("at least every 30 seconds or four tool calls");
-    expect(prompt).toContain("tool rows, and activity indicators do not count as communication");
-    expect(prompt).toContain("answer that message visibly before continuing");
-    // The observed failure: a 2830-character conclusion written into thinking
-    // while the visible text stayed empty, twice in a row.
-    expect(prompt).toContain("must be answered in your visible text");
-    expect(prompt).toContain("Make the final message self-contained");
-    expect(prompt).toContain("Carry the work through end to end");
-
-    await runtime.dispose();
+  it.each(["fast", "safe"] as const)("keeps %s collaboration phase-based and the prompt stable after tools", async (behaviorMode) => {
+    const runtime = createRuntime({ behaviorMode });
+    try {
+      const agent = (runtime as any).agent;
+      const prompt = agent.state.systemPrompt as string;
+      expectPhaseCollaboration(prompt);
+      if (behaviorMode === "fast") {
+        expect(prompt).toContain("Fast mode keeps tool choreography efficient, but it never makes the work silent");
+        expect(prompt).toContain("Follow the Collaboration tool-call cadence");
+        expect(prompt).toContain("Use ReadContext");
+        expect(prompt).toContain("use PatchEdit");
+        expect(prompt).toContain("run the narrowest relevant check");
+      }
+      for (let i = 0; i < 3; i++) {
+        const message = { role: "assistant", stopReason: "toolUse", content: [] };
+        const next = await (runtime as any).prepareNextTurn({
+          context: { systemPrompt: prompt, tools: agent.state.tools, messages: [] },
+          messages: [], message,
+          toolResults: [{ role: "toolResult", toolName: "Read", content: [] }],
+        });
+        expect(next.context.systemPrompt).toBe(prompt);
+        expectPhaseCollaboration(next.context.systemPrompt);
+      }
+    } finally { await runtime.dispose(); }
   });
 
-  it("keeps Fast collaboration narration visible and concise", async () => {
-    const fast = createRuntime({ behaviorMode: "fast" });
-    const fastPrompt = (fast as any).agent.state.systemPrompt as string;
-
-    expect(fastPrompt).toContain(
-      "Fast mode keeps tool choreography efficient, but it never makes the work silent",
-    );
-    expect(fastPrompt).toContain("Before each coherent batch of tool calls, write one short visible sentence");
-    expect(fastPrompt).toContain("Limit a batch to at most six tool calls");
-    expect(fastPrompt).toContain("at least every 30 seconds or four tool calls");
-    expect(fastPrompt).toContain("tool rows, and activity indicators do not count as communication");
-    expect(fastPrompt).toContain("For browser work, name the page and the action you are about to take");
-    expect(fastPrompt).not.toContain(
-      "Before each batch of tool calls, write one short sentence",
-    );
-    await fast.dispose();
-
-    const safe = createRuntime({ behaviorMode: "safe" });
-    const safePrompt = (safe as any).agent.state.systemPrompt as string;
-    expect(safePrompt).toContain(
-      "Before each batch of tool calls, write one short sentence",
-    );
-    expect(safePrompt).not.toContain("Keep visible narration minimal while tools are running");
-    await safe.dispose();
-  });
-
-  it("keeps operational collaboration rules with a custom persona", async () => {
+  it.each(["fast", "safe"] as const)("keeps %s operational collaboration rules with a custom persona", async (behaviorMode) => {
     const runtime = createRuntime({
+      behaviorMode,
       systemPrompt: "You are a focused repository specialist.",
     });
     const prompt = (runtime as any).agent.state.systemPrompt as string;
 
     expect(prompt).toContain("You are a focused repository specialist.");
     expect(prompt).not.toContain(DEFAULT_RUNTIME_SYSTEM_PROMPT);
-    expect(prompt).toContain("Before each batch of tool calls");
-    expect(prompt).toContain("at least every 30 seconds or four tool calls");
-    expect(prompt).toContain("Make the final message self-contained");
+    expectPhaseCollaboration(prompt);
     expect(prompt).toContain("Tool batching:");
+    expect(prompt).toContain(behaviorMode === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
+    expect(prompt).not.toContain(behaviorMode === "fast" ? "Safe behavior profile:" : "Fast behavior profile:");
+    if (behaviorMode === "fast") {
+      expect(prompt).toContain("bound exploration");
+      expect(prompt).toContain("reasonable context budget");
+      expect(prompt).toContain("one coherent implementation");
+      expect(prompt).toContain("run the narrowest relevant check");
+    }
 
     await runtime.dispose();
   });
@@ -603,26 +667,16 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const prompt = (runtime as any).agent.state.systemPrompt as string;
 
     expect(prompt).toContain(
-      "prefer the Read, Grep, and Glob tools over shell",
+      "prefer available native file/search tools over shell",
     );
-    expect(prompt).toContain("`outputMode`");
-    expect(prompt).toContain("always reports `totalLines`");
+    expect(prompt).toContain("request filenames/counts when content is unnecessary");
+    expect(prompt).toContain("Use Glob to discover unknown filenames or list directories before Read");
+    expect(prompt).toContain("Activate tools listed on demand with ToolSearch");
+    expect(prompt).toContain("Native file tools accept workspace-relative paths");
     expect(prompt).toContain(
-      "paginates any supported text file however large",
+      "An explicit path outside these roots requires permission unless the effective mode is Auto",
     );
-    expect(prompt).toContain(
-      "Read accepts only an existing regular text file, never a directory",
-    );
-    expect(prompt).toContain(
-      "in Agent mode, activate it with ToolSearch for the current prompt",
-    );
-    expect(prompt).toContain("Grep takes a file-or-directory `path`");
-    expect(prompt).toContain("Grep uses the system's `rg` when it is installed");
-    expect(prompt).toContain("Workspace-relative paths are portable");
-    expect(prompt).toContain(
-      "an explicit path outside the workspace and session scratch roots asks for permission",
-    );
-    expect(prompt).toContain("Do not re-run a search whose answer you already have");
+    expect(prompt).toContain("do not repeat searches already answered");
     expect(prompt).toContain("Never write a tool call as text");
 
     await runtime.dispose();
@@ -1215,6 +1269,68 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  it.each([
+    ["powershell", "$env:PI_SCRATCH_DIR", "windows-powershell"],
+    ["cmd", "%PI_SCRATCH_DIR%", "cmd"],
+    ["posix", "$PI_SCRATCH_DIR", "bash"],
+  ] as const)("keeps %s guidance consistent across profiles and mode transitions", async (dialect, variable, id) => {
+    for (const behaviorMode of ["safe", "fast"] as const) {
+      const runtime = createRuntime({
+        behaviorMode, scratchDir: "/fixture/scratch", allowSubagents: false,
+        commandShell: { id, label: dialect, dialect, available: true, isDefault: true },
+      });
+      const internal = runtime as unknown as { agent: Agent };
+      try {
+        for (const mode of ["agent", "plan", "goal", "agent"] as const) {
+          runtime.setMode(mode);
+          const { systemPrompt: prompt, tools } = internal.agent.state;
+          expect(prompt.split(variable)).toHaveLength(2);
+          for (const other of ["$env:PI_SCRATCH_DIR", "%PI_SCRATCH_DIR%", "$PI_SCRATCH_DIR"].filter(v => v !== variable)) {
+            expect(prompt).not.toContain(other);
+          }
+          expect(prompt).toContain("keep project/source deliverables in the workspace");
+          expect(prompt).toContain("create a scratch preview copy when needed");
+          expect(prompt).not.toContain("files you write elsewhere cannot be opened");
+          expect(prompt.split("Searching and reading:")).toHaveLength(2);
+          if (mode === "agent") {
+            const editor = behaviorMode === "fast" ? "PatchEdit" : "Edit";
+            expect(tools.some(tool => tool.name === editor)).toBe(true);
+            expect(prompt).toContain(`Use ${editor} for a grounded change`);
+            expect(prompt).not.toContain(`Use ${editor === "Edit" ? "PatchEdit" : "Edit"} for a grounded change`);
+            expect(prompt.split("Editing workflow:")).toHaveLength(2);
+          } else {
+            expect(prompt).not.toContain("Editing workflow:");
+            expect(prompt).not.toContain("Scripted workflows:");
+            expect(tools.some(tool => ["Edit", "PatchEdit", "Write"].includes(tool.name))).toBe(false);
+          }
+          const bash = tools.find(tool => tool.name === "Bash")!;
+          expect(bash.description).not.toMatch(/Use (Edit|PatchEdit|Write)/);
+          expect(bash.description.length).toBeLessThan(250);
+          expect(tools.find(tool => tool.name === "Read")!.description).toContain("totalLines");
+        }
+      } finally { await runtime.dispose(); }
+    }
+  });
+
+  it("gives restricted delegates guidance only for their actual editing and shell tools", async () => {
+    const runtime = createRuntime({ behaviorMode: "fast", scratchDir: "/fixture/scratch",
+      commandShell: { id: "windows-powershell", label: "PowerShell", dialect: "powershell", available: true, isDefault: true } });
+    const internal = runtime as unknown as { subagentGuidance(definition: SubagentDefinition): string[] };
+    try {
+      const writer: SubagentDefinition = { name: "writer", description: "Write a requested file", tools: ["Write"], prompt: "Write only the requested file", source: "user" };
+      const blocks = internal.subagentGuidance(writer);
+      const editing = blocks.find(block => block.startsWith("Editing workflow:"))!;
+      expect(editing).toContain("Use Write");
+      expect(editing).not.toMatch(/Use Edit|Use PatchEdit|Bash edit/);
+      expect(blocks.join("\n")).toContain("File locations:");
+      expect(blocks.join("\n")).not.toContain("$PI_SCRATCH_DIR");
+      const reader = internal.subagentGuidance({ ...writer, tools: ["Read", "Bash"] }).join("\n");
+      expect(reader).not.toContain("Editing workflow:");
+      expect(reader).toContain("$env:PI_SCRATCH_DIR");
+      expect(reader).toContain("never Read a directory or guess a path");
+    } finally { await runtime.dispose(); }
+  });
+
   it("sends the default Bash timeout and preserves explicit overrides", async () => {
     const host = {
       call: vi.fn().mockResolvedValue({ ok: true, content: "done" }),
@@ -1223,7 +1339,6 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const bash = (runtime as any).agent.state.tools.find(
       (tool: any) => tool.name === "Bash",
     );
-    expect(bash.description).toContain("60-second timeout");
     expect((bash.parameters as any).properties.timeout.description).toContain(
       "defaults to 60 seconds",
     );
@@ -1778,7 +1893,8 @@ describe("DesktopAgentRuntime live activity", () => {
     const runtime = createRuntime({ onEvent });
     const setActivity = (runtime as any).setAgentActivity.bind(runtime);
 
-    setActivity({ phase: "starting", since: 50 });
+    setActivity({ phase: "waiting-model", since: 50 });
+    // Issuing the provider request must not restart the preparation clock.
     setActivity({ phase: "waiting-model", since: 100 });
     setActivity({ phase: "preparing", since: 150 });
     setActivity({
@@ -1813,8 +1929,7 @@ describe("DesktopAgentRuntime live activity", () => {
       .filter((event) => event.type === "status")
       .map((event) => event.status.activity);
     expect(statuses).toEqual([
-      { phase: "starting", since: 50 },
-      { phase: "waiting-model", since: 100 },
+      { phase: "waiting-model", since: 50 },
       { phase: "preparing", since: 150 },
       { phase: "compacting", since: 180, reason: "threshold" },
       { phase: "recovering", since: 190 },
@@ -2039,6 +2154,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(names).toEqual([
       "Read",
       "Bash",
+      "Process",
       "Edit",
       "Write",
       "GenerateImage",
@@ -2065,6 +2181,41 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(prompt).not.toMatch(/^- Skill:/m);
 
     await runtime.dispose();
+  });
+
+  it.each([false, true])("preserves generic option cards without execution (assistant=%s)", async assistantCoordinator => {
+    const onEvent = vi.fn();
+    const host = { call: vi.fn(), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ onEvent, host, assistantCoordinator });
+    try {
+      const tool = (runtime as any).agent.state.tools.find((tool: any) => tool.name === "asktool");
+      expect(tool).toBeDefined();
+      expect(tool.executionMode).toBe("sequential");
+      expect(tool.description).toContain("Explicitly opening the comparison dialog authorizes automatic inline loading");
+      expect(tool.description).toContain("validated HTTPS image with no referrer");
+      expect(tool.description).toContain("Collapsed cards and hidden candidates do not fetch images");
+      expect(tool.description).toContain("no separate Load image click is required");
+      expect(tool.description).not.toContain("Images load only on user request");
+      const optionDetails = [{ option: "Plan A", description: "Compare this plan", sourceUrl: "https://example.com/a", imageUrl: "https://example.com/a.png", facts: [{ label: "Cost", value: "Unknown" }] }];
+      const pending = tool.execute("choice-call", { questions: [{ question: "Choose a plan", options: ["Plan A", "Plan B"], optionDetails }] });
+      const settled = vi.fn();
+      void pending.then(settled);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(settled).not.toHaveBeenCalled();
+      const envelope = onEvent.mock.calls.map(([event]) => event as any).find(envelope => envelope.event.type === "asktool_request");
+      expect(envelope.sessionId).toBe("session-1");
+      const request = envelope.event.request;
+      expect(request).toMatchObject({ sessionId: "session-1", toolCallId: "choice-call", questions: [{ optionDetails }] });
+      expect(() => runtime.resolveAskTool({ requestId: request.requestId, sessionId: "other-session", answers: [["Plan A"]] })).toThrow("session mismatch");
+      expect(runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toEqual({ ok: true });
+      await expect(pending).resolves.toMatchObject({ content: [{ text: "Choose a plan：Plan A" }], details: { questions: [{ optionDetails }], answers: [["Plan A"]] } });
+      expect(() => runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toThrow("no longer pending");
+      const bad = await tool.execute("bad-choice", { questions: [{ question: "Choose", options: ["A"], optionDetails: [{ option: "A", sourceUrl: "javascript:alert(1)" }] }] });
+      expect(bad).toMatchObject({ isError: true, details: { errorCode: "ASKTOOL_INVALID_ARGUMENT" } });
+      // Neither presenting nor selecting a card goes through Host tools.execute.
+      expect(host.call).not.toHaveBeenCalled();
+      expect((runtime as any).pendingAssistantDispatch).toBeUndefined();
+    } finally { await runtime.dispose(); }
   });
 
   it("pauses asktool until the renderer resolves every question", async () => {
@@ -2195,8 +2346,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
-  it("activates matching tools for the next model turn", async () => {
-    const runtime = createRuntime();
+  it.each(["fast", "safe"] as const)("activates matching tools for the next %s model turn", async (behaviorMode) => {
+    const runtime = createRuntime({ behaviorMode });
     const agent = (runtime as any).agent;
     const search = agent.state.tools.find(
       (tool: any) => tool.name === "ToolSearch",
@@ -2228,10 +2379,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(next.context.tools.some((tool: any) => tool.name === "BrowserPreview")).toBe(
       true,
     );
-    expect(next.context.systemPrompt).toContain("<visible_progress_checkpoint>");
-    expect(next.context.systemPrompt).toContain(
-      "Before issuing another batch, write one or two short visible sentences",
-    );
+    expectPhaseCollaboration(next.context.systemPrompt);
+    expect(next.context.systemPrompt).toBe(agent.state.systemPrompt);
 
     await runtime.dispose();
   });
@@ -3746,6 +3895,62 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
       expect(agent.state.messages.some((message: { role: string }) => message.role === "assistant")).toBe(false);
     } finally { await runtime.dispose(); }
   });
+  it("reports a response that ends without a finish receipt as a retriable stream failure", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const agent = (runtime as any).agent;
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    // A gateway that drops the connection mid-answer still resolves the final
+    // message: partial text, no stopReason, no usage. That shape used to settle
+    // as a finished turn, leaving half a sentence in the transcript with no
+    // error row and therefore no retry affordance.
+    const cut = assistantMessage({
+      content: [{ type: "text", text: "I will check the PVF town names and" }],
+    });
+    delete (cut as { stopReason?: string }).stopReason;
+    delete (cut as { usage?: unknown }).usage;
+    const emit = async () => {
+      agent.state.messages = [{ role: "user", content: "继续", timestamp: 1 }, cut];
+      await handle({ type: "agent_start" });
+      await handle({ type: "message_start", message: cut });
+      await handle({ type: "message_end", message: cut });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [] });
+    };
+    agent.prompt = vi.fn(emit);
+    // Every retried attempt fails the same way, so the shared transient budget
+    // drains and the failure finally surfaces as a retriable error row instead
+    // of a silently finished tone.
+    let continues = 0;
+    agent.continue = vi.fn(async () => {
+      continues += 1;
+      await emit();
+    });
+    agent.waitForIdle = vi.fn(async () => undefined);
+
+    vi.useFakeTimers();
+    try {
+      const prompt = runtime.prompt({ text: "继续" }, "user-1", "turn-1");
+      await vi.runAllTimersAsync();
+      await prompt;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(continues).toBe(PROVIDER_TRANSIENT_MAX_RETRIES);
+    const errors = events.filter((event) => event.type === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0].error).toMatchObject({
+      code: "STREAM_FAILED",
+      retriable: true,
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "message_end", message: expect.objectContaining({ status: "error" }) }),
+    );
+    await runtime.dispose();
+  });
+
 
   it("answers user steering after a silent notice reply with full recovery", async () => {
     const onEvent = vi.fn();
@@ -4138,6 +4343,17 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
           { type: "thinking", thinking: "plan done" },
           { type: "text", text: "answer" },
         ],
+        // A settled response always carries both fields; omitting them is the
+        // truncated-stream shape the runtime now reports as a retriable error.
+        stopReason: "stop",
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
       },
     });
 
@@ -4864,6 +5080,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     { name: "already completed", status: "completed" },
     { name: "missing receipt id", messageId: "" },
     { name: "wrong tool", tool: "Read" },
+    { name: "asktool cannot masquerade as a dispatch receipt", tool: "asktool" },
     { name: "send target mismatch", action: "send", target: "other" },
     { name: "non-task send", action: "send", kind: "message" },
     { name: "cancelled", cancelled: true },
@@ -6311,7 +6528,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     expect((runtime as any).fullEntries).toHaveLength(2);
     expect((runtime as any).agent.state.messages[0]).not.toEqual(
       expect.objectContaining({ role: "compactionSummary" }),
@@ -6362,7 +6597,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       });
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
-    expect(host.call).not.toHaveBeenCalled();
+    expect(host.call.mock.calls.filter(([method]) => method !== "session.setCompactionProgress")).toEqual([]);
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(true);
     expect(generateCompaction).toHaveBeenCalledTimes(2);
@@ -6407,16 +6642,35 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     });
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 
   it("does not persist a fallback after a summary failure", async () => {
     const host = {
-      call: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("compaction payload too large"))
-        .mockResolvedValue(undefined),
+      call: vi.fn(async (method: string) => {
+        if (method === "session.appendCompaction") {
+          throw new Error("compaction payload too large");
+        }
+      }),
     };
     const runtime = createRuntime({
       host,
@@ -6447,7 +6701,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 
@@ -6490,7 +6762,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 
@@ -6592,7 +6882,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).not.toHaveBeenCalled();
+    expect(host.call.mock.calls.filter(([method]) => method !== "session.setCompactionProgress")).toEqual([]);
     await runtime.dispose();
   });
 
@@ -7222,6 +7512,10 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     );
     expect((runtime as any).backgroundCompaction).toBeUndefined();
     expect((runtime as any).activeCompaction).toBeDefined();
+    const pending = host.call.mock.calls.find(([method]) => method === "session.setCompactionProgress")?.[1] as any;
+    const checkpoint = (runtime as any).activeCompaction;
+    expect(checkpoint.details.presentation).toEqual({ id: pending.progress.id, throughMessageId: pending.progress.throughMessageId });
+    expect(runtime.getStatus().compactionProgress).toBeUndefined();
     await runtime.dispose();
   });
 
@@ -7284,6 +7578,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
 
     expect(buildCheckpoint).toHaveBeenCalledTimes(2);
     expect((runtime as any).backgroundCompaction).not.toBe(failedJob);
+    const starts = onEvent.mock.calls.map(([envelope]) => (envelope as any).event)
+      .filter(event => event.type === "compaction_start");
+    expect(starts).toHaveLength(2);
+    expect(starts[1].progress).toEqual({ ...starts[0].progress, attempt: 2 });
+    expect(starts[1].progress.throughMessageId).not.toBe("new-output");
+    expect((runtime as any).backgroundCompaction.snapshot.throughMessageId).toBe("new-output");
+    expect(failureEventsAfterSettle[0].progress).toEqual({ ...starts[0].progress, phase: "failed" });
     expect(
       onEvent.mock.calls
         .map(([envelope]) => (envelope as any).event)
@@ -7644,6 +7945,20 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(prompt.includes("## Delegation")).toBe(enabled);
     expect(prompt.includes("RESUMABLE_TEST_MARKER")).toBe(enabled);
     expect(promptBlock).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(prompt.includes("Default to one owner")).toBe(enabled);
+    expect(prompt).not.toContain("Work splits into independent pieces — delegate");
+    expect(prompt).not.toContain("delegate a read-only review of it");
+    if (enabled) {
+      for (const text of ["small, bounded tasks directly", "user explicitly requests delegation", "independent parallel work has a clear benefit", "saves substantial parent context", "risk warrants an independent review", "Multiple files alone", "does not automatically require a reviewer"]) {
+        expect(prompt).toContain(text);
+        expect(taskTool(runtime).description).toContain(text);
+      }
+    }
+    // Recomposition must not retain enabled guidance in the base prompt.
+    (runtime as any).allowSubagents = !enabled;
+    expect((runtime as any).composeSystemPrompt().includes("Default to one owner")).toBe(!enabled);
+    (runtime as any).allowSubagents = enabled;
+    expect((runtime as any).composeSystemPrompt().includes("Default to one owner")).toBe(enabled);
     await runtime.dispose();
   });
 
@@ -7664,32 +7979,45 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("applies a subagent behavior profile to its delegated tools", async () => {
+  it.each([
+    ["fast", undefined, "fast"],
+    ["safe", undefined, "safe"],
+    ["safe", "fast", "fast"],
+    ["fast", "safe", "safe"],
+  ] as const)("applies parent %s / child %s profile to the full prompt and tools", async (parent, override, effective) => {
     const writable: SubagentDefinition = {
       ...explorer,
       tools: ["Read", "Edit", "Write"],
-      behaviorMode: "fast",
+      behaviorMode: override,
+      prompt: "CUSTOM_CHILD_PERSONA",
     };
-    const fastChild = createRuntime({ behaviorMode: "safe", subagents: [writable] });
-    subagentRuns.calls.length = 0;
-    await taskTool(fastChild).execute("fast-child", { agent: "explorer", task: "Patch it." });
-    const fastNames = subagentRuns.calls[0].tools.map((tool: { name: string }) => tool.name);
-    expect(fastNames).toEqual(expect.arrayContaining(["Read", "ReadContext", "PatchEdit", "Write"]));
-    expect(fastNames).not.toContain("Edit");
-    expect(subagentRuns.calls[0].systemPrompt).toContain("PatchEdit");
-    await fastChild.dispose();
-
-    const safeChild = createRuntime({
-      behaviorMode: "fast",
-      subagents: [{ ...writable, behaviorMode: "safe" }],
-    });
-    subagentRuns.calls.length = 0;
-    await taskTool(safeChild).execute("safe-child", { agent: "explorer", task: "Edit it." });
-    const safeNames = subagentRuns.calls[0].tools.map((tool: { name: string }) => tool.name);
-    expect(safeNames).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
-    expect(safeNames).not.toContain("PatchEdit");
-    expect(safeNames).not.toContain("ReadContext");
-    await safeChild.dispose();
+    const runtime = createRuntime({ behaviorMode: parent, subagents: [writable] });
+    try {
+      subagentRuns.calls.length = 0;
+      await taskTool(runtime).execute("profile-child", { agent: "explorer", task: "Patch it." });
+      const child = subagentRuns.calls[0];
+      const names = child.tools.map((tool: { name: string }) => tool.name);
+      expect(child.systemPrompt).toContain("CUSTOM_CHILD_PERSONA");
+      expect(child.systemPrompt).toContain((runtime as any).behaviorPrompt(effective));
+      expect(child.systemPrompt).not.toContain("Collaboration:");
+      expect(child.systemPrompt).not.toContain("Collaboration tool-call cadence");
+      expect(child.systemPrompt).toContain("Plan and Goal remain read-only");
+      if (effective === "fast") {
+        expect(names).toEqual(expect.arrayContaining(["Read", "ReadContext", "PatchEdit", "Write"]));
+        expect(names).not.toContain("Edit");
+        for (const text of ["bound exploration", "reasonable context budget", "one coherent implementation", "Use ReadContext", "use PatchEdit", "run the narrowest relevant check", "Broaden verification only"]) {
+          expect(child.systemPrompt).toContain(text);
+        }
+        expect(child.systemPrompt).not.toContain("Safe behavior profile:");
+      } else {
+        expect(names).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
+        expect(names).not.toContain("PatchEdit");
+        expect(names).not.toContain("ReadContext");
+        expect(child.systemPrompt).not.toContain("Fast behavior profile:");
+        expect(child.systemPrompt).not.toContain("PatchEdit");
+        expect(child.systemPrompt).not.toContain("ReadContext");
+      }
+    } finally { await runtime.dispose(); }
   });
 
   it("allowSubagents changes the next runtime reuse key without mutating the current runtime", async () => {
@@ -7705,6 +8033,30 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(taskTool(disabled)).toBeUndefined();
     await enabled.dispose();
     await disabled.dispose();
+  });
+
+  it.each([false, true])("matches delegate shell instructions to resolved Process availability: inherit=%s", async (inheritTools) => {
+    const definition: SubagentDefinition = {
+      ...explorer, name: "shell-worker", tools: inheritTools ? [] : ["Read", "Bash"], inheritTools,
+    };
+    const runtime = createRuntime({ subagents: [definition] });
+    try {
+      subagentRuns.calls.length = 0;
+      subagentRuns.deferred = false;
+      await taskTool(runtime).execute("shell-guide", { agent: "shell-worker", task: "Inspect output." });
+      const child = subagentRuns.calls[0];
+      const names = child.tools.map((tool: { name: string }) => tool.name);
+      const bash = child.tools.find((tool: { name: string }) => tool.name === "Bash");
+      expect(names).toContain("Bash");
+      expect(names.includes("Process")).toBe(inheritTools);
+      expect(child.systemPrompt.includes("use Process start")).toBe(inheritTools);
+      expect(bash.description.includes("Use Process")).toBe(inheritTools);
+      expect(child.systemPrompt).toContain("Tool availability is not permission");
+      if (!inheritTools) {
+        expect(child.systemPrompt).toContain("No Process tool is available");
+        expect(bash.description).toContain("this delegate has no Process tool");
+      }
+    } finally { await runtime.dispose(); }
   });
 
   it("offers Task as a core Agent-mode tool that advertises every definition", async () => {
@@ -7767,7 +8119,7 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(names).not.toContain("asktool");
     expect(subagentRuns.calls[0].systemPrompt).toContain("Skill");
     expect(subagentRuns.calls[0].systemPrompt).toContain("demo.hello/release-notes");
-    expect(subagentRuns.calls[0].systemPrompt).toContain("You may change files");
+    expect(subagentRuns.calls[0].systemPrompt).toContain("Tool availability is not permission");
     expect(taskTool(runtime).description).toContain("(tools: inherit)");
 
     await runtime.dispose();
@@ -8032,12 +8384,10 @@ describe("DesktopAgentRuntime subagents", () => {
     const readOnly = ((runtime as any).subagentGuidance(explorer) as string[]).join(
       "\n\n",
     );
-    expect(readOnly).toContain("prefer Read, Grep, and Glob");
-    expect(readOnly).toContain(
-      "Read accepts only an existing regular text file, never a directory",
-    );
-    expect(readOnly).toContain("Grep takes a file-or-directory `path`");
-    expect(readOnly).not.toContain("use Edit for one small unique replacement");
+    expect(readOnly).toContain("prefer available native file/search tools");
+    expect(readOnly).toContain("Use Glob to discover unknown filenames or list directories before Read");
+    expect(readOnly).toContain("Use Grep to locate content before reading large files");
+    expect(readOnly).not.toContain("Editing workflow:");
     expect(readOnly).toContain("Use project rules.");
 
     const withShell = ((runtime as any).subagentGuidance(pinned) as string[]).join(
@@ -8227,6 +8577,62 @@ describe("DesktopAgentRuntime subagents", () => {
       }
     },
   );
+
+  it.each([false, true])("settles the original Task row with replaced result details (missing start: %s)", async (missingStart) => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    const args = { agent: "explorer", task: "Find it." };
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    try {
+      if (!missingStart) {
+        await handle({ type: "tool_execution_start", toolName: "Task", toolCallId: "task-rewritten", args });
+      }
+      const started = await taskTool(runtime).execute("task-rewritten", args);
+      // Tool-result extensions can replace details after execute has launched
+      // the child. That presentation result must not own settlement identity.
+      await handle({ type: "tool_execution_end", toolName: "Task", toolCallId: "task-rewritten",
+        result: { content: started.content, details: { display: "Started" } }, isError: false });
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent.mock.calls.some(([envelope]) =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten" &&
+        envelope.event.message.toolResult?.details?.status === "completed",
+      )).toBe(true));
+      const snapshots = onEvent.mock.calls.map(([envelope]) => envelope).filter(envelope =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten");
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]).toMatchObject({ turnId: "original-turn", event: { message: {
+        toolName: "Task", toolArgs: args, toolStatus: "success",
+        toolResult: { details: { delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number) } },
+      } } });
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
+
+  it("publishes settlement from the launch record without tool event bookkeeping", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    try {
+      const args = { agent: "explorer", task: "Find it." };
+      const started = await taskTool(runtime).execute("task-owned", args);
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({
+        turnId: "original-turn",
+        event: expect.objectContaining({ type: "message_end", message: expect.objectContaining({
+          id: "task-owned", toolArgs: args,
+          toolResult: expect.objectContaining({ details: expect.objectContaining({
+            delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number),
+          }) }),
+        }) }),
+      })));
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
 
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
@@ -8465,7 +8871,38 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("immediate steering does not cancel running Task delegates or their wait", async () => {
+  it("immediate steering releases explicit TaskWait while the delegate keeps running", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as any;
+    subagentRuns.deferred = true;
+    try {
+      const started = await taskTool(runtime).execute("task-wake", { agent: "explorer", task: "wait" });
+      const id = (started.details as any).delegationId;
+      internal.turnId = "parent-turn";
+      internal.acceptingSteering = true;
+      internal.agent.state.isStreaming = true;
+      const waitTool = internal.agent.state.tools.find((tool: any) => tool.name === "TaskWait");
+      const pending = waitTool.execute("wait-wake", { delegationIds: [id], timeoutSeconds: 600 });
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "wake-user", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      });
+      const result = await pending;
+      expect(result.details).toMatchObject({ status: "interrupted", reason: "user_message", delegations: [{ delegationId: id, status: "running" }] });
+      expect(internal.delegations.get(id).status).toBe("running");
+      expect(internal.agent.state.messages.some((m: any) => m.role === "toolResult" && m.isError)).toBe(false);
+      // Input can also precede entry into the next wait in the same batch.
+      await expect(waitTool.execute("wait-again", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "interrupted" } });
+      internal.pendingSteering.clear();
+      subagentRuns.resolveRun?.({ agentName: "explorer", status: "completed", report: "finished later", turns: 1, toolCalls: 0 });
+      await expect(waitTool.execute("wait-final", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "completed", delegations: [{ report: "finished later" }] } });
+    } finally {
+      subagentRuns.deferred = false;
+      internal.agent.state.isStreaming = false;
+      await runtime.dispose();
+    }
+  });
+
+  it("immediate steering does not cancel running Task delegates or provider retries", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     const internal = runtime as any;
     subagentRuns.deferred = true;
@@ -10369,6 +10806,9 @@ describe("authorized memory lifecycle", () => {
       expect(prompt).toContain("Opening: before substantial work");
       expect(prompt).toContain("Working: persist a meaningful accepted decision");
       expect(prompt).toContain("Handoff: before delivering a substantial result");
+      expect(prompt).toContain("write user-visible memory titles and explanatory prose in the user's language");
+      expect(prompt).toContain("use Chinese titles, descriptions and section labels consistently");
+      expect(prompt).toContain("never translate or corrupt those literal values");
       expect(prompt).toContain("A response ending is not task completion");
       expect(prompt).toContain("expectedRevision");
       expect(prompt).toContain("Status; Done; Verified; Remaining; Blockers; Pending user decisions; Next step; Observed time");
@@ -10545,5 +10985,1012 @@ describe("read-only cold context estimate", () => {
       expect(estimate.contextWindow).toBeGreaterThan(0);
       expect(estimateRestoredContext([], undefined, provider).contextTokens).toBe(0);
     } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("DesktopAgentRuntime cached suffix compaction", () => {
+  async function fixture() {
+    const runtime = createRuntime({ provider: { ...provider, headers: { "X-Team": "cache-test" } } });
+    const r = runtime as any;
+    r.appendLiveEntry("old", { role: "user", content: "old facts ".repeat(15_000), timestamp: 1 });
+    r.appendLiveEntry("recent", { role: "user", content: "recent task", timestamp: 2 });
+    const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+    const context = { systemPrompt: r.agent.state.systemPrompt,
+      messages: convertToLlm(r.liveSessionContext().messages), tools: r.agent.state.tools };
+    const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "  complete summary  " }] }));
+    const streamSimple = vi.fn(() => {
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "normal reply" }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    });
+    r.models = { streamSimple, completeSimple };
+    // Use the real runtime stream boundary, including executable AgentTools.
+    const stream = await r.agent.streamFunction(r.model, context, { cacheRetention: "long", reasoning: "medium" });
+    await stream.result();
+    return { runtime, r, context, completeSimple };
+  }
+
+  it("captures the real normal request, preserves headers/hooks and keeps future turns out of a frozen job", async () => {
+    const { runtime, r, context, completeSimple } = await fixture();
+    try {
+      const snapshot = { entries: structuredClone(r.entriesWithCompaction()), throughMessageId: "recent",
+        request: structuredClone(r.lastCompactionRequest) };
+      const frozen = structuredClone(r.lastCompactionRequest.context);
+      const hooks = vi.spyOn(r, "withExtensionProviderHooks");
+      const pending = r.buildCheckpoint(new AbortController().signal, "completed_turn", snapshot);
+      r.appendLiveEntry("future", { role: "user", content: "DO NOT SUMMARIZE FUTURE", timestamp: 3 });
+      r.lastCompactionRequest.context.systemPrompt = "future system";
+      const build = await pending;
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.summary).toBe("  complete summary  ");
+      expect(build.checkpoint.throughMessageId).toBe("recent");
+      expect(build.checkpoint.details.summaryRequestMode).toBe("cached_suffix");
+      expect(completeSimple).toHaveBeenCalledOnce();
+      const [model, sent, options] = completeSimple.mock.calls[0];
+      expect(model).toEqual(r.model);
+      expect(sent.systemPrompt).toBe(context.systemPrompt);
+      expect(sent.tools).toEqual(frozen.tools);
+      expect(sent.messages.slice(0, -1)).toEqual(frozen.messages);
+      expect(JSON.stringify(sent)).not.toContain("DO NOT SUMMARIZE FUTURE");
+      expect(options).toMatchObject({ sessionId: "session-1", cacheRetention: "long", reasoning: "medium", headers: { "X-Team": "cache-test" } });
+      expect(hooks).toHaveBeenCalledOnce();
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.liveSessionContext().messages.some((m: any) => m.content === "DO NOT SUMMARIZE FUTURE")).toBe(true);
+      expect(JSON.stringify(build.checkpoint.details)).not.toContain("cache-test");
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["missing", "capacity", "model"])("records text fallback for %s without losing the checkpoint", async (reason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      if (reason === "missing") r.lastCompactionRequest = undefined;
+      if (reason === "capacity") {
+        r.lastCompactionRequest.context.systemPrompt = "x".repeat(1_000_000);
+        // Mutating the captured prefix invalidates its original measurement.
+        r.lastCompactionRequest.inputTokens = undefined;
+      }
+      if (reason === "model") r.lastCompactionRequest.identity = "different model";
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback",
+        summaryRequestFallbackReason: { missing: "no_request_snapshot", capacity: "insufficient_capacity", model: "model_mismatch" }[reason] });
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["length", "aborted", "toolUse"])("never installs a %s summary", async (stopReason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      completeSimple.mockResolvedValue(assistantMessage({ stopReason, content: [{ type: "text", text: "unsafe summary" }] }));
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(completeSimple).toHaveBeenCalledTimes(stopReason === "aborted" ? 1 : 2);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("keeps the reduced ordinary request prefix after real prepareNextTurn trimming", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const toolCall = assistantMessage({ content: [
+        { type: "thinking", thinking: "old reasoning ".repeat(1_000) },
+        { type: "toolCall", id: "big-read", name: "Read", arguments: { path: "large.txt" } },
+      ] });
+      r.appendLiveEntry("call", toolCall);
+      r.appendLiveEntry("tool", { role: "toolResult", toolCallId: "big-read", toolName: "Read",
+        content: [{ type: "text", text: "evidence ".repeat(75_000) }], isError: false, timestamp: 4 });
+      const update = await r.prepareNextTurn({ context: r.agent.state, newMessages: [], toolResults: [] });
+      expect(r.requestContextDiagnostics.toolResultsShortened).toBeGreaterThan(0);
+      expect(r.requestContextDiagnostics.thinkingBlocksRemoved).toBeGreaterThan(0);
+      r.agent.state.systemPrompt = update.context.systemPrompt;
+      // Run the real Agent loop and conversion/send boundary, not streamFn directly.
+      await r.agent.continue();
+      const exact = structuredClone(r.lastCompactionRequest.context);
+      expect(JSON.stringify(exact)).not.toContain("old reasoning");
+      expect(JSON.stringify(exact)).toContain("older tool output shortened");
+      r.appendLiveEntry("delta", { role: "user", content: "new result at boundary", timestamp: 5 });
+      const snapshot = { entries: structuredClone(r.entriesWithCompaction()), throughMessageId: "delta",
+        request: structuredClone(r.lastCompactionRequest) };
+      const pending = r.buildCheckpoint(new AbortController().signal, "completed_turn", snapshot);
+      r.appendLiveEntry("future", { role: "user", content: "future excluded", timestamp: 6 });
+      const build = await pending;
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.details.summaryRequestMode).toBe("cached_suffix");
+      const request = completeSimple.mock.calls.at(-1)![1];
+      expect(request.messages.slice(0, exact.messages.length)).toEqual(exact.messages);
+      expect(JSON.stringify(request)).toContain("new result at boundary");
+      expect(JSON.stringify(request)).not.toContain("future excluded");
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each([
+    ["413 request body too large", "cached_body_or_image_rejected"],
+    ["unsupported image format", "cached_body_or_image_rejected"],
+    ["maximum context length exceeded", "cached_context_limit"],
+    ["empty", "cached_empty_summary"],
+    ["tool", "cached_tool_call"],
+  ])("downgrades %s to text exactly once with consumed usage", async (failure, reason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const invalid: any = assistantMessage({ content: failure === "empty" ? [] : [{ type: "text", text: "invalid" }],
+        stopReason: failure === "tool" ? "toolUse" : failure === "empty" ? "stop" : "error" });
+      invalid.errorMessage = failure;
+      if (!["empty", "tool"].includes(failure)) invalid.usage = undefined;
+      completeSimple.mockResolvedValueOnce(invalid);
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback", summaryRequestFallbackReason: reason });
+      expect(completeSimple.mock.calls[0][2].cacheRetention).toBe("long");
+      expect(completeSimple.mock.calls[1][2].cacheRetention).toBe("none");
+      const consumed = ["empty", "tool"].includes(failure) ? 2 : 1;
+      expect(build.checkpoint.usage).toMatchObject({ input: consumed, output: consumed, totalTokens: consumed * 2 });
+    } finally { await runtime.dispose(); }
+  });
+
+  it("does not downgrade a cancelled representation error", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const abort = new AbortController();
+      completeSimple.mockImplementationOnce(async () => { abort.abort(); throw new Error("413 request body too large"); });
+      const build = await r.buildCheckpoint(abort.signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(build.recoverable).toBe(false);
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("downgrades a high-reasoning length reply once and sums consumed output usage", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      r.lastCompactionRequest.options.reasoning = "high";
+      const limited: any = assistantMessage({ stopReason: "length", content: [{ type: "thinking", thinking: "budget exhausted" }] });
+      limited.errorMessage = "provider-specific output budget exhausted";
+      limited.usage.output = 100;
+      limited.usage.totalTokens = 101;
+      completeSimple.mockResolvedValueOnce(limited);
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.summary).toBe("  complete summary  ");
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback", summaryRequestFallbackReason: "cached_summary_length" });
+      expect(build.checkpoint.usage).toMatchObject({ input: 2, output: 101, totalTokens: 103 });
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(completeSimple.mock.calls[0][2]).toMatchObject({ reasoning: "high", cacheRetention: "long" });
+      // The existing SDK text path represents thinkingLevel off by omission.
+      expect(completeSimple.mock.calls[1][2].reasoning).toBeUndefined();
+      expect(completeSimple.mock.calls[1][2].cacheRetention).toBe("none");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("does not downgrade a length reply returned after cancellation", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const abort = new AbortController();
+      completeSimple.mockImplementationOnce(async () => {
+        abort.abort();
+        return assistantMessage({ stopReason: "length", content: [] });
+      });
+      const build = await r.buildCheckpoint(abort.signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(build.recoverable).toBe(false);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("checkpoint image installation and recovery", () => {
+  const image = { type: "image", mimeType: "image/png", data: "YWJj" };
+  const imageCount = (value: unknown) => (JSON.stringify(value).match(/"type":"image"/g) ?? []).length;
+  function fixture(failAppend = false) {
+    const host = { call: vi.fn(async (method: string) => {
+      if (method === "session.appendCompaction" && failAppend) throw new Error("append unavailable");
+    }), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ host });
+    const r = runtime as any;
+    for (let i = 1; i <= 4; i++) r.appendLiveEntry(`u${i}`, { role: "user", timestamp: 1,
+      content: [{ type: "text", text: `request ${i}` }, image] });
+    const tail = r.fullEntries.map((entry: any) => entry.message);
+    const cp = r.createCheckpoint({ retainedTail: tail, tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+      { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix", retainedUserMessages: tail });
+    return { runtime, r, host, cp };
+  }
+
+  it("persists cleaned copies before installation, preserves suffix, and restores without revival", async () => {
+    const { runtime, r, host, cp } = fixture();
+    try {
+      const original = structuredClone(r.fullEntries);
+      const candidate = structuredClone(cp);
+      r.appendLiveEntry("late", { role: "user", timestamp: 0, content: [image] });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      const persisted = (host.call.mock.calls.find(([method]) => method === "session.appendCompaction") as any)[1].compaction;
+      expect(persisted.details.imageRetention).toMatchObject({ version: 1, evictedCount: 4, retainedCount: 4, throughMessageId: "u4" });
+      expect(imageCount(r.agent.state.messages)).toBe(3);
+      expect(r.fullEntries.slice(0, 4)).toEqual(original);
+      expect(cp).toEqual(candidate);
+      r.activeCompaction = JSON.parse(JSON.stringify(persisted));
+      expect(imageCount(r.liveSessionContext().messages)).toBe(3);
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const { contextImageRef } = await import("./compaction-images.js");
+      const loaded = await tool.execute("reload", { path: contextImageRef(image as any) });
+      expect(loaded.content[1]).toEqual(image);
+      expect(loaded.isError).not.toBe(true);
+      expect(host.call.mock.calls.filter(([method]) => method !== "session.appendCompaction")).toHaveLength(0);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("host append failure never installs, mutates state, or rewrites durable originals", async () => {
+    const { runtime, r, host, cp } = fixture(true);
+    try {
+      const originals = structuredClone(r.fullEntries);
+      const before = structuredClone(r.agent.state.messages);
+      const candidate = structuredClone(cp);
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("failed");
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.agent.state.messages).toEqual(before);
+      expect(r.fullEntries).toEqual(originals);
+      expect(cp).toEqual(candidate);
+      expect(host.call).toHaveBeenCalledTimes(1);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("checks the cleaned candidate budget and refuses protected over-budget images without append", async () => {
+    const { runtime, r, host, cp } = fixture();
+    try {
+      const before = structuredClone(r.agent.state.messages);
+      const budget = vi.spyOn(r, "contextBudget").mockImplementation((messages: any) => {
+        expect(imageCount(messages)).toBe(3);
+        return { tokens: 100, hardLimit: 100 };
+      });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("oversized");
+      expect(host.call).not.toHaveBeenCalled();
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.agent.state.messages).toEqual(before);
+      budget.mockRestore();
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["context-image:../bad.png", `context-image:${"a".repeat(64)}`, `CONTEXT-IMAGE:${"a".repeat(64)}`])("ViewImage fails locally for %s", async path => {
+    const { runtime, r, host } = fixture();
+    try {
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("view", { path });
+      expect(result).toMatchObject({ isError: true, details: { errorCode: "VIEW_IMAGE_FAILED" } });
+      expect(result.content[0].text).toMatch(/Invalid context-image|not found in this session/);
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("ViewImage applies the existing 16MiB limit to internal recovery", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const large = { ...image, data: Buffer.alloc(16 * 1024 * 1024 + 1).toString("base64") };
+      r.appendLiveEntry("big", { role: "user", timestamp: 2, content: [large] });
+      const { contextImageRef } = await import("./compaction-images.js");
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("view", { path: contextImageRef(large as any) });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("viewing limit");
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("summary requests retain the complete image prefix; failed summary writes nothing", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const { captureCompactionRequest } = await import("./compaction-cache.js");
+      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const context = { systemPrompt: r.agent.state.systemPrompt, messages: convertToLlm(r.liveSessionContext().messages) };
+      r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
+      const originals = structuredClone(r.fullEntries);
+      const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ stopReason: "aborted", content: [] }));
+      r.models = { completeSimple };
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(completeSimple).toHaveBeenCalledOnce();
+      expect(completeSimple.mock.calls[0][1].messages.slice(0, context.messages.length)).toEqual(context.messages);
+      expect(imageCount(completeSimple.mock.calls[0][1].messages)).toBe(4);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.fullEntries).toEqual(originals);
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("successful summary keeps image prefix intact until the checkpoint is appended", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const { captureCompactionRequest } = await import("./compaction-cache.js");
+      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const context = { messages: convertToLlm(r.liveSessionContext().messages) };
+      r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
+      const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "Image work summary" }] }));
+      r.models = { completeSimple };
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(completeSimple.mock.calls[0][1].messages.slice(0, context.messages.length)).toEqual(context.messages);
+      expect(imageCount(r.liveSessionContext().messages)).toBe(4);
+      expect(host.call).not.toHaveBeenCalled();
+      expect(await r.persistCheckpoint(build.checkpoint, "threshold", false, true)).toBe("persisted");
+      expect(r.activeCompaction.details.imageRetention.version).toBe(1);
+      expect(imageCount(r.liveSessionContext().messages)).toBeLessThanOrEqual(3);
+      expect(imageCount(r.fullEntries)).toBe(4);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("restarts from durable attachment history and JSON checkpoint with working recovery", async () => {
+    const { runtime, r, cp } = fixture();
+    let restored: DesktopAgentRuntime | undefined;
+    try {
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      const history: any[] = Array.from({ length: 4 }, (_, index) => ({ id: `u${index + 1}`, role: "user",
+        content: `request ${index + 1}`, status: "complete", createdAt: new Date(1).toISOString(),
+        attachments: [{ id: `attachment${index}`, kind: "image", name: "original.png", ref: `real-ref-${index}`,
+          mimeType: image.mimeType, data: image.data, size: 3 }] }));
+      restored = createRuntime({ history: JSON.parse(JSON.stringify(history)), compaction: JSON.parse(JSON.stringify(r.activeCompaction)) });
+      const rr = restored as any;
+      expect(imageCount(rr.liveSessionContext().messages)).toBe(3);
+      expect(imageCount(rr.fullEntries)).toBe(4);
+      expect(restored.getStatus().contextImageCount).toBe(3);
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(estimateRestoredContext(history, r.activeCompaction, provider).contextImageCount).toBe(3);
+      const { contextImageRef } = await import("./compaction-images.js");
+      const tool = rr.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("restored-view", { path: contextImageRef(image as any) });
+      expect(result.content[1]).toEqual(image);
+      // A later successful generation ages u2; the persisted u1 placeholder stays.
+      rr.appendLiveEntry("u5", { role: "user", timestamp: 2, content: [{ type: "text", text: "next" }, image] });
+      const next = rr.createCheckpoint({ retainedTail: [...rr.activeCompaction.retainedTail, rr.fullEntries.at(-1).message],
+        tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u5", "Next summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "text_fallback" });
+      expect(await rr.persistCheckpoint(next, "threshold", false, true)).toBe("persisted");
+      expect(imageCount(rr.liveSessionContext().messages)).toBe(3);
+      expect(rr.activeCompaction.details.imageRetention.evictedSources.map((s: any) => s.entryId)).toEqual(["u1", "u2"]);
+    } finally { await restored?.dispose(); await runtime.dispose(); }
+  });
+
+  it("protects the generated initial user ID across four real steering users, then releases it for a new run", async () => {
+    const runtime = createRuntime();
+    const r = runtime as any;
+    const finish: Array<() => void> = [];
+    r.agent.streamFunction = () => {
+      const stream = createAssistantMessageEventStream();
+      finish.push(() => {
+        const message = assistantMessage({ content: [{ type: "text", text: "Complete reply." }] }) as AssistantMessage;
+        stream.push({ type: "done", reason: "stop", message });
+      });
+      return stream;
+    };
+    const persist = async () => {
+      const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+        firstKeptEntryId: r.fullEntries[0].id }, r.fullEntries.at(-1).id, "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+    };
+    try {
+      // Deliberately omit userMessageId: the event path generates the durable ID.
+      const run = runtime.prompt({ text: "initial", attachments: [{ kind: "image", name: "original.png", mimeType: image.mimeType, data: image.data } as any] }, undefined, "image-run");
+      await vi.waitFor(() => expect(finish).toHaveLength(1));
+      const initialId = r.fullEntries[0].id;
+      for (let i = 0; i < 4; i++) {
+        const id = `steer-${i}`;
+        runtime.steer({ text: id }, "image-run", { id, role: "user", content: id, steering: true,
+          status: "complete", createdAt: new Date().toISOString() });
+      }
+      finish[0]();
+      await vi.waitFor(() => expect(finish).toHaveLength(2));
+      expect(r.fullEntries.filter((e: any) => e.message.role === "user")).toHaveLength(5);
+      expect(r.imageRetentionRun.userId).toBe(initialId);
+      await persist();
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(1);
+      expect(r.activeCompaction.details.imageRetention.evictedCount).toBe(0);
+      // Automatic recovery uses the same run marker, not the latest steering ID.
+      await r.runPendingRecoveries();
+      expect(r.imageRetentionRun.userId).toBe(initialId);
+      finish[1]();
+      await run;
+      expect(r.imageRetentionRun).toBeUndefined();
+      const next = runtime.prompt("new independent run", undefined, "new-run");
+      await vi.waitFor(() => expect(finish).toHaveLength(3));
+      expect(r.imageRetentionRun.userId).not.toBe(initialId);
+      await persist();
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(0);
+      finish[2]();
+      await next;
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("manual continuation with unknown original run protects all images until settlement", async () => {
+    const { runtime, r } = fixture();
+    try {
+      vi.spyOn(r.agent, "continue").mockImplementation(async () => {
+        expect(r.imageRetentionRun).toEqual({ captureFirstUser: false });
+        r.appendLiveEntry("steering-in-continuation", { role: "user", content: "guidance", timestamp: 5 });
+        const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+          firstKeptEntryId: "u1" }, "steering-in-continuation", "Summary", undefined,
+          { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+        expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+        expect(imageCount(r.activeCompaction.retainedTail)).toBe(4);
+      });
+      await runtime.continueFailedTurn("continued-run");
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("clears run image protection when a run rejects", async () => {
+    const { runtime, r } = fixture();
+    try {
+      vi.spyOn(r.agent, "continue").mockRejectedValue(new Error("cancelled continuation"));
+      await expect(runtime.continueFailedTurn("cancelled-run")).rejects.toThrow("cancelled continuation");
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("keeps durable tool originals recoverable across text-only reload without adding images to its context", async () => {
+    const at = new Date(1).toISOString();
+    const history: any[] = [
+      { id: "u1", role: "user", content: "inspect", status: "complete", createdAt: at },
+      { id: "a1", role: "assistant", content: "inspection", status: "complete", createdAt: at },
+      { id: "tool", role: "tool", content: "", toolCallId: "tool", toolName: "ViewImage", toolStatus: "success",
+        status: "complete", createdAt: at, toolResult: { content: [image] } },
+      ...[2, 3, 4].map(i => ({ id: `u${i}`, role: "user", content: `next ${i}`, status: "complete", createdAt: at })),
+    ];
+    const original = structuredClone(history);
+    const first = createRuntime({ history });
+    let textOnly: DesktopAgentRuntime | undefined;
+    let visual: DesktopAgentRuntime | undefined;
+    try {
+      const r = first as any;
+      const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+        firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(0);
+      const saved = JSON.parse(JSON.stringify(r.activeCompaction));
+      textOnly = createRuntime({ history: structuredClone(history), compaction: saved,
+        provider: { ...provider, modelConfig: { ...provider.modelConfig!, input: ["text"], modalities: { input: ["text"], output: ["text"] } } } });
+      const tr = textOnly as any;
+      const { contextImageRef } = await import("./compaction-images.js");
+      const path = contextImageRef(image as any);
+      expect(imageCount(tr.fullEntries)).toBe(0);
+      expect(imageCount(tr.liveSessionContext().messages)).toBe(0);
+      const blocked = await tr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(blocked.isError).toBe(true);
+      expect(blocked.content[0].text).toContain("current model does not support images");
+      expect(blocked.content[0].text).toContain("original has not been deleted");
+      expect(imageCount(blocked)).toBe(0);
+      // Also prove recovery is independent of the filtered fullEntries source.
+      tr.provider = provider;
+      const recovered = await tr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(recovered.content[1]).toEqual(image);
+      expect(imageCount(tr.liveSessionContext().messages)).toBe(0);
+      visual = createRuntime({ history: JSON.parse(JSON.stringify(history)), compaction: saved });
+      const vr = visual as any;
+      const result = await vr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(result.content[1]).toEqual(image);
+      expect(imageCount(vr.liveSessionContext().messages)).toBe(0);
+      expect(history).toEqual(original);
+    } finally { await visual?.dispose(); await textOnly?.dispose(); await first.dispose(); }
+  });
+});
+
+describe("live context image status", () => {
+  const image = { type: "image", mimeType: "image/png", data: "YWJj" };
+
+  it("counts every user, tool and custom content block, not nested history or references", async () => {
+    const runtime = createRuntime();
+    const r = runtime as any;
+    try {
+      expect(runtime.getStatus().contextImageCount).toBe(0);
+      r.appendLiveEntry("user", { role: "user", timestamp: 1, content: [image, image] });
+      r.appendLiveEntry("assistant", assistantMessage({ content: [
+        { type: "toolCall", id: "screenshot", name: "Screenshot", arguments: {} },
+        { type: "toolCall", id: "view", name: "ViewImage", arguments: {} },
+        { type: "thinking", thinking: JSON.stringify(image) },
+      ] }));
+      r.appendLiveEntry("screenshot", { role: "toolResult", toolCallId: "screenshot", toolName: "Screenshot",
+        timestamp: 2, content: [image], details: { history: [image] }, isError: false });
+      r.appendLiveEntry("view", { role: "toolResult", toolCallId: "view", toolName: "ViewImage",
+        timestamp: 3, content: [image, image], isError: false });
+      r.appendLiveEntry("archive", { role: "custom", customType: "retained-user-history", timestamp: 4,
+        display: false, content: [image, { type: "text", text: JSON.stringify(image) }],
+        details: { history: [image], metadata: { content: [image] } } });
+      r.appendLiveEntry("latest", { role: "user", timestamp: 5, content: "context-image://reference" });
+      const live = vi.spyOn(r, "liveSessionContext");
+      expect(runtime.getStatus().contextImageCount).toBe(6);
+      expect(live).toHaveBeenCalledTimes(1);
+      expect(runtime.getStatus().isRunning).toBe(false);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("publishes zero immediately when compaction unloads tool images and restores that count", async () => {
+    const at = new Date(1).toISOString();
+    const history: any[] = [
+      { id: "u1", role: "user", content: "inspect", status: "complete", createdAt: at },
+      { id: "a1", role: "assistant", content: "inspection", status: "complete", createdAt: at },
+      { id: "tool", role: "tool", content: "", toolCallId: "tool", toolName: "ViewImage", toolStatus: "success",
+        status: "complete", createdAt: at, toolResult: { content: [image, image] } },
+      ...[2, 3, 4].map(i => ({ id: `u${i}`, role: "user", content: `next ${i}`, status: "complete", createdAt: at })),
+    ];
+    const events: any[] = [];
+    const runtime = createRuntime({ history, onEvent: event => events.push(event) });
+    let restored: DesktopAgentRuntime | undefined;
+    try {
+      const r = runtime as any;
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(runtime.getStatus().contextImageCount).toBe(2);
+      expect(estimateRestoredContext(history, undefined, provider).contextImageCount).toBe(2);
+      const checkpoint = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message),
+        tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(runtime.getStatus().contextImageCount).toBe(2); // Candidate is not installed yet.
+      expect(await r.persistCheckpoint(checkpoint, "threshold", false, true)).toBe("persisted");
+      expect(runtime.getStatus().contextImageCount).toBe(0);
+      const statusIndex = events.findIndex(e => e.event.type === "status" && e.event.status.contextImageCount === 0);
+      expect(statusIndex).toBeGreaterThanOrEqual(0);
+      expect(statusIndex).toBeLessThan(events.findIndex(e => e.event.type === "compaction_end"));
+      expect(r.fullEntries.find((e: any) => e.id === "tool").message.content.filter((b: any) => b.type === "image")).toHaveLength(2);
+      const saved = JSON.parse(JSON.stringify(r.activeCompaction));
+      restored = createRuntime({ history: structuredClone(history), compaction: saved });
+      expect(restored.getStatus().contextImageCount).toBe(0);
+      expect(estimateRestoredContext(history, saved, provider).contextImageCount).toBe(0);
+      expect(estimateRestoredContext([], undefined, provider).contextImageCount).toBe(0);
+    } finally { await restored?.dispose(); await runtime.dispose(); }
+  });
+});
+
+
+describe("confirmed context display pipeline", () => {
+  const history: UiMessage[] = [
+    { id: "display-user", role: "user", content: "Continue the task", createdAt: new Date(1).toISOString(), status: "complete" },
+    { id: "display-actual", role: "assistant", content: "Confirmed context", createdAt: new Date(2).toISOString(),
+      status: "complete", providerId: provider.id, modelId: provider.modelId,
+      usage: { inputTokens: 204_800, outputTokens: 0, totalTokens: 204_800 } },
+  ];
+  function build(r: any) {
+    const checkpoint = r.createCheckpoint({ retainedTail: [], tokensBefore: 204_800,
+      firstKeptEntryId: "display-user" }, "display-actual", "Compact task summary", undefined,
+      { retainedTailShape: "recent_window", generation: 1 });
+    return { checkpoint, entries: [...r.fullEntries], budget: r.contextBudget(r.liveSessionContext().messages), preparation: {} };
+  }
+  function response(tokens: number) {
+    const message = assistantMessage({ content: [{ type: "text", text: "Completed response" }] }) as AssistantMessage;
+    message.timestamp = Date.now();
+    message.usage = { ...message.usage, input: tokens, output: 0, totalTokens: tokens };
+    return message;
+  }
+  it("installs pending display at 80%, ignores an old in-flight request, then confirms the new generation at 25%", async () => {
+    const events: any[] = [];
+    const runtime = createRuntime({ history: structuredClone(history), onEvent: e => events.push(e) });
+    const r = runtime as any;
+    r.compactionEnabled = false; // Exercise explicit installation, not the background scheduler.
+    const streams = [createAssistantMessageEventStream(), createAssistantMessageEventStream()];
+    let request = 0;
+    const streamSimple = vi.fn(() => streams[request++]!);
+    r.models = { ...r.models, streamSimple };
+    try {
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 204_800 });
+      const oldRun = r.agent.prompt("old generation request");
+      await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(1));
+      const oldId = r.usageRequestMessageId;
+      expect(oldId).toBeTypeOf("string");
+      // The ring keeps climbing while the summary request runs, so the value
+      // held across the install is the live ledger at that moment -- not
+      // `tokensBefore` (measured when the request was planned) and not the
+      // provider confirmation, which only reports one reduced request.
+      //
+      // Model the async gap: the checkpoint is already planned at 204_800, then
+      // the turn keeps producing text while the summary request is in flight.
+      const prepared = build(r);
+      r.appendLiveEntry("while-summarizing", { role: "assistant", timestamp: 99,
+        content: [{ type: "text", text: "x".repeat(24_000) }] });
+      const shownBeforeInstall = runtime.getStatus().contextTokens;
+      expect(shownBeforeInstall).toBeGreaterThan(prepared.checkpoint.tokensBefore + 5_000);
+      expect(await r.installCheckpoint(prepared, "manual", false, "completed_turn")).toBe(true);
+      const pending = runtime.getStatus();
+      expect(pending.contextUsageState).toBe("awaiting");
+      expect(pending.contextGeneration).toBe(1);
+      // The held value is exactly what the composer was already showing, so
+      // installing a checkpoint can never step the ring down on its own.
+      expect(shownBeforeInstall).toBeGreaterThan(0);
+      expect(pending.contextDisplayTokens).toBe(shownBeforeInstall);
+      expect(pending.contextTokens).toBeLessThan(10_000);
+      expect(pending.contextTokens).toBe(r.contextBudget(r.liveSessionContext().messages).tokens);
+      expect(r.activeCompaction.details.usageInvalidMessageIds).toContain(oldId);
+      streams[0]!.push({ type: "start", partial: response(0) });
+      streams[0]!.push({ type: "done", reason: "stop", message: response(210_000) }); streams[0]!.end();
+      await oldRun;
+      // An old in-flight request must not overwrite the held value.
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: pending.contextDisplayTokens });
+      expect(runtime.getStatus().contextTokens).toBeLessThan(10_000);
+      // Pausing/settlement is not a provider usage confirmation.
+      await r.handleAgentEvent({ type: "agent_end", messages: [] });
+      expect(runtime.getStatus().contextUsageState).toBe("awaiting");
+      const saved = structuredClone(r.activeCompaction);
+      const oldHistory = [...history, { id: oldId, role: "assistant", content: "Old request", createdAt: new Date().toISOString(),
+        status: "complete", providerId: provider.id, modelId: provider.modelId,
+        usage: { inputTokens: 210_000, outputTokens: 0, totalTokens: 210_000 } }] as UiMessage[];
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(estimateRestoredContext(oldHistory, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: pending.contextDisplayTokens });
+      const newRun = r.agent.prompt("new generation request");
+      await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(2));
+      streams[1]!.push({ type: "start", partial: response(0) });
+      streams[1]!.push({ type: "done", reason: "stop", message: response(64_000) }); streams[1]!.end();
+      await newRun;
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000, contextGeneration: 1 });
+      const installed = events.findIndex(e => e.event.type === "status" && e.event.status.contextGeneration === 1);
+      expect(installed).toBeGreaterThanOrEqual(0);
+      expect(events[installed].event.status.contextUsageState).toBe("awaiting");
+      expect(installed).toBeLessThan(events.findIndex(e => e.event.type === "compaction_end"));
+    } finally { await runtime.dispose(); }
+  });
+  it("failed persistence leaves the confirmed window intact; later request failure does not clear pending", async () => {
+    const host = { call: vi.fn().mockRejectedValue(new Error("disk unavailable")), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ history: structuredClone(history), host });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(false);
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 204_800, contextGeneration: 0 });
+      host.call.mockResolvedValue(undefined);
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      await r.handleAgentEvent({ type: "message_end", message: { ...response(64_000), stopReason: "aborted" } });
+      const heldAfterInstall = runtime.getStatus().contextDisplayTokens;
+      expect(heldAfterInstall).toBeGreaterThan(0);
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextGeneration: 1 });
+      // A failed request must not clear the held value.
+      expect(runtime.getStatus().contextDisplayTokens).toBe(heldAfterInstall);
+    } finally { await runtime.dispose(); }
+  });
+  it("cold reconstruction never promotes estimates, failed usage or another model to a confirmation", async () => {
+    const { estimateRestoredContext } = await import("./runtime.js");
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    try {
+      await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      const saved = structuredClone(r.activeCompaction);
+      const heldValue = runtime.getStatus().contextDisplayTokens;
+      expect(estimateRestoredContext(history, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: heldValue });
+      for (const other of [{ ...provider, modelId: "other" }, { ...provider, id: "other" }]) {
+        expect(estimateRestoredContext(history, saved, other).contextDisplayTokens).toBeUndefined();
+      }
+      delete saved.details.contextUsageBefore;
+      expect(estimateRestoredContext([], saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: undefined });
+      expect(estimateRestoredContext([], undefined, provider)).toMatchObject({ contextUsageState: "estimated", contextDisplayTokens: undefined });
+      for (const status of ["error", "aborted"] as const) {
+        expect(estimateRestoredContext(history.map(m => ({ ...m, status })), undefined, provider).contextDisplayTokens).toBeUndefined();
+      }
+      const fresh: UiMessage = { ...history[1]!, id: "fresh", createdAt: new Date().toISOString(),
+        usage: { inputTokens: 64_000, outputTokens: 0, totalTokens: 64_000 } };
+      expect(estimateRestoredContext([...history, fresh], saved, provider)).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+    } finally { await runtime.dispose(); }
+  });
+  it("does not reuse an invalidated bubble when a recovery request enters the new generation", async () => {
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      const oldId = r.currentAssistant.id;
+      await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      r.providerRetryInProgress = true;
+      r.usageRequestGeneration = 1;
+      r.usageRequestMessageId = "new-generation-recovery";
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      expect(r.currentAssistant.id).not.toBe(oldId);
+      await r.handleAgentEvent({ type: "message_end", message: response(64_000) });
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+      const { estimateRestoredContext } = await import("./runtime.js");
+      const fresh = { ...history[1]!, id: "new-generation-recovery", createdAt: new Date().toISOString(),
+        usage: { inputTokens: 64_000, outputTokens: 0, totalTokens: 64_000 } };
+      expect(estimateRestoredContext([...history, fresh], r.activeCompaction, provider)).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+    } finally { await runtime.dispose(); }
+  });
+  it.each([false, true])("extension model switches clear confirmed/awaiting display but preserve identical identity (pending=%s)", async (pending) => {
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    const originalModel = { ...r.model };
+    const extension = { providerId: provider.id, key: "display-extension", name: "Display extension", stream: vi.fn() };
+    try {
+      if (pending) await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      const original = runtime.getStatus();
+      r.applyExtensionAgent(extension, originalModel);
+      expect(runtime.getStatus().contextDisplayTokens).toBe(original.contextDisplayTokens);
+      expect(runtime.getStatus().contextUsageState).toBe(original.contextUsageState);
+      for (const [nextAgent, nextModel] of [
+        [extension, { ...originalModel, id: "other-model" }],
+        [{ ...extension, providerId: "other-provider" }, originalModel],
+        [extension, { ...originalModel, contextWindow: 128_000 }],
+      ]) {
+        r.applyExtensionAgent(extension, originalModel);
+        r.contextUsageDisplay = { contextUsageState: original.contextUsageState, contextDisplayTokens: 204_800 };
+        r.applyExtensionAgent(nextAgent, nextModel);
+        expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+        expect(runtime.getStatus().contextUsageState).toBe(pending ? "awaiting" : "estimated");
+      }
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      // The pre-compaction snapshot is the durable ledger measured with the
+      // current identity, so it survives a display clear. Its identity fields
+      // are what stop a restore on another model from resurrecting it.
+      expect(r.activeCompaction.details.contextUsageBefore).toMatchObject({
+        tokens: runtime.getStatus().contextDisplayTokens,
+        providerId: r.provider.id,
+        modelId: r.provider.modelId,
+      });
+    } finally { await runtime.dispose(); }
+  });
+  it("holds the checkpoint's durable occupancy across install instead of the reduced request usage", async () => {
+    // The real shape of the bug: the composer shows the ledger (89%), while the
+    // provider only confirms one reduced request (31%). Carrying the
+    // confirmation into the checkpoint made the ring step 89 -> 31 -> 18.
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      // A confirmed request that carried far less than the retained transcript.
+      r.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: 64_000 };
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      const held = r.activeCompaction.tokensBefore;
+      expect(held).toBe(204_800);
+      expect(held).toBeGreaterThan(64_000);
+      expect(runtime.getStatus()).toMatchObject({
+        contextUsageState: "awaiting",
+        contextDisplayTokens: held,
+      });
+      expect(r.activeCompaction.details.contextUsageBefore).toMatchObject({ tokens: held });
+      // The post-compaction ledger is already small; the held value is not the
+      // new one, so the ring cannot step down before the confirmation arrives.
+      expect(runtime.getStatus().contextTokens).toBeLessThan(held);
+    } finally { await runtime.dispose(); }
+  });
+  it.each([false, true])("extension identity switch rejects old in-flight usage, including switch-back (roundTrip=%s)", async (roundTrip) => {
+    const events: any[] = [];
+    const runtime = createRuntime({ history: structuredClone(history), onEvent: e => events.push(e) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    const originalModel = { ...r.model };
+    const oldStream = createAssistantMessageEventStream();
+    const oldRequest = vi.fn(() => oldStream);
+    r.models = { ...r.models, streamSimple: oldRequest };
+    const freshStream = createAssistantMessageEventStream();
+    const freshRequest = vi.fn(() => freshStream);
+    const extension = { providerId: provider.id, key: "display-extension", name: "Display extension", stream: freshRequest };
+    try {
+      const oldRun = r.agent.prompt("request before model switch");
+      await vi.waitFor(() => expect(oldRequest).toHaveBeenCalledTimes(1));
+      r.applyExtensionAgent(extension, { ...originalModel, id: "other-model", contextWindow: 128_000 });
+      if (roundTrip) r.applyExtensionAgent(extension, originalModel);
+      expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+      oldStream.push({ type: "start", partial: response(0) });
+      oldStream.push({ type: "done", reason: "stop", message: response(210_000) }); oldStream.end();
+      await oldRun;
+      expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+      expect(runtime.getStatus().contextUsageState).toBe("estimated");
+      const oldRow = [...events].reverse().find(e => e.event.type === "message_end" && e.event.message.role === "assistant").event.message;
+      expect(oldRow.modelId).toBe(provider.modelId);
+      expect(oldRow.providerId).toBe(provider.id);
+      if (!roundTrip) {
+        const { estimateRestoredContext } = await import("./runtime.js");
+        expect(estimateRestoredContext([...history, oldRow], undefined, r.provider).contextDisplayTokens).toBeUndefined();
+      }
+      const freshRun = r.agent.prompt("request after model switch");
+      await vi.waitFor(() => expect(freshRequest).toHaveBeenCalledTimes(1));
+      const fresh = { ...response(32_000), model: r.model.id };
+      freshStream.push({ type: "start", partial: response(0) });
+      freshStream.push({ type: "done", reason: "stop", message: fresh }); freshStream.end();
+      await freshRun;
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 32_000 });
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("Process builtin lifecycle", () => {
+  it("exposes a managed background tool only in Agent mode and documents Bash cleanup", async () => {
+    const agent=createRuntime(); const plan=createRuntime({mode:"plan"});
+    try {
+      const tools=(agent as any).agent.state.tools;
+      const process=tools.find((tool:any)=>tool.name==="Process");
+      expect(process).toBeDefined();
+      expect(process.parameters.properties.action.anyOf.map((s:any)=>s.const)).toEqual(["start","status","logs","stop","list"]);
+      expect(process.description).toContain("does not mean service readiness");
+      expect((agent as any).agent.state.systemPrompt).toContain("clean up owned descendants");
+      expect((plan as any).agent.state.tools.some((tool:any)=>tool.name==="Process")).toBe(false);
+    } finally { await agent.dispose(); await plan.dispose(); }
+  });
+
+  it("pins the launch shell and stops forwarding turn abort after launch acknowledgement", async () => {
+    const host={call:vi.fn().mockResolvedValue({ok:true,content:{processId:"owned",status:"running",readiness:"not_checked"}})};
+    const runtime=createRuntime({host});
+    try {
+      const process=(runtime as any).agent.state.tools.find((tool:any)=>tool.name==="Process");
+      const abort=new AbortController();
+      const result=await process.execute("launch",{action:"start",command:"server"},abort.signal);
+      expect(host.call).toHaveBeenCalledWith("tools.execute",expect.objectContaining({toolName:"Process",
+        expectedCommandShellId:commandShell.id,expectedCommandShellDialect:commandShell.dialect,
+        args:{action:"start",command:"server"}}));
+      expect(result.details.processId).toBe("owned");
+      abort.abort();
+      expect(host.call.mock.calls.some(([method])=>method==="tools.abort")).toBe(false);
+      host.call.mockClear();
+      await process.execute("status",{action:"status",processId:"owned"});
+      const params=host.call.mock.calls.find(([method])=>method==="tools.execute")?.[1];
+      expect(params).not.toHaveProperty("expectedCommandShellId");
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("Bash steering wait integration", () => {
+  it("returns a task handle on an explicit yield and retrieves the original host result without launching twice", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 });
+      await started;
+      runtime.steer({ text: "answer first" }, "parent-turn", {
+        id: "user-wake", role: "user", content: "answer first", status: "complete", createdAt: new Date().toISOString(),
+      }, { yield: true });
+      const yielded = await result;
+      expect(yielded).toMatchObject({ isError: false, details: { status: "running", taskId: expect.any(String) } });
+      const taskId = yielded.details.taskId;
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      internal.pendingSteering.clear();
+      const pending = bash.execute("wait-command", { action: "wait", taskId });
+      finish({ ok: true, content: { stdout: "completed later", exitCode: 0 } });
+      expect(await pending).toMatchObject({ isError: false, details: { stdout: "completed later", exitCode: 0 } });
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")).toHaveLength(1);
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+  it("keeps an ordinary steering message waiting on the running command", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      let settled = false;
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 })
+        .finally(() => { settled = true; });
+      await started;
+      // Ordinary guidance joins the model context at the next request boundary.
+      // It must not shorten a command that is still doing real work.
+      runtime.steer({ text: "keep going" }, "parent-turn", {
+        id: "user-guidance", role: "user", content: "keep going", status: "complete", createdAt: new Date().toISOString(),
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(settled).toBe(false);
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      // The explicit yield still releases exactly that one wait.
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "user-yield", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      }, { yield: true });
+      expect(await result).toMatchObject({
+        isError: false, details: { status: "running", reason: "user_message", taskId: expect.any(String) },
+      });
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+});
+
+
+describe("steering consumption through the real agent loop", () => {
+  it("consumes two user messages while the original Bash RPC is still pending", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const enteredHost = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const agent = (runtime as any).agent;
+    const requests: any[] = [];
+    agent.streamFunction = (_model: unknown, context: any) => {
+      requests.push(structuredClone(context.messages));
+      const stream = createAssistantMessageEventStream();
+      const first = requests.length === 1;
+      const answer = assistantMessage({
+        content: first ? [{ type: "toolCall", id: "pending-bash", name: "Bash", arguments: { command: "test command", timeout: 1800 } }] : [{ type: "text", text: "I have received your messages." }],
+        stopReason: first ? "toolUse" : "stop",
+      });
+      queueMicrotask(() => stream.push({ type: "done", reason: first ? "toolUse" : "stop", message: answer as AssistantMessage }));
+      return stream;
+    };
+    try {
+      const run = runtime.prompt("initial", "user-initial", "steer-turn");
+      await enteredHost;
+      for (const text of ["first", "second"]) {
+        runtime.steer({ text }, "steer-turn", { id: text, role: "user", content: text, status: "complete", createdAt: new Date().toISOString() }, { yield: true });
+      }
+      await run; // Crucially, finish() has NOT been called.
+      expect(requests).toHaveLength(2);
+      expect(requests[1].filter((m: any) => m.role === "user").slice(-2).map((m: any) => m.content)).toEqual(["first", "second"]);
+      const result = requests[1].find((m: any) => m.role === "toolResult" && m.toolCallId === "pending-bash");
+      expect(JSON.stringify(result.content)).toContain("running");
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
+      finish({ ok: true, content: { stdout: "finished afterwards", exitCode: 0 } });
+      await expect(bash.execute("collect", { action: "wait", taskId: JSON.parse(result.content[0].text).taskId })).resolves.toMatchObject({ details: { stdout: "finished afterwards" } });
+    } finally {
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+});
+
+
+describe("image memory regression", () => {
+  it("keeps user and ViewImage pixels through the tool loop without serializing the result for usage", async () => {
+    const events: AgentEventEnvelope[] = [];
+    const runtime = createRuntime({ onEvent: event => events.push(event as AgentEventEnvelope) });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    const image = { type: "image" as const, mimeType: "image/png", data: "YWJj".repeat(100_000) };
+    const { contextImageRef } = await import("./compaction-images.js");
+    let requests = 0;
+    const contexts: import("@earendil-works/pi-ai").Context[] = [];
+    agent.streamFunction = (_model, context) => {
+      contexts.push(context);
+      const stream = createAssistantMessageEventStream();
+      const first = requests++ === 0;
+      const message = assistantMessage({
+        content: first
+          ? [{ type: "toolCall", id: "inspect-image", name: "ViewImage", arguments: { path: contextImageRef(image) } }]
+          : [{ type: "text", text: "Inspected the image." }],
+        stopReason: first ? "toolUse" : "stop",
+      }) as AssistantMessage;
+      stream.push({ type: "done", reason: first ? "toolUse" : "stop", message });
+      return stream;
+    };
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      await runtime.prompt({ text: "Inspect this image", attachments: [{
+        kind: "image", path: "original.png", name: "original.png", mimeType: image.mimeType, data: image.data,
+      }] }, undefined, "image-memory-run");
+      expect(requests).toBe(2);
+      const toolEnd = events.map(e => e.event).find(e => e.type === "tool_end");
+      expect(toolEnd?.type).toBe("tool_end");
+      if (toolEnd?.type !== "tool_end") throw new Error("Missing tool completion");
+      expect(toolEnd.result).toMatchObject({ content: [expect.anything(), image] });
+      expect(toolEnd.toolUsage?.resultTokens).toBeGreaterThan(0);
+      expect(contexts[1].messages.find(m => m.role === "toolResult")?.content).toContainEqual(image);
+      expect(contexts[1].messages.find(m => m.role === "user")?.content).toContainEqual(image);
+      expect(stringify.mock.calls.some(([value]) => value === toolEnd.result)).toBe(false);
+    } finally { stringify.mockRestore(); await runtime.dispose(); }
   });
 });

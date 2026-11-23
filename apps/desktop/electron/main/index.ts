@@ -4,9 +4,12 @@ import {
   BrowserWindow,
   ipcMain,
   nativeTheme,
-  screen,
+  Notification as SystemNotification,
   Tray,
 } from "electron";
+import { createNativeNotificationDelivery } from "./native-notification-delivery";
+import { taskNotificationNotice } from "./task-notification-copy";
+import type { AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,78 +32,39 @@ import {
   APP_VERSION,
   IPC,
   IPC_WHITELIST,
-  KEYBOARD_SHORTCUTS,
-  keybindingToElectronAccelerator,
-  resolveKeybinding,
   type AgentEventEnvelope,
   type AppMenuCommand,
   type CloseBehavior,
   type KeybindingOverrides,
   type PlanExecutionFinishStatus,
 } from "@asterdesk/shared";
-import {
-  genericModelConfig,
-  summarizeSessionTitle,
-} from "@asterdesk/agent-runtime";
+import { genericModelConfig } from "@asterdesk/agent-runtime";
 import { AgentExtensionBridge } from "./agent-extensions";
-import { registerAgentExtensionIpc } from "./agent-extensions-ipc";
-import { isTemplateName, scaffold } from "@asterdesk/plugin-devkit";
 
 import { HostProcess } from "./host-process";
 import {
   knownProjectGroups,
   pluginWorkspaceInfo,
   refreshProjectGroups,
+  withGitBranch,
 } from "./workspace-roots";
-import {
-  shouldCreateTaskNotification as shouldCreateTaskNotificationPolicy,
-  shouldShowNativeNotification,
-} from "./notification-policy";
+import { shouldShowNativeNotification } from "./notification-policy";
 import { PersistenceOutbox } from "./persistence-outbox";
 import { AgentSidecar } from "./agent-sidecar";
 import { Logger, ignoreBrokenStdio } from "./logger";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
-import {
-  isDbSchemaTooNewError,
-} from "./host-boot-diagnostics";
 import {
   ModelsDevCatalog,
   modelConfigFromModelsDev,
 } from "./models-dev-catalog";
 import { VendorOAuth } from "./oauth";
 import { AppUpdaterController } from "./updater";
-import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import {
-  baseWindowBounds,
-  clampBoundsOriginToWorkArea,
-  displayWorkAreaKey,
   emptyWorkPanelReservationState,
-  isWorkPanelOuterResizeEdge,
-  parseWorkPanelChatWidth,
-  parseWorkPanelReservationWidth,
-  planWorkPanelChatResize,
-  planWorkPanelReservation,
-  reconcileBaseWindowBounds,
-  WORK_PANEL_MAX_WIDTH,
-  WORK_PANEL_MIN_WIDTH,
-  windowBoundsEqual,
-  type DisplayTransition,
   type WindowBounds,
   type WorkPanelReservationState,
 } from "./work-panel-window";
-import {
-  appendPromptFallbackPaths,
-  durableUserMessageId,
-  preparePromptAttachments,
-  type PreparedPromptAttachment,
-} from "./prompt-attachments";
-import {
-  InflightCheckpointer,
-  executionFromResponse,
-  executionListFromResponse,
-  planExecutionFromUnknown,
-} from "@asterdesk/host-runtime";
-import { readWindowState, writeWindowState } from "./window-preferences";
+import { InflightCheckpointer } from "@asterdesk/host-runtime";
 import {
   applyDevelopmentUserData,
   desktopDataDir,
@@ -112,22 +76,6 @@ import type { McpControlController, McpControlServer } from "./mcp-control";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import type { LanRemoteServer } from "./lan-remote-server";
 import type { RelayRemoteService } from "./relay-remote-service";
-import { registerAppIpc } from "./ipc/app-ipc";
-import { registerNotificationIpc } from "./ipc/notification-ipc";
-import { registerSessionIpc } from "./ipc/session-ipc";
-import { registerSettingsIpc } from "./ipc/settings-ipc";
-import { registerProviderIpc } from "./ipc/provider-ipc";
-import {
-  createComposerTemplateLoader,
-  registerWorkspaceIpc,
-} from "./ipc/workspace-ipc";
-import {
-  registerComposerIpc,
-} from "./ipc/composer-ipc";
-import { registerWindowIpc } from "./ipc/window-ipc";
-import { registerPullsIpc } from "./ipc/pulls-ipc";
-import { registerScheduledIpc } from "./ipc/scheduled-ipc";
-import { registerAgentIpc } from "./ipc/agent-ipc";
 import { registerIpcHandlers } from "./ipc/register";
 import {
   type WindowLifecycleState,
@@ -151,6 +99,7 @@ import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
 import { createAssistantController } from "./services/assistant-controller";
+import { readSessionCollaboration } from "./services/session-collaboration";
 import {
   createApplicationLifecycle,
   type ApplicationAppearanceState,
@@ -167,12 +116,6 @@ import {
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers, type ShutdownState } from "./bootstrap/shutdown";
-import { registerDiagnosticsIpc } from "./ipc/diagnostics-ipc";
-import { registerMarketIpc } from "./ipc/market-ipc";
-import { registerMcpIpc } from "./ipc/mcp-ipc";
-import { registerPluginIpc } from "./ipc/plugin-ipc";
-import { registerPluginUiIpc } from "./ipc/plugin-ui-ipc";
-import { registerSkillsIpc } from "./ipc/skills-ipc";
 import { stripWinLongPrefix } from "./path-utils";
 import { createTaskbarBadgeRefresher } from "./taskbar-badge";
 import { describeError, isHostUnavailable } from "./main-error-utils";
@@ -603,6 +546,7 @@ let pluginPanelTheme: PluginPanelTheme = nativeTheme.shouldUseDarkColors
 let appThemePreference: string = "system";
 /** Last appearance broadcast to plugin panels; avoids redundant pushes. */
 let broadcastAppearanceSignature = "";
+let userMessageColor: string | undefined;
 
 const updater = new AppUpdaterController({
   logger,
@@ -748,6 +692,7 @@ const {
   loadUserSkillBody,
   resolveEffectiveCommandShell,
   resolveAgentRuntimeLaunch,
+  resolveContextProvider,
 } = createdSessionLaunchRuntime;
 
 /**
@@ -791,10 +736,37 @@ const refreshTaskbarBadge = createTaskbarBadgeRefresher({
   getHost: () => host,
 });
 
-/** Pull the user's MCP server records from host-core into the local runtime. */
+const nativeNotifications = createNativeNotificationDelivery({
+  supported: () => SystemNotification.isSupported(),
+  allowed: notice => shouldShowNativeNotification({
+    ...notice,
+    viewingSessionId: notificationViewingSessionId,
+    windowVisible: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible(),
+    windowFocused: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+  }),
+  create: options => new SystemNotification(options),
+  activate: async ({ id, sessionId }) => {
+    await ensureWindow();
+    const window = mainWindow;
+    if (!window || window.isDestroyed() || !(await waitForMenuRenderer(window))) return;
+    if (window !== mainWindow || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    sendToRenderer(IPC.event.notificationActivated, { id, sessionId });
+  },
+  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event === "notification.activation-failed" ? "warn" : "info", event, { data }),
+});
+
+/** Deliver native outcomes independently before forwarding UI events. */
 function sendToRenderer(channel: string, payload: unknown) {
   if (channel === IPC.event.notificationChanged) {
     void refreshTaskbarBadge();
+    const notification = (payload as { notification?: AppNotification })?.notification;
+    if (notification) {
+      const notice = taskNotificationNotice(notification, updaterLocale);
+      if (notice) void nativeNotifications.show(notice);
+    }
   }
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
   if (channel === IPC.event.pluginChanged) {
@@ -877,6 +849,12 @@ const applicationAppearanceState: ApplicationAppearanceState = {
   },
   set broadcastAppearanceSignature(value) {
     broadcastAppearanceSignature = value;
+  },
+  get userMessageColor() {
+    return userMessageColor;
+  },
+  set userMessageColor(value) {
+    userMessageColor = value;
   },
 };
 
@@ -1048,23 +1026,6 @@ const {
   isStaleTerminalEvent,
 } = sessionCoordination;
 
-async function withGitBranch<T extends { path?: string; name?: string } | null | undefined>(
-  workspace: T,
-): Promise<T> {
-  if (!workspace || !workspace.path) return workspace;
-  try {
-    const { readFile } = await import("node:fs/promises");
-    const { join } = await import("node:path");
-    const head = await readFile(join(workspace.path, ".git/HEAD"), "utf8");
-    const match = head.match(/ref:\s*refs\/heads\/(.+)$/m);
-    return {
-      ...workspace,
-      branch: match?.[1]?.trim() || "detached",
-    };
-  } catch {
-    return { ...workspace, branch: undefined };
-  }
-}
 
 /**
  * Applies a close-behavior choice. The tray icon is owned by D216 and stays
@@ -1103,6 +1064,11 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  readReportStatus: sessionId => {
+    if (!host) throw new Error("Local Host unavailable");
+    return readSessionCollaboration(host, sidecar, sessionId);
+  },
+  reminderDelivered: (sessionId, message) => sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message }),
   dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
   collaboration: sessionCollaboration,
   changed: () => sendToRenderer(IPC.event.assistantTasksChanged, {}),
@@ -1168,6 +1134,7 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  assistantReminder: (sessionId, toolCallId, args) => assistantController.reminder(sessionId, toolCallId, args),
   assistantManagementStatus: (sessionId, lookup) => assistantController.managementStatus(sessionId, lookup),
   assistantProposeTask: (sessionId, toolCallId, args) => assistantController.proposeTask(sessionId, toolCallId, args),
   isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
@@ -1249,6 +1216,7 @@ const { bootHostStatus, runtimeArch, bootBackends } = runtimeLifecycle;
 function registerIpc() {
   return registerIpcHandlers({
     assistantController,
+    drainSessionCollaboration: sessionCollaboration.drain,
     traySessions: applicationLifecycle!.traySessions,
     ipcMain,
     getMainWindow: () => mainWindow,
@@ -1258,6 +1226,7 @@ function registerIpc() {
     getLanRemote: () => lanRemote,
     getRelayRemote: () => relayRemote,
     getBackendRouter: () => startupState.backendRouter,
+    showNativeNotification: nativeNotifications.show,
     getNotificationViewingSessionId: () => notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
       notificationViewingSessionId = sessionId;
@@ -1321,6 +1290,7 @@ function registerIpc() {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     finishTurn,
     lockAbortReason,
     finishApprovedExecution,
@@ -1403,6 +1373,7 @@ const startupState: StartupState = {
 };
 
 registerApplicationStartup({
+  isolatedProfile: !singleInstanceRequired,
   hasSingleInstanceLock,
   state: startupState,
   dataDir,

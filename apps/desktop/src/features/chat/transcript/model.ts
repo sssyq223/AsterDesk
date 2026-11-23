@@ -1,4 +1,5 @@
-import type { ThinkingLevel, UiMessage } from "@asterdesk/shared";
+import type { ModelInfo, ProviderPublic, ThinkingLevel, UiMessage } from "@asterdesk/shared";
+import { modelDisplayName, thinkingLevelDisplayName } from "../../../lib/composer-models";
 import { THINKING_LEVELS } from "@asterdesk/shared";
 import type { SubagentRun } from "../../../lib/assistant-turns";
 import { toolResultPayload } from "../../../lib/tool-presentation";
@@ -24,6 +25,31 @@ export function delegateModelId(message: UiMessage): string {
   }
   const modelId = (payload as { modelId?: unknown }).modelId;
   return typeof modelId === "string" ? modelId.trim() : "";
+}
+
+/** Resolve labels only within the effective delegate provider, never the parent. */
+export function delegateModelLabel(
+  message: UiMessage,
+  providers: readonly ProviderPublic[],
+  providerModels: Record<string, ModelInfo[]>,
+  t: (key: string) => string,
+  delegate?: SubagentRun,
+): string {
+  const payload = toolResultPayload(message);
+  const modelId = delegateModelId(message);
+  const recordedProviderId = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as { providerId?: unknown }).providerId : undefined;
+  // Task results may omit provider identity. Only the delegate's own exact
+  // model metadata can supply it; never infer it from the parent or settings.
+  const child = delegate?.items.findLast((item) =>
+    item.kind !== "tool" && item.message.modelId === modelId && item.message.providerId);
+  const providerId = typeof recordedProviderId === "string"
+    ? recordedProviderId : child?.message.providerId;
+  const provider = providers.find((item) => item.id === providerId);
+  const catalog = typeof providerId === "string" ? providerModels[providerId] : undefined;
+  const name = modelId ? modelDisplayName(modelId, provider, catalog) : "";
+  const thinking = delegateThinkingLevel(message);
+  return [name, thinking ? thinkingLevelDisplayName(thinking, t) : ""].filter(Boolean).join(" • ");
 }
 
 /** Effective thinking level resolved for this delegation, from the Task result.

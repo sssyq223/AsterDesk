@@ -39,6 +39,8 @@ function loader(mocks) {
       const mock = mocks(id, path);
       if (mock !== undefined) return mock;
       if (id === "@asterdesk/shared") return load(resolve(src, "../../../packages/shared/src/index.ts"));
+      // Resolve built shared UI modules directly in this CommonJS test harness.
+      if (id.startsWith("@asterdesk/chat-ui/")) return createRequire(path)(resolve(src, "../../../packages/chat-ui/dist", `${id.slice("@asterdesk/chat-ui/".length)}.js`));
       if (!id.startsWith(".")) return createRequire(path)(id);
       const base = resolve(dirname(path), id.replace(/\.js$/, ".ts"));
       const file = [base, `${base}.ts`, `${base}.tsx`, resolve(base, "index.ts")].find(existsSync);
@@ -57,8 +59,10 @@ function fixture(assistantIds = []) {
     retainedSessionIds: ["old"], retainedTranscripts: { old: [message("old")] },
     sessionHistory: {}, runningSessions: { old: true }, isRunning: true,
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
+    transcriptViews: {}, pendingForkSessionIds: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
-    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
+    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {}, pendingForkSessionIds: {},
+    notifications: [], unreadNotificationCount: 0,
     sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
     openProjects: [], openProjectPaths: [], activeProjectPath: null, workspace: null,
     navStack: [{ page: "chat", sessionId: "old" }], navIndex: 0,
@@ -67,11 +71,16 @@ function fixture(assistantIds = []) {
     acknowledgeSessionOutcome: async () => {}, resetWorkPanelContext: noop,
     canNavBack: () => false, version: null,
   };
-  const reads = [], projects = [], toasts = [], selections = [];
+  const reads = [], projects = [], toasts = [], selections = [], snapshots = [];
   const requests = new Map(), projectRequests = new Map();
   let refreshRequest;
   const api = {
     assistantSnapshot: async () => ({sessions: assistantIds.map(sessionId => ({sessionId}))}),
+    assistantOpen: async () => ({ sessionId: assistantIds[0] ?? "a" }),
+    markNotificationRead: async () => {},
+    markAllNotificationsRead: async () => {},
+    clearNotifications: async () => {},
+    listNotifications: async () => ({ notifications: state.notifications, unreadCount: state.unreadNotificationCount }),
     getSession: (id) => { reads.push(id); return requests.get(id).promise; },
     setProject: (path) => { projects.push(path); return projectRequests.get(path).promise; },
     getProject: () => refreshRequest.promise,
@@ -108,23 +117,34 @@ function fixture(assistantIds = []) {
     }
   });
   const get = () => state;
-  const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; };
+  let onChange = noop;
+  const set = (next) => {
+    const previous = state;
+    state = { ...state, ...(typeof next === "function" ? next(state) : next) };
+    snapshots.push(state);
+    onChange(state, previous);
+  };
   useAppStore.setState = set;
   const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
   const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
   const { createProjectSlice } = load(resolve(src, "stores/slices/project-slice.ts"));
+  const { createCatalogSlice } = load(resolve(src, "stores/slices/catalog-slice.ts"));
   const runtime = createSessionRuntime({ get, set });
   Object.assign(state, createSessionSlice({
     get, set, runtime, decorateSessions: (sessions) => sessions,
     withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
     sessionModeForPlanningState: () => "code", openPlanArtifact: noop,
-    rememberSessionCompactions: noop,
+    rememberSessionCompactions: (id, session) => set(s => ({ sessionCompactions: { ...s.sessionCompactions, [id]: session?.compactions ?? [] } })),
   }), createProjectSlice({
     get, set, runtime, manualSessionTitles: new Set(),
     withProjectDisplayName: (workspace) => workspace,
     promoteProjectPath: (paths, path) => [path, ...paths.filter((item) => item !== path)],
     upsertWorkspace: (all, workspace) => [workspace, ...all.filter((item) => item.path !== workspace.path)],
     persistCurrentSidebar: noop,
+  }));
+  Object.assign(state, createCatalogSlice({
+    get, set, sessionRuntime: runtime, catalogRuntime: {}, decorateSessions: (sessions) => sessions,
+    withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
   }));
   const select = state.selectSession;
   state.selectSession = (id, opts) => {
@@ -148,7 +168,16 @@ function fixture(assistantIds = []) {
   };
   const row = (id) => nodes().find((node) => node.props["data-sidebar-session-row"] === id);
   const main = (id) => row(id).props.children.find((node) => node?.props?.className === "thread-item-main");
-  return { get, set, runtime, reads, projects, toasts, selections, row, main, nodes, api, load,
+  return { get, set, runtime, reads, projects, toasts, selections, snapshots, row, main, nodes, api, load,
+    connectTranscriptLifecycle: () => {
+      const { createTranscriptReadingRuntime } = load(resolve(src, "stores/runtime/transcript-reading-runtime.ts"));
+      const reading = createTranscriptReadingRuntime({ get, set }, (...args) => api.getSession(...args));
+      onChange = (current, previous) => {
+        reading.reconcile(current, previous);
+        runtime.syncTranscriptProjection(current, previous);
+      };
+      return reading.actions;
+    },
     request: (id) => { const d = deferredPromise(); requests.set(id, d); return d; },
     project: (path) => { const d = deferredPromise(); projectRequests.set(path, d); return d; },
     refresh: () => refreshRequest = deferredPromise(),
@@ -399,3 +428,566 @@ test("ordinary selection still durably pins the shared default for an unbound se
   assert.equal(f.get().sessions[0].modelId, "chosen");
   assert.equal(f.get().sessions[0].permissionMode, "ask");
 });
+
+
+test('cold selection publishes the checkpoint before exposing history as ready',async()=>{
+ const f=fixture();const request=f.request('a');const pending=f.get().selectSession('a');
+ assert.equal(f.get().selectingSessionId,'a');assert.equal(f.get().messages.length,0);
+ const checkpoint={id:'cp',generation:30};
+ request.resolve({session:{...detail('a').session,compactions:[checkpoint]}});await pending;
+ const ready=f.snapshots.filter(s=>s.activeSessionId==='a'&&s.selectingSessionId===undefined);
+ assert.ok(ready.length);assert.ok(ready.every(s=>s.sessionCompactions.a?.[0]?.generation===30));
+});
+
+ test("connecting source never owns cold sidebar selection while target reads are pending", async () => {
+  const f = fixture();
+  const pending = f.request("a");
+  f.set({ runningSessions: { old: true }, agentStatuses: {
+    old: { sessionId: "old", isRunning: true, phase: "starting" },
+  } });
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().runningSessions.old, true);
+  assert.equal(f.get().selectingSessionId, "a");
+  assert.deepEqual(f.get().messages, []);
+  pending.resolve({ session: { session: f.get().sessions.find(s => s.id === "a"), messages: [message("target")] } });
+  await flush();
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().messages[0].id, "target");
+});
+
+const report = (id, sessionId = "a", extra = {}) => ({
+  id, sessionId, kind: "task.completed", sessionTitle: "Not an identity", turnId: `turn-${id}`,
+  createdAt: "2026-11-01T12:00:00Z", readAt: null,
+  assistantReport: { taskMessageId: `task-${id}`, callbackMessageId: `callback-${id}` }, ...extra,
+});
+
+test("report delivery dedupes IDs, read updates, replays and inbox refresh without navigation", async () => {
+  const f = fixture(["a"]), row = report("one");
+  assert.equal(f.get().receiveNotification(row), true, "native shares the initial announcement");
+  assert.equal(f.get().receiveNotification(row), false, "native also suppresses replays");
+  assert.equal(f.toasts.length, 1);
+  assert.equal(f.toasts[0].notificationId, "one");
+  assert.equal(f.toasts[0].duration, 0);
+  assert.equal(f.get().activeSessionId, "old");
+  await f.get().markNotificationRead("one");
+  assert.equal(f.get().receiveNotification(row), false);
+  assert.ok(f.get().notifications[0].readAt);
+  assert.equal(f.get().receiveNotification(report("two", "a", { readAt: "read" })), false);
+  f.api.listNotifications = async () => ({ notifications: [report("hydrated")], unreadCount: 1 });
+  await f.get().refreshNotifications();
+  assert.equal(f.get().receiveNotification(report("hydrated")), false);
+  assert.equal(f.toasts.length, 1);
+  await f.get().clearNotifications();
+  f.get().receiveNotification(row);
+  assert.equal(f.toasts.length, 1, "clearing the inbox does not replay popups");
+});
+
+test("ordinary session selection never consumes assistant reports, even already selected and running", async () => {
+  const f = fixture(["a"]), pending = f.request("a");
+  f.set({ activeSessionId: "a", runningSessions: { a: true }, notifications: [report("report"), report("ordinary", "a", { assistantReport: undefined })], unreadNotificationCount: 2 });
+  const selecting = f.get().selectSession("a");
+  pending.resolve(detail("a")); await selecting; await flush();
+  assert.equal(f.get().notifications.find(n => n.id === "report").readAt, null);
+  assert.ok(f.get().notifications.find(n => n.id === "ordinary").readAt);
+});
+
+test("explicit report open acknowledges only its ID after durable detail, leaving in-flight arrivals unread", async () => {
+  const f = fixture(["a"]), pending = f.request("a"), reads = [];
+  f.api.markNotificationRead = async id => reads.push(id);
+  f.get().receiveNotification(report("first"));
+  const opening = f.get().openNotification("first");
+  assert.deepEqual(reads, []);
+  f.get().receiveNotification(report("during-load"));
+  pending.resolve(detail("a")); await opening;
+  assert.deepEqual(reads, ["first"]);
+  assert.equal(f.get().notifications.find(n => n.id === "during-load").readAt, null);
+});
+
+for (const failure of ["load", "missing", "ack", "ack-false", "superseded"]) {
+  test(`report remains unread on ${failure} opening`, async () => {
+    const f = fixture(["a"]), pending = f.request("a");
+    f.get().receiveNotification(report("first"));
+    if (failure === "ack") f.api.markNotificationRead = async () => { throw Error("ack failed"); };
+    if (failure === "ack-false") f.api.markNotificationRead = async () => ({ ok: false });
+    const opening = f.get().openNotification("first");
+    if (failure === "superseded") f.runtime.beginNavigationIntent();
+    if (failure === "load") pending.reject(Error("load failed"));
+    else pending.resolve(failure === "missing" ? {} : detail("a"));
+    if (failure === "superseded") await opening;
+    else await assert.rejects(opening);
+    assert.equal(f.get().notifications[0].readAt, null);
+    assert.equal(f.get().unreadNotificationCount, 1);
+    assert.equal(f.toasts[0].notificationId, "first", "failed opening keeps the report action");
+  });
+}
+
+test("assistant entry snapshots before identity loading and opens the report's registered session", async () => {
+  const f = fixture(["b", "a"]), identity = deferredPromise(), pending = f.request("a");
+  f.api.assistantOpen = () => identity.promise;
+  f.get().receiveNotification(report("first"));
+  f.get().receiveNotification(report("same-session"));
+  f.get().receiveNotification(report("other-session", "b"));
+  // Newest-first chooses a, and only a's preexisting reports may be acknowledged.
+  f.set({ notifications: [report("first"), report("same-session"), report("other-session", "b")] });
+  const opening = f.get().openAssistantSession();
+  f.get().receiveNotification(report("during-identity"));
+  identity.resolve({ sessionId: "b" }); await flush();
+  f.get().receiveNotification(report("during-detail"));
+  pending.resolve(detail("a")); await opening;
+  assert.equal(f.get().activeSessionId, "a");
+  assert.deepEqual(f.get().notifications.filter(n => n.readAt).map(n => n.id).sort(), ["first", "same-session"]);
+  assert.equal(f.get().notifications.find(n => n.id === "other-session").readAt, null);
+});
+
+test("assistant entry cancelled during identity lookup cannot navigate or acknowledge", async () => {
+  const f = fixture(["a"]), identity = deferredPromise();
+  f.api.assistantOpen = () => identity.promise;
+  f.get().receiveNotification(report("first"));
+  const opening = f.get().openAssistantSession();
+  f.runtime.beginNavigationIntent();
+  identity.resolve({ sessionId: "a" }); await opening;
+  assert.deepEqual(f.reads, []);
+  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().notifications[0].readAt, null);
+});
+
+test("explicit mark-all remains available for reports", async () => {
+  const f = fixture(["a"]);
+  f.get().receiveNotification(report("first"));
+  await f.get().markAllNotificationsRead();
+  assert.ok(f.get().notifications[0].readAt);
+  assert.equal(f.get().unreadNotificationCount, 0);
+});
+
+test("late inbox snapshot cannot erase a pushed report or poison announcement dedupe", async () => {
+  const f = fixture(["a"]), pending = deferredPromise();
+  f.api.listNotifications = () => pending.promise;
+  const refresh = f.get().refreshNotifications();
+  assert.equal(f.get().receiveNotification(report("pushed")), true);
+  pending.resolve({ notifications: [report("stale-only")], unreadCount: 1 });
+  await refresh;
+  assert.deepEqual(f.get().notifications.map(n => n.id), ["pushed"]);
+  assert.equal(f.get().unreadNotificationCount, 1);
+  assert.equal(f.get().receiveNotification(report("pushed")), false);
+  assert.equal(f.get().receiveNotification(report("stale-only")), true, "discarded snapshots cannot seed native/toast dedupe");
+});
+
+for (const startDuringAck of [false, true]) {
+  test(`late inbox snapshot cannot resurrect a read report (refresh during ack=${startDuringAck})`, async () => {
+    const f = fixture(["a"]), pending = deferredPromise(), ack = deferredPromise();
+    f.get().receiveNotification(report("read"));
+    f.api.listNotifications = () => pending.promise;
+    f.api.markNotificationRead = () => ack.promise;
+    let refresh;
+    if (!startDuringAck) refresh = f.get().refreshNotifications();
+    const reading = f.get().markNotificationRead("read");
+    if (startDuringAck) refresh = f.get().refreshNotifications();
+    ack.resolve({ ok: true }); await reading;
+    pending.resolve({ notifications: [report("read")], unreadCount: 1 }); await refresh;
+    assert.ok(f.get().notifications[0].readAt);
+    assert.equal(f.get().unreadNotificationCount, 0);
+    assert.equal(f.get().receiveNotification(report("read")), false);
+    assert.equal(f.toasts.length, 1);
+  });
+}
+
+for (const newestFirst of [false, true]) {
+  test(`only newest inbox refresh commits (newest resolves first=${newestFirst})`, async () => {
+    const f = fixture(["a"]), older = deferredPromise(), newer = deferredPromise();
+    f.api.listNotifications = () => older.promise;
+    const oldRefresh = f.get().refreshNotifications();
+    f.api.listNotifications = () => newer.promise;
+    const newRefresh = f.get().refreshNotifications();
+    const finishOld = async () => { older.resolve({ notifications: [report("stale")], unreadCount: 1 }); await oldRefresh; };
+    const finishNew = async () => { newer.resolve({ notifications: [report("current", "a", { readAt: "read" })], unreadCount: 0 }); await newRefresh; };
+    if (newestFirst) { await finishNew(); await finishOld(); }
+    else { await finishOld(); assert.deepEqual(f.get().notifications, []); await finishNew(); }
+    assert.deepEqual(f.get().notifications.map(n => n.id), ["current"]);
+    assert.equal(f.get().unreadNotificationCount, 0);
+    assert.equal(f.get().receiveNotification(report("current")), false);
+    assert.equal(f.get().receiveNotification(report("stale")), true);
+  });
+}
+
+for (const action of ["markAllNotificationsRead", "clearNotifications"]) {
+  test(`late inbox snapshot cannot undo explicit ${action}`, async () => {
+    const f = fixture(["a"]), pending = deferredPromise();
+    f.get().receiveNotification(report("one"));
+    f.api.listNotifications = () => pending.promise;
+    const refresh = f.get().refreshNotifications();
+    await f.get()[action]();
+    pending.resolve({ notifications: [report("one")], unreadCount: 1 }); await refresh;
+    assert.equal(f.get().unreadNotificationCount, 0);
+    if (action === "clearNotifications") assert.deepEqual(f.get().notifications, []);
+    else assert.ok(f.get().notifications[0].readAt);
+  });
+}
+
+
+for (const refreshWhileAway of [false, true]) {
+  test(`first bounded page advance retains the preceding reply across a running session switch (away=${refreshWhileAway})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const oldAI = { ...message("oldAI"), role: "assistant", status: "complete" };
+    const currentUser = { ...message("currentUser"), status: "complete" };
+    const stream = { ...message("stream"), role: "assistant", status: "streaming", content: "current partial" };
+    const live = [oldAI, currentUser, stream];
+    f.set({ messages: live, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const other = f.request("a");
+    const away = f.get().selectSession("a");
+    other.resolve(detail("a")); await away;
+    const pending = f.request("old");
+    const latest = { session: { ...summary("old"), messages: [currentUser], messageStart: 41, hasMoreBefore: true } };
+    if (refreshWhileAway) {
+      const refresh = f.runtime.loadSessionDetail("old", { conversationLimit: 10 });
+      pending.resolve(latest); await refresh;
+    }
+    const start = f.snapshots.length;
+    const back = f.get().selectSession("old");
+    pending.resolve(latest); await back;
+    const visible = (s) => transcriptViewMessages(s.messages, s.transcriptViews.old);
+    for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+      assert.deepEqual(visible(state).map(m => m.id), ["oldAI", "currentUser", "stream"], "every publication, including paint-ahead, keeps the prior reply");
+      assert.equal(visible(state).at(-1).content, "current partial");
+    }
+    assert.deepEqual(f.get().messages.map(m => m.id), ["currentUser", "stream"], "canonical/model input remains bounded");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old").map(m => m.id), ["currentUser", "stream"]);
+    assert.deepEqual(f.get().transcriptViews.old.messages.map(m => m.id), ["oldAI", "currentUser"], "only retired prefix and shared boundary are retained");
+    assert.equal(f.get().transcriptViews.old.messageStart, 40);
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push(options);
+      return { session: { ...summary(id), messages: [message("earlier"), oldAI], messageStart: 30, messageEnd: 41, hasMoreBefore: true } };
+    };
+    await reading.loadTranscriptPage("old", "before");
+    assert.equal(calls[0].messageBefore, 40, "older paging uses the original physical cursor");
+    assert.equal(calls[0].conversationLimit, 10);
+    assert.equal(calls[0].historyByteBudget, undefined);
+    assert.equal(calls[0].historyRecordBudget, undefined);
+    assert.deepEqual(visible(f.get()).map(m => m.id), ["earlier", "oldAI", "currentUser", "stream"]);
+    f.set({ messages: [currentUser, { ...stream, status: "complete", content: "current partial completed" }], runningSessions: {} });
+    assert.equal(visible(f.get()).at(-1).status, "complete");
+    f.set({ messages: [currentUser] });
+    assert.equal(f.get().transcriptViews.old, undefined, "real deletion still invalidates the reading view");
+  });
+}
+
+
+for (const running of [true, false]) {
+  test(`eleven displayed groups are reused until the physical latest page arrives (running=${running})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, 'lib/transcript-reading.ts'));
+    const rows = Array.from({ length: 10 }, (_, i) => [
+      { ...message(`u${i}`), status: 'complete' },
+      { ...message(`a${i}`), role: 'assistant', status: 'complete' },
+    ]).flat();
+    f.set({ messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const live = [...rows, { ...message('u10'), status: 'complete' },
+      { ...message('a10'), role: 'assistant', status: running ? 'streaming' : 'complete' }];
+    f.set({ messages: live, runningSessions: running ? { old: true } : {} });
+    const other = f.request('a');
+    const away = f.get().selectSession('a'); other.resolve(detail('a')); await away;
+    const pending = f.request('old');
+    const start = f.snapshots.length;
+    const back = f.get().selectSession('old');
+    const visible = (s) => transcriptViewMessages(s.messages, s.transcriptViews.old);
+    assert.deepEqual(visible(f.get()).map(m => m.id), live.map(m => m.id), 'first synchronous frame keeps the retired oldest group');
+    assert.equal(f.get().transcriptViews.old, undefined, 'warm reuse needs no synthetic local page retirement');
+    assert.equal(f.get().sessionHistory.old.messageStart, 40, 'warm reuse keeps its known physical start');
+    assert.equal(f.runtime.sessionTranscriptCache.get('old').filter(m => m.role === 'user').length, 11);
+    const latest = live.slice(2).map(m => m.id === 'a1'
+      ? { ...m, content: 'fixture', displayTruncated: true } : m);
+    pending.resolve({ session: { ...summary('old'), messages: latest, messageStart: 97, hasMoreBefore: true } });
+    await back;
+    for (const s of f.snapshots.slice(start).filter(s => s.activeSessionId === 'old')) {
+      assert.deepEqual(visible(s).map(m => m.id), live.map(m => m.id));
+    }
+    assert.equal(f.get().sessionHistory.old.messageStart, 97);
+    assert.equal(f.get().transcriptViews.old.messageStart, 40);
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push(options);
+      return { session: { ...summary(id), messages: [message('earlier')], messageStart: 20, hasMoreBefore: true } };
+    };
+    await reading.loadTranscriptPage('old', 'before');
+    assert.equal(calls[0].messageBefore, 40);
+  });
+}
+
+
+for (const withView of [false, true]) {
+  for (const prefetch of [false, true]) {
+    test(`warm same-window preview preserves hydrated bodies (view=${withView}, prefetch=${prefetch})`, async () => {
+      const f = fixture();
+      f.connectTranscriptLifecycle();
+      const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+      const full = { ...message("reply"), role: "assistant", status: "complete",
+        createdAt: "2026-01-01T00:00:00Z", activeRevision: 1, content: "x".repeat(70000), model: "old" };
+      const prompt = { ...message("prompt"), status: "complete" };
+      const rows = [prompt, full, { ...full, id: "same-text-distinct-id" }];
+      f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+      if (withView) f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt],
+        messageStart: 80, hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+      const awayRequest = f.request("a");
+      const away = f.get().selectSession("a"); awayRequest.resolve(detail("a")); await away;
+      const pending = f.request("old");
+      const incoming = rows.map(row => row.role === "assistant"
+        ? { ...row, content: row.content.slice(0, 65536), displayTruncated: true, model: "latest" } : row);
+      const response = { session: { ...summary("old"), messages: incoming, messageStart: 100, hasMoreBefore: true } };
+      const start = f.snapshots.length;
+      if (prefetch) {
+        const loading = f.runtime.loadSessionDetail("old", { conversationLimit: 10, contentLimit: 65536 });
+        pending.resolve(response);
+        const loaded = await loading;
+        assert.equal(loaded.session.messages[1].content.length, 70000, "returned detail and precache agree");
+        assert.equal(f.runtime.sessionTranscriptCache.get("old")[1].content.length, 70000);
+      }
+      const back = f.get().selectSession("old"); pending.resolve(response); await back;
+      for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+        assert.equal(state.messages[1].content.length, 70000, "no short publication before final commit");
+        assert.equal(Boolean(state.transcriptViews.old), withView);
+        const visible = transcriptViewMessages(state.messages, state.transcriptViews.old);
+        assert.equal(visible.some(row => row.id === "reading-old"), withView);
+      }
+      assert.deepEqual(f.get().messages.map(row => row.id), rows.map(row => row.id), "same-text rows remain distinct; canonical count stays bounded");
+      assert.equal(f.get().messages[1].displayTruncated, false);
+      assert.equal(f.get().messages[1].model, "latest", "only body and truncation flag come from hydration");
+      assert.equal(incoming[1].displayTruncated, true, "API payload is not mutated");
+      assert.equal(f.reads.length, prefetch ? 3 : 2, "no extra history request");
+    });
+  }
+}
+
+for (const variant of ["delete", "edit", "revision", "role", "createdAt", "streaming", "mismatch", "already-preview", "window", "no-window"]) {
+  test(`warm preview rejects unproven hydration: ${variant}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const full = { ...message("reply"), role: "assistant", status: "complete",
+      createdAt: "2026-01-01T00:00:00Z", activeRevision: 1, content: "x".repeat(70000),
+      ...(variant === "already-preview" ? { displayTruncated: true } : {}) };
+    const prompt = message("prompt");
+    f.set({ runningSessions: {}, messages: [prompt, full], sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+    f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt],
+      messageStart: 80, hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    const awayRequest = f.request("a");
+    const away = f.get().selectSession("a"); awayRequest.resolve(detail("a")); await away;
+    const preview = { ...full, content: full.content.slice(0, 65536), displayTruncated: true };
+    if (variant === "edit") { preview.content = "edited"; preview.displayTruncated = false; }
+    if (variant === "revision") preview.activeRevision = 2;
+    if (variant === "role") preview.role = "user";
+    if (variant === "createdAt") preview.createdAt = "2026-02-01T00:00:00Z";
+    if (variant === "streaming") preview.status = "streaming";
+    if (variant === "mismatch") preview.content = "different prefix";
+    const incoming = variant === "delete" ? [prompt] : [prompt, preview];
+    const pending = f.request("old"), back = f.get().selectSession("old");
+    pending.resolve({ session: { ...summary("old"), messages: incoming, hasMoreBefore: true,
+      ...(variant === "no-window" ? {} : { messageStart: variant === "window" ? 99 : 100 }) } });
+    await back;
+    assert.deepEqual(f.get().messages, incoming, "incoming rows and metadata remain authoritative");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), incoming);
+    assert.equal(f.get().transcriptViews.old, undefined, "real rewrite/deletion still retires history");
+  });
+}
+
+
+// Rust truncate_display_text counts Unicode scalar values, including the marker.
+const hostDisplayMarker = "\n\n[truncated for display; the full content remains in the transcript]";
+const hostPreview = (body, limit = 65536) => Array.from(body).slice(0, limit - hostDisplayMarker.length).join("") + hostDisplayMarker;
+for (const variant of ["ascii", "unicode", "nonprefix", "marker-only", "revision", "revision-root", "missing-root", "partial-marker", "tool", "tool-bare", "native-tool", "tool-fields", "thinking", "empty-thinking", "error"]) {
+  test(`warm Host-marked preview: ${variant}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const full = { ...message("reply"), role: "assistant", status: "complete", activeRevision: 1, revisionRootId: "root-original",
+      createdAt: "2026-01-01T00:00:00Z", content: (variant === "unicode" ? "🙂" : "x").repeat(70000) };
+    if (variant === "native-tool") full.role = "tool";
+    const prompt = message("prompt");
+    f.set({ runningSessions: {}, messages: [prompt, full], sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+    f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt], messageStart: 80,
+      hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    const other = f.request("a"), away = f.get().selectSession("a"); other.resolve(detail("a")); await away;
+    const preview = { ...full, content: hostPreview(full.content), displayTruncated: true };
+    assert.equal(Array.from(preview.content).length, 65536, "Host limit includes complete marker and counts Unicode scalars");
+    if (variant === "nonprefix") preview.content = "not the body" + hostDisplayMarker;
+    if (variant === "marker-only") preview.content = hostDisplayMarker;
+    if (variant === "revision") preview.activeRevision = 2;
+    if (variant === "revision-root") preview.revisionRootId = "root-replaced";
+    if (variant === "missing-root") delete preview.revisionRootId;
+    if (variant === "partial-marker") preview.content = preview.content.slice(0, -1);
+    if (variant.startsWith("tool")) preview.toolCalls = [{ id: "tool", name: "read", args: "preview args", result: "preview result" }];
+    if (variant === "tool-bare") preview.content = full.content.slice(0, 65536);
+    if (variant === "native-tool" || variant === "tool-fields") {
+      delete preview.toolCalls;
+      preview.toolArgs = { path: "preview" };
+      preview.toolResult = { content: "preview result" };
+      preview.content = full.content.slice(0, 65536);
+    }
+    if (variant === "thinking") preview.thinking = "preview thinking" + hostDisplayMarker;
+    if (variant === "empty-thinking") preview.thinking = "";
+    if (variant === "error") preview.error = { message: "preview error" };
+    const pending = f.request("old"), back = f.get().selectSession("old");
+    pending.resolve({ session: { ...summary("old"), messages: [prompt, preview], messageStart: 100, hasMoreBefore: true } });
+    await back;
+    const bodyMatches = !["nonprefix", "marker-only", "revision", "revision-root", "missing-root", "partial-marker"].includes(variant);
+    if (bodyMatches) {
+      const otherFieldsNeedHydration = variant !== "ascii" && variant !== "unicode";
+      const expected = { ...preview, content: full.content, displayTruncated: otherFieldsNeedHydration };
+      assert.deepEqual(f.get().messages[1], expected, "restore only body; incoming metadata and other-field hydration remain authoritative");
+      assert.ok(f.get().transcriptViews.old, "legal Host preview is not a rewrite");
+      assert.deepEqual(f.runtime.sessionTranscriptCache.get("old")[1], expected);
+      // A body restored while the aggregate flag remains true must also survive
+      // the next page read; the flag alone is not body completeness provenance.
+      const againRequest = f.request("old"), again = f.get().selectSession("old");
+      againRequest.resolve({ session: { ...summary("old"), messages: [prompt, preview], messageStart: 100, hasMoreBefore: true } });
+      await again;
+      assert.deepEqual(f.get().messages[1], expected);
+      assert.ok(f.get().transcriptViews.old);
+    } else {
+      assert.deepEqual(f.get().messages[1], preview, "unproven identity/body remains authoritative");
+      assert.equal(f.get().messages[1].displayTruncated, true);
+      assert.equal(f.get().transcriptViews.old, undefined, "real rewrite retires reading history");
+    }
+  });
+}
+
+for (const change of ["same", "append", "revision", "delete"]) {
+  test(`warm multipage A-B-A revalidation: ${change}`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const rows = Array.from({ length: 30 }, (_, i) => [
+      { ...message(`u${i}`), status: "complete", activeRevision: 1 },
+      { ...message(`a${i}`), role: "assistant", status: "complete", activeRevision: 1 },
+    ]).flat();
+    f.set({ runningSessions: {}, messages: rows.slice(40),
+      sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push({ id, ...options });
+      return { session: { ...summary(id), messages: rows.slice(options.messageBefore - 20, options.messageBefore),
+        messageStart: options.messageBefore - 20, hasMoreBefore: options.messageBefore > 20 } };
+    };
+    await reading.loadTranscriptPage("old", "before");
+    await reading.loadTranscriptPage("old", "before");
+    const loaded = f.get().transcriptViews.old;
+    assert.equal(loaded.messageStart, 0);
+    assert.equal(loaded.hasMoreBefore, false);
+    f.api.getSession = async (id, options) => {
+      calls.push({ id, ...options });
+      return detail(id);
+    };
+    await f.get().selectSession("a");
+    const pending = deferredPromise();
+    f.api.getSession = (id, options) => { calls.push({ id, ...options }); return pending.promise; };
+    const start = f.snapshots.length;
+    const back = f.get().selectSession("old");
+    assert.equal(f.get().activeSessionId, "old");
+    assert.equal(f.get().transcriptViews.old, loaded, "reuse the loaded reading range during deferred revalidation");
+    const warmLoading = f.get().selectingSessionId;
+    const fresh = rows.slice(change === "append" ? 42 : 40).map(row => ({ ...row }));
+    if (change === "append") fresh.push(message("new-user"), { ...message("new-answer"), role: "assistant" });
+    if (change === "revision") fresh[2].activeRevision = 2;
+    if (change === "delete") fresh.splice(2, 1);
+    // Deliberately unchanged summary: it is not proof that a page is fresh.
+    pending.resolve({ session: { ...summary("old"), messages: fresh,
+      messageStart: change === "append" ? 42 : 40, hasMoreBefore: true } });
+    await back;
+    const visible = state => transcriptViewMessages(state.messages, state.transcriptViews.old);
+    if (change === "same" || change === "append") {
+      for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+        assert.ok(visible(state).length >= rows.length, "a verified latest page must never discard loaded history");
+        assert.equal(state.transcriptViews.old?.messageStart, 0);
+        assert.equal(state.transcriptViews.old?.hasMoreBefore, false);
+        assert.equal(state.transcriptViews.old?.loading, null);
+      }
+      assert.deepEqual(visible(f.get()).map(row => row.id), [...rows, ...(change === "append" ? fresh.slice(-2) : [])].map(row => row.id));
+      await reading.loadTranscriptPage("old", "before");
+      assert.equal(calls.length, 4, "two explicit history reads, B and one background A read; no repeat pagination");
+      assert.equal(warmLoading, undefined, "warm selection is ready, not a second foreground load");
+    } else {
+      assert.equal(f.get().transcriptViews.old, undefined, "authoritative rewrite retires old reading snapshots");
+      assert.deepEqual(visible(f.get()), fresh);
+      assert.equal(warmLoading, undefined, "warm selection is ready, not a second foreground load");
+    }
+    assert.ok(calls.every(call => call.historyByteBudget === undefined && call.historyRecordBudget === undefined));
+    assert.equal(calls.at(-1).conversationLimit, 10);
+  });
+}
+
+for (const change of ["append", "revision", "delete"]) {
+  test(`late warm detail cannot overwrite a newer local ${change}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const rows = [message("prompt"), { ...message("reply"), role: "assistant", status: "complete" }];
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 20, hasMoreBefore: true } } });
+    const pending = f.request("old");
+    const back = f.get().selectSession("old");
+    const newer = change === "append" ? [...rows, message("new")]
+      : change === "delete" ? rows.slice(0, 1) : [rows[0], { ...rows[1], activeRevision: 2 }];
+    f.set({ messages: newer });
+    pending.resolve({ session: { ...summary("old"), messages: rows, messageStart: 20, hasMoreBefore: true } });
+    await back;
+    assert.deepEqual(f.get().messages, newer);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), newer);
+  });
+}
+
+for (const rewrite of [false, true]) {
+  test(`in-flight history page ownership across warm revalidation (rewrite=${rewrite})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const rows = Array.from({ length: 20 }, (_, i) => message(`row${i}`));
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const page = deferredPromise(), latest = deferredPromise();
+    const calls = [];
+    f.api.getSession = (id, options) => {
+      calls.push({ id, ...options });
+      if (id === "a") return Promise.resolve(detail(id));
+      return options.messageBefore === undefined ? latest.promise : page.promise;
+    };
+    const paging = reading.loadTranscriptPage("old", "before");
+    const owner = f.get().transcriptViews.old.pageRequest;
+    await f.get().selectSession("a");
+    const back = f.get().selectSession("old");
+    const fresh = [...rows.slice(2), message("new-tail")];
+    if (rewrite) fresh[2] = { ...fresh[2], activeRevision: 2 };
+    latest.resolve({ session: { ...summary("old"), messages: fresh, messageStart: 42, hasMoreBefore: true } });
+    await back;
+    assert.equal(f.get().transcriptViews.old?.pageRequest, rewrite ? undefined : owner);
+    page.resolve({ session: { ...summary("old"), messages: [message("earlier")], messageStart: 20, hasMoreBefore: true } });
+    await paging;
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const visible = transcriptViewMessages(f.get().messages, f.get().transcriptViews.old);
+    assert.equal(visible.some(row => row.id === "earlier"), !rewrite);
+    assert.equal(f.get().transcriptViews.old?.messageStart, rewrite ? undefined : 20);
+    assert.equal(calls.filter(call => call.messageBefore !== undefined).length, 1);
+  });
+}
+
+for (const change of ["append", "revision", "delete"]) {
+  test(`background fresh page before warm reveal: ${change}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const rows = Array.from({ length: 20 }, (_, i) => message(`row${i}`));
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } },
+      transcriptViews: { old: { messages: [message("earlier"), ...rows], messageStart: 20,
+        hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    f.api.getSession = async id => detail(id);
+    await f.get().selectSession("a");
+    const fresh = change === "append" ? [...rows.slice(2), message("new-tail")]
+      : change === "delete" ? rows.slice(0, -1) : rows.map((row, i) => i === 3 ? { ...row, activeRevision: 2 } : row);
+    f.api.getSession = async id => ({ session: { ...summary(id), messages: fresh,
+      messageStart: change === "append" ? 42 : 40, hasMoreBefore: true } });
+    await f.runtime.loadSessionDetail("old", { conversationLimit: 10 });
+    const start = f.snapshots.length;
+    await f.get().selectSession("old");
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+      const visible = transcriptViewMessages(state.messages, state.transcriptViews.old);
+      assert.deepEqual(visible.map(row => row.id), (change === "append"
+        ? [message("earlier"), ...rows, message("new-tail")] : fresh).map(row => row.id));
+    }
+  });
+}

@@ -18,8 +18,7 @@ import {
   workPanelTabReorderShouldArm,
 } from "../../lib/work-panel-tab-reorder";
 import {
-  readScrollPadding,
-  tabScrollPosition,
+  observeActiveTabScroll,
 } from "../../lib/work-panel-tab-scroll";
 import {
   isKnownWorkPanelTab,
@@ -36,9 +35,9 @@ import type { IconProps } from "../icons";
 import {
   IconBot,
   IconChevronLeft,
+  IconChevronRight,
   IconClose,
   IconDiff,
-  IconBranch,
   IconFileText,
   IconGlobe,
   IconPanelMaximize,
@@ -49,14 +48,14 @@ import {
 import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { PluginViewTab } from "./PluginViewTab";
-import { GitWorkspacePanel } from "./GitWorkspacePanel";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import {
   MAIN_PANE_MIN_WIDTH,
-  WORK_PANEL_COMPACT_MIN_WIDTH,
+  WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
   clampWorkPanelWidth,
+  shouldCollapseWorkPanel,
   workPanelLayout,
   workPanelResetWidth,
   workPanelWidthBounds,
@@ -66,7 +65,6 @@ const TAB_ICONS = {
   new: IconPlus,
   review: IconDiff,
   file: IconFileText,
-  git: IconBranch,
   plugin: IconPlug,
 } as const;
 
@@ -74,7 +72,6 @@ type WorkPanelResizeState = {
   pointerId: number;
   startClientX: number;
   startWidth: number;
-  minimumWidth: number;
   currentWidth: number;
   frame: number;
 };
@@ -142,7 +139,6 @@ function tabLabel(
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
   if (tab.kind === "new") return t("panel.new.title");
-  if (tab.kind === "git") return t("project.gitTitle");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
   return path.split("/").filter(Boolean).pop() || t("panel.tabs.file");
@@ -177,12 +173,6 @@ function workPanelTools(
 ): WorkPanelTool[] {
   // Host-owned tools stay next to plugin-contributed views in the launcher.
   return [
-    {
-      id: "git",
-      tab: toolWorkPanelTab("git"),
-      label: t("project.gitTitle"),
-      icon: IconBranch,
-    },
     {
       id: "review",
       tab: toolWorkPanelTab("review"),
@@ -290,6 +280,7 @@ export function WorkPanel({
   const panelResizeState = useRef<WorkPanelResizeState | null>(null);
   const tabReorderState = useRef<WorkPanelTabReorderState | null>(null);
   const tabStripRef = useRef<HTMLDivElement | null>(null);
+  const [tabOverflow, setTabOverflow] = useState({ left: false, right: false });
   const suppressTabClickRef = useRef(false);
   const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const newTabButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -321,11 +312,7 @@ export function WorkPanel({
     };
   }, []);
 
-  const requestedPanelWidth = panelDragWidth ?? width;
-  const panelMinimum =
-    requestedPanelWidth < WORK_PANEL_MIN_WIDTH
-      ? WORK_PANEL_COMPACT_MIN_WIDTH
-      : WORK_PANEL_MIN_WIDTH;
+  const requestedPanelWidth = clampWorkPanelWidth(panelDragWidth ?? width);
   // The first render can precede ResizeObserver's first notification. Use a
   // conservative shell estimate for that frame; the measured width takes over
   // before a user can interact with the divider.
@@ -349,6 +336,15 @@ export function WorkPanel({
   useLayoutEffect(() => {
     if (!exiting && layout.shouldCollapseSidebar) onAutoCollapseSidebar?.();
   }, [exiting, layout.shouldCollapseSidebar, onAutoCollapseSidebar]);
+
+  useLayoutEffect(() => {
+    // Let the sidebar finish yielding its width before evaluating the dock's
+    // final budget. A window too narrow for both columns closes the dock.
+    if (!requestedOpen || exiting || maximized || sidebarExiting || layout.shouldCollapseSidebar) return;
+    if (!shouldCollapseWorkPanel(renderPanelWidth)) return;
+    setWidth(Math.max(WORK_PANEL_DEFAULT_WIDTH, width));
+    onClose?.();
+  }, [requestedOpen, exiting, maximized, sidebarExiting, layout.shouldCollapseSidebar, renderPanelWidth, width, setWidth, onClose]);
 
   useEffect(() => {
     if (isResizing) {
@@ -397,26 +393,28 @@ export function WorkPanel({
     const strip = tabStripRef.current;
     const tab = tabButtonRefs.current[activeTabId]?.parentElement;
     if (!strip || !tab) return;
-    // Keep the close button inside the strip's own scrollport. Measuring with a
-    // rect difference matters: `tab.offsetLeft` is relative to the positioned
-    // `.work-panel` ancestor, not to this unpositioned strip, so the old maths
-    // was off by the resize handle and header inset and left the last tab
-    // clipped. `scrollIntoView` is still wrong here - it can scroll the whole
-    // shell when the dock is narrow.
-    const stripRect = strip.getBoundingClientRect();
-    const tabRect = tab.getBoundingClientRect();
-    const { insetStart, insetEnd } = readScrollPadding(getComputedStyle(strip));
-    const next = tabScrollPosition({
-      tabLeft: tabRect.left - stripRect.left + strip.scrollLeft,
-      tabWidth: tabRect.width,
-      scrollLeft: strip.scrollLeft,
-      clientWidth: strip.clientWidth,
-      scrollWidth: strip.scrollWidth,
-      insetStart,
-      insetEnd,
-    });
-    if (next !== null) strip.scrollLeft = next;
+    // Observe after layout instead of forcing another document-wide layout in
+    // the session-switch commit. Initial observation also handles a new active
+    // tab of the same size; disconnect fences callbacks from a departed tab.
+    return observeActiveTabScroll(strip, tab);
   }, [activeTabId, tabOrderKey]);
+
+  useLayoutEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+    const update = () => {
+      const left = strip.scrollLeft > 1;
+      const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      setTabOverflow(previous => previous.left === left && previous.right === right
+        ? previous : { left, right });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    for (const tab of strip.children) observer.observe(tab);
+    strip.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => { observer.disconnect(); strip.removeEventListener("scroll", update); };
+  }, [tabOrderKey, subagentPanel]);
 
   const finishTabReorder = useCallback(
     (keepClickSuppressed = false) => {
@@ -725,40 +723,45 @@ export function WorkPanel({
   const onPanelResizeStart = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       // While maximized there is no second column to trade width with.
-      if (maximized) return;
+      if (maximized || exiting) return;
       if (event.button !== 0 || panelResizeState.current) return;
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.focus({ preventScroll: true });
-      const startWidth = clampWorkPanelWidth(renderPanelWidth, panelMinimum);
+      const startWidth = clampWorkPanelWidth(renderPanelWidth);
       panelResizeState.current = {
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startWidth,
-        minimumWidth: panelMinimum,
         currentWidth: startWidth,
         frame: 0,
       };
       setPanelDragWidth(startWidth);
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [maximized, panelMinimum, renderPanelWidth],
+    [exiting, maximized, renderPanelWidth],
   );
 
   const onPanelResizeMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const drag = panelResizeState.current;
     if (drag?.pointerId !== event.pointerId) return;
-    drag.currentWidth = clampWorkPanelWidth(
-      drag.startWidth + drag.startClientX - event.clientX,
-      drag.minimumWidth,
-    );
+    const nextWidth = drag.startWidth + drag.startClientX - event.clientX;
+    if (shouldCollapseWorkPanel(nextWidth)) {
+      // End capture and cancel its pending frame before closing. Late pointer
+      // events must not persist a tiny width or reopen the outgoing dock.
+      finishPanelResize(event.currentTarget, event.pointerId, true);
+      setWidth(Math.max(WORK_PANEL_DEFAULT_WIDTH, drag.currentWidth));
+      onClose?.();
+      return;
+    }
+    drag.currentWidth = nextWidth;
     if (drag.frame) return;
     drag.frame = requestAnimationFrame(() => {
       if (panelResizeState.current !== drag) return;
       drag.frame = 0;
       setPanelDragWidth(drag.currentWidth);
     });
-  }, []);
+  }, [finishPanelResize, onClose, setWidth]);
 
   const onPanelResizeCommit = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -793,12 +796,9 @@ export function WorkPanel({
         return;
       }
       // While maximized there is no second column to trade width with.
-      if (maximized) return;
+      if (maximized || exiting) return;
       const step = event.shiftKey ? 32 : 16;
-      const { minimum, maximum } = workPanelWidthBounds(
-        panelMinimum,
-        layout.maxPanelWidth,
-      );
+      const { minimum, maximum } = workPanelWidthBounds(layout.maxPanelWidth);
       let nextWidth: number | null = null;
       if (event.key === "ArrowLeft") nextWidth = renderPanelWidth + step;
       else if (event.key === "ArrowRight") nextWidth = renderPanelWidth - step;
@@ -806,28 +806,32 @@ export function WorkPanel({
       else if (event.key === "End") nextWidth = maximum;
       if (nextWidth === null) return;
       event.preventDefault();
-      setWidth(clampWorkPanelWidth(nextWidth, minimum));
+      if (shouldCollapseWorkPanel(nextWidth)) {
+        setWidth(Math.max(WORK_PANEL_DEFAULT_WIDTH, renderPanelWidth));
+        onClose?.();
+        return;
+      }
+      setWidth(clampWorkPanelWidth(nextWidth));
     },
-    [finishPanelResize, layout.maxPanelWidth, maximized, panelMinimum, renderPanelWidth, setWidth],
+    [exiting, finishPanelResize, layout.maxPanelWidth, maximized, renderPanelWidth, setWidth, onClose],
   );
 
   /**
-   * Double-click reset: the default width, kept inside the same live bounds
-   * the keyboard path uses, so a reset never breaches the MainChat floor or
-   * reopens a compact panel wider than the window allows.
+   * Double-click restores the shared usable width. If the window cannot fit
+   * both columns, the layout effect collapses the dock instead.
    */
   const onPanelResizeReset = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       // While maximized there is no second column to trade width with.
-      if (maximized) return;
+      if (maximized || exiting) return;
       // A gesture that is still open (a second pointer) must not overwrite the
       // reset when it is finally released.
       const drag = panelResizeState.current;
       if (drag) finishPanelResize(event.currentTarget, drag.pointerId, true);
       setPanelDragWidth(null);
-      setWidth(workPanelResetWidth(panelMinimum, layout.maxPanelWidth));
+      setWidth(workPanelResetWidth());
     },
-    [finishPanelResize, layout.maxPanelWidth, maximized, panelMinimum, setWidth],
+    [exiting, finishPanelResize, maximized, setWidth],
   );
 
   const activePluginView =
@@ -877,14 +881,8 @@ export function WorkPanel({
         role="separator"
         aria-orientation="vertical"
         aria-label={t("panel.resize")}
-        aria-valuemin={Math.min(
-          panelMinimum,
-          Math.max(WORK_PANEL_COMPACT_MIN_WIDTH, layout.maxPanelWidth),
-        )}
-        aria-valuemax={Math.max(
-          Math.min(panelMinimum, layout.maxPanelWidth),
-          layout.maxPanelWidth,
-        )}
+        aria-valuemin={WORK_PANEL_MIN_WIDTH}
+        aria-valuemax={Math.max(WORK_PANEL_MIN_WIDTH, layout.maxPanelWidth)}
         aria-valuenow={Math.round(panelDragWidth ?? renderPanelWidth)}
         aria-disabled={maximized || undefined}
         data-maximized={maximized ? "true" : undefined}
@@ -900,16 +898,22 @@ export function WorkPanel({
       <div className="work-panel-viewport">
       <div className="work-panel-main">
         <header className="work-panel-header">
-          <div className="work-panel-tab-strip-wrap no-drag">
+          <div
+            className="work-panel-tab-strip-wrap no-drag"
+            data-overflow-left={tabOverflow.left || undefined}
+            data-overflow-right={tabOverflow.right || undefined}
+          >
             {subagentPanel ? (
               <div className="work-panel-subagent-heading" aria-label={t("panel.subagent")}>
                 <IconBot size={15} />
                 <span>{t("panel.subagent")}</span>
               </div>
             ) : (
+              <>
               <div
                 ref={tabStripRef}
                 className="work-panel-tab-strip"
+                data-multiple={tabs.length > 1 ? "true" : undefined}
                 role="tablist"
                 aria-label={t("panel.tabsLabel")}
                 onWheel={onTabStripWheel}
@@ -919,7 +923,7 @@ export function WorkPanel({
                     tab.kind === "plugin" && tab.resource === "pi.browser/browser";
                   const selected = tab.id === activeTabId;
                   const agentConnected = isBrowserTab && tab.agentConnected === true;
-                  const agentLabel = "AI 已连接，你仍可手动操作";
+                  const agentLabel = t("panel.browserAgentActive");
                   const label = tabLabel(
                     tab,
                     t,
@@ -1012,6 +1016,29 @@ export function WorkPanel({
                   );
                 })}
               </div>
+              {tabOverflow.left && (
+                <TooltipButton
+                  className="work-panel-tab-scroll work-panel-tab-scroll-back"
+                  tooltip={t("panel.scrollTabsLeft")}
+                  ariaLabel={t("panel.scrollTabsLeft")}
+                  onClick={() => {
+                    const strip = tabStripRef.current;
+                    if (strip) strip.scrollLeft -= Math.max(48, strip.clientWidth * 0.8);
+                  }}
+                ><IconChevronLeft size={14} /></TooltipButton>
+              )}
+              {tabOverflow.right && (
+                <TooltipButton
+                  className="work-panel-tab-scroll work-panel-tab-scroll-forward"
+                  tooltip={t("panel.scrollTabsRight")}
+                  ariaLabel={t("panel.scrollTabsRight")}
+                  onClick={() => {
+                    const strip = tabStripRef.current;
+                    if (strip) strip.scrollLeft += Math.max(48, strip.clientWidth * 0.8);
+                  }}
+                ><IconChevronRight size={14} /></TooltipButton>
+              )}
+              </>
             )}
           </div>
           <div className="work-panel-actions no-drag">
@@ -1089,17 +1116,6 @@ export function WorkPanel({
               aria-labelledby={`work-panel-tab-${activeTab.id}`}
             >
               <FilesTab />
-            </div>
-          )}
-          {!subagentPanel && activeTab?.kind === "git" && (
-            <div
-              key={activeTab.id}
-              id={`work-panel-surface-${activeTab.id}`}
-              className="work-panel-tabpane"
-              role="tabpanel"
-              aria-labelledby={`work-panel-tab-${activeTab.id}`}
-            >
-              <GitWorkspacePanel />
             </div>
           )}
           {!subagentPanel &&

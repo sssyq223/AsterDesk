@@ -50,7 +50,7 @@ test("footer sits on the sidebar content grid without a hairline", () => {
   assert.match(globalStyles, /\.footer-settings\s*\{[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*font-weight:\s*var\(--font-weight-normal\);/s);
 });
 
-test("footer action buttons share the notification trigger's hit target", () => {
+test("footer theme icon keeps a compact hit target", () => {
   const block = globalStyles.match(/\.footer-action\s*\{[^}]+\}/)?.[0] ?? "";
   assert.match(block, /width:\s*32px/);
   assert.match(block, /height:\s*32px/);
@@ -61,6 +61,7 @@ test("footer contains settings and day/night controls without a version chip", (
   assert.doesNotMatch(sidebarSource, /const update = useUpdateState\(\)/);
   assert.doesNotMatch(sidebarSource, /footer-build/);
   assert.match(sidebarSource, /data-nav="theme-toggle"/);
+  assert.doesNotMatch(sidebarSource, /<span>\{t\("settings\.theme"\)\}<\/span>/);
   assert.match(sidebarSource, /<IconSettings size=\{15\}/);
   assert.match(sidebarSource, /<span>\{t\("nav\.settings"\)\}<\/span>/);
   assert.doesNotMatch(globalStyles, /\.footer-build\s*\{/);

@@ -1,3 +1,4 @@
+import { notificationFailureBody } from "../lib/notification-copy";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
 import { MEMORY_CONFIRM_EVENT, type MemoryConfirmationTarget } from "../lib/memory-notification";
 import { useMemoryNotifications } from "../features/app/useMemoryNotifications";
@@ -71,8 +72,7 @@ export function NotificationCenter({
 }) {
   const { t, i18n } = useTranslation();
   const storedNotifications = useAppStore((state) => state.notifications);
-  // Successful completions are hidden here; they still drive the sidebar
-  // outcome badge and native notifications from the unfiltered store.
+  // Ordinary successes stay hidden; assistant work reports need explicit attention.
   const notifications = useMemo(
     () => inboxNotifications(storedNotifications),
     [storedNotifications],
@@ -100,7 +100,7 @@ export function NotificationCenter({
     return () => window.removeEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
   }, []);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [toolbarBusy, setToolbarBusy] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -147,21 +147,24 @@ export function NotificationCenter({
 
   useEffect(() => {
     if (!open) return;
-    setBusy(true);
+    let active = true;
+    // Cached rows remain actionable while the Host refresh is pending. Focus
+    // once on opening, never when a delayed refresh eventually completes.
+    const frame = requestAnimationFrame(() => {
+      const popover = popoverRef.current;
+      const target = popover?.querySelector<HTMLButtonElement>(".notification-item.unread")
+        ?? popover?.querySelector<HTMLButtonElement>(".notification-item")
+        ?? popover?.querySelector<HTMLButtonElement>(".notification-filter.active");
+      target?.focus();
+    });
     void refreshNotifications()
-      .catch(() =>
-        showToast(t("notifications.actionFailed"), { variant: "error" }),
-      )
-      .finally(() => {
-        setBusy(false);
-        requestAnimationFrame(() => {
-          popoverRef.current
-            ?.querySelector<HTMLButtonElement>(
-              ".notification-item.unread, .notification-item, .notification-filter.active",
-            )
-            ?.focus();
-        });
+      .catch(() => {
+        if (active) showToast(t("notifications.actionFailed"), { variant: "error" });
       });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
   }, [open, refreshNotifications, showToast, t]);
 
   useEffect(() => {
@@ -214,14 +217,14 @@ export function NotificationCenter({
   };
 
   const runToolbarAction = async (action: () => Promise<void>) => {
-    setBusy(true);
+    setToolbarBusy(true);
     try {
       await action();
       focusActiveFilter();
     } catch {
       showToast(t("notifications.actionFailed"), { variant: "error" });
     } finally {
-      setBusy(false);
+      setToolbarBusy(false);
     }
   };
 
@@ -299,7 +302,7 @@ export function NotificationCenter({
                 className="notification-action"
                 tooltip={t("notifications.markAllRead")}
                 ariaLabel={t("notifications.markAllRead")}
-                disabled={busy || unreadCount === 0}
+                disabled={toolbarBusy || unreadCount === 0}
                 onClick={() => void runToolbarAction(markAllNotificationsRead)}
               >
                 <IconCheckCheck size={15} aria-hidden />
@@ -309,7 +312,7 @@ export function NotificationCenter({
                 className="notification-action"
                 tooltip={t("notifications.clearAll")}
                 ariaLabel={t("notifications.clearAll")}
-                disabled={busy || notifications.length === 0}
+                disabled={toolbarBusy || notifications.length === 0}
                 onClick={() => void runToolbarAction(clearNotifications)}
               >
                 <IconTrash size={15} aria-hidden />
@@ -340,19 +343,16 @@ export function NotificationCenter({
               {visibleNotifications.map((notification) => {
                 const memory = notification.kind === "memory.pending";
                 const failed = notification.kind === "task.failed";
+                const report = Boolean(notification.assistantReport);
                 const sessionTitle = notification.sessionTitle || t("chat.untitledTask");
-                const title = memory ? t("chat.memoryTool.pending", { scope: t("chat.memoryTool.scope.global") }) : t(
+                const title = report ? t("notifications.assistantReport") : memory ? t("chat.memoryTool.pending", { scope: t("chat.memoryTool.scope.global") }) : t(
                   failed
                     ? "notifications.failedTitle"
                     : "notifications.completedTitle",
                   { sessionTitle },
                 );
-                const body = memory ? notification.memoryTitle || t("chat.memoryTool.notificationBody") : failed
-                  ? notification.errorCode
-                    ? t("notifications.failedBodyWithCode", {
-                        code: notification.errorCode,
-                      })
-                    : t("notifications.failedBody")
+                const body = report ? t("notifications.assistantReportBody") : memory ? notification.memoryTitle || t("chat.memoryTool.notificationBody") : failed
+                  ? notificationFailureBody(t, notification.errorCode)
                   : t("notifications.completedBody");
                 return (
                   <li key={notification.id}>
@@ -360,14 +360,13 @@ export function NotificationCenter({
                       type="button"
                       className={`notification-item ${notification.readAt ? "" : "unread"}`}
                       data-notification-id={notification.id}
-                      disabled={busy}
                       onClick={() => void activateNotification(notification)}
                     >
                       <span
                         className={`notification-kind-icon ${failed ? "failed" : ""}`}
                         aria-hidden
                       >
-                        {memory ? (<IconLightbulb size={17} />) : failed ? (
+                        {report ? (<IconBell size={17} />) : memory ? (<IconLightbulb size={17} />) : failed ? (
                           <IconCircleAlert size={17} />
                         ) : (
                           <IconCircleCheck size={17} />

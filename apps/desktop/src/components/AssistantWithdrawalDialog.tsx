@@ -58,7 +58,7 @@ function AssistantWithdrawalDialog({ target, onClose }: { target: Target; onClos
     finally { inFlight.current = false; setBusy(false); }
   };
   return createPortal(<div className="overlay" onClick={close} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}>
-    <section ref={ref} className="dialog session-rename-dialog" role="alertdialog" aria-modal="true" aria-labelledby={id + "-title"} aria-describedby={id + "-description"} tabIndex={-1}
+    <section ref={ref} className="dialog session-rename-dialog" role="alertdialog" aria-modal="true" aria-labelledby={id + "-title"} aria-describedby={blockedReason || error ? id + "-notice" : id + "-description"} tabIndex={-1}
       onClick={event => event.stopPropagation()} onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
         if (event.key === "Tab") {
@@ -70,8 +70,10 @@ function AssistantWithdrawalDialog({ target, onClose }: { target: Target; onClos
         }
       }}>
       <h2 id={id + "-title"} className="session-rename-dialog-title">{blockedReason ? "暂时无法撤回" : "撤回最近一轮？"}</h2>
-      <p id={id + "-description"} className="session-rename-dialog-description">移除最近一次提问及其后的回复。不会撤销任务、文件操作或已保存的记忆。撤回后可以重新提问。</p>
-      {blockedReason || error ? <p role="alert">{blockedReason || error}</p> : null}
+      {/* A blocked dialog explains why in the notice below; the withdrawal
+       * description would otherwise promise an action this state cannot take. */}
+      {blockedReason || error ? null : <p id={id + "-description"} className="session-rename-dialog-description">移除最近一次提问及其后的回复。不会撤销任务、文件操作或已保存的记忆。撤回后可以重新提问。</p>}
+      {blockedReason || error ? <p id={id + "-notice"} className="session-rename-dialog-notice" role="alert">{blockedReason || error}</p> : null}
       <div className="session-rename-dialog-actions">
         <Button variant="ghost" disabled={busy} onClick={close}>{blockedReason || error ? "关闭" : "取消"}</Button>
         {!blockedReason && !error && <Button disabled={busy || running} onClick={() => void confirm()}>{busy ? "正在撤回…" : "撤回最近一轮"}</Button>}

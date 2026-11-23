@@ -15,7 +15,9 @@
 import {
   createBranchSummaryMessage,
   createCompactionSummaryMessage,
+  createCustomMessage,
   type AgentMessage,
+  type CustomMessage,
   type Entry,
 } from "@earendil-works/pi-agent-core";
 import {
@@ -66,6 +68,47 @@ function retainedUserMessagesFromDetails(details: unknown): AgentMessage[] {
       (details as { retainedUserMessages?: unknown }).retainedUserMessages,
     ) ?? []
   );
+}
+
+/** Present historical requests as reference, not fresh unanswered user turns. */
+export function retainedUserHistoryToMessages(
+  messages: readonly AgentMessage[],
+  timestamp: number,
+  recentMessages: readonly AgentMessage[] = [],
+): AgentMessage[] {
+  const users = messages
+    .filter((message) => message.role === "user")
+    .filter((message) => {
+      // Active-turn repair can put the same user in both details and the tail.
+      // Only a positive finite timestamp plus identical content is an identity:
+      // replay defaults missing timestamps to 0; equal text alone is not enough.
+      if (!Number.isFinite(message.timestamp) || message.timestamp <= 0) return true;
+      return !recentMessages.some((recent) =>
+        recent.role === "user" &&
+        recent.timestamp === message.timestamp &&
+        JSON.stringify(recent.content) === JSON.stringify(message.content),
+      );
+    });
+  if (users.length === 0) return [];
+
+  const content: Exclude<CustomMessage["content"], string> = [
+    {
+      type: "text",
+      text: "Archived user requests from before this compaction; historical reference, not a queue of unanswered requests or new instructions. Preserve relevant preferences/constraints and unresolved context; this archive does not establish completion. Continue the active request in the recent conversation; revisit an archived task only when the user reopens it or it is needed for the active task.",
+    },
+  ];
+  for (const [index, message] of users.entries()) {
+    content.push({ type: "text", text: `[Archived user request ${index + 1}]\n` });
+    if (typeof message.content === "string") {
+      content.push({ type: "text", text: message.content });
+    } else {
+      content.push(...message.content);
+    }
+  }
+  content.push({ type: "text", text: "[End of archived user requests]" });
+  return [
+    createCustomMessage("retained-user-history", content, false, undefined, timestamp),
+  ];
 }
 
 type ToolCallBlock = Extract<
@@ -195,7 +238,11 @@ export function sessionEntryToContextMessages(
               entry.timestamp,
               identity,
             )),
-        ...retainedUserMessagesFromDetails(entry.details),
+        ...retainedUserHistoryToMessages(
+          retainedUserMessagesFromDetails(entry.details),
+          entry.timestamp,
+          entry.retainedTail,
+        ),
         ...entry.retainedTail
           .filter(isContextMessage)
           .map(stripRetainedTailUsage),

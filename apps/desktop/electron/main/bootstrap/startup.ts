@@ -1,3 +1,4 @@
+import { ensureWindowsNotificationShortcut } from "../notification-branding";
 import { app, BrowserWindow, Menu, safeStorage } from "electron";
 import {
   APP_NAME,
@@ -72,6 +73,7 @@ export type StartupState = {
 
 export type StartupDependencies = {
   hasSingleInstanceLock: boolean;
+  isolatedProfile: boolean;
   state: StartupState;
   dataDir: string;
   logger: Logger;
@@ -162,6 +164,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // create a window, a tray, or a child process on top of the running app.
     if (!hasSingleInstanceLock) return;
     applyDevelopmentBranding();
+    const notificationIdentity = ensureWindowsNotificationShortcut(deps.isolatedProfile);
+    if (notificationIdentity !== "skipped") {
+      logger.app("diagnostics", notificationIdentity === "failed" ? "warn" : "info", "notification.identity", {
+        data: { status: notificationIdentity },
+      });
+    }
     // Serve declared theme assets before the renderer can ask for one; the
     // scheme itself was reserved in `registerApplicationStartup`.
     installPluginAssetProtocol((pluginId, assetPath) =>

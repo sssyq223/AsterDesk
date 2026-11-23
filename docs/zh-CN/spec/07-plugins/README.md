@@ -5,9 +5,9 @@
 
 > 目录：`docs/spec/07-plugins`
 
-插件作者应该从面向任务开始
-【从零到一的开发指南】(../../plugin-development.md)。文档在
-该目录定义了规范性合同和实施边界。
+插件作者应从面向任务的
+[从零到一开发指南](/plugin-development) 开始阅读。本目录中的文档
+定义规范性契约与实现边界。
 
 | 文件 | 描述 |
 |---|---|
@@ -27,3 +27,4 @@
 | [14-plugin-roadmap.md](/zh-CN/spec/07-plugins/14-plugin-roadmap) | 插件路线图 |
 | [15-plugin-center.md](/zh-CN/spec/07-plugins/15-plugin-center) | 插件中心（发布侧） |
 | [16-trusted-extensions.md](/zh-CN/spec/07-plugins/16-trusted-extensions) | 受信任扩展（sidecar 内扩展面） |
+| [17-computer-use-capture.md](/zh-CN/spec/07-plugins/17-computer-use-capture) | Computer Use 窗口捕获与坐标验证 |

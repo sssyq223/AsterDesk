@@ -1,4 +1,4 @@
-# Assistant reuses ordinary session collaboration
+# ADR: Assistant reuses ordinary session collaboration
 
 - Status: Accepted implementation direction (user decision, 2026-10-27)
 - Scope: desktop assistant tool admission; existing session collaboration

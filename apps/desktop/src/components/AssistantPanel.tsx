@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AssistantRemindersPanel } from "./AssistantRemindersPanel";
 import { CentralDialog } from "./CentralDialog";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { api } from "../lib/api";
@@ -36,7 +37,7 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
     else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===event.currentTarget)){event.preventDefault();first.focus();}
   }} aria-labelledby="assistant-title" onCancel={e=>{e.preventDefault();if(!busyRef.current)onClose()}}>
   <header><div><h2 id="assistant-title">任务与汇报</h2><p>私人助理 · 任务管理</p></div><Button disabled={busy} onClick={onClose}>关闭</Button></header>
-  <div className="assistant-panel-body">
+  <div className="assistant-panel-body"><AssistantRemindersPanel enabled={!!snapshot?.primarySessionId} reminders={snapshot?.reminders ?? []} onChanged={async()=>setSnapshot(await api.assistantSnapshot())} />
    {error&&<p role="alert" className="assistant-error">{error}</p>}
    {snapshot&&!snapshot.available&&<p role="status">电脑后台暂不可用，任务记录仍保留，恢复后继续检查。</p>}
    <section className="assistant-panel-intro"><h3>交办工作</h3><p className="assistant-hint">在聊天中告诉助理你想做什么，由它安排和跟进。需要你确认时，任务提案会显示在这里。</p><Button variant="primary" disabled={busy} onClick={()=>void run(async()=>{const source=await api.assistantOpen();await navigate(source.sessionId)})}>打开助理会话</Button></section>

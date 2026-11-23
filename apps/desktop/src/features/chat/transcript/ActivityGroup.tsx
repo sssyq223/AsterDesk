@@ -1,3 +1,4 @@
+import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
 import { ActivityGroupView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
@@ -13,6 +14,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
+import { getToolSummaryKey } from "../../../lib/tool-display";
 import type {
   AgentActivity,
   AgentActivityAgent,
@@ -43,6 +46,10 @@ import {
 import {
   formatToolDuration,
   getBrowserToolAction,
+  getBrowserToolTitle,
+  getSessionTaskAction,
+  getProcessToolAction,
+  getBrowserElementLabel,
   getBrowserToolFavicon,
   getToolAction,
   getToolSummary,
@@ -73,6 +80,7 @@ import { ToolRow } from "./ToolRow";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { useAppStore } from "../../../stores/app-store";
 import { HostedSearchRow } from "./HostedSearchRow";
+import { ThinkingPreview, latestThinkingPreviewLine } from "./ThinkingPreview";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -112,18 +120,24 @@ function aggregateThinkingItems(items: readonly ActivityItem[]): ActivityItem[] 
   return aggregated;
 }
 
-export function activityItemDetail(item: ActivityItem): string {
+export function activityItemDetail(item: ActivityItem, t?: Translate): string {
   if (item.kind === "hostedSearch") return item.round.query ?? "";
   if (item.kind === "thinking") {
     // Latest thought line, so a collapsed header reads like a live ticker.
-    const lines = thinkingText(item.message)
-      .split("\n")
-      .map((line) => line.replace(/^#+\s*|\*\*/g, "").trim())
-      .filter(Boolean);
-    return lines[lines.length - 1] || "";
+    return latestThinkingPreviewLine(thinkingText(item.message));
   }
   if (lifecycleKindOf(item.message)) {
-    return delegationRosterSummary(delegationRoster(item.message));
+    return delegationRosterSummary(delegationRoster(item.message),
+      t ? (name) => subagentDisplayName(name, t) : undefined);
+  }
+  if (t && getToolAction(item.message.toolName) === "delegate" &&
+      getToolSummaryKey(item.message.toolName, item.message.toolArgs) === "agent") {
+    return subagentDisplayName(getToolSummaryValue(item.message.toolName, item.message.toolArgs), t);
+  }
+  if (getBrowserToolAction(item.message.toolName, item.message.toolArgs)) {
+    if (getBrowserToolTitle(item.message.toolName, item.message.toolArgs)) return "";
+    return getBrowserElementLabel(item.message.toolResult) ||
+      getToolSummary(item.message.toolName, item.message.toolArgs);
   }
   return getToolAction(item.message.toolName) === "run"
     ? getToolSummaryValue(item.message.toolName, item.message.toolArgs)
@@ -154,6 +168,25 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   }
   return actions;
 }
+function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
+  const memory = memoryToolDisplay(message, t);
+  if (memory) return memory.label;
+  const processAction = getProcessToolAction(message.toolName, message.toolArgs);
+  if (processAction) return t(`chat.${running ? "processActionRunning" : "processAction"}.${processAction}`);
+  const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
+  if (sessionAction) return t(`chat.${running ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`);
+  const browser = getBrowserToolAction(message.toolName, message.toolArgs);
+  if (browser) return (showPurpose && getBrowserToolTitle(message.toolName, message.toolArgs)) ||
+    t(`chat.${running ? "browserActionRunning" : "browserAction"}.${browser}`);
+  const action = getToolAction(message.toolName);
+  return t(running ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action]);
+}
+
+function toolBatchLabels(items: readonly ActivityItem[], running: boolean, t: Translate): string[] {
+  return [...new Set(items.flatMap((item) => item.kind === "tool"
+    ? [activityToolLabel(item.message, running, t, false)] : []))];
+}
+
 function waitingSubagentActionLabel(
   agent: AgentActivityAgent,
   t: Translate,
@@ -173,7 +206,7 @@ function waitingSubagentsLabel(
   const agents = activity.agents ?? [];
   if (agents.length === 1) {
     const action = waitingSubagentActionLabel(agents[0], t);
-    const named = t("chat.waitingForSubagentNamed", { name: agents[0].name });
+    const named = t("chat.waitingForSubagentNamed", { name: subagentDisplayName(agents[0].name, t) });
     return action ? `${named} · ${action}` : named;
   }
   const base = t("chat.waitingForSubagents", { count: activity.subagentCount });
@@ -181,7 +214,8 @@ function waitingSubagentsLabel(
   const details = agents
     .map((agent) => {
       const action = waitingSubagentActionLabel(agent, t);
-      return action ? `${agent.name} ${action}` : agent.name;
+      const name = subagentDisplayName(agent.name, t);
+      return action ? `${name} ${action}` : name;
     })
     .join(", ");
   return `${base} · ${details}`;
@@ -206,7 +240,7 @@ export function runActivityLabel(
 ): string {
   switch (activity.phase) {
     case "starting":
-      return t("chat.startingTurn");
+      return t("chat.waitingForModel");
     case "waiting-model":
       return activity.retryAttempt !== undefined
         ? reconnectingLabel(activity.retryAttempt, t)
@@ -220,10 +254,7 @@ export function runActivityLabel(
       // Mirror `chat.turnElapsed` so the checkpoint reads like every other
       // elapsed line instead of introducing a third phrasing.
       return t("chat.compactingContextElapsed", {
-        time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
-          seconds: seconds < 60 ? seconds : seconds % 60,
-          minutes: Math.floor(seconds / 60),
-        }),
+        time: formatElapsedDuration(seconds, t),
       });
     }
     case "recovering":
@@ -439,13 +470,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   const currentToolRunning = Boolean(
     lastItem?.kind === "tool" &&
       (lastItem.message.toolStatus === "running" ||
-        (lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
+        (!lastItem.message.toolStatus && lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
   );
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;
   const liveOperationDetail =
     live && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
-      ? activityItemDetail(lastItem)
+      ? activityItemDetail(lastItem, t)
       : "";
   let label: string;
   if (hasSubagentTopology) {
@@ -461,17 +492,15 @@ export const ActivityGroup = memo(function ActivityGroup({
     );
   } else if (live && lastItem?.kind === "tool") {
     label = [
-      t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
+      activityToolLabel(lastItem.message, true, t),
       liveOperationDetail,
     ].filter(Boolean).join(" · ");
   } else if (live && lastItem?.kind === "thinking") {
     label = thinkingLiveDetail;
   } else if (!onlyThinking && !hasSubagentTopology) {
-    const actionKeys = batchActions.map((action) =>
-      live ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action],
-    );
-    label = actionKeys.length
-      ? actionKeys.map((key) => t(key)).join("、")
+    const actionLabels = toolBatchLabels(renderedItems, live, t);
+    label = actionLabels.length
+      ? actionLabels.join("、")
       : t(live ? "chat.toolBatchRunning" : "chat.toolBatchCompleted");
   } else {
     label = onlyThinking
@@ -483,8 +512,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     if (live && currentMemory) {
       label = [currentMemory.label, currentMemory.summary].filter(Boolean).join(" · ");
     } else if (!live && renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))) {
-      label = [...new Set(renderedItems.flatMap((item) => item.kind === "tool"
-        ? [memoryToolDisplay(item.message, t)?.label ?? t(TOOL_ACTION_KEYS[getToolAction(item.message.toolName)])] : []))].join("、");
+      label = toolBatchLabels(renderedItems, false, t).join("、");
     }
   }
   // While a batch is live, the collapsed header is a live ticker: show the
@@ -492,13 +520,15 @@ export const ActivityGroup = memo(function ActivityGroup({
   // the compact completed-action summary.
   const headerLabel = !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
     && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
-    ? batchActions.map((action) => t(TOOL_ACTION_KEYS[action])).join("、")
+    ? toolBatchLabels(renderedItems, false, t).join("、")
     : label;
   // While a batch is live, use the latest concrete tool action icon. This keeps
   // Read/File and Bash/Terminal icons stable even when the group has mixed rows.
   const liveLatestIcon = liveLatestTool ? (
     <ToolActionIcon
       action={getToolAction(liveLatestTool.message.toolName)}
+      sessionAction={getSessionTaskAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
+      processAction={getProcessToolAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
       browserAction={getBrowserToolAction(
         liveLatestTool.message.toolName,
         liveLatestTool.message.toolArgs,
@@ -522,6 +552,8 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : latestTool ? (
     <ToolActionIcon
       action={getToolAction(latestTool.message.toolName)}
+      sessionAction={getSessionTaskAction(latestTool.message.toolName, latestTool.message.toolArgs)}
+      processAction={getProcessToolAction(latestTool.message.toolName, latestTool.message.toolArgs)}
       browserAction={getBrowserToolAction(
         latestTool.message.toolName,
         latestTool.message.toolArgs,
@@ -548,7 +580,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   // A thought-only run is one transcript step, never a disclosure of its own.
   // Rendering it through the group chrome put the live text inside the 34px
   // activity header, so it sat lower than the prose and the reconnect row.
-  // Off: it is a transient live line that must share the prose baseline and
+  // Off: it is a transient latest-line ticker that shares the prose baseline and
   // leave no block behind once the answer starts. On: it is a plain thinking
   // row, the same tool-row shape every other call in the turn uses.
   if (onlyThinking) {
@@ -578,7 +610,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       .filter(Boolean)
       .join("\n\n");
     return liveThought ? (
-      <div className="tool-activity-thinking-inline" role="note">{liveThought}</div>
+      <div className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(liveThought)} /></div>
     ) : null;
   }
   // Off: reasoning is a live ticker, never a durable row. It is shown only while
@@ -638,7 +670,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       );
     });
   };
-  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
+  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${currentToolRunning ? " is-tool-running" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
     open={open} titleRef={titleRef} detailsId={detailsId} onToggle={toggleDisclosure}
     header={<>
             <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
@@ -646,15 +678,15 @@ export const ActivityGroup = memo(function ActivityGroup({
             }`} aria-hidden>
               {headerIcon}
             </span>
-            <SharedChatView kind="activity" label={headerLabel} running={live} />
-            {hasSubagentTopology && !live ? (
+            {live && lastItem?.kind === "thinking" ? (
+              <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
+            ) : <SharedChatView kind="activity" label={headerLabel} running={live} />}
+            {hasSubagentTopology ? (
               <span className="subagent-activity-metrics">
-                {t("chat.subagentCount", { count: subagentSummary.total })}
-                <span className="transcript-meta-separator" aria-hidden>·</span>
-                {t("chat.subagentFinishedCount", {
-                  finished: subagentSummary.finished,
-                  total: subagentSummary.total,
-                })}
+                {!live ? <>
+                  <span className="transcript-meta-separator" aria-hidden>·</span>
+                  {subagentSummary.finished}/{subagentSummary.total}
+                </> : null}
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {elapsed}
               </span>
@@ -664,11 +696,14 @@ export const ActivityGroup = memo(function ActivityGroup({
             </span>
     </>}>
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
-                {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
-                {transientThinking ? (
-                  <div className="tool-activity-thinking-inline" role="note">{transientThinking}</div>
-                ) : null}
                 {renderActivityItems()}
+                {/* The live thinking ticker is the newest activity in the turn, so
+                    it belongs after every rendered call, not above them: hoisted
+                    here it read as the oldest step and pushed the real tools down
+                    as soon as the group was expanded. */}
+                {transientThinking ? (
+                  <div className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(transientThinking)} /></div>
+                ) : null}
   </ActivityGroupView>;
 }, activityGroupPropsEqual);
 
@@ -710,7 +745,10 @@ export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
   );
 }
 
-export function RunActivityIndicator({ activity }: { activity: AgentActivity }) {
+export function RunActivityIndicator({ activity: inputActivity }: { activity: AgentActivity }) {
+  const activity = inputActivity.phase === "starting"
+    ? { ...inputActivity, phase: "waiting-model" as const }
+    : inputActivity;
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   const retryNow = useAppStore((state) => state.retryNow);

@@ -166,3 +166,53 @@ are published from [pi-desktop-plugins](https://github.com/vastsa/pi-desktop-plu
 ## Worker memory selection
 
 The matching AsterDesk Host and local plugin 0.7.2-asterdesk.2 accept optional memoryEnabled on spawn/send. True opts the target into memory; false removes its authorization without deleting records; omission preserves existing/default settings. The desktop memory master switch must already be on for enabling. Assistant memory and other sessions are unchanged. Busy targets must settle before changing authorization. Authorization and delivery are transactional; reuse the same idempotency key only with the same memory choice. Other actions reject the option. Update Host and plugin together; this option is not supported by older hosts.
+
+## Explicit corrections to running work (AsterDesk local revision 3)
+
+`send({ sessionId, message, kind: "message", delivery: "steer" })` requests
+same-turn steering at a safe runtime boundary. `kind` describes message meaning;
+it does not select admission. Omitted `delivery` and `delivery: "queue"` keep the
+old behavior: finish the current turn, then run the next input.
+
+The matching AsterDesk host is required; upgrading the plugin alone does not add
+steering to an older host. The receipt reports `delivery: "steered"`, `"queued"`,
+or `"started"`; this is admission, not completion or proof of task acceptance.
+If the observed turn ended, the original receipt remains queued or starts a new
+turn. An uncertain transport result must be retried with the same idempotency key,
+not resent as a new task. `cleanupPending` means runtime acceptance succeeded but
+queue cleanup needs retry. Do not claim that a merely queued correction is applied.
+
+Steering retains authenticated sender provenance, the target model/configuration,
+and permission ceilings. It cannot grant new user authorization or bypass a
+pending approval. Each accepted correction has its own receipt and settles with
+the receiving turn. Use `notifyOnCompletion: false` for supplemental messages when
+the original task already owns the final callback, avoiding redundant reports.
+
+### Verified safe-pause outcomes (0.7.2-asterdesk.4)
+
+A pause is not a stopped execution process. Send `delivery: "steer"` to request a
+safe-boundary pause, then read/wait for the completed steering receipt and verify
+that its result confirms where work stopped. Call `recordPause` with the original
+**task** `messageId`, that same-turn `evidenceMessageId`, target `sessionId`, and a
+non-empty `note`. This records a business outcome only; it cannot stop a runtime.
+The Host accepts only the original dispatcher/plugin, completed task and message
+receipts sharing a turn, and a non-empty evidence result. It rejects failed,
+cancelled, active, unrelated or stale receipts. Evidence ownership/settlement is
+validated, not the semantic truth of model prose; the coordinator must review it.
+Receipt execution status stays `completed`; `taskOutcome.state` becomes `paused`.
+Resume with a new send to the same worker and only remaining work; old receipt
+cards retain their paused history. Do not use keyword matching or backfill old
+results. Matching desktop/Host and plugin updates are required.
+
+
+## Live retry visibility
+
+`status` summaries may include `activity: { state: "retrying", messageId,
+turnId }`. This optional hint means the matching running delivery is recovering
+its model connection, not making normal task progress. Delivery `status` stays
+`running`; retry is not failure, completion, or permission to redispatch. The
+hint covers backoff and the next retry request, clears on normal activity, and
+never attaches to a different turn or settled receipt. Missing activity does
+not prove network health. Raw provider errors and retry counters are not exposed
+in this projection. Answer status questions briefly; do not poll or broadcast
+on every retry. Receipt-scoped desktop task cards use the same projection.

@@ -40,6 +40,8 @@ export type SubagentRun = {
   /** Definition name, when the runtime attributed the rows to one. */
   agentName?: string;
   items: SubagentRunItem[];
+  /** Ordered task receipts, including every resume brief in this conversation. */
+  tasks?: UiMessage[];
 };
 
 export type AssistantTurnPart =
@@ -97,6 +99,13 @@ function collectSubagentRuns(
 ): Map<string, SubagentRun> {
   const latestCall = chainLatestCalls(messages);
   const runs = new Map<string, SubagentRun>();
+  for (const message of messages) {
+    if (message.role !== "tool" || !isDelegationStartTool(message.toolName)) continue;
+    const key = latestCall(message.toolCallId || message.id);
+    let run = runs.get(key);
+    if (!run) { run = { items: [], tasks: [] }; runs.set(key, run); }
+    run.tasks!.push(message);
+  }
   for (const message of messages) {
     const parent = message.parentToolCallId;
     if (!parent) continue;
@@ -248,8 +257,10 @@ export function buildTranscriptEntries(
   };
 
   const appendMessage = (message: UiMessage) => {
-    if (message.role === "user" && message.steering && turn) {
-      turn.parts.push({ kind: "message", message });
+    if (message.role === "user" && message.steering && (turn || request)) {
+      // Guidance can arrive before even the first empty assistant frame.
+      // Keep it under the clock of the request it continues.
+      ensureTurn(message).parts.push({ kind: "message", message });
       return;
     }
     if (message.role === "user" || message.role === "system") {
@@ -507,10 +518,38 @@ function insertCompactionRows(
   messages.forEach((message, index) => {
     if (!messageOrder.has(message.id)) messageOrder.set(message.id, index);
   });
+  // A covered frame may be absent from the rendered projection (for example,
+  // an empty assistant frame between commands). Resolve its boundary to the
+  // last rendered message at or before it, not to the end of the growing turn.
+  // Keep the durable checkpoint unchanged; this map is presentation-only.
+  const renderedIds = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "message" || entry.kind === "assistant-error") {
+      renderedIds.add(entry.message.id);
+    } else if (entry.kind === "assistant-turn") {
+      for (const part of entry.parts) {
+        if (part.kind === "message") renderedIds.add(part.message.id);
+        else if (part.kind === "activity") {
+          for (const item of part.items) renderedIds.add(item.message.id);
+        }
+      }
+    }
+  }
+  const coveredIds = new Set(compactions.map((mark) => mark.throughMessageId));
+  const renderedAnchors = new Map<string, string>();
+  let previousRenderedId: string | undefined;
+  for (const message of messages) {
+    if (renderedIds.has(message.id)) previousRenderedId = message.id;
+    if (previousRenderedId && coveredIds.has(message.id)) {
+      renderedAnchors.set(message.id, previousRenderedId);
+    }
+  }
+  const renderedAnchor = (mark: ContextCompactionMark) =>
+    renderedAnchors.get(mark.throughMessageId) ?? mark.throughMessageId;
   const visibleThroughIds = new Set(
     compactions
       .filter((mark) =>
-        entries.some((entry) => entryContainsMessage(entry, mark.throughMessageId)),
+        entries.some((entry) => entryContainsMessage(entry, renderedAnchor(mark))),
       )
       .map((mark) => mark.throughMessageId),
   );
@@ -533,19 +572,21 @@ function insertCompactionRows(
       }
     }
     const anchoredMarks = compactions.filter((mark) =>
-      entryContainsMessage(entry, mark.throughMessageId),
+      entryContainsMessage(entry, renderedAnchor(mark)),
     );
     let segments: TranscriptEntry[] = [entry];
-    for (const mark of anchoredMarks) {
+    // Insertion is immediately after the anchor; walk backwards so marks
+    // sharing a rendered boundary keep their checkpoint order.
+    for (const mark of anchoredMarks.reverse()) {
       const index = segments.findIndex((segment) =>
-        entryContainsMessage(segment, mark.throughMessageId),
+        entryContainsMessage(segment, renderedAnchor(mark)),
       );
       if (index < 0) continue;
       const segment = segments[index];
       if (segment.kind === "assistant-turn") {
         const withCheckpoint = insertCompactionPart(
           segment,
-          mark.throughMessageId,
+          renderedAnchor(mark),
           mark,
         );
         if (withCheckpoint) {
@@ -604,6 +645,10 @@ export function subagentRunsEqual(
   ) {
     return false;
   }
+  const previousTasks = previous.tasks ?? [];
+  const nextTasks = next.tasks ?? [];
+  if (previousTasks.length !== nextTasks.length ||
+      previousTasks.some((message, index) => message !== nextTasks[index])) return false;
   return previous.items.every(
     (item, index) =>
       item.kind === next.items[index].kind &&
@@ -698,6 +743,7 @@ function reuseTranscriptEntry(
   if (previous.kind === "compaction" && next.kind === "compaction") {
     return previous.mark === next.mark ||
       (previous.mark.id === next.mark.id &&
+        previous.mark.phase === next.mark.phase && previous.mark.attempt === next.mark.attempt &&
         previous.mark.throughMessageId === next.mark.throughMessageId &&
         previous.mark.firstKeptMessageId === next.mark.firstKeptMessageId &&
         previous.mark.generation === next.mark.generation &&

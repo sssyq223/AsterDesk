@@ -35,10 +35,11 @@ function fixture() {
     loadURL: (url) => handler(url), stop() {},
   };
   const entry = { view: { webContents: wc, ready: Promise.resolve(wc), destroyed: false }, fileRoot: null, favicon: "", watcher: null, watchedDir: null, reloadTimer: null };
-  pane.bindTo = () => entry;
-  pane.activeEntry = () => entry;
+  pane.entries.set(pane.activeKey, entry);
   pane.stateFor = (owner) => ({ url: owner.view.webContents.getURL(), title: "Old page", isLoading: false });
   pane.publish = () => {};
+  pane.visible = true;
+  pane.attach = () => {};
   return { pane, wc, entry, opened, readState: () => BrowserPane.prototype.stateFor.call(pane, entry), failExternal: (e) => { externalError = e; },
     loadWith: (fn) => { handler = fn; }, setUrl: (url) => { currentUrl = url; } };
 }
@@ -115,11 +116,12 @@ test("invalid external protocols never invoke a system handler", async () => {
   assert.deepEqual(f.opened, []);
 });
 
-test("failed browser actions are guarded after selecting the agent tab, before accessing its document", () => {
+test("failed browser actions guard the calling session's target without selecting it", () => {
   const source = readFileSync(resolve("electron/main/browser-host.ts"), "utf8");
-  const guard = source.slice(source.indexOf("  private requireWebContents()"));
-  assert.ok(guard.indexOf("this.pane.setTabId") < guard.indexOf("this.pane.assertNavigationReady()"));
-  assert.ok(guard.indexOf("this.pane.assertNavigationReady()") < guard.indexOf("this.pane.getWebContents()"));
+  const guard = source.slice(source.indexOf("  private requireWebContents("), source.indexOf("  private controller("));
+  assert.doesNotMatch(guard, /setTabId|adoptPending/);
+  assert.ok(guard.indexOf("this.requireAgentTab(sessionId)") < guard.indexOf("this.pane.assertNavigationReady(key)"));
+  assert.ok(guard.indexOf("this.pane.assertNavigationReady(key)") < guard.indexOf("this.pane.getWebContents(key)"));
 });
 
 
@@ -134,3 +136,20 @@ test("the inert guest bootstrap is not a page, URL, title or CDP target", () => 
   assert.equal(f.pane.hasPage(), true); assert.equal(f.pane.getWebContents(), f.wc);
   assert.equal(f.readState().url, target);
 });
+
+for (const change of ['switch', 'hide']) {
+  test(`navigation failure after ${change} cannot open an external window`, async () => {
+    const f = fixture(); let rejectLoad;
+    f.loadWith(() => new Promise((_, reject) => { rejectLoad = reject; }));
+    const loading = f.pane.navigateAndWait(target);
+    const rejected = assert.rejects(loading, /ERR_CONNECTION_REFUSED/);
+    await Promise.resolve();
+    if (change === 'switch') f.pane.activeKey = 'session:B:browser';
+    else f.pane.visible = false;
+    rejectLoad(new Error('ERR_CONNECTION_REFUSED'));
+    await rejected;
+    assert.deepEqual(f.opened, []);
+    assert.equal(f.entry.failedNavigation.url, target);
+    if (change === 'switch') assert.equal(f.pane.activeKey, 'session:B:browser');
+  });
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { UiMessage } from "@asterdesk/shared";
 import { api } from "../lib/api";
+import { useAppStore } from "../stores/app-store";
 
 type Detail = {
   sessionId: string;
@@ -18,7 +19,11 @@ export function useToolMessageDetail(sessionId: string | undefined, source: UiMe
     source: UiMessage;
     promise: ReturnType<typeof api.getSessionMessage>;
   } | null>(null);
-  const enabled = Boolean(sessionId && open && source.displayTruncated && source.role === "tool");
+  const requested = Boolean(sessionId && open && source.displayTruncated && source.role === "tool");
+  // A closed row's selector stays false on every navigation. Only open detail
+  // readers follow selection and cancel late results from a hidden pane.
+  const enabled = useAppStore(state => requested && state.activeSessionId === sessionId &&
+    (!state.selectingSessionId || state.selectingSessionId === sessionId));
 
   useEffect(() => {
     setDetail(null);

@@ -68,3 +68,10 @@ export function renderSidebar(element: HTMLElement, props: Props) {
 }
 
 export { renderTranscript, renderInteractions, clearTranscript } from "./transcript";
+/* The mobile client's own script is a template string, so anything it calls at
+   runtime must hang off this bundle's global. Re-export the shared classifier
+   instead of the client keeping a private 5-bucket heuristic. */
+export { getToolAction } from "@asterdesk/chat-ui/transcript";
+/* The appearance preset table is shared with the desktop renderer, so the client
+   resolves bubble colours through this export instead of keeping a private copy. */
+export { applyAppearanceColors } from "@asterdesk/shared/appearance-colors";

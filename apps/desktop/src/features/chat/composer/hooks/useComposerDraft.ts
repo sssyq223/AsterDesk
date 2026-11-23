@@ -139,6 +139,7 @@ export function useComposerDraft({
   const [composing, setComposing] = useState(false);
   const composingRef = useRef(false);
   composingRef.current = composing;
+  const workspaceOwnerRef = useRef(draftKey);
   const [inputFocused, setInputFocused] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -208,6 +209,48 @@ export function useComposerDraft({
   };
 
   useLayoutEffect(() => {
+    const previousKey = draftKeyRef.current;
+    if (previousKey !== draftKey) {
+      invalidatePromptEnhancement();
+      // Capture the outgoing native DOM before any paint for the new owner.
+      persistDraft(previousKey);
+      if (previousKey === HOME_DRAFT_KEY) flushScheduledHomeDraftAdopt(draftKey);
+      const nextDraft = readComposerDraft(draftKey);
+      const restoredReferences = nextDraft?.fileReferences.map((fileReference) =>
+        createFileReferenceFromSnapshot(fileReference, referenceSessionId),
+      ) ?? [];
+      const restoredText = nextDraft?.text ?? "";
+      const detached = detachImageTokens(restoredText, restoredReferences, restoredText.length);
+      const nextValue = detached.text;
+      const nextReferences: ComposerFileReference[] = detached.references;
+      // Publish and paint together, before Composer focuses this editor or
+      // any later effect reads it. A passive effect leaves the old DOM editable
+      // under the new session and can save a deletion back to the old owner.
+      valueRef.current = nextValue;
+      fileReferencesRef.current = nextReferences;
+      referenceByTokenRef.current = new Map(nextReferences.flatMap((reference) =>
+        reference.token ? [[reference.token, reference] as const] : [],
+      ));
+      draftKeyRef.current = draftKey;
+      composingRef.current = false;
+      setComposing(false);
+      pendingEditorCaretRef.current = detached.caret;
+      if (ref.current) {
+        paintCurrentDraft(ref.current, nextValue);
+        setEditorCaret(ref.current, detached.caret);
+        pendingEditorCaretRef.current = null;
+      }
+      setValue(nextValue);
+      setFileReferences(nextReferences);
+      setCursor(detached.caret);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- owner transitions use live refs
+  }, [draftKey, referenceSessionId]);
+
+  useLayoutEffect(() => {
+    // The owner effect may have restored a draft in this commit while this
+    // effect still closes over the departing owner's React state.
+    if (value !== valueRef.current || fileReferences !== fileReferencesRef.current) return;
     const element = ref.current;
     if (!element) return;
     // Async attachment persistence and thumbnail updates may rerender the
@@ -234,9 +277,13 @@ export function useComposerDraft({
     ) {
       return;
     }
-    repaintEditorPreservingSelection(element, () => paintCurrentDraft(element, value));
     const pendingCaret = pendingEditorCaretRef.current;
-    if (pendingCaret !== null) {
+    if (pendingCaret === null) {
+      repaintEditorPreservingSelection(element, () => paintCurrentDraft(element, value));
+    } else {
+      // Restoring a different session's draft already supplies its caret.
+      // Applying the outgoing selection first forces a redundant layout.
+      paintCurrentDraft(element, value);
       pendingEditorCaretRef.current = null;
       setEditorCaret(element, pendingCaret);
     }
@@ -347,28 +394,7 @@ export function useComposerDraft({
   };
 
   useEffect(() => {
-    const previousKey = draftKeyRef.current;
-    if (previousKey !== draftKey) {
-      invalidatePromptEnhancement();
-      persistDraft(previousKey);
-      if (previousKey === HOME_DRAFT_KEY) flushScheduledHomeDraftAdopt(draftKey);
-      draftKeyRef.current = draftKey;
-      const nextDraft = readComposerDraft(draftKey);
-      setValue(nextDraft?.text ?? "");
-      setFileReferences(
-        nextDraft?.fileReferences.map((fileReference) =>
-          createFileReferenceFromSnapshot(fileReference, referenceSessionId),
-        ) ?? [],
-      );
-      setCursor(nextDraft?.text.length ?? 0);
-      return;
-    }
-    // Current drafts are serialized lazily on switch, unmount, blur, or a
-    // snapshot request; plain typing does not serialize on every keystroke.
-  }, [draftKey, referenceSessionId]);
-
-  useEffect(() => {
-    captureComposerDraft(draftKey, valueRef.current, fileReferences);
+    captureComposerDraft(draftKey, valueRef.current, fileReferencesRef.current);
   }, [draftKey, fileReferences, referenceSessionId]);
 
   useEffect(() => {
@@ -416,14 +442,19 @@ export function useComposerDraft({
   }, []);
 
   useEffect(() => {
+    const ownerChanged = workspaceOwnerRef.current !== draftKey;
+    workspaceOwnerRef.current = draftKey;
+    // A restored owner's references belong to its own workspace; a session
+    // switch must not treat them as stale references from the old workspace.
+    if (ownerChanged) return;
+    const keepReference = (fileReference: ComposerFileReference) =>
+      isPersistedScratchReference(fileReference.path) || fileReference.path.startsWith("pending://clipboard/");
     const current = fileReferencesRef.current;
-    const kept = current.filter((fileReference) =>
-      isPersistedScratchReference(fileReference.path),
-    );
+    const kept = current.filter(keepReference);
     if (kept.length === current.length) return;
     const droppedTokens = new Set(
       current
-        .filter((fileReference) => !isPersistedScratchReference(fileReference.path))
+        .filter((fileReference) => !keepReference(fileReference))
         .flatMap((fileReference) =>
           fileReference.token ? [fileReference.token] : [],
         ),
@@ -449,7 +480,7 @@ export function useComposerDraft({
       setCursor(nextIndex);
     }
     setFileReferences(kept);
-  }, [workspacePath]);
+  }, [workspacePath, draftKey]);
 
   useEffect(() => {
     if (!composerPrefill || composerPrefill.sessionId !== activeSessionId) return;
@@ -638,10 +669,13 @@ export function useComposerDraft({
 
   const draftSnapshot = (text: string): ComposerDraftSnapshot => ({
     text: text.trim(),
-    fileReferences: activeFileReferences
+    // Persistence can finish before React commits. Keep the caller's text,
+    // but resolve attachment metadata from the same owner's live references.
+    fileReferences: fileReferencesRef.current
       .filter(
         (fileReference) =>
-          !fileReference.token || text.includes(fileReference.token),
+          fileReference.sessionId === referenceSessionId &&
+          (!fileReference.token || text.includes(fileReference.token)),
       )
       .map(({ path, name, kind, mimeType, token }) => ({
         path,

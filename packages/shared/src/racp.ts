@@ -539,6 +539,19 @@ export function protocolVersionsCompatible(server: string, client: string): bool
 // Operation catalog (spec §6)
 // ---------------------------------------------------------------------------
 
+/**
+ * The Host's appearance preferences, mirrored to remote clients so the phone
+ * resolves bubbles and surfaces from the same preset table as the desktop
+ * renderer (`@asterdesk/shared/appearance-colors`). Read-only: a remote client
+ * never writes the desktop's appearance settings.
+ */
+export type RacpAppearance = {
+  theme?: string;
+  userMessageColor?: string;
+  sessionMessageColor?: string;
+  sidebarColor?: string;
+};
+
 export type RacpOperationRole = RacpRole | "authenticated";
 
 export type RacpOperationSpec = {
@@ -554,6 +567,7 @@ export const RACP_OPERATIONS = {
   "host/list": { role: "authenticated", profile: "v1", mutation: false },
   "project/list": { role: "viewer", profile: "v1", mutation: false },
   "model/list": { role: "viewer", profile: "remote-host", mutation: false },
+  "appearance/get": { role: "viewer", profile: "remote-host", mutation: false },
   "prompt/enhance": { role: "controller", profile: "remote-host", mutation: true },
   "session/list": { role: "viewer", profile: "v1", mutation: false },
   "session/get": { role: "viewer", profile: "v1", mutation: false },

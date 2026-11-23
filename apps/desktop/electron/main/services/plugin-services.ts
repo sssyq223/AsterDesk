@@ -143,6 +143,9 @@ export function createPluginServices({
       (method === "plugin.session.delete" &&
         (result as { deleted?: unknown })?.deleted === true);
     if (changed) {
+      if (method === "plugin.session.delete" && typeof input.sessionId === "string") {
+        browserHost.disposeSession(input.sessionId);
+      }
       sendToRenderer(IPC.event.sessionsChanged, { reason: method, pluginId });
     }
     return result;
@@ -569,18 +572,13 @@ export function createPluginServices({
     pane: browserPane,
     isPluginLoaded: (pluginId) => Boolean(plugins.getLoaded(pluginId)),
     getFileRoot: async (sessionId) => {
-      if (sessionId) {
-        try {
-          const res = (await getHost()?.call("session.get", { id: sessionId })) as
-            | { session: { projectPath?: string } | null }
-            | undefined;
-          const path = res?.session?.projectPath?.trim();
-          if (path) return path;
-        } catch {
-          // Fall through to the visible workspace.
-        }
-      }
-      return getWorkspacePath();
+      if (!sessionId) return getWorkspacePath();
+      const host = getHost();
+      if (!host) throw new Error("Browser session host is unavailable");
+      const res = await host.call<{ session: { projectPath?: string } | null }>("session.get", { id: sessionId, summaryOnly: true });
+      if (!res?.session) throw new Error("Browser calling session is not available");
+      // A project-less or missing session must never inherit another project's root.
+      return res.session.projectPath?.trim() || null;
     },
     getScratchDir: (sessionId) => {
       if (!sessionId) return null;
@@ -616,21 +614,24 @@ export function createPluginServices({
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
     browser: {
       navigate: (input, sessionId, announce) => browserHost.navigate(input, sessionId, announce),
-      action: (action) => browserHost.action(action),
+      action: (action, sessionId) => browserHost.action(action, sessionId),
       setBounds: (pluginId, hole) => browserHost.setGuestHole(pluginId, hole),
       setVisible: (pluginId, visible) => browserHost.setGuestVisible(pluginId, visible),
-      getState: () => browserHost.getState(),
+      getState: (sessionId) => browserHost.getState(sessionId),
       getHistory: () => browserHost.getHistory(),
       removeHistory: (url) => browserHost.removeHistory(url),
       clearHistory: () => browserHost.clearHistory(),
-      openExternal: () => browserHost.openExternal(),
-      snapshot: () => browserHost.snapshot(),
+      openExternal: (sessionId) => browserHost.openExternal(sessionId),
+      snapshot: (sessionId) => browserHost.snapshot(sessionId),
       screenshot: (input, sessionId) => browserHost.screenshot(input, sessionId),
-      click: (uid) => browserHost.click(uid),
-      fill: (uid, text) => browserHost.fill(uid, text),
-      evaluate: (expression) => browserHost.evaluate(expression),
-      console: (limit) => browserHost.console(limit),
-      cdp: (method, params) => browserHost.cdpCommand(method, params),
+      click: (uid, sessionId) => browserHost.click(uid, sessionId),
+      fill: (uid, text, sessionId) => browserHost.fill(uid, text, sessionId),
+      evaluate: (expression, sessionId) => browserHost.evaluate(expression, sessionId),
+      console: (limit, sessionId) => browserHost.console(limit, sessionId),
+      cdp: (method, params, sessionId) => browserHost.cdpCommand(method, params, sessionId),
+      withActivity: (context, operation) => browserHost.withActivity(context, operation),
+      endActivity: (sessionId, turnId) => browserHost.endActivity(sessionId, turnId),
+      automation: (input, sessionId) => browserHost.automation(input, sessionId),
     },
     onPluginUnload: (pluginId) => {
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();

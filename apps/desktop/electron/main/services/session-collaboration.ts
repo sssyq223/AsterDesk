@@ -19,6 +19,21 @@ export type AssistantTaskGrant = {
   createdAt: number; expiresAt: number; maxDeliveries: number; revokedAt: number | null;
 };
 
+/** Project only coarse, receipt-bound retry state; never expose provider diagnostics. */
+function collaborationRetryActivity(
+  live: AgentStatus | undefined,
+  sessionId: string,
+  receipt: { messageId: string; status: string; turnId?: string } | undefined,
+): SessionCollaborationSummary["activity"] {
+  if (!live?.isRunning || live.sessionId !== sessionId || live.pendingToolConfirmations > 0 ||
+      receipt?.status !== "running" || !receipt.turnId || live.currentTurnId !== receipt.turnId) return;
+  const activity = live.activity;
+  if (activity?.phase === "retrying" ||
+      (activity?.phase === "waiting-model" && (activity.retryAttempt ?? 0) > 0)) {
+    return { state: "retrying", messageId: receipt.messageId, turnId: receipt.turnId };
+  }
+}
+
 /** Shared by the plugin and the sidebar: durable outcomes plus live activity. */
 export async function readSessionCollaboration(
   host: Host,
@@ -26,22 +41,32 @@ export async function readSessionCollaboration(
   sessionId: string,
   messageId?: string,
 ): Promise<SessionCollaborationSummary> {
+  // Runtime availability must not hide a durable outcome. This hint is optional.
+  const readLive = async () => {
+    try { return (await sidecar?.call<{ status: AgentStatus }>("agent.getStatus", { sessionId }))?.status; }
+    catch { return undefined; }
+  };
   if (messageId) {
     const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId });
     if (!message || message.targetSessionId !== sessionId) throw new Error("Collaboration message does not belong to this session");
-    // A narrow durable receipt, not the worker's newest task or full transcript.
+    // Settled and queued receipts never borrow activity from a newer worker turn.
+    const live = message.status === "running" && message.turnId ? await readLive() : undefined;
+    const result = { messageId: message.id, turnId: message.turnId, status: message.status, taskOutcome: message.taskOutcome };
+    const activity = collaborationRetryActivity(live, sessionId, result);
     return { sessionId, title: message.targetTitle, status: message.status, observedAt: new Date().toISOString(),
-      result: { messageId: message.id, status: message.status }, recentExchanges: [] };
+      result, recentExchanges: [], ...(activity ? { activity } : {}) };
   }
   const [summary, live] = await Promise.all([
     host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId }),
-    sidecar?.call<{ status: AgentStatus }>("agent.getStatus", { sessionId }),
+    readLive(),
   ]);
-  if (live?.status.sessionId === sessionId && live.status.isRunning) {
+  if (live?.sessionId === sessionId && live.isRunning) {
+    const activity = collaborationRetryActivity(live, sessionId, summary.currentTask);
     return {
       ...summary,
-      status: live.status.pendingToolConfirmations > 0 ? "waiting_permission" : "running",
+      status: live.pendingToolConfirmations > 0 ? "waiting_permission" : "running",
       observedAt: new Date().toISOString(),
+      ...(activity ? { activity } : {}),
     };
   }
   return summary;
@@ -152,7 +177,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     return parsePluginModelKey(chosen.key);
   }
 
-  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false): Promise<SessionCollaborationDelivery> {
+  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false, steer = false): Promise<SessionCollaborationDelivery> {
     const existing = dispatching.get(message.id);
     if (existing) return existing;
     const operation = (async () => {
@@ -167,30 +192,42 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         if (current.status !== "queued") return delivery(current);
         const bridge = deps.getBridge();
         if (!bridge || !deps.getSidecar()) fail("HOST_UNAVAILABLE", "The Agent runtime is unavailable");
-        if (bridge.queue.list(current.targetSessionId).some((entry) => entry.sessionMessageId === current.id)) {
-          return delivery(current);
-        }
-        if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail("ABORTED", "The sending plugin is no longer enabled");
+        const queued = bridge.queue.list(current.targetSessionId).find((entry) => entry.sessionMessageId === current.id);
+        if (queued && !steer) return delivery(current);
+        if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail(current.kind === "completion" ? "PERMISSION_DENIED" : "ABORTED", "The sending plugin is no longer enabled");
         // beginTurn rechecks the persisted authorization ceiling at execution,
         // including when a queued turn resumes after settings have changed.
-        await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
+        const admission = queued ? undefined : await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
           sessionId: current.targetSessionId,
           input: { text: current.content, sessionMessageId: current.id },
           admission: "queue",
           idempotencyKey: `session-message:${current.id}`,
           context: { requestId: `session-message:${current.id}` },
         });
+        const queuedId = queued?.id ?? (admission?.turn.status === "queued" ? admission.turn.id : undefined);
+        const immediate = steer && queuedId
+          ? await bridge.agentHost.sendQueuedNow(DESKTOP_PRINCIPAL, queuedId) : undefined;
         checkCurrent(host);
         const accepted = (await host.call<{ message: SessionCollaborationMessage }>(
           "session.collaboration.message", { messageId: current.id },
         )).message;
         if (signal?.aborted) await cancel(host, { sessionId: current.targetSessionId, messageId: current.id });
         deps.onChanged();
-        return delivery(accepted);
+        return { ...delivery(accepted),
+          delivery: immediate?.delivery ?? (accepted.status === "queued" ? "queued" : "started"),
+          ...(immediate?.cleanupPending ? { cleanupPending: true } : {}),
+        };
       } catch (error) {
-        // A full callback inbox is deferred until a later queue/turn change.
-        // It must not turn a successfully completed original task into failure.
-        if (!durableTask && deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
+        // Runtime availability is not a terminal callback outcome. Leave the
+        // durable receipt for a later outbox pass, without scheduling a retry.
+        // Each pass re-reads Host status and the queue, and uses the same admission
+        // key, so a lost acknowledgement cannot replay already-claimed work.
+        const code = errorCode(error);
+        const deferCompletion = message.kind === "completion" && (
+          code === "AGENT_BUSY" || code === "HOST_UNAVAILABLE" || code === "AGENT_UNAVAILABLE" ||
+          (code === "ABORTED" && (deps.isQuitting() || signal?.aborted))
+        );
+        if (!steer && !durableTask && deps.getHost() === host && !deferCompletion) {
           // The host persists free text, so the code is embedded to keep the
           // stored failure machine-readable and bounded.
           const persisted = `${errorCode(error) ?? "FAILED"}: ${errorMessage(error)}`;
@@ -374,6 +411,14 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           return host.call("session.collaboration.result", {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false), turnId: text(data, "turnId", false),
           });
+        case "session/collaboration/recordPause": {
+          const context = sender(input);
+          return host.call("session.collaboration.recordPause", {
+            ...context, sessionId: text(data, "sessionId"),
+            messageId: text(data, "messageId"),
+            evidenceMessageId: text(data, "evidenceMessageId"), note: text(data, "note"),
+          });
+        }
         case "session/collaboration/cancel": {
           const result = await cancel(host, {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false),
@@ -388,6 +433,9 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const source = sender(input);
           const spawn = input.operation.endsWith("/spawn");
           const content = text(data, spawn ? "task" : "content");
+          if (data.delivery !== undefined && (spawn || !["queue", "steer"].includes(String(data.delivery)))) {
+            fail("INVALID_ARGUMENT", "delivery is queue or steer and is only supported by send");
+          }
           const memoryEnabled = data.memoryEnabled;
           if (memoryEnabled !== undefined && typeof memoryEnabled !== "boolean") fail("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
           const notify = data.notifyOnCompletion;
@@ -405,7 +453,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           });
           checkCurrent(host, input.signal);
           if (spawn) deps.onChanged();
-          return dispatch(response.message, input.signal);
+          return dispatch(response.message, input.signal, false, data.delivery === "steer");
         }
         default: fail("NOT_FOUND", "Unknown session collaboration operation");
       }

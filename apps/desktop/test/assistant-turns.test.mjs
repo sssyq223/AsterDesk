@@ -450,7 +450,7 @@ test("a checkpoint anchored to a folded-away frame keeps its position", () => {
   );
 });
 
-test("a checkpoint anchored to a delegate row lands after its turn", () => {
+test("a checkpoint anchored to a delegate row stays before the later answer", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "Work"),
@@ -469,8 +469,10 @@ test("a checkpoint anchored to a delegate row lands after its turn", () => {
 
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "compaction"],
+    ["message", "assistant-turn"],
   );
+  assert.deepEqual(entries[1].parts.map(part => part.kind), ["activity", "compaction", "message"]);
+  assert.equal(entries[1].parts[2].message.id, "answer-1");
 });
 
 test("delegate runs compare by rows so memoized groups still update", () => {
@@ -619,4 +621,66 @@ test("paging ten conversations at a time never prepends unanchored compaction pl
     assert.deepEqual(ids(entries), marks.slice(first).map(m => m.id));
     assert.equal(new Set(ids(entries)).size, 40 - first);
   }
+});
+
+for (const suffix of [[], [message("after", "assistant", "Continued output")], [
+  message("after", "assistant", "Continued output"),
+  message("next-tool", "tool", "more", { toolName: "Bash", toolCallId: "next" }),
+  message("final", "assistant", "Finished"),
+]]) {
+  test(`hidden command-time compaction stays before ${suffix.length} later rows`, () => {
+    const checkpoint = mark("command-cp", "hidden-command-frame");
+    const { entries } = buildTranscriptEntries([
+      message("user", "user", "Run commands"),
+      message("command", "tool", "result", { toolName: "Bash", toolCallId: "cmd" }),
+      message("hidden-command-frame", "assistant", "", { status: "complete" }),
+      ...suffix,
+    ], [checkpoint]);
+    assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn"]);
+    const parts = entries[1].parts;
+    assert.equal(parts[0].kind, "activity");
+    assert.equal(parts[1].kind, "compaction");
+    assert.equal(parts[1].mark, checkpoint);
+    assert.equal(checkpoint.throughMessageId, "hidden-command-frame");
+    if (suffix.length) assert.equal(parts[2].message.id, "after");
+  });
+}
+
+test("hidden compaction splits a command group without dropping tools or timing", () => {
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Run"),
+    message("first", "tool", "one", { toolName: "Bash", toolCallId: "one" }),
+    message("hidden", "assistant", "", { status: "complete" }),
+    message("second", "tool", "two", { toolName: "Bash", toolCallId: "two" }),
+    message("answer", "assistant", "Done"),
+  ], [mark("cp", "hidden")]);
+  const parts = entries[1].parts;
+  assert.deepEqual(parts.map(p => p.kind), ["activity", "compaction", "activity", "message"]);
+  assert.deepEqual(parts[0].items.map(i => i.message.id), ["first"]);
+  assert.deepEqual(parts[2].items.map(i => i.message.id), ["second"]);
+  assert.equal(parts[0].endedAt, undefined);
+  assert.ok(parts[2].endedAt);
+});
+
+test("a loaded hidden covered anchor wins over the retained-tail fallback", () => {
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Run"),
+    message("before", "assistant", "Before compaction"),
+    message("hidden", "assistant", "", { status: "complete" }),
+    message("after", "assistant", "After compaction"),
+  ], [mark("cp", "hidden", { firstKeptMessageId: "after" })]);
+  assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn"]);
+  assert.deepEqual(entries[1].parts.map(p => p.kind), ["message", "compaction", "message"]);
+});
+
+test("consecutive hidden checkpoints sharing a rendered boundary retain their order", () => {
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Run"),
+    message("command", "tool", "result", { toolName: "Bash", toolCallId: "cmd" }),
+    message("hidden-1", "assistant", "", { status: "complete" }),
+    message("hidden-2", "assistant", "", { status: "complete" }),
+    message("after", "assistant", "Continued"),
+  ], [mark("cp-1", "hidden-1"), mark("cp-2", "hidden-2", { generation: 2 })]);
+  assert.deepEqual(entries[1].parts.map(p => p.kind), ["activity", "compaction", "compaction", "message"]);
+  assert.deepEqual(entries[1].parts.filter(p => p.kind === "compaction").map(p => p.mark.id), ["cp-1", "cp-2"]);
 });

@@ -73,8 +73,15 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /:root\[data-platform="win32"\] \.app-work-panel-toggle,[\s\S]*?right:\s*calc\(\s*var\(--ds-window-controls-width\)\s*\+\s*var\(--ds-work-panel-control-gap\)\s*\)/,
+    /:root\[data-platform="win32"\] \.app-work-panel-toggle,\s*:root\[data-platform="linux"\] \.app-work-panel-toggle\s*\{\s*right:\s*var\(--ds-window-controls-width\);\s*\}/,
   );
+  // The toggle and window controls now share full-height contiguous hit bands;
+  // the dock's in-flow action gap must not be added to the OS control offset.
+  const toggleRule = globalStyles.match(/\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
+  assert.ok(toggleRule);
+  assert.match(toggleRule, /top: 0;/);
+  assert.match(toggleRule, /width: var\(--ds-titlebar-button-width\);/);
+  assert.match(toggleRule, /height: var\(--ds-toolbar-height\);/);
   assert.match(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
   assert.match(panelSource, /className="work-panel-close"[\s\S]*?onClick=\{onClose\}/);
@@ -93,14 +100,13 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /\.work-panel-header \{[^}]*padding:\s*0 12px;/s,
+    /\.work-panel-header \{[^}]*padding:\s*0 0 0 12px;/s,
   );
-  // The action group states spacing only: the divider, inset, and margin that
-  // used to set the three panel buttons apart are gone, so they read as one
-  // group with the fixed collapse toggle at the shared control gap.
+  // Window buttons form one contiguous hit band; the header content keeps
+  // the shared gap without inserting space between those native controls.
   assert.match(
     globalStyles,
-    /\.work-panel-actions \{[^}]*gap:\s*var\(--ds-work-panel-control-gap\);/s,
+    /\.work-panel-actions \{[^}]*gap:\s*0;/s,
   );
   assert.doesNotMatch(
     globalStyles,
@@ -283,7 +289,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(globalStyles, /\.work-panel-tab-strip \{[^}]*gap:\s*6px;/s);
   assert.match(
     globalStyles,
-    /\.work-panel-tab \{[^}]*min-width:\s*92px;[^}]*flex:\s*0 0 auto;/s,
+    /\.work-panel-tab \{[^}]*max-width:\s*var\(--work-panel-tab-max-width\);[^}]*flex:\s*0 0 auto;/s,
   );
   assert.doesNotMatch(globalStyles, /\.work-panel-actions \{[^}]*margin-left:\s*auto;/s);
   assert.doesNotMatch(
@@ -331,7 +337,7 @@ test("closing the final tab keeps the panel open for the New launcher", () => {
 test("work panel width is renderer-owned inside the fixed window", () => {
   assert.equal(MAIN_PANE_MIN_WIDTH, 450);
   assert.equal(WORK_PANEL_DEFAULT_WIDTH, 360);
-  assert.equal(WORK_PANEL_MIN_WIDTH, 244);
+  assert.equal(WORK_PANEL_MIN_WIDTH, 360);
   assert.match(panelSource, /const renderPanelWidth = layout\.panelWidth/);
   assert.match(panelSource, /setWidth\(drag\.currentWidth\)/);
   assert.match(panelSource, /startWidth \+ drag\.startClientX - event\.clientX/);
@@ -400,7 +406,7 @@ test("native window edges never own the internal panel width", () => {
 test("work panel separator exposes internal panel width resizing", () => {
   assert.match(panelSource, /role="separator"/);
   assert.match(panelSource, /aria-label=\{t\("panel\.resize"\)\}/);
-  assert.match(panelSource, /aria-valuemin=\{Math\.min\(/);
+  assert.match(panelSource, /aria-valuemin=\{WORK_PANEL_MIN_WIDTH\}/);
   assert.match(panelSource, /aria-valuemax=\{Math\.max\(/);
   assert.match(panelSource, /aria-valuenow=\{Math\.round\(panelDragWidth \?\? renderPanelWidth\)\}/);
   assert.match(panelSource, /tabIndex=\{0\}/);
@@ -421,7 +427,7 @@ test("work panel separator exposes internal panel width resizing", () => {
     panelSource,
     /if \(drag\) finishPanelResize\(event\.currentTarget, drag\.pointerId, true\)/,
   );
-  assert.match(panelSource, /workPanelResetWidth\(panelMinimum, layout\.maxPanelWidth\)/);
+  assert.match(panelSource, /workPanelResetWidth\(\)/);
   assert.match(panelSource, /workPanelWidthBounds\(/);
   assert.match(panelSource, /data-work-panel-resizing/);
   assert.match(globalStyles, /\.work-panel-resize \{[^}]*width:\s*10px;/s);

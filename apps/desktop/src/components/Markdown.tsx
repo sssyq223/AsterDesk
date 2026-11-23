@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,8 +17,8 @@ import {
   type RefObject,
   type ReactNode,
 } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import type { Components, Options } from "react-markdown";
+import { ChatMarkdown } from "@asterdesk/chat-ui/markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
@@ -39,6 +40,7 @@ import {
 } from "./icons";
 import { TooltipButton } from "./ui";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
+import { ImageLightbox } from "./ImageLightbox";
 import { api } from "../lib/api";
 import { openHttpUrl } from "../lib/open-http-url";
 import {
@@ -88,7 +90,7 @@ import { segmentStreamingText } from "../lib/streaming-text";
  * Streaming-optimized chat markdown renderer.
  *
  * The source is split into top-level markdown blocks with marked's lexer and
- * each block renders through a memoized <ReactMarkdown>. While streaming only
+ * each block renders through a memoized <ChatMarkdown>. While streaming only
  * the tail block's raw text changes, so every settled block skips re-parsing
  * entirely — total work stays linear in message length instead of quadratic.
  */
@@ -692,6 +694,7 @@ function MarkdownImage({
   const openFileRef = useOpenChatFileRef();
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const source = typeof src === "string" ? src : "";
   const isRemote = /^https?:/i.test(source);
   const decoded = safeDecodeUri(source);
@@ -700,7 +703,9 @@ function MarkdownImage({
     !isRemote && /^attachments\/[0-9a-f]{64}$/i.test(decoded.replace(/\\/g, "/"))
       ? decoded.replace(/\\/g, "/")
       : null;
-  const localRef = rel ?? attachmentRef;
+  // Absolute scratch paths are authorized by the host, not workspace-only
+  // resolution. Never pass the internal transport scheme to a browser <img>.
+  const localRef = decodeLocalFileHref(source) ?? rel ?? attachmentRef;
   // Always run the hook before any branch so hook order stays stable when a
   // streaming src flips between remote and local. Remote images pass null.
   const dataUrl = useReferencedImageDataUrl(isRemote ? null : localRef);
@@ -718,14 +723,25 @@ function MarkdownImage({
   }
   if (dataUrl) {
     return (
-      <img
-        {...rest}
-        src={dataUrl}
-        alt={alt ?? ""}
-        className="chat-image-local"
-        title={rel ? fileTitle : source}
-        onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
-      />
+      <>
+        <img
+          {...rest}
+          src={dataUrl}
+          alt={alt ?? ""}
+          className="chat-image-local"
+          title={alt || localRef || source}
+          role="button"
+          tabIndex={0}
+          onClick={(event) => { event.currentTarget.focus(); setPreviewOpen(true); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setPreviewOpen(true);
+            }
+          }}
+        />
+        {previewOpen ? <ImageLightbox name={alt || localRef?.split(/[\\/]/).pop()} dataUrl={dataUrl} onClose={() => setPreviewOpen(false)} /> : null}
+      </>
     );
   }
   if (localRef) {
@@ -785,7 +801,32 @@ function VideoBlock({
   );
 }
 
+// A parser may replace plain text with emphasis/list nodes after delimiters
+// arrive. A remount of previously painted source must not restart its fade.
+const StreamingCommittedPrefixContext = createContext(0);
+
+type MarkdownSpanProps = ComponentProps<"span"> & {
+  node?: unknown;
+  "data-streaming-start"?: number;
+};
+
+function StreamingSpan({ node: _node, "data-streaming-start": start, style, ...rest }: MarkdownSpanProps) {
+  const committedPrefix = useContext(StreamingCommittedPrefixContext);
+  // Decide only on mount. Retained words keep their original animation; parser
+  // replacements of old source remain opaque instead of fading a second time.
+  const [alreadyVisible] = useState(() => start === undefined || start < committedPrefix);
+  return <span {...rest} style={alreadyVisible ? { ...style, animation: "none", opacity: 1 } : style} />;
+}
+
+function MarkdownSpan({ node: _node, ...props }: MarkdownSpanProps) {
+  if (props.className?.split(/\s+/).includes("streaming-fade-segment")) {
+    return <StreamingSpan {...props} />;
+  }
+  return <span {...props} />;
+}
+
 const markdownComponents: Components = {
+  span: MarkdownSpan,
   pre: PreBlock,
   code: InlineCode,
   a: Anchor,
@@ -795,7 +836,7 @@ const markdownComponents: Components = {
   table: Table,
 };
 
-const staticRemarkPlugins = [remarkGfm, remarkMath];
+const staticRemarkPlugins = [remarkMath];
 
 // Extend the default schema only for the media elements rendered above, plus
 // `remark-math`'s math classes on `<code>`: the default `language-*` allow list
@@ -809,6 +850,7 @@ const sanitizeSchema = {
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href ?? []), LOCAL_FILE_HREF_SCHEME],
+    src: [...(defaultSchema.protocols?.src ?? []), LOCAL_FILE_HREF_SCHEME],
   },
   attributes: {
     ...defaultSchema.attributes,
@@ -831,6 +873,7 @@ type StreamingHastNode = {
   tagName?: string;
   value?: string;
   properties?: Record<string, unknown>;
+  position?: { start?: { offset?: number } };
   children?: StreamingHastNode[];
 };
 
@@ -864,13 +907,15 @@ function rehypeStreamingTextSegments() {
           typeof child.value === "string" &&
           !/^\s*$/u.test(child.value)
         ) {
+          let start = child.position?.start?.offset;
           for (const segment of segmentStreamingText(child.value)) {
             nextChildren.push({
               type: "element",
               tagName: "span",
-              properties: { className: ["streaming-fade-segment"] },
+              properties: { className: ["streaming-fade-segment"], "data-streaming-start": start },
               children: [{ type: "text", value: segment }],
             });
+            if (start !== undefined) start += segment.length;
           }
           continue;
         }
@@ -965,6 +1010,9 @@ const Block = memo(function MarkdownBlock({
   baseDir?: string;
   animateStreaming: boolean;
 }) {
+  const committedRaw = useRef("");
+  const committedPrefix = raw.startsWith(committedRaw.current) ? committedRaw.current.length : 0;
+  useLayoutEffect(() => { committedRaw.current = raw; }, [raw]);
   const context = useMemo(
     () => ({
       closedFence: isClosedFencedCodeBlock(raw),
@@ -992,14 +1040,16 @@ const Block = memo(function MarkdownBlock({
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
-      <ReactMarkdown
+      <StreamingCommittedPrefixContext.Provider value={committedPrefix}>
+      <ChatMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={positionedRehypePlugins}
         components={markdownComponents}
         urlTransform={chatUrlTransform}
       >
         {raw}
-      </ReactMarkdown>
+      </ChatMarkdown>
+      </StreamingCommittedPrefixContext.Provider>
     </MarkdownBlockContext.Provider>
   );
 });

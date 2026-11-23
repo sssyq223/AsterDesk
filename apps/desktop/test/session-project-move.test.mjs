@@ -97,7 +97,7 @@ test("sidebar sessions drag onto project groups without a menu fallback", () => 
   assert.match(sidebar, /dropProjectKey === entry\.key \? "is-drop-target" : ""/);
   assert.doesNotMatch(sidebar, /data-action="move-session-to-project"/);
   assert.doesNotMatch(sidebar, /nav\.moveToProject/);
-  assert.match(sidebar, /disabled=\{Boolean\(runningSessions\[session\.id\]\)\}/);
+  assert.match(sidebar, /disabled=\{Boolean\(runningSessions\[session\.id\] \|\| pendingForkSessionIds\[session\.id\]\)\}/);
   // A drag inside the same project group must not offer itself as a target.
   assert.match(
     sidebar,
@@ -193,7 +193,7 @@ test("session move and prompt setup share a per-session critical section", () =>
   assert.match(moveHandler, /acquireSessionOperation\(sessionId\)/);
   assert.match(moveHandler, /finally \{[\s\S]*?releaseSessionOperation\(\)/);
   const promptHandler = main.match(
-    /handle\(IPC\.invoke\.agentPrompt,[\s\S]*?\n  \}\);\n\n  handle\(IPC\.invoke\.agentCompact/,
+    /handle\(IPC\.invoke\.agentPrompt,[\s\S]*?\r?\n  \}\);\r?\n\r?\n  handle\(IPC\.invoke\.agentCompact/,
   )?.[0] ?? "";
   assert.match(promptHandler, /acquireSessionOperation\(req\.sessionId\)/);
   assert.match(promptHandler, /finally \{[\s\S]*?releaseSessionOperation\(\)/);

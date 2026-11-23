@@ -50,11 +50,14 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | `AGENT_UNAVAILABLE` | yes | pi sidecar not running/reachable |
 | `APP_DEGRADED` | yes | app running with limited capabilities |
 | `INTERNAL` | maybe | unexpected internal failure |
+| `UNKNOWN_ERROR` | no | origin not established; automatic provider replay stops rather than blaming the service |
 | `INVALID_ARGUMENT` | no | request schema/args invalid, including a native-tool path of the wrong file/directory kind |
 | `INVALID_PARAMS` | no | host-core RPC parameter validation failed (numeric `1002`); the sidecar and renderer surface it unchanged |
 | `UNAUTHORIZED` | no | capability/auth boundary rejected call |
 | `NOT_FOUND` | no | entity not found |
 | `SESSION_NOT_FOUND` | no | a session-scoped RPC (including `tools.execute`) named a session the host does not have; an unknown id never inherits the global workspace |
+| `SESSION_GET_FAILED` | no | Host could not read session context; inspect persistence diagnostics rather than replaying a provider request |
+| `PERMISSION_DENIED` | no | Host identity or permission policy refused the operation |
 | `CONFLICT` | maybe | state conflict / busy resource |
 | `UNSUPPORTED` | no | the operation has no implementation on this surface, e.g. a trusted-extension prompt while no desktop window can show it (spec 16 §9) |
 | `FORBIDDEN` | no | RACP: the principal's roles do not admit the method (spec 19 §13) |
@@ -82,6 +85,29 @@ does not turn temporary thread pressure into a host process exit.
 
 ### 3.2 Agent / session
 
+Provider classification preserves known application codes and uses captured HTTP
+status before body keywords. A recognized local exception is `INTERNAL` with
+automatic retry disabled. Unknown failures are terminal `UNKNOWN_ERROR`.
+Cancellation requires an abort signal/error or a canonical internal cancellation
+message; a provider mentioning an upstream abort is not user cancellation.
+
+| code | retriable | meaning |
+|---|---|---|
+| `PROVIDER_REQUEST_INVALID` | no | provider rejected request parameters or an unsupported request; a body-less 400/422 may receive the existing one-time output-limit repair |
+| `PROVIDER_ENDPOINT_NOT_FOUND` | no | HTTP 404 without explicit evidence of a missing model; check endpoint/API configuration |
+| `PROVIDER_QUOTA_EXHAUSTED` | no | HTTP 402 or explicit exhausted balance/quota, including `insufficient_quota` on HTTP 429 |
+| `NETWORK_CONFIGURATION_ERROR` | no | certificate validation or proxy authentication/configuration failure; no certificate bypass or direct-route fallback |
+
+HTTP 413 uses `PAYLOAD_TOO_LARGE` unless the provider explicitly identifies
+context/token overflow. HTTP 404 uses `MODEL_NOT_CONFIGURED` only with model
+evidence. HTTP authentication status outranks network wording in the body.
+Known transient network errors, HTTP 408/409, rate limits, and temporary gateway
+failures keep bounded retry. Unsupported HTTP 4xx and 501/505 do not replay.
+Desktop error categories map stable codes and HTTP diagnostics, not raw message
+keywords; application failures, compaction failures, and mutation guards are
+never relabeled as provider failures. Native notifications use the same localized
+code descriptions. These changes do not rewrite historical error records.
+
 | code | retriable | meaning |
 |---|---|---|
 | `AGENT_BUSY` | no | session already has active turn; leftover subagents after a terminal parent error do not keep the session busy (D352) |
@@ -89,7 +115,7 @@ does not turn temporary thread pressure into a host process exit.
 | `TURN_NOT_FOUND` | no | turn id invalid |
 | `TURN_ABORTED` | no | turn aborted by user/system |
 | `MODEL_NOT_CONFIGURED` | no | no usable model selected, or provider rejects the selected model as unknown |
-| `PROVIDER_ERROR` | yes | upstream provider failure; a retryable one (5xx gateway) gets up to twenty consecutive retries for one provider request, a malformed 400/422 request is terminal |
+| `PROVIDER_ERROR` | maybe | established upstream failure; temporary gateway failures receive bounded retry, while unsupported protocol responses such as 501/505 stay terminal |
 | `PROVIDER_UNAUTHORIZED` | no | bad/missing provider credentials |
 | `PROVIDER_RATE_LIMITED` | yes | provider rate limited; runtime silently retries up to twenty consecutive times across setup/stream before the terminal event |
 | `CONTEXT_TOO_LARGE` | no | prompt/context still exceeds the safe model budget after recovery, the second provider overflow occurred, or automatic recovery is disabled |
@@ -190,6 +216,7 @@ loses that. See
 | `EDIT_TAG_MISMATCH` | yes after a `Read` | tag does not hash the live file and drift recovery declined; carries the live tag and current content at the anchors |
 | `EDIT_TAG_UNKNOWN` | yes after a `Read` | tag is well-formed but the session recorded no such content for the path |
 | `EDIT_LINES_UNSEEN` | yes | anchors reference lines the session never displayed; carries the revealed content |
+| `EDIT_CONTENT_MISMATCH` | after correcting the target | PatchEdit original text differs at the requested range; correct the target and expectedText before retrying. No writes occur. |
 | `EDIT_PARSE_FAILED` | no | malformed op header, body row under a colonless header, missing body, or a `-`/context row; the host message identifies the required syntax when possible |
 | `EDIT_RANGE_INVALID` | no | reversed range, out-of-bounds line, overlapping ops, or duplicate anchor |
 | `EDIT_BLOCK_UNRESOLVED` | no | a `N*` locator did not resolve; message names the plain-range alternative |
@@ -369,6 +396,20 @@ closed gracefully, so a request another session already dispatched finishes on
 the pool it started on. The route in effect is reproduced, never downgraded to a
 direct connection.
 
+Token-throughput limits (for example, a 429 token limit per minute) remain
+`PROVIDER_RATE_LIMITED`, even when the response mentions a token limit. Explicit
+prompt/context overflow and depleted billing quota remain terminal despite
+generic retry advice. Structured transport timeout causes, including
+`ESOCKETTIMEDOUT`, `ETIME`, and undici timeout codes, become retriable `TIMEOUT`
+even when the outer message is opaque. The captured-fetch path preserves that
+classification through the provider adapter and does not override terminal
+configuration or application errors.
+
+Reclassification retains `networkRoute` only for the supported route labels
+(`system-proxy`, `direct`, `environment-proxy`, `http-proxy`, `socks5-proxy`).
+Raw proxy URLs and unknown values are dropped. These labels describe the
+configured transport mode, not proof of which downstream hop carried a request.
+
 ### Permission timeout
 UI/host timeout emits `PERMISSION_TIMEOUT` internally, tool result presented as denied (`TOOL_DENIED`) to agent.
 
@@ -390,7 +431,7 @@ wrong contract, so no artifact is written and no approval row is created.
 |---|---|
 | auth/config (`PROVIDER_SECRET_MISSING`, `MODEL_NOT_CONFIGURED`) | assistant error message with settings CTA |
 | permission denials | inline tool card state |
-| retriable provider/network | assistant error message with diagnostic details and Continue; the session-scoped failed-turn recovery card is a fallback only when no structured assistant error is present |
+| retriable provider/network | assistant error message with diagnostic details and the existing manual Retry action; the session-scoped failed-turn recovery card is a fallback only when no structured assistant error is present |
 | internal/host unavailable | degraded banner + recovery tip |
 
 Message-bound provider failures never use a toast or floating global banner.
@@ -411,12 +452,19 @@ content. While a transient provider failure retries, the activity indicator's
 reason popover shows the localized summary, the stable code, and — for a
 network failure — the transport errno (`NETWORK_ERROR · ENOTFOUND`), so the
 failing layer is visible during the retry loop as well as in the log record.
-The assistant error card offers a localized
-Continue action that resends the continuation prompt (`继续当前任务` /
-`Continue the current task`) in the same session without truncating the failed
-turn. The session-scoped failed-turn recovery card is used only when no
-structured assistant error is present; neither failure surface offers
-Regenerate.
+The assistant error card and bottom error notice share recovery eligibility.
+The existing Open settings button routes network configuration failures to
+General (which owns proxy settings), and provider/model/auth/billing failures
+to Agent. Configuration failures do not also offer request replay, even if
+an older error record marks them retriable. Other retriable failures expose
+the existing Retry action only while idle; terminal unknown/internal errors
+do not gain speculative recovery actions. Layout, button styling, and labels
+are unchanged.
+
+Manual Retry retains the current transcript action: it resubmits the preceding
+user prompt through the existing revision/edit path. It does not synthesize
+a continuation prompt. The session-scoped failed-turn outcome card remains
+informational and yields to a structured inline assistant error.
 
 ## 6. i18n key convention
 

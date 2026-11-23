@@ -5,6 +5,26 @@
   sidebar-threads.css.
 */
 
+/* Report unread state is separate from the replaceable run/outcome icon. */
+.sidebar-assistant-entry .assistant-report-unread {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  /* A compact numeral chip, not a plate: it sits on the row baseline next to
+     13px labels, so it stays small and centers its own digit. */
+  min-width: 16px;
+  height: 16px;
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  color: var(--ds-accent-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
+}
+
 /* -------------------------------------------------------------------------
  * Settings > Import. One workbench per kind — sessions, model configuration,
  * skills, MCP servers: a segmented kind switcher, one toolbar (select-all with
@@ -390,6 +410,49 @@
   opacity: 0.68;
 }
 
+.thread-item {
+  /* One capsule label line plus the badge's own padding, border and the 4px
+     trailing inset: a Chinese "待确认" needs 49px at 1x, this gives it a 6px gap.
+     Longer localized labels truncate inside the band instead of crossing it. */
+  --thread-item-status-reserve: calc(var(--text-2xs) * 3 + 22px);
+}
+
+.thread-item:has(.thread-item-confirmation) .thread-item-title {
+  padding-right: var(--thread-item-status-reserve);
+  /* `overflow: hidden` clips at the padding box, so the reserved band stays
+     paintable: the hover marquee is absolutely positioned with
+     `width: max-content` and would otherwise run underneath the capsule.
+     Clip the paint box to the same band the layout already reserves. */
+  clip-path: inset(0 var(--thread-item-status-reserve) 0 0);
+}
+
+.thread-item-confirmation {
+  display: block;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  /* One trailing control at a time, exactly like the status dot: the hover
+     menu takes the edge while the row is hovered. */
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+  text-align: center;
+  /* Bounded by the same band the title reserves, so the badge can never paint
+     over the title no matter how long its translated label is. The full label
+     stays on `title`/`aria-label`; a cramped row truncates instead of colliding. */
+  max-width: var(--thread-item-status-reserve, 50%);
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in oklab, var(--ds-purple) 24%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-purple) 10%, transparent);
+  color: var(--ds-purple);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .thread-item-status {
   display: inline-flex;
   width: 12px;
@@ -412,6 +475,19 @@
 .thread-item:hover .thread-item-status,
 .thread-item:focus-within .thread-item-status {
   opacity: 0;
+}
+
+/* The pending badge follows the same one-control-at-the-edge rule. */
+.thread-item:hover .thread-item-confirmation,
+.thread-item:focus-within .thread-item-confirmation {
+  opacity: 0;
+}
+
+/* A blurred window keeps :hover latched under the cursor while the menu
+   collapses back to inert, which would hide the pending badge for no reason.
+   The badge carries information rather than an affordance, so it returns. */
+.sidebar[data-window-blur="true"] .thread-item:hover .thread-item-confirmation {
+  opacity: 1;
 }
 
 .thread-item-status.running::before {
@@ -672,6 +748,21 @@
 .session-rename-dialog-description {
   margin: 5px 0 0;
   color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/* A blocked/error notice is body copy in the same type ramp as the
+ * description above it, not a browser-default paragraph. Without this it
+ * inherits the 16px UA size and 1em margins, so a two-sentence reason sits at
+ * a visibly larger size than the sentence introducing it. The tint carries the
+ * warning; the type stays in the dialog's ramp. */
+.session-rename-dialog-notice {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--ds-warning) 8%, transparent);
+  color: var(--ds-text-primary);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
 }

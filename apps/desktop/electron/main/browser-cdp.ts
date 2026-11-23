@@ -1,4 +1,7 @@
 import type { WebContents } from "electron";
+import { BrowserAutomationController, parseBrowserAutomation, browserError } from "./browser-automation";
+import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
+import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
 
 /** Chrome DevTools Protocol revision attached to the work-panel guest. */
 export const BROWSER_CDP_PROTOCOL = "1.3";
@@ -61,6 +64,7 @@ export type SnapshotResult = {
   title: string;
   /** Human-readable `role "name"` per uid, so a later click can say what it hit. */
   labels: Map<string, string>;
+  capabilities: ReturnType<BrowserCdp["capabilities"]>;
 };
 
 export function isAllowedCdpMethod(method: string): boolean {
@@ -71,7 +75,7 @@ export function isAllowedCdpMethod(method: string): boolean {
  * Flatten an accessibility tree into indented text with stable `eN` uids.
  * Ignored nodes are skipped; uids map to backend DOM node ids for click/fill.
  */
-export function flattenAxTree(nodes: AxNode[]): {
+export function flattenAxTree(nodes: AxNode[], uidPrefix = "e"): {
   tree: string;
   uids: Map<string, number>;
   labels: Map<string, string>;
@@ -96,7 +100,7 @@ export function flattenAxTree(nodes: AxNode[]): {
     if (!node.ignored) {
       const role = node.role?.value?.trim() || "Generic";
       const name = node.name?.value?.trim() ?? "";
-      const uid = `e${next}`;
+      const uid = `${uidPrefix}${next}`;
       next += 1;
       if (typeof node.backendDOMNodeId === "number") {
         uids.set(uid, node.backendDOMNodeId);
@@ -136,6 +140,45 @@ function consoleText(args: unknown): string {
  * recreated. Snapshot uids are valid only until the next snapshot.
  */
 export class BrowserCdp {
+  private readonly automationController = new BrowserAutomationController();
+  private detachCleanup: Promise<void> | undefined;
+  private activeGuest: WebContents | null = null;
+  private unsubscribeCursor: (() => void) | undefined;
+
+  setAgentActive(wc: WebContents, active: boolean): void {
+    if (active) {
+      if (wc.isDestroyed() || this.activeGuest === wc) return;
+      if (this.activeGuest) this.setAgentActive(this.activeGuest, false);
+      this.activeGuest = wc;
+      this.unsubscribeCursor = onAgentCursorChanged(() => { void this.installPointer(wc); });
+      this.activityChanged?.(wc, true);
+      if (this.isAttached(wc)) void this.installPointer(wc);
+    } else if (this.activeGuest === wc) {
+      this.unsubscribeCursor?.();
+      this.unsubscribeCursor = undefined;
+      this.activeGuest = null;
+      this.activityChanged?.(wc, false);
+      if (!wc.isDestroyed()) void this.removePointer(wc);
+    }
+  }
+
+  capabilities(wc: WebContents) {
+    const foreground = !wc.isDestroyed() && wc.isFocused() && (!this.canFocusInput || this.canFocusInput());
+    const native = !foreground && Boolean(this.canBackgroundInput?.());
+    const syntheticClick = !foreground && !native && Boolean(this.canBackgroundDomClick?.());
+    return { inputMode: foreground ? "foreground" : native ? "native-background" : syntheticClick ? "synthetic-background" : "unavailable",
+      pointer: foreground || native, keyboard: foreground || native, syntheticClick };
+  }
+
+  async automation(wc: WebContents, input: unknown): Promise<unknown> {
+    const args = parseBrowserAutomation(input);
+    await this.attach(wc);
+    return this.automationController.run(wc, args, {
+      attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
+      send: (target, method, params) => this.send(target, method, params),
+      hover: (target, uid) => this.hover(target, uid),
+    });
+  }
   /** Keyframes shared by the presence cursor, injected once per document. */
   private static readonly POINTER_STYLE = [
     "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
@@ -149,7 +192,14 @@ export class BrowserCdp {
   /** Re-installs the presence cursor after the guest commits a navigation. */
   private onGuestNavigate?: () => void;
 
-  constructor(private readonly connectionChanged?: (wc: WebContents, connected: boolean) => void) {}
+  private static snapshotSequence = 0;
+  constructor(
+    private readonly activityChanged?: (wc: WebContents, active: boolean) => void,
+    private readonly canFocusInput?: () => boolean,
+    private readonly canBackgroundInput?: () => boolean,
+    private readonly canBackgroundDomClick?: () => boolean,
+  ) {}
+  private focusEmulated = false;
   private uids = new Map<string, number>();
   /** `role "name"` per uid from the last snapshot, used to narrate actions. */
   private labels = new Map<string, string>();
@@ -169,7 +219,10 @@ export class BrowserCdp {
       throw new Error("browser guest is not available");
     }
     if (this.isAttached(wc)) return;
-    this.detach();
+    const cleanup = this.detach();
+    if (cleanup) await cleanup;
+    if (wc.isDestroyed()) throw browserError("UNAVAILABLE", "Browser target closed while attaching");
+    if (this.isAttached(wc)) return;
     if (!wc.debugger.isAttached()) {
       wc.debugger.attach(BROWSER_CDP_PROTOCOL);
     }
@@ -178,16 +231,15 @@ export class BrowserCdp {
     this.onDetach = () => { if (this.attachedGuest === wc) this.detach(); };
     wc.debugger.on("detach", this.onDetach);
     wc.once("destroyed", this.onDetach);
-    // Presence marker: while the agent holds a debugger connection the page
-    // keeps a cursor, because a native WebContentsView has no renderer cursor
-    // of its own and the tab otherwise looks identical to an idle one.
-    void this.installPointer(wc);
+    // A retained debugger is idle infrastructure, not visible agent activity.
+    if (this.activeGuest === wc) void this.installPointer(wc);
     this.onGuestNavigate = () => {
-      if (this.attachedGuest === wc) void this.installPointer(wc);
+      this.uids.clear();
+      this.labels.clear();
+      if (this.attachedGuest === wc && this.activeGuest === wc) void this.installPointer(wc);
     };
     wc.on("did-navigate", this.onGuestNavigate);
     wc.on("did-navigate-in-page", this.onGuestNavigate);
-    this.connectionChanged?.(wc, true);
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
@@ -219,9 +271,18 @@ export class BrowserCdp {
     }
   }
 
-  detach(_wc?: WebContents): void {
+  detach(_wc?: WebContents): void | Promise<void> {
     const wc = this.attachedGuest;
+    if (!wc) return this.detachCleanup;
+    this.setAgentActive(wc, false);
+    const clearViewport = this.automationController.hasViewport();
+    this.automationController.reset();
     this.attachedGuest = null;
+    if (wc && this.onDetach) {
+      wc.debugger.off("detach", this.onDetach);
+      wc.removeListener("destroyed", this.onDetach);
+    }
+    if (wc && this.onDebuggerMessage) wc.debugger.off("message", this.onDebuggerMessage);
     this.onDetach = undefined;
     if (wc && this.onGuestNavigate) {
       wc.removeListener("did-navigate", this.onGuestNavigate);
@@ -231,50 +292,64 @@ export class BrowserCdp {
     // Drop the presence cursor with the connection: the page must stop looking
     // agent-controlled the moment the debugger lets go.
     if (wc && !wc.isDestroyed()) void this.removePointer(wc);
-    if (wc) {
-      this.connectionChanged?.(wc, false);
-    }
     const target = wc && !wc.isDestroyed() ? wc : null;
     if (target?.debugger.isAttached()) {
       if (this.onDebuggerMessage) {
         target.debugger.off("message", this.onDebuggerMessage);
       }
-      try {
-        target.debugger.detach();
-      } catch {
-        // Already detached.
-      }
+      const detach = () => { if (!target.isDestroyed() && target.debugger.isAttached()) target.debugger.detach(); };
+      if (clearViewport) {
+        const cleanup = this.automationController.clearViewport(target)
+          .catch(error => { if (!target.isDestroyed()) console.warn("[browser] viewport cleanup failed", String(error)); })
+          .finally(() => {
+            detach();
+            if (this.detachCleanup === cleanup) this.detachCleanup = undefined;
+          });
+        this.detachCleanup = cleanup;
+      } else { try { detach(); } catch { /* Already detached. */ } }
     }
     this.onDebuggerMessage = undefined;
     this.attachedId = null;
     this.uids.clear();
+    this.labels.clear();
+    this.messages = [];
+    this.focusEmulated = false;
+    return this.detachCleanup;
   }
 
-  private async focusInputTarget(wc: WebContents): Promise<void> {
-    // DOM focus alone does not transfer native focus from the embedder.
-    // Chromium may otherwise deliver insertText/key events to its composer.
-    if (wc.isDestroyed()) throw Object.assign(new Error("Browser input target was destroyed"), {
-      code: "BROWSER_INPUT_FOCUS_FAILED",
-    });
-    const host = wc.hostWebContents;
-    if (host?.isDestroyed()) throw Object.assign(new Error("Browser input owner was destroyed"), {
-      code: "BROWSER_INPUT_FOCUS_FAILED",
-    });
-    if (host) {
-      const focused = await host.executeJavaScript(`(() => {
-        const guest = Array.from(document.querySelectorAll('#work-panel-guest-host webview'))
-          .find(element => { try { return element.getWebContentsId() === ${wc.id}; } catch { return false; } });
-        if (!guest || guest.dataset.inputBlocked === 'true' || getComputedStyle(guest).visibility !== 'visible' || !guest.getBoundingClientRect().width) return false;
-        guest.focus();
-        return document.activeElement === guest;
-      })()`);
-      if (!focused) throw Object.assign(new Error("Browser input guest is not visible or focusable"), {
-        code: "BROWSER_INPUT_FOCUS_FAILED",
-      });
+  private inputMode(wc: WebContents): "foreground" | "native-background" {
+    if (!wc.isDestroyed() && this.isAttached(wc)) {
+      if (wc.isFocused() && (!this.canFocusInput || this.canFocusInput())) return "foreground";
+      if (this.canBackgroundInput?.()) return "native-background";
     }
-    wc.focus();
-    if (wc.isDestroyed() || !wc.isFocused()) {
-      throw Object.assign(new Error("Browser input target could not acquire focus"), {
+    throw Object.assign(new Error("Browser input target is unavailable or unsupported; background webview supports synthetic click/fill only, not hover or keyboard. Query capabilities; do not retry raw Input or bringToFront."), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+  }
+
+  private async prepareInput(wc: WebContents): Promise<"foreground" | "native-background"> {
+    const mode = this.inputMode(wc);
+    if (mode === "native-background") {
+      // Target-local protocol focus: never transfer OS/native focus from the user.
+      await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+      this.focusEmulated = true;
+    } else {
+      if (this.focusEmulated) {
+        await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+        this.focusEmulated = false;
+      }
+      this.assertInputFocus(wc);
+    }
+    if (this.inputMode(wc) !== mode) {
+      throw Object.assign(new Error("Browser input target changed during preparation"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+    }
+    return mode;
+  }
+  private assertInputFocus(wc: WebContents): void {
+    // Visibility is not consent to move keyboard focus. A user may be typing
+    // in the composer beside this page, in another session, or another app.
+    // Foreground input is allowed only while the guest already owns focus.
+    if (wc.isDestroyed() || !this.isAttached(wc) || !wc.isFocused() ||
+        wc.hostWebContents?.isDestroyed() || (this.canFocusInput && !this.canFocusInput())) {
+      throw Object.assign(new Error("Browser input target does not own foreground focus"), {
         code: "BROWSER_INPUT_FOCUS_FAILED",
       });
     }
@@ -287,7 +362,12 @@ export class BrowserCdp {
       });
     }
     await this.attach(wc);
-    if (method.startsWith("Input.")) await this.focusInputTarget(wc);
+    if (method.startsWith("Input.")) {
+      const mode = await this.prepareInput(wc);
+      if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
+    }
+    // Bringing a background page forward is not an input capability.
+    if (method === "Page.bringToFront") this.assertInputFocus(wc);
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -299,7 +379,7 @@ export class BrowserCdp {
     const raw = (await wc.debugger.sendCommand("Accessibility.getFullAXTree")) as {
       nodes?: AxNode[];
     };
-    const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : []);
+    const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : [], `e${++BrowserCdp.snapshotSequence}_`);
     this.uids = flattened.uids;
     this.labels = flattened.labels;
     return {
@@ -307,6 +387,7 @@ export class BrowserCdp {
       url: wc.getURL(),
       title: wc.getTitle(),
       labels: flattened.labels,
+      capabilities: this.capabilities(wc),
     };
   }
 
@@ -338,18 +419,58 @@ export class BrowserCdp {
     return { mimeType: "image/jpeg", data: result.data };
   }
 
+  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number) {
+    const label = this.labels.get(uid) ?? "";
+    const check = () => {
+      if (!this.isAttached(wc) || !this.canBackgroundDomClick?.()) {
+        throw Object.assign(new Error("Background DOM click target is no longer available"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+      }
+    };
+    check();
+    const resolved = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+    const objectId = resolved.object?.objectId;
+    try {
+      check();
+      if (!objectId) throw new Error("Background DOM click could not resolve the snapshot element");
+      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
+        objectId, returnByValue: true,
+        functionDeclaration: `function () {
+          if (!this.isConnected || typeof this.click !== "function") throw new Error("Unsupported background DOM click element");
+          if (this.matches(':disabled') || this.closest('[inert], [aria-disabled="true"]')) throw new Error("Element is disabled or inert");
+          if (!this.getClientRects().length || getComputedStyle(this).visibility === 'hidden') throw new Error("Element is not visible");
+          const rect = this.getBoundingClientRect();
+          const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          this.click();
+          return point;
+        }`,
+      }) as { result?: { value?: { x?: number; y?: number } }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      check();
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Background DOM activation failed");
+      const point = result.result?.value;
+      if (typeof point?.x !== "number" || typeof point.y !== "number" || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        throw new Error("Background DOM activation returned no target point");
+      }
+      await this.movePointer(wc, point.x, point.y);
+      return { x: Math.round(point.x), y: Math.round(point.y), label };
+    } finally {
+      // Release only this target's temporary reference, even after ownership loss.
+      if (objectId && this.isAttached(wc)) {
+        try { await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+        catch { /* Navigation may already have released this remote object. */ }
+      }
+    }
+  }
   async click(
     wc: WebContents,
     uid: string,
   ): Promise<{ x: number; y: number; label: string }> {
-    const backendNodeId = this.requireUid(uid);
     await this.attach(wc);
-    // The guest can lose native focus when the work-panel tab or plugin view
-    // changes. Bring the target to the front before dispatching trusted CDP
-    // input so the page receives click events as well as wheel events.
-    await this.focusInputTarget(wc);
-    await wc.debugger.sendCommand("Page.bringToFront");
+    const backendNodeId = this.requireUid(uid);
+    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId);
+    // Background native input uses target-local emulation, never foregrounding.
+    await this.prepareInput(wc);
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
+    await this.assertActionable(wc, backendNodeId);
     const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
       model?: { content?: number[] };
     };
@@ -381,8 +502,39 @@ export class BrowserCdp {
     // no renderer cursor overlay of its own, so without this the user sees a
     // page react but never learns where the agent clicked.
     const label = this.labels.get(uid) ?? "";
-    await this.movePointer(wc, x, y, label);
+    await this.movePointer(wc, x, y);
     return { x: Math.round(x), y: Math.round(y), label };
+  }
+
+  private async assertActionable(wc: WebContents, backendNodeId: number): Promise<void> {
+    const node = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+    const objectId = node.object?.objectId;
+    if (!objectId) throw browserError("NOT_FOUND", "Element no longer exists; take a new snapshot");
+    try {
+      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", { objectId, returnByValue: true,
+        functionDeclaration: `function () {
+          if (!this.isConnected || !this.getClientRects().length || getComputedStyle(this).visibility === 'hidden') throw new Error('Element is not visible');
+          if (this.matches(':disabled') || this.closest('[inert], [aria-disabled="true"]')) throw new Error('Element is disabled or inert');
+          const r = this.getBoundingClientRect();
+          const hit = this.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          if (hit !== this && !this.contains(hit)) throw new Error('Element is covered by another element');
+        }`,
+      }) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      if (result.exceptionDetails) throw browserError("NOT_ACTIONABLE", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Element is not actionable");
+    } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+  }
+
+  private async hover(wc: WebContents, uid: string): Promise<unknown> {
+    const backendNodeId = this.requireUid(uid);
+    await this.prepareInput(wc);
+    await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
+    await this.assertActionable(wc, backendNodeId);
+    const result = await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId }) as { model?: { content?: number[] } };
+    const q = result.model?.content;
+    if (!q || q.length < 8) throw browserError("NOT_FOUND", "Element has no pointer target");
+    const x = (q[0] + q[2] + q[4] + q[6]) / 4, y = (q[1] + q[3] + q[5] + q[7]) / 4;
+    await this.send(wc, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, pointerType: "mouse" });
+    return { x, y, label: this.labels.get(uid) ?? "", dispatched: true };
   }
 
   /**
@@ -393,6 +545,8 @@ export class BrowserCdp {
    * that rewrites `document.body` would otherwise drop the cursor.
    */
   private pointerBootstrap(): string {
+    const palette = currentAgentCursor();
+    const { canvas, size, hotspot, strokeWidth } = AGENT_CURSOR;
     return `const ensurePointer = () => {
       const id = "__asterdesk_ai_pointer";
       const styleId = "__asterdesk_ai_pointer_style";
@@ -410,19 +564,23 @@ export class BrowserCdp {
         cursor.setAttribute("aria-hidden", "true");
         // Parked off-screen so it does not flash at 0,0 before the first move.
         cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
-          + "left:-9999px;top:-9999px;width:22px;height:26px;transform-origin:2px 2px;"
+          + "left:-9999px;top:-9999px;width:${size}px;height:${size}px;transform-origin:0 0;"
           + "transition:left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1);";
         // A real cursor silhouette, so the user reads it as a mouse rather than
         // a highlight ring: an arrow body plus a click ripple at its tip.
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        arrow.setAttribute("viewBox", "0 0 22 26");
-        arrow.setAttribute("width", "22");
-        arrow.setAttribute("height", "26");
-        arrow.innerHTML = '<path d="M2 1.6 L2 21 L7.1 16.4 L10.4 24.2 L14.2 22.6 L11 15 L17.6 14.6 Z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>';
-        arrow.style.cssText = "display:block;filter:drop-shadow(0 1px 3px rgba(15,23,42,.45))";
+        arrow.setAttribute("viewBox", "0 0 ${canvas} ${canvas}");
+        arrow.setAttribute("width", "${size}");
+        arrow.setAttribute("height", "${size}");
+        arrow.innerHTML = '<path d="${AGENT_CURSOR_PATH}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>';
+        // Keep the artwork's hotspot, not the SVG's bounding corner, at the input point.
+        arrow.style.cssText = "display:block;overflow:visible;transform:translate(${-hotspot[0] * size / canvas}px,${-hotspot[1] * size / canvas}px)";
         cursor.append(arrow);
         host.append(cursor);
       }
+      cursor.querySelector("path").setAttribute("fill", ${JSON.stringify(palette.fill)});
+      cursor.querySelector("path").setAttribute("stroke", ${JSON.stringify(palette.stroke)});
+      document.getElementById("__asterdesk_ai_pointer_ripple")?.style.setProperty("border-color", ${JSON.stringify(palette.fill)});
       return cursor;
     };`;
   }
@@ -432,7 +590,7 @@ export class BrowserCdp {
    * has not committed a document yet.
    */
   private async installPointer(wc: WebContents): Promise<void> {
-    if (wc.isDestroyed()) return;
+    if (wc.isDestroyed() || this.activeGuest !== wc) return;
     try {
       await wc.debugger.sendCommand("Runtime.evaluate", {
         expression: `(() => { ${this.pointerBootstrap()} ensurePointer(); })()`,
@@ -461,19 +619,17 @@ export class BrowserCdp {
   /**
    * Moves the presence cursor onto the element being driven, then pulses it.
    *
-   * The cursor lives for as long as the connection does, so this is a move and
-   * not a one-shot marker: the user can always see which control the agent is
-   * about to touch, not only for two seconds after one click.
+   * The cursor lives only during active browser work. Reusing the debugger
+   * between operations must not leave a control marker on an idle page.
    */
   private async movePointer(
     wc: WebContents,
     x: number,
     y: number,
-    label = "",
   ): Promise<void> {
+    if (this.activeGuest !== wc) return;
     const left = Math.max(0, Math.round(Number(x) || 0));
     const top = Math.max(0, Math.round(Number(y) || 0));
-    const labelJson = JSON.stringify(label);
     const expression = `(() => {
       ${this.pointerBootstrap()}
       const cursor = ensurePointer();
@@ -488,24 +644,10 @@ export class BrowserCdp {
       ripple.id = "__asterdesk_ai_pointer_ripple";
       ripple.setAttribute("aria-hidden", "true");
       ripple.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;"
-        + "left:${left - 9}px;top:${top - 9}px;width:40px;height:40px;border-radius:50%;"
-        + "border:2px solid #5186d8;animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
+        + "left:${left - 20}px;top:${top - 20}px;width:40px;height:40px;box-sizing:border-box;border-radius:50%;"
+        + "border:2px solid ${currentAgentCursor().fill};animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
       host.append(ripple);
       ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
-      cursor.querySelector(".__asterdesk_ai_chip")?.remove();
-      const text = ${labelJson};
-      if (text) {
-        const chip = document.createElement("span");
-        chip.className = "__asterdesk_ai_chip";
-        chip.setAttribute("aria-hidden", "true");
-        chip.style.cssText = "position:absolute;left:18px;top:22px;max-width:320px;"
-          + "padding:3px 7px;border-radius:6px;background:rgba(17,24,39,.92);color:#f9fafb;"
-          + "font:500 11px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;white-space:nowrap;"
-          + "overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(15,23,42,.35)";
-        chip.textContent = text;
-        cursor.append(chip);
-        setTimeout(() => chip.remove(), 2400);
-      }
     })()`;
     try {
       await wc.debugger.sendCommand("Runtime.evaluate", {
@@ -533,21 +675,30 @@ export class BrowserCdp {
     if (!objectId) {
       throw Object.assign(new Error(`could not resolve ${uid}`), { code: "NOT_FOUND" });
     }
-    await wc.debugger.sendCommand("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration: `function (value) {
-        this.focus();
-        if ("value" in this) {
-          this.value = value;
+    try {
+      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: `function (value) {
+          if (!this.isConnected || this.matches(':disabled') || this.readOnly || this.closest('[inert], [aria-disabled="true"]')) throw new Error('Element is not editable');
+          if (!(this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement || this.isContentEditable)) throw new Error('fill requires an input, textarea or contenteditable');
+          // Set the target directly; DOM focus can cross the guest boundary and
+          // blur the user's composer even without a WebContents.focus call.
+          if ("value" in this) {
+            const prototype = this instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+            if (!setter) throw new Error('Element has no value setter');
+            setter.call(this, value);
+            this.dispatchEvent(new Event("input", { bubbles: true }));
+            this.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+          }
+          this.textContent = value;
           this.dispatchEvent(new Event("input", { bubbles: true }));
-          this.dispatchEvent(new Event("change", { bubbles: true }));
-          return;
-        }
-        this.textContent = value;
-        this.dispatchEvent(new Event("input", { bubbles: true }));
-      }`,
-      arguments: [{ value: text }],
-    });
+        }`,
+        arguments: [{ value: text }],
+      }) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      if (result.exceptionDetails) throw browserError("NOT_EDITABLE", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Fill failed");
+    } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
     return { label };
   }
 

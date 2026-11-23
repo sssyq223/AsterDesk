@@ -18,12 +18,14 @@ export function observeSessionCollaboration({
   onSummary,
   onUnavailable,
   isVisible = () => true,
+  refreshMs = () => REFRESH_MS,
 }: {
   sessionId: string;
   read: (sessionId: string) => Promise<SessionCollaborationSummary>;
   onSummary: (summary: SessionCollaborationSummary) => void;
   onUnavailable: () => void;
   isVisible?: () => boolean;
+  refreshMs?: () => number;
 }) {
   let disposed = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +69,7 @@ export function observeSessionCollaboration({
     const settle = () => {
       settled = true;
       clearReadTimers();
-      schedule(active() ? REFRESH_MS : IDLE_MS);
+      schedule(active() ? refreshMs() : IDLE_MS);
     };
     slowTimer = setTimeout(reportUnavailable, SLOW_READ_MS);
     hardTimer = setTimeout(() => {

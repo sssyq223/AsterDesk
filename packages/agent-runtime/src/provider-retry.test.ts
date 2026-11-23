@@ -87,6 +87,20 @@ function successfulStream(): ReturnType<typeof createAssistantMessageEventStream
 }
 
 describe("provider rate-limit retry", () => {
+  it.each([
+    [400, "PROVIDER_REQUEST_INVALID", false],
+    [401, "PROVIDER_UNAUTHORIZED", false],
+    [403, "PROVIDER_UNAUTHORIZED", false],
+    [404, "PROVIDER_ENDPOINT_NOT_FOUND", false],
+    [413, "PAYLOAD_TOO_LARGE", false],
+    [429, "PROVIDER_RATE_LIMITED", true],
+    [503, "PROVIDER_ERROR", true],
+  ])("uses captured HTTP %i even with a generic body", (status, code, retriable) => {
+    expect(classifyProviderError("Request failed", status)).toMatchObject({
+      code, retriable, details: { providerStatus: status },
+    });
+  });
+
   it("uses a captured 429 status when the provider body is generic", () => {
     expect(classifyProviderError("upstream unavailable", 429)).toMatchObject({
       code: "PROVIDER_RATE_LIMITED",
@@ -839,7 +853,7 @@ describe("opaque bad-request repair", () => {
     // Only the failed repair reaches the budget; the opaque first failure never did.
     expect(claim).toHaveBeenCalledTimes(1);
     expect(claim).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "PROVIDER_ERROR", retriable: false }),
+      expect.objectContaining({ code: "PROVIDER_REQUEST_INVALID", retriable: false }),
       "request",
     );
   });
@@ -873,7 +887,7 @@ describe("opaque bad-request repair", () => {
     // A descriptive body is terminal, and the budget is consulted and refuses it.
     expect(claim).toHaveBeenCalledTimes(1);
     expect(claim).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "PROVIDER_ERROR", retriable: false }),
+      expect.objectContaining({ code: "MODEL_NOT_CONFIGURED", retriable: false }),
       "request",
     );
   });

@@ -42,7 +42,7 @@ export function makeHarness({ initialSettings, models } = {}) {
       model("default/general", { isDefault: true }),
       model("allowed/claude-sonnet-4-6", { alias: "Review", availableForSubagents: true, supportsReasoning: true }),
     ],
-    operations: ["spawn", "send", "list", "status", "result", "cancel"].map((name) => ({ id: prefix + name })).concat([{ id: "session/open" }]),
+    operations: ["spawn", "send", "list", "status", "result", "cancel", "recordPause"].map((name) => ({ id: prefix + name })).concat([{ id: "session/open" }]),
     modelReads: 0,
     writes: [],
     beforeInvoke: undefined,
@@ -147,6 +147,9 @@ export function makeHarness({ initialSettings, models } = {}) {
             ? [...messages.values()].find((entry) => entry.turnId === input.turnId)
             : latest(input.sessionId);
           return clone({ ready: Boolean(message && ["completed", "failed", "cancelled", "interrupted"].includes(message.status)), ...(message ? { message } : {}) });
+        }
+        if (operation === prefix + "recordPause") {
+          return { message: { id: input.messageId, status: "completed", taskOutcome: { state: "paused", evidenceMessageId: input.evidenceMessageId, note: input.note } } };
         }
         if (operation === prefix + "cancel") {
           const target = lookup(input.sessionId);

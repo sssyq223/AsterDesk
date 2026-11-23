@@ -46,7 +46,9 @@ test("composer converts oversized text paste and materializes clipboard files", 
   assert.match(composer, /sourceValue\.slice\(0, selectionStart\) \+/);
   assert.match(composer, /writeComposerDraft\(sessionId, \{/);
   assert.match(composer, /if \(isLargeTextPaste \|\| files\.length\) \{/);
-  assert.match(composer, /files.map\(readComposerPasteFile\)/);
+  assert.match(composer, /Promise\.all\(eligibleIndices\.map\(\(index\) =>/);
+  assert.match(composer, /readComposerPasteFile\(files\[index\]\)/);
+  assert.match(composer, /filePayloads\.get\(index\)/);
   assert.match(
     composer,
     /createFileReference\(file\.path, file\.name, sessionId, \{[\s\S]*kind: file\.kind/,

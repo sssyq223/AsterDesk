@@ -18,8 +18,9 @@ waiting normally, retrying, or waiting on delegated work (Issue #56).
 Extend the existing normalized `status` event with an optional runtime-owned
 `AgentActivity` value:
 
-1. `starting` covers the initial prompt handoff.
-2. `waiting-model` starts when a provider request is issued and lasts until
+1. Updated 2026-11-05: initial prompt handoff is included in `waiting-model`;
+   `starting` remains only as a legacy payload alias.
+2. `waiting-model` starts during prompt preparation and lasts until
    the first assistant event.
 3. `retrying` covers an abortable provider backoff and carries the attempt
    number and calculated delay when available.

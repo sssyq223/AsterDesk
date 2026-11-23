@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 
+const nativeRequire = createRequire(import.meta.url);
 function load(relative, mocks = {}) {
   const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: {
@@ -10,6 +12,7 @@ function load(relative, mocks = {}) {
   }});
   const exports = {};
   new Function('require', 'exports', outputText)((id) => {
+    if (id.startsWith('node:')) return nativeRequire(id);
     assert.ok(id in mocks, `Unexpected dependency: ${id}`);
     return mocks[id];
   }, exports);
@@ -41,8 +44,9 @@ function harness(text = '/goal build task', options = {}) {
     setValue: () => {}, setCursor: () => {},
   };
   const store = { getState: () => state };
+  const hookRefs = []; let hookIndex = 0;
   const { useComposerSubmit } = load('../src/features/chat/composer/hooks/useComposerSubmit.ts', {
-    react, '@asterdesk/shared': {
+    react: { ...react, useRef: (current) => hookRefs[hookIndex++] ??= { current } }, '@asterdesk/shared': {
       canonicalThinkingLevel: (v) => v,
       serializeComposerFileReferences: (v) => v.trim(),
       serializeInlineComposerFileReferences: (v) => v.trim(),
@@ -64,15 +68,16 @@ function harness(text = '/goal build task', options = {}) {
     },
     '../editor': { readEditorValue: (e) => e.text },
   });
-  const controller = useComposerSubmit({
+  const render = () => { hookIndex = 0; return useComposerSubmit({
     value: text, draftKey: state.activeSessionId ?? 'home', activeSessionId: state.activeSessionId,
     modelReady: options.modelReady ?? true, sendBlocked: false, pasting: false,
+    waitForPasting: () => null,
     activeFileReferences: references, t: (k) => k, draft,
     sendPrompt: async (...args) => { calls.push(['send']); sent.push(args); return options.send ? await options.send(...args) : true; },
-    steerPrompt: async () => { throw Error('mode prompt must not directly steer'); },
+    steerPrompt: async (...args) => { if (options.steer) return options.steer(...args); throw Error('mode prompt must not directly steer'); },
     showToast: (...args) => toasts.push(args),
-  });
-  return { state, editor, calls, restored, sent, toasts, submit: controller.submit };
+  }); };
+  return { state, editor, calls, restored, sent, toasts, submit: (...args) => render().submit(...args) };
 }
 
 test('only short plan/goal slash commands exist; Agent remains available in the palette', () => {
@@ -165,6 +170,7 @@ function renderStatus(state) {
     'react-i18next': { useTranslation: () => ({ t: (key, options) => options ? `${key}:${JSON.stringify(options)}` : key }) },
     './icons': new Proxy({}, { get: (_, key) => key }),
     '../stores/app-store': { useAppStore: store },
+    '../lib/elapsed-duration': load('../src/lib/elapsed-duration.ts'),
     '../lib/plan-mode-state': { isActivePlanExecution: (p) => ['queued', 'running'].includes(p.executionState) },
   });
   return GoalStatusBar();
@@ -259,8 +265,6 @@ test('ordinary follow-up queues before first response without unlocking immediat
   const initial = h.submit();
   assert.equal(h.sent.length, 1);
   h.editor.text = 'queued follow-up';
-  await h.submit('immediate');
-  assert.equal(h.sent.length, 1, 'Ctrl+Enter remains unchanged while first send is pending');
   const queued = h.submit();
   try {
     assert.equal(h.sent.length, 2, 'ordinary follow-up must not wait for first response');
@@ -293,4 +297,47 @@ test('rejected follow-up admission restores its draft while first response is pe
     assert.equal(h.editor.text, 'retry me');
     assert.equal(h.restored.at(-1)[1].text, 'retry me');
   } finally { first.resolve(true); await initial; }
+});
+
+for (const mode of [true, 'immediate']) {
+  test(`connecting first prompt does not block ${mode} follow-up`, async () => {
+    const gate = deferred();
+    let steers = 0;
+    const h = harness('first', {
+      send: (text) => text === 'first' ? gate.promise : true,
+      steer: async () => { steers++; return true; },
+    });
+    const first = h.submit();
+    try {
+      h.state.runningSessions.source = true;
+      h.editor.text = 'follow-up';
+      await h.submit(mode);
+      assert.equal(mode === true ? steers : h.sent.length - 1, 1);
+    } finally { gate.resolve(true); await first; }
+  });
+}
+
+test('pending composer admission belongs to its session, not the mounted composer', async () => {
+  const gate = deferred();
+  const h = harness('first', { send: (text) => text === 'first' ? gate.promise : true });
+  const first = h.submit();
+  try {
+    h.state.activeSessionId = 'other';
+    h.editor.text = 'other session';
+    await h.submit();
+    assert.equal(h.sent.length, 2);
+  } finally { gate.resolve(true); await first; }
+});
+
+test('pending queue does not block independent steering and cannot unlock a second queue', async () => {
+  const gate = deferred(); let steers = 0;
+  const h = harness('queued', { state: { runningSessions: { source: true } },
+    send: () => gate.promise, steer: async () => { steers++; return true; } });
+  const queued = h.submit();
+  try {
+    h.editor.text = 'guide'; await h.submit(true);
+    assert.equal(steers, 1);
+    h.editor.text = 'duplicate'; await h.submit();
+    assert.equal(h.sent.length, 1);
+  } finally { gate.resolve(true); await queued; }
 });

@@ -1,6 +1,6 @@
 {
   "name": "@asterdesk/chat-ui",
-  "version": "0.16.8",
+  "version": "0.16.10",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,14 +14,26 @@
       "types": "./dist/transcript.d.ts",
       "import": "./dist/transcript.js"
     },
-    "./messages.css": "./src/messages.css"
+    "./tool-display": {
+      "types": "./dist/tool-display.d.ts",
+      "import": "./dist/tool-display.js"
+    },
+    "./messages.css": "./src/messages.css",
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "import": "./dist/markdown.js"
+    },
+    "./readability.css": "./src/readability.css",
+    "./prose.css": "./src/prose.css"
   },
   "peerDependencies": {
+    "lucide-react": "^1.31.0",
     "react": "^19.2.8"
   },
   "devDependencies": {
-    "react": "^19.2.8",
     "@types/react": "^19.2.18",
+    "lucide-react": "^1.31.0",
+    "react": "^19.2.8",
     "typescript": "^5.9.3"
   },
   "scripts": {
@@ -29,6 +41,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@asterdesk/shared": "workspace:*"
+    "@asterdesk/shared": "workspace:*",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   }
 }

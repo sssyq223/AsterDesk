@@ -12,6 +12,8 @@ export type AppNotification = {
   errorCode?: string;
   memoryCandidateId?: string;
   memoryTitle?: string;
+  /** Host-correlated assistant work report; no worker content is exposed. */
+  assistantReport?: { taskMessageId: string; callbackMessageId: string };
   createdAt: string;
   readAt?: string | null;
 };

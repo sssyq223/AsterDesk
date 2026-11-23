@@ -41,7 +41,9 @@ function loadModule(relative, imports) {
   return module.exports;
 }
 
-const calls = { tabs: [], files: [], urls: [], toasts: [], resolved: [] };
+const calls = { tabs: [], files: [], urls: [], toasts: [], resolved: [], owners: [] };
+let subscriptions = 0;
+let pendingResolve = null;
 
 /** The store the hook reads: mutable state plus recorded actions. */
 const state = {
@@ -62,11 +64,12 @@ const workPanelTabs = loadModule("../src/lib/work-panel-tabs.ts", {});
 const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts", {
   react: React,
   "react-i18next": { useTranslation: () => ({ t: (key, values) => `${key}:${values?.name ?? ""}` }) },
-  "../stores/app-store": { useAppStore: Object.assign((selector) => selector(state), { getState: () => state }) },
+  "../stores/app-store": { useAppStore: Object.assign((selector) => { subscriptions++; return selector(state); }, { getState: () => state }) },
   "../lib/api": {
     api: {
-      fsResolveRef: async (ref) => {
-        calls.resolved.push(ref);
+      fsResolveRef: async (ref, owner) => {
+        calls.resolved.push(ref); calls.owners.push(owner);
+        if (pendingResolve) return pendingResolve;
         if (resolveFails) throw new Error("host unavailable");
         return { match: nextMatch };
       },
@@ -85,7 +88,8 @@ function reset({ pluginView = false } = {}) {
     ? [{ pluginId: "pi.file-manager", viewId: "manager" }]
     : [];
   nextMatch = null;
-  resolveFails = false;
+  resolveFails = false; subscriptions = 0; pendingResolve = null;
+  state.activeSessionId = "session-1"; state.workspace = { path: "C:/project" };
 }
 
 /**
@@ -93,7 +97,7 @@ function reset({ pluginView = false } = {}) {
  * The hook is a real hook, so it has to run inside a render; the click happens
  * afterwards so no side effect fires while React is rendering.
  */
-async function click(target) {
+function captureOpener() {
   let open = null;
   function Harness() {
     open = useOpenPreviewTarget();
@@ -101,9 +105,9 @@ async function click(target) {
   }
   renderToStaticMarkup(React.createElement(Harness));
   assert.equal(typeof open, "function", "the hook returned a click handler");
-  open(target);
-  await flush();
+  return open;
 }
+async function click(target) { captureOpener()(target); await flush(); }
 
 /** The match the main process would report for a project file. */
 function projectMatch(overrides = {}) {
@@ -201,4 +205,28 @@ test("a URL target keeps the embedded browser and never reaches file resolution"
   assert.deepEqual(calls.resolved, []);
   assert.deepEqual(calls.urls, [["https://example.com/docs"]]);
   assert.deepEqual(calls.tabs, []);
+});
+
+
+test("file openers do not subscribe every retained link to global navigation", async () => {
+  reset(); const open = captureOpener();
+  assert.equal(subscriptions, 0);
+  state.activeSessionId = "session-2"; state.workspace = { path: "C:/second" };
+  state.pluginViews = [{ pluginId: "pi.file-manager", viewId: "manager" }];
+  nextMatch = projectMatch({relativePath:"next.ts"});
+  open({kind:"file",path:"next.ts"}); await flush();
+  assert.deepEqual(calls.owners,["session-2"]);assert.equal(calls.tabs[0].location,"next.ts");
+});
+
+test("late file resolutions cannot open a panel or toast in another session", async () => {
+  for (const failure of [false, true]) {
+    reset(); let resolve, reject;
+    pendingResolve = new Promise((r,j)=>{resolve=r;reject=j;});
+    const open = captureOpener();open({kind:"file",path:"old.ts"});
+    state.activeSessionId = "session-2";
+    if(failure)reject(new Error("late failure"));else resolve({match:projectMatch()});
+    await flush();
+    assert.deepEqual(calls.owners,["session-1"]);
+    assert.equal(calls.tabs.length+calls.files.length+calls.toasts.length,0);
+  }
 });

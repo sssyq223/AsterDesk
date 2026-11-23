@@ -13,7 +13,7 @@ import {
 } from "@asterdesk/shared";
 
 import type { LaunchResolver } from "./launch-resolver.js";
-import { resolveSessionMessageInput } from "./session-message-input.js";
+import { resolveSessionMessageInput, resolveSessionSteeringInput } from "./session-message-input.js";
 import { TurnEventPipeline } from "./turn-events.js";
 
 /** host-core as the turn lifecycle drives it. `HostProcess` satisfies it. */
@@ -386,15 +386,22 @@ export class RuntimeService implements RuntimePort {
     try {
       const host = this.requireHost();
       const sidecar = this.requireSidecar();
-      await sidecar.call("agent.steeringContext", { sessionId, expectedTurnId: request.turnId });
+      const context = await sidecar.call<{ accepted?: boolean }>("agent.steeringContext", {
+        sessionId, expectedTurnId: request.turnId, messageId: request.collaborationMessageId ?? request.sessionMessageId,
+      });
+      if (context.accepted) return { accepted: true };
+      const collaboration = await resolveSessionSteeringInput(host, {
+        sessionId, expectedTurnId: request.turnId, sessionMessageId: request.collaborationMessageId,
+      });
       const detail = await host.call<{ session?: { messages?: UiMessage[] } }>("session.get", {
         id: sessionId,
         messageLimit: 1,
       });
       const message: UiMessage = {
-        id: durableUserMessageId(request.sessionMessageId, detail.session?.messages ?? []),
+        id: collaboration?.origin.messageId ?? durableUserMessageId(request.sessionMessageId, detail.session?.messages ?? []),
         role: "user",
-        content: request.content,
+        content: collaboration?.content ?? request.content,
+        ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
         status: "complete",
         createdAt: new Date(this.now()).toISOString(),
         steering: true,
@@ -403,7 +410,7 @@ export class RuntimeService implements RuntimePort {
         sessionId,
         expectedTurnId: request.turnId,
         message,
-        content: request.content,
+        content: collaboration?.content ?? request.content,
         attachments: [],
       });
       return { accepted: result?.accepted !== false };

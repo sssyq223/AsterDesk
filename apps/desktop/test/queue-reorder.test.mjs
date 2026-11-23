@@ -116,15 +116,16 @@ test("full queue gives only localized limit and restores the entire composer dra
     if (id.endsWith("/image-attachments")) return { isImageReference: (reference) => reference.kind === "image" };
     if (id.endsWith("/referenced-image-cache")) return { loadReferencedImage: async () => null };
     if (id.endsWith("/stores/app-store")) return { useAppStore: { getState: f.get } };
+    if (id.endsWith("/composer-draft-cache")) return { draftKeyForSession: (id) => id ?? "__home__" };
     return {}; // Unused enhancement/slash-command imports.
   }, exports);
   let visibleDraft = f.draft;
   const submit = exports.useComposerSubmit({
-    value: f.draft.text, draftKey: "session:s1", activeSessionId: "s1", modelReady: true, sendBlocked: false, pasting: false,
+    value: f.draft.text, draftKey: "s1", activeSessionId: "s1", modelReady: true, sendBlocked: false, pasting: false, waitForPasting: () => null,
     activeFileReferences: f.draft.fileReferences, t: i18n.t.bind(i18n), sendPrompt: f.slice.sendPrompt, showToast: f.get().showToast,
     draft: { ref: { current: null }, fileReferencesRef: { current: f.draft.fileReferences }, draftSnapshot: () => f.draft,
       clearDraftForKey: () => { visibleDraft = null; },
-      restoreDraftForKey: (key, draft) => { assert.equal(key, "session:s1"); visibleDraft = draft; } },
+      restoreDraftForKey: (key, draft) => { assert.equal(key, "s1"); visibleDraft = draft; } },
   });
   await submit.submit();
   assert.equal(visibleDraft, f.draft);

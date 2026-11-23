@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 const motion = readFileSync(new URL("../src/lib/use-process-disclosure-motion.ts", import.meta.url), "utf8");
 const process = readFileSync(new URL("../src/features/chat/transcript/TurnProcess.tsx", import.meta.url), "utf8");
+const processView = readFileSync(new URL("../../../packages/chat-ui/src/transcript.tsx", import.meta.url), "utf8");
 
 test("only explicit settled-turn clicks prepare a short process transition", () => {
   assert.match(motion, /PROCESS_DISCLOSURE_DURATION = 180/);
@@ -15,7 +16,8 @@ test("only explicit settled-turn clicks prepare a short process transition", () 
 
 test("process transitions keep disclosure semantics and natural final geometry", () => {
   assert.match(process, /children\(processOpen\)/);
-  assert.match(process, /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
+  assert.match(process, /<TurnProcessView sectionRef=\{motion\.ref\} titleRef=\{disclosure\.titleRef\} processOpen=\{processOpen\}/);
+  assert.match(processView, /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
   assert.match(motion, /resize.finished.then/);
   assert.match(motion, /if \(animations.current.includes\(resize\)\) cancel\(\)/);
   assert.match(motion, /animation.cancel\(\)/);

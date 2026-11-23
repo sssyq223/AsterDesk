@@ -572,7 +572,6 @@ export function SettingsPage() {
                       <div className="font-medium">
                         {version?.name || "AsterDesk"} {version?.version}
                       </div>
-                      <span className="settings-build-tag">v0.15.6.1</span>
                     </div>
                     <div className="font-mono text-xs-plus text-text-muted">
                       protocol {version?.protocolVersion} · host {version?.hostVersion}

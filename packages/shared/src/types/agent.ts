@@ -68,9 +68,15 @@ export type AgentPromptAttachment = {
 
 export type AgentSteerRequest = Pick<
   AgentPromptRequest,
-  "sessionId" | "content" | "attachments" | "messageId"
+  "sessionId" | "content" | "attachments" | "messageId" | "sessionMessageId"
 > & {
   expectedTurnId: string;
+  /**
+   * Explicit yield: release this turn's foreground tool waits so the agent can
+   * answer now. Omitted or false keeps ordinary steering semantics, where the
+   * input is consumed after the current tool batch returns.
+   */
+  yield?: boolean;
 };
 
 export type AgentPromptResponse = {
@@ -197,6 +203,8 @@ export type ToolPermissionResolution = {
 
 /** A model-created question shown in the inline asktool card. */
 export type AskToolQuestion = {
+  /** Optional display-only metadata keyed by exact option label; never execution authority. */
+  optionDetails?: import("../choice-options.js").ChoiceOptionDetail[];
   question: string;
   options: string[];
   multiSelect?: boolean;
@@ -265,6 +273,7 @@ export type AgentEvent =
   | { type: "asktool_request"; request: AskToolRequest }
   | {
       type: "compaction_start";
+      progress?: import("./sessions.js").ContextCompactionProgress;
       reason: ContextCompactionReason;
       /** True when preparation runs in parallel with the active turn. */
       background?: boolean;
@@ -283,6 +292,7 @@ export type AgentEvent =
     }
   | {
       type: "compaction_end";
+      progress?: import("./sessions.js").ContextCompactionProgress;
       reason: ContextCompactionReason;
       ok: boolean;
       tokensBefore?: number;

@@ -8,7 +8,7 @@ function fixture() {
   const local = vi.fn(async () => ({ ok: true, content: "scoped status" }));
   Object.assign(sidecar, {
     host: { call }, child: { stdin: { write, writable: true, destroyed: false } },
-    localTools: new Map([['AssistantStatus',local],['AssistantProposeTask',local],['BrowserPreview',local],['plugin_evil',local]]),
+    localTools: new Map([['AssistantStatus',local],['AssistantProposeTask',local],['AssistantReminder',local],['BrowserPreview',local],['plugin_evil',local]]),
     localToolTimers: new Set(),
   });
   sidecar.setAssistantSessionResolver(async (id: string) => id === "assistant");
@@ -36,6 +36,13 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
       expect(f.call).not.toHaveBeenCalled(); expect(f.local).not.toHaveBeenCalled();
     },
   );
+  it("keeps runtime-local asktool outside the Host execution allowlist", async () => {
+    const f = fixture();
+    const result = await f.request("tools.execute", { sessionId: "assistant", toolName: "asktool", args: { questions: [] } });
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+    expect(f.local).not.toHaveBeenCalled();
+  });
   it.each(["plans.enter","plans.submit","plans.abort","session.create","session.fork","session.rename","session.queuePush","session.queuePrioritize","extensions.ui.request","extensions.commands.publish","extensions.model.configure","provider.resolveSubagentModel","project.instructions.resolve","tools.list","tools.abort"])(
     "rejects the %s bypass",async method=>{
       const f=fixture();const result=await f.request(method,{sessionId:"assistant",id:"assistant"});
@@ -52,23 +59,29 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     expect((await f.request("tools.execute",{sessionId:"worker",toolName:"plugin_pi_session_orchestrator_SessionTask",args:{action:"spawn"}})).error.data.errorCode).toBe("PERMISSION_DENIED");
     expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"plugin_pi_session_orchestrator_SessionTask ",args:{action:"spawn"}})).error.data.errorCode).toBe("PERMISSION_DENIED");
   });
-  it("proposal tool requires assistant provenance and stays local",async()=>{
+  it.each(["AssistantProposeTask", "AssistantReminder"])("%s requires assistant provenance and stays local",async(tool)=>{
     const f=fixture();const args={title:"Task",objective:"Goal",acceptance:"Tests pass"};
-    expect((await f.request("tools.execute",{sessionId:"worker",toolName:"AssistantProposeTask",args},"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect((await f.request("tools.execute",{sessionId:"worker",toolName:tool,args},"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
     expect(f.local).not.toHaveBeenCalled();
-    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantProposeTask",args})).result.ok).toBe(true);
+    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:tool,args})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
   });
   it("allows the scoped status handler but never forwards it to Rust",async()=>{
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
   });
-  it.each(["session.get","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
+  it.each(["session.get","session.getContext","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
     "preserves own-session maintenance: %s",async method=>{
-      const f=fixture();const params=method==="session.get"?{id:"assistant"}:{sessionId:"assistant"};
+      const f=fixture();const params=(method==="session.get" || method==="session.getContext")?{id:"assistant"}:{sessionId:"assistant"};
       expect((await f.request(method,params)).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith(method,params);
     },
   );
+  it("blocks context reads targeting the assistant under a forged sessionId", async () => {
+    const f = fixture();
+    const result = await f.request("session.getContext", { id: "assistant", sessionId: "worker" }, "worker");
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+  });
   it("rejects a forged target and an ordinary worker impersonating the assistant",async()=>{
     const f=fixture();
     for(const [source,target]of [["assistant","worker"],["worker","assistant"]]) {

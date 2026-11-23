@@ -1,3 +1,6 @@
+import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
+import { AssistantReminders, parseReminderCommand } from "./assistant-reminders";
+import type { UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -17,6 +20,8 @@ type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGran
 type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
 type State = { version: 1; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 export type AssistantControllerDependencies = {
+  reminderDelivered?: (sessionId: string, message: UiMessage) => void;
+  readReportStatus?: (sessionId: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant>;
@@ -140,6 +145,50 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const path = input.projectPath ?? state.sessions.find(s => s.sessionId === input.sourceSessionId)?.projectPath;
     if (!path || !(await sessionCandidates(path,input.sourceSessionId,undefined,input.sessionId)).some(c => c.reusable)) throw Error("所选会话已不可复用（忙碌、归档、目录不符或状态未知）；请在确认卡改选，未派工");
   }
+  const reminderHost = () => { const value = deps.host(); if (!value) throw Error("Local Host unavailable"); return value; };
+  async function assertReminderOwner(sessionId: string) {
+    if (!sessionId || sessionId !== state.primarySessionId) throw Error("Only the current personal assistant can manage reminders");
+    const client = reminderHost();
+    const identity = await client.call<{ isAssistant: boolean }>("session.assistant.is", { sessionId });
+    if (identity?.isAssistant !== true) throw Error("Reminder owner is no longer an assistant");
+    const result = await client.call<{ session?: { id: string } }>("session.get", { id: sessionId });
+    if (result?.session?.id !== sessionId) throw Error("Reminder owner session no longer exists");
+  }
+  const reminders = new AssistantReminders({
+    path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: deps.changed, log: deps.log,
+    prepareReport: async row => {
+      await assertReminderOwner(row.sourceSessionId);
+      if (!row.reportTarget) throw Error("Report target required");
+      return prepareProgressReport(reminderHost(), row.sourceSessionId, row.reportTarget, row.text, now(), deps.readReportStatus);
+    },
+    deliver: async row => {
+      await assertReminderOwner(row.sourceSessionId);
+      const message: UiMessage = { id: row.messageId, role: "assistant", status: "complete",
+        createdAt: new Date(row.deliveryStartedAt ?? row.dueAt).toISOString(),
+        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}` };
+      // The Host deduplicates this stable message ID across crashes/lost replies.
+      await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
+      try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
+    },
+  });
+  const reminderCommand = async (sessionId: string, key: string, raw: unknown) => {
+    await load();
+    await assertReminderOwner(sessionId);
+    const input = parseReminderCommand(raw);
+    if (input.action === "create" && input.reportTarget) await readOwnedReportReceipt(reminderHost(), sessionId, input.reportTarget);
+    let reminder;
+    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}) });
+    if (input.action === "update" || input.action === "cancel") reminder = await reminders.change(sessionId, input.id!, input.revision!, { ...input, action: input.action });
+    // Listing schedules must not feed every saved worker report back into model context.
+    const registration = (row: Awaited<ReturnType<typeof reminders.list>>[number]) => {
+      const { reportContent: _content, ...metadata } = row;
+      return metadata;
+    };
+    return { ...(input.action === "cancel" && reminder?.state === "cancelled"
+        ? { userMessage: reminder.reportTarget ? "已取消，不会再汇报。工作任务不受影响。" : "已取消，不会再提醒。" } : {}),
+      now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(reminder ? { reminder: registration(reminder), scheduledFor: new Date(reminder.dueAt).toISOString() } : {}), reminders: (await reminders.list(sessionId)).map(registration) };
+  };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
     now,
     candidates: task => sessionCandidates(task.projectPath, task.sourceSessionId, task.workSessionId, task.phase === "work" ? task.initialSessionId ?? undefined : undefined),
@@ -200,7 +249,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined });
   }
   async function snapshot() {
-    await load(); return { primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
+    await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
     // Identity is Host-owned, independent of task/restart recovery and its scheduling queue.
@@ -229,6 +278,15 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const candidates = await sessionCandidates(project,sessionId);
       if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
       const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
+    }),
+    reminder: (sessionId: string, key: string, input: unknown) => serial(() => reminderCommand(sessionId, key, input)),
+    reminderFromUi: (raw: unknown) => serial(async () => {
+      await load();
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
+      const { requestId, ...input } = raw as Record<string, unknown>;
+      if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 256)) throw Error("Invalid reminder request ID");
+      if (input.action === "create" && !requestId) throw Error("Reminder registration request ID required");
+      return reminderCommand(state.primarySessionId!, typeof requestId === "string" ? requestId : randomUUID(), input);
     }),
     managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => serial(async () => {
       await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
@@ -270,6 +328,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       await core.exclusiveRestart(async ledger => {
         const backup = { requestId: input.requestId, controller: state, ledger };
         await writeDurable(backupPath(input.requestId), backup);
+        if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
         await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
       });
       return finishRestart((await readIntent())!);
@@ -315,8 +374,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       deps.changed(); return snapshot();
     }),
     tick: () => serial(async () => {
-      if (!deps.available() || stopped) return;
+      if (stopped || !deps.host()) return;
       await load();
+      await reminders.tick();
+      if (!deps.available()) return;
       const before = JSON.stringify(await snapshot());
       for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
         try { if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记"); await activate(r); }

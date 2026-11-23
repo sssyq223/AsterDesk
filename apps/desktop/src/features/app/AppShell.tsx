@@ -1,4 +1,4 @@
-import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect } from "react";
 import { ChatSurface } from "../../components/ChatSurface";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
@@ -17,7 +17,6 @@ import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { WorkPanel } from "../../components/workpanel/WorkPanel";
 import { api } from "../../lib/api";
-import { toolWorkPanelTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
@@ -53,6 +52,7 @@ export function AppShell() {
     sidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
+    sidebarTransferMainWidth,
     sidebarWidth,
     sidebarWidthMax,
     handleSidebarWidthChange,
@@ -66,6 +66,8 @@ export function AppShell() {
     runMenuCommand,
     handleSidebarAnimationEnd,
     presentedWorkPanelOpen,
+    instantSessionLayout,
+    instantSessionWidths,
     workPanelExiting,
     workPanelExitGeneration,
     finishWorkPanelExit,
@@ -80,12 +82,6 @@ export function AppShell() {
     sidebarToggleShortcut,
     workPanelToggleTooltip,
   } = useAppShellRuntime();
-
-  const openGitWorkspace = useCallback(() => {
-    const state = useAppStore.getState();
-    if (!state.activeSessionId) return;
-    state.openWorkPanelTab(toolWorkPanelTab("git"));
-  }, []);
 
   // Compatibility for a restored/externally supplied legacy page value.
   useEffect(() => {
@@ -116,7 +112,6 @@ export function AppShell() {
               onToggleSidebar={toggleSidebar}
               onNewTask={() => void runMenuCommand("newTask")}
               onOpenSearch={() => setSearchOpen(true)}
-              onOpenGitWorkspace={openGitWorkspace}
               sidebarToggleShortcut={sidebarToggleShortcut}
               sidebarWidth={sidebarWidth}
               widthMax={sidebarWidthMax}
@@ -294,13 +289,20 @@ export function AppShell() {
       ref={appShellRef}
       className={cx(
         "app-shell",
+        instantSessionLayout && "session-layout-instant",
+        instantSessionWidths && "session-width-instant",
         !ready && "app-shell-boot",
         page === "settings" && ready && "settings-mode",
         sidebarCollapsed && "sidebar-collapsed",
+        sidebarTransferMainWidth !== null && (sidebarEntering || sidebarExiting) &&
+          presentedWorkPanelOpen && !workPanelExiting && !workPanelMaximized && "sidebar-space-transfer",
         workPanelMaximized && "work-panel-maximized",
         showSplash && "is-booting",
       )}
-      style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+      style={{
+        "--ds-sidebar-width": `${sidebarWidth}px`,
+        "--sidebar-transfer-main-width": sidebarTransferMainWidth === null ? undefined : `${sidebarTransferMainWidth}px`,
+      } as CSSProperties}
       {...(workPanelMaximized ? { "data-work-panel-maximized": "true" } : {})}
     >
       <WallpaperBackground />

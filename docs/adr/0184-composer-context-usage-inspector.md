@@ -18,7 +18,9 @@ numbers.
 
 1. Render one context inspector in the composer right toolbar, immediately
    left of the combined model × reasoning chip. Hide it until the active
-   session has usage.
+   session has a known occupancy: a new conversation, and a compaction whose
+   refreshed estimate has not arrived yet, render no trigger at all rather
+   than an empty ring.
 2. Keep the data contract, as amended by D355: remaining capacity,
    used/window counts, turn total, and exact provider
    input/output/cache/reasoning/hit-rate describe the newest usage-bearing

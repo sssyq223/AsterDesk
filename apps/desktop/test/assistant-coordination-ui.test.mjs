@@ -60,9 +60,19 @@ test('production renderers consume chronological links and filtered recent excha
  const turn=readFileSync(new URL('../src/features/chat/transcript/AssistantTurn.tsx',import.meta.url),'utf8');
  assert.match(turn,/part\.kind === "work-link"/);
  assert.match(turn,/key=\{`work:\$\{part\.link\.messageId\}`\}/);
+ assert.match(turn, /AssistantTimeMarker messageId=\{part\.messageId\}/);
  assert.doesNotMatch(turn,/assistantWorkLinks\(entry\.parts\)/);
  const hover=readFileSync(new URL('../src/features/sessions/SessionHoverCard.tsx',import.meta.url),'utf8');
  assert.match(hover,/recentExchanges\.length \?/);
  assert.match(hover,/recentExchanges\.map/);
  assert.doesNotMatch(hover,/summary\.recentExchanges\.slice/);
+});
+
+test('paused business outcome does not falsify execution status', async()=>{
+ const {assistantWorkState}=await import('../src/lib/assistant-work-links.ts');
+ const result={messageId:'task',status:'completed',taskOutcome:{state:'paused'}};
+ assert.equal(assistantWorkState({result,recentExchanges:[]},'task'),'paused');
+ for(const status of ['running','cancelled','failed','interrupted']) assert.equal(assistantWorkState({result:{...result,status},recentExchanges:[]},'task'),status);
+ assert.equal(assistantWorkState({result:{messageId:'next',status:'running'},recentExchanges:[result]},'task'),'paused');
+ assert.equal(assistantWorkState({result:{messageId:'task',status:'completed',text:'paused'},recentExchanges:[]},'task'),'returned');
 });

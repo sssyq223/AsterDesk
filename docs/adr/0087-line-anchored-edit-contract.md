@@ -45,6 +45,21 @@ header (`[path#TAG]`), minted by whichever tool displayed the content.
 
 ## Decision
 
+### 2026-11 amendment: Fast PatchEdit original-text guards
+
+Observed Fast calls supplied a current file tag but incorrect numeric ranges,
+then replaced unrelated code. Whole-file version/provenance checks cannot
+prove that the range identifies the model's intended target, especially after
+Write marks its output known. Fast replace/delete now requires original text
+as an additional precondition at the supplied coordinates. Host checks every
+range against its live input before any write. This retains the single Edit
+executor and its permission/locking/version checks; it does not restore
+search-and-replace, fuzzy relocation, or a second mutation path. Safe Edit
+remains compatible. The cost is additional input text and safe rejections when
+a model miscopies whitespace; preventing silent unrelated deletion takes
+priority. See spec 18 section 11 for limits and recovery behavior.
+
+
 ### 1. `Edit` becomes a line-anchored patch tool
 
 `Edit` takes `path`, `tag`, and `ops`. `old_string` / `new_string` are removed;

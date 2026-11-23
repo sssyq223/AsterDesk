@@ -74,7 +74,7 @@ test("accepted files become compact references while directories keep completion
   assert.match(composer, /function isPersistedScratchReference\(path: string\)/);
   assert.match(
     composer,
-    /kept = current\.filter\(\(fileReference\) =>\s*isPersistedScratchReference\(fileReference\.path\)/,
+    /const keepReference = \(fileReference: ComposerFileReference\) =>\s*isPersistedScratchReference\(fileReference\.path\) \|\| fileReference\.path\.startsWith\("pending:\/\/clipboard\/"\);\s*const current = fileReferencesRef\.current;\s*const kept = current\.filter\(keepReference\)/,
   );
   assert.doesNotMatch(
     composer,

@@ -8,7 +8,7 @@ import {
 } from "../src/lib/tool-display.ts";
 
 const transcriptShared = await readFile(
-  new URL("../src/features/chat/transcript/shared.tsx", import.meta.url),
+  new URL("../../../packages/chat-ui/src/tool-action-icon.tsx", import.meta.url),
   "utf8",
 );
 
@@ -74,9 +74,9 @@ test("running browser calls expose a readable target instead of argument JSON", 
 
 test("browser transcript actions fall back to a globe glyph", () => {
   const browserIcon = transcriptShared.match(
-    /function BrowserSiteIcon[\s\S]*?\n\}/,
+    /function SiteGlyph[\s\S]*?\n\}/,
   )?.[0];
   assert.ok(browserIcon);
-  assert.match(browserIcon, /return <IconGlobe size=\{15\} aria-hidden \/>/);
+  assert.match(browserIcon, /if \(!favicon \|\| failed\) return <Globe2 size=\{size\} strokeWidth=\{1\.75\} aria-hidden style=\{glyphBox\(size\)\} \/>/);
   assert.doesNotMatch(browserIcon, /return <IconBrowser/);
 });

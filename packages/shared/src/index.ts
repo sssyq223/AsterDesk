@@ -1,6 +1,8 @@
+export * from "./choice-options.js";
 export * from "./activation.js";
 export * from "./protocol.js";
 export * from "./errors.js";
+export * from "./error-presentation.js";
 export * from "./types.js";
 export * from "./transcript-truncation.js";
 export * from "./keyboard-shortcuts.js";
@@ -57,6 +59,7 @@ export * from "./message-stream.js";
 export * from "./session-collaboration.js";
 export * from "./chat-presentation.js";
 export * from "./chat-ui.js";
+export * from "./appearance-colors.js";
 export * from "./session-presentation.js";
 export * from "./session-outcomes.js";
 export * from "./tray-sessions.js";
@@ -68,5 +71,6 @@ export * from "./types/lan-remote.js";
 export * from "./types/relay-remote.js";
 
 export * from "./sidebar-snapshot.js";
+export * from "./sidebar-preferences.js";
 
 export * from "./assistant-tasks.js";

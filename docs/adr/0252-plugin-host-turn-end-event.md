@@ -95,6 +95,46 @@ A longer silence threshold detects turn end later and still cannot distinguish
 "a tool is thinking" from "the turn is over"; it also delays exactly the
 completion signal a GUI plugin exists to deliver.
 
+## Amendment: renderer cleanup after sidecar loss
+
+An unexpected sidecar exit previously settled Main and Agent Host but only
+announced the end to plugins. The renderer retained session-local running,
+retry activity and turn identity; a global host-status change is not terminal
+proof for any particular session.
+
+The crash path now supplies a typed `AGENT_UNAVAILABLE` terminal error to the
+existing finalizer. Its once-per-turn claim broadcasts the existing `error`
+envelope with `sessionId` and `turnId` after the durable settlement attempt and
+before releasing active ownership. Broadcasting after release would be dropped
+by the stale-terminal guard. Ownership is checked again after every await;
+a replacement turn receives no old terminal. No new IPC contract is introduced.
+
+A normal terminal that already claimed finalization wins unchanged. Repeated
+exit callbacks and notifications from a dead/replaced transport cannot publish
+another terminal or fabricate successful completion. Intentional disposal and
+shutdown do not synthesize failures. Existing durable `aborted` semantics,
+approval interruption, checkpoint recovery, plugin announcement and queue-hold /
+wakeup ordering are retained; renderer cleanup uses its existing error reducer.
+
+RPC rejection can claim finalization before exit cleanup, including approved
+execution dispatch, continue, prompt preparation, durable user-row append and
+prompt dispatch failures. Every `error` finalization therefore supplies its own
+fallback terminal without depending on a later crash caller joining. Runtime
+terminal persistence records a delivery receipt on that same finalization,
+even when joining an existing claim; this suppresses duplicate fallback events.
+Receipts are released with the claim. Tests cover both in-flight and already
+released error finalizations before exit, late runtime error receipts and newer
+turn ownership. Ordinary abort/host-loss semantics are not generalized here.
+
+Acceptance scenarios are executable in
+`apps/desktop/test/sidecar-terminal-cleanup.test.mjs`: retrying session crash,
+unaffected renderer session, multiple active sessions, replacement during
+approval abort or durable finalization, duplicate exit, intentional disposal,
+old transport exit/late success, and normal completion racing a crash. These use
+production sidecar/finalizer/coordination/Agent Host/renderer modules with
+synthetic transport and Host RPC boundaries, not live sessions or providers.
+The existing queue-finalization suite covers FIFO and explicit hold/resume.
+
 ## References
 
 - `apps/desktop/electron/main/runtime/plans.ts` — `finishTurn`, the single
