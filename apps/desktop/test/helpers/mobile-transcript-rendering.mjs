@@ -133,6 +133,7 @@ export async function assertMobileTranscriptRendering(script) {
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
       ${mobileSection(script, "function messageText(", "function formatElapsed(")}
       ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
+      ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
       ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}
       return {render(messages,options={}) {
         transcript=new Map(messages.map(message=>[message.id,message]));
@@ -309,7 +310,7 @@ export async function assertMobileTranscriptRendering(script) {
       assert.doesNotMatch(live, /class="message-meta-sideask"/, "streaming replies cannot start Side Ask");
       const frozen = render(messages, { turnState: { startedAt: 1000, endedAt: 3000, visibleEndedAt: 3000 } });
       assert.match(frozen, /用时2秒/, "recorded visible completion wins over history duration");
-      const compacting = render([], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000, status: "正在压缩上下文…", activity: "compaction" } });
+      const compacting = render([{id:'compaction-live',role:'compaction',text:'正在压缩上下文…',status:'streaming',createdAt:new Date(1000).toISOString()}], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000, status: "正在压缩上下文…", activity: "compaction" } });
       assert.match(compacting, /正在压缩上下文…/);
       assert.match(compacting, /用时4秒/, "active compaction also uses the live clock");
       assert.match(render(messages, { turnState: { startedAt: 1000, endedAt: 3000, status: "上下文压缩完成", activity: "compaction" } }), /用时2秒/);
@@ -378,21 +379,22 @@ export async function assertMobileTranscriptRendering(script) {
     const internal = row("internal", "assistant", "<environment_context>PRIVATE_CONTEXT</environment_context>");
     assert.doesNotMatch(render([request, internal, final]), /PRIVATE_CONTEXT/);
 
-    const queued = render([row("queued-image", "user", "", { status: "queued", attachments: [
+    const imageMessage = row("user-image", "user", "", { attachments: [
       { id: "image", name: "phone.png", mimeType: "image/png" },
       { id: "file", name: "notes.txt", mimeType: "text/plain" },
-    ] })]);
-    assert.match(queued, /data-message-id="queued-image"/);
-    assert.match(queued, /已加入队列/);
-    assert.match(queued, /class="message-attachment-image message-attachment-square remote-image-thumbnail"[^>]*aria-label="正在加载 phone\.png"[^>]*aria-busy="true"/);
-    assert.match(queued, /附件 · notes\.txt/);
-    ordered(queued, ['class="message-attachments message-user-images"', 'remote-image-thumbnail', 'class="message-bubble"', '附件 · notes.txt']);
+    ] });
+    const renderedImage = render([imageMessage]);
+    assert.match(renderedImage, /data-message-id="user-image"/);
+    assert.doesNotMatch(render([row("queued-image", "user", "", { status: "queued", attachments: imageMessage.attachments })]), /data-message-id="queued-image"|remote-image-thumbnail/, 'queued images stay outside the transcript');
+    assert.match(renderedImage, /class="message-attachment-image message-attachment-square remote-image-thumbnail"[^>]*aria-label="正在加载 phone\.png"[^>]*aria-busy="true"/);
+    assert.match(renderedImage, /附件 · notes\.txt/);
+    ordered(renderedImage, ['class="message-attachments message-user-images"', 'remote-image-thumbnail', 'class="message-bubble"', '附件 · notes.txt']);
     const imageOnly = render([row("image-only", "user", "", { attachments: [{ kind: "image", name: "only.png" }] })]);
     assert.match(imageOnly, /message-user-images/);
     assert.doesNotMatch(imageOnly, /class="message-bubble"/, "image-only messages have no empty text plate");
     const imageText = render([row("image-text", "user", "IMAGE_CAPTION", { attachments: [{ mimeType: "image/png", name: "caption.png" }] })]);
     ordered(imageText, ['message-user-images', 'remote-image-thumbnail', 'class="message-bubble"', 'IMAGE_CAPTION']);
-    assert.doesNotMatch(queued, /<img/, "pending image previews must not invent an unauthenticated URL");
+    assert.doesNotMatch(renderedImage, /<img/, "pending image previews must not invent an unauthenticated URL");
     const markdown = render([request, { ...final, text: "**BOLD_TEXT**\n\n```js\nconst safe = 1;\n```\n\n| 方案 | 可行性 | 说明 |\n| --- | :---: | ---: |\n| A | yes | detail |\n\n<script>unsafe()</script>\n\n[bad](javascript:alert(1)) ![remote](https://example.invalid/image.png)" }]);
     assert.match(markdown, /<strong>BOLD_TEXT<\/strong>/);
     assert.match(markdown, /<pre>/);
@@ -479,22 +481,29 @@ async function assertMobileQueueActions(script) {
   }
   const stack = new Element(), body = new Element(), calls = [], notices = [];
   const document = { body, createElement: tag => Object.assign(new Element(), { tag }) };
-  const queued = { id: "queued", queuedInput: { text: "QUESTION\nSECOND LINE", attachmentNames: ["phone.png"] } };
+  const queued = { id: "queued", status: "queued", queuedInput: { text: "QUESTION\nSECOND LINE", attachmentNames: ["phone.png"] } };
+  const second = { id: "second", status: "queued", queuedInput: { text: "NEXT QUESTION", attachmentNames: [] } };
   const message = { id: "queued-row", role: "user", turnId: queued.id, text: queued.queuedInput.text, status: "queued" };
-  let queueProps;
-  const api = new Function("document", "stack", "call", "notices", "initial", "message", "AsterDeskSidebar", `
+  const secondMessage = { id: "second-row", role: "user", turnId: second.id, text: second.queuedInput.text, status: "queued" };
+  let queueProps, edited = queued;
+  const api = new Function("document", "stack", "call", "notices", "initial", "messages", "AsterDeskSidebar", `
     ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
-    const currentSession='test-session',transcript=new Map([[message.id,message]]),$=()=>stack;
+    const currentSession='test-session',activeTurnId='active-turn',transcript=new Map(messages.map(message=>[message.id,message])),$=()=>stack;
     let queuedTurns=[initial],renderCount=0;
     const syncComposerInset=()=>{},renderTranscript=()=>renderCount++,showToast=value=>notices.push(value);
-    const updateQueuedTurn=turn=>{queuedTurns=queuedTurns.map(item=>item.id===turn.id?turn:item);renderQueue()};
-    const removeQueuedTurn=id=>{queuedTurns=queuedTurns.filter(item=>item.id!==id);renderQueue()};
-    ${mobileSection(script, "function queuedTurnCopy(", "function interactionKey(")}
-    return {renderQueue,prioritizeQueuedTurn,renderCount:()=>renderCount};
+    ${mobileSection(script, "function updateQueuedTurn(", "function interactionKey(")}
+    return {renderQueue,moveQueueTurn,setQueue:turns=>{queuedTurns=turns;renderQueue()},messages:()=>[...transcript.values()],renderCount:()=>renderCount};
   `)(document, stack, async (method, payload) => {
     calls.push([method, payload]);
-    return { turn: { ...queued, queuedInput: { ...queued.queuedInput, text: payload.text ?? queued.queuedInput.text } } };
-  }, notices, queued, message, { renderQueuedPrompts: (_element, props) => { queueProps = props; } });
+    if (method === "turn/edit") {
+      edited = { ...queued, queuedInput: { ...queued.queuedInput, text: payload.text } };
+      return { turn: edited };
+    }
+    if (method === "turn/reorder") return { moved: true, queuedTurns: [second, edited] };
+    if (method === "turn/send-now") return { turn: { ...edited, status: "running", delivery: "steered" } };
+    if (method === "turn/cancel") return { canceled: true };
+    assert.fail(`Unexpected queue RPC: ${method}`);
+  }, notices, queued, [message, secondMessage], { renderQueuedPrompts: (_element, props) => { queueProps = props; } });
   api.renderQueue();
   assert.equal(stack.hidden, false);
   assert.equal(queueProps.items.length, 1);
@@ -509,15 +518,30 @@ async function assertMobileQueueActions(script) {
   await dialog.querySelectorAll("button").find(button => button.textContent === "保存").onclick();
   assert.deepEqual(calls.shift(), ["turn/edit", { turnId: "queued", text: "EDITED QUESTION" }]);
   assert.equal(message.text, "EDITED QUESTION");
+  assert.equal(queueProps.items[0].summary, "[附件] EDITED QUESTION");
+  assert.match(queueProps.items[0].title, /附件：phone\.png/, "editing preserves the original attachment");
   assert.equal(dialog.closed, true);
-  await api.prioritizeQueuedTurn(queued);
-  assert.deepEqual(calls.shift(), ["turn/prioritize", { turnId: "queued" }]);
+  api.setQueue([edited, second]);
+  await api.moveQueueTurn(second.id, 0);
+  assert.deepEqual(calls.shift(), ["turn/reorder", { turnId: "second", direction: { sessionId: "test-session", targetId: "queued", placement: "before" } }]);
+  assert.deepEqual(queueProps.items.map(item => item.id), ["second", "queued"], "reordering applies the authoritative queue order");
+  assert.equal(message.status, "queued", "reordering leaves the prompt queued");
+  queueProps.items.find(item => item.id === queued.id).onSendNow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.shift(), ["turn/send-now", { turnId: "queued", expectedTurnId: "active-turn" }]);
+  assert.equal(message.status, "sent");
+  assert.equal(message.steering, true);
+  assert.equal(message.turnId, "active-turn", "an immediately steered message belongs to the running turn");
+  assert.deepEqual(queueProps.items.map(item => item.id), ["second"]);
   await queueProps.items[0].onRemove();
-  assert.deepEqual(calls.shift(), ["turn/cancel", { turnId: "queued" }]);
-  assert.equal(message.status, "canceled");
+  assert.deepEqual(calls.shift(), ["turn/cancel", { turnId: "second" }]);
+  assert.equal(api.messages().some(item => item.id === secondMessage.id), false, "cancellation removes the queued transcript placeholder");
   assert.equal(stack.hidden, true);
   assert.equal(queueProps.items.length, 0);
-  assert.ok(api.renderCount() >= 2, "queue edits and cancellation refresh the transcript");
+  assert.equal(queueProps.busy, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(notices, ["已取消排队消息"]);
+  assert.ok(api.renderCount() >= 3, "editing, sending now, and cancellation refresh the transcript");
 }
 
 function assertMobileSidebarSwipe(script) {

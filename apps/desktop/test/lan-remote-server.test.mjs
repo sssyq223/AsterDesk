@@ -243,8 +243,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /event\?\.type==='compaction_end'\)\{finishCompaction\(envelope,event\)/, "mobile transcript should settle context compaction events");
     assert.match(script, /turnState\.status='正在压缩上下文…'/, "active turns should explain when context is being compacted");
     assert.match(script, /event\?\.reason!=='manual'&&activeTurnId/, "automatic compaction should return to the running turn instead of ending it");
-    assert.match(script, /activeItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching to a session should restore its live compaction state");
-    assert.match(script, /startTimer\(Date\.now\(\),'正在压缩上下文…','compaction'\)/, "manual compaction should show status immediately after acceptance");
+    assert.match(script, /activeCompaction=foregroundItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching restores foreground compaction after background items are filtered out");
+    assert.match(script, /startCompaction\(\{occurredAt:new Date\(\)\.toISOString\(\)\},\{reason:'manual'\}\)/, "manual compaction should show its pending row immediately before the RPC completes");
     const timingApi = new Script(`
       let turnState={active:true,startedAt:1000,endedAt:0,visibleEndedAt:0,status:'',activity:'turn'},activeTurnId='turn',timerHandle;
       const renderTranscript=()=>{},renderComposerControls=()=>{},clearInterval=()=>{};
@@ -343,7 +343,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     // approval modes and single/multiple choice; the client owns RPC routing.
     assert.match(script, /resolve:payload=>resolveInteraction\(item,payload\)/, "shared cards should submit through the client interaction handler");
     assert.doesNotMatch(script, /window\.prompt\(/, "mobile input requests should avoid native prompt dialogs");
-    assert.match(script, /call\('turn\/prioritize'/, "mobile queue controls should prioritize a waiting turn");
+    assert.match(script, /call\('turn\/reorder'/, "mobile queue controls should reorder waiting turns");
+    assert.match(script, /call\('turn\/send-now'/, "mobile queue controls should send a waiting turn immediately through its own operation");
     assert.match(script, /call\('turn\/cancel'/, "mobile queue controls should cancel a waiting turn");
     assert.match(script, /snapshot\.queuedTurns\|\|\[\]/, "mobile client should restore queued turns");
     // Queued state and history button labels are asserted on actual React output.
