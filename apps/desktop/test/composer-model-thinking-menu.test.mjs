@@ -14,7 +14,7 @@ const stylesSource = await loadStyles();
 test("Composer uses one model × reasoning popover with a root and in-place submenus", () => {
   assert.match(composerSource, /useState<ComposerMenuView>\("root"\)/);
   assert.match(composerSource, /showView\("model"\)/);
-  assert.match(composerSource, /showView\("thinking"\)/);
+  assert.doesNotMatch(composerSource, /showView\("thinking"\)/);
   assert.match(composerSource, /menuClassName="composer-model-menu composer-model-thinking-menu"/);
   assert.match(composerSource, /role="menuitem"[\s\S]*?aria-haspopup="menu"/);
   assert.match(composerSource, /className="composer-menu-back"/);
@@ -30,10 +30,12 @@ test("model and reasoning selection return to the root without closing", () => {
   assert.match(composerSource, /setView\("root"\);[\s\S]*?setThinkingHighlight\(-1\)/);
   assert.match(composerSource, /const thinkingMenuLevels = sessionThinkingMenuLevels\(availableThinkingLevels\)/);
 });
-test("the menu root carries the reasoning slider under the reasoning entry", () => {
-  // The root view renders the slider directly beneath the Reasoning level
-  // entry; the entry itself still opens the classic radio-list submenu.
-  assert.match(composerSource, /onClick=\{\(\) => showView\("thinking"\)\}[\s\S]*?className="composer-thinking-slider"/);
+test("the menu root carries a drag-only slider bound to the settings ladder", () => {
+  // The Reasoning level entry row and its labelled stop list are gone: the
+  // root is Model plus one continuous slider, and dragging stays on the ladder
+  // the model binding enables in Settings.
+  assert.doesNotMatch(pickerSource, /showView\("thinking"\)/);
+  assert.doesNotMatch(composerSource, /composer-menu-entry-label">\{t\("chat.reasoningLevel"\)\}/);
   assert.match(composerSource, /\{thinkingMenuLevels\.length > 1 \? \(\s*<div className="composer-thinking-slider">/);
   assert.match(composerSource, /type="range"/);
   assert.match(composerSource, /className="composer-thinking-range"/);
@@ -43,24 +45,18 @@ test("the menu root carries the reasoning slider under the reasoning entry", () 
   assert.match(composerSource, /if \(!\(await commitThinkingLevel\(level\)\)\) return;/);
   assert.match(composerSource, /if \(level && level !== thinkingLevel\) void commitThinkingLevel\(level\);/);
   assert.match(composerSource, /if \(THINKING_SLIDER_KEYS\.has\(event\.key\)\) event\.stopPropagation\(\);/);
-  assert.match(composerSource, /composer-thinking-tick/);
   assert.match(composerSource, /createLatestCommitQueue/);
   assert.match(composerSource, /thinkingQueueRef\.current\?\.invalidate\(\)/);
-  assert.match(pickerSource, /tabIndex=\{-1\}/);
-  assert.match(pickerSource, /className="composer-thinking-ticks" aria-hidden="true"/);
-  assert.doesNotMatch(pickerSource, /composer-thinking-tick[\s\S]{0,200}role="menuitemradio"/);
   assert.match(stylesSource, /\.composer-thinking-range::-webkit-slider-runnable-track/);
   assert.match(stylesSource, /\.composer-thinking-range::-webkit-slider-thumb/);
   assert.match(stylesSource, /\.composer-thinking-range::-moz-range-thumb/);
-  assert.match(stylesSource, /\.composer-thinking-tick\.active\s*\{/);
   assert.doesNotMatch(composerSource, /thinkingMode|showThinkingMode|ThinkingSelectionMode|thinkingCommitChainRef/);
 });
 
-test("root slider localizes every tick, tooltip and announced value without changing the model ladder", () => {
+test("root slider announces a localized level without rendering stop labels", () => {
   const root = pickerSource.slice(pickerSource.indexOf('{view === "root" ? ('), pickerSource.indexOf('className="composer-menu-back"'));
-  assert.match(root, /thinkingMenuLevels\.map\(\(level, index\) =>/);
-  assert.match(root, /title=\{thinkingLevelDisplayName\(level, t\)\}/);
-  assert.match(root, />\s*\{thinkingLevelDisplayName\(level, t\)\}\s*<\/button>/);
+  assert.doesNotMatch(root, /thinkingMenuLevels\.map\(\(level, index\) =>/);
+  assert.doesNotMatch(root, /thinkingLevelDisplayName\(level, t\)/);
   assert.match(root, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
   assert.match(root, /max=\{thinkingMenuLevels.length - 1\}/);
   assert.match(root, /commitThinkingLevel\(level\)/);
@@ -81,7 +77,7 @@ test("the combined chip and menu meet the compact accessible visual contract", (
   assert.match(composerSource, /aria-expanded=\{open\}/);
   assert.match(composerSource, /role="menuitemradio"/);
   assert.match(composerSource, /aria-checked=\{active\}/);
-  assert.match(composerSource, /aria-checked=\{thinkingLevel === level\}/);
+  assert.doesNotMatch(composerSource, /aria-checked=\{thinkingLevel === level\}/);
   assert.match(composerSource, /event\.key === "ArrowLeft"/);
   assert.match(composerSource, /event\.key === "Escape"/);
   assert.match(stylesSource, /\.composer-model-thinking-menu\s*\{[\s\S]*?position:\s*fixed;/);
@@ -92,6 +88,20 @@ test("the combined chip and menu meet the compact accessible visual contract", (
   assert.doesNotMatch(stylesSource, /\.composer-model-thinking-icon\.is-off/);
   assert.match(stylesSource, /@media \(prefers-reduced-motion: reduce\)/);
 });
+
+test("the slider ladder still comes from the per-model binding configured in Settings", () => {
+  // Settings per-model thinking levels -> thinkingProviderForModel
+  // (binding.thinkingLevels) -> supportedThinkingLevels -> providerThinkingLevels
+  // -> sessionThinkingMenuLevels. Dragging only rewrites the session level
+  // through configureActiveSession, so the control cannot drift from Settings.
+  assert.match(modelMenuSource, /thinkingProviderForModel\(/);
+  assert.match(modelMenuSource, /const availableThinkingLevels = providerThinkingLevels\(thinkingProvider\)/);
+  assert.match(modelMenuSource, /const thinkingMenuLevels = sessionThinkingMenuLevels\(availableThinkingLevels\)/);
+  assert.match(modelMenuSource, /await current\.configureActiveSession\(\{/);
+  assert.match(modelMenuSource, /thinkingLevel: level,/);
+  assert.doesNotMatch(pickerSource, /thinkingLevels\.map|supportedThinkingLevels\.filter/);
+});
+
 
 test("model options are visually nested under their provider heading", () => {
   assert.match(composerSource, /composer-plus-item composer-model-option/);

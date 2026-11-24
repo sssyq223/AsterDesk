@@ -59,7 +59,8 @@ test("composer exposes the runtime thinking level order and provider filtering",
   assert.match(composerSource, /supportsReasoning/);
   assert.match(composerSource, /thinkingLevelForProvider/);
   assert.match(composerSource, /thinkingLevel:\s*level/);
-  assert.match(composerSource, /composer-thinking-list/);
+  assert.match(composerSource, /composer-thinking-slider/);
+  assert.doesNotMatch(composerSource, /composer-thinking-tick/);
   assert.doesNotMatch(stylesSource, /\.composer-thinking-levels/);
   assert.doesNotMatch(stylesSource, /\.composer-thinking-level\b/);
   assert.match(
@@ -72,9 +73,9 @@ test("composer exposes the runtime thinking level order and provider filtering",
 
 test("thinking labels are localized while selection retains canonical wire levels", () => {
   assert.match(composerSource, /const thinkingLabel = thinkingLevelDisplayName\(thinkingLevel, t\)/);
-  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(level, t\)/);
-  assert.match(composerModelPickerSource, /selectThinkingLevel\(level\)/);
-  assert.match(composerModelPickerSource, /composer-menu-entry-value">\{thinkingLabel\}/);
+  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)/);
+  assert.match(composerModelPickerSource, /commitThinkingLevel\(level\)/);
+  assert.match(composerModelPickerSource, /composer-model-thinking-level">\{thinkingLabel\}/);
   assert.match(transcriptSharedSource, /modelDisplayName\(modelId, provider, catalog\)/);
   assert.match(composerSource, /modelDisplayName\(modelId, provider, selectedModelCatalog\)/);
 });

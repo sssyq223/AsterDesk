@@ -9,7 +9,6 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconSearch,
-  IconSparkles,
 } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
 import { composerModelBadges, thinkingLevelDisplayName } from "../../../lib/composer-models";
@@ -66,19 +65,15 @@ export function ComposerModelPicker({
     setQuery,
     modelHighlight,
     setModelHighlight,
-    thinkingHighlight,
-    setThinkingHighlight,
     rootMenuRef,
     modelSearchRef,
     modelListRef,
-    thinkingListRef,
     modelGroups,
     toggleModelGroup,
     thinkingMenuLevels,
     showView,
     selectModel,
     commitThinkingLevel,
-    selectThinkingLevel,
     onMenuKeyDown,
   } = controller;
   const groupId = useId();
@@ -137,7 +132,6 @@ export function ComposerModelPicker({
               showView("root");
               setQuery("");
               setModelHighlight(-1);
-              setThinkingHighlight(-1);
             }
             setOpen((current) => !current);
           }}
@@ -167,21 +161,10 @@ export function ComposerModelPicker({
             <span className="composer-menu-entry-value" title={modelLabel}>{modelLabel}</span>
             <IconChevronRight size={14} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="composer-menu-entry"
-            role="menuitem"
-            aria-haspopup="menu"
-            onClick={() => showView("thinking")}
-          >
-            <IconSparkles size={14} aria-hidden="true" />
-            <span className="composer-menu-entry-label">{t("chat.reasoningLevel")}</span>
-            <span className="composer-menu-entry-value">{thinkingLabel}</span>
-            <IconChevronRight size={14} aria-hidden="true" />
-          </button>
-          {/* The slider sits directly under the Reasoning level entry
-              (issue #417): one drag adjusts the level without entering the
-              submenu, while the entry itself opens the classic radio list. */}
+
+          {/* Drag-only reasoning slider (issue #417 rework): the level entry and
+              the labelled tick row are gone, so the menu is just Model plus one
+              continuous slider. */}
           {thinkingMenuLevels.length > 1 ? (
             <div className="composer-thinking-slider">
               <input
@@ -208,24 +191,6 @@ export function ComposerModelPicker({
                   if (THINKING_SLIDER_KEYS.has(event.key)) event.stopPropagation();
                 }}
               />
-              <div className="composer-thinking-ticks" aria-hidden="true">
-                {thinkingMenuLevels.map((level, index) => (
-                  <button
-                    key={level}
-                    type="button"
-                    tabIndex={-1}
-                    className={`composer-thinking-tick ${thinkingSliderValue === index ? "active" : ""}`}
-                    title={thinkingLevelDisplayName(level, t)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setDragThinkingIndex(index);
-                      if (level !== thinkingLevel) void commitThinkingLevel(level);
-                    }}
-                  >
-                    {thinkingLevelDisplayName(level, t)}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : null}
         </div>
@@ -330,30 +295,7 @@ export function ComposerModelPicker({
                 ) : null}
               </div>
             </>
-          ) : (
-            <>
-              <div className="composer-thinking-heading">
-                {t("chat.reasoningSupportedBy", { model: modelLabel })}
-              </div>
-              <div className="composer-thinking-list" ref={thinkingListRef}>
-                {thinkingMenuLevels.map((level, index) => (
-                  <button
-                    key={level}
-                    type="button"
-                    data-thinking-index={index}
-                    className={`composer-plus-item ${thinkingLevel === level ? "active" : ""} ${thinkingHighlight === index ? "kb-active" : ""}`}
-                    role="menuitemradio"
-                    aria-checked={thinkingLevel === level}
-                    onMouseMove={() => setThinkingHighlight(index)}
-                    onClick={() => void selectThinkingLevel(level)}
-                  >
-                    <span className="flex-1">{thinkingLevelDisplayName(level, t)}</span>
-                    {thinkingLevel === level ? <IconCheck size={14} className="composer-model-check" aria-hidden="true" /> : null}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+          ) : null}
         </>
       )}
     </AnchoredMenu>
