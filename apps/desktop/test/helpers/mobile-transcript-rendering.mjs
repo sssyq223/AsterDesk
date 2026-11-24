@@ -387,6 +387,14 @@ export async function assertMobileTranscriptRendering(script) {
     const pendingRetryHtml=render([request],{turnState:reconnectState,onRetryNow:()=>{},retryPending:true});
     assert.match(pendingRetryHtml,/<button[^>]*disabled=""[^>]*>正在重试…<\/button>/,"pending retries disable the action");
 
+    const waitingState={active:true,startedAt:Date.parse(at(0)),status:'等待模型响应',providerWaiting:{since:Date.parse(at(2))}};
+    assert.match(render([request],{turnState:waitingState}),/等待模型响应/,"a new request still shows its initial model wait");
+    assert.doesNotMatch(render([request,tool('waiting-tool',3,{status:'streaming',toolStatus:'running'})],{turnState:waitingState}),/等待模型响应/,"running tools own the progress row");
+    assert.doesNotMatch(render([request,tool('finished-tool',3)],{turnState:waitingState}),/等待模型响应/,"a completed tool activity group also replaces ordinary waiting, as on desktop");
+    assert.doesNotMatch(render([request,row('streaming-reply','assistant','STREAMED_REPLY',{status:'streaming',createdAt:at(1)})],{turnState:waitingState}),/等待模型响应/,"a streamed reply owns progress even when its creation time predates waiting");
+    assert.doesNotMatch(render([request,row('newer-reply','assistant','NEWER_REPLY',{createdAt:at(3)})],{turnState:waitingState}),/等待模型响应/,"newer visible output replaces a stale waiting snapshot");
+    assert.match(render([request,progress],{turnState:waitingState}),/等待模型响应/,"a genuinely newer wait after an older reply remains visible");
+    assert.match(render([request,tool('retry-tool',3)],{turnState:reconnectState}),/立即重试/,"tool activity does not suppress actual provider reconnect controls");
     const imageMessage = row("user-image", "user", "", { attachments: [
       { id: "image", name: "phone.png", mimeType: "image/png" },
       { id: "file", name: "notes.txt", mimeType: "text/plain" },

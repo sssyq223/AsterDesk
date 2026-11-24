@@ -151,11 +151,20 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
   : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
  const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
+ // Match desktop waiting-row ownership: tool activity and streamed replies already
+ // show progress; later visible output also replaces an older waiting snapshot.
+ const tail = projectMobileActivityParts(parts, active).at(-1);
+ const toolActivity = tail?.kind === 'activity' && tail.items.some(item => item.kind === 'tool');
+ const answering = tail?.kind === 'message' && tail.message.role === 'assistant' && tail.message.status === 'streaming' && !!tail.message.text?.trim();
+ const outputAt = tail?.kind === 'activity' && toolActivity ? tail.items.at(-1)?.message.createdAt
+  : tail?.kind === 'message' && tail.message.role === 'assistant' && tail.message.text?.trim() ? tail.message.createdAt : undefined;
+ const waitingReplaced = outputAt && props.turnState.providerWaiting && Date.parse(outputAt) >= props.turnState.providerWaiting.since;
+ const showProviderWaiting = !toolActivity && !answering && !waitingReplaced;
  const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${stableSteps} 个步骤` : undefined} /></span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
