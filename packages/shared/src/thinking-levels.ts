@@ -14,12 +14,18 @@ export function canonicalThinkingLevel(level: SessionThinkingLevel): ThinkingLev
   return level === "omit" ? "off" : level;
 }
 
-/** Composer menu: do-not-send first, then the binding's enabled canonical levels. */
+/**
+ * Composer menu: strictly the binding's enabled canonical levels, in ladder
+ * order. The stored `omit` (do-not-send) is deliberately NOT prepended: it is
+ * not one of the levels configured in Settings, so offering it here added an
+ * extra stop the user never enabled. `omit` stays available to subagent
+ * definitions, which have their own picker.
+ */
 export function sessionThinkingMenuLevels(
   available: readonly ThinkingLevel[] | undefined,
 ): SessionThinkingLevel[] {
   if (!available || available.length === 0) return ["off"];
-  return ["omit", ...available];
+  return [...available];
 }
 
 function enablesReasoning(levels: readonly ThinkingLevel[] | undefined): boolean {

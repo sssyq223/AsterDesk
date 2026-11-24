@@ -44,9 +44,15 @@ export function SideAskPanel() {
     if (messageId) pendingToolbarSelectionRef.current = { messageId, selectedText };
   };
 
+  // The parent link exists on the session summary itself; `sessionMeta` only
+  // carries it after the transcript header has loaded, so reading meta alone
+  // reported zero asks on first paint and hid the toggle.
   const sideAskSessions = useMemo(
     () => sessions
-      .map((session) => ({ session, parent: sessionMeta[session.id]?.sideAskParent }))
+      .map((session) => ({
+        session,
+        parent: session.sideAskParent ?? sessionMeta[session.id]?.sideAskParent,
+      }))
       .filter(({ parent }) => Boolean(parent && parent.sessionId === activeSessionId && parent.question)),
     [activeSessionId, sessionMeta, sessions],
   );
@@ -167,6 +173,7 @@ export function SideAskPanel() {
 
   return (
     <>
+      {count > 0 || open ? (
       <TooltipButton
         type="button"
         className={`sideask-panel-toggle no-drag ${open ? "active" : ""}`}
@@ -201,6 +208,7 @@ export function SideAskPanel() {
         <IconSliders size={15} />
         {count > 0 ? <span className="sideask-panel-count">{count}</span> : null}
       </TooltipButton>
+      ) : null}
       {open ? (
         <aside
           className={`sideask-panel no-drag ${target?.question ? "sideask-panel-card" : ""}`}
