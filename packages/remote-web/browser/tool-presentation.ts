@@ -1,7 +1,7 @@
 import {
   getBashTaskAction, getBrowserToolAction, getBrowserToolTitle,
   getProcessToolAction, getSessionTaskAction,
-  getToolSummary, getToolSummaryKey,
+  getToolAction, getToolSummary, getToolSummaryKey,
 } from "@asterdesk/chat-ui/transcript";
 import { mobileToolName } from "../src/tool-label";
 
@@ -52,7 +52,8 @@ export function mobileToolPresentation(message: ToolMessage): { label: string; s
   const session = getSessionTaskAction(toolName, toolArgs);
   const browser = getBrowserToolAction(toolName, toolArgs);
   const pair = process ? processLabels[process] : bash ? bashLabels[bash]
-    : session ? sessionLabels[session] : browser ? browserLabels[browser] : null;
+    : session ? sessionLabels[session] : browser ? browserLabels[browser]
+    : getToolAction(toolName?.split(/[.:/]/).pop()) === "read" ? ["已读取文件", "正在阅读文件"] : null;
   const name = mobileToolName(toolName);
   const label = getBrowserToolTitle(toolName, toolArgs) || (pair ? pair[running ? 1 : 0]
     : name === "调用工具" ? (running ? "正在调用工具" : "已调用工具")

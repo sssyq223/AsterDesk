@@ -208,12 +208,12 @@ export async function assertMobileTranscriptRendering(script) {
       assert.match(markup(),/LATER_THOUGHT/);
       runtime.notify('item.started',{type:'tool_start',toolCallId:'next-read',toolName:'Read',args:{path:'next.ts'}});
       assert.doesNotMatch(markup(),/LATER_THOUGHT|CURRENT_PREVIEW|已思考/);
-      assert.match(markup(),/正在读取文件/);
+      assert.match(markup(),/正在阅读文件/);
       const activityHeaders = [...markup().matchAll(/<div class="tool-activity-group[^"]*"><button[^>]*class="tool-activity-header"[^>]*>([\s\S]*?)<\/button>/g)].map(match=>match[1]);
       assert.equal(activityHeaders.length,2,mode+' assistant text separates old tools from the current operation');
       assert.doesNotMatch(activityHeaders[0],/正在|class="tool-activity-label running"/);
       assert.match(activityHeaders[0],/已运行命令/);
-      assert.match(activityHeaders[1],/正在读取文件/);
+      assert.match(activityHeaders[1],/正在阅读文件/);
       runtime.notify('item.completed',{type:'tool_end',toolCallId:'next-read',result:'done'},6000);
       const realNow = Date.now;
       try {

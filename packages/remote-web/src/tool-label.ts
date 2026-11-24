@@ -2,7 +2,7 @@
 const toolLabels: Record<string, string> = {
   glob: "查找文件", list: "列出文件", listfiles: "列出文件", findfiles: "查找文件",
   grep: "搜索内容", rg: "搜索内容", search: "搜索内容", searchfiles: "搜索内容",
-  read: "读取文件", readfile: "读取文件", fileread: "读取文件", readcontext: "读取上下文",
+  read: "读取文件", readfile: "读取文件", fileread: "读取文件", readcontext: "读取文件",
   write: "写入文件", writefile: "写入文件", createfile: "创建文件",
   edit: "编辑文件", editfile: "编辑文件", patchedit: "编辑文件", applypatch: "应用修改", patch: "应用修改",
   process: "管理后台进程",
