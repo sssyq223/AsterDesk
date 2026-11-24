@@ -605,13 +605,16 @@
   color: var(--ds-text-primary);
 }
 
-/* The attachment control is a single plus affordance, not a pill. Keep the
-   hit area for accessibility while leaving only the glyph visible. */
+/* The attachment control is a single plus affordance: keep the compact hit
+   area and the bare glyph, but let it share the toolbar's pill-shaped hover so
+   it stops reading as the only square control in the row. The left margin
+   nudges it clear of the composer edge. */
 .composer-plus .icon-btn.icon-btn-square {
   width: 20px;
   min-width: 20px;
   flex-basis: 20px;
-  border-radius: 0;
+  margin-left: 4px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--ds-text-primary);
 }

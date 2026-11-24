@@ -14,3 +14,11 @@ test("composer actions share one neutral hover without changing geometry or focu
   assert.equal(rule[2].trim(), "background: var(--composer-control-hover) !important;");
   assert.doesNotMatch(rule[1], /send-btn|stop-btn|focus/);
 });
+
+test("the attachment control keeps the toolbar's pill-shaped hit area", () => {
+  const rule = css.match(/\.composer-plus \.icon-btn\.icon-btn-square\s*\{([^}]+)\}/);
+  assert.ok(rule, "the attachment control rule is missing");
+  assert.match(rule[1], /border-radius:\s*var\(--radius-full\)/);
+  assert.doesNotMatch(rule[1], /border-radius:\s*0\b/);
+  assert.match(rule[1], /margin-left:\s*4px/);
+});
