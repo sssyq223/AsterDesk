@@ -1,0 +1,26 @@
+/** Keep reasoning and tool calls in one activity run; only visible bodies split it. */
+export type ActivityMessage = { id: string; role: string; text?: string; thinking?: string; status?: string; attachments?: unknown[] };
+export type MobileActivityItem<T> = { kind: "tool" | "thinking"; message: T };
+export type MobileActivityPart<T> =
+ | { kind: "activity"; items: MobileActivityItem<T>[]; liveThought?: T }
+ | { kind: "message"; message: T };
+
+export function projectMobileActivityParts<T extends ActivityMessage>(messages: readonly T[], active: boolean): MobileActivityPart<T>[] {
+ const parts: MobileActivityPart<T>[] = [];
+ let items: MobileActivityItem<T>[] = [];
+ const flush = () => { if (items.length) { parts.push({kind:"activity",items}); items=[]; } };
+ for (const message of messages) {
+  if (message.role === "tool") { items.push({kind:"tool",message}); continue; }
+  if (message.role === "assistant" && message.thinking?.trim()) items.push({kind:"thinking",message});
+  // Empty streaming identities must neither add blank rows nor split an activity.
+  if (!message.text?.trim() && !message.attachments?.length) continue;
+  flush();parts.push({kind:"message",message});
+ }
+ flush();
+ const last = parts.at(-1);
+ const newest = last?.kind === "activity" ? last.items.at(-1) : undefined;
+ // Never replay old reasoning after an answer or a newer tool has started.
+ if (active && last?.kind === "activity" && newest?.kind === "thinking" &&
+     newest.message.status === "streaming" && !newest.message.text?.trim()) last.liveThought = newest.message;
+ return parts;
+}

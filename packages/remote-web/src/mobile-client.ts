@@ -504,7 +504,7 @@ const DRAFT_KEY_PREFIX='asterdesk.mobile.draft.';
 const MOBILE_PREFERENCES_KEY='asterdesk.mobile.preferences';
 const SIDEASK_HISTORY_KEY='asterdesk.mobile.sideAskHistory';
 function loadPinnedSessions(){try{const value=JSON.parse(localStorage.getItem(PINNED_SESSIONS_KEY)||'[]');return new Set(Array.isArray(value)?value.filter(item=>typeof item==='string'):[])}catch{return new Set()}}
-function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light',messageSize:'normal',expandTools:false,defaultPermission:'ask'};try{const stored=JSON.parse(localStorage.getItem(MOBILE_PREFERENCES_KEY)||'{}');return {...defaults,...stored}}catch{return defaults}}
+function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light',messageSize:'normal',expandTools:false,showThinking:false,defaultPermission:'ask'};try{const stored=JSON.parse(localStorage.getItem(MOBILE_PREFERENCES_KEY)||'{}');return {...defaults,...stored}}catch{return defaults}}
 function loadSideAskHistory(){try{const stored=JSON.parse(localStorage.getItem(SIDEASK_HISTORY_KEY)||'[]');return Array.isArray(stored)?stored.filter(item=>item&&typeof item.childId==='string').slice(0,100):[]}catch{return []}}
 let sessions=[],projects=[],models=[],pendingAttachments=[],queuedTurns=[],pendingInteractions=[],transcript=new Map(),openProjects=new Set(),openToolGroups=new Set(),openSwipeRow=null,modelMenuProviderId=null,pinnedSessions=loadPinnedSessions(),mobilePreferences=loadMobilePreferences(),sideAskHistory=loadSideAskHistory(),resolvingInteractions=new Set(),hasMoreHistory=false,oldestItemId=null,loadingHistory=false,turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
 const pending=new Map();
@@ -623,7 +623,7 @@ function renderTranscript(){
  if(!currentSession)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
  const values=[...transcript.values()].filter(visibleMessage),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
  const grouped=groupTranscriptTurns([...transcript.values()].filter(storableMessage)),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
- AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,hasMoreHistory,loadingHistory,
+ AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});

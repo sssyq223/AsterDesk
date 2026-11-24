@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { mobileToolPresentation } from "./tool-presentation";
+import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
@@ -18,7 +19,7 @@ type Message = { id: string; role: string; text?: string; status?: string; creat
 type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
+ groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
@@ -63,7 +64,7 @@ function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
   <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label="思考内容"><RemoteMarkdown text={text} streaming={streaming} /></div>
  </ThinkingRowView>;
 }
-function MessageView({ message, metadata, props, showMetadata = true, thinkingLive = false }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean; thinkingLive?: boolean }) {
+function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
  const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
@@ -72,9 +73,8 @@ function MessageView({ message, metadata, props, showMetadata = true, thinkingLi
  const images = user ? attachments.filter(isImage) : [];
  const inlineAttachments = user ? attachments.filter(item => !isImage(item)) : attachments;
  const renderAttachment = ({ attachment, index }: typeof attachments[number]) => <RemoteAttachment attachment={attachment} messageId={message.id} index={index} load={props.loadAttachmentImage} key={`${attachment.id || index}:${attachment.ref || ""}`} />;
- const thinking = message.role === 'assistant' && message.thinking?.trim() ? <Thinking text={message.thinking} streaming={thinkingLive} /> : null;
- if (!message.text && !attachments.length && thinking) return thinking;
- return <>{thinking}<MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
+ if (!message.text?.trim() && !attachments.length) return null;
+ return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
   showBubble={!!(message.text || inlineAttachments.length)}
   before={<>
    {['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
@@ -89,7 +89,7 @@ function MessageView({ message, metadata, props, showMetadata = true, thinkingLi
    {origin ? <button type="button" className="message-meta-source" onClick={() => props.onSource(origin.sourceSessionId)}>来自 {origin.sourceTitle?.trim() || 'Agent 消息'}</button> : null}
    {time ? <time className="message-meta-time" dateTime={time.dateTime} title={time.full}>{time.short}</time> : null}
    {sideAsk ? <button type="button" className="message-meta-sideask" aria-label="针对这条回复发起 Side Ask" onClick={() => props.onSideAsk(message.id)}>↗</button> : null}
-  </div> : undefined} /></>;
+  </div> : undefined} />;
 }
 function ToolDetails({ message }: { message: Message }) {
  const [open, setOpen] = useState(false);
@@ -101,28 +101,29 @@ function ToolDetails({ message }: { message: Message }) {
    header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
-function Tools({ messages, props }: { messages: Message[]; props: Props }) {
+function Activity({ items, liveThought, props }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
- const presentations = messages.map(mobileToolPresentation);
+ const tools = items.filter(item => item.kind === 'tool');
+ const showThinking = props.showThinking === true;
+ const preview = liveThought?.thinking ? <ThinkingPreview source={latestThinkingPreviewLine(liveThought.thinking)} /> : null;
+ if (!tools.length) return showThinking ? <>{items.map(item => <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} />)}</>
+  : preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null;
+ const presentations = tools.map(item => mobileToolPresentation(item.message));
  const runningTools = presentations.filter(tool => tool.running).reverse();
  const running = runningTools.length > 0;
- // Put current operations first so completed labels cannot clip them on a phone.
  const label = running ? runningTools.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
   : [...new Set(presentations.map(tool => tool.label))].join('、');
- return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active is-tool-running' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
-  header={<><span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span><SharedChatView kind="activity" label={label} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
-  {messages.map(message => <ToolDetails key={message.id} message={message} />)}
+ return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
+  header={<><span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span>{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
+  {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} />
+   : showThinking ? <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} /> : null)}
+  {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
  </ActivityGroupView>;
 }
 function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
- const nodes: ReactNode[] = [];
- for (let i = 0; i < messages.length;) {
-  const message = messages[i];
-  if (message.role !== 'tool') { nodes.push(<div className="turn-process-step" key={message.id}><MessageView message={message} props={props} showMetadata={message.role === 'user'} thinkingLive={active && i === messages.length - 1 && !message.text && ['streaming','running'].includes(message.status || '')} /></div>); i++; continue; }
-  const tools: Message[] = []; while (i < messages.length && messages[i].role === 'tool') tools.push(messages[i++]);
-  nodes.push(<div className="turn-process-step" key={message.id}><Tools messages={tools} props={props} /></div>);
- }
- return <>{nodes}</>;
+ return <>{projectMobileActivityParts(messages, active).map(part => part.kind === 'activity'
+  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} /></div>
+  : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
@@ -136,7 +137,8 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
  const processOpen = active || finalIndex < 0 || open;
  const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
- const parts = group.responses.filter((_, i) => i !== finalIndex);
+ const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
+  : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
  const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
  const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${stableSteps} 个步骤` : undefined} /></span>;
