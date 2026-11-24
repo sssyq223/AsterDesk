@@ -30,27 +30,56 @@ test("model and reasoning selection return to the root without closing", () => {
   assert.match(composerSource, /setView\("root"\);[\s\S]*?setThinkingHighlight\(-1\)/);
   assert.match(composerSource, /const thinkingMenuLevels = sessionThinkingMenuLevels\(availableThinkingLevels\)/);
 });
-test("the menu root carries a drag-only slider bound to the settings ladder", () => {
-  // The Reasoning level entry row and its labelled stop list are gone: the
-  // root is Model plus one continuous slider, and dragging stays on the ladder
-  // the model binding enables in Settings.
+test("the menu root carries a prototype slider bound to the settings ladder", () => {
   assert.doesNotMatch(pickerSource, /showView\("thinking"\)/);
   assert.doesNotMatch(composerSource, /composer-menu-entry-label">\{t\("chat.reasoningLevel"\)\}/);
-  assert.match(composerSource, /\{thinkingMenuLevels\.length > 1 \? \(\s*<div className="composer-thinking-slider">/);
-  assert.match(composerSource, /type="range"/);
-  assert.match(composerSource, /className="composer-thinking-range"/);
-  assert.match(composerSource, /aria-label=\{t\("chat.reasoningLevel"\)\}/);
-  assert.match(composerSource, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
+  assert.match(pickerSource, /\{thinkingMenuLevels\.length > 1 \? \(\s*<div className="composer-thinking-slider-container">/);
+  assert.doesNotMatch(pickerSource, /type="range"/);
+  for (const name of ["slider", "slider-groove", "slider-range", "slider-particles", "slider-spark", "slider-burst", "slider-ticks", "slider-tick", "slider-thumbpos", "slider-thumbspring", "slider-thumb"]) {
+    assert.ok(pickerSource.includes(`className="composer-thinking-${name}"`), name);
+    assert.ok(stylesSource.includes(`.composer-thinking-${name}`), name);
+  }
+  assert.match(pickerSource, /role="slider"/);
+  assert.match(pickerSource, /tabIndex=\{0\}/);
+  assert.match(pickerSource, /aria-valuemin=\{0\}/);
+  assert.match(pickerSource, /aria-valuemax=\{thinkingMenuLevels\.length - 1\}/);
+  assert.match(pickerSource, /aria-valuenow=\{thinkingSliderValue\}/);
+  assert.match(pickerSource, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
   assert.match(composerSource, /const commitThinkingLevel = /);
   assert.match(composerSource, /if \(!\(await commitThinkingLevel\(level\)\)\) return;/);
-  assert.match(composerSource, /if \(level && level !== thinkingLevel\) void commitThinkingLevel\(level\);/);
-  assert.match(composerSource, /if \(THINKING_SLIDER_KEYS\.has\(event\.key\)\) event\.stopPropagation\(\);/);
+  assert.match(pickerSource, /if \(level && level !== thinkingLevel\) void commitThinkingLevel\(level\);/);
+  assert.match(pickerSource, /if \(!THINKING_SLIDER_KEYS\.has\(event\.key\)\) return;\s*event\.stopPropagation\(\);\s*event\.preventDefault\(\);/);
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]) {
+    assert.ok(pickerSource.includes(`"${key}"`), key);
+  }
   assert.match(composerSource, /createLatestCommitQueue/);
   assert.match(composerSource, /thinkingQueueRef\.current\?\.invalidate\(\)/);
-  assert.match(stylesSource, /\.composer-thinking-range::-webkit-slider-runnable-track/);
-  assert.match(stylesSource, /\.composer-thinking-range::-webkit-slider-thumb/);
-  assert.match(stylesSource, /\.composer-thinking-range::-moz-range-thumb/);
+  assert.doesNotMatch(stylesSource, /\.composer-thinking-range\b|::-webkit-slider-(?:runnable-track|thumb)|::-moz-range-|\.composer-thinking-slider-(?:rail|track|sparks)\b|\.composer-thinking-spark\s*\{/);
   assert.doesNotMatch(composerSource, /thinkingMode|showThinkingMode|ThinkingSelectionMode|thinkingCommitChainRef/);
+});
+
+test("prototype geometry measures mounted tracks and closes the fill at the first stop", () => {
+  assert.match(pickerSource, /const THUMB_PX = 26;/);
+  assert.match(pickerSource, /const TRACK_PAD = 2;/);
+  assert.match(pickerSource, /const thinkingInset = THUMB_PX \/ 2 \+ TRACK_PAD;/);
+  assert.match(pickerSource, /Math\.max\(0, thinkingTrackWidth - thinkingInset \* 2\) \* thinkingSliderRatio/);
+  assert.match(pickerSource, /new ResizeObserver\(measure\)/);
+  assert.match(pickerSource, /observer\.observe\(node\)/);
+  assert.match(pickerSource, /window\.requestAnimationFrame\(observe\)/);
+  assert.match(pickerSource, /\}, \[open, view, thinkingLevelsKey\]\);/);
+  assert.match(pickerSource, /const thinkingClip = thinkingSliderValue === 0\s*\? "inset\(0 100% 0 0 round 999px\)"/);
+  assert.match(pickerSource, /thinkingTravel \+ THUMB_PX \/ 2 \+ TRACK_PAD/);
+  assert.match(pickerSource, /thinkingFallbackLeft/);
+  assert.match(pickerSource, /thinkingFallbackFill/);
+  assert.equal((pickerSource.match(/clipPath: thinkingClip/g) ?? []).length, 2);
+  assert.match(pickerSource, /const thinkingSliderValue = dragThinkingIndex \?\? thinkingSliderIndex;/);
+  assert.match(stylesSource, /--track-h: 34px;/);
+  assert.match(stylesSource, /--thumb: 26px;/);
+  assert.match(stylesSource, /\[data-motion="drag"\]\s*\{\s*--motion-dur: 110ms;/);
+  assert.match(stylesSource, /background-image: radial-gradient\(120% 180% at 0% 50%, #5b8cff 0%, #7c5cff 42%, #b45cff 74%, #ff6ec7 100%\)/);
+  assert.match(stylesSource, /background: color-mix\(in oklab, var\(--ds-text-muted\) 16%, transparent\)/);
+  const sliderCss = stylesSource.slice(stylesSource.indexOf("/* Reasoning slider:"), stylesSource.indexOf("@keyframes composer-menu-in"));
+  assert.doesNotMatch(sliderCss, /--ds-accent/);
 });
 
 test("root slider announces a localized level without rendering stop labels", () => {
@@ -58,7 +87,7 @@ test("root slider announces a localized level without rendering stop labels", ()
   assert.doesNotMatch(root, /thinkingMenuLevels\.map\(\(level, index\) =>/);
   assert.doesNotMatch(root, /thinkingLevelDisplayName\(level, t\)/);
   assert.match(root, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
-  assert.match(root, /max=\{thinkingMenuLevels.length - 1\}/);
+  assert.match(root, /aria-valuemax=\{thinkingMenuLevels.length - 1\}/);
   assert.match(root, /commitThinkingLevel\(level\)/);
   assert.doesNotMatch(root, /title=\{level\}|>\s*\{level\}\s*<|thinkingMenuLevels\.filter/);
 });
@@ -84,8 +113,10 @@ test("the combined chip and menu meet the compact accessible visual contract", (
   assert.match(stylesSource, /\.composer-model-thinking-menu\s*\{[\s\S]*?top:\s*0;/);
   assert.match(stylesSource, /\.composer-model-thinking-menu\s*\{[\s\S]*?width:\s*min\(300px,\s*calc\(100vw - 24px\)\)/);
   assert.doesNotMatch(composerSource, /className="composer-model-thinking-icon"/);
-  assert.match(composerSource, /<IconBot size=\{14\} aria-hidden="true" \/>/);
-  assert.doesNotMatch(stylesSource, /\.composer-model-thinking-icon\.is-off/);
+  // The icon was removed from the composer's model entry, so the label takes
+  // the icon's place instead of leaving a gap.
+  assert.doesNotMatch(composerSource, /<IconBot /);
+  assert.doesNotMatch(composerSource, /IconBot,/);
   assert.match(stylesSource, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
