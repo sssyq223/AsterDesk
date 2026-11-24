@@ -333,6 +333,10 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     turn: await context.agentHost.prioritizeTurn(context.principal, check(TurnIdParams, params).turnId),
   }));
 
+  handlers.set("turn/send-now", async (context, params) => {
+    const input = check(Type.Object({ turnId: Type.String({ minLength: 1 }), expectedTurnId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])) }, { additionalProperties: false }), params);
+    return { turn: await context.agentHost.sendQueuedNow(context.principal, input.turnId, input.expectedTurnId) };
+  });
   handlers.set("prompt/enhance", async (context, params) => {
     if (!context.operations.prompts) throw new RacpError("CAPABILITY_UNAVAILABLE", "prompt enhancement is not offered by this Host");
     return context.operations.prompts.enhance(check(PromptEnhanceParams, params));

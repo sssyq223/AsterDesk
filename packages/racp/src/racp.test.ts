@@ -102,6 +102,21 @@ describe("RACP-WS handshake and authentication", () => {
     expect(await auth.authenticateToken(device.token, "device")).toBeNull();
   });
 });
+it("delivers a queued prompt immediately through the mobile protocol", async () => {
+  const h = await harness();
+  const { client } = await h.connect(OWNER_TOKEN);
+  Object.assign(h.runtime, { steer: async (request: { sessionId: string; content: string; turnId: string }) => {
+    expect(request).toMatchObject({ sessionId: "s1", content: "queued", turnId: "rt_1" });
+    return { accepted: true };
+  } });
+  const active = await client.request<{turn: RacpTurn}>("turn/start", { sessionId: "s1", input: { text: "active" }, context: context("send-now-active") });
+  const queued = await client.request<{turn: RacpTurn}>("turn/start", { sessionId: "s1", input: { text: "queued" }, admission: "queue", context: context("send-now-queued") });
+  const viewer = await h.connect(VIEWER_TOKEN);
+  await expect(viewer.client.request("turn/send-now", { turnId: queued.turn.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const result = await client.request<{ turn: RacpTurn & { delivery: string } }>("turn/send-now", { turnId: queued.turn.id, expectedTurnId: active.turn.id });
+  expect(result.turn).toMatchObject({ id: queued.turn.id, status: "canceled", delivery: "steered" });
+  expect((await client.request<{ snapshot: RacpSessionSnapshot }>("session/attach", { sessionId: "s1" })).snapshot.queuedTurns).toEqual([]);
+});
 
 describe("RACP-WS turns, events, and approvals", () => {
   it("runs a turn end to end: attach, subscribe, start, ordered durable events, completion", async () => {

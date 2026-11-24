@@ -568,7 +568,7 @@ function normalizeMessage(value,fallback={}){const source=value&&typeof value===
 function normalizeItem(item){if(!item)return null;const value=item.content&&typeof item.content==='object'?item.content:{content:item.content};const fallback={id:item.id,turnId:item.turnId,status:item.status,createdAt:item.createdAt,agentName:item.agentName,parentToolCallId:item.parentToolCallId};if(item.itemType==='tool'&&!value.role)return normalizeMessage({id:item.id,role:'tool',toolCallId:value.toolCallId||item.id,toolName:value.toolName||'工具',toolArgs:value.args,toolResult:value.result,isError:value.isError,toolStatus:item.status==='streaming'?'running':value.isError?'error':'success',createdAt:item.createdAt,status:item.status},fallback);return normalizeMessage(value,fallback)}
 function storableMessage(message){return message&&['user','assistant','tool'].includes(message.role)&&!isInternalMessage(message)&&(message.role==='tool'||message.text||message.thinking||message.hostedSearch||message.error||message.attachments?.length||['streaming','aborted','error'].includes(message.status))}
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
-function visibleMessage(message){return storableMessage(message)&&(message.role==='tool'||message.text||message.thinking?.trim()||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
+function visibleMessage(message){return storableMessage(message)&&!(message.role==='user'&&message.status==='queued')&&(message.role==='tool'||message.text||message.thinking?.trim()||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
 function messageOrderTime(message){const value=message?.createdAt;if(value===undefined||value===null)return null;const time=typeof value==='number'?value:Date.parse(value);return Number.isFinite(time)?time:null}
 function mergeTranscriptHistory(history,overlays,hasEarlierHistory){
  const ordered=[],byId=new Map();
@@ -619,7 +619,7 @@ function messageModelLabel(modelId,providerId){if(!modelId)return '';const selec
 /* Tool classification and labels come from @asterdesk/chat-ui (shared with the
    desktop transcript) — do not reintroduce a local 5-bucket heuristic here. */
 function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
-function groupTranscriptTurns(values){const groups=[];let currentGroup=null;for(const message of values){if(message.role==='user'&&message.steering&&currentGroup){currentGroup.responses.push(message);continue}if(message.role==='user'){currentGroup={request:message,responses:[]};groups.push(currentGroup);continue}if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message)}return groups}
+function groupTranscriptTurns(values){const groups=[];let currentGroup=null;for(const message of values){if(message.role==='user'&&message.status==='queued')continue;if(message.role==='user'&&message.steering&&currentGroup){currentGroup.responses.push(message);continue}if(message.role==='user'){currentGroup={request:message,responses:[]};groups.push(currentGroup);continue}if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message)}return groups}
 function turnProcessMetrics(group,active=false){const responses=group.responses||[],parts=[];let activity=[];const flush=()=>{if(activity.length){parts.push({kind:'activity',items:activity});activity=[]}};for(const message of responses){if(message.parentToolCallId||message.role==='user')continue;if(message.role==='tool'){activity.push({kind:'tool'});continue}if(message.role!=='assistant')continue;const projected={content:message.text||'',thinking:message.thinking,status:message.status};if(projected.thinking?.trim())activity.push({kind:'thinking',message:projected});if(!message.error)for(const round of hostedSearchRounds(message.hostedSearch))activity.push({kind:'hostedSearch'});if(projected.content.trim()||!projected.thinking?.trim()&&!message.error&&(message.status==='streaming'||message.status==='aborted'||message.status==='error'||message.hostedSearch)){flush();parts.push({kind:'message',message:projected})}}flush();const last=parts.at(-1),answer=last?.kind==='message'&&last.message.content.trim()?last:null,process=answer?parts.slice(0,-1):parts;const responseStarted=Boolean(answer?.message.content.trim());const steps=countTurnProcessSteps(process,active,responseStarted,false);const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
 let transcriptScrollSignature='';
 function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
@@ -650,7 +650,7 @@ function renderContext(){const model=selectedModel();const usage=latestUsage();c
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
 async function completeHistoryTurn(page,sessionId,isCurrent){
  let items=[...(page.items||[])],hasMore=Boolean(page.hasMore);
- const startsTurn=item=>{const message=normalizeItem(item);return message?.role==='user'&&!message.steering};
+ const startsTurn=item=>{const message=normalizeItem(item);return message?.role==='user'&&!message.steering&&message.status!=='queued'};
  const cursors=new Set();
  while(hasMore&&items.length&&!startsTurn(items[0])){
   const beforeItemId=items[0].id;
@@ -701,13 +701,26 @@ function updateQueuedTurn(turn){
 }
 function removeQueuedTurn(turnId){const before=queuedTurns.length;queuedTurns=queuedTurns.filter(turn=>turn.id!==turnId);if(queuedTurns.length!==before)renderQueue()}
 function queuedTurnCopy(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';const names=input?.attachmentNames??(message?.attachments||[]).map(item=>item.name);return [body,...names.map(name=>'附件：'+name)].filter(Boolean).join('\\n')||'等待执行的消息'}
-async function prioritizeQueuedTurn(turn){
-  try{const result=await call('turn/prioritize',{turnId:turn.id});updateQueuedTurn(result.turn||turn);showToast('已移到队列前面')}
-  catch(error){showToast(error instanceof Error?error.message:String(error))}
+async function sendQueuedTurnNow(turn){
+  if(queueBusy)return;const sessionId=currentSession,expectedTurnId=activeTurnId||null;queueBusy=true;renderQueue();
+  try{
+    const result=await call('turn/send-now',{turnId:turn.id,expectedTurnId});
+    if(currentSession!==sessionId)return;
+    if(result.turn){
+      updateQueuedTurn(result.turn);
+      if(result.turn.delivery!=='queued')for(const message of transcript.values())if(message.role==='user'&&message.turnId===turn.id){
+        message.status='sent';
+        if(result.turn.delivery==='steered'){message.steering=true;message.turnId=expectedTurnId||message.turnId}
+      }
+    }
+    renderTranscript();
+  }catch(error){if(currentSession===sessionId)showToast('立即发送失败：'+error.message)}
+  finally{queueBusy=false;renderQueue()}
 }
 async function cancelQueuedTurn(turn){
-  try{await call('turn/cancel',{turnId:turn.id});removeQueuedTurn(turn.id);for(const message of transcript.values())if(message.turnId===turn.id&&message.status==='queued')message.status='canceled';renderTranscript();showToast('已取消排队消息')}
-  catch(error){showToast(error instanceof Error?error.message:String(error))}
+  const sessionId=currentSession;
+  try{await call('turn/cancel',{turnId:turn.id});if(currentSession!==sessionId)return;removeQueuedTurn(turn.id);for(const [id,message] of transcript)if(message.turnId===turn.id&&message.status==='queued')transcript.delete(id);renderTranscript();showToast('已取消排队消息')}
+  catch(error){if(currentSession===sessionId)showToast(error instanceof Error?error.message:String(error))}
 }
 let queueBusy=false;
 function queueSummary(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';const names=input?.attachmentNames??(message?.attachments||[]).map(item=>item.name);return (names.length?'[附件] ':'')+String(body).split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ')}
@@ -740,7 +753,7 @@ function renderQueue(){
   items:userTurns.map(turn=>({
    id:turn.id,summary:queueSummary(turn)||queuedTurnCopy(turn),title:queuedTurnCopy(turn),
    bindDrag:(handle,card)=>bindQueueDrag(handle,card,turn),
-   onEdit:()=>openQueueEditor(turn),onRemove:()=>cancelQueuedTurn(turn),
+   onEdit:()=>openQueueEditor(turn),onRemove:()=>cancelQueuedTurn(turn),onSendNow:()=>void sendQueuedTurnNow(turn),
   })),
   busy:queueBusy,
  });

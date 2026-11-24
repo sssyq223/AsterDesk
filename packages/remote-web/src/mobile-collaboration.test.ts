@@ -71,15 +71,16 @@ describe("shared mobile collaboration presentation", () => {
 
   it("only human queued turns receive reorder/cancel controls", () => {
     const root = new Element();
-    let items: { id: string; summary: string; bindDrag(): void; onEdit(): void; onRemove(): void }[] = [];
+    let items: { id: string; summary: string; bindDrag(): void; onEdit(): void; onRemove(): void; onSendNow(): void }[] = [];
     const sidebar = { renderQueuedPrompts: (_root: unknown, props: { items: typeof items }) => { items = props.items; } };
-    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
+    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},sendQueuedTurnNow=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
     render([{ id: "c", sessionMessageId: "callback", queuePosition: 1 }]);
     expect(root.hidden).toBe(true);
     expect(items).toHaveLength(0);
     render([{ id: "c", sessionMessageId: "callback" }, { id: "u", queuePosition: 2 }]);
     expect(root.hidden).toBe(false);
-    expect(items).toEqual([{ id: "u", summary: "[附件] 消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function) }]);
+    expect(items).toEqual([{ id: "u", summary: "[附件] 消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function), onSendNow: expect.any(Function) }]);
+    expect(typeof items[0].onSendNow).toBe("function");
   });
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
@@ -371,7 +372,7 @@ describe("steering retains the original execution clock", () => {
 
 describe("queued prompt text", () => {
   it("shows complete Host input without loaded transcript, including line breaks and attachments", () => {
-    const copy=new Function(`const transcript=new Map();${section("function queuedTurnCopy(","async function prioritizeQueuedTurn(")};return queuedTurnCopy`)();
+    const copy=new Function(`const transcript=new Map();${section("function queuedTurnCopy(","async function sendQueuedTurnNow(")};return queuedTurnCopy`)();
     const text='第一行\n'+'完整消息'.repeat(100);
     expect(copy({id:'queued',queuedInput:{text,attachmentNames:['说明.txt']}})).toBe(text+'\n附件：说明.txt');
     expect(copy({id:'attachment',queuedInput:{text:'',attachmentNames:['图片.png']}})).toBe('附件：图片.png');

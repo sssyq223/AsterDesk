@@ -599,6 +599,7 @@ export const RACP_OPERATIONS = {
   "turn/interrupt": { role: "controller", profile: "v1", mutation: true },
   "turn/cancel": { role: "controller", profile: "v1", mutation: true },
   "turn/prioritize": { role: "controller", profile: "v1", mutation: true },
+  "turn/send-now": { role: "controller", profile: "v1", mutation: true },
   "turn/edit": { role: "controller", profile: "v1", mutation: true },
   "turn/reorder": { role: "controller", profile: "v1", mutation: true },
   "approval/respond": { role: "approver", profile: "v1", mutation: true },

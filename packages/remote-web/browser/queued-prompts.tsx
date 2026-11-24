@@ -9,6 +9,7 @@ type Item = {
   bindDrag(handle: HTMLButtonElement, row: HTMLElement): void;
   onEdit(): void;
   onRemove(): void;
+  onSendNow(): void;
 };
 
 type Props = { items: Item[]; busy: boolean };
@@ -38,6 +39,9 @@ export function MobileQueuedPrompts({ items, busy }: Props) {
             </button>
           )}
           actions={<>
+            <button type="button" className="composer-queued-prompt-action" disabled={busy} title="立即发送" aria-label="立即发送" onClick={item.onSendNow}>
+              <QueuedPromptActionIcon action="send-now" />
+            </button>
             <button type="button" className="composer-queued-prompt-action composer-queued-prompt-remove"
               title="取消排队消息" aria-label="取消排队消息" disabled={busy} onClick={item.onRemove}>
               <QueuedPromptActionIcon action="remove" />
