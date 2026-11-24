@@ -65,6 +65,7 @@ function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
  </ThinkingRowView>;
 }
 function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
+ if (message.role === 'compaction') return <div className="transcript-compaction-row" data-compaction-id={message.id} role="status"><span className="transcript-compaction-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4H3v16h5M16 4h5v16h-5M9 9h6M9 14h5" /></svg></span><span className="transcript-compaction-copy transcript-compaction-label">{message.text}</span></div>;
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
  const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
@@ -140,6 +141,8 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const concluded = !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
  if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ // A later timeline record must stay after the reply it follows.
+ if (finalIndex >= 0 && group.responses.slice(finalIndex + 1).some(message => message.role === 'compaction')) finalIndex = -1;
  const processOpen = active || finalIndex < 0 || open;
  const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
  const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
@@ -150,7 +153,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : active && props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}

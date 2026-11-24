@@ -18,6 +18,7 @@ ${section('function messageText(','function formatElapsed(')}
 ${section('let submittedReading=','function formatMessageTimestamp(')}
 ${section('function syncComposerInset()','function statusLabel(')}
 ${section('function formatMessageTimestamp(','function formatTokens(')}
+${section('function positionCompactionMessages(','function recordCompaction(')}
 let queuedTurns=[],queueBusy=false;
 const queueSummary=turn=>turn.text,queuedTurnCopy=turn=>turn.text,bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{};
 ${section('function renderQueue()','function interactionKey(')}

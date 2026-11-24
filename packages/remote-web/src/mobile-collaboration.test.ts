@@ -88,6 +88,7 @@ describe("shared mobile collaboration presentation", () => {
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
+      ${section("function positionCompactionMessages(", "function recordCompaction(")}
       ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
     render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
   });
@@ -135,6 +136,8 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
+    ${section("function envelopeTime(", "function updateElapsed(", source)}
+    ${section("function positionCompactionMessages(", "function startCompaction(", source)}
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
     return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,toasts})};`)(documentStub, query, transport);
@@ -151,11 +154,14 @@ describe("mobile session entry", () => {
     it(`${mode}: restores foreground compaction and ignores background preparation`, async () => {
       for (const background of [false, true]) {
         const api = selectionHarness(async method => method === "session/attach" ? {
-          session: { id: "s", status: "idle" }, snapshot: { activeItems: [{ id: "compacting", itemType: "compaction", turnId: "", createdAt: "2026-09-10T00:00:00Z", content: { reason: "manual", background } }] },
+          session: { id: "s", status: "idle" }, snapshot: { activeItems: [{ id: "compacting", itemType: "compaction", status: "streaming", turnId: "", createdAt: "2026-09-10T00:00:00Z", content: { reason: "manual", background, progress: { id: "attempt", throughMessageId: "before" } } }] },
         } : { subscriptionId: "sub" }, mode);
         await api.selectSession({ id: "s" });
         expect(api.state().turnState.active).toBe(!background);
         if (!background) expect(api.state().turnState).toMatchObject({ status: "正在压缩上下文…", activity: "compaction" });
+        const rows = [...api.state().transcript.values()].filter((message: any) => message.role === "compaction");
+        expect(rows).toHaveLength(background ? 0 : 1);
+        if (!background) expect(rows[0]).toMatchObject({ id: "compaction-attempt", status: "streaming", throughMessageId: "before" });
       }
       const done = selectionHarness(async method => method === "session/attach" ? { session: { id: "s", status: "idle" }, snapshot: { activeItems: [] } } : { subscriptionId: "sub" }, mode);
       await done.selectSession({ id: "s" }); expect(done.state().turnState.active).toBe(false);

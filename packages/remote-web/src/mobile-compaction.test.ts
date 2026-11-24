@@ -9,12 +9,14 @@ function section(start: string, end: string) {
 function harness(transport: (...args: any[]) => Promise<any>) {
  return new Function("call", `
  let currentSession='s',sessionSelection=1,activeTurnId=null,timerHandle=null,turnState={active:false,status:'',activity:''};
+ let transcript=new Map();const visibleMessage=(message)=>message&&message.status!=='queued';
  const renderTranscript=()=>{},renderComposerControls=()=>{},showToast=()=>{},clearInterval=()=>{},setInterval=()=>1,updateElapsed=()=>{};
  ${section('function envelopeTime(', 'function updateElapsed(')}
  ${section('function startTimer(', 'function trackVisibleTurnBoundary(')}
  return {request:requestCompaction,state:()=>({...turnState}),
-  start:(reason='manual',background=false)=>startCompaction({occurredAt:'2026-09-10T00:00:00Z'},{reason,background}),
-  end:(reason='manual',ok=true)=>finishCompaction({occurredAt:'2026-09-10T00:01:00Z'},{reason,ok}),
+  start:(reason='manual',background=false,progress=undefined)=>startCompaction({occurredAt:'2026-09-10T00:00:00Z',turnId:activeTurnId},{reason,background,progress}),
+  end:(reason='manual',ok=true,mark=undefined,background=false)=>finishCompaction({occurredAt:'2026-09-10T00:01:00Z',turnId:activeTurnId},{reason,ok,mark,background}),
+  append:(message)=>transcript.set(message.id,message),rows:()=>positionCompactionMessages([...transcript.values()]),
   run:()=>{activeTurnId='active';startTimer(1000)},
   switch:()=>{currentSession='other';sessionSelection++;activeTurnId=null;turnState={active:false,status:'other',activity:''}}};`)(transport);
 }
@@ -51,5 +53,37 @@ describe("mobile compaction lifecycle", () => {
   api.start('threshold', true); expect(api.state()).toEqual(working);
   api.start('threshold'); expect(api.state().activity).toBe('compaction');
   api.end('threshold'); expect(api.state()).toMatchObject({ active: true, activity: 'turn', status: '正在工作', startedAt: 1000 });
+ });
+ it("keeps the start boundary after later replies and completion with a different checkpoint id", () => {
+  const api=harness(async()=>({}));api.run();api.append({id:'a',role:'assistant',text:'before'});
+  api.start('threshold',false,{id:'attempt',throughMessageId:'a'});api.append({id:'b',role:'tool',text:'after'});
+  expect(api.rows().map(row=>row.id)).toEqual(['a','compaction-attempt','b']);
+  api.end('threshold',true,{id:'checkpoint',throughMessageId:'a'});
+  expect(api.rows().map(row=>row.id)).toEqual(['a','compaction-checkpoint','b']);
+  expect(api.rows()[1]).toMatchObject({status:'complete',text:'上下文压缩完成'});
+ });
+ it("uses the actual start position without progress and retains repeated compactions in order", () => {
+  const api=harness(async()=>({}));api.append({id:'a',role:'assistant',text:'before'});api.start();
+  api.append({id:'b',role:'assistant',text:'after'});api.end('manual',true,{id:'one'});
+  api.start('manual',false,{id:'two',throughMessageId:'a'});api.end('manual',true,{id:'two'});
+  expect(api.rows().map(row=>row.id)).toEqual(['a','compaction-one','compaction-two','b']);
+ });
+ it("deduplicates repeated start/end events and adopts server progress for the pending request", async () => {
+  const api=harness(async()=>({accepted:true}));api.append({id:'a',role:'assistant',text:'before'});await api.request();
+  api.start('manual',false,{id:'attempt',throughMessageId:'a'});api.start('manual',false,{id:'attempt',throughMessageId:'a'});
+  api.end('manual',true,{id:'done',throughMessageId:'a'});api.end('manual',true,{id:'done',throughMessageId:'a'});
+  expect(api.rows().filter(row=>row.role==='compaction')).toHaveLength(1);
+  expect(api.rows()[1]).toMatchObject({status:'complete',throughMessageId:'a'});
+ });
+ it("settles the timeline record on rejected and failed requests", async () => {
+  for(const call of [async()=>({accepted:false}),async()=>{throw Error('failed')}]){
+   const api=harness(call);await api.request();expect(api.rows()).toHaveLength(1);
+   expect(api.rows()[0]).toMatchObject({status:'complete',text:'上下文压缩失败'});
+  }
+ });
+ it("keeps a compaction before the first message and ignores background completion", () => {
+  const api=harness(async()=>({}));api.start();api.append({id:'a',role:'assistant',text:'after'});
+  const before=api.rows();api.end('threshold',true,undefined,true);expect(api.rows()).toEqual(before);
+  api.end('manual',true,{id:'empty-done'});expect(api.rows()[0].role).toBe('compaction');expect(api.rows()[1].id).toBe('a');
  });
 });

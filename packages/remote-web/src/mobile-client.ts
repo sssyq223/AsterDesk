@@ -565,8 +565,8 @@ function messageText(value){if(typeof value==='string')return value;if(Array.isA
 const INTERNAL_MARKERS=['<multi_agent_mode>','<environment_context>','<app-context>','<skills_instructions>','<permissions instructions>','<collaboration_mode>','<apps_instructions>','<plugins_instructions>','<recommended_plugins>'];
 function isInternalMessage(message){if(message.role==='system')return true;if(message.role!=='assistant')return false;const value=(message.text||'').trim();return INTERNAL_MARKERS.some(marker=>value.includes(marker))||(value.includes('All agents share the same directory')&&value.includes('concurrency slots'))||(value.includes('Available tools are intentionally absent')&&value.includes('developer message'))}
 function normalizeMessage(value,fallback={}){const source=value&&typeof value==='object'?value:{content:value};const role=source.role||fallback.role||'assistant';const normalized={id:source.id||fallback.id||('item-'+Date.now()+'-'+Math.random()),role,steering:source.steering??fallback.steering,sessionMessage:source.sessionMessage??fallback.sessionMessage,text:messageText(source.content??source),thinking:text(source.thinking),status:source.status||fallback.status||'complete',turnId:source.turnId||fallback.turnId,createdAt:source.createdAt||fallback.createdAt||new Date().toISOString(),responseDurationMs:source.responseDurationMs,hostedSearch:source.hostedSearch??fallback.hostedSearch,error:source.error??fallback.error,toolName:source.toolName||fallback.toolName,toolCallId:source.toolCallId||fallback.toolCallId,toolStatus:source.toolStatus||fallback.toolStatus,toolArgs:source.toolArgs??fallback.toolArgs,toolResult:source.toolResult??fallback.toolResult,isError:source.isError??fallback.isError,agentName:source.agentName||fallback.agentName,parentToolCallId:source.parentToolCallId||fallback.parentToolCallId,providerId:source.providerId||fallback.providerId,modelId:source.modelId||fallback.modelId,usage:source.usage||fallback.usage,attachments:Array.isArray(source.attachments)?source.attachments:(fallback.attachments||[])};return normalized}
-function normalizeItem(item){if(!item)return null;const value=item.content&&typeof item.content==='object'?item.content:{content:item.content};const fallback={id:item.id,turnId:item.turnId,status:item.status,createdAt:item.createdAt,agentName:item.agentName,parentToolCallId:item.parentToolCallId};if(item.itemType==='tool'&&!value.role)return normalizeMessage({id:item.id,role:'tool',toolCallId:value.toolCallId||item.id,toolName:value.toolName||'工具',toolArgs:value.args,toolResult:value.result,isError:value.isError,toolStatus:item.status==='streaming'?'running':value.isError?'error':'success',createdAt:item.createdAt,status:item.status},fallback);return normalizeMessage(value,fallback)}
-function storableMessage(message){return message&&['user','assistant','tool'].includes(message.role)&&!isInternalMessage(message)&&(message.role==='tool'||message.text||message.thinking||message.hostedSearch||message.error||message.attachments?.length||['streaming','aborted','error'].includes(message.status))}
+function normalizeItem(item){if(!item)return null;if(item.itemType==='compaction'){const event=item.content||{};if(event.background===true)return null;const mark=event.mark||event.progress||event;return {id:'compaction-'+(mark.id||item.id),role:'compaction',text:event.ok===false?'上下文压缩失败':item.status==='streaming'?'正在压缩上下文…':'上下文压缩完成',status:item.status==='streaming'?'streaming':'complete',throughMessageId:mark.throughMessageId,createdAt:item.createdAt,turnId:item.turnId}};const value=item.content&&typeof item.content==='object'?item.content:{content:item.content};const fallback={id:item.id,turnId:item.turnId,status:item.status,createdAt:item.createdAt,agentName:item.agentName,parentToolCallId:item.parentToolCallId};if(item.itemType==='tool'&&!value.role)return normalizeMessage({id:item.id,role:'tool',toolCallId:value.toolCallId||item.id,toolName:value.toolName||'工具',toolArgs:value.args,toolResult:value.result,isError:value.isError,toolStatus:item.status==='streaming'?'running':value.isError?'error':'success',createdAt:item.createdAt,status:item.status},fallback);return normalizeMessage(value,fallback)}
+function storableMessage(message){if(message?.role==='compaction')return true;return message&&['user','assistant','tool'].includes(message.role)&&!isInternalMessage(message)&&(message.role==='tool'||message.text||message.thinking||message.hostedSearch||message.error||message.attachments?.length||['streaming','aborted','error'].includes(message.status))}
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
 function visibleMessage(message){return storableMessage(message)&&!(message.role==='user'&&message.status==='queued')&&(message.role==='tool'||message.text||message.thinking?.trim()||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
 function messageOrderTime(message){const value=message?.createdAt;if(value===undefined||value===null)return null;const time=typeof value==='number'?value:Date.parse(value);return Number.isFinite(time)?time:null}
@@ -625,8 +625,8 @@ let transcriptScrollSignature='';
 function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
 function renderTranscript(){
  if(!currentSession)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
- const values=[...transcript.values()].filter(visibleMessage),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
- const grouped=groupTranscriptTurns([...transcript.values()].filter(storableMessage)),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
+ const values=positionCompactionMessages([...transcript.values()].filter(visibleMessage)),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
+ const grouped=groupTranscriptTurns(positionCompactionMessages([...transcript.values()].filter(storableMessage))),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
  AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
@@ -833,18 +833,39 @@ function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);ret
 function updateElapsed(){const el=$('.elapsed-live');if(el&&turnState.active)el.textContent=formatElapsed(Date.now()-turnState.startedAt)}
 function startTimer(startedAt,status='正在工作',activity='turn'){turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,status,activity};clearInterval(timerHandle);timerHandle=setInterval(updateElapsed,1000);renderTranscript();renderComposerControls()}
 function finishTimer(label,endedAt,activity=turnState.activity||'turn'){turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
-function startCompaction(envelope,event){if(event?.background===true)return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
-function finishCompaction(envelope,event){if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
+function positionCompactionMessages(messages){
+ const ids=new Set(messages.filter(message=>message.role!=='compaction').map(message=>message.id)),boundaries=new Map();
+ for(const message of messages)if(message.role==='compaction'&&ids.has(message.throughMessageId)){const marks=boundaries.get(message.throughMessageId)||[];marks.push(message);boundaries.set(message.throughMessageId,marks)}
+ const values=[];
+ for(const message of messages){if(message.role==='compaction'&&ids.has(message.throughMessageId))continue;values.push(message);if(boundaries.has(message.id))values.push(...boundaries.get(message.id))}
+ return values;
+}
+function recordCompaction(envelope,event,completed=false){
+ if(event?.background===true)return;
+ const mark=event?.mark||event?.progress,progressId=event?.progress?.id,rows=[...transcript.values()].filter(value=>value.role==='compaction');
+ const compatible=value=>(!envelope?.turnId||!value.turnId||value.turnId===envelope.turnId)&&(!event?.reason||!value.reason||value.reason===event.reason);
+ let message=mark?.id?rows.find(value=>value.id==='compaction-'+mark.id||value.progressId===mark.id):undefined;
+ if(!message)message=rows.findLast(value=>value.status==='streaming'&&compatible(value)&&(!progressId||!value.progressId||value.progressId===progressId));
+ if(!message){const latest=[...transcript.values()].filter(visibleMessage).findLast(value=>value.role!=='compaction');const id='compaction-'+(mark?.id||envelope?.sequence||envelopeTime(envelope)+'-'+transcript.size);message={id,role:'compaction',throughMessageId:mark?.throughMessageId??latest?.id,createdAt:new Date(envelopeTime(envelope)).toISOString(),turnId:envelope?.turnId};transcript.set(id,message)}
+ if(!completed&&message.status==='complete')return message;
+ if(mark?.id&&message.id!=='compaction-'+mark.id){const values=[...transcript.values()];message.id='compaction-'+mark.id;transcript.clear();for(const value of values)transcript.set(value.id,value)}
+ if(!message.progressId&&event?.progress?.throughMessageId)message.throughMessageId=event.progress.throughMessageId;
+ message.progressId=progressId||message.progressId;message.reason=event?.reason||message.reason;message.turnId=envelope?.turnId||message.turnId;
+ message.status=completed?'complete':'streaming';message.text=completed?(event?.ok===false?'上下文压缩失败':'上下文压缩完成'):'正在压缩上下文…';
+ return message;
+}
+function startCompaction(envelope,event){if(event?.background===true)return;const message=recordCompaction(envelope,event);if(message.status==='complete')return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
+function finishCompaction(envelope,event){if(event?.background===true)return;recordCompaction(envelope,event,true);if([...transcript.values()].some(message=>message.role==='compaction'&&message.status==='streaming')){renderTranscript();return}if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
 async function requestCompaction(){
  const sessionId=currentSession,selection=sessionSelection;if(!sessionId||turnState.active)return;
- startTimer(Date.now(),'正在压缩上下文…','compaction');const requestState=turnState;
+ startCompaction({occurredAt:new Date().toISOString()},{reason:'manual'});const requestState=turnState;
  const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
  try{
   const result=await call('session/compact',{sessionId});if(!isCurrent())return;
-  if(!result.accepted&&turnState===requestState&&turnState.active&&turnState.activity==='compaction')finishTimer('暂时无法压缩',Date.now(),'compaction');
+  if(!result.accepted&&turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('暂时无法压缩',Date.now(),'compaction')}
   showToast(result.accepted?'压缩请求已接收':'暂时无法压缩');
  }catch(error){if(isCurrent()){
-  if(turnState===requestState&&turnState.active&&turnState.activity==='compaction')finishTimer('上下文压缩失败',Date.now(),'compaction');
+  if(turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('上下文压缩失败',Date.now(),'compaction')}
   showToast(error instanceof Error?error.message:String(error));
  }}
 }
@@ -998,6 +1019,7 @@ async function loadSelectedSession(session,element){
     const activeCompaction=foregroundItems.find(item=>item.itemType==='compaction');
     if((active&&['running','waiting_approval','waiting_input'].includes(active.status))||attached.session?.status==='running'||foregroundItems.length){
       const startedAt=Date.parse(active?.startedAt)||Math.min(...foregroundItems.map(item=>Date.parse(item.createdAt)).filter(Number.isFinite));
+      if(activeCompaction)recordCompaction({occurredAt:activeCompaction.createdAt,turnId:activeCompaction.turnId,sequence:activeCompaction.id},activeCompaction.content);
       startTimer(Number.isFinite(startedAt)?startedAt:Date.now(),activeCompaction?'正在压缩上下文…':'正在工作',activeCompaction?'compaction':'turn');
       turnState.providerReconnect=snapshot.providerReconnect;
       turnState.providerWaiting=snapshot.providerWaiting;

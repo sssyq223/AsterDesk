@@ -10,6 +10,7 @@ export function projectMobileActivityParts<T extends ActivityMessage>(messages: 
  let items: MobileActivityItem<T>[] = [];
  const flush = () => { if (items.length) { parts.push({kind:"activity",items}); items=[]; } };
  for (const message of messages) {
+  if (message.role === "compaction") { flush(); parts.push({kind:"message",message}); continue; }
   if (message.role === "tool") { items.push({kind:"tool",message}); continue; }
   if (message.role === "assistant" && message.thinking?.trim()) items.push({kind:"thinking",message});
   // Empty streaming identities must neither add blank rows nor split an activity.
