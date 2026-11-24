@@ -136,8 +136,10 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
+    const trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},clearInterval=()=>{};
     ${section("function envelopeTime(", "function updateElapsed(", source)}
     ${section("function positionCompactionMessages(", "function startCompaction(", source)}
+    ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
     return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,toasts})};`)(documentStub, query, transport);
@@ -369,6 +371,7 @@ describe("snapshot and subscription recovery", () => {
       const restored: any[] = [], sockets: any[] = [];
       class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
       const api = new Function("WebSocket", "restore", "initialView", `let currentView=initialView,reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[];const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
+        const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
         const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{currentView='chat'},setView=v=>{currentView=v},selectSession=async(session,element,options)=>{if(options.openView!==false)currentView='chat';restore({id:session.id,options})},clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
         ${section("async function connect(){", "async function selectSession(")}; return {connect,view:()=>currentView};`)(Socket, (entry: any) => restored.push(entry), view);
       const connected = api.connect(); await sockets[0].onopen(); await connected;
