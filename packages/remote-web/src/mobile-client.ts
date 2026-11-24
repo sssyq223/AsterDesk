@@ -123,7 +123,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
    syncComposerInset()、positionSubmittedReading() 依赖 document 滚动的逻辑
    完全不受影响。视图状态写在 #app[data-view] 与 body[data-view]。
    ========================================================================== */
-:root{--mobile-tab-safe:calc(92px + env(safe-area-inset-bottom))}
+:root{--mobile-tab-offset:calc(10px + env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
 
 /* ---------- 列表：全屏覆盖层 ---------- */
 .session-drawer{position:fixed;z-index:30;inset:0;width:100%;max-width:none;display:flex;flex-direction:column;
@@ -395,10 +395,9 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 @keyframes breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
 @keyframes pulse{50%{opacity:.25}}
 
-/* Bottom navigation. The drawer reserves --mobile-tab-safe outside its
-   scrolling children, so list/settings content is clipped above the glass bar
-   throughout scrolling, including the bottom safe area. */
-#tabbar{position:fixed;z-index:38;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));
+/* Match the scroll boundary to the measured navigation height and bottom
+   offset, including font scaling and the device safe area. */
+#tabbar{position:fixed;z-index:38;left:50%;bottom:var(--mobile-tab-offset);
   width:min(calc(100% - 24px),596px);display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;border-radius:999px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E"),
     linear-gradient(180deg,color-mix(in srgb,#fff 58%,transparent),color-mix(in srgb,#eef1f6 44%,transparent));
@@ -1245,6 +1244,10 @@ function injectMobileChrome(){
   const nav=document.createElement('nav');nav.id='tabbar';
   nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
   app.appendChild(nav);
+  const syncNavInset=()=>document.documentElement.style.setProperty('--mobile-tab-height',nav.offsetHeight+'px');
+  syncNavInset();
+  if(globalThis.ResizeObserver)new ResizeObserver(syncNavInset).observe(nav);
+  window.addEventListener('resize',syncNavInset);
   const scrim=document.createElement('button');scrim.type='button';scrim.id='chatSheetScrim';scrim.className='sheet-scrim';
   scrim.dataset.open='false';scrim.setAttribute('aria-label','关闭会话选项');
   const sheet=document.createElement('div');sheet.id='chatSheet';sheet.className='sheet';sheet.dataset.open='false';
