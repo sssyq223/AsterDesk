@@ -413,6 +413,11 @@
   display: none;
 }
 
+/* The process stack owns the gap before runtime rows on every host. */
+.turn-process-runtime-phase > .working-indicator {
+  margin: 0;
+}
+
 /* Compaction is part of the preceding assistant turn, but it is not a nested
    tool result: keep the live status on the normal prose column. */
 .tool-activity-runtime-status {
