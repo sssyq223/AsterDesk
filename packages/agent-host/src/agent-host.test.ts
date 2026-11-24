@@ -243,6 +243,35 @@ describe("AgentHost ingest", () => {
     expect(done.session.status).toBe("idle");
   });
 
+  it.each([undefined, "rt_1"])("clears completed compaction from reconnect snapshots (turn %s)", async (turnId) => {
+    const { host } = build();
+    if (turnId) host.ingest(envelope("s1", turnId, { type: "agent_start" }));
+    const reason = turnId ? "threshold" : "manual";
+    host.ingest(envelope("s1", turnId, { type: "compaction_start", reason }));
+    expect((await host.snapshot("s1")).activeItems.some(item => item.itemType === "compaction")).toBe(true);
+    host.ingest({ ...envelope("s1", turnId, { type: "compaction_end", reason, ok: true, willRetry: false,
+      mark: { id: "installed-checkpoint", throughMessageId: "last-covered", generation: 1, summaryTokens: 100, summarized: true } }), ts: Date.parse("2026-09-10T00:01:00.000Z") });
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
+  });
+
+  it("clears failed manual compaction without a checkpoint id", async () => {
+    const { host } = build();
+    host.ingest(envelope("s1", undefined, { type: "compaction_start", reason: "manual" }));
+    host.ingest({ ...envelope("s1", undefined, { type: "compaction_end", reason: "manual", ok: false, willRetry: false }), ts: Date.parse("2026-09-10T00:01:00.000Z") });
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
+  });
+
+  it("preserves background metadata and a newer compaction when an older attempt ends", async () => {
+    const { host } = build();
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    const progress = { version: 1, id: "newer", throughMessageId: "covered", phase: "running", attempt: 2 } as const;
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_start", reason: "threshold", background: true, progress }));
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_end", reason: "threshold", ok: false, willRetry: false, progress: { ...progress, id: "older", phase: "failed" } }));
+    expect((await host.snapshot("s1")).activeItems[0]?.content).toMatchObject({ background: true, progress: { id: "newer" } });
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_end", reason: "threshold", ok: false, willRetry: false, progress: { ...progress, phase: "failed" } }));
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
+  });
+
   it("applies delta-only message_update onto the live item snapshot", async () => {
     const { host } = build();
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));

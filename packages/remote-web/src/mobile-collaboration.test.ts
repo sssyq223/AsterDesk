@@ -148,6 +148,25 @@ function deferred<T = any>() {
 
 describe("mobile session entry", () => {
   for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: restores foreground compaction and ignores background preparation`, async () => {
+      for (const background of [false, true]) {
+        const api = selectionHarness(async method => method === "session/attach" ? {
+          session: { id: "s", status: "idle" }, snapshot: { activeItems: [{ id: "compacting", itemType: "compaction", turnId: "", createdAt: "2026-09-10T00:00:00Z", content: { reason: "manual", background } }] },
+        } : { subscriptionId: "sub" }, mode);
+        await api.selectSession({ id: "s" });
+        expect(api.state().turnState.active).toBe(!background);
+        if (!background) expect(api.state().turnState).toMatchObject({ status: "正在压缩上下文…", activity: "compaction" });
+      }
+      const done = selectionHarness(async method => method === "session/attach" ? { session: { id: "s", status: "idle" }, snapshot: { activeItems: [] } } : { subscriptionId: "sub" }, mode);
+      await done.selectSession({ id: "s" }); expect(done.state().turnState.active).toBe(false);
+    });
+    it(`${mode}: keeps an active turn running during background compaction`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? {
+        session: { id: "s", status: "running" }, snapshot: { activeTurn: { id: "t", status: "running", startedAt: "2026-09-10T00:00:00Z" }, activeItems: [{ id: "preparing", itemType: "compaction", content: { background: true } }] },
+      } : { subscriptionId: "sub" }, mode);
+      await api.selectSession({ id: "s" });
+      expect(api.state().turnState).toMatchObject({ active: true, status: "正在工作", activity: "turn" });
+    });
     it(`${mode}: opens immediately and shares repeated clicks while loading`, async () => {
       const attach = deferred(); let requests = 0;
       const api = selectionHarness(async method => {

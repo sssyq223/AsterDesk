@@ -378,7 +378,13 @@ export class AgentHost {
       case "tool_end":
       case "compaction_end": {
         const item = this.itemFromEvent(event, envelope, turnId, "completed", mapping.itemType!);
-        state.activeItems.delete(item.id);
+        if (event.type === "compaction_end") {
+          for (const [id, active] of state.activeItems) {
+            const content = active.content as { reason?: string; progress?: { id: string } };
+            if (active.itemType === "compaction" && active.turnId === (turnId ?? "") && content.reason === event.reason &&
+                (!event.progress?.id || !content.progress?.id || content.progress.id === event.progress.id)) state.activeItems.delete(id);
+          }
+        } else state.activeItems.delete(item.id);
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId: item.id, event }, meta2);
         // A manual compaction occupies the runtime without a turn; let the
         // queue run once it ends.
@@ -1332,7 +1338,7 @@ export class AgentHost {
         break;
       case "compaction_start":
         id = `compaction:${turnId ?? envelope.ts}`;
-        content = { reason: event.reason };
+        content = { reason: event.reason, background: event.background === true, progress: event.progress };
         break;
       case "compaction_end":
         id = event.mark?.id ?? `compaction:${turnId ?? envelope.ts}`;

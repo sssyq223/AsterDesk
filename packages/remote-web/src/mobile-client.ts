@@ -835,6 +835,19 @@ function startTimer(startedAt,status='正在工作',activity='turn'){turnState={
 function finishTimer(label,endedAt,activity=turnState.activity||'turn'){turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
 function startCompaction(envelope,event){if(event?.background===true)return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
 function finishCompaction(envelope,event){if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
+async function requestCompaction(){
+ const sessionId=currentSession,selection=sessionSelection;if(!sessionId||turnState.active)return;
+ startTimer(Date.now(),'正在压缩上下文…','compaction');const requestState=turnState;
+ const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
+ try{
+  const result=await call('session/compact',{sessionId});if(!isCurrent())return;
+  if(!result.accepted&&turnState===requestState&&turnState.active&&turnState.activity==='compaction')finishTimer('暂时无法压缩',Date.now(),'compaction');
+  showToast(result.accepted?'压缩请求已接收':'暂时无法压缩');
+ }catch(error){if(isCurrent()){
+  if(turnState===requestState&&turnState.active&&turnState.activity==='compaction')finishTimer('上下文压缩失败',Date.now(),'compaction');
+  showToast(error instanceof Error?error.message:String(error));
+ }}
+}
 function trackVisibleTurnBoundary(event,envelope){if(!turnState.active||!event)return;const startsVisibleItem=(event.type==='message_start'&&event.message?.role==='assistant')||event.type==='message_update'||event.type==='tool_start'||event.type==='tool_update';if(startsVisibleItem){turnState.visibleEndedAt=0;return}const completesVisibleItem=(event.type==='message_end'&&event.message?.role==='assistant')||event.type==='tool_end';if(completesVisibleItem)turnState.visibleEndedAt=envelopeTime(envelope)}
 function applyMessageEvent(event,status){if(!event)return;if(event.type==='message_start'||event.type==='message_end'){upsertMessage(normalizeMessage(event.message,{status}));return}if(event.type==='message_update'){const previous=transcript.get(event.message.id);const seed=previous?{...previous,content:previous.text}:undefined;const message=applyMessageUpdate(seed,event);upsertMessage(normalizeMessage({...message,status:'streaming'}));return}if(event.type==='tool_start'){upsertMessage(normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:event.toolName,toolArgs:event.args,toolStatus:'running',status:'streaming'}));return}if(event.type==='tool_update'){const previous=transcript.get(event.toolCallId)||normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:'工具'});upsertMessage({...previous,toolResult:event.partialResult,toolStatus:'running',status:'streaming'});return}if(event.type==='tool_end'){const previous=transcript.get(event.toolCallId)||normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:'工具'});upsertMessage({...previous,toolResult:event.result,isError:Boolean(event.isError),toolStatus:event.isError?'error':'success',status:'complete'})}}
 function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;renderTranscript()}
@@ -981,9 +994,10 @@ async function loadSelectedSession(session,element){
     for(const request of snapshot.pendingInputs||[])enqueueInteraction('input',request);
     const active=snapshot.activeTurn;
     activeTurnId=active?.id||attached.session?.activeTurnId||null;
-    const activeCompaction=activeItems.find(item=>item.itemType==='compaction');
-    if((active&&['running','waiting_approval','waiting_input'].includes(active.status))||attached.session?.status==='running'||activeItems.length){
-      const startedAt=Date.parse(active?.startedAt)||Math.min(...activeItems.map(item=>Date.parse(item.createdAt)).filter(Number.isFinite));
+    const foregroundItems=activeItems.filter(item=>item.itemType!=='compaction'||item.content?.background!==true);
+    const activeCompaction=foregroundItems.find(item=>item.itemType==='compaction');
+    if((active&&['running','waiting_approval','waiting_input'].includes(active.status))||attached.session?.status==='running'||foregroundItems.length){
+      const startedAt=Date.parse(active?.startedAt)||Math.min(...foregroundItems.map(item=>Date.parse(item.createdAt)).filter(Number.isFinite));
       startTimer(Number.isFinite(startedAt)?startedAt:Date.now(),activeCompaction?'正在压缩上下文…':'正在工作',activeCompaction?'compaction':'turn');
       turnState.providerReconnect=snapshot.providerReconnect;
       turnState.providerWaiting=snapshot.providerWaiting;
@@ -1111,7 +1125,7 @@ $('#permissionTrigger').onclick=event=>{event.stopPropagation();toggleControlMen
 $('#modelThinkingTrigger').onclick=event=>{event.stopPropagation();const menu=$('#modelThinkingMenu');if(menu.hidden){modelMenuProviderId=null;renderComposerControls()}toggleControlMenu(menu,$('#modelThinkingTrigger'))};
 $('#enhance').onclick=async()=>{const prompt=$('#prompt');const draft=prompt.value.trim();if(!draft)return showToast('请先输入要增强的内容');const button=$('#enhance');button.disabled=true;button.classList.add('is-busy');button.setAttribute('aria-label','正在增强提示词');try{const result=await call('prompt/enhance',{sessionId:currentSession,draft,providerId:currentSessionMeta?.providerId,modelId:currentSessionMeta?.modelId,thinkingLevel:currentSessionMeta?.thinkingLevel});prompt.value=result.enhancedDraft||draft;prompt.style.height='auto';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl();showToast('提示词已增强')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{button.classList.remove('is-busy');button.setAttribute('aria-label','增强提示词');button.disabled=!currentSessionMeta||turnState.active}};
 $('#context').onclick=()=>{$('#contextPanel').hidden=!$('#contextPanel').hidden};
-$('#compact').onclick=async()=>{if(!currentSession)return;try{const result=await call('session/compact',{sessionId:currentSession});if(result.accepted&&!(turnState.active&&turnState.activity==='compaction'))startTimer(Date.now(),'正在压缩上下文…','compaction');showToast(result.accepted?'已开始压缩上下文':'暂时无法压缩')}catch(error){showToast(error instanceof Error?error.message:String(error))}};
+$('#compact').onclick=()=>void requestCompaction();
 document.addEventListener('click',event=>{if(openSwipeRow&&!event.target.closest('.swipe-row'))closeSwipeRow();if(!event.target.closest('.menu-control'))closeControlMenus();if($('#contextPanel').hidden||$('#contextPanel').contains(event.target)||$('#context').contains(event.target))return;$('#contextPanel').hidden=true});
 $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,126)+'px';saveDraft(currentSession,event.target.value);renderSubmitControl();syncComposerInset()});
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
