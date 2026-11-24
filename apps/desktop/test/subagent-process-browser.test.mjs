@@ -68,6 +68,37 @@ const i18n=createInstance();
 window.resultPromise=(async()=>{
  await i18n.init({lng:'zh-CN',resources:{'zh-CN':{translation:zhCN}}});
  useAppStore.setState({settings:{...useAppStore.getState().settings,showThinking:false}});
+ const briefPreview=()=>document.querySelector('.message-row.user .message-text-preview');
+ const briefToggle=()=>document.querySelector('.message-row.user .message-text-toggle');
+ for(const lines of [1,8,9]){
+  const text=Array.from({length:lines},(_,i)=>'任务说明 '+(i+1)).join('\n');
+  const task={...brief,id:'brief-lines-'+lines,toolArgs:{task:text}};
+  render([],false,[task]);await frame();await frame();
+  const preview=briefPreview(),lineHeight=parseFloat(getComputedStyle(preview).lineHeight);
+  check(Boolean(briefToggle())===(lines>8),'delegate brief uses the shared eight-line threshold: '+lines);
+  check(rect(preview).height<=lineHeight*8+1,'delegate brief clips to eight visual lines: '+lines);
+  check(preview.textContent===text,'delegate brief retains every source line: '+lines);
+ }
+ const longText=Array.from({length:24},(_,i)=>'任务说明 '+(i+1)+'：检查布局并保留完整原文。').join('\n');
+ const longBrief={...brief,id:'long-brief',toolArgs:{task:longText}};
+ render([],false,[longBrief]);await frame();await frame();
+ check(briefToggle()?.getAttribute('aria-expanded')==='false','long delegate brief defaults to collapsed');
+ for(const width of [800,560,360]){
+  document.querySelector('.work-panel').style.setProperty('--work-panel-width',width+'px');
+  await frame();await frame();
+  const lineHeight=parseFloat(getComputedStyle(briefPreview()).lineHeight);
+  check(rect(briefPreview()).height<=lineHeight*8+1,'delegate preview stays at eight lines at width '+width);
+  check(dock().scrollWidth<=dock().clientWidth+1,'delegate brief stays inside dock at width '+width);
+ }
+ flushSync(()=>briefToggle().click());await frame();await frame();
+ check(briefToggle().getAttribute('aria-expanded')==='true','delegate brief expands on click');
+ check(rect(briefPreview()).height>parseFloat(getComputedStyle(briefPreview()).lineHeight)*8,'expanded delegate brief shows all lines');
+ document.querySelector('.work-panel').style.setProperty('--work-panel-width','800px');
+ await frame();await frame();
+ check(briefToggle().getAttribute('aria-expanded')==='true','resizing retains delegate brief expansion');
+ flushSync(()=>briefToggle().click());await frame();await frame();
+ check(briefToggle().getAttribute('aria-expanded')==='false','delegate brief collapses again');
+ check(briefPreview().textContent===longText,'collapse preserves the complete delegate task');
  render([progress,...tools],true);await frame();await frame();
  check(header().innerText.includes('4 个步骤'),'live aggregate steps include progress and tools');
  check(visibleText().includes('中间进展'),'live progress stays visible');

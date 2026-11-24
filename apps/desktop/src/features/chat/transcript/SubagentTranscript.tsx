@@ -14,8 +14,9 @@ import { ActivityGroup } from "./ActivityGroup";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { AssistantErrorMessage } from "./shared";
 import { TurnProcess } from "./TurnProcess";
+import { CollapsibleMessageText } from "./CollapsibleMessageText";
 
-/** Full briefs, unlike folded tool payloads, are visible conversation content. */
+/** Task briefs share the user's eight-line preview while retaining full text. */
 function TaskBrief({ source, fallback }: { source: UiMessage; fallback: string }) {
   const sessionId = useContext(ToolDetailSessionContext);
   const detail = useToolMessageDetail(sessionId ?? undefined, source, true);
@@ -24,7 +25,7 @@ function TaskBrief({ source, fallback }: { source: UiMessage; fallback: string }
   const text = typeof args?.task === "string" ? args.task : fallback;
   return <div className="message-row user">
     <div className="message-col"><div className="message-line"><div className="message-bubble">
-      <div className="message-user-text selectable">{text}</div>
+      <CollapsibleMessageText>{text}</CollapsibleMessageText>
       {detail.error ? <div role="alert">{detail.error}
         <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
       </div> : null}
