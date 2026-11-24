@@ -25,6 +25,7 @@ type Props = {
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
  loadAttachmentImage?(messageId: string, index: number): Promise<string>;
  onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void;
+ retryPending?: boolean; onRetryNow?: () => void;
  toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
 };
 const roots = new Map<HTMLElement, Root>();
@@ -47,11 +48,12 @@ function ProviderWaiting({ since }: { since: number }) {
  useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [since]);
  return <ProviderReconnectView phase="waiting-model" retryElapsed={false} label={<span className="working-indicator-label">等待模型响应</span>} elapsedLabel={formatToolDuration(Math.max(0, Math.floor((now - since) / 1000)))} />;
 }
-function ProviderReconnect({ state }: { state: ProviderReconnectState }) {
+function ProviderReconnect({ state, props }: { state: ProviderReconnectState; props: Props }) {
  const [now, setNow] = useState(Date.now);
  useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.since]);
  return <ProviderReconnectView phase="retrying" label={<span className="working-indicator-label">正在重连 · 第 {state.attempt}/{PROVIDER_RETRY_MAX_RETRIES} 次</span>}
-  elapsedLabel={'已等待 ' + formatToolDuration(Math.max(0, Math.floor((now - state.since) / 1000)))} />;
+  elapsedLabel={'已等待 ' + formatToolDuration(Math.max(0, Math.floor((now - state.since) / 1000)))}
+  actions={props.onRetryNow ? <Button variant="secondary" size="sm" disabled={props.retryPending} onClick={props.onRetryNow}>{props.retryPending ? '正在重试…' : '立即重试'}</Button> : null} />;
 }
 function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
  const [open, setOpen] = useState(false);
@@ -153,7 +155,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}

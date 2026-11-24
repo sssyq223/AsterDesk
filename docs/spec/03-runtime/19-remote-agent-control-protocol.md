@@ -591,6 +591,7 @@ session root as working directory and stream through `terminal.output`.
 | `session/rename` | controller | Rename a session |
 | `session/delete` | owner | Delete a session and its transcript on the Host |
 | `session/compact` | controller | Run a manual context checkpoint on the active session |
+| `session/retry-now` | controller | Request immediate retry of the session's pending provider reconnect; accepts `{ sessionId }`, returns `{ requested: boolean }`, and shares the desktop retry path |
 | `model/list` | viewer | List configured, ready models and their non-secret labels, context windows, vision/reasoning flags, supported thinking levels, and default marker |
 | `workspace/list` | viewer | List entries under the session root, bounded, honoring the Host ignore rules |
 | `workspace/read` | viewer | Read one bounded file under the session root; images as data URLs |

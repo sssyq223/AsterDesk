@@ -403,6 +403,12 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const input = check(SessionIdParams, params);
     return context.operations.sessions.compact(input.sessionId);
   });
+  handlers.set("session/retry-now", async (context, params) => {
+    const input = check(SessionIdParams, params);
+    const sessions = context.operations.sessions;
+    if (!sessions.retryNow) throw new RacpError("CAPABILITY_UNAVAILABLE", "immediate retry is not offered by this Host");
+    return sessions.retryNow(input.sessionId);
+  });
 
   handlers.set("workspace/list", async (context, params) => {
     const input = check(WorkspacePathParams, params);

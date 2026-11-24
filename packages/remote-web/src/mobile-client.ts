@@ -483,6 +483,7 @@ const RELAY_STORAGE_KEY='asterdesk.relay.pair.v1';
 const RELAY_DEVICE_ID_KEY='asterdesk.relay.device-id.v1';
 let relayPair=null,relayKey=null;
 let rpcId=1,ws=null,currentSession=null,currentSessionMeta=null,currentSubscription=null,hostSubscription=null,reconnectTimer=null,toastTimer=null,timerHandle=null,interactionTimer=null,activeTurnId=null,serverCapabilities={};
+let providerRetryRequest=null;
 // These shared presentation functions must stay self-contained (tested in both transports).
 const sessionMessageDisplayText=${sessionMessageDisplayText.toString()};
 const isUserQueuedPrompt=${isUserQueuedPrompt.toString()};
@@ -633,6 +634,7 @@ function renderTranscript(){
  AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
+  retryPending:providerRetryRequest?.sessionId===currentSession&&providerRetryRequest?.selection===sessionSelection,onRetryNow:requestProviderRetry,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
  renderContext();if(contentChanged)scrollIfPinned(wasPinned);
  globalThis.__asterdeskMobileDiagnostics?.record('transcript-render',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-renderStarted,count:values.length});
@@ -861,6 +863,15 @@ function recordCompaction(envelope,event,completed=false){
 }
 function startCompaction(envelope,event){if(event?.background===true)return;const message=recordCompaction(envelope,event);if(message.status==='complete')return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
 function finishCompaction(envelope,event){if(event?.background===true)return;recordCompaction(envelope,event,true);if([...transcript.values()].some(message=>message.role==='compaction'&&message.status==='streaming')){renderTranscript();return}if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
+async function requestProviderRetry(){
+ const sessionId=currentSession,selection=sessionSelection;if(!sessionId||!turnState.active||!turnState.providerReconnect)return;
+ if(providerRetryRequest?.sessionId===sessionId&&providerRetryRequest?.selection===selection)return;
+ const request={sessionId,selection};providerRetryRequest=request;renderTranscript();
+ const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
+ try{const result=await call('session/retry-now',{sessionId});if(isCurrent())showToast(result.requested?'已请求立即重试':'当前没有等待重试的请求')}
+ catch(error){if(isCurrent())showToast(error instanceof Error?error.message:String(error))}
+ finally{if(providerRetryRequest===request){providerRetryRequest=null;if(isCurrent())renderTranscript()}}
+}
 async function requestCompaction(){
  const sessionId=currentSession,selection=sessionSelection;if(!sessionId||turnState.active)return;
  startCompaction({occurredAt:new Date().toISOString()},{reason:'manual'});const requestState=turnState;

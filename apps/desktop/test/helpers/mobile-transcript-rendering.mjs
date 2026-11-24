@@ -128,6 +128,7 @@ export async function assertMobileTranscriptRendering(script) {
       ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
       let currentSession='test-session',transcript=new Map(),turnState={},models=[],mobilePreferences={},hasMoreHistory=false,loadingHistory=false;
       let submittedReading=null,transcriptScrollSignature='';
+      const requestProviderRetry=()=>actions.push(['retry']);
       const sessions=[], $=()=>chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
       const loadOlderHistory=()=>actions.push(['history']),openSideAskForMessage=id=>actions.push(['sideask',id]);
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
@@ -140,6 +141,7 @@ export async function assertMobileTranscriptRendering(script) {
         turnState={active:false,startedAt:0,endedAt:0,status:'已完成',...options.turnState};
         models=options.models||[];mobilePreferences={expandTools:false,...options.preferences};
         hasMoreHistory=!!options.hasMoreHistory;loadingHistory=!!options.loadingHistory;
+        providerRetryRequest=options.retryPending?{sessionId:currentSession,selection:sessionSelection}:null;
         renderTranscript();
       },formatMessageTimestamp,messageModelLabel};
     `)({
@@ -378,6 +380,12 @@ export async function assertMobileTranscriptRendering(script) {
     assert.equal(Boolean(eventApi.visibleMessage(historyThought)), true);
     const internal = row("internal", "assistant", "<environment_context>PRIVATE_CONTEXT</environment_context>");
     assert.doesNotMatch(render([request, internal, final]), /PRIVATE_CONTEXT/);
+    const reconnectState={active:true,startedAt:Date.now(),status:'正在重连',providerReconnect:{attempt:2,maxAttempts:8,since:Date.now()}};
+    const retryHtml=render([request],{turnState:reconnectState,onRetryNow:()=>{}});
+    assert.match(retryHtml,/正在重连/);
+    assert.match(retryHtml,/<button[^>]*>立即重试<\/button>/,"reconnecting exposes the immediate retry action");
+    const pendingRetryHtml=render([request],{turnState:reconnectState,onRetryNow:()=>{},retryPending:true});
+    assert.match(pendingRetryHtml,/<button[^>]*disabled=""[^>]*>正在重试…<\/button>/,"pending retries disable the action");
 
     const imageMessage = row("user-image", "user", "", { attachments: [
       { id: "image", name: "phone.png", mimeType: "image/png" },

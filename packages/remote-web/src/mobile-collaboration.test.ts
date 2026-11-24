@@ -87,6 +87,7 @@ describe("shared mobile collaboration presentation", () => {
     let props: any;const notices: string[]=[];
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
+      let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function positionCompactionMessages(", "function recordCompaction(")}
       ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));

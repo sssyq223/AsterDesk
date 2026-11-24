@@ -44,6 +44,7 @@ export interface RacpSessionCatalog {
   rename(sessionId: string, title: string): Promise<void>;
   delete(sessionId: string): Promise<void>;
   compact(sessionId: string): Promise<{ accepted: boolean }>;
+  retryNow?(sessionId: string): Promise<{ requested: boolean }>;
 }
 
 export type ProjectBrowseEntry = { name: string; path: string };

@@ -61,6 +61,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
         isBusy: bridge.isSessionBusy ?? (() => false),
         compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
       },
+      retryNow: (sessionId) => bridge.invoke(IPC.invoke.agentRetryNow, [{ sessionId }]) as Promise<{ requested: boolean }>,
       removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
       revokeDevice,
     }),
