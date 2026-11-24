@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mobileClientHtml } from "./mobile-client";
 
 // Execute the actual shipped browser functions, with only DOM/transport boundaries replaced.
@@ -130,13 +130,13 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
     const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
-    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState})};`)(documentStub, query, transport);
+    return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,toasts})};`)(documentStub, query, transport);
 }
 
 function deferred<T = any>() {
@@ -196,7 +196,54 @@ describe("mobile session entry", () => {
       expect(api.state().currentSubscription).toBe("new-sub");
       expect(api.state().currentSession).toBe("new");
     });
-    for (const failedMethod of ["session/attach", "session/history", "events/subscribe"]) {
+    it(`${mode}: pending older history never blocks the snapshot, composer or live updates`, async () => {
+      const older = deferred(), requested = deferred();
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") return { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Snapshot" } }], hasMoreHistory: true } };
+        if (method === "session/history") { requested.resolve(null); return older.promise; }
+        return { subscriptionId: "sub" };
+      }, mode);
+      await api.selectSession({ id: "s" }); await requested.promise;
+      expect(api.state().currentSubscription).toBe("sub");
+      expect(api.state().transcript.has("a")).toBe(true);
+      expect(api.node("#composer").hidden).toBe(false);
+      expect(api.state().loadingHistory).toBe(true);
+      api.live({ id: "a", role: "assistant", text: "Fresh stream", status: "streaming" });
+      older.resolve({ items: [{ id: "u", itemType: "message", content: { role: "user", content: "Question" } }], hasMore: false });
+      await vi.waitFor(() => expect(api.state().loadingHistory).toBe(false));
+      expect(api.state().transcript.get("u").role).toBe("user");
+      expect(api.state().transcript.get("a").text).toBe("Fresh stream");
+    });
+    it(`${mode}: failed background history keeps the displayed conversation usable`, async () => {
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") return { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Snapshot" } }], hasMoreHistory: true } };
+        if (method === "session/history") throw new Error("offline");
+        return { subscriptionId: "sub" };
+      }, mode);
+      await api.selectSession({ id: "s" });
+      await vi.waitFor(() => expect(api.state().loadingHistory).toBe(false));
+      expect(api.node("#composer").hidden).toBe(false);
+      expect(api.state().transcript.has("a")).toBe(true);
+      expect(api.state().currentSubscription).toBe("sub");
+      expect(api.state().hasMoreHistory).toBe(true);
+      expect(api.state().toasts).toEqual(["较早历史加载失败，可向上滚动重试"]);
+    });
+    it(`${mode}: late background history cannot replace another session`, async () => {
+      const older = deferred(), requested = deferred();
+      const api = selectionHarness(async (method, params) => {
+        if (method === "session/attach") return params.sessionId === "old" ? { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Old answer" } }], hasMoreHistory: true } } : { snapshot: { items: [{ id: "new-u", itemType: "message", content: { role: "user", content: "New question" } }] } };
+        if (method === "session/history") { requested.resolve(null); return older.promise; }
+        return { subscriptionId: params.sessionId };
+      }, mode);
+      await api.selectSession({ id: "old" }); await requested.promise;
+      await api.selectSession({ id: "new" });
+      older.resolve({ items: [{ id: "old-u", itemType: "message", content: { role: "user", content: "Old question" } }], hasMore: false });
+      await new Promise(done => setTimeout(done, 0));
+      expect(api.state().currentSession).toBe("new");
+      expect([...api.state().transcript.keys()]).toEqual(["new-u"]);
+      expect(api.state().loadingHistory).toBe(false);
+    });
+    for (const failedMethod of ["session/attach", "events/subscribe"]) {
       it(`${mode}: ${failedMethod} failure is visible and can be retried`, async () => {
         let failed = true, attempts = 0;
         const api = selectionHarness(async (method) => {

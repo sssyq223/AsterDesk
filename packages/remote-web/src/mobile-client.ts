@@ -958,8 +958,7 @@ async function loadSelectedSession(session,element){
     const snapshot=attached.snapshot||{};remoteContextUsage=null;applyRemoteContextUsage(snapshot.contextUsage);
     // Hydrate before subscribing: replay may arrive before the subscribe response.
     transcript=new Map();
-    const history=await completeHistoryTurn({items:snapshot.items||[],hasMore:snapshot.hasMoreHistory},session.id,isCurrent);
-    if(!history||!isCurrent())return;
+    const history={items:snapshot.items||[],hasMore:Boolean(snapshot.hasMoreHistory)};
     const historyItems=history.items;const activeItems=snapshot.activeItems||[];
     transcript=mergeTranscriptHistory(historyItems.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore);
     oldestItemId=historyItems[0]?.id||null;hasMoreHistory=history.hasMore;
@@ -984,10 +983,22 @@ async function loadSelectedSession(session,element){
     if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
     currentSubscription=subscribed.subscriptionId;
     $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
+    if(history.hasMore)void hydrateSelectedHistory(history,session.id,isCurrent);
   }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
     chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error);
     const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
   }}
+}
+async function hydrateSelectedHistory(page,sessionId,isCurrent){
+  loadingHistory=true;
+  try{
+    const history=await completeHistoryTurn(page,sessionId,isCurrent);
+    if(!history||!isCurrent())return;
+    transcript=mergeTranscriptHistory(history.items.map(normalizeItem),[...transcript.values()],history.hasMore);
+    oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;
+    renderTranscript();
+  }catch(error){if(isCurrent())showToast('较早历史加载失败，可向上滚动重试')}
+  finally{if(isCurrent()){loadingHistory=false;renderTranscript()}}
 }
 function projectLabelFor(session){if(session.projectId){const project=projects.find(item=>item.id===session.projectId);if(project)return project.label}return session.workspaceLabel||'无项目会话'}
 function projectKeyFor(session){return session.projectId||('workspace:'+projectLabelFor(session))}
