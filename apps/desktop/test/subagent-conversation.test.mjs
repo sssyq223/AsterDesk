@@ -72,3 +72,19 @@ test("changed task briefs invalidate memoized delegates even before a child emit
   assert.ok(subagentRunsEqual(previous, { items: [], tasks: [receipt] }));
   assert.ok(!subagentRunsEqual(previous, { items: [], tasks: [task("one", "New brief")] }));
 });
+
+test("completed progress does not suppress a later failure, but a successful retry does", () => {
+  const progress = child("progress", "one", "Checking the files");
+  const tool = message("read", "tool", "ok", { toolName: "Read", parentToolCallId: "one" });
+  const failed = child("failed", "one", "Partial result", {
+    status: "error", error: { code: "MODEL_ERROR", message: "Provider failed" },
+  });
+  const items = [progress, tool, failed].map(message => ({
+    kind: message.role === "tool" ? "tool" : "answer", message,
+  }));
+  const project = rows => subagentTranscriptEntries({ tasks: [task("one", "Inspect")], items: rows });
+  assert.deepEqual(project(items).filter(entry => entry.kind === "assistant-error")
+    .map(entry => entry.message.id), ["failed"]);
+  const recovered = [...items, { kind: "answer", message: child("final", "one", "Verified final conclusion") }];
+  assert.equal(project(recovered).some(entry => entry.kind === "assistant-error"), false);
+});

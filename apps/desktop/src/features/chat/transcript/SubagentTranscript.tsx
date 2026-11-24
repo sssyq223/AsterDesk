@@ -1,13 +1,19 @@
-import { memo, useContext, useMemo } from "react";
+import { memo, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { UiMessage } from "@asterdesk/shared";
 import { useTranslation } from "react-i18next";
-import type { SubagentRun } from "../../../lib/assistant-turns";
+import type { AssistantTurnEntry, SubagentRun } from "../../../lib/assistant-turns";
 import { subagentTranscriptEntries } from "../../../lib/subagent-transcript";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
+import { useAppStore } from "../../../stores/app-store";
+import {
+  isFailedAssistantPart, projectThinkingVisibility,
+  projectTurnProcess, resolveThinkingDisplayMode, turnProcessStepCount,
+} from "../../../lib/turn-process";
 import { ActivityGroup } from "./ActivityGroup";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { AssistantErrorMessage } from "./shared";
+import { TurnProcess } from "./TurnProcess";
 
 /** Full briefs, unlike folded tool payloads, are visible conversation content. */
 function TaskBrief({ source, fallback }: { source: UiMessage; fallback: string }) {
@@ -26,8 +32,54 @@ function TaskBrief({ source, fallback }: { source: UiMessage; fallback: string }
   </div>;
 }
 
-/** The delegate owns its messages, but not a separate rendering language.
- * Reuse ordinary activity disclosure, transient thinking and Markdown. */
+/** Mount folded work on demand, then retain tool disclosure state. */
+function ProcessStep({ visible, children }: { visible: boolean; children: () => ReactNode }) {
+  const wasShown = useRef(false);
+  useLayoutEffect(() => { if (visible) wasShown.current = true; }, [visible]);
+  return <div className="turn-process-step" hidden={!visible} inert={!visible}>
+    {visible || wasShown.current ? children() : null}
+  </div>;
+}
+
+function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive: boolean }) {
+  const thinkingDisplayMode = useAppStore(state => resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode));
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
+  const process = projectThinkingVisibility(rawProcess, showThinking);
+  const responseStarted = responses.some(part => Boolean(part.message.content.trim()));
+  const count = turnProcessStepCount(process, thinkingDisplayMode, isActive, responseStarted, showThinking);
+  const observed = useRef({ showThinking, count: 0 });
+  if (observed.current.showThinking !== showThinking) observed.current = { showThinking, count: 0 };
+  observed.current.count = Math.max(observed.current.count, count);
+  const latestActivity = isActive ? process.findLast(part => part.kind === "activity") : undefined;
+  const hasCompletedResponse = responses.some(part => Boolean(part.message.content.trim()) &&
+    part.message.status !== "streaming" && !isFailedAssistantPart(part));
+  const preserveUnfinishedProcess = !isActive && !hasCompletedResponse;
+  return <div className="message-row assistant assistant-turn" data-turn-settled={!isActive ? "true" : undefined}>
+    <div className="message-col">
+      <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
+        turnKey={`subagent:${entry.id}`} startedAt={entry.startedAt}
+        thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
+        showThinking={showThinking} stepCountOverride={observed.current.count}>
+        {open => process.map((part, index) => {
+          if (part.kind === "compaction") return null;
+          const key = part.kind === "message" ? part.message.id : `activity-${part.items[0].message.id}-${index}`;
+          return <ProcessStep key={key} visible={open || isActive || preserveUnfinishedProcess || isFailedAssistantPart(part)}>
+            {() => part.kind === "activity" ? (
+              <ActivityGroup embedded items={part.items} endedAt={part.endedAt}
+                isActive={part === latestActivity} turnActive={isActive && part === latestActivity}
+                responseStarted={responseStarted} />
+            ) : <StreamingAssistantMessage message={part.message} isActive={isActive} />}
+          </ProcessStep>;
+        })}
+      </TurnProcess>
+      {responses.map(part => <StreamingAssistantMessage key={part.message.id} message={part.message} isActive={isActive} />)}
+      {trailingMessages.map(part => <StreamingAssistantMessage key={part.message.id} message={part.message} isActive={false} />)}
+    </div>
+  </div>;
+}
+
+/** Reuse the main Agent turn's process disclosure, clock, steps and answer lane. */
 export const SubagentTranscript = memo(function SubagentTranscript({ run, isActive }: {
   run: SubagentRun;
   isActive: boolean;
@@ -47,24 +99,7 @@ export const SubagentTranscript = memo(function SubagentTranscript({ run, isActi
       if (entry.kind === "message") {
         return <StreamingAssistantMessage key={entry.message.id} message={entry.message} isActive={false} />;
       }
-      const active = isActive && entry === lastEntry;
-      const latestActivity = active ? entry.parts.findLast(part => part.kind === "activity") : undefined;
-      const responseStarted = entry.parts.at(-1)?.kind === "message";
-      return <div key={entry.id} className="message-row assistant assistant-turn" data-turn-settled={!active ? "true" : undefined}>
-        <div className="message-col"><div className="turn-process"><div className="turn-process-body">
-          {entry.parts.map(part => part.kind === "activity" ? (
-            <div className="turn-process-step" key={`activity-${part.items[0].message.id}`}>
-              <ActivityGroup embedded items={part.items} endedAt={part.endedAt}
-                isActive={part === latestActivity} turnActive={active && part === latestActivity}
-                responseStarted={responseStarted} />
-            </div>
-          ) : part.kind === "message" ? (
-            <div className="turn-process-step" key={part.message.id}>
-              <StreamingAssistantMessage message={part.message} isActive={active} />
-            </div>
-          ) : null)}
-        </div></div></div>
-      </div>;
+      return <SubagentTurn key={entry.id} entry={entry} isActive={isActive && entry === lastEntry} />;
     })}
   </div>;
 });

@@ -17,6 +17,8 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
   try {
     const { SubagentTranscript } = await server.ssrLoadModule("/src/features/chat/transcript/SubagentTranscript.tsx");
     const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
+    const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
+    const { subagentTranscriptEntries } = await server.ssrLoadModule("/src/lib/subagent-transcript.ts");
     const { default: catalog } = await server.ssrLoadModule("../../packages/i18n/src/locales/zh-CN/index.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: catalog } } });
@@ -35,14 +37,24 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
       { kind: "thinking", message: thought }, { kind: "tool", message: read },
       { kind: "tool", message: bash }, { kind: "answer", message: answer },
     ] };
-    const render = (run, isActive = false) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
-      createElement(SubagentTranscript, { run, isActive })));
+    const render = (run, isActive = false, expanded = false) => {
+      const choices = new Map(subagentTranscriptEntries(run)
+        .filter(entry => entry.kind === "assistant-turn")
+        .map(entry => [`subagent:${entry.id}`, { open: expanded }]));
+      return renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+        createElement(TurnProcessDisclosureContext.Provider, { value: choices },
+          createElement(SubagentTranscript, { run, isActive }))));
+    };
     initial.settings = { ...settings, showThinking: false };
     const html = render(run);
     assert.match(html, /class="message-row user"/);
     assert.ok(html.indexOf("First brief") < html.indexOf("Verified"));
     assert.match(html, /<strong[^>]*>Verified<\/strong>/);
-    assert.match(html, /tool-activity-group/);
+    assert.match(html, /turn-process-label/);
+    assert.match(html, /用时0秒/);
+    assert.match(html, /2 个步骤/);
+    assert.doesNotMatch(html, /tool-activity-group/);
+    assert.match(render(run, false, true), /tool-activity-group/);
     assert.match(html, /aria-expanded="false"/);
     assert.doesNotMatch(html, /Check|thinking-row|subagent-answer/);
     assert.equal((html.match(/<strong[^>]*>Verified<\/strong>/g) ?? []).length, 1);
@@ -60,8 +72,8 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
     assert.match(render(live, true), /tool-activity-thinking-inline/);
     assert.match(render(live, true), /Check/);
     initial.settings = { ...settings, showThinking: true };
-    assert.match(render(thoughtRun), /tool-row thinking/);
-    assert.match(render(thoughtRun), /aria-expanded="false"/);
+    assert.match(render(thoughtRun, false, true), /tool-row thinking/);
+    assert.match(render(thoughtRun, false, true), /aria-expanded="true"/);
     assert.match(render(live, true), /thinking-prose/);
     // Switching back hides history without deleting the stored reasoning.
     initial.settings = { ...settings, showThinking: false };
