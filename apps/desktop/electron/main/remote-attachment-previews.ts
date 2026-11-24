@@ -15,9 +15,8 @@ export function createRemoteAttachmentPreviews(deps: {
     const host = deps.getHost();
     if (!host) throw new RacpError("AGENT_UNAVAILABLE", "host unavailable");
     if (!Number.isInteger(input.attachmentIndex) || input.attachmentIndex < 0 || input.attachmentIndex > 99) throw new RacpError("INVALID_ARGUMENT", "invalid attachment index");
-    const {session} = await host.call<{session?: {messages?: UiMessage[]}}>("session.get", {id: input.sessionId});
-    const message = session?.messages?.find(message => message.id === input.messageId);
-    const attachment = message?.attachments?.[input.attachmentIndex];
+    const {message} = await host.call<{message?: UiMessage | null}>("session.getMessage", {id: input.sessionId, messageId: input.messageId});
+    const attachment = message?.id === input.messageId ? message.attachments?.[input.attachmentIndex] : undefined;
     if (!attachment || attachment.kind !== "image" || !attachment.ref) throw new RacpError("NOT_FOUND", "image attachment unavailable");
     const result = await deps.readImage({ref: attachment.ref, mimeType: attachment.mimeType});
     if (result.kind !== "image" || !result.dataUrl || !RASTER_DATA_URL.test(result.dataUrl)) throw new RacpError("NOT_FOUND", "image is missing, unsupported, too large, or outside allowed roots");

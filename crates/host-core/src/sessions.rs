@@ -1934,6 +1934,46 @@ pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDeta
     get_session_read(db, id, SessionReadOptions::default(), true)
 }
 
+/// Aggregate cold context usage in the persistence owner; never ship message bodies for a counter.
+pub fn session_context_tokens(session: &SessionDetail) -> Option<i64> {
+    let checkpoint = session.compactions.last().or(session.compaction.as_ref());
+    let start = checkpoint
+        .and_then(|checkpoint| {
+            session
+                .messages
+                .iter()
+                .position(|message| message.id == checkpoint.through_message_id)
+        })
+        .map_or(0, |index| index + 1);
+    session.messages[start..]
+        .iter()
+        .filter(|message| {
+            !message
+                .parent_tool_call_id
+                .as_deref()
+                .is_some_and(|id| !id.is_empty())
+        })
+        .filter_map(|message| message.usage.as_ref())
+        .map(|usage| {
+            let occupied = [
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.reasoning_tokens.unwrap_or(0),
+                usage.cache_read_tokens.unwrap_or(0),
+                usage.cache_write_tokens.unwrap_or(0),
+            ]
+            .into_iter()
+            .fold(0_i64, |total, value| total.saturating_add(value.max(0)));
+            if occupied > 0 {
+                occupied
+            } else {
+                usage.total_tokens.max(0)
+            }
+        })
+        .filter(|tokens| *tokens > 0)
+        .max()
+}
+
 /// Lossless read-only display detail, scoped to a live session. The derived
 /// physical identity index preserves last-valid-write-wins without model restoration.
 /// With a warm layout only the selected message is decoded; no checkpoint payloads are loaded.
@@ -4335,6 +4375,41 @@ mod tests {
         std::fs::remove_dir(path).unwrap();
     }
 
+    #[test]
+    fn context_tokens_exclude_checkpoint_and_delegate_usage() {
+        let db = test_db();
+        let summary = create_session(&db, None, None, None, None, None).unwrap();
+        let mut session = get_session(&db, &summary.id).unwrap().unwrap();
+        let usage_message = |id: &str, tokens: i64| {
+            let mut message = user_msg(id, id, "2026-10-24T00:00:00Z");
+            message.usage = Some(MessageUsage {
+                input_tokens: tokens,
+                output_tokens: 0,
+                cache_read_tokens: None,
+                cache_write_tokens: None,
+                reasoning_tokens: None,
+                total_tokens: tokens,
+            });
+            message
+        };
+        let mut delegate = usage_message("delegate", 99999);
+        delegate.parent_tool_call_id = Some("task".into());
+        let mut occupancy = usage_message("occupancy", 40000);
+        occupancy.usage.as_mut().unwrap().cache_read_tokens = Some(2000);
+        session.messages = vec![
+            usage_message("old", 90000),
+            user_msg("checkpoint", "checkpoint", "2026-10-24T00:00:00Z"),
+            occupancy,
+            delegate,
+            usage_message("last", 31000),
+        ];
+        session.compactions = vec![checkpoint("last", "checkpoint")];
+        assert_eq!(session_context_tokens(&session), Some(42000));
+        session.messages = vec![usage_message("empty", 0)];
+        assert_eq!(session_context_tokens(&session), None);
+        session.messages[0].usage.as_mut().unwrap().total_tokens = 123;
+        assert_eq!(session_context_tokens(&session), Some(123));
+    }
     fn test_db() -> Database {
         let dir = std::env::temp_dir().join(format!("asterdesk-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createHostQueueStore, createHostSessionPort, fromHostQueueEntry, toSessionSummary } from "./host-ports.js";
 
 describe("lightweight session metadata", () => {
-  it("requests metadata only for get, but complete messages for history", async () => {
+  it("requests metadata for get and a bounded canonical history window", async () => {
     const calls: Array<{ method: string; params: unknown }> = [];
     const port = createHostSessionPort(() => ({
       call: async <T>(method: string, params: unknown): Promise<T> => {
@@ -15,7 +15,7 @@ describe("lightweight session metadata", () => {
     expect(calls[0]).toEqual({ method: "session.get", params: { id: "s1", summaryOnly: true } });
     const page = await port.history("s1", { limit: 10 });
     expect(page?.items[0]?.id).toBe("m1");
-    expect(calls[1]).toEqual({ method: "session.get", params: { id: "s1" } });
+    expect(calls[1]).toEqual({ method: "session.get", params: { id: "s1", messageLimit: 10 } });
   });
 });
 
@@ -57,35 +57,63 @@ describe("host ports", () => {
       createdAt: "2026-09-18T00:00:00.000Z",
       status: "complete" as const,
     }));
-    const port = createHostSessionPort(() => ({
-      async call<T>() {
-        return { session: { id: "s1", messages } } as T;
+    const calls: Array<{method: string; params: Record<string, unknown>}> = [];
+    const host = {
+      async call<T>(method: string, params: Record<string, unknown> = {}) {
+        calls.push({method, params});
+        if (method === "settings.get") return {} as T;
+        if (method === "session.getContext") return {contextTokens: 42} as T;
+        expect(params.messageLimit).toBeTypeOf("number");
+        const position = typeof params.messageAround === "string" ? messages.findIndex(message => message.id === params.messageAround) : -1;
+        const end = position >= 0 ? position + 1 : typeof params.messageBefore === "number" ? params.messageBefore : messages.length;
+        const start = position >= 0 ? 0 : Math.max(0, end - Number(params.messageLimit));
+        return { session: { id: "s1", updatedAt: "v1", messageCount: messages.length, messageStart: start, messageEnd: end, hasMoreBefore: start > 0, messages: messages.slice(start, end) } } as T;
       },
-    }));
+    };
+    const port = createHostSessionPort(() => host);
     const page = await port.history("s1", { limit: 2, beforeItemId: "m4" });
     expect(page.items.map((item) => item.id)).toEqual(["m2", "m3"]);
     expect(page.hasMore).toBe(true);
+    expect(calls.slice(0, 2)).toEqual([
+      {method: "session.get", params: {id: "s1", messageAround: "m4", messageLimit: 1}},
+      {method: "session.get", params: {id: "s1", messageBefore: 3, messageLimit: 2}},
+    ]);
+    const head = await port.history("s1", {limit: 2, beforeItemId: "m1"});
+    expect(head.items).toEqual([]);
+    expect(head.hasMore).toBe(false);
     const tail = await port.history("s1", { limit: 10 });
     expect(tail.items.map((item) => item.id)).toEqual(["m1", "m2", "m3", "m4"]);
     expect(tail.hasMore).toBe(false);
+    expect(calls.filter(call => call.method === "session.getContext")).toHaveLength(1);
     expect(await createHostSessionPort(() => null).get("s1")).toBeNull();
   });
 
-  it("restores context independently of pages, excluding pre-compaction and delegate usage", async () => {
-    const messages = [
-      { id: "old", usage: { inputTokens: 90000 } },
-      { id: "checkpoint" },
-      { id: "peak", usage: { inputTokens: 42000 } },
-      { id: "delegate", parentToolCallId: "task", usage: { inputTokens: 99999 } },
-      { id: "last", usage: { inputTokens: 31000 } },
-    ].map(message => ({ ...message, role: "assistant", content: message.id, createdAt: "2026-10-24T00:00:00Z", status: "complete" }));
+  it("ends pagination when the rendered anchor was removed instead of returning the latest page", async () => {
+    const calls: string[] = [];
     const port = createHostSessionPort(() => ({async call<T>(method: string) {
-      return (method === "settings.get" ? {contextUsageDisplay: "remaining"} : {session: {id: "s", messages, compaction: {throughMessageId: "checkpoint"}}}) as T;
+      calls.push(method);
+      return {session: null} as T;
     }}));
+    expect(await port.history("s", {limit: 100, beforeItemId: "deleted"})).toEqual({items: [], hasMore: false});
+    expect(calls).toEqual(["session.get"]);
+  });
+
+  it("restores page-independent authoritative context usage and refreshes changed sessions", async () => {
+    let revision = "v1", tokens = 42000, reads = 0;
+    const host = {async call<T>(method: string, params: Record<string, unknown> = {}) {
+      if (method === "settings.get") return {contextUsageDisplay: "remaining"} as T;
+      if (method === "session.getContext") { expect(params).toEqual({id: "s", usageOnly: true}); reads++; return {contextTokens: tokens} as T; }
+      return {session: {id: "s", updatedAt: revision, messageCount: 5, messageStart: 4, hasMoreBefore: true, messages: [{id: "last", role: "assistant", content: "last", createdAt: "2026-10-24T00:00:00Z", usage: {inputTokens: 31000}}]}} as T;
+    }};
+    const port = createHostSessionPort(() => host);
     const page = await port.history("s", {limit: 1});
     expect(page.items.map(item => item.id)).toEqual(["last"]);
     expect(page.contextUsage).toEqual({contextTokens: 42000, display: "remaining"});
     expect((await port.history("s", {limit: 100})).contextUsage).toEqual(page.contextUsage);
+    expect(reads).toBe(1);
+    revision = "v2"; tokens = 43000;
+    expect((await port.history("s", {limit: 1})).contextUsage?.contextTokens).toBe(43000);
+    expect(reads).toBe(2);
   });
 
   it("round-trips queue records through the host-core RPC shape", async () => {

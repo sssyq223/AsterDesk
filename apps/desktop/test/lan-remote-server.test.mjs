@@ -45,7 +45,17 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       if (method === "settings.get") return { defaultProviderId: "openai", defaultModelId: "gpt-test" };
       if (method === "session.list") return { sessions };
       if (method === "projects.list") return { projects };
-      if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
+      if (method === "session.getContext") { assert.equal(params.usageOnly, true); return {contextTokens: null}; }
+      if (method === "session.get") {
+        const current = sessions.find((item) => item.id === params.id);
+        if (!current) return {session: null};
+        if (params.summaryOnly) return {session: {...current, messages: []}};
+        const position = params.messageAround ? current.messages.findIndex(message => message.id === params.messageAround) : -1;
+        if (params.messageAround && position < 0) return {session: null};
+        const end = position >= 0 ? position + 1 : params.messageBefore ?? current.messages.length;
+        const start = Math.max(0, end - (params.messageLimit ?? current.messages.length));
+        return {session: {...current, messages: current.messages.slice(start, end), messageCount: current.messages.length, messageStart: start, messageEnd: end, hasMoreBefore: start > 0, hasMoreAfter: end < current.messages.length}};
+      }
       if (method === "session.create") {
         const created = {
           id: `created-${sessions.length}`,

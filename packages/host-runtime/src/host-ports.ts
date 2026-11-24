@@ -29,6 +29,11 @@ export type HostSessionRecord = {
   createdAt?: string;
   updatedAt?: string;
   messages?: UiMessage[];
+  messageCount?: number;
+  messageStart?: number;
+  messageEnd?: number;
+  hasMoreBefore?: boolean;
+  hasMoreAfter?: boolean;
   compaction?: { throughMessageId: string };
   compactions?: { throughMessageId: string }[];
 };
@@ -77,42 +82,52 @@ export function toRacpItem(message: UiMessage): RacpItemSummary {
   };
 }
 
-/** Session metadata and transcript pages straight from host `session.get`. */
+/** Metadata and backward history windows owned by the canonical Rust transcript. */
 export function createHostSessionPort(getHost: () => HostRpc | null): SessionPort {
-  async function fetchSession(sessionId: string, summaryOnly = false): Promise<HostSessionRecord | null> {
-    const host = getHost();
-    if (!host) return null;
-    const result = await host.call<{ session?: HostSessionRecord | null }>("session.get", { id: sessionId, ...(summaryOnly ? { summaryOnly: true } : {}) });
+  const usageReads = new Map<string, { host: HostRpc; fingerprint: string; promise: Promise<number | undefined> }>();
+  async function fetchSession(host: HostRpc, sessionId: string, options: Record<string, unknown>): Promise<HostSessionRecord | null> {
+    const result = await host.call<{ session?: HostSessionRecord | null }>("session.get", { id: sessionId, ...options });
     return result.session ?? null;
+  }
+  function contextTokens(host: HostRpc, record: HostSessionRecord): Promise<number | undefined> {
+    const fingerprint = `${record.updatedAt ?? ""}:${record.messageCount ?? ""}`;
+    const existing = usageReads.get(record.id);
+    if (existing?.host === host && existing.fingerprint === fingerprint) return existing.promise;
+    const entry = { host, fingerprint, promise: host.call<{ contextTokens?: number | null }>("session.getContext", { id: record.id, usageOnly: true })
+      .then(result => typeof result.contextTokens === "number" && Number.isFinite(result.contextTokens) && result.contextTokens > 0 ? result.contextTokens : undefined) };
+    usageReads.delete(record.id);
+    usageReads.set(record.id, entry);
+    if (usageReads.size > 64) usageReads.delete(usageReads.keys().next().value!);
+    void entry.promise.catch(() => { if (usageReads.get(record.id) === entry) usageReads.delete(record.id); });
+    return entry.promise;
   }
   return {
     async get(sessionId) {
-      const record = await fetchSession(sessionId, true);
+      const host = getHost();
+      if (!host) return null;
+      const record = await fetchSession(host, sessionId, { summaryOnly: true });
       return record ? toSessionSummary(record) : null;
     },
     async history(sessionId, { limit, beforeItemId }) {
-      const record = await fetchSession(sessionId);
-      const messages = record?.messages ?? [];
-      const checkpoint = record?.compactions?.at(-1) ?? record?.compaction;
-      const parentMessages = messages.filter(message => !message.parentToolCallId);
-      const checkpointIndex = checkpoint ? parentMessages.findIndex(message => message.id === checkpoint.throughMessageId) : -1;
-      let contextTokens = 0;
-      for (const message of parentMessages.slice(checkpointIndex + 1)) {
-        const usage = message.usage;
-        if (!usage) continue;
-        const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-        const occupancy = positive(usage.inputTokens) + positive(usage.outputTokens) + positive(usage.reasoningTokens) + positive(usage.cacheReadTokens) + positive(usage.cacheWriteTokens);
-        contextTokens = Math.max(contextTokens, occupancy || positive(usage.totalTokens));
+      const host = requireHostRpc(getHost);
+      let before: number | undefined;
+      if (beforeItemId) {
+        const anchor = await fetchSession(host, sessionId, { messageAround: beforeItemId, messageLimit: 1 });
+        if (!Number.isInteger(anchor?.messageEnd) || anchor!.messageEnd! <= 0) return {items: [], hasMore: false};
+        before = anchor!.messageEnd! - 1;
       }
-      const settings = await requireHostRpc(getHost).call<{contextUsageDisplay?: string}>("settings.get");
-      const contextUsage = { ...(contextTokens > 0 ? { contextTokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const };
-      const end = beforeItemId ? messages.findIndex((message) => message.id === beforeItemId) : messages.length;
-      const cut = end === -1 ? messages.length : end;
-      const start = Math.max(0, cut - limit);
+      const record = await fetchSession(host, sessionId, {
+        messageLimit: Math.max(1, Math.min(200, Math.trunc(limit))),
+        ...(before !== undefined ? { messageBefore: before } : {}),
+      });
+      const [tokens, settings] = await Promise.all([
+        record ? contextTokens(host, record) : undefined,
+        host.call<{ contextUsageDisplay?: string }>("settings.get"),
+      ]);
       return {
-        contextUsage,
-        items: messages.slice(start, cut).map(toRacpItem),
-        hasMore: start > 0,
+        contextUsage: { ...(tokens !== undefined ? { contextTokens: tokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const },
+        items: (record?.messages ?? []).map(toRacpItem),
+        hasMore: record?.hasMoreBefore === true && (record.messages?.length ?? 0) > 0,
       };
     },
   };

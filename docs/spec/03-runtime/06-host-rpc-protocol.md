@@ -334,6 +334,9 @@ to later refresh and inference; the vendor picker does not collect them.
   It does not construct an Agent, run tools, request a model, or mutate history.
   Desktop cold status estimation shares the runtime restoration/token estimator;
   concurrent reads are deduplicated and live status/session changes take precedence.
+  Optional `usageOnly: true` returns only `{ contextTokens }` (or `null` when no
+  positive usage exists), aggregating parent usage after the newest checkpoint
+  in Rust without transferring transcript bodies to the Electron main process.
 - `session.get` — `summaryOnly: true` returns the SQLite session metadata in
   `{ session }` without opening or indexing transcript/checkpoint files. A missing
   session returns `null`. This boolean option cannot be combined with transcript

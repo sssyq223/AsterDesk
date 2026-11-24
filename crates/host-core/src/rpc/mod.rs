@@ -2373,9 +2373,20 @@ async fn handle_request(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let usage_only = match params.get("usageOnly") {
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| rpc_err(1002, "usageOnly must be boolean", "INVALID_PARAMS"))?,
+                None => false,
+            };
             let st = state.lock().await;
             let session = sessions::get_session_context(&st.db, id)
                 .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+            if usage_only {
+                return Ok(
+                    json!({ "contextTokens": session.as_ref().and_then(sessions::session_context_tokens) }),
+                );
+            }
             Ok(json!({ "session": session }))
         }
         "session.getMessage" => {

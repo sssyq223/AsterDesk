@@ -7,7 +7,7 @@ const png='data:image/png;base64,aGVsbG8=';
 function setup(options={}) {
  const reads=[];
  const api=createRemoteAttachmentPreviews({
-  getHost:()=>({call:async(method,{id})=>({session:id==='s'?{messages:[{id:'m',attachments:[{kind:'image',ref:'attachment://saved-image',name:'image.png',mimeType:'image/png'},{kind:'file',ref:'C:/secret.txt'}]}]}:null})}),
+  getHost:()=>({call:async(method,{id,messageId})=>{assert.equal(method,'session.getMessage');return {message:id==='s'&&messageId==='m'?{id:'m',attachments:[{kind:'image',ref:'attachment://saved-image',name:'image.png',mimeType:'image/png'},{kind:'file',ref:'C:/secret.txt'}]}:null};}}),
   readImage:async input=>{reads.push(input);return options.result||{kind:'image',dataUrl:png};},resize:async()=>options.resized||png,
  });return {api,reads};
 }
