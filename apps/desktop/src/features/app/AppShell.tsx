@@ -45,7 +45,6 @@ export function AppShell() {
     activeSessionId,
     subagentPanel,
     subagentPanelOpen,
-    workPanelOpen,
     searchOpen,
     setSearchOpen,
     sidebarCollapsed,
@@ -81,6 +80,23 @@ export function AppShell() {
     sidebarToggleShortcut,
     workPanelToggleTooltip,
   } = useAppShellRuntime();
+
+  const workPanelToggle = (
+    <TooltipButton
+      type="button"
+      className="app-work-panel-toggle no-drag"
+      tooltip={workPanelToggleTooltip}
+      ariaLabel={workPanelToggleTooltip}
+      aria-pressed={presentedWorkPanelOpen}
+      disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
+      onClick={togglePresentedWorkPanel}
+    >
+      <span className="app-work-panel-toggle-icon" aria-hidden>
+        <IconPanel size={15} />
+        <IconPanelOpen size={15} />
+      </span>
+    </TooltipButton>
+  );
 
   // Compatibility for a restored/externally supplied legacy page value.
   useEffect(() => {
@@ -222,6 +238,7 @@ export function AppShell() {
               </div>
             )}
 
+            {workPanelToggle}
             <Suspense fallback={<RoutePending />}>
               {page === "pulls" ? (
                 <div className="route-surface route-page">
@@ -254,25 +271,10 @@ export function AppShell() {
               maximized={workPanelMaximized}
               onClose={togglePresentedWorkPanel}
               onToggleMaximize={toggleWorkPanelMaximize}
+              headerActions={workPanelMaximized ? workPanelToggle : undefined}
             />
           )}
 
-          {!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting ? (
-          <TooltipButton
-            type="button"
-            className="app-work-panel-toggle no-drag"
-            tooltip={workPanelToggleTooltip}
-            ariaLabel={workPanelToggleTooltip}
-            aria-pressed={workPanelOpen || presentedWorkPanelOpen}
-            disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
-            onClick={togglePresentedWorkPanel}
-          >
-            <span className="app-work-panel-toggle-icon" aria-hidden>
-              <IconPanel size={15} />
-              <IconPanelOpen size={15} />
-            </span>
-          </TooltipButton>
-          ) : null}
 
           <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
           <ToastHost />

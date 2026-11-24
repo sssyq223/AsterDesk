@@ -136,6 +136,8 @@ export const fr = {
     "conversation": "Conversation",
     "toggleSidebar": "Basculer la barre latérale",
     "toggleWorkPanel": "Basculer le panneau latéral",
+    "showWorkPanel": "Afficher l’espace de travail à droite",
+    "hideWorkPanel": "Masquer l’espace de travail à droite",
     "sessions": "Sessions",
     "collapseSidebar": "Réduire la barre latérale",
     "expandSidebar": "Développer la barre latérale",

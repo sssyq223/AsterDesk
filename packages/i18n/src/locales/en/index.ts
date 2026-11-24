@@ -143,6 +143,8 @@ export const en = {
     conversation: "Conversation",
     toggleSidebar: "Toggle sidebar",
     toggleWorkPanel: "Toggle side panel",
+    showWorkPanel: "Show right workspace",
+    hideWorkPanel: "Hide right workspace",
     sessions: "Sessions",
     collapseSidebar: "Collapse sidebar",
     expandSidebar: "Expand sidebar",

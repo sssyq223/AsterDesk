@@ -817,15 +817,11 @@
  * right-side action lane, while the panel opens below that control instead of
  * inheriting a message row's geometry. */
 .sideask-panel-toggle {
-  position: fixed;
+  /* Keep SideAsk immediately left of the persistent work-panel toggle in chat. */
+  position: absolute;
   top: 0;
-  /* Keep the SideAsk control immediately left of the right-panel toggle.
-     Both controls share the same viewport chrome lane; anchoring this one to
-     the shell made it overlap or drift into the sidebar when the main pane
-     was resized. */
   right: calc(
-    var(--ds-window-controls-width) + var(--ds-titlebar-button-width) +
-      var(--ds-work-panel-control-gap)
+    var(--main-pane-chrome-end-inset, 12px) + var(--ds-titlebar-button-width)
   );
   z-index: 1201;
   pointer-events: auto;
@@ -848,13 +844,6 @@
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-/* Once the work dock is open, the main pane ends at the dock's left edge.
-   Keep SideAsk in that pane so its control and card cannot land inside the
-   dock or be mistaken for one of the dock controls. */
-.app-shell:has(> .work-panel) .main-pane > .sideask-panel-toggle {
-  position: absolute;
-  right: 14px;
-}
 
 .sideask-panel-toggle:hover {
   background: var(--ds-bg-hover);

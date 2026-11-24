@@ -1021,7 +1021,7 @@ export function useAppShellRuntime() {
         shortcutPlatform,
       ).join(shortcutPlatform === "darwin" ? "" : "+")
     : "";
-  const workPanelToggleLabel = t("nav.toggleWorkPanel");
+  const workPanelToggleLabel = t(presentedWorkPanelOpen ? "nav.hideWorkPanel" : "nav.showWorkPanel");
   const workPanelToggleTooltip = workPanelToggleShortcut
     ? `${workPanelToggleLabel} ${workPanelToggleShortcut}`
     : workPanelToggleLabel;

@@ -510,7 +510,7 @@
 }
 
 /* One geometry and one seat for every chrome icon control: the topbar's dock
-   toggle, the viewport-fixed work-panel toggle, the preview/route-band lane
+   toggle, the chat-anchored work-panel toggle, the preview/route-band lane
    actions, and the work-panel header's create and maximize controls. The seat is
    transparent at rest, so the icon alone carries the control and only the pointer
    hover wash paints a surface under it; keyboard focus keeps the global outline.
@@ -521,7 +521,6 @@
 .main-titlebar .title-nav-btn,
 .window-chrome-row .title-nav-btn,
 .work-panel-new-tab,
-.work-panel-close,
 .work-panel-maximize {
   box-sizing: border-box;
   display: inline-flex;
@@ -545,7 +544,6 @@
 .main-titlebar .title-nav-btn:hover:not(:disabled),
 .window-chrome-row .title-nav-btn:hover:not(:disabled),
 .work-panel-new-tab:hover:not(:disabled),
-.work-panel-close:hover:not(:disabled),
 .work-panel-maximize:hover:not(:disabled) {
   background: var(--ds-bg-hover);
   color: var(--ds-text-primary);
@@ -556,7 +554,6 @@
 .main-titlebar .title-nav-btn:active:not(:disabled),
 .window-chrome-row .title-nav-btn:active:not(:disabled),
 .work-panel-new-tab:active:not(:disabled),
-.work-panel-close:active:not(:disabled),
 .work-panel-maximize:active:not(:disabled) {
   background: var(--ds-bg-active);
   color: var(--ds-text-primary);
@@ -567,7 +564,6 @@
 .main-titlebar .title-nav-btn:disabled,
 .window-chrome-row .title-nav-btn:disabled,
 .work-panel-new-tab:disabled,
-.work-panel-close:disabled,
 .work-panel-maximize:disabled {
   opacity: 0.4;
   cursor: default;
@@ -590,23 +586,43 @@
   background: var(--ds-tile);
 }
 
-/* Keep the sole work-panel toggle anchored to the viewport while the in-flow
- * panel changes MainPane width. AppShell ownership keeps it available on every
- * non-Settings route and above the panel header throughout both animations. */
+/* Both chat controls share one inset; window controls occupy the right edge
+   only while the dock is hidden. The open-dock rule wins on every platform. */
+.main-pane {
+  --main-pane-chrome-end-inset: 12px;
+}
+
+:root[data-platform="win32"] .main-pane,
+:root[data-platform="linux"] .main-pane {
+  --main-pane-chrome-end-inset: var(--ds-window-controls-width);
+}
+
+:root .app-shell:has(> .work-panel) > .main-pane {
+  --main-pane-chrome-end-inset: 12px;
+}
+
+/* The visibility toggle stays in chat chrome instead of becoming a panel X. */
 .app-work-panel-toggle {
   width: var(--ds-titlebar-button-width);
   min-width: var(--ds-titlebar-button-width);
   height: var(--ds-toolbar-height);
-  position: fixed;
+  position: absolute;
   top: 0;
-  z-index: 30;
+  right: var(--main-pane-chrome-end-inset, 12px);
+  /* Sit above the conversation topbar (100), below shell overlays. */
+  z-index: 110;
   pointer-events: auto;
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
 
-/* Persistent shell toggles use the same square engaged seat as their pressed
-   state. Geometry stays identical to hover; only the surface token changes. */
+/* Full-width mode hides chat; keep the shared toggle beside restore. */
+.work-panel-actions > .app-work-panel-toggle {
+  position: static;
+  flex: 0 0 var(--ds-titlebar-button-width);
+}
+
+/* Keep the engaged surface visible without changing the button's geometry. */
 .app-work-panel-toggle[aria-pressed="true"] {
   background: var(--ds-bg-active);
   color: var(--ds-text-primary);
@@ -628,11 +644,6 @@
 .app-work-panel-toggle[aria-pressed="false"] .app-work-panel-toggle-icon > svg:last-child,
 .app-work-panel-toggle[aria-pressed="true"] .app-work-panel-toggle-icon > svg:first-child {
   opacity: 0;
-}
-
-:root[data-platform="win32"] .app-work-panel-toggle,
-:root[data-platform="linux"] .app-work-panel-toggle {
-  right: var(--ds-window-controls-width);
 }
 
 /* The macOS traffic lights own the window's top-left corner. Everything below

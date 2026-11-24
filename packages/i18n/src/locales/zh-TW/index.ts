@@ -138,6 +138,8 @@ export const zhTW = {
     conversation: "對話",
     toggleSidebar: "切換側邊欄",
     toggleWorkPanel: "切換側邊面板",
+    showWorkPanel: "顯示右側工作區",
+    hideWorkPanel: "隱藏右側工作區",
     sessions: "會話",
     collapseSidebar: "收起側邊欄",
     expandSidebar: "展開側邊欄",

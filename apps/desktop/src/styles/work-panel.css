@@ -431,8 +431,7 @@
   color: var(--ds-text-primary);
 }
 
-/* Titlebar actions share the native window controls' full-height hit targets.
-   Keep ordinary toolbar buttons and subagent back controls compact. */
+/* Titlebar actions share the native window controls' full-height hit targets. */
 .work-panel-actions {
   position: relative;
   z-index: 2;
@@ -443,7 +442,7 @@
   gap: 0;
 }
 
-.work-panel-actions > :is(.work-panel-new-tab, .work-panel-close, .work-panel-maximize) {
+.work-panel-actions > :is(.work-panel-new-tab, .work-panel-maximize) {
   width: var(--ds-titlebar-button-width);
   min-width: var(--ds-titlebar-button-width);
   height: var(--ds-toolbar-height);
@@ -466,26 +465,6 @@
   cursor: default;
 }
 
-.work-panel-close {
-  display: inline-flex;
-  width: var(--ds-work-panel-toggle-size);
-  height: var(--ds-work-panel-toggle-size);
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ds-text-secondary);
-  transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
-    color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.work-panel-close:hover,
-.work-panel-close:focus-visible {
-  background: var(--ds-bg-active);
-  color: var(--ds-text-primary);
-}
 
 .work-panel-subagent-heading {
   display: inline-flex;

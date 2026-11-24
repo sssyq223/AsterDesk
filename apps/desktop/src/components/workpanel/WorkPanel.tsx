@@ -6,6 +6,7 @@ import {
   useState,
   type ComponentType,
   type CSSProperties,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -216,6 +217,7 @@ export function WorkPanel({
   maximized = false,
   onClose,
   onToggleMaximize,
+  headerActions,
 }: {
   /**
    * Hides every native surface in the panel. Both the preview browser and a
@@ -243,6 +245,8 @@ export function WorkPanel({
   onClose?: () => void;
   /** Toggles the preview mode from the panel header. */
   onToggleMaximize?: () => void;
+  /** Keeps the shared visibility toggle reachable when chat is maximized away. */
+  headerActions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const blockingOverlayActive = useBlockingOverlayActive();
@@ -1054,16 +1058,7 @@ export function WorkPanel({
                 <IconPlus size={16} />
               </TooltipButton>
             )}
-            <TooltipButton
-              type="button"
-              className="work-panel-close"
-              tooltip={t("panel.collapse")}
-              ariaLabel={t("panel.collapse")}
-              disabled={exiting}
-              onClick={onClose}
-            >
-              <IconClose size={15} />
-            </TooltipButton>
+            {headerActions}
             {/* Restore must stay reachable while maximized. Hiding this button
                 whenever a browser tab was active removed the only way back out,
                 leaving a full-screen web page with no visible exit. */}
