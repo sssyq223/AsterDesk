@@ -10,6 +10,8 @@ describe("shell guidance follows the delegate's actual tools", () => {
   it("keeps the parent Process guidance", () => {
     expect(commandShellGuidance(shell)).toContain("use Process start");
     expect(commandShellToolDescription(shell)).toContain("Use Process");
+    expect(commandShellGuidance(shell)).toContain("Bash action wait/status/stop with taskId");
+    expect(commandShellToolDescription(shell)).toContain("action wait/status/stop");
   });
   it.each([false, true])("matches resolved Process availability: %s", (hasProcess) => {
     const tools = new Set(hasProcess ? ["Bash", "Process"] : ["Bash"]);
@@ -17,7 +19,10 @@ describe("shell guidance follows the delegate's actual tools", () => {
     const description = commandShellToolDescription(shell, tools);
     expect(prompt).toContain("$env:PI_SCRATCH_DIR for the session scratch directory (C:/scratch)");
     expect(prompt).toContain("Bash completion, timeout and abort clean up owned descendants");
-    expect(prompt).toContain("A running taskId is not completion");
+    expect(prompt).toContain("Delegate Bash runs in the foreground until completion, timeout or cancellation");
+    expect(description).toContain("Runs in the foreground until completion, timeout or cancellation");
+    expect(prompt).not.toMatch(/taskId|wait\/status\/stop/);
+    expect(description).not.toMatch(/taskId|wait\/status\/stop/);
     expect(prompt).not.toContain("handle the user input");
     if (hasProcess) {
       expect(prompt).toContain("use Process start");

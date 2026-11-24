@@ -22,7 +22,7 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
       ? "For a persistent server or watcher use Process start with a foreground command. Process runs until explicit stop, command exit or app/host exit."
       : "No Process tool is available to this delegate. If a persistent service is required, report that prerequisite to the main agent; do not attempt WMI or other detachment workarounds.",
     tools
-      ? "A running taskId is not completion. Use Bash action wait/status/stop with that taskId; never relaunch the command just to collect output. Wait polls are bounded to 10 seconds."
+      ? "Delegate Bash runs in the foreground until completion, timeout or cancellation. Pass command and, if needed, timeout."
       : "Any foreground Bash command can yield its wait when user input arrives, even if it was expected to be quick. A returned running taskId is not completion: handle the user input, then use Bash action wait/status/stop with taskId; never relaunch the command to collect its output. Wait polls are bounded to 10 seconds and also yield to new input.",
     `Use ${shellScratchVariable(shell)} for the session scratch directory${scratchDir ? ` (${scratchDir})` : " when available"}.`,
   ].join(" ");
@@ -32,7 +32,10 @@ export function commandShellToolDescription(shell: CommandShellOption, tools?: R
   const persistent = !tools || tools.has("Process")
     ? "Use Process for persistent servers."
     : "Persistent services require the main agent; this delegate has no Process tool.";
-  return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. A running taskId can be queried with action wait/status/stop. ${persistent}`;
+  const execution = tools
+    ? "Runs in the foreground until completion, timeout or cancellation."
+    : "A running taskId can be queried with action wait/status/stop.";
+  return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. ${execution} ${persistent}`;
 }
 
 /** Location policy is independent of shell availability (e.g. Write-only delegates). */
