@@ -54,6 +54,7 @@ import {
   MAIN_PANE_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
+  SUBAGENT_PANEL_MAX_WIDTH,
   clampWorkPanelWidth,
   shouldCollapseWorkPanel,
   workPanelLayout,
@@ -329,6 +330,7 @@ export function WorkPanel({
     sidebarCollapsed: !sidebarOccupiesBudget,
     requestedPanelWidth,
     maximized,
+    panelMaxWidth: subagentPanel ? SUBAGENT_PANEL_MAX_WIDTH : undefined,
   });
   const renderPanelWidth = layout.panelWidth;
   const isResizing = panelDragWidth !== null;
@@ -754,14 +756,14 @@ export function WorkPanel({
       onClose?.();
       return;
     }
-    drag.currentWidth = nextWidth;
+    drag.currentWidth = subagentPanel ? Math.min(nextWidth, layout.maxPanelWidth) : nextWidth;
     if (drag.frame) return;
     drag.frame = requestAnimationFrame(() => {
       if (panelResizeState.current !== drag) return;
       drag.frame = 0;
       setPanelDragWidth(drag.currentWidth);
     });
-  }, [finishPanelResize, onClose, setWidth]);
+  }, [finishPanelResize, layout.maxPanelWidth, onClose, setWidth, subagentPanel]);
 
   const onPanelResizeCommit = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {

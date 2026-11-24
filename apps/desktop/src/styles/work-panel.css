@@ -545,6 +545,10 @@
 /* ---------- Subagent detail dock --------------------------------------- */
 
 .subagent-panel {
+  /* The dock can grow until the main pane reaches its minimum. Keep the
+     shared transcript's prose tied to this pane, not its 720px fallback. */
+  --chat-content-max-width: 100%;
+  --chat-prose-max-width: var(--chat-content-max-width);
   position: relative;
   display: flex;
   min-width: 0;
@@ -560,8 +564,14 @@
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
+  scrollbar-gutter: stable;
   padding: 0 0 32px;
   background: transparent;
+}
+
+.subagent-panel-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .subagent-panel-jump {

@@ -3,6 +3,9 @@
 // share one usable width; narrower resize requests dismiss the dock.
 export const WORK_PANEL_MIN_WIDTH = 360;
 export const WORK_PANEL_DEFAULT_WIDTH = WORK_PANEL_MIN_WIDTH;
+// Delegated conversations keep readable line lengths while other previews can
+// use the full space available beside MainChat.
+export const SUBAGENT_PANEL_MAX_WIDTH = 800;
 export const WORK_PANEL_CHAT_MIN_WIDTH = 1040;
 export const WORK_PANEL_CHAT_MAX_WIDTH = 10000;
 /**
@@ -66,12 +69,14 @@ export function workPanelLayout({
   sidebarCollapsed,
   requestedPanelWidth,
   maximized = false,
+  panelMaxWidth = Number.POSITIVE_INFINITY,
 }: {
   containerWidth: number;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   requestedPanelWidth: number;
   maximized?: boolean;
+  panelMaxWidth?: number;
 }): WorkPanelLayout {
   const width = Math.max(0, Math.round(containerWidth));
   const leftWidth = sidebarCollapsed ? 0 : Math.max(0, Math.round(sidebarWidth));
@@ -86,10 +91,10 @@ export function workPanelLayout({
       shouldCollapseSidebar: false,
     };
   }
-  const requested = clampWorkPanelWidth(requestedPanelWidth);
+  const requested = Math.min(clampWorkPanelWidth(requestedPanelWidth), panelMaxWidth);
   const maxPanelWidth = Math.max(
     0,
-    width - leftWidth - MAIN_PANE_MIN_WIDTH,
+    Math.min(width - leftWidth - MAIN_PANE_MIN_WIDTH, panelMaxWidth),
   );
   const panelWidth = Math.min(requested, maxPanelWidth);
   return {
