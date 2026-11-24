@@ -350,8 +350,10 @@ combined model × reasoning selection (§11).
   instead of rendering at a size or on a surface of its own, so the icon alone
   carries it until the semantic hover wash paints a surface. The panel header's
   lane reserve is derived from that same control size rather than from a
-  literal, and the toggle's open state is its glyph swap plus the engaged ink —
-  no control in this family paints a filled or raised "on" pill.
+  literal. The work-panel visibility toggle uses the same arrow-free panel glyph
+  and ordinary ink in both states; `aria-pressed` and its show/hide tooltip report
+  visibility without a persistent fill. No control in this family paints a filled
+  or raised "on" pill.
   With the sidebar collapsed, Plugins, Pull requests, and Scheduled render their
   sidebar/New Task actions inside `.main-titlebar`, not the preview-only
   `.window-chrome-row`. Both containers must share the same geometry, rest,

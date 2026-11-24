@@ -387,6 +387,7 @@ const openChecks = async ({ platform }) => {
   check(!document.querySelector('.work-panel-actions .app-work-panel-toggle'), 'split mode keeps the only toggle in chat chrome');
   check(toggle.getAttribute('aria-pressed') === 'true', 'the open-state toggle reports aria-pressed=true');
   check(/^Hide right workspace/.test(toggle.getAttribute('aria-label')), 'the open-state label invites hiding the dock');
+  check(toggle.querySelectorAll('svg').length === 1, 'the toggle uses one arrow-free panel icon');
   check(!document.querySelector('.work-panel-close'), 'the dock still has no whole-dock close control');
   check(document.querySelector('.work-panel-tab-close'), 'the per-tab close control is retained');
   const paneRect = rect(pane);
@@ -837,6 +838,26 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
         await phase('tooltipChecks', { state: 'open' });
         await mouseTo(await phase('awayPoint'));
         await phase('tooltipGone');
+        const restingState = await evaluate(`new Promise(resolve => {
+          const started = performance.now();
+          const sample = () => {
+            const toggle = document.querySelector('.app-work-panel-toggle');
+            const state = {
+              background: getComputedStyle(toggle).backgroundColor,
+              hovered: toggle.matches(':hover'),
+              pressed: toggle.getAttribute('aria-pressed'),
+              animating: toggle.getAnimations().some(animation => animation.playState === 'running'),
+            };
+            if ((!state.animating && ['rgba(0, 0, 0, 0)', 'transparent'].includes(state.background))
+                || performance.now() - started > 2000) return resolve(state);
+            requestAnimationFrame(sample);
+          };
+          sample();
+        })`);
+        assert.ok(!restingState.hovered && restingState.pressed === 'true'
+          && ['rgba(0, 0, 0, 0)', 'transparent'].includes(restingState.background),
+          'open toggle returns to a transparent resting background: ' + platform + '/' + theme
+            + ' ' + JSON.stringify(restingState));
         await clickAt(await phase('togglePoint'));
         await phase('waitForClosed');
         await phase('closedChecks', { platform });

@@ -228,15 +228,8 @@ test("the work-panel header controls take the shared seat, not one of their own"
   }
 });
 
-test("the pressed work-panel toggle keeps the shared square engaged seat", () => {
-  const pressed =
-    styles.match(
-      /\.app-work-panel-toggle\[aria-pressed="true"\]\s*\{([^}]*)\}/,
-    )?.[1] ?? "";
-  assert.ok(pressed, "the pressed toggle rule is missing");
-  assert.match(pressed, /color:\s*var\(--ds-text-primary\);/);
-  assert.match(pressed, /background:\s*var\(--ds-bg-active\);/);
-  assert.doesNotMatch(pressed, /box-shadow:/);
+test("the open work-panel toggle retains the transparent chrome seat", () => {
+  assert.doesNotMatch(styles, /\.app-work-panel-toggle\[aria-pressed=/);
   assert.doesNotMatch(styles, /\.app-work-panel-toggle[^{}]*\{[^}]*--ds-raised-shadow/);
 });
 
@@ -284,7 +277,7 @@ test("window glyphs match the sidebar and panel toggle at 15px with shared strok
   for (const icon of ["IconSettings", "IconSearch", "IconSidebar"]) {
     assert.match(sidebar, new RegExp(`<${icon} size=\\{15\\}`));
   }
-  for (const icon of ["IconPanel", "IconPanelOpen"]) {
+  for (const icon of ["IconPanel"]) {
     assert.match(shell, new RegExp(`<${icon} size=\\{15\\}`));
   }
   for (const action of ["minimize", "toggleMaximize", "close"]) {

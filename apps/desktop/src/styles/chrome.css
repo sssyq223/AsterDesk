@@ -622,29 +622,6 @@
   flex: 0 0 var(--ds-titlebar-button-width);
 }
 
-/* Keep the engaged surface visible without changing the button's geometry. */
-.app-work-panel-toggle[aria-pressed="true"] {
-  background: var(--ds-bg-active);
-  color: var(--ds-text-primary);
-}
-
-.app-work-panel-toggle-icon {
-  position: relative;
-  display: inline-flex;
-  width: 15px;
-  height: 15px;
-}
-
-.app-work-panel-toggle-icon > svg {
-  position: absolute;
-  inset: 0;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.app-work-panel-toggle[aria-pressed="false"] .app-work-panel-toggle-icon > svg:last-child,
-.app-work-panel-toggle[aria-pressed="true"] .app-work-panel-toggle-icon > svg:first-child {
-  opacity: 0;
-}
 
 /* The macOS traffic lights own the window's top-left corner. Everything below
  * reads `--ds-window-lead-inset`: the cluster's right edge (native geometry,

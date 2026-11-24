@@ -140,7 +140,10 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
     globalStyles,
     /\.app-work-panel-toggle\[aria-pressed="true"\] \{[^}]*box-shadow:/s,
   );
-  assert.match(globalStyles, /\.app-work-panel-toggle\[aria-pressed="true"\] \{[^}]*background:\s*var\(--ds-bg-active\);/s);
+  assert.doesNotMatch(globalStyles, /\.app-work-panel-toggle\[aria-pressed=/);
+  assert.doesNotMatch(globalStyles, /app-work-panel-toggle-icon/);
+  assert.match(appSource, /<IconPanel size=\{15\} \/>/);
+  assert.doesNotMatch(appSource, /IconPanelOpen/);
   assert.match(mainSource, /WORK_PANEL_HEADER_PROBE/);
   assert.match(mainSource, /querySelector\('\.work-panel-new-tab'\)/);
   assert.doesNotMatch(mainSource, /work-panel-switcher-trigger/);
