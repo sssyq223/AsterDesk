@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { mobileClientHtml } from './mobile-client.js';
+
+const script = mobileClientHtml({ appVersion: 'test', subprotocol: 'racp.v1' }).match(/<script>([\s\S]*)<\/script>/)![1];
+function section(start: string, end: string) {
+  const first = script.indexOf(start), last = script.indexOf(end, first + start.length);
+  if (first < 0 || last < first) throw new Error(`Missing mobile runtime section: ${start}`);
+  return script.slice(first, last);
+}
+function fixture() {
+  let top = 0, tail = 1100, composerHeight = 160;
+  const frames: Array<() => void> = [], listeners = new Map<string, () => void>(), properties = new Map<string, string>();
+  const root = { get scrollTop() { return top; }, clientHeight: 844, get scrollHeight() { return tail + composerHeight + 16; } };
+  class Element {
+    closest() { return null; }
+  }
+  const row = { dataset: { messageId: 'prompt' }, getBoundingClientRect: () => ({ top: 100 - top }) };
+  const chat = { style: { paddingBottom: '' }, lastElementChild: { getBoundingClientRect: () => ({ bottom: tail - top }) }, querySelectorAll: () => [row] };
+  const composer = { hidden: false, getBoundingClientRect: () => ({ top: 844 - composerHeight, height: composerHeight }) };
+  const nodes: Record<string, unknown> = { '#chat': chat, '#composer': composer, '.conversation-head': { getBoundingClientRect: () => ({ bottom: 100 - top }) } };
+  const window = {
+    innerHeight: 844,
+    scrollTo: (_x: number, y: number) => { top = Math.max(0, y); },
+    scrollBy: (_x: number, y: number) => { top = Math.max(0, top + y); },
+    addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
+  };
+  const document = { scrollingElement: root, documentElement: { style: { getPropertyValue: (key: string) => properties.get(key) ?? '', setProperty: (key: string, value: string) => properties.set(key, value) } } };
+  const api = new Function('$', 'document', 'window', 'getComputedStyle', 'requestAnimationFrame', 'Element', `
+    let currentSession='s';
+    ${section('function syncComposerInset()', 'function statusLabel(')}
+    ${section('let submittedReading=', 'function formatMessageTimestamp(')}
+    return {sync:syncComposerInset,scroll:scrollIfPinned,latest:scrollToLatest,near:viewportNearBottom,begin:beginSubmittedReading,
+      release:()=>releaseSubmittedReading({target:null}),state:()=>({manual:manualTranscriptScroll,following:followTranscriptBottom,reading:submittedReading,reserve:submittedReserve})};
+  `)((selector: string) => nodes[selector], document, window, () => ({ paddingBottom: '0px' }), (callback: () => void) => frames.push(callback), Element);
+  return {
+    api, chat, properties, top: () => top, gap: () => 844 - composerHeight - (tail - top),
+    move: (value: number) => { top = value; listeners.get('scroll')?.(); },
+    grow: (amount: number) => { tail += amount; }, resize: (height: number) => { composerHeight = height; api.sync(); },
+    flush: () => { for (let i = 0; frames.length; i++) { if (i > 100) throw new Error('Unsettled scroll frames'); frames.shift()!(); } },
+  };
+}
+
+describe('mobile transcript tail following uses the actual shipped runtime', () => {
+  it('keeps following across a single update larger than the near-bottom threshold', () => {
+    const f = fixture(); f.api.latest(); f.flush(); f.grow(1500); f.api.scroll(false); f.flush(); expect(f.gap()).toBe(16);
+  });
+  it('keeps following repeated text/tool growth', () => {
+    const f = fixture(); f.api.latest(); f.flush();
+    for (const amount of [24, 500, 34, 1000, 26]) { f.grow(amount); f.api.scroll(f.api.near()); f.flush(); expect(f.gap()).toBe(16); }
+  });
+  it('follows composer and queue growth without a transcript render', () => {
+    const f = fixture(); f.api.latest(); f.flush(); f.resize(340); f.flush(); expect(f.gap()).toBe(16); expect(f.properties.get('--composer-height')).toBe('340px');
+  });
+  it('rechecks following when viewport/layout changes without a new composer height', () => {
+    const f = fixture(); f.resize(160); f.flush(); f.grow(800); f.resize(160); f.flush(); expect(f.gap()).toBe(16);
+  });
+  it('does not leave the last message hidden when the queue shrinks', () => {
+    const f = fixture(); f.resize(340); f.flush(); f.resize(160); f.flush(); expect(f.gap()).toBeGreaterThanOrEqual(16);
+  });
+  it('does not steal manual reading on streamed content', () => {
+    const f = fixture(); f.api.latest(); f.flush(); f.api.release(); f.move(100); f.grow(1000); f.api.scroll(true); f.flush(); expect(f.top()).toBe(100); expect(f.api.state().following).toBe(false);
+  });
+  it('preserves manual reading across queue/composer resize', () => {
+    const f = fixture(); f.api.latest(); f.flush(); f.api.release(); f.move(100); f.resize(340); f.flush(); expect(f.top()).toBe(100);
+  });
+  it('cancels already scheduled automatic scrolling after a user gesture', () => {
+    const f = fixture(); f.api.latest(); f.api.release(); f.move(100); f.flush(); expect(f.top()).toBe(100);
+  });
+  it('resumes following when the user scrolls back to the tail', () => {
+    const f = fixture(); f.api.latest(); f.flush(); f.api.release(); f.move(100); f.move(1100 - 684 + 16); f.flush();
+    expect(f.api.state().manual).toBe(false); f.grow(1000); f.api.scroll(false); f.flush(); expect(f.gap()).toBe(16);
+  });
+  it('releases the submitted reading anchor before a reply can cross the queue boundary', () => {
+    const f = fixture(); f.api.begin('prompt'); f.api.scroll(false); f.flush();
+    expect(f.api.state().reading).toBeNull(); expect(f.chat.style.paddingBottom).toBe(''); expect(f.gap()).toBe(16);
+  });
+});

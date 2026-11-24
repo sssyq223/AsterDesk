@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {existsSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';import {join} from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {spawn} from 'node:child_process';
+// Explicit browser regression: build remote-web first, then run this script.
+// Set ASTERDESK_TEST_BROWSER when Chromium/Edge is not installed at a default path.
+const root=process.env.ASTERDESK_MOBILE_ROOT||fileURLToPath(new URL('../../../',import.meta.url)),scratch=process.env.PI_SCRATCH_DIR;
+const {mobileClientHtml}=await import(pathToFileURL(root+'/packages/remote-web/dist/mobile-client.js').href);
+const {sidebarScript}=await import(pathToFileURL(root+'/packages/remote-web/dist/generated/sidebar-bundle.js').href);
+const html=mobileClientHtml({appVersion:'test',subprotocol:'racp.v1'}),script=html.match(/<script>([\s\S]*)<\/script>/)[1];
+function section(a,b){const first=script.indexOf(a),last=script.indexOf(b,first+a.length);assert.ok(first>=0&&last>first,a);return script.slice(first,last)}
+const fixture=`
+const $=selector=>document.querySelector(selector),text=value=>value==null?'':String(value);
+document.documentElement.dataset.theme='light';document.body.dataset.view='chat';$('#pair').hidden=true;$('#app').hidden=false;$('#app').dataset.view='chat';$('#sessionDrawer').hidden=true;$('#composer').hidden=false;$('#main').classList.add('with-composer');
+${section('// These shared presentation','const PINNED_SESSIONS_KEY=')}
+let currentSession='s',activeTurnId='t',transcript=new Map(),turnState={active:true,startedAt:Date.now()-18000,endedAt:0,status:'正在工作'},models=[],mobilePreferences={expandTools:false,showThinking:false},hasMoreHistory=false,loadingHistory=false,timerHandle=null;
+const renderContext=()=>{},loadOlderHistory=()=>{},openSideAskForMessage=()=>{},sessions=[],renderComposerControls=()=>{};
+${section('function messageText(','function formatElapsed(')}
+${section('let submittedReading=','function formatMessageTimestamp(')}
+${section('function syncComposerInset()','function statusLabel(')}
+${section('function formatMessageTimestamp(','function formatTokens(')}
+let queuedTurns=[],queueBusy=false;
+const queueSummary=turn=>turn.text,queuedTurnCopy=turn=>turn.text,bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{};
+${section('function renderQueue()','function interactionKey(')}
+const make=(id,role,content,extra={})=>normalizeMessage({id,role,content,createdAt:new Date(turnState.startedAt).toISOString(),status:'complete',...extra});
+window.fill=(kind='tool')=>{resetSubmittedReading();followTranscriptBottom=true;turnState.active=true;transcript=new Map();
+ for(let i=0;i<14;i++){transcript.set('u'+i,make('u'+i,'user','历史请求 '+i));transcript.set('a'+i,make('a'+i,'assistant','历史正文用于真实页面滚动。\\n\\n'+('正文内容。'.repeat(12))));}
+ transcript.set('u',make('u','user','继续检查消息底部跟随、队列遮挡和已思考间距。'));
+ transcript.set('activity',kind==='tool'?make('activity','tool','',{toolName:'Read',toolArgs:{path:'src/mobile-client.ts'},toolStatus:'success'}):make('activity','assistant','',{thinking:'已完成这一步思考'}));
+ transcript.set('answer',make('answer','assistant','最新回复正文。'));renderTranscript();scrollToLatest();};
+window.grow=()=>{transcript.get('answer').text+='\\n\\n'+('流式回复要停在队列上方。'.repeat(120));renderTranscript()};
+window.queue=count=>{queuedTurns=Array.from({length:count},(_,i)=>({id:'q'+i,text:'队列消息 '+i+'：保留共享样式'}));renderQueue()};
+window.state=()=>{const last=$('#chat').lastElementChild,composer=$('#composer'),answer=$('[data-message-id="answer"] .message-frame')||$('[data-message-id="answer"]');return {gap:composer.getBoundingClientRect().top-last.getBoundingClientRect().bottom,top:scrollRoot().scrollTop,manual:manualTranscriptScroll,follow:followTranscriptBottom,reading:!!submittedReading,overflow:document.documentElement.scrollWidth>innerWidth,queueHeight:$('.composer-queued-prompts')?.getBoundingClientRect().height||0,answerTop:answer?.getBoundingClientRect().top}};
+window.spacing=()=>{const last=$('#chat').lastElementChild,body=last.querySelector('[data-message-id="answer"] .message-bubble'),header=last.querySelector('.tool-row.thinking>.tool-row-header,.tool-activity-group>.tool-activity-header');if(!body||!header)throw Error('Missing visible activity/body');const step=header.closest('.turn-process-step');return {gap:body.getBoundingClientRect().top-header.getBoundingClientRect().bottom,stepGap:body.getBoundingClientRect().top-step.getBoundingClientRect().bottom,height:header.getBoundingClientRect().height,margin:getComputedStyle(header.parentElement).marginBottom,html:header.outerHTML.slice(0,180)}};
+${section("if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset)", "if(TRANSPORT_MODE==='relay')")}fill();queue(0);window.fixtureReady=true;
+`;
+const output=html.replace(/<script>[\s\S]*<\/script>/,()=>`<script>${sidebarScript.replaceAll('</script','<\\/script')}</script><script>${fixture.replaceAll('</script','<\\/script')}</script>`);
+const directory=mkdtempSync(join(scratch||tmpdir(),'asterdesk-mobile-follow-')),file=join(directory,'fixture.html');writeFileSync(file,output);
+const browser=process.env.ASTERDESK_TEST_BROWSER||['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium','/usr/bin/google-chrome'].find(existsSync);assert.ok(browser&&existsSync(browser),'Set ASTERDESK_TEST_BROWSER to a Chromium browser');
+const edge=spawn(browser,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+join(directory,'profile'),'about:blank'],{stdio:'ignore'});
+let socket;try{
+ let port;for(let i=0;i<160;i++){try{port=Number(readFileSync(join(directory,'profile','DevToolsActivePort'),'utf8').split('\n')[0]);break}catch{await new Promise(r=>setTimeout(r,50))}}assert.ok(port,'debugging endpoint');
+ const version=await(await fetch('http://127.0.0.1:'+port+'/json/version')).json();socket=new WebSocket(version.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject});
+ let id=0;const pending=new Map();socket.onmessage=event=>{const value=JSON.parse(event.data),item=pending.get(value.id);if(item){pending.delete(value.id);value.error?item.reject(Error(JSON.stringify(value.error))):item.resolve(value.result)}};
+ const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});socket.send(JSON.stringify({id:n,method,params,sessionId}))});
+ const {targetId}=await send('Target.createTarget',{url:'about:blank'}),{sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});const call=(m,p)=>send(m,p,sessionId);
+ const errors=[];await call('Runtime.enable');socket.addEventListener('message',event=>{const value=JSON.parse(event.data);if(value.method==='Runtime.exceptionThrown')errors.push(value.params.exceptionDetails)});
+ const evaluate=async expression=>{const value=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert.equal(value.exceptionDetails,undefined,JSON.stringify(value.exceptionDetails));return value.result.value};
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await call('Page.navigate',{url:pathToFileURL(file).href});
+ let ready=false;for(let i=0;i<100;i++){ready=await evaluate('!!window.fixtureReady');if(ready)break;await new Promise(r=>setTimeout(r,50))}assert.ok(ready,'fixture ready '+JSON.stringify(errors));
+ const settle=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))))');
+ const results=[];
+ for(const width of [390,620])for(const theme of ['light','dark'])for(const safe of [0,34])for(const font of ['normal','xl']){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
+  await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.dataset.messageSize=${JSON.stringify(font)};$('#composer').style.paddingBottom='${10+safe}px';fill();queue(0);`);await settle();
+  for(const count of [3,7,1,0]){await evaluate('queue('+count+');grow()');await settle();const state=await evaluate('state()');assert.ok(state.gap>=15&&state.gap<60,JSON.stringify({width,theme,safe,font,count,state}));assert.equal(state.overflow,false);if(count===7)assert.ok(state.queueHeight<=171&&state.queueHeight>160,'shared five-row maximum');results.push({width,theme,safe,font,count,gap:state.gap});}
+  await call('Emulation.setDeviceMetricsOverride',{width,height:640,deviceScaleFactor:1,mobile:true});await settle();assert.ok((await evaluate('state()')).gap>=15,'viewport shrink keeps the tail above composer');await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});await settle();
+  await evaluate("$('#chat').lastElementChild.style.paddingBottom='180px'");await settle();assert.ok((await evaluate('state()')).gap>=15,'asynchronous transcript layout follows without renderTranscript');await evaluate("$('#chat').lastElementChild.style.paddingBottom=''");await settle();
+  await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));window.scrollBy(0,-300)");await settle();const before=await evaluate('state()');await evaluate('grow();queue(7)');await settle();const after=await evaluate('state()');assert.ok(Math.abs(after.top-before.top)<=1,JSON.stringify({manualBefore:before,manualAfter:after}));assert.equal(after.manual,true);
+  await evaluate('window.scrollBy(0,document.documentElement.scrollHeight)');await settle();await evaluate('grow()');await settle();assert.ok((await evaluate('state()')).gap>=15);
+ }
+ await evaluate("queue(3);fill('tool');beginSubmittedReading('u');scrollIfPinned(true)");await settle();assert.ok((await evaluate('state()')).reading,'initial submitted prompt remains readable');await evaluate('grow()');await settle();const anchor=await evaluate('state()');assert.equal(anchor.reading,false,'long output releases the submitted anchor');assert.ok(anchor.gap>=15,'released anchor follows above the queue');
+ await evaluate("queue(0);fill('tool')");await settle();const tool=await evaluate('spacing()');await evaluate("fill('thinking');mobilePreferences.showThinking=true;renderTranscript()");await settle();const thinking=await evaluate('spacing()');assert.ok(tool.gap>=0&&thinking.gap>=0&&Math.abs(tool.gap-thinking.gap)<=1,JSON.stringify({tool,thinking}));
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate("document.documentElement.dataset.theme='light';queue(3);fill('tool')");await settle();await evaluate('grow()');await settle();
+ if(scratch){writeFileSync(join(scratch,'mobile-follow-preview.html'),output);const {data}=await call('Page.captureScreenshot',{format:'png'});writeFileSync(join(scratch,'mobile-follow-preview.png'),Buffer.from(data,'base64'));writeFileSync(join(scratch,'mobile-follow-browser-results.json'),JSON.stringify({combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking,results},null,2));}
+ console.log(JSON.stringify({passed:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));await send('Browser.close');
+}finally{socket?.close();if(edge.exitCode===null){const closed=new Promise(resolve=>edge.once('exit',resolve));edge.kill();await closed}rmSync(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
