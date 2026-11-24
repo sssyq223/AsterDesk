@@ -636,6 +636,7 @@ function renderTranscript(){
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
   retryPending:providerRetryRequest?.sessionId===currentSession&&providerRetryRequest?.selection===sessionSelection,onRetryNow:requestProviderRetry,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
+ syncHeaderState();
  renderContext();if(contentChanged)scrollIfPinned(wasPinned);
  globalThis.__asterdeskMobileDiagnostics?.record('transcript-render',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-renderStarted,count:values.length});
 }
@@ -837,8 +838,8 @@ function sha256Bytes(bytes){const constants=[0x428a2f98,0x71374491,0xb5c0fbcf,0x
 async function sha256(file){const buffer=await file.arrayBuffer();if(globalThis.crypto?.subtle){const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')}return sha256Bytes(new Uint8Array(buffer))}
 async function uploadFiles(files){if(!currentSessionMeta)return showToast('请先选择会话');if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');for(const file of [...files]){try{showToast('正在上传 '+file.name);const hash=await sha256(file);const created=await call('attachment/create',{sessionId:currentSessionMeta.id,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加')}catch(error){showToast(error instanceof Error?error.message:String(error))}}$('#attachmentInput').value=''}
 function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:Date.now()}
-function updateElapsed(){const el=$('.elapsed-live');if(el&&turnState.active)el.textContent=formatElapsed(Date.now()-turnState.startedAt)}
-function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||Date.now(),phase:activity});turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,status,activity};clearInterval(timerHandle);timerHandle=setInterval(updateElapsed,1000);renderTranscript();renderComposerControls()}
+function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(Date.now());syncHeaderState()}
+function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||Date.now(),phase:activity});turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}
 function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||Date.now(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
 function positionCompactionMessages(messages){
  const ids=new Set(messages.filter(message=>message.role!=='compaction').map(message=>message.id)),boundaries=new Map();
@@ -1347,7 +1348,7 @@ function syncHeaderState(){
   else if(currentSessionMeta&&currentSessionMeta.status==='running'){label='运行中';kind='running';live=true}
   node.hidden=!label;node.dataset.kind=kind;text.textContent=label;
   if(live&&turnState.active&&turnState.startedAt){
-    const seconds=Math.max(0,Math.round((Date.now()-turnState.startedAt)/1000));
+    const seconds=AsterDeskSidebar.elapsedSeconds(AsterDeskSidebar.getTranscriptClock()-turnState.startedAt);
     text.textContent=label+' · '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}}
 function syncSettingsMeta(){
   const host=$('#settingsHost'),state=$('#settingsState'),transport=$('#settingsTransport');
@@ -1470,7 +1471,7 @@ function bindMobileChrome(){
 injectMobileChrome();
 bindMobileChrome();
 syncThemeSwitch();
-setInterval(syncHeaderState,1000);
+setInterval(updateElapsed,1000);
 
 </script>
 </body>

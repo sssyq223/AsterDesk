@@ -123,19 +123,23 @@ export async function assertMobileTranscriptRendering(script) {
     const element = {};
     let lastProps;
     const actions = [];
+    let transcriptRenders = 0;
     const adapter = new Function("AsterDeskSidebar", "chat", "actions", `
       const text=value=>value==null?'':String(value);
       ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
-      let currentSession='test-session',transcript=new Map(),turnState={},models=[],mobilePreferences={},hasMoreHistory=false,loadingHistory=false;
+      let currentSession='test-session',currentSessionMeta=null,transcript=new Map(),turnState={},models=[],mobilePreferences={},hasMoreHistory=false,loadingHistory=false;
       let submittedReading=null,transcriptScrollSignature='';
       const requestProviderRetry=()=>actions.push(['retry']);
-      const sessions=[], $=()=>chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
+      const headerNode={hidden:true,dataset:{}},headerText={textContent:''};
+      const sessions=[], $=selector=>selector==='#headerState'?headerNode:selector==='#headerStateText'?headerText:chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
       const loadOlderHistory=()=>actions.push(['history']),openSideAskForMessage=id=>actions.push(['sideask',id]);
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
       ${mobileSection(script, "function messageText(", "function formatElapsed(")}
       ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
       ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
       ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}
+      ${mobileSection(script, 'function syncHeaderState(', 'function syncSettingsMeta(')}
+      ${mobileSection(script, 'function updateElapsed(', 'function startTimer(')}
       return {render(messages,options={}) {
         transcript=new Map(messages.map(message=>[message.id,message]));
         turnState={active:false,startedAt:0,endedAt:0,status:'已完成',...options.turnState};
@@ -143,10 +147,11 @@ export async function assertMobileTranscriptRendering(script) {
         hasMoreHistory=!!options.hasMoreHistory;loadingHistory=!!options.loadingHistory;
         providerRetryRequest=options.retryPending?{sessionId:currentSession,selection:sessionSelection}:null;
         renderTranscript();
-      },formatMessageTimestamp,messageModelLabel};
+      },formatMessageTimestamp,messageModelLabel,tick:updateElapsed,header:()=>headerText.textContent};
     `)({
+      ...renderer,
       getToolAction,
-      renderTranscript(target, props) { lastProps = props; renderer.renderTranscript(target, props); },
+      renderTranscript(target, props) { transcriptRenders++; lastProps = props; renderer.renderTranscript(target, props); },
     }, element, actions);
     const render = (messages, options) => {
       adapter.render(messages, options);
@@ -155,6 +160,24 @@ export async function assertMobileTranscriptRendering(script) {
     const realNow = Date.now;
     try {
       Date.now = () => 10000;
+      render([], {turnState:{active:true,startedAt:1000,status:'正在工作'}});
+      const clockRenderCount=transcriptRenders;
+      for (const [now,header,label] of [[1000,'00:00','用时0秒'],[1001,'00:01','用时1秒'],[5300,'00:05','用时5秒'],[60000,'00:59','用时59秒'],[60001,'01:00','用时1分0秒'],[61001,'01:01','用时1分1秒'],[121001,'02:01','用时2分1秒']]) {
+        Date.now=()=>now;adapter.tick();
+        assert.equal(adapter.header(),'正在工作 · '+header,'header uses the same tick and rounding as the live turn');
+        assert.ok(renderToStaticMarkup(element.rendered).includes(label),'live turn follows ticks without new transcript events');
+      }
+      assert.equal(transcriptRenders,clockRenderCount,'clock ticks never render the full transcript again');
+      Date.now=()=>200001;
+      assert.match(render([], {turnState:{active:true,startedAt:200000,status:'正在工作'}}),/用时1秒/);
+      assert.equal(adapter.header(),'正在工作 · 00:01','switching turns replaces the previous start time');
+      const clockMessages=[{id:'clock-prompt',role:'user',text:'clock',createdAt:new Date(1000).toISOString()},{id:'clock-answer',role:'assistant',text:'done',createdAt:new Date(5300).toISOString()}];
+      const stopped=render(clockMessages,{turnState:{active:false,startedAt:1000,endedAt:5300,status:'已完成'}});
+      assert.match(stopped,/用时5秒/);
+      assert.equal(adapter.header(),'','a settled turn removes its running header clock');
+      Date.now=()=>300000;adapter.tick();
+      assert.match(renderToStaticMarkup(element.rendered),/用时5秒/,'settled duration remains fixed after later ticks');
+      Date.now=()=>10000;
       const waiting = render([], {turnState:{active:true,startedAt:1000,providerWaiting:{since:2000}}});
       assert.match(waiting, /data-phase="waiting-model"/);
       assert.match(waiting, /等待模型响应/);

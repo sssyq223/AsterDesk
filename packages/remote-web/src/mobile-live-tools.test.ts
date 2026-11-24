@@ -10,11 +10,11 @@ function harness(mode: "lan" | "relay") {
  };
  return new Function(
   section("// These shared presentation","const PINNED_SESSIONS_KEY=") +
-  "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;let tick=null,paints=0;const elapsed={textContent:''},$=()=>elapsed,setInterval=cb=>{tick=cb;return 1},clearInterval=()=>{tick=null},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
+  "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;let clockNow=0,paints=0;const AsterDeskSidebar={updateTranscriptClock:now=>{clockNow=now}},syncHeaderState=()=>{},clearInterval=()=>{},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
   section("function messageText(","function formatElapsed(") +
   section("function formatElapsed(","let submittedReading=") +
   section("function envelopeTime(","function rpc(") +
-  ";return {notify(kind,event,extra={}){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(2000).toISOString(),payload:{event},...extra})},messages:()=>[...transcript.values()],state:()=>turnState,paints:()=>paints,restore(items){transcript=mergeTranscriptHistory([],items.map(normalizeItem),false)},start:()=>startTimer(1000),tick:()=>tick?.(),elapsed:()=>elapsed.textContent};"
+  ";return {notify(kind,event,extra={}){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(2000).toISOString(),payload:{event},...extra})},messages:()=>[...transcript.values()],state:()=>turnState,paints:()=>paints,restore(items){transcript=mergeTranscriptHistory([],items.map(normalizeItem),false)},start:()=>startTimer(1000),tick:updateElapsed,clock:()=>clockNow};"
  )();
 }
 
@@ -49,10 +49,10 @@ describe.each(["lan","relay"] as const)("%s live tools",mode=>{
    Date.now=()=>5000;h.start();
    h.notify("item.completed",{type:"tool_end",toolCallId:"tool",result:"done"});
    expect(h.state().visibleEndedAt).toBe(2000);
-   const paints=h.paints();h.tick();expect(h.elapsed()).toBe("4秒");
-   Date.now=()=>6000;h.tick();expect(h.elapsed()).toBe("5秒");expect(h.paints()).toBe(paints);
+   const paints=h.paints();h.tick();expect(h.clock()).toBe(5000);
+   Date.now=()=>6000;h.tick();expect(h.clock()).toBe(6000);expect(h.paints()).toBe(paints);
    h.notify("turn.completed",undefined);expect(h.state()).toMatchObject({active:false,endedAt:2000});
-   Date.now=()=>9000;h.tick();expect(h.elapsed()).toBe("5秒");
+   Date.now=()=>9000;h.tick();expect(h.clock()).toBe(9000);expect(h.state().endedAt).toBe(2000);
   } finally {Date.now=realNow;}
  });
  it("does not settle the active clock for another session or an old turn",()=>{

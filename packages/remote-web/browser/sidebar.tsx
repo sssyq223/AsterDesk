@@ -68,7 +68,7 @@ export function renderSidebar(element: HTMLElement, props: Props) {
   flushSync(() => root.render(<Sidebar {...props}/>));
 }
 
-export { renderTranscript, renderInteractions, clearTranscript } from "./transcript";
+export { renderTranscript, renderInteractions, clearTranscript, getTranscriptClock, updateTranscriptClock, elapsedSeconds } from "./transcript";
 export { renderQueuedPrompts } from "./queued-prompts";
 export { sessionActivityPreview } from "./session-preview";
 /* The mobile client's own script is a template string, so anything it calls at

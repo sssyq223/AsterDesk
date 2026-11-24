@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
 import { createRoot, type Root } from "react-dom/client";
@@ -36,13 +36,26 @@ function mount(element: HTMLElement, node: ReactNode) {
 export function clearTranscript(element: HTMLElement) {
  const root = roots.get(element); if (root) { flushSync(() => root.unmount()); roots.delete(element); }
 }
+// The page header and the live turn label consume one clock snapshot.
+let transcriptNow = Date.now();
+const clockListeners = new Set<() => void>();
+export function getTranscriptClock() { return transcriptNow; }
+export function elapsedSeconds(ms: number) { return Math.max(0, Math.ceil(ms / 1000)); }
+export function updateTranscriptClock(now: number) {
+ if (now === transcriptNow) return;
+ transcriptNow = now;
+ flushSync(() => clockListeners.forEach(listener => listener()));
+}
+function subscribeTranscriptClock(listener: () => void) {
+ clockListeners.add(listener);
+ return () => { clockListeners.delete(listener); };
+}
 function Chevron() { return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>; }
 function Clock({ state }: { state: TurnState }) {
- const [now, setNow] = useState(Date.now);
- useEffect(() => { setNow(Date.now()); if (!state.active) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.active, state.startedAt]);
+ const now = useSyncExternalStore(subscribeTranscriptClock, getTranscriptClock, getTranscriptClock);
  return <>用时{elapsed(Math.max(0, (state.active ? now : state.endedAt) - state.startedAt))}</>;
 }
-function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function elapsed(ms: number) { const seconds = elapsedSeconds(ms); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
 function ProviderWaiting({ since }: { since: number }) {
  const [now, setNow] = useState(Date.now);
  useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [since]);
@@ -172,6 +185,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  </section>;
 }
 export function renderTranscript(element: HTMLElement, props: Props) {
+ updateTranscriptClock(Date.now());
  mount(element, <>{props.hasMoreHistory ? <button type="button" className="history-load" disabled={props.loadingHistory} onClick={props.onHistory}>{props.loadingHistory ? '正在加载…' : '加载更早消息'}</button> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
 }
 
