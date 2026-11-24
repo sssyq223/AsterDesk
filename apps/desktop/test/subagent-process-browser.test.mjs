@@ -30,6 +30,7 @@ import {createInstance} from ${modulePath(require.resolve('i18next'))};
 import {I18nextProvider} from ${modulePath(require.resolve('react-i18next'))};
 import {SubagentTranscript} from ${modulePath(join(root, 'src/features/chat/transcript/SubagentTranscript.tsx'))};
 import {useAppStore} from ${modulePath(join(root, 'src/stores/app-store.ts'))};
+import {api} from ${modulePath(join(root, 'src/lib/api.ts'))};
 import {zhCN} from ${modulePath(join(root, '../../packages/i18n/src/locales/zh-CN/index.ts'))};
 ` + String.raw`
 const checks=[],samples=[];
@@ -76,6 +77,16 @@ window.resultPromise=(async()=>{
  check([...processBody().querySelectorAll('.tool-activity-group')].every(element=>!element.checkVisibility()),'completed tools are hidden');
  check(document.querySelectorAll('[data-message-id="answer"]').length===1,'conclusion appears once');
  check(visibleText().includes('最终结论'),'conclusion remains readable');
+ const pathLink=document.querySelector('[data-message-id="answer"] .chat-markdown-file-link');
+ check(pathLink?.textContent==='report.md','delegate file reference displays only its name');
+ check(pathLink.title===path,'file hover retains complete target path');
+ const priorResolve=api.fsResolveRef,priorOpen=useAppStore.getState().openFileInWorkPanel;
+ let resolvedPath,openedPath;
+ api.fsResolveRef=async raw=>{resolvedPath=raw;return {match:{root:'scratch',absolutePath:raw}}};
+ useAppStore.setState({openFileInWorkPanel:raw=>{openedPath=raw}});
+ pathLink.click();await new Promise(resolve=>setTimeout(resolve,0));
+ check(resolvedPath===path&&openedPath===path,'file click opens full target in work-panel preview');
+ api.fsResolveRef=priorResolve;useAppStore.setState({openFileInWorkPanel:priorOpen});
  toggle();await frame();await frame();
  check(header().getAttribute('aria-expanded')==='true','click expands process');
  check(processBody().innerText.includes('中间进展'),'expansion reveals intermediate messages');

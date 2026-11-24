@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  decodeLocalFileHref,
   fileDirOf,
   getToolPreviewTarget,
   isHttpUrl,
@@ -209,6 +210,45 @@ test("linkifyMdastTree turns bare paths into links and skips code", () => {
   assert.equal(tree.children[1].url, "apps/desktop/src/App.tsx");
   assert.equal(tree.children[1].children[0].type, "inlineCode");
   assert.equal(tree.children[2].children[0].type, "text");
+});
+
+test("file references use compact names while retaining full targets, line refs and source spans", () => {
+  const windows = String.raw`C:\Users\LENOVO\.asterdesk\scratch\task\apply-fixes.ps1`;
+  const position = { start: { offset: 0 }, end: { offset: windows.length + 2 } };
+  const tree = { type: "root", children: [
+    { type: "inlineCode", value: windows, position },
+    { type: "text", value: "See src/runtime.test.ts:42-51 and https://example.com/report.md" },
+    { type: "inlineCode", value: "powershell -File " + windows },
+    { type: "code", value: windows, lang: "powershell" },
+  ] };
+  linkifyMdastTree(tree, ROOT);
+  assert.equal(tree.children[0].children[0].value, "apply-fixes.ps1");
+  assert.equal(tree.children[0].children[0].position, position);
+  assert.equal(decodeLocalFileHref(tree.children[0].url), windows);
+  const file = tree.children.find(node => node.url === "src/runtime.test.ts");
+  assert.equal(file.children[0].value, "runtime.test.ts:42-51");
+  const http = tree.children.find(node => node.url === "https://example.com/report.md");
+  assert.equal(http.children[0].value, "https://example.com/report.md");
+  assert.equal(tree.children.at(-2).value, "powershell -File " + windows);
+  assert.equal(tree.children.at(-1).value, windows);
+  for (const ext of ["ps1", "psm1", "psd1"]) {
+    assert.equal(resolvePreviewTarget(`scripts/module.${ext}`, ROOT)?.kind, "file");
+  }
+});
+
+test("explicit file links shorten path labels but preserve authored descriptions", () => {
+  const links = [
+    { type: "link", url: "src/runtime.test.ts:42", children: [{ type: "text", value: "src/runtime.test.ts:42" }] },
+    { type: "link", url: "src/runtime.test.ts", children: [{ type: "inlineCode", value: "src/runtime.test.ts" }] },
+    { type: "link", url: "src/runtime.test.ts", children: [{ type: "text", value: "测试报告" }] },
+    { type: "link", url: "https://example.com/src/runtime.test.ts", children: [{ type: "text", value: "src/runtime.test.ts" }] },
+    { type: "link", url: "src/other.test.ts", children: [{ type: "text", value: "src/runtime.test.ts" }] },
+  ];
+  linkifyMdastTree({ type: "root", children: links }, ROOT);
+  assert.deepEqual(links.map(node => node.children[0].value), [
+    "runtime.test.ts:42", "runtime.test.ts", "测试报告", "src/runtime.test.ts", "src/runtime.test.ts",
+  ]);
+  assert.equal(links[0].url, "src/runtime.test.ts:42");
 });
 
 test("linkifyMdastTree ignores a missing tree instead of reading type", () => {

@@ -26,7 +26,7 @@ const KNOWN_EXTS = new Set([
   "bash", "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h",
   "cpp", "hpp", "cs", "php", "vue", "svelte", "xml", "ini", "cfg", "conf",
   "env", "lock", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf",
-  "csv", "tsv", "log",
+  "csv", "tsv", "log", "ps1", "psm1", "psd1",
 ]);
 
 const KNOWN_BARE_NAMES = new Set([
@@ -442,7 +442,7 @@ export type ChatTextSegment =
 // run stops at whitespace, quotes, and the punctuation that ends a sentence,
 // and a trailing dot is trimmed below so `...done.` keeps its period.
 const SCAN_RE =
-  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
+  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
 
 /**
  * Split plain chat text (user messages) into literal runs and previewable
@@ -519,6 +519,24 @@ export function linkifyMdastTree(
 ): void {
   walk(tree, false);
 
+  function compactLabel(value: string): string {
+    const normalized = value.replaceAll("\\", "/");
+    return normalized.slice(normalized.lastIndexOf("/") + 1);
+  }
+
+  function compactExplicitLabel(node: MdastNode): void {
+    if (node.children?.length !== 1) return;
+    const label = node.children[0];
+    if ((label.type !== "text" && label.type !== "inlineCode") || !label.value) return;
+    const destination = decodeLocalFileHref(node.url) ?? node.url;
+    const target = destination ? resolvePreviewTarget(destination, root, baseDir) : null;
+    const labelTarget = resolvePreviewTarget(label.value, root, baseDir);
+    if (target?.kind === "file" && labelTarget?.kind === "file" &&
+      target.path.replaceAll("\\", "/") === labelTarget.path.replaceAll("\\", "/")) {
+      label.value = compactLabel(label.value);
+    }
+  }
+
   function walk(node: MdastNode | null | undefined, skip: boolean) {
     if (!node || typeof node.type !== "string") return;
     const nextSkip = skip || SKIP_MDAST.has(node.type);
@@ -528,6 +546,7 @@ export function linkifyMdastTree(
       if (!child || typeof child.type !== "string") continue;
       if (child.type === "link" || child.type === "image" || child.type === "definition") {
         encodeLocalLinkNode(child, source);
+        if (!nextSkip && child.type === "link") compactExplicitLabel(child);
       }
       // Inline code that holds nothing but a path is a file reference, not
       // code: assistants wrap paths in backticks to keep them intact, and the
@@ -540,7 +559,9 @@ export function linkifyMdastTree(
         if (code && !/\s/.test(code)) {
           const target = resolvePreviewTarget(code, root, baseDir);
           if (target) {
-            next.push({ type: "link", url: hrefForTarget(target), children: [child] });
+            next.push({ type: "link", url: hrefForTarget(target), children: [
+              target.kind === "file" ? { ...child, value: compactLabel(code) } : child,
+            ] });
             continue;
           }
         }
@@ -559,7 +580,7 @@ export function linkifyMdastTree(
           next.push({
             type: "link",
             url: hrefForTarget(segment.target),
-            children: [{ type: "text", value: segment.text }],
+            children: [{ type: "text", value: segment.target.kind === "file" ? compactLabel(segment.text) : segment.text }],
           });
         }
         continue;
