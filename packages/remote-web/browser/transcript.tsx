@@ -114,7 +114,7 @@ function Activity({ items, liveThought, props }: { items: MobileActivityItem<Mes
  const label = running ? runningTools.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
   : [...new Set(presentations.map(tool => tool.label))].join('、');
  return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
-  header={<><span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span>{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
+  header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
   {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} />
    : showThinking ? <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} /> : null)}
   {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
