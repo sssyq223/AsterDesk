@@ -45,7 +45,6 @@ export function AppShell() {
     activeSessionId,
     subagentPanel,
     subagentPanelOpen,
-    closeSubagentPanel,
     workPanelOpen,
     searchOpen,
     setSearchOpen,
@@ -247,7 +246,6 @@ export function AppShell() {
                 finishWorkPanelExit(workPanelExitGeneration.current)
               }
               subagentPanel={subagentPanelOpen ? subagentPanel : null}
-              onCloseSubagentPanel={closeSubagentPanel}
               containerWidth={shellWidth}
               sidebarWidth={sidebarWidth}
               sidebarCollapsed={sidebarCollapsed}

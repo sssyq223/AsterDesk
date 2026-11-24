@@ -208,7 +208,6 @@ export function WorkPanel({
   exiting = false,
   onExitAnimationEnd,
   subagentPanel = null,
-  onCloseSubagentPanel,
   containerWidth = 0,
   sidebarCollapsed = false,
   sidebarExiting = false,
@@ -229,7 +228,6 @@ export function WorkPanel({
   onExitAnimationEnd?: () => void;
   /** Temporarily replaces the resource body with the selected subagent detail. */
   subagentPanel?: SubagentPanelSelection | null;
-  onCloseSubagentPanel?: () => void;
   /** Current renderer shell width used for the three-column budget. */
   containerWidth?: number;
   /** Sidebar state is part of the shared shell budget. */
@@ -1044,17 +1042,7 @@ export function WorkPanel({
             )}
           </div>
           <div className="work-panel-actions no-drag">
-            {subagentPanel && onCloseSubagentPanel ? (
-              <TooltipButton
-                type="button"
-                className="work-panel-subagent-back"
-                tooltip={t("panel.subagentClose")}
-                ariaLabel={t("panel.subagentClose")}
-                onClick={onCloseSubagentPanel}
-              >
-                <IconChevronLeft size={15} />
-              </TooltipButton>
-            ) : (
+            {!subagentPanel && (
               <TooltipButton
                 ref={newTabButtonRef}
                 type="button"

@@ -72,11 +72,10 @@ test("the side panel re-finds live rows instead of storing a stale render snapsh
 
 test("the work-panel dock hosts subagent details without creating a resource tab", () => {
   assert.match(workPanelSource, /subagentPanel\?: SubagentPanelSelection \| null/);
-  assert.match(workPanelSource, /onCloseSubagentPanel\?: \(\) => void/);
   assert.match(workPanelSource, /\{subagentPanel \? \(/);
   assert.match(workPanelSource, /<SubagentPanel selection=\{subagentPanel\} \/>/);
   assert.match(workPanelSource, /!subagentPanel && activeTab\?\.kind === "review"/);
-  assert.match(workPanelSource, /subagentPanel && onCloseSubagentPanel/);
+  assert.doesNotMatch(workPanelSource, /onCloseSubagentPanel|work-panel-subagent-back/);
   assert.match(appSource, /const subagentPanelOpen = Boolean\(/);
   assert.match(appSource, /page === "chat"/);
   assert.match(appSource, /page !== "chat" \|\| subagentPanel\.sessionId !== activeSessionId/);

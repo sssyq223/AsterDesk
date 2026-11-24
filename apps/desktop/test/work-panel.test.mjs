@@ -257,7 +257,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(panelSource, /data-work-panel-launcher-item=\{item\.id\}/);
   assert.doesNotMatch(panelSource, /aria-haspopup|work-panel-new-menu|role="menuitemradio"/);
   assert.match(panelSource, /role="tabpanel"/);
-  assert.match(panelSource, /className="work-panel-subagent-back"/);
+  assert.doesNotMatch(panelSource, /work-panel-subagent-back/);
   assert.match(panelSource, /IconChevronLeft/);
   // Reopening an already-open plugin view must reuse its tab so the browser
   // keeps its location instead of being replaced by a blank singleton.

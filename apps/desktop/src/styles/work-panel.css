@@ -453,24 +453,6 @@
   -webkit-app-region: no-drag;
 }
 
-.work-panel-subagent-back {
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-md);
-  color: var(--ds-text-secondary);
-  transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
-    color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.work-panel-subagent-back:hover {
-  background: var(--ds-bg-hover);
-  color: var(--ds-text-primary);
-}
 
 /* Preview mode: the panel takes MainChat's width as well, so the divider has no
    second column to trade width with and the dock fills its flex row. */
