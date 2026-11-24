@@ -163,6 +163,48 @@ export async function assertMobileTranscriptRendering(script) {
       const settled = render([], {turnState:{active:false,providerWaiting:{since:2000}}});
       assert.doesNotMatch(settled, /等待模型响应|run-activity-indicator/);
     } finally { Date.now = realNow; }
+    // Execute the shipped LAN/Relay event adapter and render its real React output.
+    for (const mode of ['lan', 'relay']) {
+      const runtime = new Function(
+        mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=") +
+        "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;const clearInterval=()=>{},renderTranscript=()=>{},renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
+        mobileSection(script, 'function messageText(', 'function formatElapsed(') +
+        mobileSection(script, 'function envelopeTime(', 'function startTimer(') +
+        mobileSection(script, 'function finishTimer(', 'function rpc(') +
+        ";return {notify(kind,event,at=2000){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(at).toISOString(),payload:{event}})},messages:()=>[...transcript.values()],state:()=>turnState};"
+      )();
+      const markup = () => render(runtime.messages(), {turnState:runtime.state(),preferences:{expandTools:true}});
+      runtime.notify('item.started',{type:'tool_start',toolCallId:'write',toolName:'Write',args:{path:'src/file.ts'}});
+      runtime.notify('item.completed',{type:'tool_end',toolCallId:'write',result:'done'});
+      runtime.notify('item.started',{type:'tool_start',toolCallId:'process',toolName:'Process',args:{action:'start',command:'pnpm build'}});
+      runtime.notify('item.completed',{type:'tool_end',toolCallId:'process',result:'started'});
+      runtime.notify('item.started',{type:'tool_start',toolCallId:'bash',toolName:'Bash',args:{command:'pnpm test'}});
+      let live = markup();
+      assert.match(live,/tool-activity-group[^"\n]*is-tool-running/, mode+' live shared style');
+      assert.match(live,/tool-row status-running is-tool-running/, mode+' live row');
+      assert.match(live,/tool-row-state is-running" role="status">运行中/);
+      const heading = live.match(/<div class="tool-activity-group[^"]*"><button[^>]*class="tool-activity-header"[^>]*>([\s\S]*?)<\/button>/)?.[1];
+      assert.ok(heading?.includes('正在运行命令') && heading.includes('pnpm test'),mode+' current operation and detail stay visible');
+      assert.ok(!heading.includes('已写入文件') && !heading.includes('已启动后台进程'),mode+' old labels cannot hide the live command');
+      runtime.notify('tool.progress',{type:'tool_update',toolCallId:'bash',partialResult:'still running'},5000);
+      assert.match(markup(),/tool-row-state is-running" role="status">运行中/);
+      runtime.notify('item.completed',{type:'tool_end',toolCallId:'bash',result:'passed'},6000);
+      const completed = markup();
+      assert.doesNotMatch(completed,/is-tool-running|tool-row-state is-running/);
+      assert.match(completed,/已写入文件、已启动后台进程、已运行命令/);
+      const realNow = Date.now;
+      try {
+        Date.now=()=>11000;
+        assert.match(markup(),/用时10秒/,'completed tool does not freeze an active turn at six seconds');
+        Date.now=()=>12000;
+        assert.match(markup(),/用时11秒/);
+        runtime.notify('item.completed',{type:'message_end',message:{id:'final-live',role:'assistant',content:'done',createdAt:new Date(12000).toISOString()}},12000);
+        runtime.notify('turn.completed',undefined,13000);
+        Date.now=()=>20000;
+        assert.match(markup(),/用时11秒/,'settled turns preserve the final visible output boundary');
+        assert.doesNotMatch(markup(),/用时19秒/);
+      } finally { Date.now=realNow; }
+    }
     const start = "2026-09-30T10:30:00";
     const at = seconds => new Date(new Date(start).getTime() + seconds * 1000).toISOString();
     const row = (id, role, text, extra = {}) => ({ id, role, text, status: "complete", createdAt: at(0), ...extra });
@@ -213,7 +255,10 @@ export async function assertMobileTranscriptRendering(script) {
     assert.doesNotMatch(processHtml, /调用工具|PRIVATE_PROCESS_ID|<pre>/, "raw payloads remain behind the individual disclosure");
     const mixedProcess = render([request, processStart, { ...processLogs, toolStatus: "running" }], { turnState: { active: true }, preferences: { expandTools: true } });
     assert.match(mixedProcess, /class="tool-activity-icon"[^>]*><svg[^>]*lucide-wrench/, "the wrench remains visible while the batch is running");
-    assert.match(mixedProcess, /已启动后台进程、正在读取进程日志/, "a live batch preserves the completed action's tense");
+    const mixedHeading = mixedProcess.match(/<div class="tool-activity-group[^"]*"><button[^>]*>([\s\S]*?)<\/button>/)?.[1];
+    assert.match(mixedHeading, /正在读取进程日志/, "the current operation leads the live batch");
+    assert.doesNotMatch(mixedHeading, /已启动后台进程/, "completed actions remain in details, not ahead of current work");
+    assert.match(mixedProcess, /data-message-id="process-start"[^>]*[\s\S]*?aria-label="已启动后台进程"/, "completed detail retains its completed tense");
     assert.doesNotMatch(mixedProcess, /正在工作|turn-process-phase/, "active tools do not add a redundant runtime status line");
     const genericWorking = render([request, { ...processLogs, toolStatus: "running" }], { turnState: { active: true, status: "正在工作" } });
     assert.doesNotMatch(genericWorking, /正在工作|turn-process-phase/, "explicit generic status is hidden while tool activity remains visible");
@@ -234,15 +279,19 @@ export async function assertMobileTranscriptRendering(script) {
     assert.equal((separated.match(/class="tool-activity-group/g) || []).length, 2, "only consecutive tools share a disclosure");
     assert.match(separated, /4 个步骤/);
 
-    const live = render([request, tool("running", 1, { toolStatus: "running" }), { ...final, status: "streaming" }], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000 } });
-    ordered(live, ['class="turn-process', "用时2秒", "正在运行命令", "FINAL_ANSWER"]);
-    assert.doesNotMatch(live, /class="message-meta-sideask"/, "streaming replies cannot start Side Ask");
-    const frozen = render(messages, { turnState: { startedAt: 1000, endedAt: 3000, visibleEndedAt: 3000 } });
-    assert.match(frozen, /用时2秒/, "recorded visible completion wins over history duration");
-    const compacting = render([], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000, status: "正在压缩上下文…", activity: "compaction" } });
-    assert.match(compacting, /正在压缩上下文…/);
-    assert.match(compacting, /用时2秒/);
-    assert.match(render(messages, { turnState: { startedAt: 1000, endedAt: 3000, status: "上下文压缩完成", activity: "compaction" } }), /用时2秒/);
+    const clockNow = Date.now;
+    try {
+      Date.now=()=>5000;
+      const live = render([request, tool("running", 1, { toolStatus: "running" }), { ...final, status: "streaming" }], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000 } });
+      ordered(live, ['class="turn-process', "用时4秒", "正在运行命令", "FINAL_ANSWER"]);
+      assert.doesNotMatch(live, /class="message-meta-sideask"/, "streaming replies cannot start Side Ask");
+      const frozen = render(messages, { turnState: { startedAt: 1000, endedAt: 3000, visibleEndedAt: 3000 } });
+      assert.match(frozen, /用时2秒/, "recorded visible completion wins over history duration");
+      const compacting = render([], { turnState: { active: true, startedAt: 1000, visibleEndedAt: 3000, status: "正在压缩上下文…", activity: "compaction" } });
+      assert.match(compacting, /正在压缩上下文…/);
+      assert.match(compacting, /用时4秒/, "active compaction also uses the live clock");
+      assert.match(render(messages, { turnState: { startedAt: 1000, endedAt: 3000, status: "上下文压缩完成", activity: "compaction" } }), /用时2秒/);
+    } finally { Date.now=clockNow; }
     for (const status of ["已停止", "发送失败"]) {
       const interrupted = render(messages, { turnState: { status } });
       ordered(interrupted, ['class="turn-process', "PROGRESS", "FINAL_ANSWER"]);

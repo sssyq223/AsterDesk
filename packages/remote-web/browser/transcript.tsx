@@ -37,8 +37,8 @@ export function clearTranscript(element: HTMLElement) {
 function Chevron() { return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>; }
 function Clock({ state }: { state: TurnState }) {
  const [now, setNow] = useState(Date.now);
- useEffect(() => { if (!state.active) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.active]);
- return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
+ useEffect(() => { setNow(Date.now()); if (!state.active) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.active, state.startedAt]);
+ return <>用时{elapsed(Math.max(0, (state.active ? now : state.endedAt) - state.startedAt))}</>;
 }
 function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
 function ProviderWaiting({ since }: { since: number }) {
@@ -97,16 +97,20 @@ function ToolDetails({ message }: { message: Message }) {
  const presentation = mobileToolPresentation(message);
  // Remote clients do not load third-party favicons from tool results.
  const iconTool = { toolName: message.toolName, toolArgs: message.toolArgs };
- return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={presentation.label} detailsId={'tool-' + message.id}
-   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
+ return <ToolRowView className={`tool-row status-${presentation.running ? 'running' : message.isError ? 'error' : message.toolStatus || 'success'}${presentation.running ? ' is-tool-running' : ''}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={presentation.label} detailsId={'tool-' + message.id}
+   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
 function Tools({ messages, props }: { messages: Message[]; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
- const running = messages.some(m => m.toolStatus === 'running' || m.status === 'streaming');
- const labels = [...new Set(messages.map(message => mobileToolPresentation(message).label))];
- return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
-  header={<><span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span><SharedChatView kind="activity" label={labels.join('、')} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
+ const presentations = messages.map(mobileToolPresentation);
+ const runningTools = presentations.filter(tool => tool.running).reverse();
+ const running = runningTools.length > 0;
+ // Put current operations first so completed labels cannot clip them on a phone.
+ const label = running ? runningTools.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
+  : [...new Set(presentations.map(tool => tool.label))].join('、');
+ return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active is-tool-running' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
+  header={<><span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span><SharedChatView kind="activity" label={label} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
   {messages.map(message => <ToolDetails key={message.id} message={message} />)}
  </ActivityGroupView>;
 }

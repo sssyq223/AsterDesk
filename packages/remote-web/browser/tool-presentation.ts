@@ -44,7 +44,7 @@ const browserLabels = {
 type ToolMessage = { toolName?: string; toolArgs?: unknown; toolStatus?: string; status?: string };
 
 /** Use the desktop's action parsers and summary rules without a desktop store. */
-export function mobileToolPresentation(message: ToolMessage): { label: string; summary: string } {
+export function mobileToolPresentation(message: ToolMessage): { label: string; summary: string; running: boolean } {
   const { toolName, toolArgs } = message;
   const running = message.toolStatus === "running" || message.status === "streaming";
   const process = getProcessToolAction(toolName, toolArgs);
@@ -65,5 +65,5 @@ export function mobileToolPresentation(message: ToolMessage): { label: string; s
   }
   const summary = process || bash || session || browser || getToolSummaryKey(toolName, args)
     ? getToolSummary(toolName, args) : "";
-  return { label, summary };
+  return { label, summary, running };
 }
