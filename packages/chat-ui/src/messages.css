@@ -3546,9 +3546,18 @@
   justify-content: center;
 }
 
+/* Tool disclosures keep their collapse hit area without a visible rail.
+   Thinking disclosures retain their own chrome; keyboard focus remains visible. */
+.tool-activity-body > .disclosure-collapse-rail,
+.tool-row:not(.thinking) > .tool-row-body > .disclosure-collapse-rail {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .disclosure-collapse-rail:focus-visible {
   opacity: 1;
-  outline: 2px solid var(--ds-focus);
+  outline: 2px solid var(--ds-text-primary, var(--text));
   outline-offset: 1px;
 }
 
