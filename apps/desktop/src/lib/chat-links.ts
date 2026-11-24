@@ -64,6 +64,8 @@ function leafName(path: string): string {
 }
 
 function isLikelyFilePath(path: string): boolean {
+  // Ellipses in prose abbreviate a name; they are not evidence of a file target.
+  if (/(?:\.{3,}|…)/u.test(path)) return false;
   // A Windows path arrives with `\`, so the leaf and the "has a separator"
   // test both have to read either separator; otherwise `C:\...\x.cmd` looked
   // like a single bare name and failed the extension allowlist.
@@ -459,6 +461,10 @@ export function splitChatText(
   for (const match of text.matchAll(SCAN_RE)) {
     const raw = match[0];
     const start = match.index ?? 0;
+    // A scan can start after an ellipsis or inside its remaining path tail.
+    // Keep that entire abbreviated token literal rather than linking a suffix.
+    const prefix = text.slice(Math.max(0, start - 512), start).match(/[^\s<>"'()[\]{}，。；：！？、,;!?]*$/u)?.[0] ?? "";
+    if (!isHttpUrl(raw) && /(?:\.{3,}|…)/u.test(prefix + raw)) continue;
     // A path ends a sentence as often as not (`...\Reset-Assistant.cmd.`), and
     // the scan is greedy, so the period lands inside the token and the whole
     // reference then fails to resolve. Retry once without the punctuation and

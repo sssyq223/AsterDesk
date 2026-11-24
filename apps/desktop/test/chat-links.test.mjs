@@ -236,6 +236,46 @@ test("file references use compact names while retaining full targets, line refs 
   }
 });
 
+test("abbreviated file names stay literal instead of opening an unrelated file or folder picker", () => {
+  const refs = [
+    "..._backup_before_fix2_20261123_231614.json",
+    "…_backup_before_fix2_20261123_231614.json",
+    "for循环…_backup.json", ".../backup.json", "…/backup.json",
+    "src/.../backup.json", "src/…/backup.json",
+    String.raw`C:\ComfyUI\...\backup.json`,
+  ];
+  for (const ref of refs) {
+    assert.equal(parseFileRef(ref), null, ref);
+    assert.equal(resolvePreviewTarget(ref, ROOT), null, ref);
+    assert.equal(resolvePreviewTarget(`@"${ref}"`, ROOT), null, ref);
+    const text = `备份 ${ref}，请保留原文。`;
+    assert.deepEqual(splitChatText(text, ROOT), [{ kind: "text", text }], ref);
+    const tree = { type: "root", children: [{ type: "inlineCode", value: ref }] };
+    linkifyMdastTree(tree, ROOT);
+    assert.deepEqual(tree.children, [{ type: "inlineCode", value: ref }], ref);
+  }
+  for (const separator of ["，", ",", "；"]) {
+    const mixed = splitChatText(`备份 ..._backup.json${separator}src/report.json`, ROOT);
+    assert.deepEqual(mixed.filter(s => s.kind === "target").map(s => s.target.path), ["src/report.json"]);
+  }
+  for (const ref of ["./backup.json", "../backup.json", ".hidden.json", "backup.v2.json"]) {
+    assert.equal(parseFileRef(ref), ref);
+  }
+  const http = "https://example.com/.../backup.json";
+  assert.deepEqual(resolvePreviewTarget(http, ROOT), { kind: "url", url: http });
+  assert.equal(splitChatText(http, ROOT)[0].target.url, http);
+});
+
+test("an abbreviated link label keeps its explicit complete destination", () => {
+  const path = String.raw`D:\ComfyUI\workflows\for循环提示词批量出图v1_backup_before_fix2_20261123_231614.json`;
+  const tree = { type: "root", children: [{
+    type: "link", url: path, children: [{ type: "text", value: "..._backup.json" }],
+  }] };
+  linkifyMdastTree(tree, ROOT);
+  assert.equal(decodeLocalFileHref(tree.children[0].url), path);
+  assert.equal(tree.children[0].children[0].value, "..._backup.json");
+});
+
 test("explicit file links shorten path labels but preserve authored descriptions", () => {
   const links = [
     { type: "link", url: "src/runtime.test.ts:42", children: [{ type: "text", value: "src/runtime.test.ts:42" }] },

@@ -1465,6 +1465,17 @@ Project drag/drop follows these patterns:
   where it resolved (ADR 0262). A tool surface therefore picks no destination of
   its own, and a reference it cannot resolve reports itself instead of opening a
   panel.
+- Automatic file-link detection in user and assistant prose (including a
+  backticked path) leaves names containing ASCII `...` or Unicode `…` literal.
+  These abbreviations do not identify a file; the remaining suffix must not
+  become a separate link, preview tooltip, or request to choose a base folder.
+  Normal `./` and `../` references retain their existing completion behavior.
+  An explicitly authored Markdown link with a complete destination remains
+  openable even when its visible label is abbreviated. Agent file-reference
+  guidance requires `[filename](<complete path>)`, using a known absolute or
+  workspace-relative destination without omitted segments or invented paths.
+  This display rule does not change stored messages, allowed roots, or the
+  existing recovery flow for genuine unresolved relative references.
 
 ### 8a.3 Keyboard while open
 

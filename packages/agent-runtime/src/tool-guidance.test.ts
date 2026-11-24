@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandShellOption } from "@asterdesk/shared";
-import { commandShellGuidance, commandShellToolDescription } from "./tool-guidance.js";
+import { commandShellGuidance, commandShellToolDescription, fileLocationGuidance } from "./tool-guidance.js";
 
 describe("shell guidance follows the delegate's actual tools", () => {
   const shell: CommandShellOption = {
@@ -33,5 +33,19 @@ describe("shell guidance follows the delegate's actual tools", () => {
       expect(prompt).toContain("report that prerequisite to the main agent");
       expect(prompt).toContain("do not attempt WMI");
     }
+  });
+});
+
+
+describe("file references preserve their real destinations", () => {
+  it.each([undefined, "C:/scratch/session"])("guides main agents and delegates without requiring a scratch path: %s", (scratchDir) => {
+    const prompt = fileLocationGuidance(scratchDir);
+    expect(prompt).toContain("[filename](<complete path>)");
+    expect(prompt).toContain("exact known absolute or workspace-relative path");
+    expect(prompt).toContain("Only the visible label may be shortened");
+    expect(prompt).toContain("never replace any part of the destination with ... or an ellipsis");
+    expect(prompt).toContain("never invent a path");
+    expect(prompt).toContain("If the full path is unknown, explain that");
+    expect(prompt).toContain("requires permission unless the effective mode is Auto");
   });
 });

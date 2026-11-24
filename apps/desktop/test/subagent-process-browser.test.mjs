@@ -40,6 +40,8 @@ const root=createRoot(document.getElementById('root'));
 const row=(id,role,content,second=0,extra={})=>({id,role,content,status:'complete',
   createdAt:new Date(Date.parse('2026-11-13T00:00:00Z')+second*1000).toISOString(),parentToolCallId:'call',...extra});
 const path='C:/workspace/'+'long-directory-name/'.repeat(18)+'report.md';
+const abbreviated='..._backup_before_fix2_20261123_231614.json';
+const backupPath='C:/workspace/workflows/for循环提示词批量出图v1_backup_before_fix2_20261123_231614.json';
 const brief=row('task','tool','',0,{toolCallId:'call',toolArgs:{task:'检查布局，完成后保留结论。'}});
 const progress=row('progress','assistant','中间进展：正在核查文件。',2);
 const tools=['Read','Bash','Grep'].map((toolName,i)=>row('tool-'+i,'tool','已完成',5+i,{toolName,
@@ -47,7 +49,9 @@ const tools=['Read','Bash','Grep'].map((toolName,i)=>row('tool-'+i,'tool','已�
 const conclusion='最终结论：已完成验证。\n\n- 长路径：'+String.fromCharCode(96)+path+String.fromCharCode(96)+
   '\n  - 嵌套列表：'+String.fromCharCode(96)+path+String.fromCharCode(96)+
   '\n\n'+String.fromCharCode(96).repeat(3)+'js\n'+('const value = veryLongIdentifier; '.repeat(30))+'\n'+String.fromCharCode(96).repeat(3)+
-  '\n\n| 文件 | 结果 |\n| --- | --- |\n| '+path+' | 通过 |';
+  '\n\n| 文件 | 结果 |\n| --- | --- |\n| '+path+' | 通过 |'+
+  '\n\n旧消息备份：'+String.fromCharCode(96)+abbreviated+String.fromCharCode(96)+
+  '\n\n正确备份：[备份 JSON](<'+backupPath+'>)';
 const answer=row('answer','assistant',conclusion,13,{responseDurationMs:2000});
 let run,active;
 const render=(messages,isActive=false,tasks=[brief])=>{
@@ -86,6 +90,15 @@ window.resultPromise=(async()=>{
  useAppStore.setState({openFileInWorkPanel:raw=>{openedPath=raw}});
  pathLink.click();await new Promise(resolve=>setTimeout(resolve,0));
  check(resolvedPath===path&&openedPath===path,'file click opens full target in work-panel preview');
+ const oldRef=[...document.querySelectorAll('[data-message-id="answer"] code')].find(code=>code.textContent===abbreviated);
+ check(oldRef&&!oldRef.closest('a'),'abbreviated historical JSON reference is not clickable');
+ check(!oldRef.closest('[title]'),'abbreviated JSON does not advertise a preview tooltip');
+ resolvedPath=undefined;openedPath=undefined;oldRef.click();await new Promise(resolve=>setTimeout(resolve,0));
+ check(resolvedPath===undefined&&openedPath===undefined,'clicking abbreviated JSON never requests file resolution');
+ const backupLink=[...document.querySelectorAll('[data-message-id="answer"] .chat-markdown-file-link')].find(link=>link.textContent==='备份 JSON');
+ check(backupLink?.title===backupPath,'named JSON link retains its complete destination');
+ backupLink.click();await new Promise(resolve=>setTimeout(resolve,0));
+ check(resolvedPath===backupPath&&openedPath===backupPath,'named JSON link opens the complete file target');
  api.fsResolveRef=priorResolve;useAppStore.setState({openFileInWorkPanel:priorOpen});
  toggle();await frame();await frame();
  check(header().getAttribute('aria-expanded')==='true','click expands process');

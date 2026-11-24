@@ -44,6 +44,7 @@ export function fileLocationGuidance(scratchDir?: string): string {
     "File locations: keep project/source deliverables in the workspace or the user's specified destination.",
     `Put temporary/intermediate files${scratchDir ? ` in the session scratch directory \`${scratchDir}\`` : " in the session scratch directory when available"}, using absolute paths.`,
     "For standalone reports/images intended to open from chat, use scratch unless the user specifies another destination. Keep workspace deliverables in place; create a scratch preview copy when needed and link its absolute path.",
+    "When referencing a file in a reply, use a Markdown link [filename](<complete path>) with the exact known absolute or workspace-relative path as its destination. Only the visible label may be shortened; never replace any part of the destination with ... or an ellipsis, and never invent a path. If the full path is unknown, explain that rather than presenting an abbreviated name as an openable file.",
     "Scratch persists across turns and is removed when the session is deleted.",
     "Native file tools accept workspace-relative paths or absolute scratch paths. An explicit path outside these roots requires permission unless the effective mode is Auto; do not retry a denied path blindly.",
   ].join(" ");
