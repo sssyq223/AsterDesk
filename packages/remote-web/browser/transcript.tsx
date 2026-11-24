@@ -101,7 +101,7 @@ function ToolDetails({ message }: { message: Message }) {
    header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
-function Activity({ items, liveThought, active, props }: { items: MobileActivityItem<Message>[]; liveThought?: Message; active: boolean; props: Props }) {
+function Activity({ items, liveThought, props }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
  const tools = items.filter(item => item.kind === 'tool');
  const showThinking = props.showThinking === true;
@@ -111,9 +111,9 @@ function Activity({ items, liveThought, active, props }: { items: MobileActivity
  const presentations = tools.map(item => mobileToolPresentation(item.message));
  const runningItems = [...tools].reverse().filter(item => mobileToolPresentation(item.message).running);
  const latestTool = tools[tools.length - 1].message;
- const running = active || runningItems.length > 0;
- const currentTools = runningItems.length ? runningItems.map(item => item.message) : active ? [latestTool] : [];
- const currentPresentations = currentTools.map(message => mobileToolPresentation({ ...message, toolStatus: 'running' }));
+ const running = runningItems.length > 0;
+ const currentTools = runningItems.map(item => item.message);
+ const currentPresentations = currentTools.map(message => mobileToolPresentation(message));
  const mixedActions = new Set(tools.map(item => getToolAction(item.message.toolName))).size > 1;
  const headerTool = currentTools[0] || (mixedActions ? undefined : latestTool);
  const label = running ? currentPresentations.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
@@ -127,7 +127,7 @@ function Activity({ items, liveThought, active, props }: { items: MobileActivity
 }
 function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
  return <>{projectMobileActivityParts(messages, active).map(part => part.kind === 'activity'
-  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} active={active} props={props} /></div>
+  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} /></div>
   : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {

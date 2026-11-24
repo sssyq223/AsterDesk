@@ -190,10 +190,10 @@ export async function assertMobileTranscriptRendering(script) {
       assert.match(markup(),/tool-row-state is-running" role="status">运行中/);
       runtime.notify('item.completed',{type:'tool_end',toolCallId:'bash',result:'passed'},6000);
       const completed = markup();
-      assert.doesNotMatch(completed,/tool-row-state is-running/);
+      assert.doesNotMatch(completed,/is-tool-running|tool-row-state is-running/);
       const completedHeading = completed.match(/<div class="tool-activity-group[^"]*"><button[^>]*class="tool-activity-header"[^>]*>([\s\S]*?)<\/button>/)?.[1];
-      assert.ok(completedHeading?.includes('正在运行命令'), mode+' active turn retains the latest operation after tool completion');
-      assert.doesNotMatch(completedHeading,/已写入文件|已启动后台进程|已运行命令/);
+      assert.match(completedHeading,/已写入文件、已启动后台进程、已运行命令/);
+      assert.doesNotMatch(completedHeading,/正在/);
       const thoughtIdentity={id:'runtime-thought',role:'assistant',content:'',createdAt:new Date().toISOString()};
       runtime.notify('item.delta',{type:'message_update',stream:'delta',message:thoughtIdentity,deltaThinking:'OLD_PREVIEW\n**CURRENT_PREVIEW**'});
       assert.match(markup(),/<strong>CURRENT_PREVIEW<\/strong>/,mode+' first thinking delta is live');
@@ -206,6 +206,11 @@ export async function assertMobileTranscriptRendering(script) {
       runtime.notify('item.started',{type:'tool_start',toolCallId:'next-read',toolName:'Read',args:{path:'next.ts'}});
       assert.doesNotMatch(markup(),/LATER_THOUGHT|CURRENT_PREVIEW|已思考/);
       assert.match(markup(),/正在读取文件/);
+      const activityHeaders = [...markup().matchAll(/<div class="tool-activity-group[^"]*"><button[^>]*class="tool-activity-header"[^>]*>([\s\S]*?)<\/button>/g)].map(match=>match[1]);
+      assert.equal(activityHeaders.length,2,mode+' assistant text separates old tools from the current operation');
+      assert.doesNotMatch(activityHeaders[0],/正在|class="tool-activity-label running"/);
+      assert.match(activityHeaders[0],/已运行命令/);
+      assert.match(activityHeaders[1],/正在读取文件/);
       runtime.notify('item.completed',{type:'tool_end',toolCallId:'next-read',result:'done'},6000);
       const realNow = Date.now;
       try {
