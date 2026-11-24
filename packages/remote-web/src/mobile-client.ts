@@ -495,6 +495,7 @@ const chatView=${chatView.toString()};
 function renderChatView(view){const node=document.createElement(view.tag);node.className=view.className;for(const [key,value] of Object.entries(view.attributes||{}))node.setAttribute(key,value);if(view.text!==undefined)node.textContent=view.text;for(const child of view.children||[])node.appendChild(renderChatView(child));return node}
 
 let sessionSelection=0;
+let sessionLoad=null;
 let creatingConversation=false,newConversationConfig={};
 const NEW_CONVERSATION_DRAFT="__new_conversation__";
 const collaborationLabels={'sessionCollaboration.statusCompleted':'已完成','sessionCollaboration.statusFailed':'执行失败','sessionCollaboration.statusCancelled':'已取消','sessionCollaboration.statusInterrupted':'已中断'};
@@ -853,7 +854,15 @@ function handleSessionEvent(envelope){
   if(envelope.kind==='item.completed'&&event?.type==='compaction_end'){finishCompaction(envelope,event);return}
   if(['item.started','item.delta','item.completed','tool.progress'].includes(envelope.kind)){clearProviderReconnectOnOutput(event,envelope);trackVisibleTurnBoundary(event,envelope);applyMessageEvent(event,envelope.kind==='item.completed'?'complete':'streaming');renderTranscript()}
 }
-function rpc(socket,method,params={}){return new Promise((resolve,reject)=>{if(socket.readyState!==WebSocket.OPEN)return reject(new Error('连接尚未就绪'));const id=rpcId++;pending.set(id,{resolve,reject,socket});void sendSocket(socket,JSON.stringify({jsonrpc:'2.0',id,method,params})).catch(error=>{pending.delete(id);reject(error)})})}
+function rpc(socket,method,params={}){return new Promise((resolve,reject)=>{
+  if(socket.readyState!==WebSocket.OPEN)return reject(new Error('连接尚未就绪'));
+  const id=rpcId++;let timer;
+  const finish=(callback,value)=>{clearTimeout(timer);pending.delete(id);callback(value)};
+  const request={resolve:value=>finish(resolve,value),reject:error=>finish(reject,error),socket};
+  pending.set(id,request);
+  if(['session/attach','session/history','events/subscribe'].includes(method))timer=setTimeout(()=>request.reject(new Error('加载超时，请检查连接后重试')),30000);
+  void sendSocket(socket,JSON.stringify({jsonrpc:'2.0',id,method,params})).catch(request.reject)
+})}
 function call(method,params={}){if(!ws)return Promise.reject(new Error('尚未连接'));return rpc(ws,method,params)}
 function rejectSocketPending(socket,reason){for(const [key,value] of pending){if(value.socket===socket){pending.delete(key);value.reject(reason)}}}
 async function subscribeHost(){if(hostSubscription)return;const result=await call('events/subscribe',{scope:'host'});hostSubscription=result.subscriptionId}
@@ -892,6 +901,9 @@ async function connect(){
           const operation=pending.get(message.id);
           if(operation.socket===socket){pending.delete(message.id);message.error?operation.reject(new Error(message.error.message||JSON.stringify(message.error))):operation.resolve(message.result)}
         }
+        else if(message.id&&message.result?.subscriptionId){
+          void rpc(socket,'events/unsubscribe',{subscriptionId:message.result.subscriptionId}).catch(()=>{})
+        }
         if(message.id&&message.method==='approval/request')enqueueInteraction('approval',message.params||{},message.id);
         if(message.id&&message.method==='input/request')enqueueInteraction('input',message.params||{},message.id);
         if(message.method==='session/event')handleSessionEvent(message.params)
@@ -906,16 +918,26 @@ async function connect(){
         serverCapabilities=initialized.capabilities||{};
         await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));
         if(ws!==socket)return;
+        const reconnecting=$('#pair').hidden;
         setStatus('已连接','connected');$('#pair').hidden=true;$('#app').hidden=false;
         await subscribeHost();await refresh();
         const resume=sessions.find(session=>session.id===currentSession);
-        if(resume)await selectSession(resume,null);else if(currentSession)await clearSelectedSession();else showNewConversation();setView('list');
+        if(resume)await selectSession(resume,null,{openView:false});
+        else{const view=currentView;if(currentSession)await clearSelectedSession();else showNewConversation();setView(reconnecting?view:'list')}
         if(!settled){settled=true;resolve()}
       }catch(error){setStatus('未配对');fail(error);socket.close()}
     }
   })
 }
-async function selectSession(session,element){
+async function selectSession(session,element,options={}){
+  if(options.openView!==false)setDrawer(false);
+  if(sessionLoad?.sessionId===session.id&&sessionLoad.socket===ws&&sessionLoad.selection===sessionSelection)return sessionLoad.promise;
+  const load={sessionId:session.id,socket:ws,promise:null,selection:0};sessionLoad=load;
+  load.promise=loadSelectedSession(session,element).finally(()=>{if(sessionLoad===load)sessionLoad=null});
+  load.selection=sessionSelection;
+  return load.promise
+}
+async function loadSelectedSession(session,element){
   resetSubmittedReading();remoteContextUsage=null;
   saveCurrentDraft();
   const selection=++sessionSelection,socket=ws;
@@ -961,8 +983,11 @@ async function selectSession(session,element){
     const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId:session.id,...(snapshot.cursor?{after:snapshot.cursor}:{})});
     if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
     currentSubscription=subscribed.subscriptionId;
-    $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();setDrawer(false);scrollToLatest()
-  }catch(error){if(isCurrent()){chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error)}}
+    $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
+  }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
+    chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error);
+    const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
+  }}
 }
 function projectLabelFor(session){if(session.projectId){const project=projects.find(item=>item.id===session.projectId);if(project)return project.label}return session.workspaceLabel||'无项目会话'}
 function projectKeyFor(session){return session.projectId||('workspace:'+projectLabelFor(session))}

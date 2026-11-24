@@ -158,7 +158,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /menuOption\(formatModelDisplayName\(model\.label\|\|model\.modelId\)/, "the mobile model menu should use the same display name");
     assert.match(page, /\.message-meta-time\{[^}]*font-variant-numeric:tabular-nums/, "message times should use the quiet desktop metadata treatment");
     assert.match(script, /function scrollRoot\(\)\{return document\.scrollingElement\|\|document\.documentElement\}/, "mobile transcript should scroll the page viewport");
-    assert.match(script, /setDrawer\(false\);scrollToLatest\(\)/, "opening a mobile session should start at its latest message");
+    const selectionStart = script.indexOf("async function selectSession(");
+    const loadStart = script.indexOf("async function loadSelectedSession(", selectionStart);
+    const loadEnd = script.indexOf("function projectLabelFor(", loadStart);
+    assert.ok(selectionStart >= 0 && loadStart > selectionStart && loadEnd > loadStart, "mobile selection and loading functions should be present");
+    assert.match(script.slice(selectionStart, loadStart), /setDrawer\(false\)/, "opening a mobile session should show loading before awaiting the host");
+    const loadSession = script.slice(loadStart, loadEnd);
+    assert.match(loadSession, /syncComposerInset\(\);scrollToLatest\(\)/, "a loaded mobile session should start at its latest message");
+    assert.doesNotMatch(loadSession, /setDrawer\(false\)/, "finishing a load should preserve the page the user is now reading");
     assert.doesNotMatch(script, /chat\.scrollTop=chat\.scrollHeight/, "mobile transcript should not scroll a non-scrollable message element");
     assert.match(
       script,

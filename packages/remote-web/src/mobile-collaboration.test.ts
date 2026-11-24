@@ -122,21 +122,103 @@ describe("remote confirmation transport", () => {
   });
 });
 
-function selectionHarness(transport: (method: string, params: any) => Promise<any>) {
+function selectionHarness(transport: (method: string, params: any) => Promise<any>, mode: "lan" | "relay" = "lan") {
+  const source = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }).match(/<script>([\s\S]*)<\/script>/)![1];
   const nodes = new Map<string, Element>();
   const query = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   query("#sideAskOverlay").hidden = true;
-  return new Function("document", "$", "transport", `${presentation()};${normalizers};
-    const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+  return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
+    const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
-    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
-    ${section("async function completeHistoryTurn(", "async function loadOlderHistory(")}
-    ${section("async function selectSession(", "function projectLabelFor(")}
-    return {selectSession,live:m=>upsertMessage(normalizeMessage(m)),state:()=>({currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState})};`)(documentStub, query, transport);
+    ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
+    ${section("async function selectSession(", "function projectLabelFor(", source)}
+    return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState})};`)(documentStub, query, transport);
 }
+
+function deferred<T = any>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe("mobile session entry", () => {
+  for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: opens immediately and shares repeated clicks while loading`, async () => {
+      const attach = deferred(); let requests = 0;
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") { requests++; return attach.promise; }
+        return { subscriptionId: "sub" };
+      }, mode);
+      const first = api.selectSession({ id: "s", title: "Title" });
+      expect(api.state().view).toBe("chat");
+      expect(api.node("#chat").textContent).toBe("正在加载历史对话…");
+      expect(api.node("#sessionTitle").textContent).toBe("Title");
+      const again = api.selectSession({ id: "s" });
+      expect(requests).toBe(1);
+      api.navigate("settings");
+      attach.resolve({ session: { id: "s" }, snapshot: {} });
+      await Promise.all([first, again]);
+      expect(api.state().view).toBe("settings");
+      expect(api.state().currentSubscription).toBe("sub");
+    });
+    it(`${mode}: background restoration preserves the selected page`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? { snapshot: {} } : { subscriptionId: "sub" }, mode);
+      api.navigate("settings");
+      await api.selectSession({ id: "s" }, null, { openView: false });
+      expect(api.state().view).toBe("settings");
+    });
+    it(`${mode}: disconnect during loading shows the error after invalidating the selection`, async () => {
+      let reject!: (reason: Error) => void;
+      const attach = new Promise((_, fail) => { reject = fail; });
+      const api = selectionHarness(async () => attach, mode);
+      const loading = api.selectSession({ id: "s" });
+      api.disconnect(); reject(new Error("closed")); await loading;
+      expect(api.state().view).toBe("chat");
+      expect(api.node("#chat").textContent).toBe("closed");
+      expect(api.node("#chat").children.at(-1).textContent).toBe("重试");
+    });
+    it(`${mode}: a late subscription from a previous selection is released`, async () => {
+      const subscription = deferred(), started = deferred(); const released: string[] = [];
+      const api = selectionHarness(async (method, params) => {
+        if (method === "session/attach") return { snapshot: {} };
+        if (method === "events/subscribe" && params.sessionId === "old") { started.resolve(null); return subscription.promise; }
+        if (method === "events/unsubscribe") released.push(params.subscriptionId);
+        return { subscriptionId: "new-sub" };
+      }, mode);
+      const old = api.selectSession({ id: "old" }); await started.promise;
+      await api.selectSession({ id: "new" });
+      subscription.resolve({ subscriptionId: "old-sub" }); await old;
+      expect(released).toContain("old-sub");
+      expect(api.state().currentSubscription).toBe("new-sub");
+      expect(api.state().currentSession).toBe("new");
+    });
+    for (const failedMethod of ["session/attach", "session/history", "events/subscribe"]) {
+      it(`${mode}: ${failedMethod} failure is visible and can be retried`, async () => {
+        let failed = true, attempts = 0;
+        const api = selectionHarness(async (method) => {
+          if (method === "session/attach") attempts++;
+          if (method === failedMethod && failed) throw new Error("offline");
+          if (method === "session/attach") return { snapshot: { items: [{ id: "a", role: "assistant" }], hasMoreHistory: true } };
+          if (method === "session/history") return { items: [{ id: "u", role: "user" }], hasMore: false };
+          return { subscriptionId: "sub" };
+        }, mode);
+        await api.selectSession({ id: "s" });
+        expect(api.state().view).toBe("chat");
+        expect(api.node("#chat").textContent).toBe("offline");
+        const retry = api.node("#chat").children.at(-1);
+        expect(retry.textContent).toBe("重试");
+        failed = false; retry.onclick();
+        await api.selectSession({ id: "s" });
+        expect(attempts).toBe(2);
+        expect(api.state().currentSubscription).toBe("sub");
+      });
+    }
+  }
+});
 
 describe("snapshot and subscription recovery", () => {
   it("restores ordinary waiting from attach and clears it on a session switch", async () => {
@@ -209,16 +291,18 @@ describe("snapshot and subscription recovery", () => {
     expect(api.state().currentSessionMeta.id).toBe("new"); expect(api.state().transcript.size).toBe(0);
   });
 
-  it("a completed connection reattaches the selected conversation instead of only listing sessions", async () => {
-    const restored: string[] = [];
-    const sockets: any[] = [];
-    class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
-    const api = new Function("WebSocket", "restore", `let reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[];const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
-      const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{},setView=()=>{},selectSession=async session=>restore(session.id),clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
-      ${section("async function connect(){", "async function selectSession(")}; return {connect};`)(Socket, (id: string) => restored.push(id));
-    const connected = api.connect(); await sockets[0].onopen(); await connected;
-    expect(restored).toEqual(["s"]);
-  });
+  for (const view of ["chat", "list", "settings"]) {
+    it(`reconnect restores the selected session while preserving ${view}`, async () => {
+      const restored: any[] = [], sockets: any[] = [];
+      class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
+      const api = new Function("WebSocket", "restore", "initialView", `let currentView=initialView,reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[];const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
+        const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{currentView='chat'},setView=v=>{currentView=v},selectSession=async(session,element,options)=>{if(options.openView!==false)currentView='chat';restore({id:session.id,options})},clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
+        ${section("async function connect(){", "async function selectSession(")}; return {connect,view:()=>currentView};`)(Socket, (entry: any) => restored.push(entry), view);
+      const connected = api.connect(); await sockets[0].onopen(); await connected;
+      expect(restored).toEqual([{ id: "s", options: { openView: false } }]);
+      expect(api.view()).toBe(view);
+    });
+  }
 });
 
 
