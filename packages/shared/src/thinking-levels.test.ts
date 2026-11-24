@@ -120,8 +120,11 @@ describe("session thinking omit", () => {
     expect(isSessionThinkingLevel("omit")).toBe(true);
     expect(isSessionThinkingLevel("high")).toBe(true);
     expect(isSessionThinkingLevel("turbo")).toBe(false);
-    expect(sessionThinkingMenuLevels(["low", "high"])).toEqual(["omit", "low", "high"]);
-    expect(sessionThinkingMenuLevels([])).toEqual(["off"]);
+    // The composer slider mirrors exactly the levels enabled in Settings:
+    // `omit` is not prepended, because it is not one of those levels.
+    expect(sessionThinkingMenuLevels(["low", "high"])).toEqual(["low", "high"]);
+    expect(sessionThinkingMenuLevels(["off", "low", "medium"])).toEqual(["off", "low", "medium"]);
+    expect(sessionThinkingMenuLevels(["low", "high"])).not.toContain("omit");
     expect(canonicalThinkingLevel("omit")).toBe("off");
     expect(canonicalThinkingLevel("high")).toBe("high");
   });
