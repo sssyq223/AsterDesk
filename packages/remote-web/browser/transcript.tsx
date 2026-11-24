@@ -8,7 +8,7 @@ import { flushSync } from "react-dom";
 import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ProviderReconnectView, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion, ProviderReconnectState } from "@asterdesk/shared";
 import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
-import { formatToolDuration } from "@asterdesk/chat-ui/transcript";
+import { formatToolDuration, getToolAction } from "@asterdesk/chat-ui/transcript";
 import "@asterdesk/chat-ui/messages.css";
 import "@asterdesk/chat-ui/prose.css";
 import "@asterdesk/chat-ui/readability.css";
@@ -111,10 +111,14 @@ function Activity({ items, liveThought, props }: { items: MobileActivityItem<Mes
  const presentations = tools.map(item => mobileToolPresentation(item.message));
  const runningTools = presentations.filter(tool => tool.running).reverse();
  const running = runningTools.length > 0;
+ const latestTool = tools[tools.length - 1].message;
+ const currentTool = [...tools].reverse().find(item => mobileToolPresentation(item.message).running)?.message;
+ const mixedActions = new Set(tools.map(item => getToolAction(item.message.toolName))).size > 1;
+ const headerTool = currentTool || (mixedActions ? undefined : latestTool);
  const label = running ? runningTools.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
   : [...new Set(presentations.map(tool => tool.label))].join('、');
  return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
-  header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
+  header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={headerTool ? { toolName: headerTool.toolName, toolArgs: headerTool.toolArgs } : undefined} /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
   {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} />
    : showThinking ? <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} /> : null)}
   {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
