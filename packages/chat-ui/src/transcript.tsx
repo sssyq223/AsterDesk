@@ -1,3 +1,4 @@
+export { ProviderReconnectView } from "./provider-reconnect.js";
 import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";

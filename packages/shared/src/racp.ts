@@ -407,6 +407,10 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  providerReconnect: Type.Optional(Type.Object({
+    attempt: Type.Integer({ minimum: 1 }),
+    since: Type.Number(),
+  })),
   contextUsage: Type.Optional(Type.Object({
     display: Type.Optional(Type.Union([Type.Literal("used"), Type.Literal("remaining")])),
     contextTokens: Type.Optional(Type.Number({ minimum: 0 })),

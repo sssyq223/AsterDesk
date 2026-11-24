@@ -35,6 +35,8 @@ import {
   RACP_DEFAULT_LIMITS,
   RACP_DEFAULT_POLICY,
   applyMessageUpdate,
+  providerReconnectState,
+  providerOutputClearsReconnect,
   deltaStreamPayloadFits,
   effectiveRemotePermissionMode,
   racpKindForAgentEvent,
@@ -136,6 +138,7 @@ type TurnRecord = RacpTurn & {
 type SessionState = {
   activity?: RacpSession["activity"];
   contextUsage?: RacpSessionSnapshot["contextUsage"];
+  providerReconnect?: RacpSessionSnapshot["providerReconnect"];
   id: string;
   revision: number;
   status: RacpSessionStatus;
@@ -273,6 +276,13 @@ export class AgentHost {
       agentName: envelope.agentName,
     };
 
+    if (!envelope.parentToolCallId && (!turnId || !state.activeTurnId || turnId === state.activeTurnId)) {
+      if (event.type === "status") state.providerReconnect = event.status.isRunning ? providerReconnectState(event.status.activity) : undefined;
+      else if (event.type === "agent_start" ||
+        (state.providerReconnect && providerOutputClearsReconnect(event, state.providerReconnect.since, envelope.ts))) {
+        state.providerReconnect = undefined;
+      }
+    }
     const previousActivity = state.activity;
     if (event.type !== "agent_start" || !envelope.parentToolCallId) {
       state.activity = sessionActivity(state.activity, event,
@@ -874,6 +884,7 @@ export class AgentHost {
       session: this.toRacpSession(resolved, state),
       ...(activeTurn ? { activeTurn: this.toRacpTurn(state, activeTurn) } : {}),
       queuedTurns: this.queue.list(sessionId).map((record) => this.toRacpTurn(state, this.ensureTurn(state, record.id))),
+      ...(state.providerReconnect ? { providerReconnect: state.providerReconnect } : {}),
       ...((page.contextUsage || state.contextUsage) ? { contextUsage: { ...page.contextUsage, ...state.contextUsage } } : {}),
       items: page.items,
       activeItems: [...state.activeItems.values()],
@@ -1017,6 +1028,7 @@ export class AgentHost {
       state.activeTurnId = undefined;
     }
     state.activeItems.clear();
+    state.providerReconnect = undefined;
     state.status = "idle";
     for (const closed of this.approvals.cancelForSession(state.id, state.revision + 1)) {
       this.emit(state, "approval.resolved", closed, outcome.meta);

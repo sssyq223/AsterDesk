@@ -1425,3 +1425,31 @@ describe("AgentHost session activity", () => {
     expect(events.at(-1)).toMatchObject({ kind: "session.activity", payload: { sessionId: "s1", activity: null } });
   });
 });
+
+
+describe("provider reconnect snapshots", () => {
+  const status = (activity?: import('@asterdesk/shared').AgentActivity) => ({sessionId:'s1',isRunning:true,pendingToolConfirmations:0,activity});
+  it("keeps both retry phases for reattach and ignores child or old-turn states", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const retry={phase:'retrying' as const,attempt:1,since:1000};
+    host.ingest(envelope('s1','t',{type:'status',status:status(retry)}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:1,since:1000});
+    host.ingest({...envelope('s1','t',{type:'status',status:status()}),parentToolCallId:'delegate'});
+    host.ingest(envelope('s1','old',{type:'status',status:status()}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:1,since:1000});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',retryAttempt:2,since:2000})}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:2,since:2000});
+    host.ingest(envelope('s1','t',{type:'status',status:status()}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+  });
+  it("clears only on fresh response content and on terminal settlement", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const begin=()=>host.ingest(envelope('s1','t',{type:'status',status:status({phase:'retrying',attempt:1,since:1000})}));
+    begin();host.ingest(envelope('s1','t',{type:'message_start',message:message('m','')}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeDefined();
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaThinking:'resumed'}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+    begin();host.ingest(envelope('s1','t',{type:'agent_end',messageIds:[]}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+  });
+});

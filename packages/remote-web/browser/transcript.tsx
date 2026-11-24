@@ -4,8 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
 import { flushSync } from "react-dom";
-import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
-import type { AskToolQuestion } from "@asterdesk/shared";
+import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ProviderReconnectView, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
+import type { AskToolQuestion, ProviderReconnectState } from "@asterdesk/shared";
+import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
+import { formatToolDuration } from "@asterdesk/chat-ui/transcript";
 import "@asterdesk/chat-ui/messages.css";
 import "@asterdesk/chat-ui/prose.css";
 import "@asterdesk/chat-ui/readability.css";
@@ -14,7 +16,7 @@ import "./transcript.css";
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
 type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
 type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
-type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string };
+type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState };
 type Props = {
  groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
  displayText(message: Message): string;
@@ -39,6 +41,12 @@ function Clock({ state }: { state: TurnState }) {
  return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
 }
 function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function ProviderReconnect({ state }: { state: ProviderReconnectState }) {
+ const [now, setNow] = useState(Date.now);
+ useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.since]);
+ return <ProviderReconnectView phase="retrying" label={<span className="working-indicator-label">正在重连 · 第 {state.attempt}/{PROVIDER_RETRY_MAX_RETRIES} 次</span>}
+  elapsedLabel={'已等待 ' + formatToolDuration(Math.max(0, Math.floor((now - state.since) / 1000)))} />;
+}
 function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
  const [open, setOpen] = useState(false);
  const detailsId = useId();
@@ -126,7 +134,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}

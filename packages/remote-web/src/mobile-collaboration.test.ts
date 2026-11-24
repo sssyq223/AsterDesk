@@ -130,15 +130,26 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
-    const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
+    const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(")}
     ${section("async function selectSession(", "function projectLabelFor(")}
-    return {selectSession,live:m=>upsertMessage(normalizeMessage(m)),state:()=>({currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions})};`)(documentStub, query, transport);
+    return {selectSession,live:m=>upsertMessage(normalizeMessage(m)),state:()=>({currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState})};`)(documentStub, query, transport);
 }
 
 describe("snapshot and subscription recovery", () => {
+  it("restores a provider reconnect from the attach snapshot and clears it when switching sessions", async () => {
+    const reconnect = {attempt:2,since:1000};
+    const api = selectionHarness(async (method, params) => method === 'session/attach'
+      ? {session:{id:params.sessionId,status:params.sessionId==='s'?'running':'idle'},snapshot:params.sessionId==='s'?{activeTurn:{id:'t',status:'running',startedAt:'2026-01-01T00:00:00.000Z'},providerReconnect:reconnect}: {}}
+      : {subscriptionId:params.sessionId});
+    await api.selectSession({id:'s'});
+    expect(api.state().turnState.providerReconnect).toEqual(reconnect);
+    expect(api.state().turnState.active).toBe(true);
+    await api.selectSession({id:'other'});
+    expect(api.state().turnState.providerReconnect).toBeUndefined();
+  });
   it("hydrates the user request together with a turn cut by the snapshot limit", async () => {
     const requests: any[] = [];
     const item = (id: string, role: string) => ({ id, itemType: "message", content: { id, role, content: id } });

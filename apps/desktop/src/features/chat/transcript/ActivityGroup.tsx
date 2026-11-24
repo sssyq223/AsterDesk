@@ -1,6 +1,6 @@
 import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
-import { ActivityGroupView, ToolActionIcon } from "@asterdesk/chat-ui/transcript";
+import { ActivityGroupView, ToolActionIcon, ProviderReconnectView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
@@ -21,7 +21,7 @@ import type {
   AgentActivityAgent,
   ProposalKind,
 } from "@asterdesk/shared";
-import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
+import { PROVIDER_RETRY_MAX_RETRIES, providerReconnectState } from "@asterdesk/shared";
 import type {
   AssistantActivityItem,
 } from "../../../lib/assistant-turns";
@@ -733,9 +733,7 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   );
   const label = runActivityLabel(activity, t as Translate, now);
   const retrying = activity.phase === "retrying";
-  const retryAttempt =
-    activity.phase === "waiting-model" ? activity.retryAttempt : undefined;
-  const retryRequest = retrying || retryAttempt !== undefined;
+  const retryRequest = providerReconnectState(activity) !== undefined;
   const retryError = activity.phase === "retrying" ? activity.error : undefined;
   const retryErrorSummary = retryError
     ? (() => {
@@ -787,6 +785,10 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   ) : (
     <span className="working-indicator-label">{label}</span>
   );
+
+  if (retryRequest) return <ProviderReconnectView phase={activity.phase} label={labelContent}
+    elapsedLabel={t("chat.retryingElapsed", { elapsed })}
+    actions={retrying ? <button type="button" className="run-activity-retry-now copy-btn" onClick={() => void retryNow()}>{t("chat.retryNow")}</button> : undefined} />;
 
   return (
     <div

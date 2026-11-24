@@ -629,6 +629,22 @@
       "generatedAt"
     ],
     "properties": {
+      "providerReconnect": {
+        "type": "object",
+        "required": [
+          "attempt",
+          "since"
+        ],
+        "properties": {
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "since": {
+            "type": "number"
+          }
+        }
+      },
       "contextUsage": {
         "type": "object",
         "properties": {
