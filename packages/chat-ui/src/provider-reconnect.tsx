@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /** Shared transient provider reconnect row. Callers own localization and actions. */
-export function ProviderReconnectView({ phase, label, elapsedLabel, actions }: {
-  phase: string; label: ReactNode; elapsedLabel: ReactNode; actions?: ReactNode;
+export function ProviderReconnectView({ phase, label, elapsedLabel, actions, retryElapsed = true }: {
+  phase: string; label: ReactNode; elapsedLabel: ReactNode; actions?: ReactNode; retryElapsed?: boolean;
 }) {
   return <div className="working-indicator run-activity-indicator" data-phase={phase}
     data-testid="run-activity-indicator" role="status" aria-live="polite">
@@ -13,6 +13,6 @@ export function ProviderReconnectView({ phase, label, elapsedLabel, actions }: {
     </span>
     {label}
     {actions}
-    <span className="working-elapsed run-activity-retry-elapsed">{elapsedLabel}</span>
+    <span className={`working-elapsed${retryElapsed ? " run-activity-retry-elapsed" : ""}`}>{elapsedLabel}</span>
   </div>;
 }

@@ -1,5 +1,5 @@
 import { sidebarScript, sidebarCss } from "./generated/sidebar-bundle.js";
-import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, applyMessageUpdate, countTurnProcessSteps, hostedSearchRounds, providerReconnectState, providerOutputClearsReconnect } from "@asterdesk/shared";
+import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, applyMessageUpdate, countTurnProcessSteps, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
 // used to keep its own 5-bucket heuristic, which drifted from the desktop's
 // 11 actions and produced different icons/labels for the same tool.
@@ -488,6 +488,7 @@ const questionAnswerValues=${questionAnswerValues.toString()};
 const countTurnProcessSteps=${countTurnProcessSteps.toString()};
 const hostedSearchRounds=${hostedSearchRounds.toString()};
 const providerReconnectState=${providerReconnectState.toString()};
+const providerWaitingState=${providerWaitingState.toString()};
 const providerOutputClearsReconnect=${providerOutputClearsReconnect.toString()};
 const applyMessageUpdate=${applyMessageUpdate.toString()};
 const chatView=${chatView.toString()};
@@ -814,13 +815,13 @@ async function uploadFiles(files){if(!currentSessionMeta)return showToast('请�
 function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:Date.now()}
 function updateElapsed(){const el=$('.elapsed-live');if(el&&turnState.active)el.textContent=formatElapsed((turnState.visibleEndedAt||Date.now())-turnState.startedAt)}
 function startTimer(startedAt,status='正在工作',activity='turn'){turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,status,activity};clearInterval(timerHandle);timerHandle=setInterval(updateElapsed,1000);renderTranscript();renderComposerControls()}
-function finishTimer(label,endedAt,activity=turnState.activity||'turn'){turnState.providerReconnect=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
+function finishTimer(label,endedAt,activity=turnState.activity||'turn'){turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
 function startCompaction(envelope,event){if(event?.background===true)return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
 function finishCompaction(envelope,event){if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
 function trackVisibleTurnBoundary(event,envelope){if(!turnState.active||!event)return;const startsVisibleItem=(event.type==='message_start'&&event.message?.role==='assistant')||event.type==='message_update'||event.type==='tool_start'||event.type==='tool_update';if(startsVisibleItem){turnState.visibleEndedAt=0;return}const completesVisibleItem=(event.type==='message_end'&&event.message?.role==='assistant')||event.type==='tool_end';if(completesVisibleItem)turnState.visibleEndedAt=envelopeTime(envelope)}
 function applyMessageEvent(event,status){if(!event)return;if(event.type==='message_start'||event.type==='message_end'){upsertMessage(normalizeMessage(event.message,{status}));return}if(event.type==='message_update'){const previous=transcript.get(event.message.id);const seed=previous?{...previous,content:previous.text}:undefined;const message=applyMessageUpdate(seed,event);upsertMessage(normalizeMessage({...message,status:'streaming'}));return}if(event.type==='tool_start'){upsertMessage(normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:event.toolName,toolArgs:event.args,toolStatus:'running',status:'streaming'}));return}if(event.type==='tool_update'){const previous=transcript.get(event.toolCallId)||normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:'工具'});upsertMessage({...previous,toolResult:event.partialResult,toolStatus:'running',status:'streaming'});return}if(event.type==='tool_end'){const previous=transcript.get(event.toolCallId)||normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:'工具'});upsertMessage({...previous,toolResult:event.result,isError:Boolean(event.isError),toolStatus:event.isError?'error':'success',status:'complete'})}}
-function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);if(turnState.providerReconnect)turnState.visibleEndedAt=0;renderTranscript()}
-function clearProviderReconnectOnOutput(event,envelope){if(!turnState.providerReconnect||envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(providerOutputClearsReconnect(event,turnState.providerReconnect.since,envelopeTime(envelope)))turnState.providerReconnect=undefined}
+function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;renderTranscript()}
+function clearProviderReconnectOnOutput(event,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;for(const key of ['providerReconnect','providerWaiting'])if(turnState[key]&&providerOutputClearsReconnect(event,turnState[key].since,envelopeTime(envelope)))turnState[key]=undefined}
 function handleSessionEvent(envelope){
   if(!envelope)return;
   if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
@@ -948,9 +949,11 @@ async function selectSession(session,element){
       const startedAt=Date.parse(active?.startedAt)||Math.min(...activeItems.map(item=>Date.parse(item.createdAt)).filter(Number.isFinite));
       startTimer(Number.isFinite(startedAt)?startedAt:Date.now(),activeCompaction?'正在压缩上下文…':'正在工作',activeCompaction?'compaction':'turn');
       turnState.providerReconnect=snapshot.providerReconnect;
-      if(turnState.providerReconnect)turnState.visibleEndedAt=0;
+      turnState.providerWaiting=snapshot.providerWaiting;
+      if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;
       if(active?.status==='waiting_approval')turnState.status='等待审批';
       if(active?.status==='waiting_input')turnState.status='等待输入';
+      renderTranscript();
     }else renderTranscript();
     const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId:session.id,...(snapshot.cursor?{after:snapshot.cursor}:{})});
     if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}

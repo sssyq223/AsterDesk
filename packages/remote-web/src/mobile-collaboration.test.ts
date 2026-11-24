@@ -139,6 +139,16 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
 }
 
 describe("snapshot and subscription recovery", () => {
+  it("restores ordinary waiting from attach and clears it on a session switch", async () => {
+    const api = selectionHarness(async (method, params) => method === 'session/attach'
+      ? {session:{id:params.sessionId,status:params.sessionId==='s'?'running':'idle'},snapshot:params.sessionId==='s'?{activeTurn:{id:'t',status:'running',startedAt:'2026-01-01T00:00:00.000Z'},providerWaiting:{since:1000}}: {}}
+      : {subscriptionId:params.sessionId});
+    await api.selectSession({id:'s'});
+    expect(api.state().turnState.providerWaiting).toEqual({since:1000});
+    expect(api.state().turnState.providerReconnect).toBeUndefined();
+    await api.selectSession({id:'other'});
+    expect(api.state().turnState.providerWaiting).toBeUndefined();
+  });
   it("restores a provider reconnect from the attach snapshot and clears it when switching sessions", async () => {
     const reconnect = {attempt:2,since:1000};
     const api = selectionHarness(async (method, params) => method === 'session/attach'

@@ -522,12 +522,21 @@ export const ActivityGroup = memo(function ActivityGroup({
   const memoryIcon = live
     ? !!liveLatestTool && !!memoryToolDisplay(liveLatestTool.message, t)
     : renderedItems.some(item => item.kind === "tool") && renderedItems.every(item => item.kind === "tool" && !!memoryToolDisplay(item.message, t));
+  const liveLatestIcon = liveLatestTool ? (
+    <ToolActionIcon tool={liveLatestTool.message} />
+  ) : lastItem?.kind === "hostedSearch" ? (
+    <IconSearch size={14} />
+  ) : null;
   const headerIcon = !hasSubagentTopology && memoryIcon ? (
     <Fingerprint size={15} aria-hidden />
   ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
-  ) : latestTool ? (
+  ) : live && liveLatestIcon ? (
+    liveLatestIcon
+  ) : hasMixedToolActions ? (
     <ToolActionIcon />
+  ) : latestTool ? (
+    <ToolActionIcon tool={latestTool.message} />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : (
@@ -785,6 +794,8 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   ) : (
     <span className="working-indicator-label">{label}</span>
   );
+
+  if (activity.phase === "waiting-model" && !retryRequest) return <ProviderReconnectView phase="waiting-model" label={labelContent} elapsedLabel={elapsed} retryElapsed={false} />;
 
   if (retryRequest) return <ProviderReconnectView phase={activity.phase} label={labelContent}
     elapsedLabel={t("chat.retryingElapsed", { elapsed })}

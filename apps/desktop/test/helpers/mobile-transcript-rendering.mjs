@@ -87,6 +87,8 @@ export async function assertMobileTranscriptRendering(script) {
     const { sessionActivityPreview } = await server.ssrLoadModule("/packages/remote-web/browser/session-preview.ts");
     assert.equal(sessionActivityPreview({ kind: "assistant", text: "正在检查手机列表" }), "正在检查手机列表");
     assert.equal(sessionActivityPreview(undefined), "");
+    assert.equal(sessionActivityPreview({kind:"provider",phase:"waiting-model",since:1000}), "等待模型响应");
+    assert.equal(sessionActivityPreview({kind:"provider",phase:"retrying",since:1000,attempt:2}), "正在重连 · 第 2 次");
     const preview = sessionActivityPreview({ kind: "tools", tools: [
       { id: "p", toolName: "Process", toolArgs: { action: "logs" }, status: "running" },
       { id: "r", toolName: "Read", toolArgs: { path: "src/mobile.ts" }, status: "completed" },
@@ -147,6 +149,20 @@ export async function assertMobileTranscriptRendering(script) {
       adapter.render(messages, options);
       return renderToStaticMarkup(element.rendered);
     };
+    const realNow = Date.now;
+    try {
+      Date.now = () => 10000;
+      const waiting = render([], {turnState:{active:true,startedAt:1000,providerWaiting:{since:2000}}});
+      assert.match(waiting, /data-phase="waiting-model"/);
+      assert.match(waiting, /等待模型响应/);
+      assert.match(waiting, /class="working-elapsed">8s</);
+      assert.doesNotMatch(waiting, /正在重连/);
+      const reconnect = render([], {turnState:{active:true,startedAt:1000,providerReconnect:{since:2000,attempt:2}}});
+      assert.match(reconnect, /正在重连 · 第 2\/20 次/);
+      assert.doesNotMatch(reconnect, /等待模型响应/);
+      const settled = render([], {turnState:{active:false,providerWaiting:{since:2000}}});
+      assert.doesNotMatch(settled, /等待模型响应|run-activity-indicator/);
+    } finally { Date.now = realNow; }
     const start = "2026-09-30T10:30:00";
     const at = seconds => new Date(new Date(start).getTime() + seconds * 1000).toISOString();
     const row = (id, role, text, extra = {}) => ({ id, role, text, status: "complete", createdAt: at(0), ...extra });

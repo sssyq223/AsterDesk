@@ -36,6 +36,7 @@ import {
   RACP_DEFAULT_POLICY,
   applyMessageUpdate,
   providerReconnectState,
+  providerWaitingState,
   providerOutputClearsReconnect,
   deltaStreamPayloadFits,
   effectiveRemotePermissionMode,
@@ -139,6 +140,7 @@ type SessionState = {
   activity?: RacpSession["activity"];
   contextUsage?: RacpSessionSnapshot["contextUsage"];
   providerReconnect?: RacpSessionSnapshot["providerReconnect"];
+  providerWaiting?: RacpSessionSnapshot["providerWaiting"];
   id: string;
   revision: number;
   status: RacpSessionStatus;
@@ -276,21 +278,28 @@ export class AgentHost {
       agentName: envelope.agentName,
     };
 
+    const previousActivity = this.catalogueActivity(state);
     if (!envelope.parentToolCallId && (!turnId || !state.activeTurnId || turnId === state.activeTurnId)) {
-      if (event.type === "status") state.providerReconnect = event.status.isRunning ? providerReconnectState(event.status.activity) : undefined;
+      if (event.type === "status") {
+        const running = event.status.isRunning && !!state.activeTurnId;
+        state.providerReconnect = running ? providerReconnectState(event.status.activity) : undefined;
+        state.providerWaiting = running ? providerWaitingState(event.status.activity) ?? undefined : undefined;
+      }
       else if (event.type === "agent_start" ||
         (state.providerReconnect && providerOutputClearsReconnect(event, state.providerReconnect.since, envelope.ts))) {
         state.providerReconnect = undefined;
       }
     }
-    const previousActivity = state.activity;
+    if (!envelope.parentToolCallId && (!turnId || !state.activeTurnId || turnId === state.activeTurnId) &&
+      (event.type === "agent_start" || (state.providerWaiting && providerOutputClearsReconnect(event, state.providerWaiting.since, envelope.ts)))) state.providerWaiting = undefined;
     if (event.type !== "agent_start" || !envelope.parentToolCallId) {
       state.activity = sessionActivity(state.activity, event,
         event.type === "message_update" ? state.activeItems.get(event.message.id)?.content as UiMessage | undefined : undefined);
     }
-    if (JSON.stringify(previousActivity) !== JSON.stringify(state.activity)) this.hub.publish({
+    const activity = this.catalogueActivity(state);
+    if (JSON.stringify(previousActivity) !== JSON.stringify(activity)) this.hub.publish({
       scope: "host", sessionId: state.id, revision: state.revision, kind: "session.activity",
-      payload: { sessionId: state.id, activity: state.activity ?? null },
+      payload: { sessionId: state.id, activity: activity ?? null },
     });
     switch (event.type) {
       case "agent_start": {
@@ -885,6 +894,7 @@ export class AgentHost {
       ...(activeTurn ? { activeTurn: this.toRacpTurn(state, activeTurn) } : {}),
       queuedTurns: this.queue.list(sessionId).map((record) => this.toRacpTurn(state, this.ensureTurn(state, record.id))),
       ...(state.providerReconnect ? { providerReconnect: state.providerReconnect } : {}),
+      ...(state.providerWaiting ? { providerWaiting: state.providerWaiting } : {}),
       ...((page.contextUsage || state.contextUsage) ? { contextUsage: { ...page.contextUsage, ...state.contextUsage } } : {}),
       items: page.items,
       activeItems: [...state.activeItems.values()],
@@ -1029,6 +1039,7 @@ export class AgentHost {
     }
     state.activeItems.clear();
     state.providerReconnect = undefined;
+    state.providerWaiting = undefined;
     state.status = "idle";
     for (const closed of this.approvals.cancelForSession(state.id, state.revision + 1)) {
       this.emit(state, "approval.resolved", closed, outcome.meta);
@@ -1365,6 +1376,12 @@ export class AgentHost {
     };
   }
 
+  private catalogueActivity(state: SessionState): RacpSession["activity"] {
+    if (state.providerReconnect) return { kind: "provider", phase: "retrying", ...state.providerReconnect };
+    if (state.providerWaiting) return { kind: "provider", phase: "waiting-model", ...state.providerWaiting };
+    return state.activity;
+  }
+
   private toRacpSession(summary: SessionSummary, state: SessionState): RacpSession {
     return {
       id: summary.id,
@@ -1383,7 +1400,7 @@ export class AgentHost {
       revision: state.revision,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
-      ...(state.activity ? { activity: state.activity } : {}),
+      ...(this.catalogueActivity(state) ? { activity: this.catalogueActivity(state) } : {}),
     };
   }
 

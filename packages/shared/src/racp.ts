@@ -125,6 +125,7 @@ export const RacpSessionSchema = Type.Object({
   createdAt: Type.String(),
   updatedAt: Type.String(),
   activity: Type.Optional(Type.Union([
+    Type.Object({ kind: Type.Literal("provider"), phase: Type.Union([Type.Literal("waiting-model"), Type.Literal("retrying")]), since: Type.Number(), attempt: Type.Optional(Type.Integer({ minimum: 1 })) }),
     Type.Object({ kind: Type.Literal("assistant"), text: Type.String({ maxLength: 240 }) }),
     Type.Object({ kind: Type.Literal("tools"), tools: Type.Array(Type.Object({
       id: Type.String(), toolName: Type.String(),
@@ -407,6 +408,7 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  providerWaiting: Type.Optional(Type.Object({ since: Type.Number() })),
   providerReconnect: Type.Optional(Type.Object({
     attempt: Type.Integer({ minimum: 1 }),
     since: Type.Number(),

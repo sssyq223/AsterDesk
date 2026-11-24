@@ -5,6 +5,11 @@ export const PROVIDER_RETRY_DELAY_MS = 5_000;
 /** Consecutive failures allowed for one provider request before manual retry. */
 export const PROVIDER_RETRY_MAX_RETRIES = 20;
 
+/** Normal provider waiting excludes retries, which retain their reconnect indicator. */
+export function providerWaitingState(activity: AgentActivity | undefined): { since: number } | null {
+  return activity?.phase === "waiting-model" && !activity.retryAttempt ? { since: activity.since } : null;
+}
+
 /** The two provider retry phases share one transient reconnect indicator. */
 export type ProviderReconnectState = { attempt: number; since: number };
 

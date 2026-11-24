@@ -98,8 +98,7 @@ type ToolIconSource = {
 };
 
 export function ToolActionIcon({ tool, size = 15 }: { tool?: ToolIconSource; size?: number }) {
-  // The disclosure header represents the batch. Only individual rows use
-  // operation-specific glyphs, so the header stays stable as tools stream in.
+  // Omit the tool for a generic batch glyph; pass it for a concrete operation.
   const glyphSize = size;
   if (!tool) return <Wrench size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
   const { toolName, toolArgs, toolResult } = tool;

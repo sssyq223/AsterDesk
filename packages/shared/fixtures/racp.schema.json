@@ -156,6 +156,39 @@
             "type": "object",
             "required": [
               "kind",
+              "phase",
+              "since"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "provider"
+              },
+              "phase": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "waiting-model"
+                  },
+                  {
+                    "type": "string",
+                    "const": "retrying"
+                  }
+                ]
+              },
+              "since": {
+                "type": "number"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
               "text"
             ],
             "properties": {
@@ -629,6 +662,17 @@
       "generatedAt"
     ],
     "properties": {
+      "providerWaiting": {
+        "type": "object",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "since": {
+            "type": "number"
+          }
+        }
+      },
       "providerReconnect": {
         "type": "object",
         "required": [
@@ -804,6 +848,39 @@
           },
           "activity": {
             "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "phase",
+                  "since"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "provider"
+                  },
+                  "phase": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "waiting-model"
+                      },
+                      {
+                        "type": "string",
+                        "const": "retrying"
+                      }
+                    ]
+                  },
+                  "since": {
+                    "type": "number"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
               {
                 "type": "object",
                 "required": [

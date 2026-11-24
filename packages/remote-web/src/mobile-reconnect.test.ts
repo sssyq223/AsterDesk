@@ -39,3 +39,29 @@ for(const mode of ['lan','relay'] as const) describe(mode+' provider reconnect',
   h.handle(event(status({phase:'retrying',attempt:2,since:2000})));expect(h.state().providerReconnect).toBeUndefined();
  });
 });
+
+for(const mode of ['lan','relay'] as const) describe(mode+' ordinary provider waiting',()=>{
+ it('keeps waiting through empty, child, old-turn and older content; fresh thinking clears it',()=>{
+  const h=harness(mode);h.handle(event(status({phase:'waiting-model',since:1000})));
+  expect(h.state().providerWaiting).toEqual({since:1000});expect(h.state().visibleEndedAt).toBe(0);
+  for(const extra of [{parentToolCallId:'delegate'},{sessionId:'other'},{turnId:'old'}])h.handle(event(status(),extra));
+  h.handle(event({type:'message_start',message:{role:'assistant',content:''}},{kind:'item.started'}));
+  h.handle(event({type:'message_update',message:{role:'assistant',content:''},deltaText:'old'},{kind:'item.delta',occurredAt:new Date(500).toISOString()}));
+  expect(h.state().providerWaiting).toEqual({since:1000});
+  h.handle(event({type:'message_update',message:{role:'assistant',content:''},deltaThinking:'fresh'},{kind:'item.delta',parentToolCallId:'delegate'}));
+  expect(h.state().providerWaiting).toEqual({since:1000});
+  h.handle(event({type:'message_update',message:{role:'assistant',content:''},deltaThinking:'fresh'},{kind:'item.delta'}));
+  expect(h.state().providerWaiting).toBeUndefined();
+ });
+ it('separates ordinary waiting from retry requests and clears terminal or stopped status',()=>{
+  const h=harness(mode);h.handle(event(status({phase:'waiting-model',since:1000})));
+  h.handle(event(status({phase:'waiting-model',retryAttempt:2,since:1500})));
+  expect(h.state().providerWaiting).toBeUndefined();expect(h.state().providerReconnect).toEqual({attempt:2,since:1500});
+  h.handle(event(status({phase:'waiting-model',since:1600})));
+  expect(h.state().providerReconnect).toBeUndefined();expect(h.state().providerWaiting).toEqual({since:1600});
+  h.handle(event({type:'status',status:{isRunning:false}}));expect(h.state().providerWaiting).toBeUndefined();
+  h.handle(event(status({phase:'waiting-model',since:1700})));
+  h.handle(event(undefined,{kind:'turn.completed'}));expect(h.state().providerWaiting).toBeUndefined();
+  h.handle(event(status({phase:'waiting-model',since:1900})));expect(h.state().providerWaiting).toBeUndefined();
+ });
+});

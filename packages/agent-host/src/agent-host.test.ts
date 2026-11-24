@@ -1453,3 +1453,44 @@ describe("provider reconnect snapshots", () => {
     expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
   });
 });
+
+
+describe("ordinary provider waiting snapshots and catalogue", () => {
+  const status = (activity?: import('@asterdesk/shared').AgentActivity) => ({sessionId:'s1',isRunning:true,pendingToolConfirmations:0,activity});
+  it("publishes current waiting/retry activity while retaining the underlying tool preview", async () => {
+    const {host}=build();const events: RacpEventEnvelope[]=[];
+    host.subscribe(viewer,{scope:'host'},{deliver:event=>events.push(event),close:()=>{}});
+    host.ingest(envelope('s1','t',{type:'agent_start'}));
+    host.ingest(envelope('s1','t',{type:'tool_start',toolCallId:'read',toolName:'Read',args:{path:'file.ts'}}));
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',since:1000})}));
+    let snapshot=await host.snapshot('s1');
+    expect(snapshot.providerWaiting).toEqual({since:1000});expect(snapshot.providerReconnect).toBeUndefined();
+    expect(snapshot.session.activity).toEqual({kind:'provider',phase:'waiting-model',since:1000});
+    expect(events.at(-1)).toMatchObject({kind:'session.activity',payload:{activity:{kind:'provider',phase:'waiting-model',since:1000}}});
+    host.ingest({...envelope('s1','t',{type:'status',status:status()}),parentToolCallId:'child'});
+    host.ingest(envelope('s1','old',{type:'status',status:status()}));
+    host.ingest(envelope('s1','t',{type:'message_start',message:message('m','')}));
+    expect((await host.snapshot('s1')).providerWaiting).toEqual({since:1000});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',retryAttempt:2,since:1500})}));
+    snapshot=await host.snapshot('s1');expect(snapshot.providerWaiting).toBeUndefined();
+    expect(snapshot.session.activity).toEqual({kind:'provider',phase:'retrying',attempt:2,since:1500});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',since:1800})}));
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaThinking:'fresh'}));
+    snapshot=await host.snapshot('s1');expect(snapshot.providerWaiting).toBeUndefined();
+    expect(snapshot.session.activity?.kind).toBe('tools');
+    expect(events.at(-1)).toMatchObject({kind:'session.activity',payload:{activity:{kind:'tools'}}});
+  });
+  it("preserves waiting on old output and clears it at settlement without resurrection", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const waiting={phase:'waiting-model' as const,since:Date.parse('2026-09-10T00:00:00.900Z')};
+    const begin=()=>host.ingest(envelope('s1','t',{type:'status',status:status(waiting)}));
+    begin();
+    host.ingest({...envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaText:'old'}),ts:waiting.since-1});
+    expect((await host.snapshot('s1')).providerWaiting).toEqual({since:waiting.since});
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaText:'new'}));
+    expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
+    begin();host.ingest(envelope('s1','t',{type:'agent_end',messageIds:[]}));
+    expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
+    begin();expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
+  });
+});

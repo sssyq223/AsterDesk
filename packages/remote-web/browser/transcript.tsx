@@ -16,7 +16,7 @@ import "./transcript.css";
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
 type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
 type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
-type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState };
+type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
  groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
  displayText(message: Message): string;
@@ -41,6 +41,11 @@ function Clock({ state }: { state: TurnState }) {
  return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
 }
 function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function ProviderWaiting({ since }: { since: number }) {
+ const [now, setNow] = useState(Date.now);
+ useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [since]);
+ return <ProviderReconnectView phase="waiting-model" retryElapsed={false} label={<span className="working-indicator-label">等待模型响应</span>} elapsedLabel={formatToolDuration(Math.max(0, Math.floor((now - since) / 1000)))} />;
+}
 function ProviderReconnect({ state }: { state: ProviderReconnectState }) {
  const [now, setNow] = useState(Date.now);
  useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.since]);
@@ -134,7 +139,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} /> : active && props.turnState.providerWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
