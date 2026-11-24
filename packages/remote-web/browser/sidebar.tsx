@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { SidebarSection, SidebarSectionHeader, SidebarSectionToggle, SidebarSectionBody, SidebarSessionRow, SidebarSessionButton, SidebarSessionContent, SidebarProjectContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import type { SidebarSnapshot, RacpSession } from "@asterdesk/shared";
 import "@asterdesk/chat-ui/sidebar.css";
+import "../../chat-ui/src/typography.css";
 import "./sidebar.css";
 
 type Props = {

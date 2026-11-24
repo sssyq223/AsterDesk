@@ -3,7 +3,7 @@
  font-family:var(--font-sans);
  --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);--ds-info:var(--muted);
  --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
- --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--text-lg:16px;--leading-normal:1.5;
+ --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--leading-normal:1.5;
  --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
  --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);
  --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
@@ -11,8 +11,8 @@
     `--chat-reading-leading`), which now declares its own defaults. Do not
     reintroduce a copy here — remote previously had no definition at all, so
     the chain collapsed to `line-height: normal`. */
- --text-base:var(--mobile-message-size,14px);--text-md:14px;--text-sm:13px;--text-xs:12px;--text-xs-plus:12px;--text-2xs:11px;--font-size-base:14px;--font-size-sm:13px;
- --font-sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;--font-mono:ui-monospace,Consolas,monospace;--gray-0:#fff;--leading-relaxed:1.65;--tracking-normal:0;--text-sm-plus:13px;--radius-md-plus:14px;--radius-3xs:3px;--ds-accent-soft:var(--surface-raised);
+ --font-size-base:var(--text-base);--font-size-sm:var(--text-sm);
+ --gray-0:#fff;--leading-relaxed:1.65;--tracking-normal:0;--radius-md-plus:14px;--radius-3xs:3px;--ds-accent-soft:var(--surface-raised);
  --font-weight-normal:400;--font-weight-medium:500;--font-weight-semibold:600;--tracking-wide:.02em;
  --motion-duration-fast:120ms;--motion-duration-normal:180ms;--motion-ease-out:ease-out;
  /* The user bubble is painted exactly the way the desktop paints it: the
@@ -33,7 +33,7 @@
 #chat .turn-group {border:0;padding:0 0 20px}
 #chat .turn-group + .turn-group {padding-top:16px}
 #chat .turn-response {padding:0;margin-top:8px}
-#chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:12px/1.55 ui-monospace,Consolas,monospace}
+#chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:var(--text-sm)/1.55 var(--font-mono)}
 #chat .transcript-runtime-phase:empty {display:none}
 #chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
 #chat .turn-process-label .transcript-meta-separator {margin-inline:.2em}
