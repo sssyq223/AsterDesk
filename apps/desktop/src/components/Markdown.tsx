@@ -49,6 +49,8 @@ import {
   type SourcePositionProps,
 } from "../lib/markdown-source";
 import {
+  markdownCurrencyOffsetMapper,
+  prepareMarkdownCurrency,
   normalizeLatexMathDelimiters,
   remarkLatexBracketDisplay,
 } from "../lib/latex-math";
@@ -997,6 +999,7 @@ const Block = memo(function MarkdownBlock({
   raw,
   originalRaw,
   sourceOffset,
+  originalOffset,
   renderDiagrams,
   workspaceRoot,
   baseDir,
@@ -1005,6 +1008,7 @@ const Block = memo(function MarkdownBlock({
   raw: string;
   originalRaw: string;
   sourceOffset: number;
+  originalOffset: (offset: number) => number;
   renderDiagrams: boolean;
   workspaceRoot?: string | null;
   baseDir?: string;
@@ -1034,9 +1038,9 @@ const Block = memo(function MarkdownBlock({
   const positionedRehypePlugins = useMemo(
     () => [
       ...(animateStreaming ? streamingRehypePlugins! : rehypePlugins!),
-      [rehypeSourcePositions, { offset: sourceOffset }],
+      [rehypeSourcePositions, { offset: sourceOffset, originalOffset }],
     ] as Options["rehypePlugins"],
-    [animateStreaming, sourceOffset],
+    [animateStreaming, sourceOffset, originalOffset],
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
@@ -1068,6 +1072,8 @@ export const Markdown = memo(function Markdown({
   animateStreaming?: boolean;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const { source: proseSource, offsetKey } = useMemo(() => prepareMarkdownCurrency(source), [source]);
+  const originalOffset = useMemo(() => markdownCurrencyOffsetMapper(offsetKey), [offsetKey]);
   // Normalize once at the source level: marked's block lexer runs on the raw
   // text and would otherwise split `\[ … \]` display math whose body puts a
   // lone `=`/`-` (setext underline) or `+`/`*` (list marker) on its own line,
@@ -1078,8 +1084,8 @@ export const Markdown = memo(function Markdown({
   // can still slice the original text at the same offsets for downstream
   // plugins that need the pre-normalized delimiters.
   const normalizedSource = useMemo(
-    () => normalizeLatexMathDelimiters(source),
-    [source],
+    () => normalizeLatexMathDelimiters(proseSource),
+    [proseSource],
   );
   const blocks = useBlocks(normalizedSource);
   let sourceOffset = 0;
@@ -1088,13 +1094,14 @@ export const Markdown = memo(function Markdown({
       {blocks.map((raw, i) => {
         const start = sourceOffset;
         sourceOffset = start + raw.length;
-        const originalRaw = source.slice(start, start + raw.length);
+        const originalRaw = proseSource.slice(start, start + raw.length);
         return (
           <Block
             key={i}
             raw={raw}
             originalRaw={originalRaw}
             sourceOffset={start}
+            originalOffset={originalOffset}
             renderDiagrams={renderDiagrams}
             workspaceRoot={workspaceRoot}
             baseDir={baseDir}

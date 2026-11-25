@@ -1658,6 +1658,12 @@ identify the platform validation still needed.
   forms render with KaTeX, with `\[…\]` using display layout. The renderer does
   not start a second animation-frame typewriter loop, raise React error 185, or
   reject Vite-inlined KaTeX fonts under CSP.
+  Include consecutive prices (`US$99.99` / `US$179.99`) and
+  `**中文。**后接中文` in both streaming and settled answers. Prices stay prose,
+  CJK text renders strong without visible markers, and code/URL literals remain
+  intact. At 320px and 480px widths, long inline/display formulas scroll locally
+  without expanding the message; source selections still map to the original
+  message after currency escaping.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`,
   `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`,
   `05-security/01-security.md`

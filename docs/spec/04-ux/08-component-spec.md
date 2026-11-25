@@ -1750,6 +1750,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   resolve from the workspace root; `./` and `../` resolve from the workspace
   root in chat, and from the viewed file's directory when previewing a
   markdown document in the files tab. Parent escapes stay inert.
+  Shared Markdown parsing supports CJK emphasis boundaries, including
+  `**中文。**后接中文`, without inserting visible spacing. Desktop prose prices
+  such as `US$99.99` and unpaired numeric dollar amounts stay text; paired
+  dollar and TeX-delimited formulas remain supported. Currency escaping keeps
+  source-selection offsets mapped to the original message and leaves code
+  and HTTP(S) link destinations intact. Long inline and display formulas
+  scroll within the message width instead of expanding the transcript.
 - Thinking: separate lightweight disclosure above the answer with no card
   background or outer border. Its Sparkles/chevron trigger uses secondary text,
   and the expanded markdown is indented by a subtle theme-token left rule. It
