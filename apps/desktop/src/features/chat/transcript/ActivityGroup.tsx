@@ -454,7 +454,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   const elapsed = formatToolDuration(elapsedSeconds);
   const lastItem = renderedItems[renderedItems.length - 1];
   const latestTool = [...renderedItems].reverse().find((item) => item.kind === "tool");
-  const liveLatestTool = lastItem?.kind === "tool" ? lastItem : latestTool;
+  // Completion order can differ from append order. Only pending tools own
+  // the live header; completed actions join the summary after the batch ends.
+  const runningTools = [...renderedItems].reverse().filter(
+    (item) => item.kind === "tool" && isToolRunning(item.message),
+  );
+  const liveLatestTool = runningTools[0] ?? latestTool;
   const onlyThinking = items.every((item) => item.kind === "thinking");
   // Do not use the merged thinking item for the live label. Providers can emit
   // adjacent thinking messages; showing the accumulated text makes two
@@ -462,15 +467,9 @@ export const ActivityGroup = memo(function ActivityGroup({
   // the latest thought, while the completed process remains collapsed.
   const latestThinking = [...items].reverse().find((item) => item.kind === "thinking");
   const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
-  const currentToolRunning = Boolean(
-    lastItem?.kind === "tool" && isToolRunning(lastItem.message),
-  );
+  const currentToolRunning = runningTools.length > 0;
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;
-  const liveOperationDetail =
-    live && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
-      ? activityItemDetail(lastItem, t)
-      : "";
   let label: string;
   if (hasSubagentTopology) {
     label = t(
@@ -483,11 +482,11 @@ export const ActivityGroup = memo(function ActivityGroup({
             : "chat.subagentsFinished",
       { count: subagentSummary.total },
     );
-  } else if (live && lastItem?.kind === "tool") {
-    label = [
-      activityToolLabel(lastItem.message, true, t),
-      liveOperationDetail,
-    ].filter(Boolean).join(" · ");
+  } else if (currentToolRunning) {
+    label = runningTools.map(item => [
+      activityToolLabel(item.message, true, t),
+      activityItemDetail(item, t),
+    ].filter(Boolean).join(" · ")).join("、");
   } else if (live && lastItem?.kind === "thinking") {
     label = thinkingLiveDetail;
   } else if (!onlyThinking && !hasSubagentTopology) {
@@ -501,7 +500,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       : t("chat.processedFor", { time: elapsed });
   }
   if (!hasSubagentTopology) {
-    const currentMemory = lastItem?.kind === "tool" ? memoryToolDisplay(lastItem.message, t) : null;
+    const currentMemory = runningTools.length === 1 ? memoryToolDisplay(runningTools[0].message, t) : null;
     if (live && currentMemory) {
       label = [currentMemory.label, currentMemory.summary].filter(Boolean).join(" · ");
     } else if (!live && renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))) {
@@ -538,7 +537,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : (
     <IconSparkles size={14} />
   );
-  const hideThinkingHeaderIcon = live && lastItem?.kind === "thinking";
+  const hideThinkingHeaderIcon = live && !currentToolRunning && lastItem?.kind === "thinking";
 
   useEffect(() => {
     if (wasActiveRef.current && !live) setFinishedAt(Date.now());
@@ -651,9 +650,9 @@ export const ActivityGroup = memo(function ActivityGroup({
             }`} aria-hidden>
               {headerIcon}
             </span>
-            {live && lastItem?.kind === "thinking" ? (
+            {live && !currentToolRunning && lastItem?.kind === "thinking" ? (
               <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
-            ) : <SharedChatView kind="activity" label={headerLabel} running={live} />}
+            ) : <SharedChatView kind="activity" label={headerLabel} running={currentToolRunning || hostedSearchIsLive || topologyLive} />}
             {hasSubagentTopology ? (
               <span className="subagent-activity-metrics">
                 {!live ? <>

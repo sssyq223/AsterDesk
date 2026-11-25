@@ -48,6 +48,27 @@ test("completed commands stay completed while the activity group or later reply 
     assert.match(parallel, /is-tool-running/);
     const settled = render([command, { ...command, id: "parallel" }]);
     assert.doesNotMatch(header(settled), /正在运行命令/);
+    // Completion order can differ from append order: the last row is not
+    // necessarily the operation that is still running.
+    const search = { ...command, id: "search", toolName: "Grep", toolArgs: { pattern: "needle" }, toolStatus: "running", status: "streaming" };
+    const listed = { ...command, id: "listed", toolName: "Glob", toolArgs: { pattern: "**/*.ts" } };
+    const pending = render([search, listed]);
+    assert.match(header(pending), /正在搜索文件/);
+    assert.doesNotMatch(header(pending), /已搜索文件|已列出文件/);
+    assert.match(pending, /is-tool-running/);
+    const read = { ...search, id: "read", toolName: "Read", toolArgs: { path: "src/a.ts" } };
+    const write = { ...search, id: "write", toolName: "Write", toolArgs: { path: "src/b.ts", content: "test" } };
+    const mixed = render([search, read, write, listed]);
+    assert.match(header(mixed), /正在搜索文件/);
+    assert.match(header(mixed), /正在阅读文件/);
+    assert.match(header(mixed), /正在写入文件/);
+    assert.doesNotMatch(header(mixed), /已搜索文件|已读取文件|已列出文件/);
+    const allFinished = render([search, read, write, listed].map(message => ({ ...message, toolStatus: "success", status: "complete" })));
+    assert.match(header(allFinished), /已搜索文件/);
+    assert.match(header(allFinished), /已读取文件/);
+    assert.match(header(allFinished), /已列出文件/);
+    assert.doesNotMatch(header(allFinished), /正在|chat-tool-label running/);
+    assert.doesNotMatch(allFinished, /is-tool-running/);
   } finally {
     await server.close();
   }
