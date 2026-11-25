@@ -1739,8 +1739,11 @@ Single message render — either user (plaintext) or assistant (markdown streami
   browser's centered button text.
 - Assistant: transparent surface, left-aligned, markdown rendered at full
   content width. Workspace file paths in that markdown are previewable:
-  inline code, markdown links, and bare path tokens (with a known
-  extension) complete and open like a chip against every folder of the open
+  inline code and automatically detected path tokens require an explicit path
+  separator; a filename alone remains literal, including in tables and bold text.
+  A preceding directory in prose is not used to guess a destination. Authored
+  markdown links may still target a workspace-root filename.
+  These references complete and open like a chip against every folder of the open
   project (ADR 0263): the resolved file in the bundled
   `pi.file-manager` view (the host `file:` tab without it), a `.html`/`.htm`
   page of the primary folder in the side browser, and nothing plus a report when
