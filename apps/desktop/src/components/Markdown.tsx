@@ -66,7 +66,7 @@ import {
   displayPathFor,
   LOCAL_FILE_HREF_SCHEME,
   remarkChatFileLinks,
-  resolvePreviewTarget,
+  resolveAutoPreviewTarget,
   safeDecodeUri,
   toWorkspaceRel,
 } from "../lib/chat-links";
@@ -484,7 +484,7 @@ function InlineCode({
   const text = typeof children === "string" ? children : null;
   const target =
     text && !className && !text.includes("\n")
-      ? resolvePreviewTarget(text, root, baseDir)
+      ? resolveAutoPreviewTarget(text, root, baseDir)
       : null;
   const lineRef = text?.match(/:(\d+(?:-\d+)?)(?::\d+)?$/)?.[1];
   const sourceLabel = lineRef && target?.kind === "file"

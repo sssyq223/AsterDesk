@@ -3,9 +3,9 @@
  * transcript can preview them: HTML in the work-panel browser, other files
  * with the OS default handler, URLs in the embedded browser.
  *
- * File detection is deliberately conservative: a bare token only counts as a
- * file when it carries a known extension, so ordinary dotted identifiers in
- * prose (`store.messages`) stay plain text. Explicit `@path` tokens from the
+ * Markdown auto-linking requires a path separator or an explicit `@ref`.
+ * A filename alone has no location and stays literal instead of being bound
+ * to the current workspace. Explicit `@path` tokens from the
  * composer (D124 / D320) are accepted even when quoted or absolute.
  *
  * Path tokens recognize Unicode letters and digits, so non-ASCII filenames
@@ -398,6 +398,19 @@ export function resolvePreviewTarget(
   return null;
 }
 
+/** Resolve an automatic reference without guessing a bare filename's directory. */
+export function resolveAutoPreviewTarget(
+  text: string,
+  root?: string | null,
+  baseDir?: string | null,
+): ChatPreviewTarget | null {
+  const target = resolvePreviewTarget(text, root, baseDir);
+  if (target?.kind === "file" && !unwrapAtFileRef(text) && !/[\\/]/.test(text)) {
+    return null;
+  }
+  return target;
+}
+
 /** Tool-call args → preview target (Read/Write/Edit paths, fetch URLs). */
 export function getToolPreviewTarget(
   args: unknown,
@@ -455,7 +468,9 @@ export function splitChatText(
   text: string,
   root?: string | null,
   baseDir?: string | null,
+  options: { requirePath?: boolean } = {},
 ): ChatTextSegment[] {
+  const resolveToken = options.requirePath ? resolveAutoPreviewTarget : resolvePreviewTarget;
   const segments: ChatTextSegment[] = [];
   let last = 0;
   for (const match of text.matchAll(SCAN_RE)) {
@@ -470,10 +485,10 @@ export function splitChatText(
     // reference then fails to resolve. Retry once without the punctuation and
     // leave it behind as literal text.
     let token = raw;
-    let target = resolvePreviewTarget(token, root, baseDir);
+    let target = resolveToken(token, root, baseDir);
     while (!target && token.length > 1 && /[.,;:!?。，；：！？、]$/.test(token)) {
       token = token.slice(0, -1);
-      target = resolvePreviewTarget(token, root, baseDir);
+      target = resolveToken(token, root, baseDir);
     }
     if (!target) continue;
     if (start > last) segments.push({ kind: "text", text: text.slice(last, start) });
@@ -563,7 +578,7 @@ export function linkifyMdastTree(
       if (!nextSkip && child.type === "inlineCode" && typeof child.value === "string") {
         const code = child.value.trim();
         if (code && !/\s/.test(code)) {
-          const target = resolvePreviewTarget(code, root, baseDir);
+          const target = resolveAutoPreviewTarget(code, root, baseDir);
           if (target) {
             next.push({ type: "link", url: hrefForTarget(target), children: [
               target.kind === "file" ? { ...child, value: compactLabel(code) } : child,
@@ -573,7 +588,7 @@ export function linkifyMdastTree(
         }
       }
       if (!nextSkip && child.type === "text" && typeof child.value === "string") {
-        const segments = splitChatText(child.value, root, baseDir);
+        const segments = splitChatText(child.value, root, baseDir, { requirePath: true });
         if (segments.length === 1 && segments[0].kind === "text") {
           next.push(child);
           continue;
