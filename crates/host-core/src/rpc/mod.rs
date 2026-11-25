@@ -2433,9 +2433,9 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "message": message }))
         }
-        // Lossless detail paging for clients that cannot accept one multi-megabyte
-        // string. Only one message is read, and the slice is taken on character
-        // boundaries from the same JSON projection `session.getMessage` returns.
+        // Bounded detail paging. JSON remains the default for existing callers;
+        // display projection exposes only the body or tool result to chat viewers.
+        // Both projections use Unicode scalar offsets.
         "session.getMessageChunk" => {
             let id = params
                 .get("id")
@@ -2474,8 +2474,25 @@ async fn handle_request(
             // Apply the same native transcript-path guard before any file access.
             crate::transcripts::transcript_path(st.db.data_dir(), id)
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let chunk = sessions::get_session_message_chunk(&st.db, id, message_id, offset, limit)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let chunk = match params.get("projection") {
+                None => sessions::get_session_message_chunk(&st.db, id, message_id, offset, limit),
+                Some(Value::String(projection)) if projection == "json" => {
+                    sessions::get_session_message_chunk(&st.db, id, message_id, offset, limit)
+                }
+                Some(Value::String(projection)) if projection == "display" => {
+                    sessions::get_session_message_display_chunk(
+                        &st.db, id, message_id, offset, limit,
+                    )
+                }
+                Some(_) => {
+                    return Err(rpc_err(
+                        1002,
+                        "invalid message projection",
+                        "INVALID_PARAMS",
+                    ))
+                }
+            }
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let Some(chunk) = chunk else {
                 // Unknown session or message: nothing to page.
                 return Ok(Value::Null);

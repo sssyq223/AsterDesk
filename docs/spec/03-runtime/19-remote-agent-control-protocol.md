@@ -874,9 +874,13 @@ snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
 A message with `displayTruncated` is a display preview. Its canonical transcript
 content is unchanged. Viewer-authorized `session/message/read` accepts
 `{ sessionId, messageId, offset?: number, limit?: number }` and returns
-`{ text: string, nextOffset?: number }`. Text is a segment of the full message's
-JSON projection; offsets and limits count Unicode scalar values. The default
-and maximum segment size is 16,384 characters. A missing `nextOffset` marks the
+`{ text: string, nextOffset?: number }`. Text is a segment of display content:
+ordinary messages expose their body only; tool messages expose their result
+(string results are unquoted, structured results use formatted JSON), falling
+back to the body when no result exists. Record metadata such as IDs, reasoning,
+usage and hosted-search replay is excluded. Offsets and limits count Unicode
+scalar values in that display text. The default and maximum segment size is
+16,384 characters. A missing `nextOffset` marks the
 end. Clients replace the visible segment when paging instead of accumulating
 the whole message. The REST mapping is
 `GET /v1/sessions/{sessionId}/messages/{messageId}/content`. This read-only

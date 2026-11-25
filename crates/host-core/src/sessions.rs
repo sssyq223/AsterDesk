@@ -2098,8 +2098,36 @@ pub fn get_session_message_chunk(
     let Some(json) = message_json_text(db, id, message_id)? else {
         return Ok(None);
     };
+    Ok(Some(slice_message_text(&json, offset, limit)))
+}
+
+/// User-facing details exclude the storage envelope, reasoning and usage metadata.
+/// Offsets address Unicode scalar values in the displayed text, not serialized JSON.
+pub fn get_session_message_display_chunk(
+    db: &Database,
+    id: &str,
+    message_id: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<Option<MessageChunk>> {
+    let Some(message) = get_session_message(db, id, message_id)? else {
+        return Ok(None);
+    };
+    let text = if message.role == "tool" {
+        match message.tool_result {
+            Some(Value::String(result)) => result,
+            Some(result) => serde_json::to_string_pretty(&result)?,
+            None => message.content,
+        }
+    } else {
+        message.content
+    };
+    Ok(Some(slice_message_text(&text, offset, limit)))
+}
+
+fn slice_message_text(source: &str, offset: usize, limit: usize) -> MessageChunk {
     let limit = limit.clamp(1, MESSAGE_CHUNK_MAX_CHARS);
-    let mut chars = json.chars().skip(offset);
+    let mut chars = source.chars().skip(offset);
     let mut text = String::with_capacity(limit.min(4096));
     let mut taken = 0usize;
     let mut next_offset = None;
@@ -2111,7 +2139,7 @@ pub fn get_session_message_chunk(
         text.push(ch);
         taken += 1;
     }
-    Ok(Some(MessageChunk { text, next_offset }))
+    MessageChunk { text, next_offset }
 }
 // ---- Strict history pages ----------------------------------------------------
 //
@@ -9442,6 +9470,97 @@ mod tests {
         );
     }
 
+    #[test]
+    fn display_message_chunks_exclude_metadata_and_preserve_unicode() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let body = "正文🙂\n第二行".repeat(4000);
+        let mut assistant = user_msg("answer", &body, "2025-05-01T00:00:00Z");
+        assistant.role = "assistant".into();
+        assistant.thinking = Some("internal reasoning".into());
+        assistant.usage = Some(MessageUsage {
+            input_tokens: 123,
+            output_tokens: 4,
+            total_tokens: 127,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            reasoning_tokens: None,
+        });
+        assistant.hosted_search = Some(json!({"replay": [{"wire": "internal search"}]}));
+        append_message(&db, &session.id, &assistant, None).unwrap();
+        let mut rebuilt = String::new();
+        let mut offset = 0;
+        loop {
+            let chunk = get_session_message_display_chunk(&db, &session.id, "answer", offset, 997)
+                .unwrap()
+                .unwrap();
+            assert!(chunk.text.chars().count() <= 997);
+            rebuilt.push_str(&chunk.text);
+            match chunk.next_offset {
+                Some(next) => {
+                    assert_eq!(next, offset + chunk.text.chars().count());
+                    offset = next;
+                }
+                None => break,
+            }
+        }
+        assert_eq!(rebuilt, body);
+        let capped = get_session_message_display_chunk(&db, &session.id, "answer", 0, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(capped.text.chars().count(), MESSAGE_CHUNK_MAX_CHARS);
+        assert_eq!(capped.next_offset, Some(MESSAGE_CHUNK_MAX_CHARS));
+        let end = get_session_message_display_chunk(
+            &db,
+            &session.id,
+            "answer",
+            body.chars().count(),
+            1000,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(end.text.is_empty() && end.next_offset.is_none());
+        assert!(
+            get_session_message_display_chunk(&db, &session.id, "missing", 0, 1000)
+                .unwrap()
+                .is_none()
+        );
+        // Raw reads remain available for callers that explicitly need the record.
+        let raw = get_session_message_chunk(&db, &session.id, "answer", 0, MESSAGE_CHUNK_MAX_CHARS)
+            .unwrap()
+            .unwrap();
+        assert!(raw.text.starts_with("{\"id\":"));
+    }
+
+    #[test]
+    fn display_tool_chunks_preserve_result_without_the_message_envelope() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        for (id, result, expected) in [
+            (
+                "object",
+                Some(json!({"stdout": "实际工具结果🙂"})),
+                "{\n  \"stdout\": \"实际工具结果🙂\"\n}",
+            ),
+            (
+                "string",
+                Some(json!("实际工具结果🙂\n第二行")),
+                "实际工具结果🙂\n第二行",
+            ),
+            ("fallback", None, "tool content"),
+        ] {
+            let mut tool = user_msg(id, "tool content", "2025-05-01T00:00:01Z");
+            tool.role = "tool".into();
+            tool.tool_args = Some(json!({"command": "internal args"}));
+            tool.tool_result = result;
+            append_message(&db, &session.id, &tool, None).unwrap();
+            let chunk = get_session_message_display_chunk(&db, &session.id, id, 0, 1000)
+                .unwrap()
+                .unwrap();
+            assert_eq!(chunk.text, expected);
+            assert!(chunk.next_offset.is_none());
+        }
+    }
     #[test]
     fn strict_history_turn_ownership_ignores_system_steering_and_nested_rows() {
         let db = test_db();

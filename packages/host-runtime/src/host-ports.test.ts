@@ -121,7 +121,7 @@ describe("host ports", () => {
       calls.push({ method, params }); return { text: "original", nextOffset: 8 } as T;
     } }));
     expect(await port.readMessageChunk!("s", "m", 0, 999_999)).toEqual({ text: "original", nextOffset: 8 });
-    expect(calls).toEqual([{ method: "session.getMessageChunk", params: { id: "s", messageId: "m", offset: 0, limit: 16_384 } }]);
+    expect(calls).toEqual([{ method: "session.getMessageChunk", params: { id: "s", messageId: "m", offset: 0, limit: 16_384, projection: "display" } }]);
   });
 
   it("restores page-independent authoritative context usage and refreshes changed sessions", async () => {

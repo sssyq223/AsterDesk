@@ -148,7 +148,7 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
     },
     async readMessageChunk(sessionId, messageId, offset, limit) {
       const result = await requireHostRpc(getHost).call<{ text: string; nextOffset?: number } | null>("session.getMessageChunk", {
-        id: sessionId, messageId, offset, limit: Math.max(1, Math.min(16_384, Math.trunc(limit))),
+        id: sessionId, messageId, offset, limit: Math.max(1, Math.min(16_384, Math.trunc(limit))), projection: "display",
       });
       if (!result) throw new RacpError("NOT_FOUND", "message is not in this session");
       return result;
