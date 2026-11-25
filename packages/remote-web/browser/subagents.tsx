@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  ToolActionIcon, collectDelegationStatuses, collectDelegationTimings,
+  ActivityGroupView, SubagentTopologyView, ToolRowView, ToolActionIcon, collectDelegationStatuses, collectDelegationTimings,
   collectDelegationFailures, delegationTimingBounds, delegationIsCreating,
   delegationPayload, subagentOutcome, summarizeSubagentActivity, formatToolDuration,
 } from "@asterdesk/chat-ui/transcript";
@@ -76,6 +76,7 @@ function SubagentScreen({ title, subtitle, children, onBack }: { title: string; 
 
 export function MobileSubagents<T extends SubagentMessage>(props: Props<T>) {
   const [open, setOpen] = useState(false), [selected, setSelected] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false), detailsId = useId();
   const now = useSyncExternalStore(props.clock.subscribe, props.clock.now, props.clock.now);
   const lastLiveAt = useRef<number | undefined>(undefined);
   if (!props.tasks.length) return null;
@@ -104,10 +105,35 @@ export function MobileSubagents<T extends SubagentMessage>(props: Props<T>) {
     ? (record(message.toolResult).content as unknown[]).map(block => string(record(block).text)).filter(Boolean).join("\n") : message.text || "";
   const failure = failures.get(id);
   return <div className="mobile-subagent-entry">
-    <button type="button" className="tool-activity-header" aria-haspopup="dialog" title={[description || name, creating ? "正在创建" : statusLabels[outcome]].join(" · ")} onClick={() => setOpen(true)}>
-      <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={{ toolName: "Task" }} /></span>
-      <span className="tool-activity-label">{label}</span>{elapsed ? <span className="subagent-activity-metrics"> · {elapsed}</span> : null}<span className="tool-activity-caret"><Chevron /></span>
-    </button>
+    <ActivityGroupView className={`tool-activity-group has-subagents${expanded ? " open" : ""}${live ? " active" : ""}`} open={expanded} detailsId={detailsId} onToggle={() => setExpanded(!expanded)} header={<>
+      <span className="tool-activity-icon" aria-hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /><path d="M6.5 10v5a2.5 2.5 0 0 0 2.5 2.5h5" /></svg></span>
+      <span className="tool-activity-label" title={props.tasks.map(item => [string(record(item.toolArgs).description), delegationIsCreating(item) ? "正在创建" : statusLabels[subagentOutcome(item, statuses)]].filter(Boolean).join(" · ")).join("、")}>{label}</span><span className="subagent-activity-metrics"><span className="subagent-activity-separator"> · </span><span>{summary.finished}/{summary.total}</span>{elapsed ? <><span className="subagent-activity-separator"> · </span><span>{elapsed}</span></> : null}</span><span className="tool-activity-caret"><Chevron /></span>
+    </>}>
+      <SubagentTopologyView coordinator="主 Agent" summary={`正在协调 ${props.tasks.length} 个委派任务`} label="子智能体任务">
+        {props.tasks.map(item => {
+          const itemArgs = record(item.toolArgs), itemPayload = delegationPayload(item);
+          const itemId = string(itemPayload?.delegationId) || item.toolCallId || item.id;
+          const itemOutcome = subagentOutcome(item, statuses), itemCreating = itemOutcome === "running" && delegationIsCreating(item);
+          const itemTiming = timings.get(itemId), itemStart = itemTiming?.startedAt ?? Date.parse(item.createdAt || "");
+          const itemEnd = itemTiming?.completedAt ?? (itemOutcome === "running" ? now : fallbackEnd);
+          const itemDuration = Number.isFinite(itemStart) && itemEnd > itemStart ? formatToolDuration(Math.max(0, Math.floor((itemEnd - itemStart) / 1000))) : "";
+          const itemName = string(itemPayload?.agent) || string(itemArgs.agent) || "子智能体";
+          const itemModel = props.modelLabel(string(itemArgs.model) || undefined) || string(itemArgs.model);
+          const itemStatus = itemCreating ? "正在创建" : statusLabels[itemOutcome];
+          const steps = props.messages.filter(child => child.parentToolCallId === (item.toolCallId || item.id) && child.role === "tool").length;
+          return <ToolRowView key={item.id} className={`tool-row subagent-topology-node outcome-${itemOutcome.replaceAll("_", "-")}${itemOutcome === "running" ? " is-tool-running" : ""}`} detailsId={`${detailsId}-${item.id}`} header={
+            <button type="button" className="subagent-topology-node-header" aria-haspopup="dialog" onClick={() => { setSelected(item.id); setOpen(true); }}>
+              <span className="subagent-topology-avatar"><ToolActionIcon tool={{toolName:"Task"}} /><span className="subagent-topology-status-icon" aria-label={itemStatus}>{itemOutcome === "completed" ? "✓" : itemOutcome === "running" ? <span /> : "!"}</span></span>
+              <span className="subagent-topology-node-copy">
+                <span className="subagent-topology-node-title-row"><span className="subagent-topology-node-title">{itemName}</span>{itemModel ? <span className="subagent-topology-node-model" title={itemModel}>{itemModel}</span> : null}<span className="subagent-topology-node-status" title={itemStatus}>{itemDuration || itemStatus}</span></span>
+                <span className="subagent-topology-node-summary">{string(itemArgs.description) || "委派任务"}</span>{steps ? <span className="subagent-topology-node-steps">{steps} 个步骤</span> : null}
+              </span>
+              {itemOutcome === "running" ? <span className="tool-spinner" aria-label={itemStatus} /> : null}
+            </button>
+          } />;
+        })}
+      </SubagentTopologyView>
+    </ActivityGroupView>
     {open ? <SubagentScreen title={description || name} subtitle={[name, model, creating ? "正在创建" : statusLabels[outcome], duration].filter(Boolean).join(" · ")} onBack={() => setOpen(false)}>
       {props.tasks.length > 1 ? <nav className="mobile-subagent-switcher" aria-label="切换子智能体">{props.tasks.map(item => <button type="button" key={item.id} aria-current={item.id === message.id ? "page" : undefined} onClick={() => setSelected(item.id)}>{string(record(item.toolArgs).description) || string(record(item.toolArgs).agent) || "子智能体"}</button>)}</nav> : null}
       <div key={message.id} className="mobile-subagent-messages">

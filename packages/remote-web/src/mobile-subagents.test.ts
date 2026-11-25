@@ -20,9 +20,9 @@ describe("mobile subagent presentation", () => {
     const html = render();
     expect(html).toContain("子智能体正在工作");
     expect(html).toContain("1m 17s");
-    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("mobile-subagent-entry");
-    expect(html).not.toContain("subagent-topology-node");
+    expect(html).toContain("tool-activity-group has-subagents");
     expect(html).not.toContain("<dialog");
     expect(html).toContain("Check mobile UI");
     expect(html).toContain("运行中");
