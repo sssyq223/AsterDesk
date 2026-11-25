@@ -10,6 +10,38 @@ function section(start: string, end: string): string {
 const user = { id: "u", role: "user", turnId: "turn" };
 const header = { turnId: "turn", request: user, partialBefore: true, partialAfter: false };
 describe("bounded mobile history", () => {
+  it("keeps queued live IDs and persisted IDs in one request group", () => {
+    const request={id:"u",role:"user",turnId:"queued-live"};
+    const values=[request,{id:"commentary",role:"assistant",turnId:"persisted"},{id:"tool",role:"tool",turnId:"queued-live",toolCallId:"tool"},{id:"final",role:"assistant",turnId:"queued-live"}];
+    const groups=groupHistoryTurns(values,[{turnId:"persisted",request:{...request,turnId:"persisted"},partialBefore:false,partialAfter:false,steps:20}]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].request?.id).toBe("u");
+    expect(groups[0].responses.map(row=>row.id)).toEqual(["commentary","tool","final"]);
+    expect(groups[0].history?.steps).toBe(20);
+  });
+  it("retains persisted ownership across history, live updates and recovery", () => {
+    const merge=new Function(`const storableMessage=m=>!!m;${section("function messageOrderTime(","function upsertMessage(")}return mergeTranscriptHistory;`)();
+    const history=[{id:"u",role:"user",turnId:"persisted"},{id:"commentary",role:"assistant",turnId:"persisted"}];
+    let rows=merge(history,[{id:"commentary",role:"assistant",turnId:"queued-live"},{id:"final",role:"assistant",turnId:"queued-live"}],false);
+    expect(rows.get("commentary")).toMatchObject({turnId:"queued-live",historyTurnId:"persisted"});
+    expect(groupHistoryTurns([...rows.values()])).toHaveLength(1);
+    rows=merge([...rows.values()],[{id:"tool",role:"tool",turnId:"queued-live"}],false,false);
+    expect(rows.get("final").historyTurnId).toBeUndefined();
+    expect(groupHistoryTurns([...rows.values()])).toHaveLength(1);
+    const recovered=merge(history,[{id:"commentary",role:"assistant",turnId:"queued-live"}],false);
+    rows=merge([...rows.values()],[...recovered.values()],false,false);
+    const groups=groupHistoryTurns([...rows.values()]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].responses.map(row=>row.id)).toEqual(["commentary","final","tool"]);
+    expect(rows.size).toBe(4);
+  });
+  it("does not merge two real requests that happen to have the same text", () => {
+    const values=[{id:"u1",role:"user",turnId:"live-1",text:"继续"},{id:"a1",role:"assistant",turnId:"db-1"},{id:"u2",role:"user",turnId:"live-2",text:"继续"},{id:"a2",role:"assistant",turnId:"db-2"}];
+    const headers=[{turnId:"db-1",request:{...values[0],turnId:"db-1"},partialBefore:false,partialAfter:false},{turnId:"db-2",request:{...values[2],turnId:"db-2"},partialBefore:false,partialAfter:false}];
+    const groups=groupHistoryTurns(values,headers);
+    expect(groups.map(group=>group.request?.id)).toEqual(["u1","u2"]);
+    expect(groups.map(group=>group.responses.map(row=>row.id))).toEqual([["a1"],["a2"]]);
+  });
   it("keeps a partial turn without automatically fetching its prefix", async () => {
     const calls: unknown[] = [];
     const complete = new Function("call", section("async function completeHistoryTurn(", "async function loadOlderHistory(") + "return completeHistoryTurn;")((...args: unknown[]) => calls.push(args));

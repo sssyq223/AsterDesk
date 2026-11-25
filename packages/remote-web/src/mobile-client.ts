@@ -575,14 +575,14 @@ function storableMessage(message){if(message?.role==='compaction')return true;re
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
 function visibleMessage(message){return storableMessage(message)&&!(message.role==='user'&&message.status==='queued')&&(message.role==='tool'||message.text||message.thinking?.trim()||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
 function messageOrderTime(message){const value=message?.createdAt;if(value===undefined||value===null)return null;const time=typeof value==='number'?value:Date.parse(value);return Number.isFinite(time)?time:null}
-function mergeTranscriptHistory(history,overlays,hasEarlierHistory){
+function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=true){
  const ordered=[],byId=new Map();
- for(const message of history){if(!storableMessage(message))continue;if(byId.has(message.id))continue;ordered.push(message);byId.set(message.id,message)}
+ for(const message of history){if(!storableMessage(message))continue;if(byId.has(message.id))continue;const row={...message,...(fromHistory&&message.turnId?{historyTurnId:message.historyTurnId||message.turnId}:{})};ordered.push(row);byId.set(row.id,row)}
  const firstTime=ordered.map(messageOrderTime).find(time=>time!==null);
  for(const message of overlays){
   if(!storableMessage(message))continue;
   const previous=byId.get(message.id);
-  if(previous){Object.assign(previous,message);continue}
+  if(previous){const historyTurnId=message.historyTurnId||previous.historyTurnId;Object.assign(previous,message);if(historyTurnId)previous.historyTurnId=historyTurnId;continue}
   const time=messageOrderTime(message);
   // The live cache survives turns. A paged history window must not resurrect
   // completed messages from before that window at its end.
@@ -593,7 +593,7 @@ function mergeTranscriptHistory(history,overlays,hasEarlierHistory){
  }
  return new Map(ordered.map(message=>[message.id,message]));
 }
-function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id);if(previous){transcript.set(message.id,{...previous,...message});return}const merged=mergeTranscriptHistory([...transcript.values()],[message],hasMoreHistory);transcript.clear();for(const [id,item] of merged)transcript.set(id,item)}
+function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id);if(previous){transcript.set(message.id,{...previous,...message});return}const merged=mergeTranscriptHistory([...transcript.values()],[message],hasMoreHistory,false);transcript.clear();for(const [id,item] of merged)transcript.set(id,item)}
 function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
 let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false,followTranscriptBottom=true;
 function resetSubmittedReading(){submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
@@ -1141,7 +1141,7 @@ function applySelectedSnapshot(attached,preserveHistory=false){
  const restored=mergeTranscriptHistory(history.items.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore);
  // A recovery snapshot is authoritative for matching IDs. Keep older pages and
  // the draft in place; stale local streaming rows must not overwrite its results.
- transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false):restored;
+ transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false,false):restored;
  if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;historyCursor=history.nextCursor||null}
  applyQueuedTurns(snapshot.queuedTurns||[]);
  if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);

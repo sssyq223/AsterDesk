@@ -1,13 +1,27 @@
-export type HistoryMessage = { id: string; role: string; turnId?: string; status?: string; steering?: boolean; parentToolCallId?: string; toolCallId?: string };
+export type HistoryMessage = { id: string; role: string; turnId?: string; historyTurnId?: string; status?: string; steering?: boolean; parentToolCallId?: string; toolCallId?: string };
 export type HistoryTurn<M> = { turnId: string; request?: M; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number };
 export type HistoryGroup<M> = { turnId?: string; request: M | null; responses: M[]; history?: HistoryTurn<M> };
 
 /** A transport page may begin inside a turn. Its header never becomes a page item. */
 export function groupHistoryTurns<M extends HistoryMessage>(values: M[], headers: HistoryTurn<M>[] = []): HistoryGroup<M>[] {
   const metadata = new Map(headers.map(header => [header.turnId, header]));
+  // Queued live turns and persisted pages can name the same request differently.
+  const requests = new Map(headers.flatMap(header => header.request ? [[header.request.id, header.turnId] as const] : []));
+  const aliases = new Map<string, string>();
+  for (const message of values) {
+    const canonical = message.historyTurnId || requests.get(message.id);
+    if (message.turnId && canonical && message.turnId !== canonical) aliases.set(message.turnId, canonical);
+  }
+  const canonicalTurn = (id: string | undefined) => {
+    const seen = new Set<string>();
+    while (id && aliases.has(id) && !seen.has(id)) { seen.add(id); id = aliases.get(id); }
+    return id;
+  };
   const groups: HistoryGroup<M>[] = [], byTurn = new Map<string, HistoryGroup<M>>(), byRequest = new Map<string, HistoryGroup<M>>(), byTool = new Map<string, HistoryGroup<M>>();
   let current: HistoryGroup<M> | undefined;
-  for (const message of values) {
+  for (const value of values) {
+    const turnId = canonicalTurn(value.historyTurnId || value.turnId);
+    const message = turnId === value.turnId ? value : { ...value, turnId };
     if (!message.parentToolCallId && message.role === "user" && message.status === "queued") continue;
     const header = message.turnId ? metadata.get(message.turnId) : undefined;
     const request = message.role === "user" && !message.parentToolCallId && !message.steering;
