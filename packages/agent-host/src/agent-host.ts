@@ -147,6 +147,7 @@ type SessionState = {
   planningState: RacpPlanningState;
   permissionMode: RacpPermissionMode;
   activeTurnId?: string;
+  lastTurnStartedAt?: string;
   turns: Map<string, TurnRecord>;
   activeItems: Map<string, RacpItemSummary>;
   pendingInputs: Map<string, { request: RacpInputRequest; original: AskToolRequest }>;
@@ -306,6 +307,7 @@ export class AgentHost {
         const turn = this.ensureTurn(state, turnId ?? envelope.turnId ?? this.ids.next("turn"));
         turn.status = "running";
         turn.startedAt = turn.startedAt ?? new Date(envelope.ts).toISOString();
+        if (!envelope.parentToolCallId) state.lastTurnStartedAt = turn.startedAt;
         state.activeTurnId = turn.id;
         state.status = "running";
         this.emit(state, mapping.kind, { event }, { ...meta2, turnId: turn.id });
@@ -1114,6 +1116,7 @@ export class AgentHost {
           if (!isActive(turn.status)) turn.status = "running";
           turn.queuePosition = undefined;
           turn.startedAt = turn.startedAt ?? new Date(this.clock.now()).toISOString();
+          state.lastTurnStartedAt = turn.startedAt;
           state.activeTurnId = turn.id;
           state.status = "running";
           this.renumberQueue(state);
@@ -1406,6 +1409,7 @@ export class AgentHost {
       revision: state.revision,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
+      ...(state.lastTurnStartedAt ? { lastTurnStartedAt: state.lastTurnStartedAt } : {}),
       ...(this.catalogueActivity(state) ? { activity: this.catalogueActivity(state) } : {}),
     };
   }

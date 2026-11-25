@@ -150,6 +150,9 @@
       "updatedAt": {
         "type": "string"
       },
+      "lastTurnStartedAt": {
+        "type": "string"
+      },
       "activity": {
         "anyOf": [
           {
@@ -844,6 +847,9 @@
             "type": "string"
           },
           "updatedAt": {
+            "type": "string"
+          },
+          "lastTurnStartedAt": {
             "type": "string"
           },
           "activity": {

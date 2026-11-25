@@ -148,6 +148,44 @@ function build(options: { permissionMode?: SessionSummary["permissionMode"]; que
   return { runtime, sessions, approvals, clock, host, received, sub };
 }
 
+it("anchors catalog recency to the main turn start through tools, retries and completion", () => {
+  const { host, sessions } = build();
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBeUndefined();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  expect(startedAt).toBe("2026-09-10T00:00:01.000Z");
+  host.ingest({ ...envelope("s1", "main", { type: "agent_start" }), ts: Date.parse("2026-09-10T00:00:03.000Z") });
+  host.ingest(envelope("s1", "main", { type: "tool_start", toolCallId: "tool", toolName: "Read", args: { path: "test.ts" } }));
+  host.ingest(envelope("s1", "main", { type: "tool_end", toolCallId: "tool", result: "done" }));
+  host.ingest(envelope("s1", "main", { type: "agent_end", messageIds: [] }));
+  expect(host.describeSession({ ...metadata, updatedAt: "2026-09-10T00:00:09.000Z" }).lastTurnStartedAt).toBe(startedAt);
+  host.ingest({ ...envelope("s1", "next", { type: "agent_start" }), ts: Date.parse("2026-09-10T00:00:10.000Z") });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe("2026-09-10T00:00:10.000Z");
+});
+
+it("does not advance catalog recency when a queued prompt has not begun", async () => {
+  const { host, sessions, clock } = build();
+  const first = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "first" }, context: { requestId: "first" } });
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBeUndefined();
+  host.ingest(envelope("s1", first.turn.id, { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  expect(startedAt).toBeDefined();
+  clock.current += 10_000;
+  await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "queued" }, context: { requestId: "queued" } });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe(startedAt);
+});
+
+it("does not use a child agent start as the session recency anchor", () => {
+  const { host, sessions } = build();
+  const metadata = sessions.summaries.get("s1")!;
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  host.ingest({ ...envelope("s1", "child", { type: "agent_start" }), parentToolCallId: "task", ts: Date.parse("2026-09-10T00:00:20.000Z") });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe(startedAt);
+});
+
 it("gives only the trusted local principal 100 slots without widening RACP limits", async () => {
   const sessions = new FakeSessions();
   sessions.summaries.set("s1", summary("s1"));
