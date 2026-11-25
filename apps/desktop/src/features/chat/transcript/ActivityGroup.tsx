@@ -1,6 +1,6 @@
 import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
-import { ActivityGroupView, ToolActionIcon, ProviderReconnectView } from "@asterdesk/chat-ui/transcript";
+import { ActivityGroupView, ToolActionIcon, ProviderReconnectView, isToolRunning } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
@@ -166,6 +166,7 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   return actions;
 }
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
+  running = running && isToolRunning(message);
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
   const processAction = getProcessToolAction(message.toolName, message.toolArgs);
@@ -383,10 +384,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   // running tool or delegate in the same group must remain live and continue to
   // receive progress updates.
   const toolIsLive = items.some(
-    (item) =>
-      item.kind === "tool" &&
-      (item.message.status === "streaming" ||
-        item.message.toolStatus === "running"),
+    (item) => item.kind === "tool" && isToolRunning(item.message),
   );
   // A provider can keep the same assistant snapshot in `streaming` while it
   // has already started emitting answer text. `isTransientThinkingVisible`
@@ -465,9 +463,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const latestThinking = [...items].reverse().find((item) => item.kind === "thinking");
   const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
   const currentToolRunning = Boolean(
-    lastItem?.kind === "tool" &&
-      (lastItem.message.toolStatus === "running" ||
-        (!lastItem.message.toolStatus && lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
+    lastItem?.kind === "tool" && isToolRunning(lastItem.message),
   );
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;

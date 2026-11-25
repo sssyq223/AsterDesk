@@ -179,6 +179,17 @@ export async function assertMobileTranscriptRendering(script) {
       assert.match(renderToStaticMarkup(element.rendered),/用时5秒/,'settled duration remains fixed after later ticks');
       Date.now=()=>10000;
       const waiting = render([], {turnState:{active:true,startedAt:1000,providerWaiting:{since:2000}}});
+      // A later assistant reply must not revive a terminal command whose
+      // message still carries a stale streaming flag.
+      for (const toolStatus of ['success','error','denied']) {
+        const html=render([
+          {id:'request',role:'user',text:'检查构建',createdAt:new Date(1000).toISOString()},
+          {id:'finished-command',role:'tool',text:'done',createdAt:new Date(2000).toISOString(),toolName:'Bash',toolArgs:{command:'cargo check'},toolStatus,status:'streaming'},
+          {id:'later-reply',role:'assistant',text:'构建发现问题，现已修正，继续检查',createdAt:new Date(3000).toISOString()},
+        ],{turnState:{active:true,startedAt:1000},preferences:{expandTools:false}});
+        assert.match(html,/已运行命令/);
+        assert.doesNotMatch(html,/正在运行命令/);
+      }
       assert.match(waiting, /data-phase="waiting-model"/);
       assert.match(waiting, /等待模型响应/);
       assert.match(waiting, /class="working-elapsed">8s</);

@@ -2,6 +2,7 @@ import {
   getBashTaskAction, getBrowserToolAction, getBrowserToolTitle,
   getProcessToolAction, getSessionTaskAction,
   getToolAction, getToolSummary, getToolSummaryKey,
+  isToolRunning, type ToolLifecycle,
 } from "@asterdesk/chat-ui/transcript";
 import { mobileToolName } from "../src/tool-label";
 
@@ -41,12 +42,12 @@ const browserLabels = {
   cdp: ["已执行浏览器操作", "正在执行浏览器操作"],
 } satisfies Record<string, LabelPair>;
 
-type ToolMessage = { toolName?: string; toolArgs?: unknown; toolStatus?: string; status?: string };
+type ToolMessage = ToolLifecycle & { toolName?: string; toolArgs?: unknown };
 
 /** Use the desktop's action parsers and summary rules without a desktop store. */
 export function mobileToolPresentation(message: ToolMessage): { label: string; summary: string; running: boolean } {
   const { toolName, toolArgs } = message;
-  const running = message.toolStatus === "running" || message.status === "streaming";
+  const running = isToolRunning(message);
   const process = getProcessToolAction(toolName, toolArgs);
   const bash = getBashTaskAction(toolName, toolArgs);
   const session = getSessionTaskAction(toolName, toolArgs);
