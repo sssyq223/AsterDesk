@@ -27,7 +27,9 @@ describe("mobile client profiles", () => {
     const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "relay" });
     expect(html).toContain("asterdesk.e2ee.v1");
     expect(html).toContain("AES-GCM");
-    expect(html).toContain("location.hash.slice(1)");
+    expect(html).toContain("claimRelayFromHash(hash=location.hash)");
+    expect(html).toContain("new URLSearchParams(hash.slice(1))");
+    expect(html).toContain("claimRelayFromHash(pairingRelayHash(token))");
     expect(html).toContain("asterdesk.relay.device-id.v1");
     expect(html).toContain("previousPairId");
     expect(html).not.toContain("hostToken");

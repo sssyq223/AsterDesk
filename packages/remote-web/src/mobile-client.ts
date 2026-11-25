@@ -439,6 +439,18 @@ body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))
 @keyframes label-tap{0%{opacity:.45}60%{opacity:1}100%{opacity:1}}
 .tab[aria-selected="true"] svg{animation:tab-pop .36s cubic-bezier(.2,1.25,.4,1)}
 @keyframes tab-pop{0%{transform:scale(.82)}55%{transform:scale(1.12)}100%{transform:scale(1)}}
+/* Pairing belongs to Settings; the message/settings shell is available offline. */
+.pair-dialog{width:min(calc(100% - 24px),596px);max-height:calc(100dvh - 32px);margin:auto;padding:20px;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--text);overflow:auto;overscroll-behavior:contain;box-shadow:var(--shadow)}
+.pair-dialog::backdrop{background:#0006;backdrop-filter:blur(3px)}
+.pair-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.pair-heading h1{font-size:18px}
+.pair-dialog label{display:block;margin-top:14px;font-size:12px;color:var(--muted)}
+.pair-scan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.pair-scan-actions button{flex:1;min-width:100px}
+.pair-camera{display:block;width:100%;max-height:280px;margin:12px 0;border-radius:12px;background:#111;object-fit:cover}
+.pair-dialog #pairMsg{min-height:2.9em;line-height:1.45}.pair-retry{width:100%;margin-top:8px}
+.pair-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left}
+button.pair-setting{border:0;border-radius:0;background:transparent;color:var(--text);font-weight:400}
+.pair-setting strong,.pair-setting small{display:block}.pair-setting small{margin-top:4px;color:var(--muted);font-size:11px}
+.connection-empty{display:grid;justify-items:center;gap:10px;padding:48px 24px;text-align:center;color:var(--muted);font-size:13px}.connection-empty strong{font-size:16px;color:var(--text)}
 /* iOS home chrome: keep hardware safe areas without adding a second gutter.
    Conversation headers, composer and sheets retain their existing spacing. */
 @supports (-webkit-touch-callout:none){
@@ -455,8 +467,8 @@ body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))
 </head>
 <body>
 <main id="main">
-  <section id="pair" class="card"><h1>连接桌面工作台</h1><p class="muted">${options.mode === "relay" ? "扫描桌面端生成的二维码即可端到端加密配对。Relay 只能看到密文。" : "首次连接请输入桌面端的配对码，或粘贴二维码中的完整链接。配对成功后，下次打开会自动连接。"}</p><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="输入配对码或粘贴配对链接"><input id="label" placeholder="设备名称（留空自动识别）"><button id="pairBtn" class="pair-action">配对并继续</button><p id="pairMsg" class="muted">正在尝试恢复已配对的设备…</p>${options.mode === "relay" ? "" : '<p class="muted">局域网 HTTP 页面无法直接使用相机扫码。可用系统相机识别二维码并复制链接，再粘贴到这里。同一码可供多台设备配对；桌面刷新配对码或撤销设备后，需要重新配对。</p>'}</section>
-  <section id="app" class="workspace" hidden>
+  <dialog id="pair" class="pair-dialog" aria-labelledby="pairTitle" aria-describedby="pairHelp"><div class="pair-heading"><h1 id="pairTitle">配对桌面</h1><button id="closePair" class="icon-button" type="button" aria-label="关闭配对">×</button></div><p id="pairHelp" class="muted">扫描、拍照识别桌面端的二维码，或粘贴配对链接。配对信息只在当前设备使用。</p><div class="pair-scan-actions"><button id="pairLiveScan" class="secondary" type="button" hidden>实时扫一扫</button><button id="pairPhoto" class="secondary" type="button">拍照识码</button><button id="pairImage" class="secondary" type="button">从相册识别</button></div><input id="pairPhotoInput" type="file" accept="image/*" capture="environment" hidden><input id="pairImageInput" type="file" accept="image/*" hidden><video id="pairVideo" class="pair-camera" autoplay muted playsinline hidden></video><button id="pairStopScan" class="secondary pair-retry" type="button" hidden>停止扫描</button><p id="pairScanHelp" class="muted">二维码图片仅在本机识别，不会上传。</p><label for="token">配对码或完整链接</label><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="粘贴配对码或二维码中的完整链接"><label for="label">设备名称（可选）</label><input id="label" placeholder="留空自动识别设备"><button id="pairBtn" class="pair-action" type="button">连接桌面</button><button id="pairReconnect" class="secondary pair-retry" type="button">尝试恢复已有连接</button><p id="pairMsg" class="muted" role="status" aria-live="polite">请选择识码方式，或粘贴配对信息。</p></dialog>
+  <section id="app" class="workspace" data-view="list">
     <aside id="sessionDrawer" class="session-drawer">
       <div id="drawerMain" class="drawer-view">
         <div class="drawer-head"><img class="brand-mark" src="/favicon.ico" alt=""><strong>AsterDesk</strong><button id="closeSessions" class="icon-button" aria-label="关闭会话列表">×</button></div>
@@ -494,6 +506,7 @@ const RELAY_STORAGE_KEY='asterdesk.relay.pair.v1';
 const RELAY_DEVICE_ID_KEY='asterdesk.relay.device-id.v1';
 let relayPair=null,relayKey=null;
 let rpcId=1,ws=null,currentSession=null,currentSessionMeta=null,currentSubscription=null,hostSubscription=null,reconnectTimer=null,toastTimer=null,timerHandle=null,interactionTimer=null,activeTurnId=null,serverCapabilities={};
+let hasConnected=false,connectionReady=false,pairingBusy=false;
 let providerRetryRequest=null;
 // These shared presentation functions must stay self-contained (tested in both transports).
 const sessionMessageDisplayText=${sessionMessageDisplayText.toString()};
@@ -536,11 +549,11 @@ async function decryptRelayFrame(frame){const envelope=JSON.parse(frame);if(enve
 async function sendSocket(socket,frame){socket.send(TRANSPORT_MODE==='relay'?await encryptRelayFrame(frame):frame)}
 function loadRelayPair(){try{const value=JSON.parse(localStorage.getItem(RELAY_STORAGE_KEY)||'null');return value?.pairId&&value?.key?value:null}catch{return null}}
 function loadRelayDeviceId(){try{const stored=localStorage.getItem(RELAY_DEVICE_ID_KEY);if(stored)return stored;const created=mobileUuid().replace(/-/g,'');localStorage.setItem(RELAY_DEVICE_ID_KEY,created);return created}catch{return mobileUuid().replace(/-/g,'')}}
-async function claimRelayFromHash(){const params=new URLSearchParams(location.hash.slice(1)),pairId=params.get('pair'),hostPublicKey=params.get('pk');if(!pairId||!hostPublicKey)return false;setPairMessage('正在建立端到端加密连接…');const previous=loadRelayPair(),clientDeviceId=loadRelayDeviceId();const keys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);const publicRaw=new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey));const keyRaw=await relayDeriveKey(keys.privateKey,hostPublicKey,pairId);const response=await fetch('/v1/pair/'+encodeURIComponent(pairId)+'/claim',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({guestPublicKey:bytesToB64(publicRaw),deviceName:$('#label').value||'手机',clientDeviceId,...(previous?.pairId?{previousPairId:previous.pairId}:{})})});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'公网配对失败');relayPair={pairId,key:bytesToB64(keyRaw),clientDeviceId};localStorage.setItem(RELAY_STORAGE_KEY,JSON.stringify(relayPair));relayKey=await relayAesKey(keyRaw);history.replaceState(null,'/',location.pathname);return true}
+async function claimRelayFromHash(hash=location.hash){const params=new URLSearchParams(hash.slice(1)),pairId=params.get('pair'),hostPublicKey=params.get('pk');if(!pairId||!hostPublicKey)return false;setPairMessage('正在建立端到端加密连接…');const previous=loadRelayPair(),clientDeviceId=loadRelayDeviceId();const keys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);const publicRaw=new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey));const keyRaw=await relayDeriveKey(keys.privateKey,hostPublicKey,pairId);const response=await fetch('/v1/pair/'+encodeURIComponent(pairId)+'/claim',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({guestPublicKey:bytesToB64(publicRaw),deviceName:$('#label').value||'手机',clientDeviceId,...(previous?.pairId?{previousPairId:previous.pairId}:{})})});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'公网配对失败');relayPair={pairId,key:bytesToB64(keyRaw),clientDeviceId};localStorage.setItem(RELAY_STORAGE_KEY,JSON.stringify(relayPair));relayKey=await relayAesKey(keyRaw);history.replaceState(null,'/',location.pathname);return true}
 function mobileUuid(){if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto?.getRandomValues)globalThis.crypto.getRandomValues(bytes);else for(let index=0;index<bytes.length;index+=1)bytes[index]=Math.floor(Math.random()*256);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=[...bytes].map(value=>value.toString(16).padStart(2,'0'));return hex.slice(0,4).join('')+'-'+hex.slice(4,6).join('')+'-'+hex.slice(6,8).join('')+'-'+hex.slice(8,10).join('')+'-'+hex.slice(10).join('')}
 function text(value){return value===undefined||value===null?'':String(value)}
 function setPairMessage(value,kind=''){const el=$('#pairMsg');el.textContent=value;el.className=kind||'muted'}
-function setStatus(value,kind='disconnected'){const el=$('#status');el.textContent=value;el.className='status'+(kind?' '+kind:'')}
+function setStatus(value,kind='disconnected'){const el=$('#status');el.textContent=value;el.className='status'+(kind?' '+kind:'');syncSettingsMeta()}
 function showToast(value){const el=$('#toast');el.textContent=value;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1800)}
 function selectionElement(node){return node?.nodeType===1?node:node?.parentElement||null}
 function hideSelectionToolbar(clear=false){const toolbar=$('#selectionToolbar');toolbar.hidden=true;toolbar.classList.remove('below');if(clear)selectedMessageText={text:'',messageId:'',role:''}}
@@ -1087,7 +1100,7 @@ async function connect(){
       }catch(error){showToast('加密消息解析失败')}
     })};
     socket.onerror=()=>fail(new Error('无法建立桌面连接'));
-    socket.onclose=()=>{rejectSocketPending(socket,new Error('连接已断开'));if(ws!==socket)return;saveCurrentDraft();sessionSelection+=1;hostSubscription=null;currentSubscription=null;pendingInteractions=[];renderInteractions();setStatus('已断开');fail(new Error('桌面连接被关闭'));if($('#pair').hidden)reconnectTimer=setTimeout(()=>void connect().catch(()=>{}),1500)};
+    socket.onclose=event=>{rejectSocketPending(socket,new Error('连接已断开'));if(ws!==socket)return;connectionReady=false;saveCurrentDraft();sessionSelection+=1;hostSubscription=null;currentSubscription=null;pendingInteractions=[];renderInteractions();setStatus(event.code===1008?'需要重新配对':'已断开');renderDisconnectedHome();fail(new Error('桌面连接被关闭'));if(hasConnected&&event.code!==1008)reconnectTimer=setTimeout(()=>void connect().catch(()=>{}),1500)};
     socket.onopen=async()=>{
       try{
         if(TRANSPORT_MODE==='relay')await Promise.race([relayPeerReady,new Promise((_,failReady)=>setTimeout(()=>failReady(new Error('桌面端尚未连接到 Relay')),15_000))]);
@@ -1095,14 +1108,14 @@ async function connect(){
         serverCapabilities=initialized.capabilities||{};
         await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));
         if(ws!==socket)return;
-        const reconnecting=$('#pair').hidden;
-        setStatus('已连接','connected');$('#pair').hidden=true;$('#app').hidden=false;
+        connectionReady=true;hasConnected=true;
+        setStatus('已连接','connected');
         await subscribeHost();await refresh();
         const resume=sessions.find(session=>session.id===currentSession);
         if(resume)await selectSession(resume,null,{openView:false});
-        else{const view=currentView;if(currentSession)await clearSelectedSession();else showNewConversation();setView(reconnecting?view:'list')}
+        else{const view=currentView;if(currentSession)await clearSelectedSession();else showNewConversation();setView(view)}
         if(!settled){settled=true;resolve()}
-      }catch(error){setStatus('未配对');fail(error);socket.close()}
+      }catch(error){connectionReady=false;setStatus('未配对');renderDisconnectedHome();fail(error);socket.close()}
     }
   })
 }
@@ -1272,6 +1285,12 @@ let sidebarSnapshot=null;
 /* 手机端列表平铺：丢掉置顶 / 项目分组，只把全部会话按时间交给共享侧栏渲染。 */
 function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:sessions.map(item=>item.id)}}
 function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
+function renderDisconnectedHome(){
+ if(connectionReady||sessions.length)return;
+ const root=$('#sessions');root.innerHTML='<div class="connection-empty"><strong>尚未连接桌面</strong><span>连接后，这里会显示桌面上的消息和会话。</span><button type="button" class="secondary" id="emptyPair">前往设置配对</button></div>';
+ $('#emptyPair').onclick=()=>{setView('settings');openPairingDialog()};
+ const count=$('#listCount');if(count)count.textContent='未连接';
+}
 function renderProjectSelect(){const select=$('#newSessionProject');const value=select.value;select.innerHTML='<option value="">无项目</option>';for(const project of projects){const option=document.createElement('option');option.value=project.id;option.textContent=project.label;select.appendChild(option)}if([...select.options].some(option=>option.value===value))select.value=value}
 let catalogRefreshSequence=0,activityVersion=0,activityRenderTimer=null;
 const activityUpdates=new Map();
@@ -1286,8 +1305,53 @@ function applySessionActivity(envelope){
 async function refresh(){const sequence=++catalogRefreshSequence,socket=ws,startedActivityVersion=activityVersion;const [sessionResult,projectResult,modelResult,appearanceResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list'),call('appearance/get').catch(()=>({appearance:null}))]);if(sequence!==catalogRefreshSequence||socket!==ws)return;appearanceSnapshot=appearanceResult&&appearanceResult.appearance||null;applyAppearanceTokens();sidebarSnapshot=sessionResult.sidebar||null;sessions=AsterDeskSidebar.orderSessions(sessionResult.sessions||[]);for(const session of sessions){const update=activityUpdates.get(session.id);if(update&&update.version>startedActivityVersion){if(update.activity)session.activity=update.activity;else delete session.activity}}for(const [id,update] of activityUpdates)if(update.version<=startedActivityVersion||!sessions.some(session=>session.id===id))activityUpdates.delete(id);projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
 async function createSession(){const button=$('#createSession');button.disabled=true;$('#createMessage').textContent='正在创建…';try{const title=$('#newSessionTitle').value.trim()||'新建任务';const projectId=$('#newSessionProject').value;const result=await call('session/create',{title,...(projectId?{projectId}:{}),permissionMode:mobilePreferences.defaultPermission});openProjects.add(projectKeyFor(result.session));await refresh();const created=sessions.find(session=>session.id===result.session.id)||result.session;const row=[...document.querySelectorAll('.session')].find(item=>item.dataset.sessionId===created.id);$('#newSessionForm').hidden=true;$('#newSessionTitle').value='';$('#createMessage').textContent='';showToast('会话已创建');await selectSession(created,row||null)}catch(error){$('#createMessage').textContent=error instanceof Error?error.message:String(error)}finally{button.disabled=false}}
 function pairingTokenFromInput(value){const input=value.trim();if(!/^https?:[/][/]/i.test(input))return input;const url=new URL(input);if(url.origin!==location.origin)throw new Error('配对链接与当前桌面地址不同，请使用当前桌面生成的链接');const token=url.searchParams.get('pair');if(!token)throw new Error('链接中没有配对码');return token;}
-async function pairFromToken(token){const button=$('#pairBtn');if(!token)return setPairMessage('请输入配对码或重新扫描二维码','error');button.disabled=true;button.textContent='正在配对…';setPairMessage('正在验证配对信息…');try{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text());history.replaceState(null,'/',location.pathname);setPairMessage('配对成功，正在连接桌面…','success');await connect();setPairMessage('已连接','success')}catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}finally{button.disabled=false;button.textContent='配对并继续'}}
-$('#pairBtn').onclick=()=>{try{void pairFromToken(pairingTokenFromInput($('#token').value))}catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}};
+async function pairFromToken(token){
+ if(pairingBusy)return;
+ const button=$('#pairBtn');if(!token)return setPairMessage('请识别二维码，或输入配对信息','error');
+ pairingBusy=true;stopPairingScan();button.disabled=true;button.textContent='正在配对…';setPairMessage('正在验证配对信息…');
+ try{
+  if(TRANSPORT_MODE==='relay')await claimRelayFromHash(pairingRelayHash(token));
+  else{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text())}
+  history.replaceState(null,'/',location.pathname);setPairMessage('配对成功，正在连接桌面…','success');await connect();setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接')
+ }catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}
+ finally{pairingBusy=false;button.disabled=false;button.textContent='连接桌面'}
+}
+let pairingScanner=null,pairingScanGeneration=0,pairingFocus=null;
+function getPairingScanner(){return pairingScanner||(pairingScanner=AsterDeskSidebar.createPairingScanner())}
+function pairingRelayHash(value){const url=new URL(value,location.origin);if(url.origin!==location.origin)throw new Error('配对链接与当前桌面地址不同，请使用当前桌面生成的链接');const hash=new URLSearchParams(url.hash.slice(1));if(!hash.get('pair')||!hash.get('pk'))throw new Error('请粘贴完整的公网配对链接');return url.hash}
+function stopPairingScan(){pairingScanGeneration++;pairingScanner?.stop();$('#pairVideo').hidden=true;$('#pairStopScan').hidden=true}
+function openPairingDialog(){
+ closeChatSheet();pairingFocus=document.activeElement;
+ const dialog=$('#pair');if(!dialog.open)dialog.showModal();
+ const camera=getPairingScanner().supportsCamera();$('#pairLiveScan').hidden=!camera;
+ $('#pairScanHelp').textContent=camera?'可实时扫描，也可拍照或选择二维码图片；图片仅在本机识别。':'当前页面不能使用网页实时相机；可拍照识码或从相册选择二维码，图片不会上传。';
+}
+function closePairingDialog(){stopPairingScan();$('#token').value='';$('#pair').close()}
+function acceptPairingScan(value){
+ if(TRANSPORT_MODE==='relay')pairingRelayHash(value);else pairingTokenFromInput(value);
+ stopPairingScan();$('#token').value=value;setPairMessage('二维码已识别，点击“连接桌面”完成配对。','success');$('#pairBtn').focus();
+}
+async function scanPairingFile(file){
+ if(!file||pairingBusy)return;stopPairingScan();const generation=pairingScanGeneration;setPairMessage('正在本机识别二维码…');
+ try{const value=await getPairingScanner().readFile(file);if(generation===pairingScanGeneration&&$('#pair').open)acceptPairingScan(value)}
+ catch(error){if(generation===pairingScanGeneration)setPairMessage(error instanceof Error?error.message:String(error),'error')}
+}
+async function startPairingCamera(){
+ if(pairingBusy)return;stopPairingScan();const generation=pairingScanGeneration;$('#pairVideo').hidden=false;$('#pairStopScan').hidden=false;setPairMessage('请将桌面上的二维码放入取景框。');
+ const failed=error=>{if(generation!==pairingScanGeneration)return;stopPairingScan();setPairMessage((error instanceof Error?error.message:String(error))+'；也可以拍照或从相册识别。','error')};
+ try{await getPairingScanner().start($('#pairVideo'),value=>{if(generation!==pairingScanGeneration)return;try{acceptPairingScan(value)}catch(error){failed(error)}},failed)}catch(error){failed(error)}
+}
+function bindPairingDialog(){
+ $('#pairBtn').onclick=()=>{try{void pairFromToken(TRANSPORT_MODE==='relay'?$('#token').value.trim():pairingTokenFromInput($('#token').value))}catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}};
+ $('#closePair').onclick=closePairingDialog;$('#pairLiveScan').onclick=()=>void startPairingCamera();$('#pairStopScan').onclick=stopPairingScan;
+ $('#pairPhoto').onclick=()=>$('#pairPhotoInput').click();$('#pairImage').onclick=()=>$('#pairImageInput').click();
+ for(const id of ['pairPhotoInput','pairImageInput'])$('#'+id).onchange=event=>{const file=event.target.files?.[0];event.target.value='';void scanPairingFile(file)};
+ $('#pairReconnect').onclick=()=>{if(pairingBusy)return;pairingBusy=true;stopPairingScan();const button=$('#pairReconnect');button.disabled=true;setPairMessage('正在恢复连接…');void connect().then(()=>{closePairingDialog();showToast('桌面已连接')}).catch(error=>setPairMessage(error.message,'error')).finally(()=>{pairingBusy=false;button.disabled=false})};
+ $('#pair').addEventListener('close',()=>{if($('#pair').open)return;stopPairingScan();$('#token').value='';pairingFocus?.focus?.()});
+ $('#pair').addEventListener('cancel',stopPairingScan);
+ $('#pair').addEventListener('click',event=>{if(event.target!==$('#pair'))return;const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closePairingDialog()});
+ window.addEventListener('pagehide',stopPairingScan);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPairingScan()});
+}
 let sidebarRefreshBusy=false;
 setInterval(()=>{if(sidebarRefreshBusy||document.hidden||currentView!=='list'||!ws||ws.readyState!==WebSocket.OPEN)return;sidebarRefreshBusy=true;void refresh().catch(()=>{}).finally(()=>{sidebarRefreshBusy=false})},2000);
 setInterval(()=>void reconcileSelectedSession(),5000);
@@ -1352,10 +1416,13 @@ $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';e
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset).observe($('#composer'));new ResizeObserver(()=>scrollIfPinned(followTranscriptBottom)).observe($('#chat'))}
 window.addEventListener('resize',syncComposerInset);if(window.visualViewport)window.visualViewport.addEventListener('resize',syncComposerInset);
-if(TRANSPORT_MODE==='relay'){$('#token').hidden=true;$('#pairBtn').hidden=true;void claimRelayFromHash().then(()=>connect()).then(()=>setPairMessage('已连接','success')).catch(error=>setPairMessage('连接失败：'+error.message,'error'))}else{const queryToken=new URLSearchParams(location.search).get('pair');if(queryToken){$('#token').value=queryToken;history.replaceState(null,'/',location.pathname);setPairMessage('二维码配对成功，正在连接桌面…','success');void connect().then(()=>setPairMessage('已连接','success')).catch(error=>setPairMessage('连接失败：'+error.message,'error'))}else{void connect().catch(error=>setPairMessage('连接失败：'+error.message,'error'))}}
+async function restoreDesktopConnection(){
+ try{if(TRANSPORT_MODE==='relay')await claimRelayFromHash();else if(new URLSearchParams(location.search).has('pair'))history.replaceState(null,'/',location.pathname);await connect()}
+ catch(error){setPairMessage('连接失败：'+error.message,'error');renderDisconnectedHome()}
+}
 /* ---------- 三屏视图（列表 / 会话 / 设置） ---------- */
 const VIEW_NAMES=new Set(['list','chat','settings']);
-let currentView='chat';
+let currentView='list';
 /* 头像底色由会话 id 稳定派生：同一会话永远同色，不随排序或改名变化。 */
 function toneOf(id){let hash=0x811c9dc5;for(let index=0;index<id.length;index+=1){hash^=id.charCodeAt(index);hash=Math.imul(hash,0x01000193)}return (hash>>>0)%6}
 function timeLabel(value){const date=new Date(value);if(Number.isNaN(date.getTime()))return '';const now=new Date();
@@ -1531,6 +1598,7 @@ function injectMobileChrome(){
   if(settings&&!$('#settingsHost')){
     const extra=document.createElement('div');
     extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div></div>'
+      +'<div class="mobile-setting-row"><button id="settingsPair" class="pair-setting" type="button"><span><strong>配对桌面</strong><small>扫一扫、拍照识码或粘贴配对链接</small></span><span aria-hidden="true">›</span></button></div>'
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}
   const nav=document.createElement('nav');nav.id='tabbar';
@@ -1561,6 +1629,7 @@ function bindMobileChrome(){
   const scrim=$('#chatSheetScrim');if(scrim)scrim.onclick=closeChatSheet;
   const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
   const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();
+  const pair=$('#settingsPair');if(pair)pair.onclick=openPairingDialog;
 
   const theme=$('#settingsTheme');if(theme)theme.onclick=()=>{updateMobilePreference('theme',mobilePreferences.theme==='dark'?'light':'dark');syncThemeSwitch()};
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.onclick=()=>{
@@ -1571,6 +1640,7 @@ function bindMobileChrome(){
 injectMobileChrome();
 bindMobileChrome();
 syncThemeSwitch();
+bindPairingDialog();setView('list');renderDisconnectedHome();void restoreDesktopConnection();
 setInterval(updateElapsed,1000);
 
 </script>
