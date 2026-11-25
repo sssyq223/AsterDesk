@@ -15,6 +15,7 @@ export const tr = {
     cancel: "İptal",
     save: "Kaydet",
     saving: "Kaydediliyor…",
+    deleting: "Siliniyor…",
     loading: "Yükleniyor…",
   },
   window: {

@@ -13,6 +13,7 @@ export const en = {
     cancel: "Cancel",
     save: "Save",
     saving: "Saving…",
+    deleting: "Deleting…",
     loading: "Loading…",
   },
   window: {

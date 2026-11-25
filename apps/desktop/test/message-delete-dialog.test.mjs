@@ -176,6 +176,30 @@ test("session switches (including away/back with the same message ID), removal a
   }
 });
 
+test("pending deletion announces progress and a failed deletion remains retryable", async () => {
+  const h = harness();
+  const ui = h.open();
+  ui.confirm.props.onClick();
+  const pending = h.dialog();
+  assert.equal(pending.section.props["aria-busy"], true);
+  assert.equal(pending.confirm.props.children, "common.deleting");
+  h.state.error = "Could not write session history";
+  h.resolve();
+  await new Promise(done => setImmediate(done));
+  const failed = h.dialog();
+  assert.ok(failed, "failure retains the confirmation dialog");
+  assert.equal(failed.section.props["aria-busy"], undefined);
+  assert.equal(failed.confirm.props.disabled, false);
+  assert.ok(nodes(failed.tree).some(node => node.props?.role === "alert"
+    && node.props.children === h.state.error));
+  h.state.error = null;
+  failed.confirm.props.onClick();
+  assert.equal(h.calls.length, 2);
+  await new Promise(done => setImmediate(done));
+  assert.equal(h.dialog(), null);
+  h.unmount();
+});
+
 test("confirmation rechecks session and message even before subscription/render notifications", () => {
   for (const patch of [{ activeSessionId: "other" }, { messages: [] }, { isRunning: true }]) {
     const h = harness(), ui = h.open(); Object.assign(h.state, patch);
@@ -212,11 +236,17 @@ test("description follows the role without adding new non-user delete entry poin
   }
 });
 
-test("store-reported failure closes the confirmation without clearing the existing error", async () => {
+test("store-reported failure stays visible in the confirmation without clearing the existing error", async () => {
   const h = harness();
   h.state.deleteMessage = async id => { h.calls.push([h.state.activeSessionId, id]); h.state.error = "disk unavailable"; };
   const ui = h.open(); ui.confirm.props.onClick(); await new Promise(done => setImmediate(done));
-  assert.equal(h.dialog(), null); assert.equal(h.state.error, "disk unavailable"); assert.deepEqual(h.calls, [["s", "m"]]);
+  const failed = h.dialog();
+  assert.ok(failed);
+  assert.ok(nodes(failed.tree).some(node => node.props?.role === "alert" && node.props.children === "disk unavailable"));
+  assert.equal(h.state.error, "disk unavailable"); assert.deepEqual(h.calls, [["s", "m"]]);
+  failed.cancel.props.onClick();
+  assert.equal(h.dialog(), null);
+  h.unmount();
 });
 
 

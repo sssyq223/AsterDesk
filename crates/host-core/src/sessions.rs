@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1789,6 +1789,15 @@ pub fn invalidate_transcript_layout(session_id: &str) {
     }
 }
 
+/// Adopt the layout a byte-range rewrite just produced. Every offset describes
+/// the file on disk, so the next read seeks instead of rescanning a history that
+/// did not change.
+fn store_transcript_layout(session_id: &str, layout: transcripts::TranscriptLayout) {
+    if let Ok(mut guard) = layout_cache().lock() {
+        guard.insert(session_id.to_string(), layout);
+    }
+}
+
 pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
     get_session_with_options(db, id, SessionReadOptions::default())
 }
@@ -2889,35 +2898,174 @@ pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str)
 }
 
 /// Delete by durable identity under the RPC lock, without a transcript-sized
-/// request. A human message owns the following non-user messages in its round.
-/// Retain replacement's collaboration checks, index repair and turn attribution.
+/// request or a transcript-sized rewrite. A human message owns the following
+/// non-user messages in its round.
+///
+/// The previous implementation materialized the whole history, re-serialized it
+/// and rebuilt every index row, which is quadratic work for one message on a
+/// multi-hundred-megabyte transcript. Here the file is rewritten as a byte-range
+/// copy: only the deleted lines leave it, surviving payloads are never parsed or
+/// normalized, the checkpoint chain keeps every anchor that still exists, and
+/// only the deleted ids leave the SQL index. Because surviving bytes are copied
+/// verbatim, collaboration provenance cannot be stripped or forged by this path
+/// (a whole-array replace has to check exactly that), and the delivery ledger of
+/// a received row is never touched.
 pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Result<usize> {
     if session_has_running_turn(db, session_id)? {
         return Err(anyhow!(
             "CONFLICT: cannot delete messages in a running session"
         ));
     }
-    let detail =
-        get_session(db, session_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session not found"))?;
-    let mut messages = detail.messages;
-    let index = messages
-        .iter()
-        .position(|message| message.id == message_id)
+    if !session_exists(db, session_id)? {
+        return Err(anyhow!("NOT_FOUND: session not found"));
+    }
+    let layout = session_layout(db, session_id)?;
+    // Interrupted append retries can leave duplicate physical ids. Preserve the
+    // canonical reader's keep-last semantics on this uncommon repair path.
+    if !layout.has_unique_complete_positions() {
+        let mut messages = get_session(db, session_id)?
+            .context("session disappeared")?
+            .messages;
+        let start = messages
+            .iter()
+            .position(|message| message.id == message_id)
+            .ok_or_else(|| anyhow!("NOT_FOUND: message is not in this session"))?;
+        let mut end = start + 1;
+        if messages[start].role == "user" {
+            while end < messages.len() && messages[end].role != "user" {
+                end += 1;
+            }
+        }
+        let removed: Vec<_> = messages[start..end]
+            .iter()
+            .map(|message| transcripts::MessageIdentity {
+                id: message.id.clone(),
+                role: message.role.clone(),
+            })
+            .collect();
+        let inflight = prepare_deleted_inflight(db, session_id, &removed)?;
+        let backup = transcripts::TranscriptBackup::capture(db.data_dir(), session_id, None)?;
+        messages.drain(start..end);
+        invalidate_transcript_layout(session_id);
+        if let Err(error) = replace_messages(db, session_id, &messages) {
+            backup
+                .rollback()
+                .context("restore transcript after failed canonical deletion")?;
+            return Err(error);
+        }
+        backup.commit();
+        if let Some(inflight) = inflight {
+            inflight.commit();
+        }
+        return Ok(removed.len());
+    }
+    let start = transcripts::find_message_position(db.data_dir(), session_id, &layout, message_id)?
         .ok_or_else(|| anyhow!("NOT_FOUND: message is not in this session"))?;
-    let mut end = index + 1;
-    if messages[index].role == "user" {
-        while end < messages.len() && messages[end].role != "user" {
-            end += 1;
+    let (end, removed) = transcripts::removal_scope(db.data_dir(), session_id, &layout, start)?;
+    let inflight = prepare_deleted_inflight(db, session_id, &removed)?;
+    // Keep stale coordinates out of the cache if any file/SQL step fails.
+    invalidate_transcript_layout(session_id);
+    let rewrite =
+        transcripts::remove_message_range(db.data_dir(), session_id, &layout, start, end)?;
+    if let Err(error) = drop_message_index_rows(db, session_id, &removed) {
+        rewrite
+            .backup
+            .rollback()
+            .context("restore transcript after failed deletion")?;
+        return Err(error);
+    }
+    tracing::debug!(%session_id, messages = removed.len(), dropped_compactions = rewrite.dropped_compactions,
+        "deleted a message round from its transcript");
+    store_transcript_layout(session_id, rewrite.layout);
+    rewrite.backup.commit();
+    if let Some(inflight) = inflight {
+        inflight.commit();
+    }
+    Ok(removed.len())
+}
+
+fn prepare_deleted_inflight(
+    db: &Database,
+    session_id: &str,
+    removed: &[transcripts::MessageIdentity],
+) -> Result<Option<transcripts::TranscriptBackup>> {
+    let checkpoint = transcripts::read_inflight(db.data_dir(), session_id)?;
+    if checkpoint.is_some_and(|checkpoint| {
+        removed
+            .iter()
+            .any(|message| message.id == checkpoint.message.id)
+    }) {
+        let backup = transcripts::TranscriptBackup::capture_inflight(db.data_dir(), session_id)?;
+        transcripts::remove_inflight(db.data_dir(), session_id)?;
+        Ok(Some(backup))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Remove exactly the index rows of the deleted messages and close the gap they
+/// leave in the per-session `seq` order.
+///
+/// A rewrite used to delete and re-insert every row of the session, which
+/// re-populated the whole full-text index under the RPC lock. Surviving rows keep
+/// their owning `turn_id` and search text because they are never touched.
+fn drop_message_index_rows(
+    db: &Database,
+    session_id: &str,
+    removed: &[transcripts::MessageIdentity],
+) -> Result<()> {
+    let clear_progress = compaction_progress::read(db, session_id)?.is_some_and(|progress| {
+        removed
+            .iter()
+            .any(|message| message.id == progress.through_message_id)
+    });
+    let conn = db.conn();
+    let tx = conn.unchecked_transaction()?;
+    let mut seqs = Vec::with_capacity(removed.len());
+    let mut seen = std::collections::HashSet::new();
+    for identity in removed {
+        if !seen.insert(identity.id.as_str()) {
+            continue;
+        }
+        let seq: Option<i64> = tx
+            .prepare_cached("SELECT seq FROM messages WHERE session_id = ?1 AND id = ?2")?
+            .query_row(params![session_id, identity.id], |row| row.get(0))
+            .optional()?;
+        let Some(seq) = seq else { continue };
+        tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1 AND id = ?2")?
+            .execute(params![session_id, identity.id])?;
+        seqs.push(seq);
+    }
+    if let (Some(min), Some(max)) = (seqs.iter().copied().min(), seqs.iter().copied().max()) {
+        let count = seqs.len() as i64;
+        // Only a contiguous run can be closed by shifting its tail into the freed
+        // slots, and the two phases keep UNIQUE(session_id, seq) satisfied while
+        // the values move down. A stale index that cannot be closed this way keeps
+        // its gaps: order and uniqueness still hold.
+        if max - min + 1 == count {
+            tx.prepare_cached(
+                "UPDATE messages SET seq = -(seq + 1) WHERE session_id = ?1 AND seq > ?2",
+            )?
+            .execute(params![session_id, max])?;
+            tx.prepare_cached(
+                "UPDATE messages SET seq = -seq - 1 - ?3 WHERE session_id = ?1 AND seq <= ?2",
+            )?
+            .execute(params![session_id, -(max + 2), count])?;
         }
     }
-    // Removing a received row from this transcript does not revoke or rewrite
-    // the host's delivery ledger. Surviving provenance remains immutable.
-    let deleted_count = end - index;
-    messages.drain(index..end);
-    replace_messages(db, session_id, &messages)?;
-    // A settled inflight snapshot must not restore the deleted answer later.
-    let _ = transcripts::remove_inflight(db.data_dir(), session_id);
-    Ok(deleted_count)
+    tx.prepare_cached(
+        "UPDATE sessions SET last_seq = (SELECT COALESCE(MAX(seq) + 1, 0) FROM messages
+         WHERE session_id = ?1), updated_at = ?2 WHERE id = ?1",
+    )?
+    .execute(params![session_id, now_ms()])?;
+    if clear_progress {
+        tx.execute(
+            "DELETE FROM kv WHERE ns = 'session.compaction-progress.v1' AND key = ?1",
+            params![session_id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -7042,6 +7190,678 @@ mod tests {
         assert_eq!(detail.messages.len(), 65);
         assert!(!detail.messages.iter().any(|m| m.id == "u33"));
         assert!(detail.messages.iter().all(|m| m.content == body));
+    }
+
+    fn role_msg(id: &str, role: &str, content: &str) -> UiMessage {
+        let mut message = user_msg(id, content, "2025-05-01T00:00:00Z");
+        message.role = role.into();
+        message
+    }
+
+    fn transcript_lines(db: &Database, session_id: &str) -> Vec<String> {
+        std::fs::read_to_string(transcripts::transcript_path(db.data_dir(), session_id).unwrap())
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn session_ids(detail: &SessionDetail) -> Vec<&str> {
+        detail
+            .messages
+            .iter()
+            .map(|message| message.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn delete_message_copies_surviving_bytes_and_keeps_valid_checkpoints() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "first"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "one"), None).unwrap();
+        let early = checkpoint("u1", "a1");
+        append_compaction(&db, &session.id, &early).unwrap();
+        append_message(&db, &session.id, &role_msg("t1", "tool", "output"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "second"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a2", "assistant", "two"), None).unwrap();
+        let middle = checkpoint("u2", "a2");
+        append_compaction(&db, &session.id, &middle).unwrap();
+        append_message(&db, &session.id, &role_msg("u3", "user", "third"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a3", "assistant", "three"),
+            None,
+        )
+        .unwrap();
+        let tail = checkpoint("u3", "a3");
+        append_compaction(&db, &session.id, &tail).unwrap();
+
+        let before = transcript_lines(&db, &session.id);
+        let kept: Vec<String> = before
+            .iter()
+            .filter(|line| {
+                ["\"u1\"", "\"a1\"", "\"t1\"", "\"u3\"", "\"a3\""]
+                    .iter()
+                    .any(|id| line.contains(id))
+                    || line.contains(&early.id)
+                    || line.contains(&tail.id)
+            })
+            .cloned()
+            .collect();
+        assert_eq!(kept.len(), 7);
+
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 2);
+
+        // Every surviving line, including the checkpoint bytes, is carried over
+        // verbatim; only the orphaned checkpoint disappears with its round.
+        let after = transcript_lines(&db, &session.id);
+        assert_eq!(after.len(), kept.len() + 1);
+        assert!(after[0].contains("\"type\":\"session\""));
+        assert_eq!(after[1..].to_vec(), kept);
+
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["u1", "a1", "t1", "u3", "a3"]);
+        assert_eq!(
+            detail
+                .compactions
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![early.id.as_str(), tail.id.as_str()]
+        );
+        assert_eq!(detail.compaction.unwrap().id, tail.id);
+
+        // The display page reads checkpoints from the layout's cached previews,
+        // so their byte offsets have to move with the rewritten file.
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(10),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(session_ids(&page), vec!["u1", "a1", "t1", "u3", "a3"]);
+        assert_eq!(
+            page.compactions
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![early.id.as_str(), tail.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn delete_message_removes_a_tail_round_and_reopens_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("pi.sqlite");
+        let db = Database::open(&db_path).unwrap();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "keep me"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a1", "assistant", "kept reply"),
+            None,
+        )
+        .unwrap();
+        let anchor = checkpoint("u1", "a1");
+        append_compaction(&db, &session.id, &anchor).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "drop me"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a2", "assistant", "dropped reply"),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 2);
+        assert_eq!(transcript_lines(&db, &session.id).len(), 4);
+        assert!(search_messages(&db, "dropped", 10).unwrap().is_empty());
+
+        drop(db);
+        let reopened = Database::open(&db_path).unwrap();
+        let detail = get_session(&reopened, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["u1", "a1"]);
+        assert_eq!(detail.compactions.len(), 1);
+        assert_eq!(detail.compactions[0].id, anchor.id);
+        assert_eq!(search_messages(&reopened, "kept", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn delete_message_shortens_a_tail_round_without_copying_the_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "keep"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "kept"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "drop"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a2", "assistant", "dropped"),
+            None,
+        )
+        .unwrap();
+        let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert_eq!(session_layout(&db, &session.id).unwrap().message_count(), 4);
+        transcripts::REWRITE_COPY_IO.with(|io| io.set(0));
+
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 2);
+
+        // Nothing survives past the deleted range, so the file is shortened in
+        // place instead of copying the history in front of it.
+        assert_eq!(transcripts::REWRITE_COPY_IO.with(|io| io.get()), 0);
+        let after = std::fs::read(&path).unwrap();
+        assert!(after.len() < before.len());
+        assert!(before.starts_with(&after));
+        assert_eq!(
+            session_ids(&get_session(&db, &session.id).unwrap().unwrap()),
+            vec!["u1", "a1"]
+        );
+        assert_eq!(
+            session_layout(&db, &session.id).unwrap().file_len,
+            after.len() as u64
+        );
+    }
+
+    #[test]
+    fn delete_message_copies_a_tail_round_when_a_checkpoint_stays_inside_it() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "keep"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "kept"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "drop"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a2", "assistant", "dropped"),
+            None,
+        )
+        .unwrap();
+        // The checkpoint line sits after the deleted round but anchors on the
+        // earlier one, so it has to be kept and the tail cannot be truncated.
+        let anchor = checkpoint("u1", "a1");
+        append_compaction(&db, &session.id, &anchor).unwrap();
+        let before = transcript_lines(&db, &session.id);
+        let anchor_line = before
+            .iter()
+            .find(|line| line.contains(&anchor.id))
+            .cloned()
+            .unwrap();
+        let _ = session_layout(&db, &session.id).unwrap();
+        transcripts::REWRITE_COPY_IO.with(|io| io.set(0));
+
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 2);
+
+        assert!(transcripts::REWRITE_COPY_IO.with(|io| io.get()) > 0);
+        let after = transcript_lines(&db, &session.id);
+        assert_eq!(after.len(), 4);
+        assert_eq!(after.last().unwrap(), &anchor_line);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["u1", "a1"]);
+        assert_eq!(detail.compactions.len(), 1);
+        assert_eq!(detail.compactions[0].id, anchor.id);
+    }
+
+    #[test]
+    fn delete_message_touches_only_the_deleted_index_rows() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, Some("p1"), Some("m1")).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("u1", "user", "alpha request"),
+            Some(&turn),
+        )
+        .unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a1", "assistant", "charlie reply"),
+            Some(&turn),
+        )
+        .unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("u2", "user", "delta request"),
+            Some(&turn),
+        )
+        .unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a2", "assistant", "echo reply"),
+            Some(&turn),
+        )
+        .unwrap();
+        let rows = |db: &Database, session_id: &str| -> Vec<(String, i64, i64, Option<String>)> {
+            let conn = db.conn();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, mid, seq, turn_id FROM messages WHERE session_id = ?1 ORDER BY seq",
+                )
+                .unwrap();
+            let rows = stmt
+                .query_map(params![session_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })
+                .unwrap();
+            rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        let before = rows(&db, &session.id);
+        assert_eq!(before.len(), 4);
+        // Deletion is only allowed while no turn owns the transcript; the rows
+        // keep the turn id that produced them.
+        end_turn(&db, &turn, "completed", None, None, false).unwrap();
+
+        assert_eq!(delete_message(&db, &session.id, "a1").unwrap(), 1);
+
+        let after = rows(&db, &session.id);
+        assert_eq!(
+            after
+                .iter()
+                .map(|(id, _, seq, _)| (id.as_str(), *seq))
+                .collect::<Vec<_>>(),
+            vec![("u1", 0), ("u2", 1), ("a2", 2)]
+        );
+        // Surviving rows keep their rowid and owning turn: a rewrite would have
+        // re-inserted every one of them and lost the turn attribution.
+        for (id, mid, _, turn_id) in &after {
+            let previous = before
+                .iter()
+                .find(|(before_id, _, _, _)| before_id == id)
+                .unwrap();
+            assert_eq!(previous.1, *mid);
+            assert_eq!(turn_id.as_deref(), Some(turn.as_str()));
+        }
+        let last_seq: i64 = db
+            .conn()
+            .query_row(
+                "SELECT last_seq FROM sessions WHERE id = ?1",
+                params![session.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(last_seq, 3);
+        assert!(search_messages(&db, "charlie", 10).unwrap().is_empty());
+        assert_eq!(search_messages(&db, "alpha", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn delete_message_reads_one_round_instead_of_the_whole_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        for index in 0..40 {
+            let id = format!("u{index}");
+            append_message(
+                &db,
+                &session.id,
+                &role_msg(&id, "user", &format!("request {index}")),
+                None,
+            )
+            .unwrap();
+            if index == 20 {
+                append_message(
+                    &db,
+                    &session.id,
+                    &role_msg("a20", "assistant", "reply"),
+                    None,
+                )
+                .unwrap();
+                append_message(&db, &session.id, &role_msg("t20", "tool", "output"), None).unwrap();
+            }
+        }
+        // A warm derived layout is the state a real delete runs in.
+        assert_eq!(
+            session_layout(&db, &session.id).unwrap().message_count(),
+            42
+        );
+        transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.set((0, 0)));
+        transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
+        transcripts::LAYOUT_READ_IO.with(|io| io.set((0, 0)));
+
+        assert_eq!(delete_message(&db, &session.id, "u20").unwrap(), 3);
+
+        // No canonical pass, no message decode, and only the identity lines of
+        // the deleted round plus the request that terminates it are read.
+        assert_eq!(
+            transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get()),
+            (0, 0)
+        );
+        assert_eq!(
+            transcripts::INDEXED_MESSAGE_READS.with(|count| count.get()),
+            0
+        );
+        assert_eq!(transcripts::LAYOUT_READ_IO.with(|io| io.get().0), 4);
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            39
+        );
+    }
+
+    #[test]
+    fn delete_message_installs_a_layout_that_matches_a_fresh_scan() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "first"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "one"), None).unwrap();
+        let early = checkpoint("u1", "a1");
+        append_compaction(&db, &session.id, &early).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "second"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a2", "assistant", "two"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u3", "user", "third"), None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a3", "assistant", "three"),
+            None,
+        )
+        .unwrap();
+        let tail = checkpoint("u3", "a3");
+        append_compaction(&db, &session.id, &tail).unwrap();
+
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 2);
+
+        // The rewrite carries the derived index forward, so the next session
+        // open seeks instead of rescanning the untouched history.
+        transcripts::LAYOUT_READ_IO.with(|io| io.set((0, 0)));
+        let cached = session_layout(&db, &session.id).unwrap();
+        assert_eq!(transcripts::LAYOUT_READ_IO.with(|io| io.get().0), 0);
+        let fresh = transcripts::refresh_layout_for_read(
+            db.data_dir(),
+            &session.id,
+            transcripts::TranscriptLayout::default(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(cached.message_offsets, fresh.message_offsets);
+        assert_eq!(cached.file_len, fresh.file_len);
+        assert_eq!(cached.request_boundaries, fresh.request_boundaries);
+        assert_eq!(cached.compaction_offsets, fresh.compaction_offsets);
+        assert_eq!(cached.last_revision_user, fresh.last_revision_user);
+        for id in ["u1", "a1", "u3", "a3"] {
+            let position =
+                transcripts::find_message_position(db.data_dir(), &session.id, &cached, id)
+                    .unwrap();
+            assert!(position.is_some());
+            assert_eq!(
+                position,
+                transcripts::find_message_position(db.data_dir(), &session.id, &fresh, id).unwrap()
+            );
+        }
+        assert!(
+            transcripts::find_message_position(db.data_dir(), &session.id, &cached, "u2")
+                .unwrap()
+                .is_none()
+        );
+        let window = transcripts::read_transcript_messages_with_layout(
+            db.data_dir(),
+            &session.id,
+            &cached,
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            window
+                .messages
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["u1", "a1", "u3", "a3"]
+        );
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(session_ids(&page), vec!["u3", "a3"]);
+    }
+
+    #[test]
+    fn delete_message_clears_compaction_progress_only_with_its_anchor() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "first"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "one"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "second"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a2", "assistant", "two"), None).unwrap();
+        let progress = |through: &str| -> compaction_progress::CompactionProgress {
+            serde_json::from_value(json!({
+                "version": 1, "id": "slot", "throughMessageId": through,
+                "phase": "failed", "attempt": 1
+            }))
+            .unwrap()
+        };
+
+        compaction_progress::write(&db, &session.id, progress("a1")).unwrap();
+        drop_message_index_rows(
+            &db,
+            &session.id,
+            &[transcripts::MessageIdentity {
+                id: "unrelated".into(),
+                role: "user".into(),
+            }],
+        )
+        .unwrap();
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_some());
+
+        assert_eq!(delete_message(&db, &session.id, "a1").unwrap(), 1);
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_none());
+
+        compaction_progress::write(&db, &session.id, progress("a2")).unwrap();
+        assert_eq!(delete_message(&db, &session.id, "u1").unwrap(), 1);
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn delete_message_tolerates_a_missing_index_row() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "first"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a1", "assistant", "one"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "second"), None).unwrap();
+        append_message(&db, &session.id, &role_msg("a2", "assistant", "two"), None).unwrap();
+        // An append whose index commit never landed leaves the file ahead of the
+        // index; deleting its round must not depend on that row existing.
+        db.conn()
+            .execute(
+                "DELETE FROM messages WHERE session_id = ?1 AND id = 'a1'",
+                params![session.id.as_str()],
+            )
+            .unwrap();
+
+        assert_eq!(delete_message(&db, &session.id, "u1").unwrap(), 2);
+
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["u2", "a2"]);
+        let conn = db.conn();
+        let mut stmt = conn
+            .prepare("SELECT id FROM messages WHERE session_id = ?1 ORDER BY seq")
+            .unwrap();
+        let ordered = stmt
+            .query_map(params![session.id.as_str()], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(ordered, vec!["u2", "a2"]);
+    }
+
+    #[test]
+    fn delete_message_keeps_surviving_collaboration_provenance() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut received = role_msg("m1", "user", "delegated request");
+        received.session_message = Some(json!({
+            "messageId": "delivery-1",
+            "sourceSessionId": "parent"
+        }));
+        let (record, _) = ui_to_record(&received);
+        let created = session_created_at(&db, &session.id).unwrap();
+        transcripts::append_message(db.data_dir(), &session.id, &created, &record).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &role_msg("a1", "assistant", "delegated answer"),
+            None,
+        )
+        .unwrap();
+
+        let before = transcript_lines(&db, &session.id);
+        assert_eq!(delete_message(&db, &session.id, "a1").unwrap(), 1);
+
+        // The human row is copied byte for byte, so its provenance cannot be
+        // stripped by deleting the answer around it.
+        let after = transcript_lines(&db, &session.id);
+        assert_eq!(
+            after,
+            before
+                .iter()
+                .filter(|line| !line.contains("\"a1\""))
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["m1"]);
+        assert_eq!(
+            detail.messages[0]
+                .session_message
+                .as_ref()
+                .and_then(|origin| origin.get("messageId"))
+                .and_then(Value::as_str),
+            Some("delivery-1")
+        );
+    }
+
+    #[test]
+    fn delete_message_restores_file_index_and_inflight_after_sql_failure() {
+        for target in ["u1", "u2"] {
+            let db = test_db();
+            let session = create_session(&db, None, None, None, None, None).unwrap();
+            for (id, role) in [
+                ("u1", "user"),
+                ("a1", "assistant"),
+                ("u2", "user"),
+                ("a2", "assistant"),
+            ] {
+                append_message(&db, &session.id, &role_msg(id, role, id), None).unwrap();
+            }
+            let inflight = transcripts::InflightRecord {
+                schema: 1,
+                session_id: session.id.clone(),
+                turn_id: None,
+                saved_at: "2025-05-01T00:00:00Z".into(),
+                message: ui_to_record(&role_msg("a2", "assistant", "checkpoint")).0,
+            };
+            transcripts::write_inflight(db.data_dir(), &session.id, &inflight).unwrap();
+            let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            db.conn().execute_batch("CREATE TEMP TRIGGER reject_message_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END;").unwrap();
+            assert!(delete_message(&db, &session.id, target).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            let rows: i64 = db
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
+                    params![session.id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(rows, 4);
+            assert_eq!(
+                get_session(&db, &session.id)
+                    .unwrap()
+                    .unwrap()
+                    .messages
+                    .len(),
+                4
+            );
+            assert!(transcripts::read_inflight(db.data_dir(), &session.id)
+                .unwrap()
+                .is_some());
+            db.conn()
+                .execute_batch("DROP TRIGGER reject_message_delete;")
+                .unwrap();
+            assert_eq!(delete_message(&db, &session.id, target).unwrap(), 2);
+            invalidate_transcript_layout(&session.id);
+            assert_eq!(
+                get_session(&db, &session.id)
+                    .unwrap()
+                    .unwrap()
+                    .messages
+                    .len(),
+                2
+            );
+            assert_eq!(
+                transcripts::read_inflight(db.data_dir(), &session.id)
+                    .unwrap()
+                    .is_some(),
+                target == "u1"
+            );
+        }
+    }
+
+    #[test]
+    fn delete_message_removes_every_physical_copy_of_a_duplicate_id() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "request"), None).unwrap();
+        let reply = role_msg("a1", "assistant", "answer");
+        append_message(&db, &session.id, &reply, None).unwrap();
+        transcripts::append_message(
+            db.data_dir(),
+            &session.id,
+            "2025-05-01T00:00:00Z",
+            &ui_to_record(&reply).0,
+        )
+        .unwrap();
+        invalidate_transcript_layout(&session.id);
+        assert_eq!(delete_message(&db, &session.id, "a1").unwrap(), 1);
+        assert_eq!(
+            session_ids(&get_session(&db, &session.id).unwrap().unwrap()),
+            vec!["u1"]
+        );
+        assert!(search_messages(&db, "answer", 10).unwrap().is_empty());
+        assert!(!transcript_lines(&db, &session.id)
+            .iter()
+            .any(|line| line.contains("\"a1\"")));
+    }
+
+    #[test]
+    fn delete_message_tail_prunes_a_dangling_checkpoint_before_the_cut() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(&db, &session.id, &role_msg("u1", "user", "first"), None).unwrap();
+        append_compaction(&db, &session.id, &checkpoint("u1", "missing")).unwrap();
+        append_message(&db, &session.id, &role_msg("u2", "user", "second"), None).unwrap();
+        assert_eq!(delete_message(&db, &session.id, "u2").unwrap(), 1);
+        invalidate_transcript_layout(&session.id);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(session_ids(&detail), vec!["u1"]);
+        assert!(detail.compactions.is_empty());
     }
 
     #[test]

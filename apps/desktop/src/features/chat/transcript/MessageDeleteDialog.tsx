@@ -42,6 +42,7 @@ function MessageDeleteDialog({ target, onClose }: { target: Target; onClose: () 
   const ref = useRef<HTMLElement>(null);
   const inFlight = useRef(false);
   const dismissed = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -82,15 +83,22 @@ function MessageDeleteDialog({ target, onClose }: { target: Target; onClose: () 
     // Keep keyboard focus inside the dialog when both action buttons disable.
     ref.current?.focus();
     setBusy(true);
+    setError(null);
     try {
       // No await between the identity guard and the store's synchronous session
       // capture. The store owns error reporting and refreshing durable history.
       await state.deleteMessage(target.messageId);
-    } finally {
-      if (!dismissed.current) {
+      const failure = useAppStore.getState().error;
+      if (failure) setError(failure);
+      else if (!dismissed.current) {
         dismissed.current = true;
         onClose();
       }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
@@ -116,12 +124,13 @@ function MessageDeleteDialog({ target, onClose }: { target: Target; onClose: () 
         <p id={`${id}-description`} className="session-rename-dialog-description">
           {t(target.role === "user" ? "chat.deleteUserMessageDescription" : "chat.deleteMessageDescription")}
         </p>
+        {error && <p role="alert" className="session-rename-dialog-description">{error}</p>}
         <div className="session-rename-dialog-actions">
           <Button type="button" variant="ghost" className="message-delete-cancel" disabled={busy} onClick={close}>
             {t("common.cancel")}
           </Button>
           <Button type="button" variant="primary" className="message-delete-confirm" disabled={busy} onClick={() => void confirm()}>
-            {t("chat.deleteMessageConfirm")}
+            {busy ? t("common.deleting") : t("chat.deleteMessageConfirm")}
           </Button>
         </div>
       </section>
