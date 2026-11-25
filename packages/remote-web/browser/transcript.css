@@ -48,4 +48,27 @@
 #interactionStack .approval-modes input {width:auto;margin:0 6px 0 0}
 #interactionStack .permission-card-prompt {white-space:pre-wrap;overflow-wrap:anywhere}
 #interactionStack button:disabled {opacity:.5;cursor:not-allowed}
+/* Subagent conversations use the shared message renderer in a separate screen. */
+#chat .mobile-subagent-entry{width:100%;margin:8px 0}
+#chat .mobile-subagent-entry>.tool-activity-header{width:100%;max-width:none;margin:0;padding:4px 0;border:0;background:transparent;border-radius:0}
+#chat .mobile-subagent-entry .tool-activity-caret{margin-inline-start:auto}
+#chat .mobile-subagent-screen{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:var(--page);color:var(--text);overflow:hidden;font-family:var(--font-sans);font-size:var(--text-base);line-height:var(--chat-reading-leading,1.75)}
+#chat .mobile-subagent-screen[open]{display:flex;flex-direction:column}
+.mobile-subagent-screen::backdrop{background:var(--page)}
+#chat .mobile-subagent-screen-header{display:flex;align-items:center;gap:12px;flex:none;width:min(100%,620px);margin-inline:auto;padding:calc(10px + env(safe-area-inset-top)) var(--mobile-gutter,12px) 10px;border-bottom:1px solid var(--line)}
+#chat .mobile-subagent-screen-header>div{flex:1;min-width:0}
+#chat .mobile-subagent-screen-header h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-base);line-height:1.5}
+#chat .mobile-subagent-screen-status{font-size:var(--text-xs,12px);color:var(--muted);overflow-wrap:anywhere}
+#chat .mobile-subagent-back{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text)}
+#chat .mobile-subagent-back svg{width:18px;height:18px;transform:rotate(180deg)}
+#chat .mobile-subagent-screen-content{flex:1;min-height:0;width:min(100%,620px);margin-inline:auto;padding:12px var(--mobile-gutter,12px) calc(20px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+#chat .mobile-subagent-switcher{display:flex;gap:6px;overflow-x:auto;padding-bottom:12px}
+#chat .mobile-subagent-switcher button{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted)}
+#chat .mobile-subagent-switcher button[aria-current=page]{background:var(--surface-raised);color:var(--text)}
+#chat .mobile-subagent-message{width:100%;min-width:0}
+#chat .mobile-subagent-message-body{line-height:var(--chat-reading-leading,1.75);max-height:calc(var(--text-base) * var(--chat-reading-leading,1.75) * 4);overflow:hidden}
+#chat .mobile-subagent-message-body.expanded{max-height:none}
+#chat .mobile-subagent-message-body>:first-child{margin-top:0}
+#chat .mobile-subagent-message-toggle{display:block;margin-top:4px;padding:0;border:0;background:transparent;color:inherit;font-size:var(--text-sm);line-height:1.75;text-decoration:underline;text-underline-offset:3px}
+#chat .mobile-subagent-empty{color:var(--muted);font-size:var(--text-sm)}
 @media(prefers-reduced-motion:reduce){#chat *{transition:none!important}}

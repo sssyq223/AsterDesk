@@ -10,7 +10,7 @@ import { groupHistoryTurns } from "../browser/history";
 const task = { id: "task", role: "tool", toolCallId: "call", toolName: "functions.Task", toolStatus: "success", createdAt: new Date(1000).toISOString(), toolArgs: { agent: "explorer", description: "Check mobile UI", task: "Investigate" }, toolResult: { details: { delegationId: "d1", agent: "explorer", status: "running", startedAt: 1000 } } };
 function render(messages = [task], active = true, now = 78000) {
   return renderToStaticMarkup(createElement(MobileSubagents, {
-    tasks: [task], messages, active, expand: true,
+    tasks: [task], messages, active,
     clock: { now: () => now, subscribe: () => () => {} },
     modelLabel: () => "", renderMessages: () => null,
   }));
@@ -20,7 +20,10 @@ describe("mobile subagent presentation", () => {
     const html = render();
     expect(html).toContain("子智能体正在工作");
     expect(html).toContain("1m 17s");
-    expect(html).toContain("subagent-topology-node");
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain("mobile-subagent-entry");
+    expect(html).not.toContain("subagent-topology-node");
+    expect(html).not.toContain("<dialog");
     expect(html).toContain("Check mobile UI");
     expect(html).toContain("运行中");
   });

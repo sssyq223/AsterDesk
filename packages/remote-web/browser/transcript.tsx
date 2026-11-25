@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
-import { MobileSubagents } from "./subagents";
+import { MobileSubagents, SubagentMessagePreview } from "./subagents";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
@@ -23,7 +23,7 @@ type Message = { id: string; role: string; turnId?: string; displayTruncated?: b
 type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean;
+ groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
@@ -103,7 +103,7 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
   </>}
   content={<>
    {inlineAttachments.length ? <div className="message-attachments" role="list">{inlineAttachments.map(renderAttachment)}</div> : null}
-   {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
+   {props.compactMessages ? <SubagentMessagePreview>{user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}</SubagentMessagePreview> : user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
    {message.displayTruncated ? <MessageDetail messageId={message.id} read={props.readMessageChunk} /> : null}
   </>}
   actions={showMetadata ? <div className="message-actions message-meta">
@@ -128,9 +128,9 @@ function Activity({ items, liveThought, props, messages, active }: { items: Mobi
  const delegates = items.filter(item => item.kind === 'tool' && isDelegationStartTool(item.message.toolName));
  if (delegates.length) {
   const ordinary = items.filter(item => !delegates.includes(item));
-  return <><MobileSubagents tasks={delegates.map(item => item.message)} messages={messages} active={active} expand={props.expandTools}
+  return <><MobileSubagents tasks={delegates.map(item => item.message)} messages={messages} active={active}
    clock={{subscribe:subscribeTranscriptClock,now:getTranscriptClock}} modelLabel={props.modelLabel}
-   renderMessages={(children, childActive) => <Parts messages={children} props={props} active={childActive} />} />
+   renderMessages={(children, childActive) => <Parts messages={children} props={{...props,compactMessages:true}} active={childActive} />} />
    {ordinary.length ? <Activity items={ordinary} liveThought={liveThought} props={props} messages={messages} active={active} /> : null}</>;
  }
  const tools = items.filter(item => item.kind === 'tool');
