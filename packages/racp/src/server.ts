@@ -239,6 +239,15 @@ export class RacpServer {
     return connection;
   }
 
+  /** End every transport authenticated by this device after its credential is revoked. */
+  disconnectDevice(deviceId: string): void {
+    for (const connection of [...this.connections.values()]) {
+      if (connection.auth.kind !== "device" || connection.auth.device.deviceId !== deviceId) continue;
+      connection.close(1008, "device authorization revoked");
+      this.release(connection);
+    }
+  }
+
   /** Stop accepting and close every connection; running turns are untouched. */
   close(): void {
     this.closed = true;

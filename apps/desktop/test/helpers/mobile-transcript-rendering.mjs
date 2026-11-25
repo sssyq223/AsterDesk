@@ -45,6 +45,7 @@ export async function assertMobileTranscriptRendering(script) {
   });
   try {
     const renderer = await server.ssrLoadModule("/packages/remote-web/browser/transcript.tsx");
+    const { groupHistoryTurns } = await server.ssrLoadModule('/packages/remote-web/browser/history.ts');
     {
       const { buildTranscriptEntries } = await server.ssrLoadModule('/apps/desktop/src/lib/assistant-turns.ts');
       const { projectTurnProcess, projectThinkingVisibility, turnProcessStepCount } = await server.ssrLoadModule('/apps/desktop/src/lib/turn-process.ts');
@@ -129,11 +130,13 @@ export async function assertMobileTranscriptRendering(script) {
       ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
       let currentSession='test-session',currentSessionMeta=null,transcript=new Map(),turnState={},models=[],mobilePreferences={},hasMoreHistory=false,loadingHistory=false;
       let submittedReading=null,transcriptScrollSignature='';
+      const historyTurns=new Map(),historyPaging={error:false};
       const requestProviderRetry=()=>actions.push(['retry']);
       const headerNode={hidden:true,dataset:{}},headerText={textContent:''};
       const sessions=[], $=selector=>selector==='#headerState'?headerNode:selector==='#headerStateText'?headerText:chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
       const loadOlderHistory=()=>actions.push(['history']),openSideAskForMessage=id=>actions.push(['sideask',id]);
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
+      const readMobileMessageChunk=async()=>{throw new Error('Unexpected message detail read in rendering test')};
       ${mobileSection(script, "function messageText(", "function formatElapsed(")}
       ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
       ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
@@ -151,6 +154,7 @@ export async function assertMobileTranscriptRendering(script) {
     `)({
       ...renderer,
       getToolAction,
+      groupHistoryTurns,
       renderTranscript(target, props) { transcriptRenders++; lastProps = props; renderer.renderTranscript(target, props); },
     }, element, actions);
     const render = (messages, options) => {
@@ -451,7 +455,9 @@ export async function assertMobileTranscriptRendering(script) {
     assert.match(markdown, /class="table-wrap"><table>/);
     assert.match(markdown, /<th>方案<\/th><th style="text-align:center">可行性<\/th><th style="text-align:right">说明<\/th>/);
     assert.doesNotMatch(markdown, /<script>|href="javascript:|<img/);
-    assert.match(render([], { hasMoreHistory: true, loadingHistory: true }), /class="history-load" disabled=""[^>]*>正在加载…/);
+    const historyLoading = render([], { hasMoreHistory: true, loadingHistory: true });
+    assert.match(historyLoading, /role="status"><span class="history-spinner" aria-hidden="true"><\/span>正在加载历史…/);
+    assert.doesNotMatch(historyLoading, /<button[^>]*class="history-load"/, "automatic history loading has no repeated manual action");
 
     // The reader's disclosure toggles remain production state updates; SSR
     // covers both initial preferences without replacing any child component.
@@ -541,10 +547,11 @@ async function assertMobileQueueActions(script) {
     const currentSession='test-session',activeTurnId='active-turn',transcript=new Map(messages.map(message=>[message.id,message])),$=()=>stack;
     let queuedTurns=[initial],renderCount=0;
     const syncComposerInset=()=>{},renderTranscript=()=>renderCount++,showToast=value=>notices.push(value);
+    const readingTargets=[],beginSubmittedReading=(id,steering)=>readingTargets.push({id,steering});
     const selectedSessionSync={revision:0};
     ${mobileSection(script, "const submittedPrompts=", "function interactionKey(")}
     ${mobileSection(script, "function handleSessionEvent(", "function rpc(")}
-    return {renderQueue,moveQueueTurn,receive:handleSessionEvent,setQueue:turns=>{queuedTurns=turns;renderQueue()},messages:()=>[...transcript.values()],renderCount:()=>renderCount};
+    return {renderQueue,moveQueueTurn,receive:handleSessionEvent,setQueue:turns=>{queuedTurns=turns;renderQueue()},messages:()=>[...transcript.values()],renderCount:()=>renderCount,readingTargets};
   `)(document, stack, async (method, payload) => {
     calls.push([method, payload]);
     if (method === "turn/edit") {
@@ -584,6 +591,7 @@ async function assertMobileQueueActions(script) {
   assert.equal(message.status, "sent");
   assert.equal(message.steering, true);
   assert.equal(message.turnId, "active-turn", "an immediately steered message belongs to the running turn");
+  assert.deepEqual(api.readingTargets, [{ id: message.id, steering: true }], "send-now positions the steered message for reading");
   assert.deepEqual(queueProps.items.map(item => item.id), ["second"]);
   await queueProps.items[0].onRemove();
   assert.deepEqual(calls.shift(), ["turn/cancel", { turnId: "second" }]);

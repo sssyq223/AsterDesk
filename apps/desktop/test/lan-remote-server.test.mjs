@@ -18,7 +18,7 @@ const { createAgentHostBridge } = await import("../electron/main/agent-host-brid
 const { startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
 const { IPC, RACP_WS_SUBPROTOCOL } = await import("@asterdesk/shared");
 
-test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", async () => {
+test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { timeout: 30_000 }, async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
   const session = {
     id: "s1",
@@ -116,7 +116,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
   const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
   process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
   process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
-  const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+  let app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
   try {
     const pageResponse = await fetch(`http://127.0.0.1:${app.address.port}/`);
     assert.equal(pageResponse.status, 200);
@@ -359,6 +359,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const directCookie = directResponse.headers.get("set-cookie");
     assert.match(directCookie ?? "", /asterdesk_device=/);
     assert.match(await directResponse.text(), /AsterDesk/);
+    assert.match(directResponse.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly; SameSite=Lax/);
 
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
@@ -369,7 +370,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie");
     assert.match(cookie ?? "", /asterdesk_device=/);
-    const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] } });
+    assert.match(cookie ?? "", /Max-Age=34560000; HttpOnly; SameSite=Strict/);
+    const resumed = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.equal(resumed.status, 200);
+    assert.match(resumed.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly/);
+    const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
     const messages = [];
     socket.on("message", (data) => messages.push(JSON.parse(String(data))));
     await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
@@ -447,8 +452,30 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       storedCredentials.devices.find((device) => device.deviceId === firstDevice.deviceId)?.lastSeenAt,
       "last-seen time should survive a process restart",
     );
+    await app.stop();
+    app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+    const startupPairing = await app.issuePairing();
+    const restartedPage = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.match(restartedPage.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly/, "desktop startup must preserve existing device authorization");
+    assert.equal((await app.listDevices()).some(device => device.deviceId === firstDevice.deviceId), true);
+    const resumedSocket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
+    await new Promise((resolve, reject) => { resumedSocket.once("open", resolve); resumedSocket.once("error", reject); });
+    const revokedConnection = new Promise(resolve => resumedSocket.once("close", code => resolve(code)));
 
     const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    assert.equal(await revokedConnection, 1008, "refresh must immediately disconnect an already connected device");
+    assert.equal((await app.listDevices()).length, 0);
+    const stalePairing = await fetch(`http://127.0.0.1:${app.address.port}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: startupPairing.token }) });
+    assert.equal(stalePairing.status, 401, "refresh must also invalidate the previous unused pairing code");
+    const rejectedUpgrade = await new Promise((resolve, reject) => {
+      const denied = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
+      denied.once("unexpected-response", (_request, response) => { response.resume(); resolve(response.statusCode); denied.terminate(); });
+      denied.once("open", () => { denied.terminate(); reject(new Error("revoked device unexpectedly connected")); });
+      denied.once("error", reject);
+    });
+    assert.equal(rejectedUpgrade, 401, "refresh must reject a new connection with the old device credential");
+    const revokedPage = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.equal(revokedPage.headers.get("set-cookie"), null, "refresh must not renew revoked devices");
     const replacementResponse = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json", Cookie: cookie.split(";")[0] },
