@@ -27,6 +27,17 @@ describe("mobile new conversation",()=>{
     expect(html).toMatch(/id="sessionTitle">新对话<\/strong><\/div><span class="status disconnected" id="status"/);
     expect(html.match(/id="status"/g)).toHaveLength(1);
   });
+  it("tightens only iOS home chrome while retaining hardware safe areas",()=>{
+    const css=[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match=>match[1]).join("\n");
+    const start=css.indexOf("@supports (-webkit-touch-callout:none)");
+    expect(start).toBeGreaterThan(-1);
+    const overrides=css.slice(start,css.indexOf("@media(prefers-reduced-motion:reduce)",start));
+    expect(overrides).toContain('body:is([data-view="list"],[data-view="settings"])');
+    expect(overrides).toContain('--mobile-tab-offset:max(6px,env(safe-area-inset-bottom))');
+    expect(overrides).toContain('#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}');
+    expect(overrides).toContain('#app[data-view="list"] .list-head{padding-top:8px}');
+    expect(overrides).not.toMatch(/data-view="chat"|\.conversation-head|\.composer|\.sheet/);
+  });
 
   it("creates on first send only and rejects concurrent creation",async()=>{
     const h=harness();const first=h.prepareConversation("hello");

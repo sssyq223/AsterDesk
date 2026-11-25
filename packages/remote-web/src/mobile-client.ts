@@ -439,6 +439,13 @@ body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))
 @keyframes label-tap{0%{opacity:.45}60%{opacity:1}100%{opacity:1}}
 .tab[aria-selected="true"] svg{animation:tab-pop .36s cubic-bezier(.2,1.25,.4,1)}
 @keyframes tab-pop{0%{transform:scale(.82)}55%{transform:scale(1.12)}100%{transform:scale(1)}}
+/* iOS home chrome: keep hardware safe areas without adding a second gutter.
+   Conversation headers, composer and sheets retain their existing spacing. */
+@supports (-webkit-touch-callout:none){
+  body:is([data-view="list"],[data-view="settings"]){--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
+  #app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
+  #app[data-view="list"] .list-head{padding-top:8px}
+}
 @media(prefers-reduced-motion:reduce){
   #tabbar,.session-drawer,.sheet,.sheet-scrim,.tab-indicator{transition-duration:.01ms!important}
   .tab.pressed,.tab.pressed svg,.tab.pressed .tab-label,.tab[aria-selected="true"] svg,
