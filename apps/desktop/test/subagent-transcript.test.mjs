@@ -29,9 +29,11 @@ const messagesCss = await readFile(
   "utf8",
 ) + await readFile(new URL("../../../packages/chat-ui/src/messages.css", import.meta.url), "utf8");
 const topologySource = await readFile(
-  new URL("../src/lib/subagent-topology.ts", import.meta.url),
+  new URL("../../../packages/chat-ui/src/subagent-topology.ts", import.meta.url),
   "utf8",
 );
+const topologyViewSource = await readFile(new URL("../../../packages/chat-ui/src/subagent-topology-view.tsx", import.meta.url), "utf8");
+const { collectDelegationStatuses, subagentOutcome, delegationRoster, summarizeSubagentActivity, isDelegationActivityItem } = await import("../../../packages/chat-ui/dist/subagent-topology.js");
 const toolDisplaySource = await readFile(
   new URL("../../../packages/chat-ui/src/tool-display.ts", import.meta.url),
   "utf8",
@@ -53,20 +55,15 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   // `Task` returns as soon as the delegate starts, so its own payload says
   // `running` forever. Treating that as "no status" made every card claim
   // `completed` the moment the fan-out began.
-  assert.match(topologySource, /const DELEGATION_STATUSES = new Set<SubagentOutcome>\(\[\s*\n\s*"running",/);
-  assert.match(topologySource, /export function collectDelegationStatuses\(/);
-  // TaskWait/TaskList report `details.delegations[]`; TaskStop reports
-  // `details.stopped[]`. Later rows settle what earlier ones reported as running.
-  assert.match(topologySource, /payload\.delegations/);
-  assert.match(topologySource, /payload\.stopped/);
-  assert.match(topologySource, /statuses\.set\(id, status\)/);
-  assert.match(topologySource, /turnLive/);
-  assert.match(
-    topologySource,
-    /const settled = statuses\?\.get\(delegationId\);\s*\n\s*if \(settled\) return settled;/,
-  );
-  // The lifecycle rows are still excluded from the topology's node count.
-  assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
+  const task = { kind: "tool", message: { id: "start", toolName: "Task", toolStatus: "success", toolResult: { details: { delegationId: "d", status: "running" } } } };
+  const lifecycle = (toolName, details) => ({ kind: "tool", message: { id: toolName, toolName, toolResult: { details } } });
+  assert.equal(subagentOutcome(task.message), "running");
+  for (const toolName of ["TaskWait", "TaskList"]) {
+    const statuses = collectDelegationStatuses([task, lifecycle(toolName, { delegations: [{ delegationId: "d", status: "completed" }] })]);
+    assert.equal(subagentOutcome(task.message, statuses), "completed");
+  }
+  assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task, lifecycle("TaskStop", { stopped: [{ delegationId: "d", status: "running" }] })])), "stopped");
+  assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task], { turnLive: false })), "aborted");
   assert.match(
     transcriptSource,
     /const delegationStatuses = turnDelegationStatuses \?\? collectDelegationStatuses\(items\)/,
@@ -89,7 +86,10 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   assert.doesNotMatch(toolDisplaySource, /record\[key\] as string/);
   // The roster is read from both payload shapes the lifecycle tools return.
   assert.match(topologySource, /export function delegationRoster\(/);
-  assert.match(topologySource, /Array\.isArray\(payload\.stopped\)/);
+  for (const [toolName, key] of [["TaskWait", "delegations"], ["TaskStop", "stopped"]]) {
+    const roster = delegationRoster({ id: "row", toolName, toolResult: { details: { [key]: [{ delegationId: "d", agent: "reviewer", status: "completed" }] } } });
+    assert.equal(roster[0].agentName, "reviewer");
+  }
   // A repeated definition is counted rather than listed twice.
   assert.match(topologySource, /count > 1 \? `\$\{displayName\(name\)\} ×\$\{count\}` : displayName\(name\)/);
   // The row's badge rolls the roster up with the shared status vocabulary.
@@ -102,7 +102,8 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   // It never falls back to its own arguments, so a pending wait shows no ids.
   assert.match(transcriptSource, /const summary = [^;]*lifecycle\s*\? rosterSummary\s*: browserAction/);
   // ...and it is still not a topology node.
-  assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
+  const lifecycleItem = { kind: "tool", message: { id: "wait", toolName: "TaskWait", toolResult: { details: { delegations: [{ delegationId: "d", status: "completed" }] } } } };
+  assert.equal(summarizeSubagentActivity([lifecycleItem].filter(isDelegationActivityItem)).total, 0);
 });
 
 test("a live delegate row keeps the attribution its stream carried", () => {
@@ -245,9 +246,10 @@ test("every Task row renders as one accessible delegation topology", () => {
     transcriptSource,
     /<SubagentTopology\s+key="subagent-topology"\s+items=\{delegateItems\}\s+delegationStatuses=\{delegationStatuses\}\s+delegationTimings=\{delegationTimings\}\s+onUserInteraction=\{claimDisclosure\}\s*\/>/,
   );
-  assert.match(transcriptSource, /className="subagent-topology" aria-labelledby=/);
-  assert.match(transcriptSource, /className="subagent-topology-agents"/);
-  assert.match(transcriptSource, /role="list"/);
+  assert.match(detailSource, /<SubagentTopologyView/);
+  assert.match(topologyViewSource, /className="subagent-topology" aria-labelledby=/);
+  assert.match(topologyViewSource, /className="subagent-topology-agents"/);
+  assert.match(topologyViewSource, /role="list"/);
   assert.match(transcriptSource, /variant="topology"/);
   assert.match(transcriptSource, /className="subagent-topology-node-header"/);
   assert.match(transcriptSource, /aria-expanded=\{panelOpen\}/);

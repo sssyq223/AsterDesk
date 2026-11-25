@@ -1,5 +1,6 @@
+import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 /** Keep reasoning and tool calls in one activity run; only visible bodies split it. */
-export type ActivityMessage = { id: string; role: string; text?: string; thinking?: string; status?: string; attachments?: unknown[] };
+export type ActivityMessage = { id: string; role: string; text?: string; thinking?: string; status?: string; parentToolCallId?: string; toolName?: string; attachments?: unknown[] };
 export type MobileActivityItem<T> = { kind: "tool" | "thinking"; message: T };
 export type MobileActivityPart<T> =
  | { kind: "activity"; items: MobileActivityItem<T>[]; liveThought?: T }
@@ -10,8 +11,14 @@ export function projectMobileActivityParts<T extends ActivityMessage>(messages: 
  let items: MobileActivityItem<T>[] = [];
  const flush = () => { if (items.length) { parts.push({kind:"activity",items}); items=[]; } };
  for (const message of messages) {
+  if (message.parentToolCallId) continue;
   if (message.role === "compaction") { flush(); parts.push({kind:"message",message}); continue; }
-  if (message.role === "tool") { items.push({kind:"tool",message}); continue; }
+  if (message.role === "tool") {
+   const previous = items.at(-1);
+   // Parent workspace work and a delegate fan-out have distinct disclosures.
+   if (previous?.kind === "tool" && isDelegationStartTool(previous.message.toolName) !== isDelegationStartTool(message.toolName)) flush();
+   items.push({kind:"tool",message}); continue;
+  }
   if (message.role === "assistant" && message.thinking?.trim()) items.push({kind:"thinking",message});
   // Empty streaming identities must neither add blank rows nor split an activity.
   if (!message.text?.trim() && !message.attachments?.length) continue;

@@ -8,6 +8,8 @@ export { QueuedPromptList, QueuedPromptRow, QueuedPromptActionIcon } from "./que
 export * from "./tool-display.js";
 export { ThinkingPreview, latestThinkingPreviewLine } from "./thinking-preview.js";
 export { ThinkingRowView } from "./thinking-row.js";
+export * from "./subagent-topology.js";
+export { SubagentTopologyView } from "./subagent-topology-view.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
 /** Sent images occupy their own row above the text bubble on every host. */

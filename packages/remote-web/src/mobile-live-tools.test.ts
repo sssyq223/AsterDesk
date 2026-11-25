@@ -55,6 +55,16 @@ describe.each(["lan","relay"] as const)("%s live tools",mode=>{
    Date.now=()=>9000;h.tick();expect(h.clock()).toBe(9000);expect(h.state().endedAt).toBe(2000);
   } finally {Date.now=realNow;}
  });
+ it("keeps envelope attribution on live child tools, progress and recovered terminal rows",()=>{
+  const h=harness(mode),child={parentToolCallId:'parent-task',agentName:'explorer'};
+  h.notify('item.started',{type:'tool_start',toolCallId:'child-tool',toolName:'Read',args:{path:'src/child.ts'}},child);
+  h.notify('tool.progress',{type:'tool_update',toolCallId:'child-tool',partialResult:'partial'},child);
+  h.notify('item.completed',{type:'tool_end',toolCallId:'child-tool',result:'done'},child);
+  expect(h.messages()[0]).toMatchObject({...child,toolStatus:'success',toolName:'Read'});
+  expect(h.state().visibleEndedAt).toBeFalsy();
+  h.notify('item.completed',{type:'tool_end',toolCallId:'recovered-child',result:'restored'},child);
+  expect(h.messages()[1]).toMatchObject({...child,toolStatus:'success'});
+ });
  it("does not settle the active clock for another session or an old turn",()=>{
   const h=harness(mode);
   h.notify("turn.completed",undefined,{sessionId:"other"});

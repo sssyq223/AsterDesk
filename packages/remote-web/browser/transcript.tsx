@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
+import { MobileSubagents } from "./subagents";
+import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
@@ -15,7 +17,7 @@ import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
+type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; parentToolCallId?: string; toolCallId?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
 type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
@@ -117,8 +119,16 @@ function ToolDetails({ message }: { message: Message }) {
    header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
-function Activity({ items, liveThought, props }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props }) {
+function Activity({ items, liveThought, props, messages, active }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props; messages: Message[]; active: boolean }) {
  const [open, setOpen] = useState(props.expandTools);
+ const delegates = items.filter(item => item.kind === 'tool' && isDelegationStartTool(item.message.toolName));
+ if (delegates.length) {
+  const ordinary = items.filter(item => !delegates.includes(item));
+  return <><MobileSubagents tasks={delegates.map(item => item.message)} messages={messages} active={active} expand={props.expandTools}
+   clock={{subscribe:subscribeTranscriptClock,now:getTranscriptClock}} modelLabel={props.modelLabel}
+   renderMessages={(children, childActive) => <Parts messages={children} props={props} active={childActive} />} />
+   {ordinary.length ? <Activity items={ordinary} liveThought={liveThought} props={props} messages={messages} active={active} /> : null}</>;
+ }
  const tools = items.filter(item => item.kind === 'tool');
  const showThinking = props.showThinking === true;
  const preview = liveThought?.thinking ? <ThinkingPreview source={latestThinkingPreviewLine(liveThought.thinking)} /> : null;
@@ -143,7 +153,7 @@ function Activity({ items, liveThought, props }: { items: MobileActivityItem<Mes
 }
 function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
  return <>{projectMobileActivityParts(messages, active).map(part => part.kind === 'activity'
-  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} /></div>
+  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} /></div>
   : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
@@ -155,14 +165,14 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  // Only a successfully completed turn can promote its last reply to a conclusion.
  const concluded = !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
- if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (!group.responses[i].parentToolCallId && group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
  // A later timeline record must stay after the reply it follows.
  if (finalIndex >= 0 && group.responses.slice(finalIndex + 1).some(message => message.role === 'compaction')) finalIndex = -1;
  const processOpen = active || finalIndex < 0 || open;
  const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
  const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
   : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
- const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
+ const metadata = [...group.responses].reverse().find(m => !m.parentToolCallId && (m.modelId || m.providerId));
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
  // Match desktop waiting-row ownership: tool activity and streamed replies already
  // show progress; later visible output also replaces an older waiting snapshot.
