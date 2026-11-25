@@ -45,7 +45,7 @@ const browserLabels = {
 type ToolMessage = ToolLifecycle & { toolName?: string; toolArgs?: unknown };
 
 /** Use the desktop's action parsers and summary rules without a desktop store. */
-export function mobileToolPresentation(message: ToolMessage): { label: string; summary: string; running: boolean } {
+export function mobileToolPresentation(message: ToolMessage, showPurpose = true): { label: string; summary: string; running: boolean } {
   const { toolName, toolArgs } = message;
   const running = isToolRunning(message);
   const process = getProcessToolAction(toolName, toolArgs);
@@ -56,7 +56,7 @@ export function mobileToolPresentation(message: ToolMessage): { label: string; s
     : session ? sessionLabels[session] : browser ? browserLabels[browser]
     : getToolAction(toolName?.split(/[.:/]/).pop()) === "read" ? ["已读取文件", "正在阅读文件"] : null;
   const name = mobileToolName(toolName);
-  const label = getBrowserToolTitle(toolName, toolArgs) || (pair ? pair[running ? 1 : 0]
+  const label = (showPurpose && getBrowserToolTitle(toolName, toolArgs)) || (pair ? pair[running ? 1 : 0]
     : name === "调用工具" ? (running ? "正在调用工具" : "已调用工具")
     : `${running ? "正在" : "已"}${name}`);
   // IDs and raw argument envelopes stay in the user-opened details. Only an
@@ -68,4 +68,18 @@ export function mobileToolPresentation(message: ToolMessage): { label: string; s
   const summary = process || bash || session || browser || getToolSummaryKey(toolName, args)
     ? getToolSummary(toolName, args) : "";
   return { label, summary, running };
+}
+
+/** The live header follows one pending tool; settled batches summarize actions. */
+export function mobileToolActivityPresentation(messages: readonly ToolMessage[]) {
+  const current = [...messages].reverse().find(message => isToolRunning(message));
+  const latest = messages[messages.length - 1];
+  const mixedActions = new Set(messages.map(message => getToolAction(message.toolName))).size > 1;
+  const presentation = current ? mobileToolPresentation(current) : undefined;
+  return {
+    running: !!current,
+    headerTool: current || (mixedActions ? undefined : latest),
+    label: presentation ? [presentation.label, presentation.summary].filter(Boolean).join(" · ")
+      : [...new Set(messages.map(message => mobileToolPresentation(message, false).label))].join("、"),
+  };
 }

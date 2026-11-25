@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { mobileToolPresentation } from "./tool-presentation";
+import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
 import { MobileSubagents } from "./subagents";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
@@ -138,18 +138,9 @@ function Activity({ items, liveThought, props, messages, active }: { items: Mobi
  const preview = liveThought?.thinking ? <ThinkingPreview source={latestThinkingPreviewLine(liveThought.thinking)} /> : null;
  if (!tools.length) return showThinking ? <>{items.map(item => <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} />)}</>
   : preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null;
- const presentations = tools.map(item => mobileToolPresentation(item.message));
- const runningItems = [...tools].reverse().filter(item => mobileToolPresentation(item.message).running);
- const latestTool = tools[tools.length - 1].message;
- const running = runningItems.length > 0;
- const currentTools = runningItems.map(item => item.message);
- const currentPresentations = currentTools.map(message => mobileToolPresentation(message));
- const mixedActions = new Set(tools.map(item => getToolAction(item.message.toolName))).size > 1;
- const headerTool = currentTools[0] || (mixedActions ? undefined : latestTool);
- const label = running ? currentPresentations.map(tool => [tool.label, tool.summary].filter(Boolean).join(' · ')).join('、')
-  : [...new Set(presentations.map(tool => tool.label))].join('、');
+ const { running, headerTool, label } = mobileToolActivityPresentation(tools.map(item => item.message));
  return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
-  header={<>{preview && !runningItems.length ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={headerTool ? { toolName: headerTool.toolName, toolArgs: headerTool.toolArgs } : undefined} /></span>}{preview && !runningItems.length ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
+  header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={headerTool ? { toolName: headerTool.toolName, toolArgs: headerTool.toolArgs } : undefined} /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
   {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} props={props} />
    : showThinking ? <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} /> : null)}
   {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
