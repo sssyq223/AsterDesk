@@ -88,6 +88,7 @@ describe("shared mobile collaboration presentation", () => {
     let props: any;const notices: string[]=[];
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
+      const historyPaging={error:false},readMobileMessageChunk=()=>{};
       let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{},syncHeaderState=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function positionCompactionMessages(", "function recordCompaction(")}
@@ -133,7 +134,8 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
     const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
-    let historyCursor=null,historyTurns=new Map();
+    let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
+    const window={scrollBy:()=>{}},requestAnimationFrame=callback=>callback();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
@@ -144,10 +146,9 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function positionCompactionMessages(", "function startCompaction(", source)}
     ${section("const submittedPrompts=", "function updateQueuedTurn(", source)}
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
-    ${section("function applyHistoryTurns(", "async function completeHistoryTurn(", source)}
-    ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
+    ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,toasts})};`)(documentStub, query, transport);
+    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {
@@ -236,42 +237,43 @@ describe("mobile session entry", () => {
         if (method === "session/history") { requested.resolve(null); return older.promise; }
         return { subscriptionId: "sub" };
       }, mode);
-      await api.selectSession({ id: "s" }); await requested.promise;
+      await api.selectSession({ id: "s" }); const pending=api.loadOlderHistory(); await requested.promise;
       expect(api.state().currentSubscription).toBe("sub");
       expect(api.state().transcript.has("a")).toBe(true);
       expect(api.node("#composer").hidden).toBe(false);
       expect(api.state().loadingHistory).toBe(true);
       api.live({ id: "a", role: "assistant", text: "Fresh stream", status: "streaming" });
       older.resolve({ items: [{ id: "u", itemType: "message", content: { role: "user", content: "Question" } }], hasMore: false });
-      await vi.waitFor(() => expect(api.state().loadingHistory).toBe(false));
+      await pending;
       expect(api.state().transcript.get("u").role).toBe("user");
       expect(api.state().transcript.get("a").text).toBe("Fresh stream");
     });
-    it(`${mode}: failed background history keeps the displayed conversation usable`, async () => {
+    it(`${mode}: failed older history keeps the displayed conversation usable`, async () => {
       const api = selectionHarness(async method => {
         if (method === "session/attach") return { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Snapshot" } }], hasMoreHistory: true } };
         if (method === "session/history") throw new Error("offline");
         return { subscriptionId: "sub" };
       }, mode);
       await api.selectSession({ id: "s" });
-      await vi.waitFor(() => expect(api.state().loadingHistory).toBe(false));
+      await api.loadOlderHistory();
       expect(api.node("#composer").hidden).toBe(false);
       expect(api.state().transcript.has("a")).toBe(true);
       expect(api.state().currentSubscription).toBe("sub");
       expect(api.state().hasMoreHistory).toBe(true);
-      expect(api.state().toasts).toEqual(["较早历史加载失败，可向上滚动重试"]);
+      expect(api.state().historyLoadError).toBe(true);
+      expect(api.state().toasts).toEqual([]);
     });
-    it(`${mode}: late background history cannot replace another session`, async () => {
+    it(`${mode}: late older history cannot replace another session`, async () => {
       const older = deferred(), requested = deferred();
       const api = selectionHarness(async (method, params) => {
         if (method === "session/attach") return params.sessionId === "old" ? { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Old answer" } }], hasMoreHistory: true } } : { snapshot: { items: [{ id: "new-u", itemType: "message", content: { role: "user", content: "New question" } }] } };
         if (method === "session/history") { requested.resolve(null); return older.promise; }
         return { subscriptionId: params.sessionId };
       }, mode);
-      await api.selectSession({ id: "old" }); await requested.promise;
+      await api.selectSession({ id: "old" }); const pending=api.loadOlderHistory(); await requested.promise;
       await api.selectSession({ id: "new" });
       older.resolve({ items: [{ id: "old-u", itemType: "message", content: { role: "user", content: "Old question" } }], hasMore: false });
-      await new Promise(done => setTimeout(done, 0));
+      await pending;
       expect(api.state().currentSession).toBe("new");
       expect([...api.state().transcript.keys()]).toEqual(["new-u"]);
       expect(api.state().loadingHistory).toBe(false);
@@ -483,7 +485,8 @@ describe("history and live-cache reconciliation", () => {
   });
   it("does not let an older history request change a newly selected session", async () => {
     let resolve:any;const request=new Promise(done=>resolve=done);
-    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={documentElement:{scrollHeight:100}},renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
+    const dependencies=`let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0};const normalizeMessage=item=>item,storableMessage=()=>true;${section('function applyHistoryTurns(', 'async function loadOlderHistory(')}`;
+    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={documentElement:{scrollHeight:100}},renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${dependencies}${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
     const loading=api.loadOlderHistory();api.switchSession();resolve({items:[{id:'old-message'}],hasMore:false});await loading;
     expect(api.read()).toEqual({ids:['new'],loadingHistory:true,oldestItemId:'cursor'});
   });

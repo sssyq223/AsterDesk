@@ -98,6 +98,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 .history-load{display:block;margin:10px auto 2px;min-height:30px;padding:5px 12px;border-color:var(--line);background:var(--surface);color:var(--text);font-size:12px}.message-row.user.queued .message-text,.message-row.user.canceled .message-text{opacity:.72}.message-row.user .message-state{align-self:flex-end;margin-top:4px}.interaction-stack{display:grid;gap:7px;margin:0 0 7px}.interaction-card{border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 7px 24px #11111112}.interaction-card{padding:11px}.interaction-head,.interaction-meta,.interaction-actions{display:flex;align-items:center;gap:7px}.interaction-head{justify-content:space-between}.interaction-title{font-size:12px;font-weight:700}.interaction-count,.interaction-meta{color:var(--muted);font-size:10px}.interaction-copy{margin-top:7px;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.interaction-meta{margin-top:7px;justify-content:space-between}.interaction-actions{margin-top:9px;justify-content:flex-end;flex-wrap:wrap}.interaction-actions button,.choice-chip{min-height:30px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font-size:11px}.interaction-actions .primary{border-color:var(--button);background:var(--button);color:var(--button-text)}.interaction-actions .danger{color:var(--danger)}.approval-modes,.question-options{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.choice-chip{position:relative}.choice-chip input{position:absolute;opacity:0;pointer-events:none}.choice-chip:has(input:checked){border-color:var(--text);background:var(--surface-raised);font-weight:700}.question-block{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.question-label{font-size:12px;font-weight:650}.question-input{margin:7px 0 0;padding:8px 9px;background:var(--surface);font-size:12px}.composer{--composer-extra:0px}.with-composer{padding-bottom:calc(var(--composer-height,154px) + 12px + env(safe-area-inset-bottom))}@media(max-width:420px){.interaction-actions button{flex:1}}
+.history-status{display:flex;justify-content:center;min-height:28px;margin:4px auto;color:var(--muted);font-size:12px}.history-status [role=status]{display:inline-flex;align-items:center;gap:7px}.history-retry{min-height:30px;padding:4px 10px;border:0;background:transparent;color:var(--muted);font:inherit}.history-spinner{width:12px;height:12px;border:1.5px solid var(--line);border-top-color:var(--muted);border-radius:50%;animation:history-spin .8s linear infinite}.turn-history-hint{font-size:.9em;opacity:.75}@keyframes history-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.history-spinner{animation:none}}
 </style>
 <style>
 .turn-response>.process-row{min-height:34px;margin:0 4px 4px;padding:6px 0;border:0;border-radius:0;background:transparent}.turn-response>.process-row .process-complete{color:var(--muted);font-variant-numeric:tabular-nums}.turn-response>.process-row .elapsed{font-variant-numeric:tabular-nums}.permission-control.is-full-access .permission-trigger,.permission-control.is-full-access .permission-trigger>span,.permission-control.is-full-access .permission-trigger>svg,.permission-menu .menu-option.is-full-access,.permission-menu .menu-option.is-full-access>span,.choice-chip.is-full-access,[data-mobile-pref="defaultPermission"][data-value="auto"]{color:var(--warning)!important}.markdown-table-wrap{max-width:100%;margin:9px 0 12px;border:1px solid var(--line);border-radius:9px;overflow-x:auto;-webkit-overflow-scrolling:touch}.markdown-table-wrap table{width:max-content;min-width:100%;border-collapse:collapse;font-size:12px;line-height:1.45}.markdown-table-wrap th,.markdown-table-wrap td{min-width:92px;max-width:260px;padding:8px 9px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.markdown-table-wrap th{background:var(--surface-raised);font-weight:700}.markdown-table-wrap tr:last-child td{border-bottom:0}.markdown-table-wrap th:last-child,.markdown-table-wrap td:last-child{border-right:0}
@@ -510,6 +511,7 @@ function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('
 function loadSideAskHistory(){try{const stored=JSON.parse(localStorage.getItem(SIDEASK_HISTORY_KEY)||'[]');return Array.isArray(stored)?stored.filter(item=>item&&typeof item.childId==='string').slice(0,100):[]}catch{return []}}
 let sessions=[],projects=[],models=[],pendingAttachments=[],queuedTurns=[],pendingInteractions=[],transcript=new Map(),openProjects=new Set(),openToolGroups=new Set(),openSwipeRow=null,modelMenuProviderId=null,pinnedSessions=loadPinnedSessions(),mobilePreferences=loadMobilePreferences(),sideAskHistory=loadSideAskHistory(),resolvingInteractions=new Set(),hasMoreHistory=false,oldestItemId=null,loadingHistory=false,turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
 let historyCursor=null,historyTurns=new Map();
+let historyPaging={error:false,nextAutoAt:0,touchY:null};
 const pending=new Map();
 let selectedMessageText={text:'',messageId:'',role:''},sideAskTarget=null,selectionFrame=null;
 const $=selector=>document.querySelector(selector);
@@ -609,8 +611,13 @@ function positionSubmittedReading(settle=true){
  window.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';window.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
 }
 let lastTranscriptScrollTop=0;
-function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal'))return;lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false}
-window.addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,down=top>lastTranscriptScrollTop+1;lastTranscriptScrollTop=top;if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
+function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
+function maybeLoadOlderHistory(top,up){
+ if(!currentSession||!hasMoreHistory||loadingHistory||!up||!manualTranscriptScroll||top>200||historyPaging.error||Date.now()>(historyPaging.inputUntil||0)||Date.now()<historyPaging.nextAutoAt||!$('#chat')?.classList.contains('timeline'))return;
+ return loadOlderHistory();
+}
+window.addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
+window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
 window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
 function scrollRoot(){return document.scrollingElement||document.documentElement}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
@@ -631,7 +638,7 @@ function renderTranscript(){
  if(!currentSession)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
  const values=positionCompactionMessages([...transcript.values()].filter(visibleMessage)),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
  const grouped=groupTranscriptTurns(positionCompactionMessages([...transcript.values()].filter(storableMessage))),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
- AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,
+ AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
@@ -668,8 +675,9 @@ async function completeHistoryTurn(page,sessionId,isCurrent){
 }
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
-  loadingHistory=true;renderTranscript();
   const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
+  const paging=historyPaging;paging.error=false;paging.nextAutoAt=Date.now()+2000;
+  loadingHistory=true;renderTranscript();
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
     const requestedCursor=historyCursor;
@@ -677,7 +685,7 @@ async function loadOlderHistory(){
     if(!isCurrent())return;
     const result=await completeHistoryTurn(page,sessionId,isCurrent);
     if(!result||!isCurrent())return;
-    if(result.hasMore&&result.nextCursor&&result.nextCursor===requestedCursor)throw new Error('历史消息分页未前进，请重试');
+    if(result.hasMore&&((result.nextCursor&&result.nextCursor===requestedCursor)||(!result.nextCursor&&(!result.items?.length||result.items[0]?.id===oldestItemId))))throw new Error('历史消息分页未前进，请重试');
     applyHistoryTurns(result);historyCursor=result.nextCursor||null;
     const older=new Map();
     for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
@@ -685,11 +693,13 @@ async function loadOlderHistory(){
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
     hasMoreHistory=Boolean(result.hasMore);
-  }catch(error){if(isCurrent())showToast(error instanceof Error?error.message:String(error))}
+  }catch(error){if(isCurrent())paging.error=true}
   finally{
     if(isCurrent()){
+      paging.nextAutoAt=Date.now()+2000;
+      const anchor=[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.getBoundingClientRect().bottom>80),anchorTop=anchor?.getBoundingClientRect().top;
       loadingHistory=false;renderTranscript();
-      requestAnimationFrame(()=>{if(isCurrent())window.scrollBy(0,document.documentElement.scrollHeight-beforeHeight)});
+      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);window.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:document.documentElement.scrollHeight-beforeHeight)});
     }
   }
 }
@@ -1073,6 +1083,7 @@ async function loadSelectedSession(session,element){
   if(previousSubscription)eventDelivery.subscriptions.delete(previousSubscription);
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
+  historyPaging={error:false,nextAutoAt:0,touchY:null};
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
   renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;

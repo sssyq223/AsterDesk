@@ -48,10 +48,11 @@ describe("bounded mobile history", () => {
   function loader(call: (method: string, params: any) => Promise<any>) {
     return new Function("call", `
       let currentSession='s',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='tail',historyCursor='page-1',historyTurns=new Map(),transcript=new Map([['tail',{id:'tail',role:'assistant',text:'new'}]]);
-      const document={documentElement:{scrollHeight:100}},window={scrollBy(){}},renderTranscript=()=>{},normalizeItem=item=>item,normalizeMessage=item=>item,storableMessage=()=>true,requestAnimationFrame=callback=>callback();
-      const toasts=[];const showToast=error=>toasts.push(error);
+      let historyPaging={error:false,nextAutoAt:0},manualTranscriptScroll=true,now=0;const Date={now:()=>now},$=()=>({classList:{contains:()=>true}});
+      const scrolls=[],document={documentElement:{scrollHeight:100}},window={scrollBy:(x,y)=>scrolls.push(y)},renderTranscript=()=>{},normalizeItem=item=>item,normalizeMessage=item=>item,storableMessage=()=>true,requestAnimationFrame=callback=>callback();
+      ${section('function maybeLoadOlderHistory(', "window.addEventListener('scroll'")}
       ${section('function applyHistoryTurns(', 'const submittedPrompts=')}
-      return {loadOlderHistory,switch(){currentSession='other';sessionSelection++;transcript=new Map([['other',{id:'other'}]])},state(){return {items:[...transcript.values()],historyCursor,hasMoreHistory,loadingHistory,toasts,headers:[...historyTurns.values()]}}};`)(call);
+      return {loadOlderHistory,auto(top,up){historyPaging.inputUntil=now+1500;return maybeLoadOlderHistory(top,up)},programmatic:maybeLoadOlderHistory,advance(ms){now+=ms},manual(value){manualTranscriptScroll=value},switch(){currentSession='other';sessionSelection++;historyPaging={error:false,nextAutoAt:0};transcript=new Map([['other',{id:'other'}]])},state(){return {items:[...transcript.values()],historyCursor,hasMoreHistory,loadingHistory,error:historyPaging.error,scrolls,headers:[...historyTurns.values()]}}};`)(call);
   }
   it("uses the server cursor, progresses through empty pages, and preserves newer duplicate content", async () => {
     const requests: any[] = [], pages = [
@@ -69,10 +70,34 @@ describe("bounded mobile history", () => {
   });
   it("rejects an unchanging server cursor and ignores a late page after session switch", async () => {
     const stalled = loader(async () => ({ items: [], hasMore: true, nextCursor: "page-1" }));
-    await stalled.loadOlderHistory(); expect(stalled.state().toasts).toEqual(["历史消息分页未前进，请重试"]);
+    await stalled.loadOlderHistory(); expect(stalled.state().error).toBe(true); expect(stalled.state().scrolls).toEqual([]);
     let finish!: (value: unknown) => void;
     const late = loader(async () => new Promise(resolve => { finish = resolve; }));
     const loading = late.loadOlderHistory(); late.switch(); finish({ items: [user], hasMore: false, historyTurns: [header] }); await loading;
     expect(late.state().items).toEqual([{ id: "other" }]); expect(late.state().headers).toEqual([]);
+  });
+  it("loads one page only on upward user scrolling near the top, with a cooldown", async () => {
+    let calls=0;
+    const api=loader(async()=>({items:[],hasMore:true,nextCursor:'page-'+(++calls+1)}));
+    api.manual(false); await api.auto(100,true); expect(calls).toBe(0);
+    api.manual(true); await api.auto(201,true); await api.auto(100,false); expect(calls).toBe(0);
+    await api.auto(200,true); expect(calls).toBe(1);
+    await api.auto(0,true); expect(calls).toBe(1);
+    api.advance(2001); await api.programmatic(0,true); expect(calls).toBe(1);
+    await api.auto(0,true); expect(calls).toBe(2);
+  });
+  it("pauses automatic requests after failure and allows an explicit retry", async () => {
+    let calls=0;
+    const api=loader(async()=>{if(++calls===1)throw Error('offline');return {items:[],hasMore:false}});
+    await api.loadOlderHistory(); expect(api.state().error).toBe(true);
+    api.advance(3000); await api.auto(0,true); expect(calls).toBe(1);
+    await api.loadOlderHistory(); expect(calls).toBe(2); expect(api.state().error).toBe(false);
+  });
+  it("does not start a second page while one is pending", async () => {
+    let finish!: (page: unknown)=>void,calls=0;
+    const api=loader(async()=>{calls++;return new Promise(resolve=>{finish=resolve})});
+    const pending=api.loadOlderHistory(); api.advance(3000); await api.auto(0,true);
+    expect(calls).toBe(1);finish({items:[],hasMore:true,nextCursor:'page-2'});await pending;
+    expect(calls).toBe(1);
   });
 });

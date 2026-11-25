@@ -23,7 +23,7 @@ type Message = { id: string; role: string; turnId?: string; displayTruncated?: b
 type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
+ groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
@@ -188,12 +188,12 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const waitingReplaced = outputAt && props.turnState.providerWaiting && Date.parse(outputAt) >= props.turnState.providerWaiting.since;
  const showProviderWaiting = !toolActivity && !answering && !waitingReplaced;
  const partial = group.history?.partialBefore || group.history?.partialAfter;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={!partial && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${partial ? '已加载 ' : ''}${stableSteps} 个步骤` : undefined} /></span>;
+ const historyHint = partial ? <span className="turn-history-hint"> · 部分历史</span> : null;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={!partial && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${partial ? '已加载 ' : ''}${stableSteps} 个步骤` : partial ? '已加载的步骤' : undefined} />{historyHint}</span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
-  {group.history?.partialBefore ? <button type="button" className="history-load" disabled={props.loadingHistory} onClick={props.onHistory}>{props.loadingHistory ? '正在加载…' : '此轮较早内容尚未加载 · 加载更多'}</button> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
@@ -202,7 +202,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
 }
 export function renderTranscript(element: HTMLElement, props: Props) {
  updateTranscriptClock(Date.now());
- mount(element, <>{props.hasMoreHistory ? <button type="button" className="history-load" disabled={props.loadingHistory} onClick={props.onHistory}>{props.loadingHistory ? '正在加载…' : '加载更早消息'}</button> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+ mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
 }
 
 const labels: Record<string, string> = {

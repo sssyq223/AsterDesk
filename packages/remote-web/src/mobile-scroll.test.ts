@@ -26,7 +26,8 @@ function fixture() {
   };
   const document = { scrollingElement: root, documentElement: { style: { getPropertyValue: (key: string) => properties.get(key) ?? '', setProperty: (key: string, value: string) => properties.set(key, value) } } };
   const api = new Function('$', 'document', 'window', 'getComputedStyle', 'requestAnimationFrame', 'Element', `
-    let currentSession='s';
+    let currentSession='s',hasMoreHistory=false,loadingHistory=false,historyPaging={error:false,nextAutoAt:0,touchY:null};
+    const loadOlderHistory=()=>{throw Error('Unexpected history load in tail-following fixture')};
     ${section('function syncComposerInset()', 'function statusLabel(')}
     ${section('let submittedReading=', 'function formatMessageTimestamp(')}
     return {sync:syncComposerInset,scroll:scrollIfPinned,latest:scrollToLatest,near:viewportNearBottom,begin:beginSubmittedReading,
