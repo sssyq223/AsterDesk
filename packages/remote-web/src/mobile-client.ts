@@ -884,6 +884,18 @@ function recordCompaction(envelope,event,completed=false){
  message.status=completed?'complete':'streaming';message.text=completed?(event?.ok===false?'上下文压缩失败':'上下文压缩完成'):'正在压缩上下文…';
  return message;
 }
+function syncCompactionProgress(status,envelope={}){
+ const progress=status?.compactionProgress;
+ if(!progress||typeof progress.id!=='string'||!progress.id||typeof progress.throughMessageId!=='string'||!['running','failed','interrupted'].includes(progress.phase))return false;
+ const existing=transcript.get('compaction-'+progress.id);
+ // A completed receipt wins over a delayed running status snapshot.
+ if(existing?.status==='complete')return false;
+ const running=progress.phase==='running';
+ const message=recordCompaction(envelope,{progress,ok:false},!running);
+ if(!running)message.text=progress.phase==='interrupted'?'上下文压缩已中断':'上下文压缩失败';
+ if(running){turnState.activity='compaction';turnState.status='正在压缩上下文…'}else if(turnState.activity==='compaction'){turnState.activity='';turnState.status=turnState.active?'正在工作':turnState.status}
+ return true;
+}
 function startCompaction(envelope,event){if(event?.background===true)return;const message=recordCompaction(envelope,event);if(message.status==='complete')return;if(turnState.active){turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(envelopeTime(envelope),'正在压缩上下文…','compaction')}
 function finishCompaction(envelope,event){if(event?.background===true)return;recordCompaction(envelope,event,true);if([...transcript.values()].some(message=>message.role==='compaction'&&message.status==='streaming')){renderTranscript();return}if(event?.reason!=='manual'&&activeTurnId){turnState.status='正在工作';turnState.activity='turn';turnState.visibleEndedAt=0;renderTranscript();renderComposerControls();return}finishTimer(event?.ok===false?'上下文压缩失败':'上下文压缩完成',envelopeTime(envelope),'compaction')}
 async function requestProviderRetry(){
@@ -964,7 +976,7 @@ function handleSessionEvent(envelope){
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
   const event=envelope.payload?.event;
-  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope)}
+  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope);if(syncCompactionProgress(event.status,envelope)){renderTranscript();renderComposerControls()}}
   if(envelope.kind==='approval.requested'){enqueueInteraction('approval',envelope.payload);return}
   if(envelope.kind==='approval.resolved'){removeInteraction('approval',envelope.payload?.approvalId||envelope.payload?.id);return}
   if(envelope.kind==='input.requested'){enqueueInteraction('input',envelope.payload);return}
@@ -1151,6 +1163,7 @@ function applySelectedSnapshot(attached,preserveHistory=false){
  }else{
   activeTurnId=null;clearInterval(timerHandle);turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'已完成',activity:'turn'};
  }
+ syncCompactionProgress(attached.status);
  globalThis.__asterdeskMobileDiagnostics?.record('snapshot-applied',{sessionId:currentSession,previousTurnId:previousTurn,turnId:activeTurnId,previousStartedAt,startedAt:turnState.startedAt,count:restored.size,phase:preserveHistory?'recovery':'selection'});
  renderTranscript();renderComposerControls();
  return {snapshot,history};

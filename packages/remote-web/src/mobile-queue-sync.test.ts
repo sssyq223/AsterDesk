@@ -12,6 +12,8 @@ function harness() {
  const prompt={value:'改完提交推送一版',style:{},scrollHeight:30},button={dataset:{},setAttribute:()=>{}},$=selector=>selector==='#prompt'?prompt:button;
  const DRAFT_KEY_PREFIX='draft:',NEW_CONVERSATION_DRAFT='new',WebSocket={OPEN:1};
  let ws={readyState:1},currentSession='s',sessionSelection=1,creatingConversation=false,activeTurnId='active',turnState={active:true},pendingAttachments=[],queuedTurns=[],timerHandle=null,transcript=new Map(),hasMoreHistory=false;
+ ${section('function recordCompaction(', 'function startCompaction(')}
+ const envelopeTime=envelope=>Date.parse(envelope?.occurredAt)||Date.now();
  const selectedSessionSync={revision:0},text=v=>String(v??'');
  ${section('function messageText(', 'function formatElapsed(')}
  ${section('const draftVersions=', 'function syncComposerInset(')}
@@ -21,7 +23,7 @@ function harness() {
  ${section('function handleSessionEvent(', 'function rpc(')}
  ${section('function applySelectedSnapshot(', 'async function reconcileSelectedSession(')}
  let remoteContextUsage=null,oldestItemId=null,pendingInteractions=[];
- const applyRemoteContextUsage=()=>{},enqueueInteraction=()=>{},recordCompaction=()=>{},renderComposerControls=()=>renderSubmitControl();
+ const applyRemoteContextUsage=()=>{},enqueueInteraction=()=>{},renderComposerControls=()=>renderSubmitControl();
  const renderQueue=()=>renderSubmitControl(),renderTranscript=()=>renderSubmitControl(),renderPendingAttachments=()=>renderSubmitControl();
  const isFirstConversationRequest=()=>false,mobileUuid=()=>String(++sequence);
  ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}

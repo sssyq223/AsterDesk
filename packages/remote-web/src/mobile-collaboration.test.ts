@@ -137,6 +137,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
     const window={scrollBy:()=>{}},requestAnimationFrame=callback=>callback();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
+    ${section('function recordCompaction(', 'function startCompaction(', source)}
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
@@ -159,6 +160,15 @@ function deferred<T = any>() {
 
 describe("mobile session entry", () => {
   for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: restores compaction progress from attach status without an active item`, async () => {
+      const api=selectionHarness(async method=>method==='session/attach'?{
+        session:{id:'s',status:'running'},status:{compactionProgress:{id:'recovered',throughMessageId:'a',phase:'running',attempt:1}},
+        snapshot:{activeTurn:{id:'turn-s',status:'running',startedAt:'2026-09-10T00:00:00Z'},items:[{id:'a',itemType:'message',content:{role:'assistant',content:'before'}}],activeItems:[]}
+      }:{items:[],hasMore:false},mode);
+      await api.selectSession({id:'s'});
+      expect(api.state().turnState).toMatchObject({active:true,activity:'compaction',status:'正在压缩上下文…',startedAt:Date.parse('2026-09-10T00:00:00Z')});
+      expect([...api.state().transcript.values()].filter(row=>row.role==='compaction')).toMatchObject([{id:'compaction-recovered',status:'streaming',throughMessageId:'a'}]);
+    });
     it(`${mode}: restores foreground compaction and ignores background preparation`, async () => {
       for (const background of [false, true]) {
         const api = selectionHarness(async method => method === "session/attach" ? {

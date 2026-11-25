@@ -20,7 +20,9 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  let historyCursor=null,historyTurns=new Map();
  let transcript=new Map([['old-tool',{id:'old-tool',role:'tool',turnId:'old-turn',status:'streaming',toolStatus:'running',text:'old'}]]);
  const document={hidden:false},WebSocket={OPEN:1},applyRemoteContextUsage=()=>{},enqueueInteraction=()=>{},renderTranscript=()=>{},renderComposerControls=()=>{},renderQueue=()=>{},renderInteractions=()=>{};
- const rpc=(socket,method,params)=>transport(method,params),trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},recordCompaction=()=>{};
+ const rpc=(socket,method,params)=>transport(method,params),trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()};
+ const envelopeTime=envelope=>Date.parse(envelope?.occurredAt)||Date.now();
+ ${section('function recordCompaction(', 'function startCompaction(')}
  const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}};
  ${section('function normalizeMessage(','function formatElapsed(')}
  ${section('const selectedSessionSync=','const eventDelivery=')}

@@ -13,7 +13,7 @@ function harness(transport: (...args: any[]) => Promise<any>) {
  const renderTranscript=()=>{},renderComposerControls=()=>{},showToast=()=>{},clearInterval=()=>{},setInterval=()=>1,updateElapsed=()=>{};
  ${section('function envelopeTime(', 'function updateElapsed(')}
  ${section('function startTimer(', 'function trackVisibleTurnBoundary(')}
- return {request:requestCompaction,state:()=>({...turnState}),
+ return {request:requestCompaction,sync:(status)=>syncCompactionProgress(status,{turnId:activeTurnId}),state:()=>({...turnState}),
   start:(reason='manual',background=false,progress=undefined)=>startCompaction({occurredAt:'2026-09-10T00:00:00Z',turnId:activeTurnId},{reason,background,progress}),
   end:(reason='manual',ok=true,mark=undefined,background=false)=>finishCompaction({occurredAt:'2026-09-10T00:01:00Z',turnId:activeTurnId},{reason,ok,mark,background}),
   append:(message)=>transcript.set(message.id,message),rows:()=>positionCompactionMessages([...transcript.values()]),
@@ -21,6 +21,25 @@ function harness(transport: (...args: any[]) => Promise<any>) {
   switch:()=>{currentSession='other';sessionSelection++;activeTurnId=null;turnState={active:false,status:'other',activity:''}}};`)(transport);
 }
 describe("mobile compaction lifecycle", () => {
+ it("restores a missed compaction start from status without resetting the main turn timer", () => {
+  const api=harness(async()=>({}));api.run();
+  api.append({id:'boundary',role:'assistant',turnId:'active',text:'before'});
+  api.sync({compactionProgress:{id:'recovered',throughMessageId:'boundary',phase:'running',attempt:1}});
+  expect(api.state()).toMatchObject({active:true,startedAt:1000,activity:'compaction',status:'正在压缩上下文…'});
+  expect(api.rows().filter(row=>row.role==='compaction')).toMatchObject([{id:'compaction-recovered',status:'streaming',throughMessageId:'boundary'}]);
+  api.start('threshold',false,{id:'recovered',throughMessageId:'boundary',phase:'running'});
+  expect(api.rows().filter(row=>row.role==='compaction')).toHaveLength(1);
+  api.end('threshold',true,{id:'recovered',throughMessageId:'boundary',summary:'done'});
+  api.sync({compactionProgress:{id:'recovered',throughMessageId:'boundary',phase:'running'}});
+  expect(api.rows().filter(row=>row.role==='compaction')).toMatchObject([{status:'complete',text:'上下文压缩完成'}]);
+ });
+ it.each(['failed','interrupted'])("restores terminal %s compaction progress", phase => {
+  const api=harness(async()=>({}));api.run();
+  api.sync({compactionProgress:{id:'c',throughMessageId:'boundary',phase:'running'}});
+  api.sync({compactionProgress:{id:'c',throughMessageId:'boundary',phase}});
+  expect(api.rows()).toMatchObject([{role:'compaction',status:'complete',text:phase==='failed'?'上下文压缩失败':'上下文压缩已中断'}]);
+  expect(api.state()).toMatchObject({active:true,activity:'',startedAt:1000});
+ });
  it("does not restart compaction when completion precedes the RPC receipt", async () => {
   let resolve!: (value: any) => void; const calls: any[] = [];
   const api = harness(async (...args) => { calls.push(args); return new Promise(done => resolve = done); });
