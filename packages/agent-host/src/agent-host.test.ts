@@ -164,6 +164,21 @@ it("anchors catalog recency to the main turn start through tools, retries and co
   expect(host.describeSession(metadata).lastTurnStartedAt).toBe("2026-09-10T00:00:10.000Z");
 });
 
+it.each(["completed", "failed", "interrupted", "canceled"] as const)("keeps the latest main turn outcome in catalog and attach (%s)", async (outcome) => {
+  const { host, sessions } = build();
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStatus).toBeUndefined();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  if (outcome === "failed") host.ingest(envelope("s1", "main", { type: "error", error: { code: "FAILED", message: "failed" } }));
+  else if (outcome === "canceled") host.endTurn("s1", "main", "canceled");
+  else host.ingest(envelope("s1", "main", { type: "agent_end", messageIds: [] }), { interrupted: outcome === "interrupted" });
+  expect(host.describeSession(metadata)).toMatchObject({ status: "idle", lastTurnStatus: outcome });
+  expect((await host.attach(owner, { sessionId: "s1" })).session.lastTurnStatus).toBe(outcome);
+  host.ingest(envelope("s1", "next", { type: "agent_start" }));
+  expect(host.describeSession(metadata)).toMatchObject({ status: "running" });
+  expect(host.describeSession(metadata).lastTurnStatus).toBeUndefined();
+});
+
 it("does not advance catalog recency when a queued prompt has not begun", async () => {
   const { host, sessions, clock } = build();
   const first = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "first" }, context: { requestId: "first" } });

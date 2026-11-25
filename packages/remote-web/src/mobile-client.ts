@@ -246,16 +246,14 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   border-radius:13px;background:color-mix(in oklab,var(--text) 5.5%,var(--page))}
 #sessions .thread-item.active:after{color:var(--text)}
 
-/* 状态胶囊：只认「待确认 / 运行中 / 失败」，不放数量 */
+/* 状态胶囊同时显示活动状态和明确的本轮结束结果。 */
 #sessions .mobile-session-state{position:static;grid-area:2/3/3/4;justify-self:end;width:auto;height:auto;
   padding:1px 7px 2px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em;line-height:1.5;
   background:color-mix(in srgb,var(--warning) 16%,transparent);color:var(--warning)}
-#sessions .mobile-session-state:before{content:"待确认"}
 #sessions .mobile-session-state.running{background:color-mix(in srgb,var(--status-connected) 14%,transparent);
   color:var(--status-connected)}
-#sessions .mobile-session-state.running:before{content:"运行中"}
 #sessions .mobile-session-state.error{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
-#sessions .mobile-session-state.error:before{content:"失败"}
+#sessions .mobile-session-state.completed,#sessions .mobile-session-state.stopped{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--muted)}
 #sessions .thread-item:has(.mobile-session-state) .thread-item-main{padding-right:0}
 
 /* 左滑删除：行内容整体左移，露出右侧删除按钮 */

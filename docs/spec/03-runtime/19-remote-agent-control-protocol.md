@@ -226,6 +226,7 @@ type Session = {
   revision: number
   createdAt: string
   updatedAt: string
+  lastTurnStatus?: "completed" | "failed" | "canceled" | "interrupted"
 }
 ```
 
@@ -235,6 +236,15 @@ projection and `awaiting_approval` means a pending contract approval exists
 even though no turn is running. An absolute workspace path MUST NOT be
 included unless the principal has an explicit path-disclosure scope. A
 `workspaceLabel` is display-only.
+
+`lastTurnStatus` is the outcome of the latest known main turn in the current
+Host lifetime. Normal completion, failure, cancellation, and interruption all
+release the session back to `idle`; clients MUST NOT infer successful completion
+from `idle` alone. The optional outcome is included in catalog, attach, and
+snapshot session records, and is cleared when a new main turn starts. Child
+agent events and canceling a queued input do not mark the main turn completed.
+Hosts without a known result (including after restart) omit it. Mobile lists
+show the current active state first, then an explicit outcome badge when idle.
 
 `providerId`, `modelId`, and `thinkingLevel` are non-secret session metadata.
 They let a remote composer render and update the same durable configuration as

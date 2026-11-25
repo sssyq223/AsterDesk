@@ -153,6 +153,26 @@
       "lastTurnStartedAt": {
         "type": "string"
       },
+      "lastTurnStatus": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "completed"
+          },
+          {
+            "type": "string",
+            "const": "failed"
+          },
+          {
+            "type": "string",
+            "const": "canceled"
+          },
+          {
+            "type": "string",
+            "const": "interrupted"
+          }
+        ]
+      },
       "activity": {
         "anyOf": [
           {
@@ -851,6 +871,26 @@
           },
           "lastTurnStartedAt": {
             "type": "string"
+          },
+          "lastTurnStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "completed"
+              },
+              {
+                "type": "string",
+                "const": "failed"
+              },
+              {
+                "type": "string",
+                "const": "canceled"
+              },
+              {
+                "type": "string",
+                "const": "interrupted"
+              }
+            ]
           },
           "activity": {
             "anyOf": [

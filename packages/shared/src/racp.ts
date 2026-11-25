@@ -126,6 +126,8 @@ export const RacpSessionSchema = Type.Object({
   updatedAt: Type.String(),
   /** Stable recency anchor: changes only when a new main turn starts. */
   lastTurnStartedAt: Type.Optional(Type.String()),
+  /** Outcome of the latest settled main turn; absent before a known result. */
+  lastTurnStatus: Type.Optional(Type.Union([Type.Literal("completed"), Type.Literal("failed"), Type.Literal("canceled"), Type.Literal("interrupted")])),
   activity: Type.Optional(Type.Union([
     Type.Object({ kind: Type.Literal("provider"), phase: Type.Union([Type.Literal("waiting-model"), Type.Literal("retrying")]), since: Type.Number(), attempt: Type.Optional(Type.Integer({ minimum: 1 })) }),
     Type.Object({ kind: Type.Literal("assistant"), text: Type.String({ maxLength: 240 }) }),

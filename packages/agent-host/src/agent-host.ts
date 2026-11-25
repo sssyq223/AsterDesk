@@ -148,6 +148,7 @@ type SessionState = {
   permissionMode: RacpPermissionMode;
   activeTurnId?: string;
   lastTurnStartedAt?: string;
+  lastTurnStatus?: RacpSession["lastTurnStatus"];
   turns: Map<string, TurnRecord>;
   activeItems: Map<string, RacpItemSummary>;
   pendingInputs: Map<string, { request: RacpInputRequest; original: AskToolRequest }>;
@@ -308,6 +309,7 @@ export class AgentHost {
         turn.status = "running";
         turn.startedAt = turn.startedAt ?? new Date(envelope.ts).toISOString();
         if (!envelope.parentToolCallId) state.lastTurnStartedAt = turn.startedAt;
+        if (!envelope.parentToolCallId) state.lastTurnStatus = undefined;
         state.activeTurnId = turn.id;
         state.status = "running";
         this.emit(state, mapping.kind, { event }, { ...meta2, turnId: turn.id });
@@ -1049,6 +1051,8 @@ export class AgentHost {
     state.providerReconnect = undefined;
     state.providerWaiting = undefined;
     state.status = "idle";
+    state.lastTurnStatus = outcome.status === "completed" || outcome.status === "failed" ||
+      outcome.status === "canceled" || outcome.status === "interrupted" ? outcome.status : undefined;
     for (const closed of this.approvals.cancelForSession(state.id, state.revision + 1)) {
       this.emit(state, "approval.resolved", closed, outcome.meta);
     }
@@ -1122,6 +1126,7 @@ export class AgentHost {
           turn.queuePosition = undefined;
           turn.startedAt = turn.startedAt ?? new Date(this.clock.now()).toISOString();
           state.lastTurnStartedAt = turn.startedAt;
+          state.lastTurnStatus = undefined;
           state.activeTurnId = turn.id;
           state.status = "running";
           this.renumberQueue(state);
@@ -1415,6 +1420,7 @@ export class AgentHost {
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
       ...(state.lastTurnStartedAt ? { lastTurnStartedAt: state.lastTurnStartedAt } : {}),
+      ...(state.lastTurnStatus ? { lastTurnStatus: state.lastTurnStatus } : {}),
       ...(this.catalogueActivity(state) ? { activity: this.catalogueActivity(state) } : {}),
     };
   }
