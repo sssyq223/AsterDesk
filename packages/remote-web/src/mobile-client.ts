@@ -314,7 +314,12 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
-.with-composer{padding-bottom:calc(var(--composer-height,72px) + 18px + env(safe-area-inset-bottom))}
+/* Keep one prose line between the transcript and the first composer/queue row.
+   The measured composer height already includes its padding and safe area. */
+.with-composer{padding-bottom:calc(var(--composer-height,72px) + var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px)}
+.conversation .timeline{padding-bottom:0}
+#chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
+#chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
 #enhance,#closeMobileSettings{display:none}
 /* 审批 / 模型 / 上下文搬进 ··· 弹层后，这里只剩 ＋ 与发送 */
 .composer-toolbar{min-width:0}
