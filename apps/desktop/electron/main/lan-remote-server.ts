@@ -93,6 +93,21 @@ function preferredLanAddress(candidates: LanAddressCandidate[], fallback: string
   return ethernet?.address ?? usable[0]?.address ?? candidates.find((candidate) => isPrivateIpv4(candidate.address))?.address ?? candidates[0]?.address ?? fallback;
 }
 
+
+/** Browser hints are display labels only, never an authentication factor. */
+export function lanBrowserLabel(userAgent = ""): string {
+  const platform = /iPhone|iPod/i.test(userAgent) ? "iPhone"
+    : /iPad|Macintosh.*Mobile/i.test(userAgent) ? "iPad"
+    : /Android/i.test(userAgent) ? "Android"
+    : /Windows/i.test(userAgent) ? "Windows"
+    : /Macintosh|Mac OS X/i.test(userAgent) ? "macOS"
+    : /Linux/i.test(userAgent) ? "Linux" : "设备";
+  const browser = /Edg(?:e|A|iOS)?\//i.test(userAgent) ? "Edge"
+    : /Firefox|FxiOS/i.test(userAgent) ? "Firefox"
+    : /Chrome|CriOS/i.test(userAgent) ? "Chrome"
+    : /Safari/i.test(userAgent) ? "Safari" : "浏览器";
+  return `${platform} · ${browser}`;
+}
 /** Start the bundled LAN browser profile on the desktop's existing AgentHost. */
 export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log }): Promise<LanRemoteServer> {
   const store = new LanCredentialStore(options.dataDir);
@@ -146,25 +161,25 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
         const pairToken = url.searchParams.get("pair");
         if (pairToken) {
           try {
+            const savedDeviceToken = cookieToken(request.headers.cookie, COOKIE_NAME);
+            const deviceAuth = await authenticator.authenticateToken(savedDeviceToken, "mobile-http");
+            if (deviceAuth?.kind === "device") {
+              response.statusCode = 200;
+              if (savedDeviceToken) response.setHeader("set-cookie", deviceCookie(savedDeviceToken));
+              response.setHeader("content-type", "text/html; charset=utf-8");
+              response.setHeader("cache-control", "no-store");
+              response.end(MOBILE_CLIENT);
+              return true;
+            }
             const auth = await authenticator.authenticateToken(pairToken, "pairing-http");
             if (!auth || auth.kind !== "pairing") {
-              const savedDeviceToken = cookieToken(request.headers.cookie, COOKIE_NAME);
-              const deviceAuth = await authenticator.authenticateToken(savedDeviceToken, "mobile-http");
-              if (deviceAuth?.kind === "device") {
-                response.statusCode = 200;
-                if (savedDeviceToken) response.setHeader("set-cookie", deviceCookie(savedDeviceToken));
-                response.setHeader("content-type", "text/html; charset=utf-8");
-                response.setHeader("cache-control", "no-store");
-                response.end(MOBILE_CLIENT);
-                return true;
-              }
               response.statusCode = 401;
               response.setHeader("content-type", "text/plain; charset=utf-8");
               response.setHeader("cache-control", "no-store");
               response.end("invalid or expired pairing token");
               return true;
             }
-            const paired = await pairBrowser(request, auth.tokenHash, "mobile");
+            const paired = await pairBrowser(request, auth.tokenHash, lanBrowserLabel(request.headers["user-agent"]));
             await new Promise<void>((resolve) => setImmediate(resolve));
             response.setHeader("set-cookie", deviceCookie(paired.token));
             response.statusCode = 200;
@@ -235,7 +250,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
           const paired = await pairBrowser(
             request,
             auth.tokenHash,
-            typeof input.label === "string" ? input.label.trim() || "mobile" : "mobile",
+            typeof input.label === "string" && input.label.trim() ? input.label.trim() : lanBrowserLabel(request.headers["user-agent"]),
           );
           response.setHeader("set-cookie", deviceCookie(paired.token, "Strict"));
           json(response, 200, { deviceId: paired.deviceId });
@@ -267,6 +282,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     const issued = await authenticator.issuePairingToken(options.pairingLifetimeMs, {
       deviceLifetimeMs: options.deviceLifetimeMs,
       roles: options.roles,
+      reusable: true,
     });
     const address = preferredLanAddress(candidates, binding.address.host);
     const url = `http://${address}:${binding.address.port}/?pair=${encodeURIComponent(issued.token)}`;

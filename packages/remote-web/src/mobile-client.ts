@@ -448,7 +448,7 @@ body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))
 </head>
 <body>
 <main id="main">
-  <section id="pair" class="card"><h1>连接桌面工作台</h1><p class="muted">${options.mode === "relay" ? "扫描桌面端生成的二维码即可端到端加密配对。Relay 只能看到密文。" : "首次连接请输入桌面端的配对码，或粘贴二维码中的完整链接。配对成功后，下次打开会自动连接。"}</p><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="输入配对码或粘贴配对链接"><input id="label" placeholder="设备名称（可选）" value="手机"><button id="pairBtn" class="pair-action">配对并继续</button><p id="pairMsg" class="muted">正在尝试恢复已配对的设备…</p>${options.mode === "relay" ? "" : '<p class="muted">局域网 HTTP 页面无法直接使用相机扫码。可用系统相机识别二维码并复制链接，再粘贴到这里。桌面刷新配对码或撤销设备后，需要重新配对。</p>'}</section>
+  <section id="pair" class="card"><h1>连接桌面工作台</h1><p class="muted">${options.mode === "relay" ? "扫描桌面端生成的二维码即可端到端加密配对。Relay 只能看到密文。" : "首次连接请输入桌面端的配对码，或粘贴二维码中的完整链接。配对成功后，下次打开会自动连接。"}</p><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="输入配对码或粘贴配对链接"><input id="label" placeholder="设备名称（留空自动识别）"><button id="pairBtn" class="pair-action">配对并继续</button><p id="pairMsg" class="muted">正在尝试恢复已配对的设备…</p>${options.mode === "relay" ? "" : '<p class="muted">局域网 HTTP 页面无法直接使用相机扫码。可用系统相机识别二维码并复制链接，再粘贴到这里。同一码可供多台设备配对；桌面刷新配对码或撤销设备后，需要重新配对。</p>'}</section>
   <section id="app" class="workspace" hidden>
     <aside id="sessionDrawer" class="session-drawer">
       <div id="drawerMain" class="drawer-view">

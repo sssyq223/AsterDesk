@@ -77,6 +77,23 @@ describe("RACP-WS handshake and authentication", () => {
     expect(stored?.label).toBe("my laptop");
   });
 
+  it("reuses explicitly enabled invitations with independent credentials and still enforces expiry", async () => {
+    let now = Date.parse("2026-09-18T00:00:00.000Z");
+    const store = new MemoryCredentialStore();
+    const auth = new DeviceTokenAuthenticator(store, () => now);
+    const invite = await auth.issuePairingToken(60_000, { reusable: true, roles: ["viewer"] });
+    const devices = await Promise.all(["iPhone", "Android", "Windows"].map(label => auth.pair(hashToken(invite.token), label)));
+    expect(new Set(devices.map(device => device.deviceId)).size).toBe(3);
+    expect(new Set(devices.map(device => device.token)).size).toBe(3);
+    expect((await store.listDevices()).every(device => device.roles.join() === "viewer")).toBe(true);
+    expect((await auth.authenticateToken(invite.token, "again"))?.kind).toBe("pairing");
+    await store.revokeDevice(devices[0]!.deviceId, new Date(now).toISOString());
+    expect(await auth.authenticateToken(devices[0]!.token, "revoked")).toBeNull();
+    expect((await auth.authenticateToken(devices[1]!.token, "other"))?.kind).toBe("device");
+    now += 60_001;
+    expect(await auth.authenticateToken(invite.token, "expired")).toBeNull();
+    await expect(auth.pair(hashToken(invite.token), "late")).rejects.toMatchObject({ errorCode: "PAIRING_TOKEN_EXPIRED" });
+  });
   it("refuses an expired pairing token and a pairing call on a device connection", async () => {
     const h = await harness();
     const expired = newPairingToken();

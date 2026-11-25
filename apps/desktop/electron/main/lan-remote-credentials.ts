@@ -70,8 +70,14 @@ export class LanCredentialStore implements DeviceCredentialStore {
   async findDeviceByTokenHash(tokenHash: string): Promise<DeviceRecord | null> {
     return (await this.load()).devices.find((device) => device.tokenHash === tokenHash) ?? null;
   }
-  async saveDevice(record: DeviceRecord): Promise<void> {
-    await this.mutate((state) => { state.devices = [...state.devices.filter((device) => device.deviceId !== record.deviceId), record]; });
+  async saveDevice(record: DeviceRecord, reusablePairing?: PairingRecord): Promise<void> {
+    await this.mutate((state) => {
+      if (reusablePairing && !state.pairings.some((pairing) =>
+        pairing.tokenHash === reusablePairing.tokenHash && pairing.reusable && !pairing.consumedAt &&
+        (pairing.expiresAt === undefined || Date.parse(pairing.expiresAt) > Date.now()),
+      )) throw new Error("the pairing token was revoked or expired");
+      state.devices = [...state.devices.filter((device) => device.deviceId !== record.deviceId), record];
+    });
   }
   async touchDevice(deviceId: string, seenAt: string): Promise<void> {
     await this.mutate((state) => {
@@ -115,8 +121,8 @@ export class LanCredentialStore implements DeviceCredentialStore {
   async consumePairing(tokenHash: string, consumedAt: string): Promise<boolean> {
     return this.mutate(function consumePairing(state) {
       const pairing = state.pairings.find((candidate) => candidate.tokenHash === tokenHash);
-      if (!pairing || pairing.consumedAt) return false;
-      pairing.consumedAt = consumedAt;
+      if (!pairing || pairing.consumedAt || (pairing.expiresAt !== undefined && Date.parse(pairing.expiresAt) <= Date.parse(consumedAt))) return false;
+      if (!pairing.reusable) pairing.consumedAt = consumedAt;
       return true;
     });
   }

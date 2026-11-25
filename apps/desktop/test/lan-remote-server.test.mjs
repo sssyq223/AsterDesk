@@ -362,6 +362,32 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(directResponse.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly; SameSite=Lax/);
 
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    const baseUrl = `http://127.0.0.1:${app.address.port}`;
+    const profiles = [
+      ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", "iPhone · Safari"],
+      ["Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36", "Android · Chrome"],
+      ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", "Windows · Edge"],
+    ];
+    const pairedProfiles = await Promise.all(profiles.map(async ([ua, label], index) => {
+      const response = index === 0
+        ? await fetch(`${baseUrl}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { "user-agent": ua } })
+        : await fetch(`${baseUrl}/pair`, { method: "POST", headers: { "content-type": "application/json", "user-agent": ua }, body: JSON.stringify({ token: manualPairing.token, label: "" }) });
+      assert.equal(response.status, 200);
+      await response.text();
+      return { label, cookie: response.headers.get("set-cookie").split(";")[0] };
+    }));
+    assert.equal(new Set(pairedProfiles.map(profile => profile.cookie)).size, 3);
+    for (const profile of pairedProfiles) assert.ok((await app.listDevices()).some(device => device.label === profile.label));
+    const reopened = await fetch(`${baseUrl}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: pairedProfiles[0].cookie } });
+    assert.equal(reopened.headers.get("set-cookie").split(";")[0], pairedProfiles[0].cookie);
+    await reopened.text();
+    assert.equal((await app.listDevices()).length, 3, "reopening an invite must reuse the existing device");
+    const profileSockets = await Promise.all(pairedProfiles.map(async profile => {
+      const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: profile.cookie }, handshakeTimeout: 2000 });
+      await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+      return socket;
+    }));
+    const profilesRevoked = Promise.all(profileSockets.map(socket => new Promise(resolve => socket.once("close", resolve))));
     const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json", Cookie: directCookie.split(";")[0] },
@@ -453,6 +479,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
       "last-seen time should survive a process restart",
     );
     await app.stop();
+    await profilesRevoked;
     app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
     const startupPairing = await app.issuePairing();
     const restartedPage = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
@@ -464,6 +491,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
 
     const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     assert.equal(await revokedConnection, 1008, "refresh must immediately disconnect an already connected device");
+    for (const profile of pairedProfiles) {
+      const denied = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: profile.cookie } });
+      assert.equal(denied.status, 401, "refresh must revoke every device and the old invitation");
+      await denied.text();
+    }
     assert.equal((await app.listDevices()).length, 0);
     const stalePairing = await fetch(`http://127.0.0.1:${app.address.port}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: startupPairing.token }) });
     assert.equal(stalePairing.status, 401, "refresh must also invalidate the previous unused pairing code");
@@ -530,4 +562,32 @@ test("desktop starts LAN remote control by default with an explicit opt-out", as
   const source = await readFile(join(here, "..", "electron", "main", "bootstrap", "startup.ts"), "utf8");
   assert.match(source, /process\.env\.ASTERDESK_LAN_REMOTE !== "0"/);
   assert.doesNotMatch(source, /process\.env\.ASTERDESK_LAN_REMOTE === "1"/);
+});
+
+test("LAN rejects an in-flight reusable exchange after revocation", async () => {
+  const { LanCredentialStore } = await import("../electron/main/lan-remote-credentials.ts");
+  const { DeviceTokenAuthenticator, hashToken } = await import("@asterdesk/racp");
+  const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-race-"));
+  try {
+    const store = new LanCredentialStore(dataDir);
+    const auth = new DeviceTokenAuthenticator(store);
+    const invitation = await auth.issuePairingToken(null, { reusable: true });
+    const saveDevice = store.saveDevice.bind(store);
+    store.saveDevice = async (record, pairing) => {
+      await store.revokePairingAuthorizations(new Date().toISOString());
+      return saveDevice(record, pairing);
+    };
+    await assert.rejects(auth.pair(hashToken(invitation.token), "racing phone"), /revoked or expired/);
+    assert.deepEqual(await store.listDevices(), []);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("LAN labels distinguish common browser platforms", async () => {
+  const { lanBrowserLabel } = await import("../electron/main/lan-remote-server.ts");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/17.0 Mobile/15E148 Safari/604.1"), "iPad · Safari");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Version/17.0 Safari/605.1"), "macOS · Safari");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"), "Linux · Firefox");
+  assert.equal(lanBrowserLabel(), "设备 · 浏览器");
 });
