@@ -3008,15 +3008,6 @@
 }
 
 @container subagent-activity (max-width: 520px) {
-  .tool-activity-group.has-subagents .tool-activity-header {
-    flex-wrap: wrap;
-  }
-
-  .subagent-activity-metrics {
-    order: 3;
-    width: calc(100% - 24px);
-    margin-left: 20px;
-  }
 
   .subagent-topology {
     grid-template-columns: minmax(0, 1fr);
