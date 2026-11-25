@@ -152,6 +152,8 @@ export type RacpRemoteError = Static<typeof RacpRemoteErrorSchema>;
 export const RacpTurnSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   sessionId: Type.String({ minLength: 1 }),
+  /** Persisted transcript identity for this live turn; not an authorization grant. */
+  historyTurnId: Type.Optional(Type.String({ minLength: 1 })),
   status: RacpTurnStatusSchema,
   admission: RacpTurnAdmissionSchema,
   queuePosition: Type.Optional(Type.Integer({ minimum: 1 })),

@@ -1,5 +1,5 @@
 export type HistoryMessage = { id: string; role: string; turnId?: string; historyTurnId?: string; status?: string; steering?: boolean; parentToolCallId?: string; toolCallId?: string };
-export type HistoryTurn<M> = { turnId: string; request?: M; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number };
+export type HistoryTurn<M> = { turnId: string; liveTurnId?: string; request?: M; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number };
 export type HistoryGroup<M> = { turnId?: string; request: M | null; responses: M[]; history?: HistoryTurn<M> };
 
 /** A transport page may begin inside a turn. Its header never becomes a page item. */
@@ -8,6 +8,9 @@ export function groupHistoryTurns<M extends HistoryMessage>(values: M[], headers
   // Queued live turns and persisted pages can name the same request differently.
   const requests = new Map(headers.flatMap(header => header.request ? [[header.request.id, header.turnId] as const] : []));
   const aliases = new Map<string, string>();
+  for (const header of headers) {
+    if (header.liveTurnId && header.liveTurnId !== header.turnId) aliases.set(header.liveTurnId, header.turnId);
+  }
   for (const message of values) {
     const canonical = message.historyTurnId || requests.get(message.id);
     if (message.turnId && canonical && message.turnId !== canonical) aliases.set(message.turnId, canonical);
@@ -37,7 +40,9 @@ export function groupHistoryTurns<M extends HistoryMessage>(values: M[], headers
     }
     if (message.turnId) byTurn.set(message.turnId, group);
     if (header) { group.history = header; if (!group.request) group.request = header.request ?? null; }
-    if (request) group.request = message;
+    // The header's request (or first known request) owns the turn. Persisted
+    // in-turn user messages can omit steering, but must remain visible responses.
+    if (request && (!group.request || group.request.id === message.id)) group.request = message;
     else group.responses.push(message);
     if (group.request) byRequest.set(group.request.id, group);
     if (message.toolCallId) byTool.set(message.toolCallId, group);

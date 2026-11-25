@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mobileClientHtml } from "./mobile-client";
+import { groupHistoryTurns } from "../browser/history";
 const source=mobileClientHtml({appVersion:"test",subprotocol:"racp.v1"}).match(/<script>([\s\S]*)<\/script>/)![1];
 function section(start:string,end:string){const a=source.indexOf(start),b=source.indexOf(end,a+start.length);if(a<0||b<0)throw Error(start);return source.slice(a,b)}
 function deliveryHarness(failures=0){
@@ -29,7 +30,7 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
  ${section('const submittedPrompts=','function updateQueuedTurn(')}
  ${section('function applySelectedSnapshot(','function projectLabelFor(')}
- return {sync:force=>reconcileSelectedSession(force),state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns}),event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
+ return {sync:force=>reconcileSelectedSession(force),page:applyHistoryTurns,state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns,historyTurns}),seed:messages=>{transcript=new Map(messages.map(message=>[message.id,message]))},upsert:upsertMessage,event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
  `)(transport);
 }
 afterEach(()=>vi.useRealTimers());
@@ -80,6 +81,34 @@ describe('mobile event delivery recovery',()=>{
   const queued={id:'queued',status:'queued',queuedInput:{text:'改完提交推送一版'}};
   const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{activeTurn:{id:'active',status:'running',startedAt:'2026-11-25T00:00:00Z'},queuedTurns:[queued],items:[]}}:{subscriptionId:'new-sub'});
   await api.sync(true);expect(api.state().queuedTurns).toEqual([queued]);expect(api.state().turnState.active).toBe(true);expect(api.state().activeTurnId).toBe('active');
+ });
+ it('keeps guides and subsequent tools in one turn through repeated foreground snapshots',async()=>{
+  const request={id:'request',role:'user',text:'start',turnId:'live-turn'},guide={id:'guide',role:'user',text:'leave the conversation page unchanged',steering:true,turnId:'live-turn'};
+  const persisted=[request,{id:'reply',role:'assistant',text:'understood',turnId:'live-turn'},guide].map(message=>({id:message.id,itemType:'message',turnId:'history-turn',content:{...message,turnId:'history-turn',steering:undefined}}));
+  const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{activeTurn:{id:'live-turn',status:'running',startedAt:'2026-11-25T00:00:00Z'},items:persisted,historyTurns:[{turnId:'history-turn',request:persisted[0].content,partialBefore:false,partialAfter:true}]}}:{subscriptionId:'new-sub'});
+  api.seed([request,{id:'reply',role:'assistant',text:'understood',turnId:'live-turn'},guide]);
+  for(let cycle=0;cycle<3;cycle++){
+   await api.sync(true);
+   api.upsert({id:'tool-'+cycle,role:'tool',text:'read',toolCallId:'tool-'+cycle,turnId:'live-turn'});
+   const state=api.state(),groups=groupHistoryTurns([...state.transcript.values()],[...state.historyTurns.values()]);
+   expect(groups).toHaveLength(1);
+   expect(groups[0].request?.id).toBe('request');
+   expect(groups[0].responses.map(message=>message.id)).toContain('guide');
+   expect(state.transcript.get('guide').steering).toBe(true);
+   expect(groups[0].responses.filter(message=>message.role==='tool')).toHaveLength(cycle+1);
+  }
+ });
+ it('uses the explicit history identity on first attach and keeps unmarked in-turn users',async()=>{
+  const request={id:'request',role:'user',turnId:'history-turn',text:'start'},guide={id:'guide',role:'user',turnId:'history-turn',text:'leave the conversation unchanged'};
+  const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{activeTurn:{id:'live-turn',historyTurnId:'history-turn',status:'running'},items:[request,guide].map(content=>({id:content.id,itemType:'message',turnId:content.turnId,content})),activeItems:[{id:'tool',itemType:'toolCall',turnId:'live-turn',content:{id:'tool',role:'tool',turnId:'live-turn',toolCallId:'tool'}}],historyTurns:[{turnId:'history-turn',request,partialBefore:false,partialAfter:true}]}}:{subscriptionId:'new-sub'});
+  api.seed([]);
+  await api.sync(true);
+  api.page({historyTurns:[{turnId:'history-turn',request,partialBefore:false,partialAfter:false}]});
+  expect(api.state().historyTurns.get('history-turn').liveTurnId).toBe('live-turn');
+  const state=api.state(),groups=groupHistoryTurns([...state.transcript.values()],[...state.historyTurns.values()]);
+  expect(groups).toHaveLength(1);
+  expect(groups[0].request?.id).toBe('request');
+  expect(groups[0].responses.map(message=>message.id)).toEqual(['guide','tool']);
  });
  it('stops stale timers when desktop is already idle',async()=>{
   const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'idle'},snapshot:{items:[]}}:{subscriptionId:'new-sub'});await api.sync(true);

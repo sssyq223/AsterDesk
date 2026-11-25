@@ -1443,6 +1443,7 @@ export class AgentHost {
     return {
       id: turn.id,
       sessionId: turn.sessionId,
+      historyTurnId: turn.runtimeTurnId ?? turn.id,
       status: turn.status,
       admission: turn.admission,
       ...(position ? { queuePosition: position } : {}),

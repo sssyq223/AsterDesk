@@ -194,11 +194,26 @@ it("does not advance catalog recency when a queued prompt has not begun", async 
 
 it("does not use a child agent start as the session recency anchor", () => {
   const { host, sessions } = build();
+
   const metadata = sessions.summaries.get("s1")!;
   host.ingest(envelope("s1", "main", { type: "agent_start" }));
   const startedAt = host.describeSession(metadata).lastTurnStartedAt;
   host.ingest({ ...envelope("s1", "child", { type: "agent_start" }), parentToolCallId: "task", ts: Date.parse("2026-09-10T00:00:20.000Z") });
   expect(host.describeSession(metadata).lastTurnStartedAt).toBe(startedAt);
+});
+
+it("exposes the runtime history identity for an admitted queue turn", async () => {
+  const { host, runtime } = build();
+  host.ingest(envelope("s1", "previous", { type: "agent_start" }));
+  const admitted = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "start" }, context: { requestId: "history-alias" } });
+  expect(admitted.turn.status).toBe("queued");
+  host.ingest(envelope("s1", "previous", { type: "agent_end", messageIds: [] }));
+  await vi.waitFor(() => expect(runtime.prompts).toHaveLength(1));
+  host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+  const snapshot = await host.snapshot("s1");
+  expect(snapshot.activeTurn?.id).toBe(admitted.turn.id);
+  expect(snapshot.activeTurn?.historyTurnId).toBe("rt_1");
+  expect(snapshot.activeTurn?.id).not.toBe(snapshot.activeTurn?.historyTurnId);
 });
 
 it("gives only the trusted local principal 100 slots without widening RACP limits", async () => {
@@ -285,6 +300,7 @@ describe("AgentHost ingest", () => {
     host.ingest(envelope("s1", "rt_1", { type: "message_update", message: message("m1", "partial text") }));
     const streaming = await host.snapshot("s1");
     expect(streaming.activeTurn?.status).toBe("running");
+    expect(streaming.activeTurn?.historyTurnId).toBe("rt_1");
     expect(streaming.activeItems).toHaveLength(1);
     expect((streaming.activeItems[0]!.content as UiMessage).content).toBe("partial text");
     expect(streaming.cursor.sequence).toBe(2);

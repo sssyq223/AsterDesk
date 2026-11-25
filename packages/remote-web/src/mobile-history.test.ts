@@ -35,6 +35,23 @@ describe("bounded mobile history", () => {
     expect(groups[0].responses.map(row=>row.id)).toEqual(["commentary","final","tool"]);
     expect(rows.size).toBe(4);
   });
+  it("keeps the live turn identity when recovery has no overlapping active item", () => {
+    const merge=new Function(`const storableMessage=m=>!!m;${section("function messageOrderTime(","function upsertMessage(")}return mergeTranscriptHistory;`)();
+    const request={id:"request",role:"user",turnId:"live-turn",text:"start"};
+    const guide={id:"guide",role:"user",turnId:"live-turn",steering:true,text:"keep the conversation unchanged"};
+    let rows=new Map([request,{id:"reply",role:"assistant",turnId:"live-turn",text:"understood"},guide].map(row=>[row.id,row]));
+    const persisted=[...rows.values()].map(row=>({...row,turnId:"persisted-turn"}));
+    for(let cycle=0;cycle<3;cycle++){
+      const restored=merge(persisted,[],false);
+      rows=merge([...rows.values()],[...restored.values()],false,false);
+      rows=merge([...rows.values()],[{id:"tool-"+cycle,role:"tool",turnId:"live-turn",toolCallId:"tool-"+cycle}],false,false);
+      const groups=groupHistoryTurns([...rows.values()],[{turnId:"persisted-turn",request:{...request,turnId:"persisted-turn"},partialBefore:false,partialAfter:false}]);
+      expect(groups).toHaveLength(1);
+      expect(groups[0].request?.id).toBe("request");
+      expect(groups[0].responses.map(row=>row.id)).toContain("guide");
+      expect(groups[0].responses.filter(row=>row.role==="tool")).toHaveLength(cycle+1);
+    }
+  });
   it("does not merge two real requests that happen to have the same text", () => {
     const values=[{id:"u1",role:"user",turnId:"live-1",text:"继续"},{id:"a1",role:"assistant",turnId:"db-1"},{id:"u2",role:"user",turnId:"live-2",text:"继续"},{id:"a2",role:"assistant",turnId:"db-2"}];
     const headers=[{turnId:"db-1",request:{...values[0],turnId:"db-1"},partialBefore:false,partialAfter:false},{turnId:"db-2",request:{...values[2],turnId:"db-2"},partialBefore:false,partialAfter:false}];

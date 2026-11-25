@@ -587,7 +587,17 @@ function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=t
  for(const message of overlays){
   if(!storableMessage(message))continue;
   const previous=byId.get(message.id);
-  if(previous){const historyTurnId=message.historyTurnId||previous.historyTurnId;Object.assign(previous,message);if(historyTurnId)previous.historyTurnId=historyTurnId;continue}
+  if(previous){
+   const historyTurnId=message.historyTurnId||previous.historyTurnId;
+   // A persisted snapshot may rename a known live item. Keep its live identity
+   // as the bridge for later events, even when activeItems has no overlap.
+   const liveTurnId=previous.turnId&&previous.turnId!==previous.historyTurnId?previous.turnId:undefined;
+   const steering=message.steering??previous.steering;
+   Object.assign(previous,message);
+   if(steering!==undefined)previous.steering=steering;
+   if(historyTurnId){previous.historyTurnId=historyTurnId;if(liveTurnId&&message.turnId===historyTurnId)previous.turnId=liveTurnId}
+   continue
+  }
   const time=messageOrderTime(message);
   // The live cache survives turns. A paged history window must not resurrect
   // completed messages from before that window at its end.
@@ -672,7 +682,7 @@ function renderContext(){const model=selectedModel();const usage=latestUsage();c
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
 function applyHistoryTurns(page,reset=false){
  if(reset)historyTurns=new Map();
- for(const header of page.historyTurns||[]){const previous=historyTurns.get(header.turnId);historyTurns.set(header.turnId,{...header,request:header.request?normalizeMessage(header.request):previous?.request,partialBefore:previous?.partialBefore===false?false:header.partialBefore,partialAfter:previous?.partialAfter===false?false:header.partialAfter})}
+ for(const header of page.historyTurns||[]){const previous=historyTurns.get(header.turnId);historyTurns.set(header.turnId,{...header,liveTurnId:header.liveTurnId||previous?.liveTurnId,request:header.request?normalizeMessage(header.request):previous?.request,partialBefore:previous?.partialBefore===false?false:header.partialBefore,partialAfter:previous?.partialAfter===false?false:header.partialAfter})}
 }
 function readMobileMessageChunk(sessionId,messageId,offset){return call('session/message/read',{sessionId,messageId,offset,limit:16384})}
 async function completeHistoryTurn(page,sessionId,isCurrent){
@@ -1156,6 +1166,10 @@ function applySelectedSnapshot(attached,preserveHistory=false){
  // A recovery snapshot is authoritative for matching IDs. Keep older pages and
  // the draft in place; stale local streaming rows must not overwrite its results.
  transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false,false):restored;
+ if(snapshot.activeTurn?.historyTurnId){
+  const active=snapshot.activeTurn,header=historyTurns.get(active.historyTurnId)||{turnId:active.historyTurnId,partialBefore:true,partialAfter:true};
+  historyTurns.set(active.historyTurnId,{...header,liveTurnId:active.id});
+ }
  if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;historyCursor=history.nextCursor||null}
  applyQueuedTurns(snapshot.queuedTurns||[]);
  if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);
