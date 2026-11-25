@@ -333,7 +333,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   pointer-events:none;transition:opacity .26s ease}
 .sheet-scrim[data-open="true"]{opacity:.34;pointer-events:auto}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;flex-direction:column;
-  padding:0 12px calc(10px + env(safe-area-inset-bottom));
+  width:min(100%,620px);margin-inline:auto;padding:0 var(--mobile-gutter,12px) calc(10px + env(safe-area-inset-bottom));
   transform:translateY(102%);visibility:hidden;pointer-events:none;
   transition:transform .34s cubic-bezier(.32,.72,0,1),visibility .34s}
 .sheet[data-open="true"]{transform:none;visibility:visible;pointer-events:auto}
