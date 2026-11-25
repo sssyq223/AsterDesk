@@ -14,6 +14,7 @@ export const zhTW = {
     cancel: "取消",
     save: "儲存",
     saving: "正在儲存…",
+    deleting: "正在刪除…",
     loading: "正在載入…",
   },
   window: {

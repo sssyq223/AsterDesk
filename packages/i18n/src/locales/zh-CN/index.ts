@@ -14,6 +14,7 @@ export const zhCN = {
     cancel: "取消",
     save: "保存",
     saving: "正在保存…",
+    deleting: "正在删除…",
     loading: "正在加载…",
   },
   window: {

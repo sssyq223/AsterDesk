@@ -14,6 +14,7 @@ export const es = {
     "cancel": "Cancelar",
     "save": "Guardar",
     "saving": "Guardando…",
+    deleting: "Eliminando…",
     "loading": "Cargando…"
   },
   "window": {

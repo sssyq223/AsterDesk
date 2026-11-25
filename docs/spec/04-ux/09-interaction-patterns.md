@@ -658,6 +658,9 @@ task/interactive visibility policy or durable completion-record creation.
   message removal, or loss of eligibility dismiss it; stale confirmations cannot
   target another session's same-ID message. Submission is single-flight and uses
   the existing store action/error surface, without changing Host semantics.
+- During submission the confirm button reads "Deleting…" and the dialog exposes
+  its busy state. Failures appear inside the dialog and re-enable its actions
+  for retry; a successful deletion dismisses it.
 - The shared overlay portal keeps the dialog outside transcript layout. Cancel
   receives initial focus, Tab stays inside, and dismissal restores connected
   trigger focus. Native plugin views are shielded while the modal is open.

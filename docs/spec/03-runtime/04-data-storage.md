@@ -461,8 +461,9 @@ CREATE INDEX idx_session_import_origins_plugin
 - `project_id` normalizes v1's free-text `project_path` (grouping, badges,
   hover-`+` new-session-in-project all become indexed lookups).
 - `last_seq` is exposed as `SessionSummary.messageCount`. Appends allocate the
-  next ordinal and full transcript rewrites reseat it to the current message
-  count, so zero is the durable empty-session predicate.
+  next ordinal; a full transcript rewrite reseats it to the current message count
+  and a message delete to the next ordinal after the surviving rows, so zero is
+  the durable empty-session predicate.
 - `title` is user-visible session metadata. The `session.rename` boundary trims
   and validates it to 1–80 Unicode code points before persisting it. A manual
   rename does not update `updated_at`, so changing a label cannot reorder
@@ -1139,7 +1140,8 @@ is the source of truth, the index is derived and self-healing.
 | plan/goal submission | host writes the exact Markdown bytes to a new unique `<workspaceRoot>/.pi/<kind>/*.md` file | insert one `plan_approvals(pending)` row with the kind, structured title/question, artifact path/hash/size, and expiry before emitting the approval request |
 | plan/goal approval | verify the immutable artifact path/hash/size | atomically resolve `plan_approvals`, update `sessions.mode` and explicit `permission_mode`, and set `execution_state = 'queued'`; reject/expiry stay in the contract mode |
 | transcript truncate / retry / edit (`session.truncateFrom`) | host-owned suffix cut: abort leftover running turn, archive discarded regenerate tail, atomic prefix rewrite (temp + rename); preserve only a checkpoint whose boundary remains | single tx via `replace_messages`: delete index rows, bulk reinsert carrying each surviving message's owning `turn_id`, reset `last_seq`; drop inflight checkpoint |
-| message delete / unanswered smart Stop (`session.replaceMessages`) | atomic transcript rewrite (temp + rename); preserve only a checkpoint whose boundary remains | single tx: delete index rows, bulk reinsert carrying each surviving message's owning `turn_id`, reset `last_seq`; smart Stop keeps its structured composer snapshot only in renderer memory |
+| message delete (`session.deleteMessage`) | copy surviving bytes verbatim (temp + rename), or truncate an eligible tail while backing up only its suffix; retain valid checkpoint boundaries; restore the previous file on SQL failure | single tx: delete target index rows, close their `seq` gap, reseat `last_seq`, and clear a deleted compaction-progress anchor; surviving rowid, `turn_id` and search text remain; remove an inflight checkpoint only if its message is deleted |
+| unanswered smart Stop (`session.replaceMessages`) | atomic transcript rewrite (temp + rename); preserve only a checkpoint whose boundary remains | single tx: delete index rows, bulk reinsert carrying each surviving message's owning `turn_id`, reset `last_seq`; the structured composer snapshot stays only in renderer memory |
 
 | session fork (`session.fork`) | write a new transcript with remapped message/tool-call ids; copy/remap the checkpoint only when its boundary is included | single tx: clone session configuration, insert child index rows, set `last_seq`; remove child file on failure |
 | regenerate branch save | append revision line (with `revisionIndex`: a refresh line for that existing variant) | index row with `message_count` (+ `is_active` flip); a refresh only updates `message_count` |
@@ -1147,6 +1149,14 @@ is the source of truth, the index is derived and self-healing.
 | revision switch | append a refresh line for the live branch's own variant, read the target branch, atomic transcript rewrite keeping checkpoints whose anchors survive | flip `is_active`, rebuild index rows carrying each surviving message's owning `turn_id`, reset `last_seq` |
 | import | write transcript file | one tx per session: session row + index rows; on failure the file is removed |
 | session delete | remove both session files after row delete | `DELETE FROM sessions` (cascades); Electron main drops that session's outbox entries (D318) |
+
+Message deletion keeps a temporary backup until its index transaction commits.
+A synchronous file or SQL failure restores the previous transcript and invalidates
+the derived layout. Duplicate physical ids use the existing canonical replacement
+path to preserve keep-last semantics. This does not introduce a cross-resource
+crash transaction: an abrupt process or machine failure between file persistence
+and the SQLite commit still requires index reconciliation; ordinary error rollback
+and successful reopen are covered by regression tests.
 | project delete (`projects.remove`) | remove each owned session's files after its row delete | one tx per session (`DELETE FROM sessions`, cascades) plus the project row and its `projectMemory` kv entry; the project folder on disk is never touched |
 | orphaned session restore (boot / `session.appendMessage`, D318) | leave the live JSONL in place | reinsert the missing `sessions` row and rebuild index rows from the file; if the file is also gone, append inserts a stub row under the existing id so the outbox can drain |
 
@@ -1201,8 +1211,11 @@ is proportional to the window rather than to the conversation. Consequences:
 - The layout is derived data, cached in memory and rebuilt by scanning the file.
   `file_len` is its validity token: the transcript is append-only between atomic
   rewrites, so a longer file is scanned from the previous end and a shorter or
-  replaced file is rescanned in full. Every rewrite and delete path also drops
-  the cached entry, because a rewrite can land on an identical length.
+  replaced file is rescanned in full. A whole-file rewrite drops the cached
+  entry, because it can land on an identical length. A message deletion instead
+  carries the entry forward: it removes one contiguous run of lines, so the
+  surviving offsets shift by a known amount and the caller stores the layout it
+  just derived rather than rescanning a history that did not change.
 - A torn trailing line (crash mid-append) is excluded from both the offsets and
   `file_len`, so a later refresh picks it up once the writer completes it.
 - Line classification reads the `type` discriminator with a single depth-aware

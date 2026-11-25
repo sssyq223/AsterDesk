@@ -14,6 +14,7 @@ export const de = {
     "cancel": "Abbrechen",
     "save": "Speichern",
     "saving": "Speichern…",
+    deleting: "Löschen…",
     "loading": "Laden…"
   },
   "window": {

@@ -15,6 +15,7 @@ export const ko = {
     cancel: "취소",
     save: "저장",
     saving: "저장 중…",
+    deleting: "삭제 중…",
     loading: "불러오는 중…",
   },
   window: {

@@ -14,6 +14,7 @@ export const fr = {
     "cancel": "Annuler",
     "save": "Enregistrer",
     "saving": "Enregistrement…",
+    deleting: "Suppression…",
     "loading": "Chargement…"
   },
   "window": {
