@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mobileClientHtml } from "./mobile-client";
+import { groupHistoryTurns } from "../browser/history";
 const source = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" }).match(/<script>([\s\S]*)<\/script>/)![1];
 function section(start: string, end: string) {
  const first = source.indexOf(start), last = source.indexOf(end, first);
@@ -42,9 +43,9 @@ describe("mobile queue delivery", () => {
   expect(api.state().queuedTurns).toEqual([]); expect(api.state().messages).toEqual([]);
  });
  it("does not create an empty turn or reassign current responses to queued input", () => {
-  const group = new Function(`${section('function groupTranscriptTurns(', 'function turnProcessMetrics(')};return groupTranscriptTurns;`)();
+  const group = new Function('AsterDeskSidebar', 'historyTurns', `${section('function groupTranscriptTurns(', 'function turnProcessMetrics(')};return groupTranscriptTurns;`)({ groupHistoryTurns }, new Map());
   const request = { id: 'request', role: 'user' }, queued = { id: 'q', role: 'user', status: 'queued' }, response = { id: 'response', role: 'assistant' };
-  expect(group([request, queued, response])).toEqual([{ request, responses: [response] }]);
+  expect(group([request, queued, response])).toMatchObject([{ request, responses: [response] }]);
  });
  it("does not mistake a queued user item for the start of the historical turn", async () => {
   const calls: any[] = [];
@@ -52,6 +53,7 @@ describe("mobile queue delivery", () => {
    calls.push([method, params]); return { items: [{ id: 'original', itemType: 'message', content: { role: 'user', content: 'Original question' } }], hasMore: false };
   });
   const history = await complete({ items: [{ id: 'queued', itemType: 'message', content: { role: 'user', content: 'Queued question', status: 'queued' } }], hasMore: true }, 's', () => true);
-  expect(calls).toHaveLength(1); expect(history.items[0].id).toBe('original');
+  expect(calls).toHaveLength(0); expect(history.items[0].id).toBe('queued');
+  expect(groupHistoryTurns(history.items.map((item: any) => ({ id: item.id, ...item.content })))).toEqual([]);
  });
 });

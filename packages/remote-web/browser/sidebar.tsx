@@ -74,6 +74,7 @@ export { renderTranscript, renderInteractions, clearTranscript, getTranscriptClo
 export { renderQueuedPrompts } from "./queued-prompts";
 export { sessionActivityPreview } from "./session-preview";
 export { orderSessions } from "./session-order";
+export { groupHistoryTurns } from "./history";
 /* The mobile client's own script is a template string, so anything it calls at
    runtime must hang off this bundle's global. Re-export the shared classifier
    instead of the client keeping a private 5-bucket heuristic. */

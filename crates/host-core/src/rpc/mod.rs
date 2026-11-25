@@ -551,6 +551,7 @@ const SESSION_READ_OPTION_KEYS: &[&str] = &[
     "historyByteBudget",
     "historyRecordBudget",
     "foldedToolDetails",
+    "strictHistory",
 ];
 
 fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, JsonRpcError> {
@@ -585,14 +586,33 @@ fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, 
         .map(str::to_owned);
     let message_limit = params.get("messageLimit").and_then(|v| v.as_i64());
     let conversation_limit = params.get("conversationLimit").and_then(|v| v.as_i64());
+    // `strictHistory` is an explicit opt-in boolean: a present null or a
+    // non-boolean must never silently change the response shape.
+    let strict_history = match params.get("strictHistory") {
+        None => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| rpc_err(1002, "strictHistory must be boolean", "INVALID_PARAMS"))?,
+    };
     if params.get("conversationLimit").is_some()
         && (conversation_limit.is_none_or(|value| value <= 0 || value > 50)
             || message_limit.is_some()
-            || message_around.is_some())
+            || message_around.is_some()
+            || strict_history)
     {
         return Err(rpc_err(
             1002,
-            "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround",
+            "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround/strictHistory",
+            "INVALID_PARAMS",
+        ));
+    }
+    if strict_history
+        && message_limit
+            .is_none_or(|limit| limit <= 0 || limit > sessions::STRICT_HISTORY_MAX_MESSAGE_LIMIT)
+    {
+        return Err(rpc_err(
+            1002,
+            "strictHistory requires messageLimit 1..200",
             "INVALID_PARAMS",
         ));
     }
@@ -600,9 +620,13 @@ fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, 
         let Some(value) = params.get(key) else {
             return Ok(None);
         };
-        if conversation_limit.is_none()
-            || params.get("messageLimit").is_some()
-            || params.get("messageAround").is_some()
+        // A strict page carries its own serialized-byte budget, so there the
+        // budget is valid together with messageLimit/messageAround. Conversation
+        // pages keep their original precondition.
+        if !strict_history
+            && (conversation_limit.is_none()
+                || params.get("messageLimit").is_some()
+                || params.get("messageAround").is_some())
         {
             return Err(rpc_err(
                 1002,
@@ -691,6 +715,7 @@ fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, 
         content_limit,
         tool_content_limit,
         folded_tool_details,
+        strict_history,
     })
 }
 
@@ -2407,6 +2432,59 @@ async fn handle_request(
             let message = sessions::get_session_message(&st.db, id, message_id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "message": message }))
+        }
+        // Lossless detail paging for clients that cannot accept one multi-megabyte
+        // string. Only one message is read, and the slice is taken on character
+        // boundaries from the same JSON projection `session.getMessage` returns.
+        "session.getMessageChunk" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let message_id = params
+                .get("messageId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| rpc_err(1002, "messageId required", "INVALID_PARAMS"))?;
+            let offset = match params.get("offset") {
+                None => 0usize,
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .ok_or_else(|| {
+                        rpc_err(
+                            1002,
+                            "offset must be a non-negative integer",
+                            "INVALID_PARAMS",
+                        )
+                    })?,
+            };
+            let limit = match params.get("limit") {
+                None => sessions::MESSAGE_CHUNK_DEFAULT_CHARS,
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .filter(|value| *value > 0)
+                    .ok_or_else(|| {
+                        rpc_err(1002, "limit must be a positive integer", "INVALID_PARAMS")
+                    })?,
+            };
+            let st = state.lock().await;
+            // Apply the same native transcript-path guard before any file access.
+            crate::transcripts::transcript_path(st.db.data_dir(), id)
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            let chunk = sessions::get_session_message_chunk(&st.db, id, message_id, offset, limit)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let Some(chunk) = chunk else {
+                // Unknown session or message: nothing to page.
+                return Ok(Value::Null);
+            };
+            let mut response = json!({ "text": chunk.text });
+            if let Some(next) = chunk.next_offset {
+                response["nextOffset"] = json!(next);
+            }
+            Ok(response)
         }
         "session.get" => {
             let id = params

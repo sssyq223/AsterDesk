@@ -854,10 +854,33 @@ Request:
 }
 ```
 
-The response is `{ items: ItemSummary[], hasMore: boolean, revision: number }`
-ordered oldest to newest. `limit` is capped at 200. Omitting `beforeItemId`
-returns the page that precedes the snapshot's `items`. The same operation
-returns a single complete item when a truncated event points at it.
+The response is `{ items: ItemSummary[], hasMore: boolean, nextCursor?: string,
+historyTurns?: HistoryTurn[], revision: number }`, ordered oldest to newest.
+`limit` is capped at 200 physical records; a page may contain fewer visible
+items because of its serialized byte budget or duplicate records. Omitting
+both `beforeCursor` and `beforeItemId` returns the latest page. Subsequent
+requests SHOULD pass the previous `nextCursor` as `beforeCursor`; that opaque,
+session-bound physical cursor also advances across empty visible pages.
+`beforeItemId` remains available to older clients.
+
+The mobile Host adapter caps a serialized history response at 512 KiB. It does
+not extend a page to complete a turn. `historyTurns` independently carries the
+opening user request and `partialBefore` / `partialAfter` flags, so the viewer
+can group partial turns without fetching their whole prefixes. Request anchors
+are presentation metadata and MUST NOT advance the physical item cursor.
+Whole-turn step/duration statistics are optional on partial turns. The attach
+snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
+
+A message with `displayTruncated` is a display preview. Its canonical transcript
+content is unchanged. Viewer-authorized `session/message/read` accepts
+`{ sessionId, messageId, offset?: number, limit?: number }` and returns
+`{ text: string, nextOffset?: number }`. Text is a segment of the full message's
+JSON projection; offsets and limits count Unicode scalar values. The default
+and maximum segment size is 16,384 characters. A missing `nextOffset` marks the
+end. Clients replace the visible segment when paging instead of accumulating
+the whole message. The REST mapping is
+`GET /v1/sessions/{sessionId}/messages/{messageId}/content`. This read-only
+operation uses the same session/message scope checks as canonical detail reads.
 
 ### 7.7 `host/list` and `project/list`
 

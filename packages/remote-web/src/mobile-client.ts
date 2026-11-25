@@ -509,6 +509,7 @@ function loadPinnedSessions(){try{const value=JSON.parse(localStorage.getItem(PI
 function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light',messageSize:'normal',expandTools:false,showThinking:false,defaultPermission:'ask'};try{const stored=JSON.parse(localStorage.getItem(MOBILE_PREFERENCES_KEY)||'{}');return {...defaults,...stored}}catch{return defaults}}
 function loadSideAskHistory(){try{const stored=JSON.parse(localStorage.getItem(SIDEASK_HISTORY_KEY)||'[]');return Array.isArray(stored)?stored.filter(item=>item&&typeof item.childId==='string').slice(0,100):[]}catch{return []}}
 let sessions=[],projects=[],models=[],pendingAttachments=[],queuedTurns=[],pendingInteractions=[],transcript=new Map(),openProjects=new Set(),openToolGroups=new Set(),openSwipeRow=null,modelMenuProviderId=null,pinnedSessions=loadPinnedSessions(),mobilePreferences=loadMobilePreferences(),sideAskHistory=loadSideAskHistory(),resolvingInteractions=new Set(),hasMoreHistory=false,oldestItemId=null,loadingHistory=false,turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
+let historyCursor=null,historyTurns=new Map();
 const pending=new Map();
 let selectedMessageText={text:'',messageId:'',role:''},sideAskTarget=null,selectionFrame=null;
 const $=selector=>document.querySelector(selector);
@@ -566,7 +567,7 @@ function safeJson(value){if(value===undefined||value===null)return '';if(typeof 
 function messageText(value){if(typeof value==='string')return value;if(Array.isArray(value))return value.map(messageText).filter(Boolean).join('\\n');if(!value||typeof value!=='object')return '';if(typeof value.text==='string')return value.text;if(typeof value.content==='string')return value.content;if(value.content!==undefined)return messageText(value.content);if(value.message!==undefined)return messageText(value.message);return ''}
 const INTERNAL_MARKERS=['<multi_agent_mode>','<environment_context>','<app-context>','<skills_instructions>','<permissions instructions>','<collaboration_mode>','<apps_instructions>','<plugins_instructions>','<recommended_plugins>'];
 function isInternalMessage(message){if(message.role==='system')return true;if(message.role!=='assistant')return false;const value=(message.text||'').trim();return INTERNAL_MARKERS.some(marker=>value.includes(marker))||(value.includes('All agents share the same directory')&&value.includes('concurrency slots'))||(value.includes('Available tools are intentionally absent')&&value.includes('developer message'))}
-function normalizeMessage(value,fallback={}){const source=value&&typeof value==='object'?value:{content:value};const role=source.role||fallback.role||'assistant';const normalized={id:source.id||fallback.id||('item-'+Date.now()+'-'+Math.random()),role,steering:source.steering??fallback.steering,sessionMessage:source.sessionMessage??fallback.sessionMessage,text:messageText(source.content??source),thinking:text(source.thinking),status:source.status||fallback.status||'complete',turnId:source.turnId||fallback.turnId,createdAt:source.createdAt||fallback.createdAt||new Date().toISOString(),responseDurationMs:source.responseDurationMs,hostedSearch:source.hostedSearch??fallback.hostedSearch,error:source.error??fallback.error,toolName:source.toolName||fallback.toolName,toolCallId:source.toolCallId||fallback.toolCallId,toolStatus:source.toolStatus||fallback.toolStatus,toolArgs:source.toolArgs??fallback.toolArgs,toolResult:source.toolResult??fallback.toolResult,isError:source.isError??fallback.isError,agentName:source.agentName||fallback.agentName,parentToolCallId:source.parentToolCallId||fallback.parentToolCallId,providerId:source.providerId||fallback.providerId,modelId:source.modelId||fallback.modelId,usage:source.usage||fallback.usage,attachments:Array.isArray(source.attachments)?source.attachments:(fallback.attachments||[])};return normalized}
+function normalizeMessage(value,fallback={}){const source=value&&typeof value==='object'?value:{content:value};const role=source.role||fallback.role||'assistant';const normalized={id:source.id||fallback.id||('item-'+Date.now()+'-'+Math.random()),role,steering:source.steering??fallback.steering,sessionMessage:source.sessionMessage??fallback.sessionMessage,text:messageText(source.content??source),thinking:text(source.thinking),status:source.status||fallback.status||'complete',turnId:source.turnId||fallback.turnId,createdAt:source.createdAt||fallback.createdAt||new Date().toISOString(),displayTruncated:source.displayTruncated===true,responseDurationMs:source.responseDurationMs,hostedSearch:source.hostedSearch??fallback.hostedSearch,error:source.error??fallback.error,toolName:source.toolName||fallback.toolName,toolCallId:source.toolCallId||fallback.toolCallId,toolStatus:source.toolStatus||fallback.toolStatus,toolArgs:source.toolArgs??fallback.toolArgs,toolResult:source.toolResult??fallback.toolResult,isError:source.isError??fallback.isError,agentName:source.agentName||fallback.agentName,parentToolCallId:source.parentToolCallId||fallback.parentToolCallId,providerId:source.providerId||fallback.providerId,modelId:source.modelId||fallback.modelId,usage:source.usage||fallback.usage,attachments:Array.isArray(source.attachments)?source.attachments:(fallback.attachments||[])};return normalized}
 function normalizeItem(item){if(!item)return null;if(item.itemType==='compaction'){const event=item.content||{};if(event.background===true)return null;const mark=event.mark||event.progress||event;return {id:'compaction-'+(mark.id||item.id),role:'compaction',text:event.ok===false?'上下文压缩失败':item.status==='streaming'?'正在压缩上下文…':'上下文压缩完成',status:item.status==='streaming'?'streaming':'complete',throughMessageId:mark.throughMessageId,createdAt:item.createdAt,turnId:item.turnId}};const value=item.content&&typeof item.content==='object'?item.content:{content:item.content};const fallback={id:item.id,turnId:item.turnId,status:item.status,createdAt:item.createdAt,agentName:item.agentName,parentToolCallId:item.parentToolCallId};if(item.itemType==='tool'&&!value.role)return normalizeMessage({id:item.id,role:'tool',toolCallId:value.toolCallId||item.id,toolName:value.toolName||'工具',toolArgs:value.args,toolResult:value.result,isError:value.isError,toolStatus:item.status==='streaming'?'running':value.isError?'error':'success',createdAt:item.createdAt,status:item.status},fallback);return normalizeMessage(value,fallback)}
 function storableMessage(message){if(message?.role==='compaction')return true;return message&&['user','assistant','tool'].includes(message.role)&&!isInternalMessage(message)&&(message.role==='tool'||message.text||message.thinking||message.hostedSearch||message.error||message.attachments?.length||['streaming','aborted','error'].includes(message.status))}
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
@@ -621,7 +622,7 @@ function messageModelLabel(modelId,providerId){if(!modelId)return '';const selec
 /* Tool classification and labels come from @asterdesk/chat-ui (shared with the
    desktop transcript) — do not reintroduce a local 5-bucket heuristic here. */
 function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
-function groupTranscriptTurns(values){const groups=[];let currentGroup=null;for(const message of values){if(!message.parentToolCallId&&message.role==='user'&&message.status==='queued')continue;if(message.parentToolCallId||message.role==='user'&&message.steering&&currentGroup){if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message);continue}if(message.role==='user'){currentGroup={request:message,responses:[]};groups.push(currentGroup);continue}if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message)}return groups}
+function groupTranscriptTurns(values){return AsterDeskSidebar.groupHistoryTurns(values,[...historyTurns.values()])}
 function turnProcessMetrics(group,active=false){const responses=group.responses||[],parts=[];let activity=[];const flush=()=>{if(activity.length){parts.push({kind:'activity',items:activity});activity=[]}};for(const message of responses){if(message.parentToolCallId||message.role==='user')continue;if(message.role==='tool'){activity.push({kind:'tool'});continue}if(message.role!=='assistant')continue;const projected={content:message.text||'',thinking:message.thinking,status:message.status};if(projected.thinking?.trim())activity.push({kind:'thinking',message:projected});if(!message.error)for(const round of hostedSearchRounds(message.hostedSearch))activity.push({kind:'hostedSearch'});if(projected.content.trim()||!projected.thinking?.trim()&&!message.error&&(message.status==='streaming'||message.status==='aborted'||message.status==='error'||message.hostedSearch)){flush();parts.push({kind:'message',message:projected})}}flush();const last=parts.at(-1),answer=last?.kind==='message'&&last.message.content.trim()?last:null,process=answer?parts.slice(0,-1):parts;const responseStarted=Boolean(answer?.message.content.trim());const steps=countTurnProcessSteps(process,active,responseStarted,false);const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
 let transcriptScrollSignature='';
 function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
@@ -633,6 +634,7 @@ function renderTranscript(){
  AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
+ readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
   retryPending:providerRetryRequest?.sessionId===currentSession&&providerRetryRequest?.selection===sessionSelection,onRetryNow:requestProviderRetry,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
  syncHeaderState();
@@ -655,23 +657,14 @@ function isFirstConversationRequest(){return !hasMoreHistory&&![...transcript.va
 function latestUsage(){return [...transcript.values()].reverse().find(message=>!message.parentToolCallId&&message.usage)?.usage||null}
 function renderContext(){const model=selectedModel();const usage=latestUsage();const windowSize=Number(remoteContextUsage?.contextWindow)||Number(model?.contextWindow)||128000;const componentTotal=usage?['inputTokens','outputTokens','reasoningTokens','cacheReadTokens','cacheWriteTokens'].reduce((sum,key)=>sum+(Number(usage[key])||0),0):0;const used=remoteContextUsage?.contextTokens??(componentTotal||Number(usage?.totalTokens)||0);const hasUsage=Boolean(usage)||remoteContextUsage?.contextTokens!==undefined;const usedPercent=used?Math.min(100,Math.max(1,Math.round(used/windowSize*100))):0;const percent=remoteContextUsage?.display==='used'?usedPercent:100-usedPercent;const level=!hasUsage?'unknown':usedPercent>=90?'critical':usedPercent>=75?'warning':'comfortable';$('#context').dataset.level=level;$('#contextPanel').dataset.level=level;$('#contextValue').textContent=hasUsage?percent+'%':'--';$('#contextValue').title=remoteContextUsage?.display==='used'?'上下文已用':'上下文剩余';$('#contextRing').style.setProperty('--context-percent',percent+'%');$('#contextPercent').textContent=hasUsage?percent+'%':'--';$('#contextMeter').style.width=percent+'%';$('#contextDetail').textContent=hasUsage?formatTokens(used)+' / '+formatTokens(windowSize)+'，剩余 '+formatTokens(Math.max(0,windowSize-used)):'等待模型返回用量数据'}
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
+function applyHistoryTurns(page,reset=false){
+ if(reset)historyTurns=new Map();
+ for(const header of page.historyTurns||[]){const previous=historyTurns.get(header.turnId);historyTurns.set(header.turnId,{...header,request:header.request?normalizeMessage(header.request):previous?.request,partialBefore:previous?.partialBefore===false?false:header.partialBefore,partialAfter:previous?.partialAfter===false?false:header.partialAfter})}
+}
+function readMobileMessageChunk(sessionId,messageId,offset){return call('session/message/read',{sessionId,messageId,offset,limit:16384})}
 async function completeHistoryTurn(page,sessionId,isCurrent){
- let items=[...(page.items||[])],hasMore=Boolean(page.hasMore);
- const startsTurn=item=>{const message=normalizeItem(item);return message?.role==='user'&&!message.steering&&message.status!=='queued'};
- const cursors=new Set();
- while(hasMore&&items.length&&!startsTurn(items[0])){
-  const beforeItemId=items[0].id;
-  if(!beforeItemId||cursors.has(beforeItemId))throw new Error('历史消息分页未前进，请重试');
-  cursors.add(beforeItemId);
-  const older=await call('session/history',{sessionId,beforeItemId,limit:100});
-  if(!isCurrent())return null;
-  const existing=new Set(items.map(item=>item.id)),prefix=(older.items||[]).filter(item=>!existing.has(item.id));
-  if(!prefix.length&&older.hasMore)throw new Error('历史消息分页未前进，请重试');
-  let boundary=-1;for(let index=prefix.length-1;index>=0;index--)if(startsTurn(prefix[index])){boundary=index;break}
-  items=[...(boundary>=0?prefix.slice(boundary):prefix),...items];
-  hasMore=Boolean(older.hasMore)||boundary>0;
- }
- return {items,hasMore};
+ if(!isCurrent())return null;
+ return {...page,items:page.items||[],hasMore:Boolean(page.hasMore)};
 }
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
@@ -679,13 +672,16 @@ async function loadOlderHistory(){
   const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
-    const page=await call('session/history',{sessionId,...(oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    const requestedCursor=historyCursor;
+    const page=await call('session/history',{sessionId,...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
     if(!isCurrent())return;
     const result=await completeHistoryTurn(page,sessionId,isCurrent);
     if(!result||!isCurrent())return;
+    if(result.hasMore&&result.nextCursor&&result.nextCursor===requestedCursor)throw new Error('历史消息分页未前进，请重试');
+    applyHistoryTurns(result);historyCursor=result.nextCursor||null;
     const older=new Map();
     for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
-    for(const [id,message] of transcript)if(!older.has(id))older.set(id,message);
+    for(const [id,message] of transcript)older.set(id,message);
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
     hasMoreHistory=Boolean(result.hasMore);
@@ -1108,20 +1104,22 @@ async function hydrateSelectedHistory(page,sessionId,isCurrent){
     if(!history||!isCurrent())return;
     transcript=mergeTranscriptHistory(history.items.map(normalizeItem),[...transcript.values()],history.hasMore);
     oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;
+    applyHistoryTurns(history);historyCursor=history.nextCursor||null;
     renderTranscript();
   }catch(error){if(isCurrent())showToast('较早历史加载失败，可向上滚动重试')}
   finally{globalThis.__asterdeskMobileDiagnostics?.record('history-end',{sessionId,durationMs:Date.now()-historyStarted,outcome:isCurrent()?'current':'stale'});if(isCurrent()){loadingHistory=false;renderTranscript()}}
 }
 function applySelectedSnapshot(attached,preserveHistory=false){
  currentSessionMeta=attached.session||currentSessionMeta;
- const snapshot=attached.snapshot||{},history={items:snapshot.items||[],hasMore:Boolean(snapshot.hasMoreHistory)},activeItems=snapshot.activeItems||[];
+ const snapshot=attached.snapshot||{},history={items:snapshot.items||[],hasMore:Boolean(snapshot.hasMoreHistory),nextCursor:snapshot.historyCursor,historyTurns:snapshot.historyTurns},activeItems=snapshot.activeItems||[];
+ applyHistoryTurns(history,!preserveHistory);
  const previousTurn=activeTurnId,previousStartedAt=turnState.startedAt;
  remoteContextUsage=null;applyRemoteContextUsage(snapshot.contextUsage);
  const restored=mergeTranscriptHistory(history.items.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore);
  // A recovery snapshot is authoritative for matching IDs. Keep older pages and
  // the draft in place; stale local streaming rows must not overwrite its results.
  transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false):restored;
- if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore}
+ if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;historyCursor=history.nextCursor||null}
  applyQueuedTurns(snapshot.queuedTurns||[]);
  if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);
  for(const message of restored.values())if(message.role==='user')confirmSubmittedTurn({idempotencyKey:'mobile-'+message.id,id:message.turnId,status:message.status==='queued'?'queued':'completed'});

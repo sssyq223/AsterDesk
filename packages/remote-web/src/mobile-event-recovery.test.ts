@@ -17,12 +17,14 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  return new Function("transport",`
  const text=value=>String(value??''),messageText=value=>typeof value==='string'?value:value?.text||value?.content||'',isInternalMessage=()=>false,sessionMessageDisplayText=()=>'',isUserQueuedPrompt=()=>false;
  let ws={readyState:1,close:()=>{}},currentSession='s',sessionSelection=1,currentView='chat',sessionLoad=null,currentSubscription='old-sub',currentSessionMeta={id:'s'},remoteContextUsage=null,oldestItemId=null,hasMoreHistory=false,queuedTurns=[],pendingInteractions=[],activeTurnId='old-turn',turnState={active:true,startedAt:1,status:'正在工作',activity:'turn'},timerHandle=null;
+ let historyCursor=null,historyTurns=new Map();
  let transcript=new Map([['old-tool',{id:'old-tool',role:'tool',turnId:'old-turn',status:'streaming',toolStatus:'running',text:'old'}]]);
  const document={hidden:false},WebSocket={OPEN:1},applyRemoteContextUsage=()=>{},enqueueInteraction=()=>{},renderTranscript=()=>{},renderComposerControls=()=>{},renderQueue=()=>{},renderInteractions=()=>{};
  const rpc=(socket,method,params)=>transport(method,params),trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},recordCompaction=()=>{};
  const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}};
  ${section('function normalizeMessage(','function formatElapsed(')}
  ${section('const selectedSessionSync=','const eventDelivery=')}
+ ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
  ${section('const submittedPrompts=','function updateQueuedTurn(')}
  ${section('function applySelectedSnapshot(','function projectLabelFor(')}
  return {sync:force=>reconcileSelectedSession(force),state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns}),event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};

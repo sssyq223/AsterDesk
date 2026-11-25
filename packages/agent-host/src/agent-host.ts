@@ -882,16 +882,24 @@ export class AgentHost {
 
   async history(
     principal: Principal,
-    params: { sessionId: string; beforeItemId?: string; limit?: number },
-  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; revision: number }> {
+    params: { sessionId: string; beforeItemId?: string; beforeCursor?: string; limit?: number },
+  ): Promise<Awaited<ReturnType<SessionPort["history"]>> & { revision: number }> {
     this.requireRole(principal, "session/history");
     const state = this.state(params.sessionId);
     const limit = Math.max(1, Math.min(params.limit ?? 100, 200));
     const page = await this.sessions.history(params.sessionId, {
       limit,
       ...(params.beforeItemId ? { beforeItemId: params.beforeItemId } : {}),
+      ...(params.beforeCursor ? { beforeCursor: params.beforeCursor } : {}),
     });
     return { ...page, revision: state.revision };
+  }
+
+  async readMessageChunk(principal: Principal, params: { sessionId: string; messageId: string; offset?: number; limit?: number }): Promise<{ text: string; nextOffset?: number }> {
+    this.requireRole(principal, "session/message/read");
+    await this.requireSession(params.sessionId);
+    if (!this.sessions.readMessageChunk) throw racpError("CAPABILITY_UNAVAILABLE", "message details are unavailable");
+    return this.sessions.readMessageChunk(params.sessionId, params.messageId, params.offset ?? 0, Math.min(params.limit ?? 16_384, 16_384));
   }
 
   async snapshot(sessionId: string, summary?: SessionSummary): Promise<RacpSessionSnapshot> {
@@ -911,6 +919,8 @@ export class AgentHost {
       pendingApprovals: this.approvals.list(sessionId),
       pendingInputs: [...state.pendingInputs.values()].map((entry) => entry.request),
       hasMoreHistory: page.hasMore,
+      ...(page.nextCursor ? { historyCursor: page.nextCursor } : {}),
+      ...(page.historyTurns ? { historyTurns: page.historyTurns } : {}),
       cursor: this.hub.stream(sessionId).cursor(),
       revision: state.revision,
       generatedAt: new Date(this.clock.now()).toISOString(),

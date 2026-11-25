@@ -1654,6 +1654,41 @@
       "hasMoreHistory": {
         "type": "boolean"
       },
+      "historyCursor": {
+        "type": "string"
+      },
+      "historyTurns": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "turnId",
+            "partialBefore",
+            "partialAfter"
+          ],
+          "properties": {
+            "turnId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "request": {},
+            "partialBefore": {
+              "type": "boolean"
+            },
+            "partialAfter": {
+              "type": "boolean"
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "durationMs": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
       "cursor": {
         "type": "object",
         "required": [

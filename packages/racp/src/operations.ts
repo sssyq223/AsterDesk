@@ -80,6 +80,7 @@ const TurnStartParams = Type.Object({
 const HistoryParams = Type.Object({
   sessionId: Type.String({ minLength: 1 }),
   beforeItemId: Type.Optional(Type.String()),
+  beforeCursor: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
   limit: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 const SessionCreateParams = Type.Object({
@@ -240,6 +241,15 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   handlers.set("session/history", async (context, params) => {
     const input = check(HistoryParams, params);
     return context.agentHost.history(context.principal, input);
+  });
+  handlers.set("session/message/read", async (context, params) => {
+    const input = check(Type.Object({
+      sessionId: Type.String({ minLength: 1 }),
+      messageId: Type.String({ minLength: 1 }),
+      offset: Type.Optional(Type.Integer({ minimum: 0 })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 16_384 })),
+    }, { additionalProperties: false }), params);
+    return context.agentHost.readMessageChunk(context.principal, input);
   });
 
   handlers.set("events/subscribe", async (context, params) => {

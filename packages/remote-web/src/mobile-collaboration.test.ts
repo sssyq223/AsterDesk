@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { groupHistoryTurns } from "../browser/history";
 import { mobileClientHtml } from "./mobile-client";
 
 // Execute the actual shipped browser functions, with only DOM/transport boundaries replaced.
@@ -132,6 +133,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
     const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+    let historyCursor=null,historyTurns=new Map();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
@@ -142,6 +144,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function positionCompactionMessages(", "function startCompaction(", source)}
     ${section("const submittedPrompts=", "function updateQueuedTurn(", source)}
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
+    ${section("function applyHistoryTurns(", "async function completeHistoryTurn(", source)}
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
     return {selectSession,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,toasts})};`)(documentStub, query, transport);
@@ -332,8 +335,8 @@ describe("snapshot and subscription recovery", () => {
       return {};
     });
     await api.selectSession({ id: "s" });
-    expect([...api.state().transcript.keys()]).toEqual(["request", "commentary", "reply"]);
-    expect(requests.find(request => request.method === "session/history").params.beforeItemId).toBe("reply");
+    expect([...api.state().transcript.keys()]).toEqual(["reply"]);
+    expect(requests.some(request => request.method === "session/history")).toBe(false);
     expect(api.state().currentSubscription).toBe("sub");
   });
 
@@ -390,7 +393,7 @@ describe("steering retains the original execution clock", () => {
     expect(normalize({id:'guide',role:'user',text:'继续',steering:true}).steering).toBe(true);
   });
   it("keeps guides in one turn, but a later independent request starts another", () => {
-    const group = new Function(`${section("function groupTranscriptTurns(", "function turnProcessMetrics(")};return groupTranscriptTurns`)();
+    const group = new Function("AsterDeskSidebar", "historyTurns", `${section("function groupTranscriptTurns(", "function turnProcessMetrics(")};return groupTranscriptTurns`)({ groupHistoryTurns }, new Map());
     const messages=[{id:'request',role:'user'},{id:'progress',role:'assistant'},{id:'guide1',role:'user',steering:true},{id:'reply',role:'assistant'},{id:'guide2',role:'user',steering:true},{id:'final',role:'assistant'},{id:'next',role:'user'}];
     const groups=group(messages);
     expect(groups).toHaveLength(2);expect(groups[0].request.id).toBe('request');

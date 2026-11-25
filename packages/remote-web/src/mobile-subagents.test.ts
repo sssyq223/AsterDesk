@@ -5,6 +5,7 @@ import { MobileSubagents } from "../browser/subagents.js";
 import { projectMobileActivityParts } from "../browser/activity-parts.js";
 import { mobileClientHtml } from "./mobile-client.js";
 import { applyMessageUpdate, isUserQueuedPrompt, sessionMessageDisplayText } from "@asterdesk/shared";
+import { groupHistoryTurns } from "../browser/history";
 
 const task = { id: "task", role: "tool", toolCallId: "call", toolName: "functions.Task", toolStatus: "success", createdAt: new Date(1000).toISOString(), toolArgs: { agent: "explorer", description: "Check mobile UI", task: "Investigate" }, toolResult: { details: { delegationId: "d1", agent: "explorer", status: "running", startedAt: 1000 } } };
 function render(messages = [task], active = true, now = 78000) {
@@ -49,7 +50,7 @@ describe("mobile subagent presentation", () => {
   it("does not start a new parent turn for the subagent request", () => {
     const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
     const source = html.slice(html.indexOf("function groupTranscriptTurns("), html.indexOf("function turnProcessMetrics("));
-    const group = new Function(source + ";return groupTranscriptTurns;")();
+    const group = new Function("AsterDeskSidebar", "historyTurns", source + ";return groupTranscriptTurns;")({ groupHistoryTurns }, new Map());
     const request = { id: "parent", role: "user", text: "request" };
     const child = { id: "child", role: "user", text: "delegate request", parentToolCallId: "call" };
     const groups = group([request, task, child]);
@@ -61,14 +62,14 @@ describe("mobile subagent presentation", () => {
   it.each(["lan", "relay"] as const)("keeps fixer reports out of the parent transcript during compaction (%s)", (mode) => {
     const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }).match(/<script>([\s\S]*)<\/script>/)![1];
     const part = (start: string, end: string) => script.slice(script.indexOf(start), script.indexOf(end, script.indexOf(start)));
-    const api = new Function("isUserQueuedPrompt", "sessionMessageDisplayText", "applyMessageUpdate", `
-      const transcript=new Map();let hasMoreHistory=false,turnState={active:true,visibleEndedAt:0};
+    const api = new Function("isUserQueuedPrompt", "sessionMessageDisplayText", "applyMessageUpdate", "AsterDeskSidebar", `
+      const transcript=new Map(),historyTurns=new Map();let hasMoreHistory=false,turnState={active:true,visibleEndedAt:0};
       const text=value=>value==null?'':String(value);
       ${part('function messageText(', 'function formatElapsed(')}
       ${part('function groupTranscriptTurns(', 'function turnProcessMetrics(')}
       ${part('function applyMessageEvent(', 'function applyProviderReconnect(')}
       return {normalizeItem,groupAssistantTurns:groupTranscriptTurns,applyMessageEvent,transcript};
-    `)(isUserQueuedPrompt, sessionMessageDisplayText, applyMessageUpdate);
+    `)(isUserQueuedPrompt, sessionMessageDisplayText, applyMessageUpdate, { groupHistoryTurns });
     const report = "<summary>Replaced the whole-history read/rewrite in sessions::delete_message</summary><changes>backend changes</changes>";
     const request = { id: "request", role: "user", text: "修复删除" };
     const parent = { id: "parent", role: "assistant", text: "正在检查压缩边界" };

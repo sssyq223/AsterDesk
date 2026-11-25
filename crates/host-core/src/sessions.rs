@@ -149,6 +149,11 @@ pub struct MessageAttachment {
 #[serde(rename_all = "camelCase")]
 pub struct UiMessage {
     pub id: String,
+    /// Persisted turn that owns this row. Strict history pages assign it from
+    /// SQLite turn ownership or the bounding user request; legacy reads leave
+    /// it unset so their wire shape is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
     pub role: String,
     pub content: String,
     /// Read-only display projection marker; never persisted in transcript metadata.
@@ -253,6 +258,33 @@ pub struct SessionDetail {
     pub compactions: Vec<CompactionRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compaction_progress: Option<compaction_progress::CompactionProgress>,
+    /// Bounded user-request anchors for a strict history page, oldest first.
+    /// They carry the request and completeness flags without moving
+    /// `messageStart`/`messageEnd`, which stay physical page cursors.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub history_turns: Vec<HistoryTurn>,
+}
+
+/// One logical turn represented inside a strict history page.
+///
+/// `partial_before`/`partial_after` report whether the returned page covers the
+/// whole turn or only a slice of it. `steps`/`duration_ms` are page-local
+/// aggregates and are only present for a turn that the page contains in full,
+/// so a reader never rescans a long turn just to publish a counter.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryTurn {
+    pub turn_id: String,
+    /// Bounded display copy of the user request that opened the turn, even when
+    /// it sits outside the page's physical message window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<UiMessage>,
+    pub partial_before: bool,
+    pub partial_after: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -275,6 +307,10 @@ pub struct SessionReadOptions {
     /// Independent display cap for tool rows only; falls back to content_limit.
     pub tool_content_limit: Option<usize>,
     pub folded_tool_details: bool,
+    /// Opt-in strictly bounded UI page: never extends to a whole turn, enforces
+    /// one serialized response budget across messages and `history_turns`, and
+    /// assigns persisted turn ownership to every returned row.
+    pub strict_history: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -549,6 +585,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
         UiMessage {
             display_truncated: false,
             id: record.id,
+            turn_id: None,
             role: record.role,
             content: text,
             session_message,
@@ -599,6 +636,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
         UiMessage {
             display_truncated: false,
             id: record.id,
+            turn_id: None,
             role: record.role,
             content,
             session_message,
@@ -656,6 +694,17 @@ fn truncate_display_text(text: String, limit: usize) -> (String, bool) {
     )
 }
 
+/// Byte cost of one character inside a JSON string literal, quotes aside.
+/// Shared by the structural preview budget and the strict page byte budget so
+/// escapes and multi-byte characters are counted the same way.
+fn json_char_cost(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{0008}' | '\u{000c}' => 2,
+        '\u{0000}'..='\u{001f}' => 6,
+        _ => ch.len_utf8(),
+    }
+}
+
 fn preview_value(value: Value, limit: usize) -> (Value, bool) {
     // One shared structural budget, including keys, scalar values and JSON
     // punctuation. Markers are allowed small overhead; this is not a wire cap.
@@ -680,12 +729,7 @@ fn preview_value(value: Value, limit: usize) -> (Value, bool) {
         }
         let mut chars = 0;
         for ch in text.chars() {
-            let cost = match ch {
-                '"' | '\\' | '\n' | '\r' | '\t' | '\u{0008}' | '\u{000c}' => 2,
-                '\u{0000}'..='\u{001f}' => 6,
-                _ => ch.len_utf8(),
-            };
-            if !spend(budget, cost) {
+            if !spend(budget, json_char_cost(ch)) {
                 return (chars, false);
             }
             chars += 1;
@@ -2004,6 +2048,566 @@ pub fn get_session_message(db: &Database, id: &str, message_id: &str) -> Result<
         .map(record_to_ui))
 }
 
+/// Largest lossless detail chunk, in characters (at most 64 KiB of UTF-8).
+pub const MESSAGE_CHUNK_MAX_CHARS: usize = 16 * 1024;
+/// Chunk size used when a caller omits `limit`.
+pub const MESSAGE_CHUNK_DEFAULT_CHARS: usize = 8 * 1024;
+
+/// One slice of a message's lossless JSON projection.
+pub struct MessageChunk {
+    pub text: String,
+    pub next_offset: Option<usize>,
+}
+
+/// Full JSON text of one message, exactly as `session.getMessage` projects it.
+/// Scoped to the indexed position of that single row: no session restore and no
+/// checkpoint payload is loaded.
+fn message_json_text(db: &Database, id: &str, message_id: &str) -> Result<Option<String>> {
+    if !session_exists(db, id)? {
+        return Ok(None);
+    }
+    let layout = session_layout(db, id)?;
+    let Some(position) =
+        transcripts::find_message_position(db.data_dir(), id, &layout, message_id)?
+    else {
+        return Ok(None);
+    };
+    let Some(mut reader) = transcripts::MessageLineReader::open(db.data_dir(), id)? else {
+        return Ok(None);
+    };
+    let Some(record) = reader.message_at(&layout, position)? else {
+        return Ok(None);
+    };
+    Ok(Some(serde_json::to_string(&record_to_ui(record))?))
+}
+
+/// Slice one message's lossless JSON by character offsets.
+///
+/// Offsets and limits are Unicode scalar values, not bytes, so a chunk boundary
+/// always falls on a valid UTF-8 boundary. `limit` is clamped to
+/// 1..`MESSAGE_CHUNK_MAX_CHARS`; callers page with the returned `nextOffset`
+/// until it is `None`, then parse the concatenated text. The canonical
+/// transcript is never truncated: only the transport slice is bounded.
+pub fn get_session_message_chunk(
+    db: &Database,
+    id: &str,
+    message_id: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<Option<MessageChunk>> {
+    let Some(json) = message_json_text(db, id, message_id)? else {
+        return Ok(None);
+    };
+    let limit = limit.clamp(1, MESSAGE_CHUNK_MAX_CHARS);
+    let mut chars = json.chars().skip(offset);
+    let mut text = String::with_capacity(limit.min(4096));
+    let mut taken = 0usize;
+    let mut next_offset = None;
+    for ch in chars.by_ref() {
+        if taken == limit {
+            next_offset = Some(offset.saturating_add(taken));
+            break;
+        }
+        text.push(ch);
+        taken += 1;
+    }
+    Ok(Some(MessageChunk { text, next_offset }))
+}
+// ---- Strict history pages ----------------------------------------------------
+//
+// A strict page is the mobile-friendly form of a bounded read:
+//
+// * it never extends backwards to a whole turn, so one huge turn cannot inflate
+//   the answer beyond `messageLimit` physical lines;
+// * one serialized byte budget covers the page rows plus the request anchors;
+// * every row carries its persisted turn, and the user request that opened that
+//   turn is reported through `historyTurns` even when it lies outside the page;
+// * the row cursor is physical, so duplicate, empty and undecodable pages still
+//   advance instead of returning the same window forever.
+
+/// Hard ceiling for one strict history response, in serialized bytes.
+pub const STRICT_HISTORY_MAX_BYTE_BUDGET: u64 = 512 * 1024;
+/// Budget used when a caller opts into `strictHistory` without naming one.
+pub const STRICT_HISTORY_DEFAULT_BYTE_BUDGET: u64 = 512 * 1024;
+/// A page must always be renderable, so smaller requested budgets are raised.
+pub const STRICT_HISTORY_MIN_BYTE_BUDGET: u64 = 8 * 1024;
+/// Largest physical page a strict read will consider.
+pub const STRICT_HISTORY_MAX_MESSAGE_LIMIT: i64 = 200;
+/// Characters kept per identity/status field on a strict row.
+const STRICT_METADATA_TEXT_CHARS: usize = 256;
+/// Attachments above this count are display noise, not payload.
+const STRICT_ATTACHMENT_LIMIT: usize = 32;
+/// Structural preview budget for embedded JSON metadata (`sessionMessage`, ...).
+const STRICT_JSON_METADATA_BYTES: usize = 1024;
+/// Reserve for the session summary, cursors and the JSON envelope.
+const STRICT_ENVELOPE_RESERVE: usize = 4 * 1024;
+/// Largest serialized row target, so one huge row cannot consume the page.
+const STRICT_MAX_ROW_BYTES: usize = 128 * 1024;
+const STRICT_MIN_ROW_BYTES: usize = 2 * 1024;
+const STRICT_MAX_ANCHOR_BYTES: usize = 32 * 1024;
+const STRICT_MIN_ANCHOR_BYTES: usize = 1024;
+
+/// One strictly bounded page, before it is folded into `SessionDetail`.
+struct StrictHistoryRead {
+    messages: Vec<UiMessage>,
+    turns: Vec<HistoryTurn>,
+    message_start: i64,
+    message_end: i64,
+    has_more_before: bool,
+    has_more_after: bool,
+}
+
+fn clip_metadata_text(text: String, max_chars: usize) -> (String, bool) {
+    if text.chars().count() <= max_chars {
+        return (text, false);
+    }
+    let clipped = text.chars().take(max_chars).collect::<String>();
+    (format!("{clipped}…"), true)
+}
+
+fn clip_optional_text(field: &mut Option<String>, max_chars: usize) -> bool {
+    let Some(value) = field.take() else {
+        return false;
+    };
+    let (value, changed) = clip_metadata_text(value, max_chars);
+    *field = Some(value);
+    changed
+}
+
+/// Bound the display-only metadata of one strict row. Content, thinking and
+/// tool payloads are capped separately; this keeps identities readable while
+/// stopping a nested JSON value, attachment list or label from dominating the
+/// page budget. Returns whether anything was reduced.
+fn cap_strict_metadata(message: &mut UiMessage) -> bool {
+    let mut truncated = clip_optional_text(&mut message.status, STRICT_METADATA_TEXT_CHARS)
+        | clip_optional_text(&mut message.model_id, STRICT_METADATA_TEXT_CHARS)
+        | clip_optional_text(&mut message.provider_id, STRICT_METADATA_TEXT_CHARS)
+        | clip_optional_text(&mut message.tool_name, STRICT_METADATA_TEXT_CHARS)
+        | clip_optional_text(&mut message.tool_status, STRICT_METADATA_TEXT_CHARS)
+        | clip_optional_text(&mut message.agent_name, STRICT_METADATA_TEXT_CHARS);
+    for value in [
+        &mut message.session_message,
+        &mut message.hosted_search,
+        &mut message.error,
+    ] {
+        if let Some(current) = value.take() {
+            let (preview, changed) = preview_value(current, STRICT_JSON_METADATA_BYTES);
+            *value = Some(preview);
+            truncated |= changed;
+        }
+    }
+    if let Some(attachments) = message.attachments.as_mut() {
+        if attachments.len() > STRICT_ATTACHMENT_LIMIT {
+            attachments.truncate(STRICT_ATTACHMENT_LIMIT);
+            truncated = true;
+        }
+        for attachment in attachments.iter_mut() {
+            // References and IDs participate in lookups; only labels are previews.
+            for field in [&mut attachment.kind, &mut attachment.name] {
+                let (value, changed) =
+                    clip_metadata_text(std::mem::take(field), STRICT_METADATA_TEXT_CHARS);
+                *field = value;
+                truncated |= changed;
+            }
+            truncated |= clip_optional_text(&mut attachment.mime_type, STRICT_METADATA_TEXT_CHARS);
+        }
+    }
+    truncated
+}
+
+fn serialized_message_len(message: &UiMessage) -> usize {
+    serde_json::to_vec(message)
+        .map(|bytes| bytes.len())
+        .unwrap_or(usize::MAX)
+}
+
+/// Characters of `text` whose JSON-escaped form fits `budget` bytes, quotes
+/// included. Escapes are counted exactly, so multi-byte and control characters
+/// cannot smuggle the row past its serialized allowance.
+fn content_chars_for_json_budget(text: &str, budget: usize) -> usize {
+    let mut spent = 2usize;
+    let mut chars = 0usize;
+    for ch in text.chars() {
+        let cost = json_char_cost(ch);
+        if spent.saturating_add(cost) > budget {
+            break;
+        }
+        spent += cost;
+        chars += 1;
+    }
+    chars
+}
+
+/// Degrade one row until its serialized JSON fits `budget`. A single giant row
+/// is previewed instead of widening the response, and `displayTruncated` says
+/// so; the lossless copy stays in the transcript and in `session.getMessageChunk`.
+fn fit_strict_message(mut message: UiMessage, budget: usize) -> (UiMessage, usize) {
+    let mut size = serialized_message_len(&message);
+    if size <= budget {
+        return (message, size);
+    }
+    // Primary text keeps a readable prefix of the allowance.
+    let (content, changed) =
+        truncate_display_text(std::mem::take(&mut message.content), (budget / 2).max(1));
+    message.content = content;
+    message.display_truncated |= changed;
+    if let Some(thinking) = message.thinking.take() {
+        let (thinking, changed) = truncate_display_text(thinking, (budget / 8).max(1));
+        message.thinking = Some(thinking);
+        message.display_truncated |= changed;
+    }
+    for value in [&mut message.tool_args, &mut message.tool_result] {
+        if let Some(current) = value.take() {
+            let (preview, changed) = preview_value(current, (budget / 4).max(256));
+            *value = Some(preview);
+            message.display_truncated |= changed;
+        }
+    }
+    size = serialized_message_len(&message);
+    if size > budget {
+        // Only identity, text and counters remain; nothing optional can be
+        // dropped any more.
+        message.session_message = None;
+        message.attachments = None;
+        message.hosted_search = None;
+        message.error = None;
+        message.thinking = None;
+        message.tool_args = None;
+        message.tool_result = None;
+        message.display_truncated = true;
+        size = serialized_message_len(&message);
+    }
+    if size > budget {
+        let rest = size.saturating_sub(
+            serde_json::to_string(&message.content)
+                .map(|text| text.len())
+                .unwrap_or(0),
+        );
+        let keep = content_chars_for_json_budget(
+            &message.content,
+            budget.saturating_sub(rest).saturating_sub(128),
+        );
+        let (content, changed) = truncate_display_text(std::mem::take(&mut message.content), keep);
+        message.content = content;
+        message.display_truncated |= changed;
+        size = serialized_message_len(&message);
+        if size > budget {
+            // The row identity itself is close to the allowance: publish an
+            // empty body rather than an oversized response.
+            message.content = String::new();
+            message.display_truncated = true;
+            size = serialized_message_len(&message);
+        }
+    }
+    (message, size)
+}
+
+/// Project one transcript row for a strict page under a serialized allowance.
+fn strict_history_message(
+    record: MessageRecord,
+    budget: usize,
+    turn_id: Option<String>,
+    options: &SessionReadOptions,
+) -> (UiMessage, usize) {
+    let limit = if record.role == "tool" {
+        options.tool_content_limit.or(options.content_limit)
+    } else {
+        options.content_limit
+    };
+    // A byte allowance is also a conservative character cap: one character is
+    // at most four UTF-8 bytes.
+    let char_limit = limit.map_or(budget, |limit| limit.min(budget)).max(1);
+    let mut message = record_to_ui_for_display(record, char_limit);
+    message.turn_id = turn_id;
+    message.display_truncated |= cap_strict_metadata(&mut message);
+    fit_strict_message(message, budget)
+}
+
+/// Index into `layout.request_boundaries` that owns one physical position.
+/// Leading system/import rows before the first request belong to the first
+/// turn, matching the whole-conversation page rule. `None` means the transcript
+/// has no user request at all.
+fn request_anchor(boundaries: &[(usize, String)], position: usize) -> Option<usize> {
+    if boundaries.is_empty() {
+        return None;
+    }
+    Some(
+        boundaries
+            .partition_point(|(at, _)| *at <= position)
+            .saturating_sub(1),
+    )
+}
+
+/// Persisted turn ownership for the requests that can appear in this page.
+/// Bounded by the anchors in the window: this never scans the session's rows.
+fn persisted_turn_ids(
+    db: &Database,
+    session_id: &str,
+    anchor_ids: &[String],
+) -> Result<HashMap<String, String>> {
+    let mut unique = anchor_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    unique.sort_unstable();
+    unique.dedup();
+    let mut turns = HashMap::new();
+    // Stay below SQLite's bound-variable limit on every supported build.
+    for chunk in unique.chunks(400) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let sql = format!(
+            "SELECT id, turn_id FROM messages
+             WHERE session_id = ?1 AND turn_id IS NOT NULL AND id IN ({placeholders})"
+        );
+        let mut statement = db.conn().prepare_cached(&sql)?;
+        let mut values = Vec::with_capacity(chunk.len() + 1);
+        values.push(session_id);
+        values.extend(chunk.iter().copied());
+        let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (message_id, turn_id) = row?;
+            turns.insert(message_id, turn_id);
+        }
+    }
+    Ok(turns)
+}
+
+/// Read one strictly bounded page.
+///
+/// `None` means the `messageAround` anchor does not exist, matching the legacy
+/// message window contract. Rows are decided newest first while the serialized
+/// allowance lasts, so neither the page nor a single row can grow unbounded.
+fn strict_history_read(
+    db: &Database,
+    id: &str,
+    options: &SessionReadOptions,
+    layout: &transcripts::TranscriptLayout,
+) -> Result<Option<StrictHistoryRead>> {
+    let total = layout.message_count();
+    let limit = options
+        .message_limit
+        .unwrap_or(0)
+        .clamp(0, STRICT_HISTORY_MAX_MESSAGE_LIMIT) as usize;
+    let limit = options
+        .history_record_budget
+        .map_or(limit, |budget| limit.min(budget as usize))
+        .max(1);
+    let before = if let Some(message_id) = options.message_around.as_deref() {
+        let Some(position) =
+            transcripts::find_message_position(db.data_dir(), id, layout, message_id)?
+        else {
+            return Ok(None);
+        };
+        (position + limit / 2 + 1).min(total)
+    } else {
+        options
+            .message_before
+            .map(|value| (value.max(0) as usize).min(total))
+            .unwrap_or(total)
+    };
+    let start = before.saturating_sub(limit);
+
+    let budget = options
+        .history_byte_budget
+        .unwrap_or(STRICT_HISTORY_DEFAULT_BYTE_BUDGET)
+        .clamp(
+            STRICT_HISTORY_MIN_BYTE_BUDGET,
+            STRICT_HISTORY_MAX_BYTE_BUDGET,
+        ) as usize;
+    // The envelope and summary are fixed overhead; what remains is shared by
+    // rows and anchors. Anchors are reserved up front so a page made of one
+    // huge turn always has room to report the request that opened it.
+    let working = budget
+        .saturating_sub(STRICT_ENVELOPE_RESERVE)
+        .max(STRICT_MIN_ROW_BYTES);
+    let anchor_reserve = (working / 4).clamp(STRICT_MIN_ANCHOR_BYTES, STRICT_MAX_ANCHOR_BYTES);
+    let row_budget = working.saturating_sub(anchor_reserve);
+    let row_cap = (row_budget / 4).clamp(STRICT_MIN_ROW_BYTES, STRICT_MAX_ROW_BYTES);
+
+    // Resolve turn ownership from the SQLite index for the requests this window
+    // can reach, and fall back to the request id for older sessions.
+    let mut anchor_indexes: Vec<usize> = Vec::new();
+    for position in start..before {
+        if let Some(anchor) = request_anchor(&layout.request_boundaries, position) {
+            if anchor_indexes.last().copied() != Some(anchor) {
+                anchor_indexes.push(anchor);
+            }
+        }
+    }
+    let anchor_ids = anchor_indexes
+        .iter()
+        .map(|index| layout.request_boundaries[*index].1.clone())
+        .collect::<Vec<_>>();
+    let persisted = persisted_turn_ids(db, id, &anchor_ids)?;
+    let turn_for_anchor = |index: usize| -> String {
+        let anchor_id = &layout.request_boundaries[index].1;
+        persisted
+            .get(anchor_id)
+            .cloned()
+            .unwrap_or_else(|| anchor_id.clone())
+    };
+
+    let mut messages: Vec<(usize, UiMessage)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    // Physical progress cursor: every consumed line moves it, so duplicates,
+    // invalid lines and an exhausted budget all advance the next older page.
+    let mut cursor = before;
+    let mut used = 0usize;
+    if let Some(mut reader) = transcripts::MessageLineReader::open(db.data_dir(), id)? {
+        for position in (start..before).rev() {
+            cursor = position;
+            let Some(record) = reader.message_at(layout, position)? else {
+                continue;
+            };
+            // Newest valid write wins inside the page; an older rewrite of the
+            // same id is not re-sent.
+            if !seen.insert(record.id.clone()) {
+                continue;
+            }
+            if !messages.is_empty() && used + STRICT_MIN_ROW_BYTES > row_budget {
+                break;
+            }
+            let anchor = request_anchor(&layout.request_boundaries, position);
+            let turn_id = anchor.map(&turn_for_anchor);
+            let remaining = row_budget.saturating_sub(used).max(STRICT_MIN_ROW_BYTES);
+            let (message, size) =
+                strict_history_message(record, remaining.min(row_cap), turn_id, options);
+            used = used.saturating_add(size);
+            messages.push((position, message));
+            if used >= row_budget {
+                break;
+            }
+        }
+    }
+    messages.reverse();
+    let oldest = messages.first().map_or(cursor, |(position, _)| *position);
+
+    // Group the user requests that open the turns covered by this page. The
+    // grouping only walks the request index, so a long turn is never rescanned.
+    let boundaries = &layout.request_boundaries;
+    let mut groups: Vec<(String, usize, usize)> = Vec::new();
+    let mut group_anchors: Vec<usize> = Vec::new();
+    if before > oldest && !boundaries.is_empty() {
+        let first = boundaries
+            .partition_point(|(at, _)| *at <= oldest)
+            .saturating_sub(1);
+        let last = boundaries
+            .partition_point(|(at, _)| *at < before)
+            .saturating_sub(1);
+        for index in first..=last {
+            let turn_id = turn_for_anchor(index);
+            let turn_end = boundaries.get(index + 1).map_or(total, |(at, _)| *at);
+            match groups.last_mut() {
+                Some(group) if group.0 == turn_id => group.2 = turn_end,
+                _ => {
+                    groups.push((turn_id, boundaries[index].0, turn_end));
+                    group_anchors.push(index);
+                }
+            }
+        }
+    }
+
+    // Page-local turn statistics, from rows already decoded for this page only.
+    let mut stats: HashMap<String, (i64, i64)> = HashMap::new();
+    for (_, message) in &messages {
+        let Some(turn_id) = message.turn_id.as_deref() else {
+            continue;
+        };
+        let entry = stats.entry(turn_id.to_string()).or_default();
+        if message.role == "tool" {
+            entry.0 += 1;
+        }
+        entry.1 = entry.1.saturating_add(
+            message.response_duration_ms.unwrap_or(0).max(0)
+                + message.tool_duration_ms.unwrap_or(0).max(0),
+        );
+    }
+
+    // Anchors share what the rows left over, so the whole response stays inside
+    // one budget. At least one anchor fits whenever a turn is covered at all.
+    let anchor_total = working.saturating_sub(used);
+    let per_anchor = (anchor_total / groups.len().max(1))
+        .clamp(STRICT_MIN_ANCHOR_BYTES, STRICT_MAX_ANCHOR_BYTES);
+    let mut anchor_used = 0usize;
+    let mut turns = Vec::with_capacity(groups.len());
+    let mut anchor_reader = transcripts::MessageLineReader::open(db.data_dir(), id)?;
+    for ((turn_id, request_position, turn_end), anchor_index) in
+        groups.into_iter().zip(group_anchors)
+    {
+        let partial_before = request_position < oldest;
+        let partial_after = turn_end > before;
+        let complete = !partial_before && !partial_after;
+        let (steps, duration_ms) = stats.get(&turn_id).copied().unwrap_or((0, 0));
+        let request = if anchor_used + STRICT_MIN_ANCHOR_BYTES <= anchor_total {
+            let target = per_anchor.min(anchor_total - anchor_used);
+            let record = match anchor_reader.as_mut() {
+                Some(reader) => reader.message_at(layout, boundaries[anchor_index].0)?,
+                None => None,
+            };
+            record.map(|record| {
+                let (message, size) = strict_history_message(
+                    record,
+                    target.max(STRICT_MIN_ANCHOR_BYTES),
+                    Some(turn_id.clone()),
+                    options,
+                );
+                anchor_used = anchor_used.saturating_add(size);
+                message
+            })
+        } else {
+            None
+        };
+        turns.push(HistoryTurn {
+            turn_id,
+            request,
+            partial_before,
+            partial_after,
+            steps: complete.then_some(steps),
+            duration_ms: complete.then_some(duration_ms),
+        });
+    }
+
+    Ok(Some(StrictHistoryRead {
+        messages: messages.into_iter().map(|(_, message)| message).collect(),
+        turns,
+        message_start: oldest as i64,
+        message_end: before as i64,
+        has_more_before: oldest > 0,
+        has_more_after: before < total,
+    }))
+}
+
+/// Include every field in the final transport budget, including headers and a
+/// navigation parent outside the physical page. Shrinking changes display
+/// payloads only: cursor coordinates and lookup identities stay intact.
+fn fit_strict_detail(mut detail: SessionDetail, budget: usize) -> Result<SessionDetail> {
+    let mut size = serde_json::to_vec(&detail)?.len();
+    while size > budget {
+        let payloads = detail
+            .messages
+            .iter_mut()
+            .chain(
+                detail
+                    .history_turns
+                    .iter_mut()
+                    .filter_map(|turn| turn.request.as_mut()),
+            )
+            .chain(detail.navigation_parent.iter_mut());
+        for message in payloads {
+            let target = (serialized_message_len(message) / 2).max(256);
+            *message = fit_strict_message(message.clone(), target).0;
+        }
+        let next_size = serde_json::to_vec(&detail)?.len();
+        if next_size >= size {
+            // Never return an oversized response or corrupt an identity to fit.
+            return Err(anyhow!(
+                "history page metadata exceeds the response byte budget"
+            ));
+        }
+        size = next_size;
+    }
+    Ok(detail)
+}
+
 fn get_session_read(
     db: &Database,
     id: &str,
@@ -2015,6 +2619,8 @@ fn get_session_read(
         return Ok(None);
     };
 
+    let mut strict_messages: Option<Vec<UiMessage>> = None;
+    let mut history_turns: Vec<HistoryTurn> = Vec::new();
     let (records, compactions, message_start, has_more_before, message_end, has_more_after) =
         if context_only {
             let layout = session_layout(db, id)?;
@@ -2026,6 +2632,24 @@ fn get_session_read(
                 None,
                 None,
                 None,
+            )
+        } else if options.strict_history {
+            let layout = session_layout(db, id)?;
+            let Some(page) = strict_history_read(db, id, &options, &layout)? else {
+                return Ok(None);
+            };
+            // A strict page carries no checkpoint payload: the viewer only needs
+            // the rows and anchors, and old compaction bodies are the largest
+            // values in a long transcript.
+            history_turns = page.turns;
+            strict_messages = Some(page.messages);
+            (
+                Vec::new(),
+                Vec::new(),
+                Some(page.message_start),
+                Some(page.has_more_before),
+                Some(page.message_end),
+                Some(page.has_more_after),
             )
         } else if options.conversation_limit.is_some_and(|limit| limit > 0) {
             let layout = session_layout_for_read(db, id, !options.folded_tool_details)?;
@@ -2124,10 +2748,14 @@ fn get_session_read(
     // renderer window may additionally request a display cap so a single
     // pasted or tool-produced multi-megabyte message never crosses the UI IPC
     // boundary. The uncapped path remains lossless for model reconstruction.
-    let messages: Vec<UiMessage> = records
-        .into_iter()
-        .map(|record| record_to_ui_with_options(record, &options))
-        .collect();
+    // A strict page is already projected under its byte budget.
+    let messages: Vec<UiMessage> = match strict_messages {
+        Some(messages) => messages,
+        None => records
+            .into_iter()
+            .map(|record| record_to_ui_with_options(record, &options))
+            .collect(),
+    };
     let parent_call_id = options.message_around.as_deref().and_then(|target| {
         messages
             .iter()
@@ -2157,7 +2785,7 @@ fn get_session_read(
         compaction_progress::clear(db, id)?;
         progress = None;
     }
-    Ok(Some(SessionDetail {
+    let detail = SessionDetail {
         compaction_progress: progress,
         summary,
         navigation_parent,
@@ -2168,7 +2796,19 @@ fn get_session_read(
         messages,
         compaction: compactions.last().cloned(),
         compactions,
-    }))
+        history_turns,
+    };
+    if options.strict_history && !context_only {
+        let budget = options
+            .history_byte_budget
+            .unwrap_or(STRICT_HISTORY_DEFAULT_BYTE_BUDGET)
+            .clamp(
+                STRICT_HISTORY_MIN_BYTE_BUDGET,
+                STRICT_HISTORY_MAX_BYTE_BUDGET,
+            ) as usize;
+        return fit_strict_detail(detail, budget).map(Some);
+    }
+    Ok(Some(detail))
 }
 
 /// Create an independent session from the source session's current canonical
@@ -2373,6 +3013,7 @@ pub fn fork_session_through_with_side_ask_options(
         messages,
         compaction: compactions.last().cloned(),
         compactions,
+        history_turns: Vec::new(),
     })))
 }
 
@@ -4420,6 +5061,7 @@ mod tests {
         UiMessage {
             display_truncated: false,
             id: id.into(),
+            turn_id: None,
             role: "user".into(),
             content: content.into(),
             attachments: None,
@@ -4987,6 +5629,7 @@ mod tests {
         let tool = UiMessage {
             display_truncated: false,
             id: "m2".into(),
+            turn_id: None,
             role: "tool".into(),
             content: "ok".into(),
             attachments: None,
@@ -5468,6 +6111,7 @@ mod tests {
         let assistant = UiMessage {
             display_truncated: false,
             id: "assistant-1".into(),
+            turn_id: None,
             role: "assistant".into(),
             content: "final answer".into(),
             attachments: None,
@@ -5552,6 +6196,7 @@ mod tests {
         let assistant = UiMessage {
             display_truncated: false,
             id: "assistant-search-1".into(),
+            turn_id: None,
             role: "assistant".into(),
             content: "answer with sources".into(),
             attachments: None,
@@ -8640,5 +9285,430 @@ mod tests {
         assert_eq!(depth, 32);
         assert_eq!(node, "[truncated for display]");
         assert!(serde_json::to_vec(&preview).unwrap().len() < 2048);
+    }
+
+    fn strict_options(limit: i64, byte_budget: Option<u64>) -> SessionReadOptions {
+        SessionReadOptions {
+            strict_history: true,
+            message_limit: Some(limit),
+            history_byte_budget: byte_budget,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn strict_history_long_turn_page_is_bounded_and_reports_the_request_anchor() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = vec![user_msg(
+            "request",
+            "open the long turn",
+            "2025-05-01T00:00:00Z",
+        )];
+        for index in 0..40 {
+            let mut tool = user_msg(
+                &format!("tool-{index}"),
+                &"x".repeat(64),
+                "2025-05-01T00:00:00Z",
+            );
+            tool.role = "tool".into();
+            tool.tool_name = Some("Read".into());
+            tool.tool_duration_ms = Some(2);
+            messages.push(tool);
+        }
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let page = get_session_with_options(&db, &session.id, strict_options(5, Some(16 * 1024)))
+            .unwrap()
+            .unwrap();
+        // Five physical rows, never the whole 41-row turn.
+        assert_eq!(page.messages.len(), 5);
+        assert_eq!(page.message_start, Some(36));
+        assert_eq!(page.message_end, Some(41));
+        assert_eq!(page.has_more_before, Some(true));
+        assert_eq!(page.has_more_after, Some(false));
+        assert!(serde_json::to_vec(&page.messages).unwrap().len() <= 16 * 1024);
+        // Every row names the persisted turn it belongs to.
+        for message in &page.messages {
+            assert_eq!(message.turn_id.as_deref(), Some("request"));
+        }
+        // The request that opened the turn lies 36 rows before the page and is
+        // still reported as a bounded anchor, without moving the page cursor.
+        assert_eq!(page.history_turns.len(), 1);
+        let turn = &page.history_turns[0];
+        assert_eq!(turn.turn_id, "request");
+        assert!(turn.partial_before);
+        assert!(!turn.partial_after);
+        assert_eq!(turn.request.as_ref().unwrap().id, "request");
+        assert_eq!(turn.request.as_ref().unwrap().content, "open the long turn");
+        // Partial-page counts cannot describe the whole turn. Full statistics
+        // remain optional rather than scanning all preceding tool rows.
+        assert!(turn.steps.is_none());
+        assert!(turn.duration_ms.is_none());
+    }
+
+    #[test]
+    fn strict_history_huge_rows_fit_the_budget_and_chunks_reconstruct_losslessly() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let unicode = "界🙂\n\"\\".repeat(20_000);
+        let mut tool = user_msg("tool-huge", &unicode, "2025-05-01T00:00:00Z");
+        tool.role = "tool".into();
+        tool.tool_name = Some("Bash".into());
+        tool.tool_result = Some(json!({"stdout": "y".repeat(200_000)}));
+        let mut user = user_msg("request", &"z".repeat(100_000), "2025-05-01T00:00:00Z");
+        user.thinking = Some("t".repeat(80_000));
+        replace_messages(&db, &session.id, &[user, tool]).unwrap();
+
+        let budget = 8 * 1024;
+        let page = get_session_with_options(&db, &session.id, strict_options(4, Some(budget)))
+            .unwrap()
+            .unwrap();
+        assert!(!page.messages.is_empty() && page.messages.len() < 2);
+        assert!(serde_json::to_vec(&page.messages).unwrap().len() <= budget as usize);
+        for message in &page.messages {
+            assert!(message.display_truncated);
+            assert!(serde_json::to_vec(message).unwrap().len() <= 4096);
+        }
+        // One huge turn still ships its request anchor inside the same budget.
+        assert_eq!(page.history_turns.len(), 1);
+        let anchor = page.history_turns[0].request.as_ref().unwrap();
+        assert_eq!(anchor.id, "request");
+        assert!(anchor.display_truncated);
+        assert!(anchor.content.chars().count() < 100_000);
+        assert_eq!(
+            page.history_turns[0].partial_before,
+            page.messages.first().map(|message| message.id.as_str()) != Some("request")
+        );
+        assert!(serde_json::to_vec(&page.history_turns).unwrap().len() <= budget as usize);
+
+        // The canonical row is untouched; detail paging rebuilds it exactly.
+        let detail = get_session_message(&db, &session.id, "tool-huge")
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.content, unicode);
+        let full = serde_json::to_string(&detail).unwrap();
+        assert!(full.len() > 200_000);
+        let mut rebuilt = String::new();
+        let mut offset = 0usize;
+        loop {
+            let chunk = get_session_message_chunk(&db, &session.id, "tool-huge", offset, 1000)
+                .unwrap()
+                .unwrap();
+            assert!(chunk.text.chars().count() <= 1000);
+            rebuilt.push_str(&chunk.text);
+            let Some(next) = chunk.next_offset else {
+                break;
+            };
+            assert_eq!(next, offset + chunk.text.chars().count());
+            offset = next;
+        }
+        assert_eq!(rebuilt, full);
+        // Offsets are characters, so a multi-byte tail is addressable.
+        let tail = get_session_message_chunk(
+            &db,
+            &session.id,
+            "tool-huge",
+            full.chars().count() + 5,
+            1000,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(tail.text.is_empty());
+        assert!(tail.next_offset.is_none());
+        assert!(
+            get_session_message_chunk(&db, &session.id, "missing", 0, 1000)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            get_session_message_chunk(&db, "missing", "tool-huge", 0, 1000)
+                .unwrap()
+                .is_none()
+        );
+        // Default details and the uncapped model context are unchanged.
+        assert_eq!(
+            detail.tool_result.as_ref().unwrap()["stdout"]
+                .as_str()
+                .unwrap()
+                .len(),
+            200_000
+        );
+        assert_eq!(
+            get_session(&db, &session.id).unwrap().unwrap().messages[1]
+                .content
+                .chars()
+                .count(),
+            100_000
+        );
+    }
+
+    #[test]
+    fn strict_history_turn_ownership_ignores_system_steering_and_nested_rows() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, None, None).unwrap();
+        let request = user_msg("request", "first", "2025-05-01T00:00:00Z");
+        append_message(&db, &session.id, &request, Some(&turn)).unwrap();
+        let mut notice = user_msg("system-notice", "context notice", "2025-05-01T00:00:00Z");
+        notice.role = "system".into();
+        append_message(&db, &session.id, &notice, None).unwrap();
+        let mut steering = user_msg("steering", "keep going", "2025-05-01T00:00:01Z");
+        steering.steering = Some(true);
+        append_message(&db, &session.id, &steering, None).unwrap();
+        let mut nested = user_msg("nested", "child report", "2025-05-01T00:00:02Z");
+        nested.parent_tool_call_id = Some("task".into());
+        append_message(&db, &session.id, &nested, None).unwrap();
+        let mut assistant = user_msg("assistant-1", "answer", "2025-05-01T00:00:03Z");
+        assistant.role = "assistant".into();
+        assistant.response_duration_ms = Some(7);
+        append_message(&db, &session.id, &assistant, None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &user_msg("request-2", "second", "2025-05-01T00:00:04Z"),
+            None,
+        )
+        .unwrap();
+        let mut assistant = user_msg("assistant-2", "answer", "2025-05-01T00:00:05Z");
+        assistant.role = "assistant".into();
+        append_message(&db, &session.id, &assistant, None).unwrap();
+
+        let page = get_session_with_options(&db, &session.id, strict_options(5, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.message_start, Some(2));
+        assert_eq!(page.message_end, Some(7));
+        assert_eq!(page.messages.len(), 5);
+        // Steering, nested subagent and system rows stay inside the request's
+        // turn instead of starting one of their own.
+        let turn_id = turn.clone();
+        for message in &page.messages[..3] {
+            assert_eq!(message.turn_id.as_deref(), Some(turn_id.as_str()));
+        }
+        for message in &page.messages[3..] {
+            assert_eq!(message.turn_id.as_deref(), Some("request-2"));
+        }
+        assert_eq!(page.history_turns.len(), 2);
+        assert_eq!(page.history_turns[0].turn_id, turn);
+        assert_eq!(
+            page.history_turns[0].request.as_ref().unwrap().id,
+            "request"
+        );
+        assert!(page.history_turns[0].partial_before);
+        assert!(!page.history_turns[0].partial_after);
+        assert!(page.history_turns[0].steps.is_none());
+        assert_eq!(page.history_turns[1].turn_id, "request-2");
+        assert_eq!(
+            page.history_turns[1].request.as_ref().unwrap().id,
+            "request-2"
+        );
+        assert!(!page.history_turns[1].partial_before);
+        assert!(!page.history_turns[1].partial_after);
+    }
+
+    #[test]
+    fn strict_history_duplicates_keep_the_newest_write_and_pages_advance() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = vec![user_msg("request", "start", "2025-05-01T00:00:00Z")];
+        for index in 0..6 {
+            let mut tool = user_msg(
+                &format!("tool-{index}"),
+                &"x".repeat(8192),
+                "2025-05-01T00:00:00Z",
+            );
+            tool.role = "tool".into();
+            tool.tool_name = Some("Read".into());
+            messages.push(tool);
+        }
+        replace_messages(&db, &session.id, &messages).unwrap();
+        // Simulate a historical duplicate physical write. The public append
+        // API is idempotent and deliberately cannot create this fixture.
+        let mut retried = messages[6].clone();
+        retried.content = "newest".into();
+        let (record, _) = ui_to_record(&retried);
+        transcripts::append_message(db.data_dir(), &session.id, &session.created_at, &record)
+            .unwrap();
+        invalidate_transcript_layout(&session.id);
+
+        // A page wide enough for the window keeps only the newest write.
+        let page = get_session_with_options(&db, &session.id, strict_options(8, Some(512 * 1024)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.messages.len(), 7);
+        assert_eq!(
+            page.messages
+                .iter()
+                .filter(|message| message.id == "tool-5")
+                .count(),
+            1
+        );
+        assert_eq!(page.messages.last().unwrap().id, "tool-5");
+        assert_eq!(page.messages.last().unwrap().content, "newest");
+        assert_eq!(
+            get_session_message(&db, &session.id, "tool-5")
+                .unwrap()
+                .unwrap()
+                .content,
+            "newest"
+        );
+
+        // Undersized pages still advance the physical cursor and never loop.
+        let mut before = None;
+        let mut reached = std::collections::HashSet::new();
+        let mut pages = 0;
+        loop {
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    message_before: before,
+                    ..strict_options(3, Some(4096))
+                },
+            )
+            .unwrap()
+            .unwrap();
+            pages += 1;
+            assert!(pages < 20, "cursor must advance");
+            let start = page.message_start.unwrap();
+            let end = page.message_end.unwrap();
+            assert!(start < end);
+            assert_eq!(end, before.unwrap_or(8));
+            assert_eq!(page.has_more_before, Some(start > 0));
+            for message in page.messages {
+                reached.insert(message.id);
+            }
+            if start == 0 {
+                break;
+            }
+            before = Some(start);
+        }
+        assert_eq!(reached.len(), 7);
+    }
+
+    #[test]
+    fn strict_history_off_keeps_legacy_whole_turn_pages_and_uncapped_reads() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = vec![user_msg("request", "start", "2025-05-01T00:00:00Z")];
+        for index in 0..5 {
+            let mut tool = user_msg(&format!("tool-{index}"), "output", "2025-05-01T00:00:00Z");
+            tool.role = "tool".into();
+            tool.tool_name = Some("Read".into());
+            messages.push(tool);
+        }
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let legacy = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                message_limit: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        // The legacy page still extends backwards to the turn boundary.
+        assert_eq!(legacy.messages.len(), 6);
+        assert_eq!(legacy.message_start, Some(0));
+        assert!(legacy.history_turns.is_empty());
+        assert!(legacy
+            .messages
+            .iter()
+            .all(|message| message.turn_id.is_none()));
+
+        let strict = get_session_with_options(&db, &session.id, strict_options(2, None))
+            .unwrap()
+            .unwrap();
+        // The strict page never reaches past its physical window.
+        assert_eq!(strict.messages.len(), 2);
+        assert_eq!(strict.message_start, Some(4));
+        assert_eq!(strict.messages[0].id, "tool-3");
+        assert_eq!(strict.history_turns.len(), 1);
+        assert!(strict
+            .messages
+            .iter()
+            .all(|message| message.turn_id.as_deref() == Some("request")));
+
+        // Model context and default reads remain uncapped and unchanged.
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            6
+        );
+        assert_eq!(
+            get_session_context(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            6
+        );
+    }
+
+    #[test]
+    fn strict_history_whole_response_budget_includes_many_headers_and_navigation_parent() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let messages = (0..200)
+            .map(|i| {
+                user_msg(
+                    &format!("request-{i}"),
+                    &"界\"\\".repeat(2000),
+                    "2025-05-01T00:00:00Z",
+                )
+            })
+            .collect::<Vec<_>>();
+        replace_messages(&db, &session.id, &messages).unwrap();
+        for budget in [8 * 1024, 32 * 1024, 512 * 1024] {
+            let page =
+                get_session_with_options(&db, &session.id, strict_options(200, Some(budget)))
+                    .unwrap()
+                    .unwrap();
+            assert!(!page.messages.is_empty());
+            assert!(serde_json::to_vec(&page).unwrap().len() <= budget as usize);
+            assert_eq!(page.message_end, Some(200));
+        }
+
+        let call_id = "call-".repeat(100);
+        let mut parent = user_msg("task", &"x".repeat(2_000_000), "2025-05-01T00:00:01Z");
+        parent.role = "tool".into();
+        parent.tool_call_id = Some(call_id.clone());
+        parent.tool_name = Some("Task".into());
+        parent.tool_result = Some(json!({"output": "y".repeat(2_000_000)}));
+        let mut child = user_msg("child", "nested output", "2025-05-01T00:00:02Z");
+        child.role = "assistant".into();
+        child.parent_tool_call_id = Some(call_id.clone());
+        replace_messages(&db, &session.id, &[messages[0].clone(), parent, child]).unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                message_around: Some("child".into()),
+                ..strict_options(1, Some(32 * 1024))
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            page.messages[0].parent_tool_call_id.as_deref(),
+            Some(call_id.as_str())
+        );
+        let navigation = page.navigation_parent.as_ref().unwrap();
+        assert_eq!(navigation.id, "task");
+        assert_eq!(navigation.tool_call_id.as_deref(), Some(call_id.as_str()));
+        assert!(navigation.display_truncated);
+        assert!(serde_json::to_vec(&page).unwrap().len() <= 32 * 1024);
+        assert_eq!(
+            get_session_message(&db, &session.id, "task")
+                .unwrap()
+                .unwrap()
+                .content
+                .len(),
+            2_000_000
+        );
     }
 }

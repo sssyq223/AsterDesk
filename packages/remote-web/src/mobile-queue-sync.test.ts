@@ -17,12 +17,14 @@ function harness() {
  ${section('const draftVersions=', 'function syncComposerInset(')}
  ${section('const submittedPrompts=', 'function queuedTurnCopy(')}
  ${section('function renderSubmitControl(', 'const PERMISSION_LABELS=')}
+ let historyCursor=null,historyTurns=new Map();
  ${section('function handleSessionEvent(', 'function rpc(')}
  ${section('function applySelectedSnapshot(', 'async function reconcileSelectedSession(')}
  let remoteContextUsage=null,oldestItemId=null,pendingInteractions=[];
  const applyRemoteContextUsage=()=>{},enqueueInteraction=()=>{},recordCompaction=()=>{},renderComposerControls=()=>renderSubmitControl();
  const renderQueue=()=>renderSubmitControl(),renderTranscript=()=>renderSubmitControl(),renderPendingAttachments=()=>renderSubmitControl();
  const isFirstConversationRequest=()=>false,mobileUuid=()=>String(++sequence);
+ ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
  const beginSubmittedReading=()=>{},resetSubmittedReading=()=>{},startTimer=()=>{turnState.active=true},scrollToLatest=()=>{},finishTimer=()=>{turnState.active=false},showToast=()=>{};
  let sequence=0,resolve,reject;
  const call=()=>new Promise((done,fail)=>{resolve=done;reject=fail});

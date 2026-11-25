@@ -133,8 +133,9 @@ export interface SessionPort {
   get(sessionId: string): Promise<SessionSummary | null>;
   history(
     sessionId: string,
-    options: { limit: number; beforeItemId?: string },
-  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
+    options: { limit: number; beforeItemId?: string; beforeCursor?: string },
+  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; nextCursor?: string; historyTurns?: { turnId: string; request?: unknown; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number }[]; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
+  readMessageChunk?(sessionId: string, messageId: string, offset: number, limit: number): Promise<{ text: string; nextOffset?: number }>;
 }
 
 export class SystemClock implements Clock {

@@ -15,7 +15,7 @@ describe("lightweight session metadata", () => {
     expect(calls[0]).toEqual({ method: "session.get", params: { id: "s1", summaryOnly: true } });
     const page = await port.history("s1", { limit: 10 });
     expect(page?.items[0]?.id).toBe("m1");
-    expect(calls[1]).toEqual({ method: "session.get", params: { id: "s1", messageLimit: 10 } });
+    expect(calls[1]).toEqual({ method: "session.get", params: { id: "s1", messageLimit: 10, strictHistory: true, historyByteBudget: 524_288, contentLimit: 16_000, toolContentLimit: 8_000 } });
   });
 });
 
@@ -75,8 +75,8 @@ describe("host ports", () => {
     expect(page.items.map((item) => item.id)).toEqual(["m2", "m3"]);
     expect(page.hasMore).toBe(true);
     expect(calls.slice(0, 2)).toEqual([
-      {method: "session.get", params: {id: "s1", messageAround: "m4", messageLimit: 1}},
-      {method: "session.get", params: {id: "s1", messageBefore: 3, messageLimit: 2}},
+      {method: "session.get", params: {id: "s1", messageAround: "m4", messageLimit: 1, strictHistory: true, historyByteBudget: 524_288}},
+      {method: "session.get", params: {id: "s1", messageBefore: 3, messageLimit: 2, strictHistory: true, historyByteBudget: 524_288, contentLimit: 16_000, toolContentLimit: 8_000}},
     ]);
     const head = await port.history("s1", {limit: 2, beforeItemId: "m1"});
     expect(head.items).toEqual([]);
@@ -96,6 +96,32 @@ describe("host ports", () => {
     }}));
     expect(await port.history("s", {limit: 100, beforeItemId: "deleted"})).toEqual({items: [], hasMore: false});
     expect(calls).toEqual(["session.get"]);
+  });
+
+  it("advances opaque cursors across empty physical pages and isolates sessions", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const port = createHostSessionPort(() => ({ async call<T>(method: string, params: Record<string, unknown> = {}) {
+      if (method !== "session.get") return {} as T;
+      calls.push(params);
+      const end = Number(params.messageBefore ?? 20);
+      return { session: { id: "s", messages: [], messageStart: end - 2, messageEnd: end, hasMoreBefore: true, historyTurns: [] } } as T;
+    } }));
+    const first = await port.history("s", { limit: 2 });
+    expect(first.hasMore).toBe(true); expect(first.items).toEqual([]);
+    const second = await port.history("s", { limit: 2, beforeCursor: first.nextCursor });
+    expect(calls[1].messageBefore).toBe(18); expect(second.nextCursor).not.toBe(first.nextCursor);
+    await expect(port.history("other", { limit: 2, beforeCursor: first.nextCursor })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(port.history("s", { limit: 2, beforeCursor: "invalid" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("reads bounded message chunks without restoring session history", async () => {
+    const calls: unknown[] = [];
+    const port = createHostSessionPort(() => ({ async call<T>(method: string, params: unknown) {
+      calls.push({ method, params }); return { text: "original", nextOffset: 8 } as T;
+    } }));
+    expect(await port.readMessageChunk!("s", "m", 0, 999_999)).toEqual({ text: "original", nextOffset: 8 });
+    expect(calls).toEqual([{ method: "session.getMessageChunk", params: { id: "s", messageId: "m", offset: 0, limit: 16_384 } }]);
   });
 
   it("restores page-independent authoritative context usage and refreshes changed sessions", async () => {

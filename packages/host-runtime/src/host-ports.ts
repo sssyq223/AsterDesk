@@ -36,6 +36,7 @@ export type HostSessionRecord = {
   hasMoreAfter?: boolean;
   compaction?: { throughMessageId: string };
   compactions?: { throughMessageId: string }[];
+  historyTurns?: { turnId: string; request?: UiMessage; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number }[];
 };
 
 export function requireHostRpc(getHost: () => HostRpc | null): HostRpc {
@@ -108,27 +109,49 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
       const record = await fetchSession(host, sessionId, { summaryOnly: true });
       return record ? toSessionSummary(record) : null;
     },
-    async history(sessionId, { limit, beforeItemId }) {
+    async history(sessionId, { limit, beforeItemId, beforeCursor }) {
       const host = requireHostRpc(getHost);
       let before: number | undefined;
-      if (beforeItemId) {
-        const anchor = await fetchSession(host, sessionId, { messageAround: beforeItemId, messageLimit: 1 });
-        if (!Number.isInteger(anchor?.messageEnd) || anchor!.messageEnd! <= 0) return {items: [], hasMore: false};
+      if (beforeCursor) {
+        try {
+          const cursor = JSON.parse(Buffer.from(beforeCursor, "base64url").toString("utf8"));
+          if (cursor.v !== 1 || cursor.sessionId !== sessionId || !Number.isSafeInteger(cursor.before) || cursor.before < 0) throw new Error("invalid cursor");
+          before = cursor.before;
+        } catch {
+          throw new RacpError("INVALID_ARGUMENT", "history cursor does not belong to this session");
+        }
+      } else if (beforeItemId) {
+        const anchor = await fetchSession(host, sessionId, { strictHistory: true, messageAround: beforeItemId, messageLimit: 1, historyByteBudget: 524_288 });
+        if (!Number.isInteger(anchor?.messageEnd) || anchor!.messageEnd! <= 0) return { items: [], hasMore: false };
         before = anchor!.messageEnd! - 1;
       }
       const record = await fetchSession(host, sessionId, {
+        strictHistory: true,
         messageLimit: Math.max(1, Math.min(200, Math.trunc(limit))),
+        historyByteBudget: 524_288,
+        contentLimit: 16_000,
+        toolContentLimit: 8_000,
         ...(before !== undefined ? { messageBefore: before } : {}),
       });
       const [tokens, settings] = await Promise.all([
         record ? contextTokens(host, record) : undefined,
         host.call<{ contextUsageDisplay?: string }>("settings.get"),
       ]);
+      const hasMore = record?.hasMoreBefore === true && Number.isSafeInteger(record.messageStart) && record.messageStart! > 0;
       return {
         contextUsage: { ...(tokens !== undefined ? { contextTokens: tokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const },
         items: (record?.messages ?? []).map(toRacpItem),
-        hasMore: record?.hasMoreBefore === true && (record.messages?.length ?? 0) > 0,
+        hasMore,
+        ...(hasMore ? { nextCursor: Buffer.from(JSON.stringify({ v: 1, sessionId, before: record!.messageStart })).toString("base64url") } : {}),
+        ...(record?.historyTurns ? { historyTurns: record.historyTurns } : {}),
       };
+    },
+    async readMessageChunk(sessionId, messageId, offset, limit) {
+      const result = await requireHostRpc(getHost).call<{ text: string; nextOffset?: number } | null>("session.getMessageChunk", {
+        id: sessionId, messageId, offset, limit: Math.max(1, Math.min(16_384, Math.trunc(limit))),
+      });
+      if (!result) throw new RacpError("NOT_FOUND", "message is not in this session");
+      return result;
     },
   };
 }
