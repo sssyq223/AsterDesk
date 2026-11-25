@@ -455,6 +455,15 @@
   font-size: var(--text-base-plus);
 }
 
+/* Keep a wide inline formula inside its own scrolling surface. */
+.prose-chat .katex:not(.katex-display .katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+}
+
 /*
   Code block — single surface + slim language rail.
   Body background is transparent so Shiki (one-dark-pro / one-light) owns the

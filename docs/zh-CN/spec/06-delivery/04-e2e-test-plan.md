@@ -461,6 +461,10 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
   四种数学分隔符均由 KaTeX 渲染，其中 `\[…\]` 使用块级布局。渲染器不会
   启动第二个动画帧打字机循环、触发 React 错误 185，或因 CSP 拒绝 Vite
   内联的 KaTeX 字体。
+  流式和完成后的答案均加入连续价格（`US$99.99` / `US$179.99`）以及
+  `**中文。**后接中文`。价格保持正文，中文正确加粗且不露出标记，代码和 URL
+  字面内容保持原样。320px、480px 宽度下，长行内和块级公式在局部滚动，
+  不撑宽消息；价格转义后的文本选取仍定位到原始消息。
 - **链接规格**：`03-runtime/02-agent-runtime.md`，
   `04-ux/08-component-spec.md`、`04-ux/09-interaction-patterns.md`、
   `05-security/01-security.md`

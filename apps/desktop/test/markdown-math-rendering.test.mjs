@@ -36,12 +36,12 @@ test("TeX bracket math renders through the production Markdown pipeline", async 
       lng: "en",
       resources: { en: { translation: catalogs.en } },
     });
-    const render = (source) =>
+    const render = (source, animateStreaming = false) =>
       renderToStaticMarkup(
         createElement(
           I18nextProvider,
           { i18n },
-          createElement(Markdown, { source }),
+          createElement(Markdown, { source, animateStreaming }),
         ),
       );
     const display = (html) => html.includes("katex-display");
@@ -108,6 +108,44 @@ test("TeX bracket math renders through the production Markdown pipeline", async 
     const listStar = render("\\[\n*\na\n\\]");
     assert.match(listStar, /katex-display/);
     assert.doesNotMatch(listStar, /<(ul|ol|li)[ >]/);
+
+    const prices = render("你说的是黑五 US$99.99／年。这里只显示 US$179.99。**你说得对，我们要找的是黑五 US$99.99／年的优惠。**目前还需核实。", false);
+    assert.doesNotMatch(prices, /class="katex|\*\*/);
+    assert.match(prices, /US\$99\.99／年/);
+    assert.match(prices, /US\$179\.99/);
+    assert.match(prices, /<strong\b[^>]*>你说得对，我们要找的是黑五 US\$99\.99／年的优惠。<\/strong>目前/);
+
+    for (const streaming of [false, true]) {
+      const chinese = render("**不一定，我刚才把“会员抢先优惠”解释得太确定了。**目前没有核实到完整官方条款。", streaming);
+      assert.match(chinese, /<strong\b/);
+      assert.doesNotMatch(chinese, /\*\*/);
+      const nested = render("**中文句号。**后接中文，**含有[链接](https://example.com)的粗体。**继续。", streaming);
+      assert.match(nested, /<strong\b/);
+      assert.match(nested, /href="https:\/\/example.com"/);
+      assert.doesNotMatch(nested, /\*\*/);
+    }
+
+    const code = render("`**中文。**后接中文 US$99.99 US$179.99`", false);
+    assert.doesNotMatch(code, /<strong>|class="katex/);
+    assert.match(code, /\*\*中文。\*\*后接中文 US\$99\.99 US\$179\.99/);
+
+    for (const streaming of [false, true]) {
+      const mixed = render("US$99.99，公式 $2x+1$，然后 \\[a+b\\]。\n\n第二段 US$179.99，再来 \\[c+d\\]。", streaming);
+      assert.equal((mixed.match(/class="katex-display"/g) ?? []).length, 2);
+      assert.equal((mixed.match(/class="katex"/g) ?? []).length, 3);
+      assert.doesNotMatch(mixed, /\\\[|\\\]/);
+    }
+
+    for (const streaming of [false, true]) {
+      const source = "US$99.99 **中文。**后续\n\nUS$179.99 **第二段。**继续";
+      const positioned = render(source, streaming);
+      const ranges = [...positioned.matchAll(/<strong\b[^>]*data-source-start="(\d+)" data-source-end="(\d+)"/g)];
+      assert.deepEqual(ranges.map(([, start, end]) => source.slice(Number(start), Number(end))), ["**中文。**", "**第二段。**"]);
+      assert.match(positioned, new RegExp(`data-source-end="${source.length}"`));
+    }
+    const links = render("[价格链接](https://example.com/US$99) 和 https://example.com/$179");
+    assert.match(links, /href="https:\/\/example.com\/US\$99"/);
+    assert.match(links, /href="https:\/\/example.com\/\$179"/);
   } finally {
     globalThis.document = originalDocument;
     await server.close();
