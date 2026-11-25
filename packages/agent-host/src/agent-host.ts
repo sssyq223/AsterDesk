@@ -1062,9 +1062,14 @@ export class AgentHost {
   }
 
   private notifyQueue(sessionId: string, dispatch?: AgentQueueChangedEvent["dispatch"]): void {
-    if (!this.onQueueChange) return;
+    const state = this.state(sessionId);
+    // Desktop IPC mutations must reach the selected remote session as well.
+    this.emit(state, "session.changed", {
+      sessionId,
+      queuedTurns: this.queuedTurns(sessionId).map(({ queuedInput: _input, ...turn }) => turn),
+    }, {});
     try {
-      this.onQueueChange(sessionId, this.queueEntries(sessionId), dispatch);
+      this.onQueueChange?.(sessionId, this.queueEntries(sessionId), dispatch);
     } catch {
       // A listener failure must not affect the queue.
     }
@@ -1418,6 +1423,7 @@ export class AgentHost {
     const position = turn.status === "queued" ? this.queue.position(state.id, turn.id) : undefined;
     const queued = this.queue.find(turn.id);
     const sessionMessageId = turn.sessionMessageId ?? queued?.sessionMessageId;
+    const idempotencyKey = turn.idempotencyKey ?? queued?.idempotencyKey;
     return {
       id: turn.id,
       sessionId: turn.sessionId,
@@ -1429,7 +1435,7 @@ export class AgentHost {
         queuedInput: { text: queued.content, attachmentNames: (queued.attachments ?? []).map((attachment) => attachment.name) },
       } : {}),
       effectivePermissionMode: turn.effectivePermissionMode,
-      ...(turn.idempotencyKey ? { idempotencyKey: turn.idempotencyKey } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(turn.startedAt ? { startedAt: turn.startedAt } : {}),
       ...(turn.endedAt ? { endedAt: turn.endedAt } : {}),
       ...(turn.error ? { error: turn.error } : {}),

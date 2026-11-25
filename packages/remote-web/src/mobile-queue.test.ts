@@ -12,7 +12,7 @@ function queueHarness(transport: (method: string, params: any) => Promise<any>) 
  let currentSession='s',activeTurnId='active',queueBusy=false,queuedTurns=[{id:'q',status:'queued'}];
  let transcript=new Map([['q-message',normalizeMessage({id:'q-message',role:'user',content:'Queued question',turnId:'q',status:'queued'})]]);
  const renderQueue=()=>{},renderTranscript=()=>{},showToast=()=>{};
- ${section('function updateQueuedTurn(', 'function queuedTurnCopy(')}
+ ${section('const submittedPrompts=', 'function queuedTurnCopy(')}
  ${section('async function sendQueuedTurnNow(', 'let queueBusy=')}
  return {send:()=>sendQueuedTurnNow({id:'q'}),cancel:()=>cancelQueuedTurn({id:'q'}),switch:()=>{currentSession='other';transcript.clear()},state:()=>({queueBusy,queuedTurns,messages:[...transcript.values()].filter(visibleMessage)})};`)(transport);
 }

@@ -831,6 +831,37 @@ describe("AgentHost attach and subscribe", () => {
 });
 
 describe("AgentHost queue extras", () => {
+  it("retains a restored queue admission key in reconnect snapshots", async () => {
+    const store = new MemoryQueueStore();
+    await store.push({ id: "restored", sessionId: "s1", content: "saved", principalSubject: "desktop", effectivePermissionMode: "ask", inputHash: "hash", createdAt: 1, idempotencyKey: "mobile-message" });
+    const { host } = build({ queueStore: store });
+    await host.start();
+    const attached = await host.attach(viewer, { sessionId: "s1", includeSnapshot: true });
+    expect(attached.snapshot?.queuedTurns[0]).toMatchObject({ id: "restored", idempotencyKey: "mobile-message", queuedInput: { text: "saved" } });
+  });
+  it("streams complete desktop queue mutations without a renderer listener", async () => {
+    const { host, runtime } = build();
+    let busy = true;
+    (runtime as RuntimePort).isBusy = () => busy;
+    const events: RacpEventEnvelope[] = [];
+    host.subscribe(viewer, { scope: "session", sessionId: "s1" }, { deliver: (event) => events.push(event), close: () => {} });
+    const latestQueue = () => events.filter((event) => event.kind === "session.changed")
+      .map((event) => event.payload as { queuedTurns?: Array<{ id: string; queuedInput?: { text: string } }> })
+      .filter((payload) => payload.queuedTurns).at(-1)?.queuedTurns;
+    const first = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "one" }, context: { requestId: "r1" } });
+    const second = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "two" }, context: { requestId: "r2" } });
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([first.turn.id, second.turn.id]);
+    await host.editQueuedTurn(owner, first.turn.id, "edited");
+    expect(events.filter((event) => event.kind === "turn.queued").at(-1)?.payload).toMatchObject({ turn: { queuedInput: { text: "edited" } } });
+    expect(latestQueue()?.every((turn) => turn.queuedInput === undefined)).toBe(true);
+    await host.reorderTurn(owner, second.turn.id, "up");
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([second.turn.id, first.turn.id]);
+    await host.cancelTurn(owner, first.turn.id);
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([second.turn.id]);
+    busy = false; host.kick("s1");
+    await vi.waitFor(() => expect(runtime.prompts.map((request) => request.content)).toEqual(["two"]));
+    expect(latestQueue()).toEqual([]);
+  });
   it("prioritizes a queued turn, reports queue changes, and respects runtime busy state", async () => {
     const changes: Array<{ sessionId: string; ids: string[] }> = [];
     const runtime = new FakeRuntime();

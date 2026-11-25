@@ -23,8 +23,9 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}};
  ${section('function normalizeMessage(','function formatElapsed(')}
  ${section('const selectedSessionSync=','const eventDelivery=')}
+ ${section('const submittedPrompts=','function updateQueuedTurn(')}
  ${section('function applySelectedSnapshot(','function projectLabelFor(')}
- return {sync:force=>reconcileSelectedSession(force),state:()=>({transcript,turnState,activeTurnId,currentSubscription}),event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
+ return {sync:force=>reconcileSelectedSession(force),state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns}),event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
  `)(transport);
 }
 afterEach(()=>vi.useRealTimers());
@@ -70,6 +71,11 @@ describe('mobile event delivery recovery',()=>{
   const api=recoveryHarness(async method=>{calls.push(method);return method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{cursor:{epoch:'e',sequence:20},activeTurn:{id:'new-turn',status:'running',startedAt},items:[{id:'old-tool',itemType:'tool',turnId:'old-turn',status:'completed',content:{role:'tool',text:'done',toolStatus:'success'}},{id:'new-user',itemType:'user_message',turnId:'new-turn',content:{role:'user',text:'new'}}]}}:{subscriptionId:'new-sub'}});
   await api.sync(true);const state=api.state();expect(state.activeTurnId).toBe('new-turn');expect(state.turnState.startedAt).toBe(Date.parse(startedAt));expect(state.transcript.get('old-tool').toolStatus).toBe('success');expect(state.transcript.has('new-user')).toBe(true);
   expect(calls).toEqual(['session/attach','events/subscribe','events/unsubscribe']);
+ });
+ it('recovers a desktop queue while keeping the active turn running',async()=>{
+  const queued={id:'queued',status:'queued',queuedInput:{text:'改完提交推送一版'}};
+  const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{activeTurn:{id:'active',status:'running',startedAt:'2026-11-25T00:00:00Z'},queuedTurns:[queued],items:[]}}:{subscriptionId:'new-sub'});
+  await api.sync(true);expect(api.state().queuedTurns).toEqual([queued]);expect(api.state().turnState.active).toBe(true);expect(api.state().activeTurnId).toBe('active');
  });
  it('stops stale timers when desktop is already idle',async()=>{
   const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'idle'},snapshot:{items:[]}}:{subscriptionId:'new-sub'});await api.sync(true);

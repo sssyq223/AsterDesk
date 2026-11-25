@@ -352,6 +352,15 @@ binding may choose its native status and serialization, but it must preserve:
 - SSH session drop and restore while a remote turn is running;
 - host restart while a turn is running and turns are queued, verifying that
   the persisted queue is restored and held;
+- with a phone already viewing a running desktop session, enqueue, edit,
+  reorder, cancel and dispatch desktop prompts; the phone queue updates without
+  leaving the chat, including clearing the last row;
+- lose a phone `turn/start` response after Host admission, then background and
+  resume/reconnect the phone; recovery shows one queued prompt, removes only
+  its unchanged failure-restored draft, and keeps the active turn's stop action;
+- type a new draft or select another session while a send is pending; delayed
+  success/failure must preserve the new draft and attachments and remain scoped
+  to the original session;
 - relayed tool execution and terminal streaming across an SSH drop;
 - bootstrap download with a valid and a tampered checksum;
 - the integration adapter against a webhook sink and a long-polling bot

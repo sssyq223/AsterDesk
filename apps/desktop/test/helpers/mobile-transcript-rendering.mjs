@@ -541,8 +541,10 @@ async function assertMobileQueueActions(script) {
     const currentSession='test-session',activeTurnId='active-turn',transcript=new Map(messages.map(message=>[message.id,message])),$=()=>stack;
     let queuedTurns=[initial],renderCount=0;
     const syncComposerInset=()=>{},renderTranscript=()=>renderCount++,showToast=value=>notices.push(value);
-    ${mobileSection(script, "function updateQueuedTurn(", "function interactionKey(")}
-    return {renderQueue,moveQueueTurn,setQueue:turns=>{queuedTurns=turns;renderQueue()},messages:()=>[...transcript.values()],renderCount:()=>renderCount};
+    const selectedSessionSync={revision:0};
+    ${mobileSection(script, "const submittedPrompts=", "function interactionKey(")}
+    ${mobileSection(script, "function handleSessionEvent(", "function rpc(")}
+    return {renderQueue,moveQueueTurn,receive:handleSessionEvent,setQueue:turns=>{queuedTurns=turns;renderQueue()},messages:()=>[...transcript.values()],renderCount:()=>renderCount};
   `)(document, stack, async (method, payload) => {
     calls.push([method, payload]);
     if (method === "turn/edit") {
@@ -592,6 +594,17 @@ async function assertMobileQueueActions(script) {
   assert.deepEqual(calls, []);
   assert.deepEqual(notices, ["已取消排队消息"]);
   assert.ok(api.renderCount() >= 3, "editing, sending now, and cancellation refresh the transcript");
+  const receiveQueue = turns => api.receive({ scope: "session", sessionId: "test-session", kind: "session.changed", payload: { queuedTurns: turns } });
+  receiveQueue([queued, second]);
+  assert.equal(stack.hidden, false, "desktop queue additions render without a session reattach");
+  assert.deepEqual(queueProps.items.map(item => item.id), ["queued", "second"]);
+  receiveQueue([second, edited]);
+  assert.deepEqual(queueProps.items.map(item => item.id), ["second", "queued"]);
+  assert.equal(queueProps.items[1].summary, "[附件] EDITED QUESTION");
+  api.receive({ scope: "session", sessionId: "other", kind: "session.changed", payload: { queuedTurns: [] } });
+  assert.equal(queueProps.items.length, 2, "another session cannot replace this queue");
+  receiveQueue([]);
+  assert.equal(stack.hidden, true, "desktop dispatch or cancellation hides the emptied queue");
 }
 
 function assertMobileSidebarSwipe(script) {

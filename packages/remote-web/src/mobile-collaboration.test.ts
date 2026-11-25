@@ -140,6 +140,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},clearInterval=()=>{};
     ${section("function envelopeTime(", "function updateElapsed(", source)}
     ${section("function positionCompactionMessages(", "function startCompaction(", source)}
+    ${section("const submittedPrompts=", "function updateQueuedTurn(", source)}
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("async function completeHistoryTurn(", "async function loadOlderHistory(", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}

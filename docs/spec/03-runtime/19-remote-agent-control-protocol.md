@@ -415,6 +415,21 @@ late-attaching client render open requests that were raised before it
 subscribed. A snapshot is valid only together with its `cursor` and
 `revision`.
 
+Every Host queue mutation, including desktop IPC admission, editing, reordering,
+cancellation and dispatch, publishes a durable session-scope `session.changed`
+with `{ sessionId, queuedTurns: Turn[] }`. This ordered metadata array omits
+`queuedInput`; single-turn events and snapshots provide prompt content, which
+the client retains by turn ID. The array replaces queue membership and delivery
+order; an empty array clears it. Host-scope `session.changed` continues to
+invalidate the session catalogue. A queue update must not restore composer text
+or change the active turn. On reconnect, the snapshot supplies the full queue.
+
+The mobile composer associates each pending submission with its session and
+idempotency key. A late response must not update another selection or clear
+subsequent input/attachments. If a lost response temporarily restores a failed
+submission as a draft, a queue event or recovery snapshot confirming that key
+removes only that unchanged restored draft, preserving later user edits.
+
 ### 5.5 Approval and input request
 
 Approval decisions are a superset of the local vocabulary, never a

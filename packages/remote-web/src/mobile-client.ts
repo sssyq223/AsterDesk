@@ -556,9 +556,10 @@ function renderMobilePreferences(){document.querySelectorAll('[data-mobile-pref]
 function updateMobilePreference(key,value){mobilePreferences={...mobilePreferences,[key]:value};applyMobilePreferences();persistMobilePreferences();renderMobilePreferences();if(key==='expandTools')renderTranscript()}
 function setMobileSettingsOpen(open){setView(open?'settings':'list')}
 applyMobilePreferences();
+const draftVersions=new Map();
 function draftKey(sessionId){return DRAFT_KEY_PREFIX+sessionId}
 function loadDraft(sessionId){try{return localStorage.getItem(draftKey(sessionId))||''}catch{return ''}}
-function saveDraft(sessionId,value){if(!sessionId)return;try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
+function saveDraft(sessionId,value){if(!sessionId)return;if(loadDraft(sessionId)!==(value||''))draftVersions.set(sessionId,(draftVersions.get(sessionId)||0)+1);try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
 function saveCurrentDraft(){saveDraft(currentSession||NEW_CONVERSATION_DRAFT,$('#prompt').value)}
 function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='0px';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
 function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;const root=scrollRoot(),top=root.scrollTop,height=Math.ceil(composer.getBoundingClientRect().height),previous=document.documentElement.style.getPropertyValue('--composer-height');if(previous===height+'px'){scrollIfPinned(followTranscriptBottom);return;}const pinned=followTranscriptBottom&&!manualTranscriptScroll;document.documentElement.style.setProperty('--composer-height',height+'px');if(pinned)scrollIfPinned(true);else window.scrollTo(0,top)})}
@@ -698,8 +699,25 @@ async function loadOlderHistory(){
     }
   }
 }
+const submittedPrompts=new Map();
+function confirmSubmittedTurn(turn){
+ const submission=submittedPrompts.get(turn?.idempotencyKey);if(!submission)return;
+ submission.accepted=true;submittedPrompts.delete(submission.key);
+ if(currentSession===submission.sessionId){const message=transcript.get(submission.messageId);if(message){message.turnId=turn.id;message.status=turn.status==='queued'?'queued':'complete'}}
+ if(submission.restored&&draftVersions.get(submission.sessionId)===submission.restoredVersion&&loadDraft(submission.sessionId)===submission.value){
+  saveDraft(submission.sessionId,'');
+  if(currentSession===submission.sessionId&&$('#prompt').value===submission.value){applyDraft('');pendingAttachments=pendingAttachments.filter(item=>!submission.attachments.includes(item));renderPendingAttachments()}
+ }
+}
+function applyQueuedTurns(turns){
+ const previous=new Map(queuedTurns.map(turn=>[turn.id,turn]));
+ queuedTurns=turns.filter(turn=>turn.status==='queued').map(turn=>({...previous.get(turn.id),...turn}));
+ for(const turn of queuedTurns)confirmSubmittedTurn(turn);
+ renderQueue();
+}
 function updateQueuedTurn(turn){
   if(!turn?.id)return;
+  confirmSubmittedTurn(turn);
   const index=queuedTurns.findIndex(item=>item.id===turn.id);
   if(turn.status!=='queued'){if(index>=0)queuedTurns.splice(index,1)}
   else if(index>=0)queuedTurns[index]={...queuedTurns[index],...turn};
@@ -940,13 +958,14 @@ function handleSessionEvent(envelope){
   if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
+  if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
   const event=envelope.payload?.event;
   if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope)}
   if(envelope.kind==='approval.requested'){enqueueInteraction('approval',envelope.payload);return}
   if(envelope.kind==='approval.resolved'){removeInteraction('approval',envelope.payload?.approvalId||envelope.payload?.id);return}
   if(envelope.kind==='input.requested'){enqueueInteraction('input',envelope.payload);return}
   if(envelope.kind==='input.resolved'){removeInteraction('input',envelope.payload?.inputId||envelope.payload?.id);return}
-  if(envelope.kind==='turn.queued'){const turn=envelope.payload?.turn;if(turn)updateQueuedTurn(turn);else if(envelope.turnId)void call('turn/get',{turnId:envelope.turnId}).then(result=>updateQueuedTurn(result.turn)).catch(()=>{});return}
+  if(envelope.kind==='turn.queued'){const turn=envelope.payload?.turn;if(turn)updateQueuedTurn(turn);else if(envelope.turnId){const sessionId=currentSession,socket=ws,selection=sessionSelection;void call('turn/get',{turnId:envelope.turnId}).then(result=>{if(currentSession===sessionId&&ws===socket&&sessionSelection===selection)updateQueuedTurn(result.turn)}).catch(()=>{})}return}
   if(envelope.kind==='turn.started'){
     const turnId=envelope.turnId||event?.turnId||activeTurnId;removeQueuedTurn(turnId);
     for(const message of transcript.values())if(message.turnId===turnId&&message.status==='queued')message.status='complete';
@@ -1105,7 +1124,9 @@ function applySelectedSnapshot(attached,preserveHistory=false){
  // the draft in place; stale local streaming rows must not overwrite its results.
  transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false):restored;
  if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore}
- queuedTurns=[...(snapshot.queuedTurns||[])].filter(turn=>turn.status==='queued');
+ applyQueuedTurns(snapshot.queuedTurns||[]);
+ if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);
+ for(const message of restored.values())if(message.role==='user')confirmSubmittedTurn({idempotencyKey:'mobile-'+message.id,id:message.turnId,status:message.status==='queued'?'queued':'completed'});
  pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==currentSession);
  for(const request of snapshot.pendingApprovals||[])enqueueInteraction('approval',request);
  for(const request of snapshot.pendingInputs||[])enqueueInteraction('input',request);
@@ -1232,24 +1253,36 @@ $('#send').onclick=async()=>{
   if(!value&&!attachments.length)return;
   if(creatingConversation)return;
   if(!currentSession&&!await prepareConversation(value))return;
-  const wasActive=turnState.active,firstRequest=isFirstConversationRequest();
+  const wasActive=turnState.active,firstRequest=isFirstConversationRequest(),sessionId=currentSession,selection=sessionSelection;
+  const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
   const optimistic=normalizeMessage({id:mobileUuid(),role:'user',content:value,attachments:attachments.map(item=>({id:item.id,name:item.name,kind:item.mimeType?.startsWith('image/')?'image':'file'})),createdAt:new Date().toISOString(),status:'complete'});
+  const submission={key:'mobile-'+optimistic.id,messageId:optimistic.id,sessionId,value,attachments,accepted:false,restored:false,restoredVersion:0};submittedPrompts.set(submission.key,submission);
+  while(submittedPrompts.size>64)submittedPrompts.delete(submittedPrompts.keys().next().value);
   if(!wasActive){if(firstRequest)beginSubmittedReading(optimistic.id);else resetSubmittedReading()}else optimistic.status='queued';
-  upsertMessage(optimistic);renderTranscript();applyDraft('');saveDraft(currentSession,'');
+  upsertMessage(optimistic);renderTranscript();applyDraft('');saveDraft(sessionId,'');
+  pendingAttachments=[];renderPendingAttachments();
   if(!wasActive){startTimer(Date.now());if(!firstRequest)scrollToLatest()}
   try{
-    const result=await call('turn/start',{sessionId:currentSession,idempotencyKey:'mobile-'+optimistic.id,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:'mobile-'+optimistic.id}});
+    const result=await call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
+    submission.accepted=true;submittedPrompts.delete(submission.key);
+    if(!isCurrent())return;
     const turn=result.turn||{};optimistic.turnId=turn.id;optimistic.status=turn.status==='queued'?'queued':'complete';upsertMessage({...optimistic});
     if(turn.status==='queued'){
       if(!wasActive)resetSubmittedReading();
       updateQueuedTurn(turn);
-      if(!wasActive){turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};activeTurnId=null;clearInterval(timerHandle)}
+      if(!wasActive&&!activeTurnId){turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle)}
     }else activeTurnId=turn.id||activeTurnId;
-    pendingAttachments=[];renderPendingAttachments();renderTranscript();
+    renderTranscript();
   }catch(error){
+    if(submission.accepted)return;
+    if(!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
+      saveDraft(sessionId,value);submission.restored=true;submission.restoredVersion=draftVersions.get(sessionId);
+      if(currentSession===sessionId){applyDraft(value);pendingAttachments=[...attachments,...pendingAttachments];renderPendingAttachments()}
+    }
+    if(!isCurrent())return;
     if(!wasActive)resetSubmittedReading();
     optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',Date.now());else renderTranscript();
-    applyDraft(value);saveDraft(currentSession,value);showToast(error instanceof Error?error.message:String(error))
+    showToast(error instanceof Error?error.message:String(error))
   }
 };
 $('#attach').onclick=()=>$('#attachmentInput').click();$('#attachmentInput').onchange=event=>void uploadFiles(event.target.files||[]);
