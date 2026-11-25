@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MobileSubagents } from "../browser/subagents.js";
 import { projectMobileActivityParts } from "../browser/activity-parts.js";
 import { mobileClientHtml } from "./mobile-client.js";
+import { applyMessageUpdate, isUserQueuedPrompt, sessionMessageDisplayText } from "@asterdesk/shared";
 
 const task = { id: "task", role: "tool", toolCallId: "call", toolName: "functions.Task", toolStatus: "success", createdAt: new Date(1000).toISOString(), toolArgs: { agent: "explorer", description: "Check mobile UI", task: "Investigate" }, toolResult: { details: { delegationId: "d1", agent: "explorer", status: "running", startedAt: 1000 } } };
 function render(messages = [task], active = true, now = 78000) {
@@ -57,3 +58,30 @@ describe("mobile subagent presentation", () => {
     expect(groups[0].responses.map((message: { id: string }) => message.id)).toEqual(["task", "child"]);
   });
 });
+  it.each(["lan", "relay"] as const)("keeps fixer reports out of the parent transcript during compaction (%s)", (mode) => {
+    const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }).match(/<script>([\s\S]*)<\/script>/)![1];
+    const part = (start: string, end: string) => script.slice(script.indexOf(start), script.indexOf(end, script.indexOf(start)));
+    const api = new Function("isUserQueuedPrompt", "sessionMessageDisplayText", "applyMessageUpdate", `
+      const transcript=new Map();let hasMoreHistory=false,turnState={active:true,visibleEndedAt:0};
+      const text=value=>value==null?'':String(value);
+      ${part('function messageText(', 'function formatElapsed(')}
+      ${part('function groupTranscriptTurns(', 'function turnProcessMetrics(')}
+      ${part('function applyMessageEvent(', 'function applyProviderReconnect(')}
+      return {normalizeItem,groupAssistantTurns:groupTranscriptTurns,applyMessageEvent,transcript};
+    `)(isUserQueuedPrompt, sessionMessageDisplayText, applyMessageUpdate);
+    const report = "<summary>Replaced the whole-history read/rewrite in sessions::delete_message</summary><changes>backend changes</changes>";
+    const request = { id: "request", role: "user", text: "修复删除" };
+    const parent = { id: "parent", role: "assistant", text: "正在检查压缩边界" };
+    const child = api.normalizeItem({ id: "child", itemType: "message", status: "streaming", parentToolCallId: "call", agentName: "fixer", turnId: "turn", content: { id: "child", role: "assistant", content: report } });
+    expect(child).toMatchObject({ parentToolCallId: "call", agentName: "fixer", turnId: "turn" });
+    const compacting = api.normalizeItem({ id: "compact", itemType: "compaction", status: "streaming", content: { type: "compaction_start" } });
+    expect(compacting).toMatchObject({ role: "compaction", text: "正在压缩上下文…" });
+    const groups = api.groupAssistantTurns([request, task, parent, child, compacting]);
+    expect(projectMobileActivityParts(groups[0].responses, true).filter((part) => part.kind === "message").map((part) => part.message.text)).toEqual([parent.text, compacting.text]);
+    const activity = projectMobileActivityParts([task, child], true);
+    expect(activity).toEqual([{ kind: "activity", items: [{ kind: "tool", message: task }] }]);
+    api.applyMessageEvent({ type: "message_start", message: { id: "live-child", role: "assistant", content: report } }, "streaming", { parentToolCallId: "call", agentName: "fixer", turnId: "turn" });
+    expect(api.transcript.get("live-child")).toMatchObject({ parentToolCallId: "call", text: report });
+    expect(projectMobileActivityParts(api.groupAssistantTurns([request, task, parent, api.transcript.get("live-child"), compacting])[0].responses, true).filter((part) => part.kind === "message").some((part) => part.message.text?.includes("<summary>"))).toBe(false);
+    expect(api.groupAssistantTurns([request, { ...parent, text: "正常回复中的 <summary> 示例" }])[0].responses[0].text).toContain("<summary>");
+  });
