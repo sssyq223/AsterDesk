@@ -123,7 +123,7 @@ function ToolDetails({ message, props }: { message: Message; props: Props }) {
    header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}{message.displayTruncated ? <MessageDetail messageId={message.id} read={props.readMessageChunk} /> : null}</> : undefined} />;
 }
-function Activity({ items, liveThought, props, messages, active }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props; messages: Message[]; active: boolean }) {
+function Activity({ items, liveThought, props, messages, active, live }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props; messages: Message[]; active: boolean; live: boolean }) {
  const [open, setOpen] = useState(props.expandTools);
  const delegates = items.filter(item => item.kind === 'tool' && isDelegationStartTool(item.message.toolName));
  if (delegates.length) {
@@ -131,14 +131,14 @@ function Activity({ items, liveThought, props, messages, active }: { items: Mobi
   return <><MobileSubagents tasks={delegates.map(item => item.message)} messages={messages} active={active}
    clock={{subscribe:subscribeTranscriptClock,now:getTranscriptClock}} modelLabel={props.modelLabel}
    renderMessages={(children, childActive) => <Parts messages={children} props={{...props,compactMessages:true}} active={childActive} />} />
-   {ordinary.length ? <Activity items={ordinary} liveThought={liveThought} props={props} messages={messages} active={active} /> : null}</>;
+   {ordinary.length ? <Activity items={ordinary} liveThought={liveThought} props={props} messages={messages} active={active} live={live} /> : null}</>;
  }
  const tools = items.filter(item => item.kind === 'tool');
  const showThinking = props.showThinking === true;
  const preview = liveThought?.thinking ? <ThinkingPreview source={latestThinkingPreviewLine(liveThought.thinking)} /> : null;
  if (!tools.length) return showThinking ? <>{items.map(item => <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} />)}</>
   : preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null;
- const { running, headerTool, label } = mobileToolActivityPresentation(tools.map(item => item.message));
+ const { running, headerTool, label } = mobileToolActivityPresentation(tools.map(item => item.message), live);
  return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
   header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={headerTool ? { toolName: headerTool.toolName, toolArgs: headerTool.toolArgs } : undefined} /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
   {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} props={props} />
@@ -147,8 +147,9 @@ function Activity({ items, liveThought, props, messages, active }: { items: Mobi
  </ActivityGroupView>;
 }
 function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
- return <>{projectMobileActivityParts(messages, active).map(part => part.kind === 'activity'
-  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} /></div>
+ const parts = projectMobileActivityParts(messages, active);
+ return <>{parts.map((part, index) => part.kind === 'activity'
+  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} live={active && index === parts.length - 1} /></div>
   : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {

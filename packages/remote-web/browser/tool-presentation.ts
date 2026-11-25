@@ -70,15 +70,14 @@ export function mobileToolPresentation(message: ToolMessage, showPurpose = true)
   return { label, summary, running };
 }
 
-/** The live header follows one pending tool; settled batches summarize actions. */
-export function mobileToolActivityPresentation(messages: readonly ToolMessage[]) {
+/** Pending tools own the live header; only a settled multi-call batch uses a wrench. */
+export function mobileToolActivityPresentation(messages: readonly ToolMessage[], live = false) {
   const current = [...messages].reverse().find(message => isToolRunning(message));
   const latest = messages[messages.length - 1];
-  const mixedActions = new Set(messages.map(message => getToolAction(message.toolName))).size > 1;
   const presentation = current ? mobileToolPresentation(current) : undefined;
   return {
     running: !!current,
-    headerTool: current || (mixedActions ? undefined : latest),
+    headerTool: current || (live || messages.length === 1 ? latest : undefined),
     label: presentation ? [presentation.label, presentation.summary].filter(Boolean).join(" · ")
       : [...new Set(messages.map(message => mobileToolPresentation(message, false).label))].join("、"),
   };
