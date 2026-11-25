@@ -16,6 +16,7 @@ function harness() {
  const envelopeTime=envelope=>Date.parse(envelope?.occurredAt)||Date.now();
  const selectedSessionSync={revision:0},text=v=>String(v??'');
  ${section('function messageText(', 'function formatElapsed(')}
+ ${section('function applyMessageEvent(', 'function applyProviderReconnect(')}
  ${section('const draftVersions=', 'function syncComposerInset(')}
  ${section('const submittedPrompts=', 'function queuedTurnCopy(')}
  ${section('function renderSubmitControl(', 'const PERMISSION_LABELS=')}
@@ -27,7 +28,7 @@ function harness() {
  const renderQueue=()=>renderSubmitControl(),renderTranscript=()=>renderSubmitControl(),renderPendingAttachments=()=>renderSubmitControl();
  const isFirstConversationRequest=()=>false,mobileUuid=()=>String(++sequence);
  ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
- const beginSubmittedReading=()=>{},resetSubmittedReading=()=>{},startTimer=()=>{turnState.active=true},scrollToLatest=()=>{},finishTimer=()=>{turnState.active=false},showToast=()=>{};
+ const placements=[];const beginSubmittedReading=(...args)=>placements.push(args),resetSubmittedReading=()=>{},startTimer=()=>{turnState.active=true},scrollToLatest=()=>{},finishTimer=()=>{turnState.active=false},showToast=()=>{};
  let sequence=0,resolve,reject;
  const call=()=>new Promise((done,fail)=>{resolve=done;reject=fail});
  ${section("$('#send').onclick=", "$('#attach').onclick=")}
@@ -40,15 +41,28 @@ function harness() {
   event:turns=>handleSessionEvent({scope:'session',sessionId:currentSession,kind:'session.changed',payload:{queuedTurns:turns}}),
   foreign:()=>handleSessionEvent({scope:'session',sessionId:'other',kind:'session.changed',payload:{queuedTurns:[]}}),
   queued:turn=>handleSessionEvent({scope:'session',sessionId:currentSession,kind:'turn.queued',payload:{turn}}),
+  idle:()=>{turnState.active=false;activeTurnId=null},
+  started:turnId=>handleSessionEvent({scope:'session',sessionId:currentSession,kind:'turn.started',turnId}),
+  message:message=>applyMessageEvent({type:'message_end',message},'complete',{turnId:message.turnId}),
   edit:value=>{prompt.value=value;saveCurrentDraft();renderSubmitControl()},
   attach:id=>pendingAttachments.push({id,name:id}),
   switchSession:()=>{saveCurrentDraft();currentSession='other';sessionSelection++;transcript=new Map();applyDraft('other draft');saveCurrentDraft()},
-  state:()=>({draft:prompt.value,saved:loadDraft('s'),other:loadDraft('other'),queue:queuedTurns,action:button.dataset.action,active:turnState.active,messages:[...transcript.values()],attachments:pendingAttachments})
+  state:()=>({draft:prompt.value,saved:loadDraft('s'),other:loadDraft('other'),queue:queuedTurns,action:button.dataset.action,active:turnState.active,placements,messages:[...transcript.values()],attachments:pendingAttachments})
  };
  `)();
 }
 const queued = { id: 'q', status: 'queued', idempotencyKey: 'mobile-1', queuedInput: { text: '改完提交推送一版' } };
 describe('mobile live queue and send recovery', () => {
+ it('anchors an ordinary follow-up when sent and a queued request only when it starts', async () => {
+  const direct=harness();direct.idle();const pending=direct.send();
+  expect(direct.state().placements).toEqual([['1']]);direct.resolve({turn:{id:'direct',status:'running'}});await pending;
+  const queue=harness(),waiting=queue.send();expect(queue.state().placements).toEqual([]);
+  queue.resolve({turn:queued});await waiting;expect(queue.state().placements).toEqual([]);
+  queue.message({id:'1',role:'user',turnId:'q',content:'改完提交推送一版'});
+  expect(queue.state().messages[0].status).toBe('queued');expect(queue.state().placements).toEqual([]);
+  queue.started('q');expect(queue.state().placements).toEqual([['1',false]]);
+  queue.started('q');expect(queue.state().placements).toHaveLength(1);
+ });
  it('applies desktop additions, edits, reorder and removal without changing the draft or running control', () => {
   const api=harness();api.edit('');api.event([queued]);
   expect(api.state()).toMatchObject({queue:[queued],draft:'',action:'stop',active:true});

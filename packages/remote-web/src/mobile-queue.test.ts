@@ -12,10 +12,11 @@ function queueHarness(transport: (method: string, params: any) => Promise<any>) 
  return new Function("call", `const text=v=>String(v??'');${normalizers};
  let currentSession='s',activeTurnId='active',queueBusy=false,queuedTurns=[{id:'q',status:'queued'}];
  let transcript=new Map([['q-message',normalizeMessage({id:'q-message',role:'user',content:'Queued question',turnId:'q',status:'queued'})]]);
+ const placements=[];const beginSubmittedReading=(...args)=>placements.push(args);
  const renderQueue=()=>{},renderTranscript=()=>{},showToast=()=>{};
  ${section('const submittedPrompts=', 'function queuedTurnCopy(')}
  ${section('async function sendQueuedTurnNow(', 'let queueBusy=')}
- return {send:()=>sendQueuedTurnNow({id:'q'}),cancel:()=>cancelQueuedTurn({id:'q'}),switch:()=>{currentSession='other';transcript.clear()},state:()=>({queueBusy,queuedTurns,messages:[...transcript.values()].filter(visibleMessage)})};`)(transport);
+ return {send:()=>sendQueuedTurnNow({id:'q'}),cancel:()=>cancelQueuedTurn({id:'q'}),switch:()=>{currentSession='other';transcript.clear()},state:()=>({queueBusy,queuedTurns,placements,messages:[...transcript.values()].filter(visibleMessage)})};`)(transport);
 }
 describe("mobile queue delivery", () => {
  it("keeps pending queue records out of the transcript and prevents duplicate send", async () => {
@@ -26,11 +27,13 @@ describe("mobile queue delivery", () => {
   resolve({ turn: { id: "q", status: "completed", delivery: "steered" } }); await pending;
   expect(api.state().queuedTurns).toEqual([]);
   expect(api.state().messages).toMatchObject([{ id: "q-message", steering: true, turnId: "active", status: "sent" }]);
+  expect(api.state().placements).toEqual([['q-message', true]]);
   expect(api.state().queueBusy).toBe(false);
  });
  it("retains queued receipts and ignores receipts after switching sessions", async () => {
   const api = queueHarness(async () => ({ turn: { id: "q", status: "queued", delivery: "queued" } }));
   await api.send(); expect(api.state().messages).toEqual([]); expect(api.state().queuedTurns).toHaveLength(1);
+  expect(api.state().placements).toEqual([]);
   let resolve!: (value: any) => void;
   const late = queueHarness(async () => new Promise(done => resolve = done)); const pending = late.send(); late.switch();
   resolve({ turn: { id: "q", status: "completed", delivery: "steered" } }); await pending;

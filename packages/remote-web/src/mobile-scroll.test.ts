@@ -7,17 +7,18 @@ function section(start: string, end: string) {
   if (first < 0 || last < first) throw new Error(`Missing mobile runtime section: ${start}`);
   return script.slice(first, last);
 }
-function fixture() {
-  let top = 0, tail = 1100, composerHeight = 160;
+function fixture(options: { promptTop?: number; tail?: number } = {}) {
+  let top = 0, tail = options.tail ?? 1100, composerHeight = 160;
+  const promptTop = options.promptTop ?? 100;
   const frames: Array<() => void> = [], listeners = new Map<string, () => void>(), properties = new Map<string, string>();
-  const root = { get scrollTop() { return top; }, clientHeight: 844, get scrollHeight() { return tail + composerHeight + 16; } };
+  const root = { get scrollTop() { return top; }, clientHeight: 844, get scrollHeight() { return tail + composerHeight + 16 + (parseFloat(chat.style.paddingBottom) || 0); } };
   class Element {
     closest() { return null; }
   }
-  const row = { dataset: { messageId: 'prompt' }, getBoundingClientRect: () => ({ top: 100 - top }) };
+  const row = { dataset: { messageId: 'prompt' }, getBoundingClientRect: () => ({ top: promptTop - top }) };
   const chat = { style: { paddingBottom: '' }, lastElementChild: { getBoundingClientRect: () => ({ bottom: tail - top }) }, querySelectorAll: () => [row] };
   const composer = { hidden: false, getBoundingClientRect: () => ({ top: 844 - composerHeight, height: composerHeight }) };
-  const nodes: Record<string, unknown> = { '#chat': chat, '#composer': composer, '.conversation-head': { getBoundingClientRect: () => ({ bottom: 100 - top }) } };
+  const nodes: Record<string, unknown> = { '#chat': chat, '#composer': composer, '.conversation-head': { getBoundingClientRect: () => ({ bottom: 100 }) } };
   const window = {
     innerHeight: 844,
     scrollTo: (_x: number, y: number) => { top = Math.max(0, y); },
@@ -74,5 +75,20 @@ describe('mobile transcript tail following uses the actual shipped runtime', () 
   it('releases the submitted reading anchor before a reply can cross the queue boundary', () => {
     const f = fixture(); f.api.begin('prompt'); f.api.scroll(false); f.flush();
     expect(f.api.state().reading).toBeNull(); expect(f.chat.style.paddingBottom).toBe(''); expect(f.gap()).toBe(16);
+  });
+  it('places a new request at the reading top and lets streamed replies consume its reserve', () => {
+    const f = fixture({ promptTop: 600, tail: 660 }); f.api.begin('prompt'); f.api.scroll(false); f.flush();
+    expect(f.top()).toBe(484); expect(f.api.state().reserve).toBeGreaterThan(0);
+    f.grow(250); f.api.scroll(false); f.flush(); expect(f.top()).toBe(484);
+    f.grow(400); f.api.scroll(false); f.flush(); expect(f.api.state().reading).toBeNull(); expect(f.gap()).toBe(16);
+  });
+  it('places guidance in the 20 percent reading band instead of at the top', () => {
+    const f = fixture({ promptTop: 600, tail: 660 }); f.api.begin('prompt', true); f.api.scroll(false); f.flush();
+    expect(600 - f.top()).toBeCloseTo(116 + (684 - 116) * 0.2); expect(f.api.state().reading.steering).toBe(true);
+    f.resize(300); f.flush(); expect(600 - f.top()).toBeCloseTo(116 + (544 - 116) * 0.2);
+  });
+  it('preserves manual reading while a submitted prompt still has blank space', () => {
+    const f = fixture({ promptTop: 600, tail: 660 }); f.api.begin('prompt'); f.api.scroll(false); f.flush();
+    f.api.release(); f.move(200); f.grow(100); f.api.scroll(true); f.flush(); expect(f.top()).toBe(200);
   });
 });

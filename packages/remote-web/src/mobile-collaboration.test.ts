@@ -58,7 +58,7 @@ describe("shared mobile collaboration presentation", () => {
   }
 
   it("history and live events retain the same provenance and replay without duplicate messages", () => {
-    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(),hasMoreHistory=false; ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
+    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(),hasMoreHistory=false,queuedTurns=[],activeTurnId=null,beginSubmittedReading=()=>{throw Error('A session callback must not move the reading position')}; ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
     const message = { id: "callback", role: "user", content: JSON.stringify(report), sessionMessage: origin };
     const history = api.normalizeItem({ id: message.id, itemType: "user_message", content: message });
     api.upsertMessage(history);

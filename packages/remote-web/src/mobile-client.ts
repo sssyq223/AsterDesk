@@ -602,13 +602,14 @@ function upsertMessage(message){if(!storableMessage(message))return;const previo
 function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
 let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false,followTranscriptBottom=true;
 function resetSubmittedReading(){submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
-function beginSubmittedReading(messageId){resetSubmittedReading();followTranscriptBottom=true;submittedReading={sessionId:currentSession,messageId,basePadding:parseFloat(getComputedStyle($('#chat')).paddingBottom)||0}}
+function beginSubmittedReading(messageId,steering=false){resetSubmittedReading();followTranscriptBottom=true;submittedReading={sessionId:currentSession,messageId,steering,basePadding:parseFloat(getComputedStyle($('#chat')).paddingBottom)||0}}
 function positionSubmittedReading(settle=true){
  const reading=submittedReading;if(!reading||manualTranscriptScroll||reading.sessionId!==currentSession)return false;
  const chat=$('#chat'),row=[...chat.querySelectorAll('[data-message-id]')].find(element=>element.dataset.messageId===reading.messageId);if(!row)return false;
- const root=scrollRoot(),header=$('.conversation-head'),readingTop=(header?.getBoundingClientRect().bottom||0)+16;
+ const root=scrollRoot(),header=$('.conversation-head'),composer=$('#composer'),last=chat.lastElementChild;
+ const visibleTop=(header?.getBoundingClientRect().bottom||0)+16,visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;
+ const readingTop=visibleTop+(reading.steering?Math.max(0,visibleBottom-visibleTop)*0.2:0);
  const target=Math.max(0,root.scrollTop+row.getBoundingClientRect().top-readingTop),naturalHeight=root.scrollHeight-submittedReserve;
- const composer=$('#composer'),last=chat.lastElementChild;
  // The initial prompt anchor must yield before the reply runs behind the input/queue.
  if(composer&&!composer.hidden&&last&&last.getBoundingClientRect().bottom+root.scrollTop-target>composer.getBoundingClientRect().top-16){resetSubmittedReading();scrollToLatest();return true}
  submittedReserve=Math.max(0,target+root.clientHeight-naturalHeight);chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';
@@ -746,6 +747,7 @@ async function sendQueuedTurnNow(turn){
       if(result.turn.delivery!=='queued')for(const message of transcript.values())if(message.role==='user'&&message.turnId===turn.id){
         message.status='sent';
         if(result.turn.delivery==='steered'){message.steering=true;message.turnId=expectedTurnId||message.turnId}
+        beginSubmittedReading(message.id,message.steering===true);
       }
     }
     renderTranscript();
@@ -929,7 +931,13 @@ function trackVisibleTurnBoundary(event,envelope){if(!turnState.active||!event)r
 function applyMessageEvent(event,status,envelope={}){
  if(!event)return;
  const attribution={...(envelope.parentToolCallId?{parentToolCallId:envelope.parentToolCallId}:{}),...(envelope.agentName?{agentName:envelope.agentName}:{}),...(envelope.turnId?{turnId:envelope.turnId}:{})};
- if(event.type==='message_start'||event.type==='message_end'){upsertMessage(normalizeMessage({...event.message,...attribution},{status}));return}
+ if(event.type==='message_start'||event.type==='message_end'){
+  const previous=transcript.get(event.message?.id),message=normalizeMessage({...event.message,...attribution},{...previous,status});
+  if(message.role==='user'&&!message.steering&&queuedTurns.some(turn=>turn.id===message.turnId))message.status='queued';
+  upsertMessage(message);
+  if(message.role==='user'&&!message.parentToolCallId&&!message.sessionMessage&&message.status!=='queued'&&(!activeTurnId||message.turnId===activeTurnId)&&!queuedTurns.some(turn=>turn.id===message.turnId)&&(!previous||previous.status==='queued'))beginSubmittedReading(message.id,message.steering===true);
+  return
+ }
  if(event.type==='message_update'){const previous=transcript.get(event.message.id);const seed=previous?{...previous,content:previous.text}:undefined;const message=applyMessageUpdate(seed,event);upsertMessage(normalizeMessage({...message,...attribution,status:'streaming'}));return}
  if(event.type==='tool_start'){upsertMessage(normalizeMessage({id:event.toolCallId,role:'tool',toolCallId:event.toolCallId,toolName:event.toolName,toolArgs:event.args,toolStatus:'running',status:'streaming',...attribution}));return}
  if(event.type==='tool_update'||event.type==='tool_end'){
@@ -989,8 +997,9 @@ function handleSessionEvent(envelope){
   if(envelope.kind==='turn.queued'){const turn=envelope.payload?.turn;if(turn)updateQueuedTurn(turn);else if(envelope.turnId){const sessionId=currentSession,socket=ws,selection=sessionSelection;void call('turn/get',{turnId:envelope.turnId}).then(result=>{if(currentSession===sessionId&&ws===socket&&sessionSelection===selection)updateQueuedTurn(result.turn)}).catch(()=>{})}return}
   if(envelope.kind==='turn.started'){
     const turnId=envelope.turnId||event?.turnId||activeTurnId;removeQueuedTurn(turnId);
-    for(const message of transcript.values())if(message.turnId===turnId&&message.status==='queued')message.status='complete';
-    const continuing=turnState.active&&activeTurnId===turnId;activeTurnId=turnId;if(!continuing)startTimer(envelopeTime(envelope));else renderTranscript();return
+    const continuing=turnState.active&&activeTurnId===turnId;
+    for(const message of transcript.values())if(message.turnId===turnId&&message.status==='queued'){message.status='complete';if(!continuing&&message.role==='user'&&!message.parentToolCallId)beginSubmittedReading(message.id,message.steering===true)}
+    activeTurnId=turnId;if(!continuing)startTimer(envelopeTime(envelope));else renderTranscript();return
   }
   if(['turn.completed','turn.interrupted','turn.canceled','turn.failed'].includes(envelope.kind)){
     removeQueuedTurn(envelope.turnId);
@@ -1278,15 +1287,15 @@ $('#send').onclick=async()=>{
   if(!value&&!attachments.length)return;
   if(creatingConversation)return;
   if(!currentSession&&!await prepareConversation(value))return;
-  const wasActive=turnState.active,firstRequest=isFirstConversationRequest(),sessionId=currentSession,selection=sessionSelection;
+  const wasActive=turnState.active,sessionId=currentSession,selection=sessionSelection;
   const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
   const optimistic=normalizeMessage({id:mobileUuid(),role:'user',content:value,attachments:attachments.map(item=>({id:item.id,name:item.name,kind:item.mimeType?.startsWith('image/')?'image':'file'})),createdAt:new Date().toISOString(),status:'complete'});
   const submission={key:'mobile-'+optimistic.id,messageId:optimistic.id,sessionId,value,attachments,accepted:false,restored:false,restoredVersion:0};submittedPrompts.set(submission.key,submission);
   while(submittedPrompts.size>64)submittedPrompts.delete(submittedPrompts.keys().next().value);
-  if(!wasActive){if(firstRequest)beginSubmittedReading(optimistic.id);else resetSubmittedReading()}else optimistic.status='queued';
+  if(!wasActive)beginSubmittedReading(optimistic.id);else optimistic.status='queued';
   upsertMessage(optimistic);renderTranscript();applyDraft('');saveDraft(sessionId,'');
   pendingAttachments=[];renderPendingAttachments();
-  if(!wasActive){startTimer(Date.now());if(!firstRequest)scrollToLatest()}
+  if(!wasActive)startTimer(Date.now());
   try{
     const result=await call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
     submission.accepted=true;submittedPrompts.delete(submission.key);
