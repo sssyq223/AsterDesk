@@ -49,6 +49,7 @@ import {
   getBrowserToolTitle,
   getSessionTaskAction,
   getProcessToolAction,
+  getBashTaskAction,
   getBrowserElementLabel,
   getToolAction,
   getToolSummary,
@@ -171,6 +172,8 @@ function activityToolLabel(message: ActivityItem["message"], running: boolean, t
   if (memory) return memory.label;
   const processAction = getProcessToolAction(message.toolName, message.toolArgs);
   if (processAction) return t(`chat.${running ? "processActionRunning" : "processAction"}.${processAction}`);
+  const bashTaskAction = getBashTaskAction(message.toolName, message.toolArgs);
+  if (bashTaskAction) return t(`chat.${running ? "bashTaskActionRunning" : "bashTaskAction"}.${bashTaskAction}`);
   const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
   if (sessionAction) return t(`chat.${running ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`);
   const browser = getBrowserToolAction(message.toolName, message.toolArgs);
