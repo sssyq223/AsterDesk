@@ -141,15 +141,14 @@ function HighlightedText({ path, content }: { path: string; content: string }) {
 
 type DirState = { entries: FsEntry[]; error?: boolean };
 
-// Module-level so a chat preview request fires once, not again on every
-// files-tab remount (the tab unmounts when another tool is selected).
-let handledFileRequestSeq = 0;
 
 export function FilesTab() {
   const { t } = useTranslation();
   const workspace = useAppStore((s) => s.workspace);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const fileReadSequence = useRef(0);
+  // Restored tabs reload their retained request after local file state is lost.
+  const handledFileRequestSeq = useRef(0);
   const fileRequest = useAppStore((s) => s.workPanelFileRequest);
   const root = workspace?.path ?? null;
 
@@ -170,6 +169,7 @@ export function FilesTab() {
     prevRoot.current = root;
     prevSessionId.current = activeSessionId;
     fileReadSequence.current++;
+    handledFileRequestSeq.current = 0;
 
     setDirs({});
     setExpanded(new Set());
@@ -230,18 +230,19 @@ export function FilesTab() {
   // scratch paths live outside the workspace tree.
   useEffect(() => {
     if (!fileRequest) return;
-    if (fileRequest.seq === handledFileRequestSeq) return;
+    if (fileRequest.seq === handledFileRequestSeq.current) return;
     const path = fileRequest.path;
     const isExternal =
       path.startsWith("attachments/") ||
       path.startsWith("/") ||
       /^[A-Za-z]:[\\/]/.test(path) ||
       path.startsWith("\\\\");
-    // Resolved scratch/attachment references do not need a workspace. Relative
-    // project paths still do; leave those requests unhandled until one exists.
-    if (!root && !isExternal) return;
-    handledFileRequestSeq = fileRequest.seq;
-    if (!isExternal) {
+    // Plan/Goal checkpoints are resolved by the host against their session,
+    // independently of the window's selected workspace.
+    const isCheckpoint = /^\.pi\/(?:plan|goal)\/[^/\\]+\.md$/.test(path);
+    if (!root && !isExternal && !isCheckpoint) return;
+    handledFileRequestSeq.current = fileRequest.seq;
+    if (!isExternal && !isCheckpoint) {
       const parts = path.split("/").slice(0, -1);
       const ancestors: string[] = [];
       let acc = "";
@@ -352,7 +353,7 @@ export function FilesTab() {
             className="icon-btn icon-btn-square"
             tooltip={t("panel.files.reveal")}
             ariaLabel={t("panel.files.reveal")}
-            onClick={() => void api.fsReveal(selected)}
+            onClick={() => void api.fsReveal(selected, activeSessionId ?? undefined)}
           >
             <IconExternal size={14} />
           </TooltipButton>
