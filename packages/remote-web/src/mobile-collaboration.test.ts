@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { groupHistoryTurns } from "../browser/history";
 import { mobileClientHtml } from "./mobile-client";
+import { connectionHarness } from "./test-support/mobile-connection-harness";
 
 // Execute the actual shipped browser functions, with only DOM/transport boundaries replaced.
 const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" }).match(/<script>([\s\S]*)<\/script>/)![1];
@@ -385,15 +386,14 @@ describe("snapshot and subscription recovery", () => {
 
   for (const view of ["chat", "list", "settings"]) {
     it(`reconnect restores the selected session while preserving ${view}`, async () => {
-      const restored: any[] = [], sockets: any[] = [];
-      class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
-      const api = new Function("WebSocket", "restore", "initialView", `let currentView=initialView,reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[],connectionReady=false,hasConnected=true;const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
-        const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
-        const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{currentView='chat'},setView=v=>{currentView=v},selectSession=async(session,element,options)=>{if(options.openView!==false)currentView='chat';restore({id:session.id,options})},clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
-        ${section("async function connect(){", "async function selectSession(")}; return {connect,view:()=>currentView};`)(Socket, (entry: any) => restored.push(entry), view);
-      const connected = api.connect(); await sockets[0].onopen(); await connected;
-      expect(restored).toEqual([{ id: "s", options: { openView: false } }]);
-      expect(api.view()).toBe(view);
+      const api = connectionHarness({ view });
+      try {
+        await api.connect();
+        expect(api.snapshots).toHaveLength(1);
+        expect(api.snapshots[0]).toMatchObject({ id: "s", preserve: true });
+        expect(api.view()).toBe(view);
+        expect(api.state().subscriptions).toBe(2);
+      } finally { api.dispose(); }
     });
   }
 });

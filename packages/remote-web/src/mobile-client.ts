@@ -1047,81 +1047,213 @@ function handleSessionEvent(envelope){
   if(envelope.kind==='item.completed'&&event?.type==='compaction_end'){finishCompaction(envelope,event);return}
   if(['item.started','item.delta','item.completed','tool.progress'].includes(envelope.kind)){clearProviderReconnectOnOutput(event,envelope);if(!envelope.parentToolCallId)trackVisibleTurnBoundary(event,envelope);applyMessageEvent(event,envelope.kind==='item.completed'?'complete':'streaming',envelope);renderTranscript()}
 }
-function rpc(socket,method,params={}){return new Promise((resolve,reject)=>{
-  if(socket.readyState!==WebSocket.OPEN)return reject(new Error('连接尚未就绪'));
+function rpc(socket,method,params={},timeoutMs=30000){return new Promise((resolve,reject)=>{
+  if(!socket||socket.readyState!==WebSocket.OPEN||navigator.onLine===false)return reject(new Error('连接尚未就绪'));
   const id=rpcId++;let timer;
   const finish=(callback,value)=>{clearTimeout(timer);pending.delete(id);callback(value)};
   const request={resolve:value=>finish(resolve,value),reject:error=>finish(reject,error),socket};
   pending.set(id,request);
-  if(['session/attach','session/history','events/subscribe'].includes(method))timer=setTimeout(()=>request.reject(new Error('加载超时，请检查连接后重试')),30000);
+  if(method!=='turn/start')timer=setTimeout(()=>request.reject(new Error('加载超时，请检查连接后重试')),timeoutMs);
   void sendSocket(socket,JSON.stringify({jsonrpc:'2.0',id,method,params})).catch(request.reject)
 })}
 function call(method,params={}){if(!ws)return Promise.reject(new Error('尚未连接'));return rpc(ws,method,params)}
 function rejectSocketPending(socket,reason){for(const [key,value] of pending){if(value.socket===socket){pending.delete(key);value.reject(reason)}}}
 async function subscribeHost(){if(hostSubscription)return;const socket=ws,result=await rpc(socket,'events/subscribe',{scope:'host'});if(socket!==ws)return;hostSubscription=result.subscriptionId;trackEventSubscription(socket,hostSubscription,'host')}
-async function connect(){
-  if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
-  if(ws&&ws.readyState<2)ws.close();
+async function connect(options={}){
+  clearConnectionRetry();
+  if(options.reauthorized){
+    connectionControl.cancel?.();
+    if(ws){const previous=ws;detachMobileSocket(previous);previous.close()}
+    connectionControl.generation++;connectionControl.promise=null;connectionControl.recovery=null;
+    connectionControl.blocked=false;connectionControl.attempt=0;
+  }
+  if(connectionControl.blocked)throw connectionAuthError();
+  if(connectionControl.promise)return connectionControl.promise;
+  if(document.hidden||navigator.onLine===false){setConnectionState('paused');throw new Error('网络不可用或页面在后台')}
+  if(connectionReady&&ws?.readyState===WebSocket.OPEN)return;
+  const generation=++connectionControl.generation;
+  const work=establishMobileConnection(generation);
+  connectionControl.promise=work;
+  try{return await work}
+  catch(error){
+    if(generation===connectionControl.generation){
+      if(error?.code==='DEVICE_AUTH_REQUIRED'){connectionControl.blocked=true;setConnectionState('auth')}
+      else setConnectionState(document.hidden||navigator.onLine===false?'paused':'unreachable');
+    }
+    throw error;
+  }finally{
+    if(connectionControl.promise===work){connectionControl.promise=null;connectionControl.cancel=null}
+    if(generation===connectionControl.generation&&!connectionReady)scheduleConnectionRetry();
+  }
+}
+// One owner for attempts, lifecycle probes and retry timers; never store credentials here.
+const connectionControl={generation:0,promise:null,recovery:null,cancel:null,attempt:0,blocked:false,state:'idle',lastProbeAt:0};
+function connectionAuthError(){return Object.assign(new Error(hasConnected?'需要重新配对':'尚未配对，请在设置中配对桌面'),{code:'DEVICE_AUTH_REQUIRED'})}
+function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
+function setConnectionState(state){
+  connectionControl.state=state;
+  const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
+  setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');
+  const retry=$('#settingsRetry'),hint=$('#settingsConnectionHint');
+  if(retry){retry.hidden=state==='ready'||state==='auth';retry.disabled=state==='connecting'||navigator.onLine===false}
+  if(hint){hint.hidden=state==='ready';hint.textContent=state==='auth'?'请使用桌面端当前的配对信息重新连接。':state==='paused'?'网络或页面恢复后会自动重连。':'将自动重试。请检查桌面是否开启、设备是否同网，以及桌面连接地址是否变化。'}
+  const recovery=$('#settingsRecovery');if(recovery)recovery.hidden=state==='ready';
+  globalThis.__asterdeskMobileDiagnostics?.record('connection-state',{generation:connectionControl.generation,state,attempt:connectionControl.attempt});
+  renderDisconnectedHome();
+}
+function scheduleConnectionRetry(){
+  if(reconnectTimer!==null||connectionControl.blocked||connectionReady||document.hidden||navigator.onLine===false)return;
+  const base=Math.min(15000,1500*2**Math.min(connectionControl.attempt++,4));
+  const delay=Math.min(15000,Math.round(base*(0.9+Math.random()*0.2)));
+  globalThis.__asterdeskMobileDiagnostics?.record('connection-retry',{generation:connectionControl.generation,attempt:connectionControl.attempt,delayMs:delay});
+  reconnectTimer=setTimeout(()=>{reconnectTimer=null;void connect().catch(()=>{})},delay);
+}
+async function checkDeviceSession(generation){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+  const cancel=()=>controller.abort();connectionControl.cancel=cancel;
+  try{
+    const response=await fetch('/v1/device-session',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    if(generation!==connectionControl.generation)throw new Error('连接已被替换');
+    if(response.status===401)throw connectionAuthError();
+    if(!response.ok)throw new Error('暂时无法确认桌面连接');
+    const result=await response.json();
+    if(result.authenticated!==true)throw new Error('桌面连接状态响应无效');
+  }finally{clearTimeout(timer);if(connectionControl.cancel===cancel)connectionControl.cancel=null}
+}
+function detachMobileSocket(socket){
+  if(ws!==socket)return;
+  saveCurrentDraft();connectionReady=false;ws=null;sessionSelection+=1;hostSubscription=null;currentSubscription=null;
+  clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();
+  rejectSocketPending(socket,new Error('连接已断开'));
+}
+async function restoreConnectionSession(socket,generation,sessionId,selection){
+  const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
+  const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true});
+  if(!isCurrent())return;
+  const {snapshot}=applySelectedSnapshot(attached,true);
+  const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId,...(snapshot.cursor?{after:snapshot.cursor}:{})});
+  if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
+  currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
+  $('#composer').hidden=false;renderQueue();renderInteractions();renderComposerControls();
+}
+async function establishMobileConnection(generation){
+  setConnectionState('connecting');
   if(TRANSPORT_MODE==='relay'){
     relayPair=relayPair||loadRelayPair();
-    if(!relayPair)throw new Error('请扫描桌面端的公网配对二维码');
-    relayKey=relayKey||await relayAesKey(b64ToBytes(relayPair.key))
-  }
+    if(!relayPair)throw connectionAuthError();
+    relayKey=relayKey||await relayAesKey(b64ToBytes(relayPair.key));
+  }else await checkDeviceSession(generation);
+  if(generation!==connectionControl.generation||document.hidden||navigator.onLine===false)throw new Error('连接已暂停');
   const path=TRANSPORT_MODE==='relay'?'/v1/pair/'+encodeURIComponent(relayPair.pairId)+'/ws':'/v1/racp/ws';
   const socketUrl=(location.protocol==='https:'?'wss://':'ws://')+location.host+path;
   const socket=TRANSPORT_MODE==='relay'?new WebSocket(socketUrl):new WebSocket(socketUrl,RACP_SUBPROTOCOL);
-  ws=socket;setStatus('连接中','connecting');
+  ws=socket;
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();eventDelivery.cursors.clear();eventDelivery.count=0;
   return new Promise((resolve,reject)=>{
     let settled=false,receiveChain=Promise.resolve(),resolveRelayPeer=()=>{};
+    const isCurrent=()=>ws===socket&&generation===connectionControl.generation;
     const relayPeerReady=TRANSPORT_MODE==='relay'?new Promise(done=>{resolveRelayPeer=done}):Promise.resolve();
-    const fail=error=>{if(settled)return;settled=true;reject(error instanceof Error?error:new Error(String(error)))};
+    let handshakeTimer;
+    const fail=(error,auth=false)=>{
+      if(!isCurrent())return;
+      clearTimeout(handshakeTimer);resolveRelayPeer();detachMobileSocket(socket);
+      if(auth){connectionControl.blocked=true;setConnectionState('auth')}
+      else setConnectionState(document.hidden||navigator.onLine===false?'paused':'unreachable');
+      if(!settled){settled=true;reject(auth?connectionAuthError():error)}
+      else scheduleConnectionRetry();
+      socket.close();
+    };
+    connectionControl.cancel=()=>fail(new Error('连接已暂停'));
+    handshakeTimer=setTimeout(()=>fail(new Error('建立桌面连接超时')),20000);
     socket.onmessage=event=>{receiveChain=receiveChain.then(async()=>{
       try{
-        if(ws!==socket)return;
+        if(!isCurrent())return;
         if(TRANSPORT_MODE==='relay'){
           let control=null;
           try{control=JSON.parse(event.data)}catch{}
           if(control?.relay==='asterdesk-relay.v1'){
             if(control.type==='peer.online'||control.type==='peer.joined')resolveRelayPeer();
-            if(control.type==='pair.revoked')socket.close(1008,'配对已撤销');
-            return
+            if(control.type==='pair.revoked'||control.type==='pair.expired')fail(connectionAuthError(),true);
+            return;
           }
         }
         const frame=TRANSPORT_MODE==='relay'?await decryptRelayFrame(event.data):event.data;
-        if(!frame)return;
+        if(!frame||!isCurrent())return;
         const message=JSON.parse(frame);
         if(message.id&&pending.has(message.id)){
           const operation=pending.get(message.id);
-          if(operation.socket===socket){pending.delete(message.id);message.error?operation.reject(new Error(message.error.message||JSON.stringify(message.error))):operation.resolve(message.result)}
-        }
-        else if(message.id&&message.result?.subscriptionId){
-          void rpc(socket,'events/unsubscribe',{subscriptionId:message.result.subscriptionId}).catch(()=>{})
+          if(operation.socket===socket){
+            pending.delete(message.id);
+            if(message.error&&['DEVICE_AUTH_REQUIRED','UNAUTHENTICATED','AUTH_REQUIRED'].includes(message.error.code)){fail(connectionAuthError(),true);operation.reject(connectionAuthError());return}
+            message.error?operation.reject(Object.assign(new Error(message.error.message||'桌面请求失败'),{code:message.error.code})):operation.resolve(message.result);
+          }
+        }else if(message.id&&message.result?.subscriptionId){
+          void rpc(socket,'events/unsubscribe',{subscriptionId:message.result.subscriptionId}).catch(()=>{});
         }
         if(message.id&&message.method==='approval/request')enqueueInteraction('approval',message.params||{},message.id);
         if(message.id&&message.method==='input/request')enqueueInteraction('input',message.params||{},message.id);
         receiveEventNotification(socket,message);
-      }catch(error){showToast('加密消息解析失败')}
+      }catch(error){if(isCurrent())showToast('桌面消息解析失败')}
     })};
     socket.onerror=()=>fail(new Error('无法建立桌面连接'));
-    socket.onclose=event=>{rejectSocketPending(socket,new Error('连接已断开'));if(ws!==socket)return;connectionReady=false;saveCurrentDraft();sessionSelection+=1;hostSubscription=null;currentSubscription=null;pendingInteractions=[];renderInteractions();setStatus(event.code===1008?'需要重新配对':'已断开');renderDisconnectedHome();fail(new Error('桌面连接被关闭'));if(hasConnected&&event.code!==1008)reconnectTimer=setTimeout(()=>void connect().catch(()=>{}),1500)};
+    socket.onclose=event=>{if(isCurrent())fail(new Error('桌面连接被关闭'),event.code===1008)};
     socket.onopen=async()=>{
       try{
-        if(TRANSPORT_MODE==='relay')await Promise.race([relayPeerReady,new Promise((_,failReady)=>setTimeout(()=>failReady(new Error('桌面端尚未连接到 Relay')),15_000))]);
+        if(!isCurrent())return;
+        await relayPeerReady;
+        if(!isCurrent())return;
         const initialized=await rpc(socket,'connection/initialize',{protocolVersion:'1.0',client:{name:TRANSPORT_MODE==='relay'?'asterdesk-relay-mobile':'asterdesk-lan-mobile',version:CLIENT_VERSION},bindings:['RACP-WS'],capabilities:{eventReplay:true,approvals:true,inputRequests:true,turnQueue:true,hostEvents:true,history:true,attachments:TRANSPORT_MODE!=='relay'}});
+        if(!isCurrent())return;
         serverCapabilities=initialized.capabilities||{};
         await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));
-        if(ws!==socket)return;
-        connectionReady=true;hasConnected=true;
-        setStatus('已连接','connected');
-        await subscribeHost();await refresh();
-        const resume=sessions.find(session=>session.id===currentSession);
-        if(resume)await selectSession(resume,null,{openView:false});
-        else{const view=currentView;if(currentSession)await clearSelectedSession();else showNewConversation();setView(view)}
+        if(!isCurrent())return;
+        clearTimeout(handshakeTimer);
+        const sessionId=currentSession,selection=sessionSelection;
+        await subscribeHost();if(!isCurrent())return;
+        await refresh();if(!isCurrent())return;
+        if(sessionId&&sessionId===currentSession&&selection===sessionSelection){
+          try{await restoreConnectionSession(socket,generation,sessionId,selection)}
+          catch(error){
+            if(error?.code!=='NOT_FOUND')throw error;
+            if(isCurrent()&&sessionId===currentSession&&selection===sessionSelection){
+              saveCurrentDraft();currentSession=null;currentSessionMeta=null;sessionSelection++;
+              pendingInteractions=[];renderInteractions();renderComposerControls();
+              showToast('此会话已被删除，原草稿已保留。请返回列表选择其他会话。');
+            }
+          }
+        }
+        if(!isCurrent())return;
+        connectionReady=true;hasConnected=true;connectionControl.attempt=0;setConnectionState('ready');
         if(!settled){settled=true;resolve()}
-      }catch(error){connectionReady=false;setStatus('未配对');renderDisconnectedHome();fail(error);socket.close()}
+      }catch(error){fail(error,['DEVICE_AUTH_REQUIRED','UNAUTHENTICATED','AUTH_REQUIRED'].includes(error?.code))}
+    };
+  });
+}
+async function resumeMobileConnection(reason='resume'){
+  clearConnectionRetry();
+  if(connectionControl.blocked)throw connectionAuthError();
+  if(document.hidden||navigator.onLine===false){connectionControl.cancel?.();if(!connectionReady)setConnectionState('paused');return}
+  if(connectionControl.promise)return connectionControl.promise;
+  if(connectionControl.recovery)return connectionControl.recovery;
+  if(!connectionReady||!ws||ws.readyState!==WebSocket.OPEN)return connect();
+  // pageshow/visibility/online often arrive together. One probe and refresh is enough.
+  if(reason!=='manual'&&Date.now()-connectionControl.lastProbeAt<1000)return;
+  connectionControl.lastProbeAt=Date.now();
+  const socket=ws,generation=connectionControl.generation;
+  const work=(async()=>{
+    try{
+      await rpc(socket,'connection/ping',{},5000);
+      if(socket!==ws||generation!==connectionControl.generation)return;
+      await refresh();
+      if(socket!==ws||generation!==connectionControl.generation)return;
+      if(currentView==='chat')await reconcileSelectedSession(true);
+    }catch(error){
+      if(socket!==ws||generation!==connectionControl.generation)return;
+      detachMobileSocket(socket);socket.close();await connect();
     }
-  })
+  })();
+  connectionControl.recovery=work;
+  try{return await work}finally{if(connectionControl.recovery===work)connectionControl.recovery=null}
 }
 async function selectSession(session,element,options={}){
   globalThis.__asterdeskMobileDiagnostics?.record('select-session',{previousSessionId:currentSession,sessionId:session.id,previousTurnId:activeTurnId,previousStartedAt:turnState.startedAt,view:currentView,selection:sessionSelection});
@@ -1291,8 +1423,9 @@ function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1
 function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
 function renderDisconnectedHome(){
  if(connectionReady||sessions.length)return;
- const root=$('#sessions');root.innerHTML='<div class="connection-empty"><strong>尚未连接桌面</strong><span>连接后，这里会显示桌面上的消息和会话。</span><button type="button" class="secondary" id="emptyPair">前往设置配对</button></div>';
- $('#emptyPair').onclick=()=>{setView('settings');openPairingDialog()};
+ const needsPairing=connectionControl.blocked,root=$('#sessions');
+ root.innerHTML='<div class="connection-empty"><strong>'+(needsPairing?(hasConnected?'需要重新配对':'尚未配对'):'正在恢复桌面连接')+'</strong><span>'+(needsPairing?'请使用桌面端当前的配对信息连接。':'将自动重试。请检查桌面是否开启、设备网络和连接地址。')+'</span><button type="button" class="secondary" id="emptyPair">'+(needsPairing?'前往设置配对':'查看连接状态')+'</button></div>';
+ $('#emptyPair').onclick=()=>{setView('settings');if(needsPairing)openPairingDialog()};
  const count=$('#listCount');if(count)count.textContent='未连接';
 }
 function renderProjectSelect(){const select=$('#newSessionProject');const value=select.value;select.innerHTML='<option value="">无项目</option>';for(const project of projects){const option=document.createElement('option');option.value=project.id;option.textContent=project.label;select.appendChild(option)}if([...select.options].some(option=>option.value===value))select.value=value}
@@ -1316,7 +1449,7 @@ async function pairFromToken(token){
  try{
   if(TRANSPORT_MODE==='relay')await claimRelayFromHash(pairingRelayHash(token));
   else{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text())}
-  setPairMessage('配对成功，正在连接桌面…','success');await connect();history.replaceState(null,'/',location.pathname);setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接');return true
+  setPairMessage('配对成功，正在连接桌面…','success');await connect({reauthorized:true});history.replaceState(null,'/',location.pathname);setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接');return true
  }catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error');return false}
  finally{pairingBusy=false;button.disabled=false;button.textContent='连接桌面'}
 }
@@ -1350,17 +1483,25 @@ function bindPairingDialog(){
  $('#closePair').onclick=closePairingDialog;$('#pairLiveScan').onclick=()=>void startPairingCamera();$('#pairStopScan').onclick=stopPairingScan;
  $('#pairPhoto').onclick=()=>$('#pairPhotoInput').click();$('#pairImage').onclick=()=>$('#pairImageInput').click();
  for(const id of ['pairPhotoInput','pairImageInput'])$('#'+id).onchange=event=>{const file=event.target.files?.[0];event.target.value='';void scanPairingFile(file)};
- $('#pairReconnect').onclick=()=>{if(pairingBusy)return;pairingBusy=true;stopPairingScan();const button=$('#pairReconnect');button.disabled=true;setPairMessage('正在恢复连接…');void connect().then(()=>{closePairingDialog();showToast('桌面已连接')}).catch(error=>setPairMessage(error.message,'error')).finally(()=>{pairingBusy=false;button.disabled=false})};
+ $('#pairReconnect').onclick=()=>{if(pairingBusy)return;pairingBusy=true;stopPairingScan();const button=$('#pairReconnect');button.disabled=true;setPairMessage('正在恢复连接…');void resumeMobileConnection('manual').then(()=>{if(connectionReady){closePairingDialog();showToast('桌面已连接')}}).catch(error=>setPairMessage(error.message,'error')).finally(()=>{pairingBusy=false;button.disabled=false})};
  $('#pair').addEventListener('close',()=>{if($('#pair').open)return;stopPairingScan();$('#token').value='';pairingFocus?.focus?.()});
  $('#pair').addEventListener('cancel',stopPairingScan);
  $('#pair').addEventListener('click',event=>{if(event.target!==$('#pair'))return;const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closePairingDialog()});
  window.addEventListener('pagehide',stopPairingScan);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPairingScan()});
 }
 let sidebarRefreshBusy=false;
-setInterval(()=>{if(sidebarRefreshBusy||document.hidden||currentView!=='list'||!ws||ws.readyState!==WebSocket.OPEN)return;sidebarRefreshBusy=true;void refresh().catch(()=>{}).finally(()=>{sidebarRefreshBusy=false})},2000);
-setInterval(()=>void reconcileSelectedSession(),5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void reconcileSelectedSession(true)});
-window.addEventListener('pageshow',()=>void reconcileSelectedSession(true));
+setInterval(()=>{if(sidebarRefreshBusy||document.hidden||currentView!=='list'||!connectionReady||!ws||ws.readyState!==WebSocket.OPEN)return;sidebarRefreshBusy=true;void refresh().catch(()=>{}).finally(()=>{sidebarRefreshBusy=false})},2000);
+setInterval(()=>{if(connectionReady)void reconcileSelectedSession()},5000);
+function pauseMobileConnection(offline=false){
+ clearConnectionRetry();connectionControl.cancel?.();
+ if(offline&&ws){const socket=ws;detachMobileSocket(socket);socket.close()}
+ if(!connectionReady)setConnectionState('paused');
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseMobileConnection();else void resumeMobileConnection('visible').catch(()=>{})});
+window.addEventListener('pagehide',()=>pauseMobileConnection());
+window.addEventListener('pageshow',()=>void resumeMobileConnection('pageshow').catch(()=>{}));
+window.addEventListener('offline',()=>pauseMobileConnection(true));
+window.addEventListener('online',()=>void resumeMobileConnection('online').catch(()=>{}));
 $('#refresh').onclick=()=>void refresh().then(()=>showToast('会话已刷新')).catch(error=>showToast(error.message));
 $('#openSessions').onclick=()=>setDrawer(true);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
 $('#openMobileSettings').onclick=()=>setMobileSettingsOpen(true);$('#closeMobileSettings').onclick=()=>setMobileSettingsOpen(false);$('#themeToggle').onclick=()=>updateMobilePreference('theme',mobilePreferences.theme==='light'?'dark':'light');document.querySelectorAll('[data-mobile-pref]').forEach(button=>{button.onclick=()=>updateMobilePreference(button.dataset.mobilePref,button.dataset.value)});$('#expandToolsSetting').onclick=()=>updateMobilePreference('expandTools',!mobilePreferences.expandTools);renderMobilePreferences();
@@ -1614,6 +1755,7 @@ function injectMobileChrome(){
     const extra=document.createElement('div');
     extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div>'
       +'<button id="settingsPair" class="mobile-setting-row pair-setting" type="button"><span class="mobile-setting-copy"><strong>配对桌面</strong><span>扫一扫、拍照识码或粘贴配对链接</span></span><span aria-hidden="true">›</span></button></div>'
+      +'<div class="mobile-setting-row" id="settingsRecovery"><div class="mobile-setting-copy"><span id="settingsConnectionHint" role="status" aria-live="polite">将自动重试。请检查桌面是否开启、设备是否同网，以及桌面连接地址是否变化。</span></div><button class="secondary" id="settingsRetry" type="button">重试连接</button></div>'
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}
   const nav=document.createElement('nav');nav.id='tabbar';
@@ -1645,6 +1787,7 @@ function bindMobileChrome(){
   const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
   const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();
   const pair=$('#settingsPair');if(pair)pair.onclick=openPairingDialog;
+  const retry=$('#settingsRetry');if(retry)retry.onclick=()=>void resumeMobileConnection('manual').catch(error=>showToast(error.message));
 
   const theme=$('#settingsTheme');if(theme)theme.onclick=()=>{updateMobilePreference('theme',mobilePreferences.theme==='dark'?'light':'dark');syncThemeSwitch()};
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.onclick=()=>{
