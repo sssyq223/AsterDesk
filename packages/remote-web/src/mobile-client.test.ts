@@ -8,6 +8,16 @@ function scriptFrom(html: string): string {
 }
 
 describe("mobile client profiles", () => {
+  it("keeps pairing as the third row of the connection card in both transports", () => {
+    for (const mode of ["lan", "relay"] as const) {
+      const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode });
+      expect(html).toContain('id="settingsTransport">--</span></div></div>\'');
+      expect(html).toContain('+\'<button id="settingsPair" class="mobile-setting-row pair-setting"');
+      expect(html).toContain('<span class="mobile-setting-copy"><strong>配对桌面</strong><span>');
+      expect(html).toContain('.mobile-setting-row{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 14px}');
+      expect(html).toContain("const pair=$('#settingsPair');if(pair)pair.onclick=openPairingDialog;");
+    }
+  });
   it("keeps each style block valid when removing legacy transcript overrides", () => {
     const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
     for (const [, css] of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {

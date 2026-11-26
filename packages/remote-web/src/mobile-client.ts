@@ -377,7 +377,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .settings-intro{margin:0 0 10px;color:var(--muted);font-size:11.5px}
 .group-label{margin:16px 2px 7px;font-size:11.5px;font-weight:680;letter-spacing:.04em;color:var(--muted)}
 .mobile-settings-group{margin:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
-.mobile-setting-row{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.mobile-setting-row{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 14px}
 .mobile-setting-row+.mobile-setting-row{border-top:1px solid var(--line)}
 .mobile-setting-copy{flex:1;min-width:0}
 .mobile-setting-copy strong{display:block;font-size:13.5px;font-weight:620;color:var(--text)}
@@ -448,8 +448,7 @@ body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))
 .pair-camera{display:block;width:100%;max-height:280px;margin:12px 0;border-radius:12px;background:#111;object-fit:cover}
 .pair-dialog #pairMsg{min-height:2.9em;line-height:1.45}.pair-retry{width:100%;margin-top:8px}
 .pair-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left}
-button.pair-setting{border:0;border-radius:0;background:transparent;color:var(--text);font-weight:400}
-.pair-setting strong,.pair-setting small{display:block}.pair-setting small{margin-top:4px;color:var(--muted);font-size:11px}
+button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transparent;color:var(--text);font-weight:400}
 .connection-empty{display:grid;justify-items:center;gap:10px;padding:48px 24px;text-align:center;color:var(--muted);font-size:13px}.connection-empty strong{font-size:16px;color:var(--text)}
 /* iOS home chrome: keep hardware safe areas without adding a second gutter.
    Conversation headers, composer and sheets retain their existing spacing. */
@@ -1613,8 +1612,8 @@ function injectMobileChrome(){
   const settings=$('#mobileSettings');
   if(settings&&!$('#settingsHost')){
     const extra=document.createElement('div');
-    extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div></div>'
-      +'<div class="mobile-setting-row"><button id="settingsPair" class="pair-setting" type="button"><span><strong>配对桌面</strong><small>扫一扫、拍照识码或粘贴配对链接</small></span><span aria-hidden="true">›</span></button></div>'
+    extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div>'
+      +'<button id="settingsPair" class="mobile-setting-row pair-setting" type="button"><span class="mobile-setting-copy"><strong>配对桌面</strong><span>扫一扫、拍照识码或粘贴配对链接</span></span><span aria-hidden="true">›</span></button></div>'
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}
   const nav=document.createElement('nav');nav.id='tabbar';
