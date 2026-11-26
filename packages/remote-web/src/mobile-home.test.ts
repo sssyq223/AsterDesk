@@ -31,7 +31,9 @@ describe("mobile new conversation",()=>{
     const css=[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match=>match[1]).join("\n");
     const start=css.indexOf("@supports (-webkit-touch-callout:none)");
     expect(start).toBeGreaterThan(-1);
-    const overrides=css.slice(start,css.indexOf("@media(prefers-reduced-motion:reduce)",start));
+    const end=css.indexOf("\n}",start);
+    expect(end).toBeGreaterThan(start);
+    const overrides=css.slice(start,end+2);
     expect(overrides).toContain('body:is([data-view="list"],[data-view="settings"])');
     expect(overrides).toContain('--mobile-tab-offset:max(6px,env(safe-area-inset-bottom))');
     expect(overrides).toContain('#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}');
@@ -55,5 +57,11 @@ describe("mobile new conversation",()=>{
     expect(connect).not.toContain("setDrawer(true)");expect(connect).toContain("showNewConversation()");
     expect(script).toContain("$('#headerNewSession').onclick=()=>void clearSelectedSession()");
     expect(html).not.toContain('aria-label="打开会话列表">☰');
+  });
+  it("prevents iOS focus zoom with input-only font floors while retaining manual zoom", () => {
+    const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join("\n");
+    expect(styles).toContain('@supports (-webkit-touch-callout:none){\n body :is(input,textarea,select,[contenteditable="true"]){font-size:max(16px,1em)}\n body .composer #prompt{font-size:max(16px,var(--chat-font-size,14px))}\n}');
+    expect(html).toContain('content="width=device-width,initial-scale=1,viewport-fit=cover"');
+    expect(html).not.toMatch(/user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:[,."\s]|$)/);
   });
 });

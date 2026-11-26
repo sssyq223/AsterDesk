@@ -458,6 +458,11 @@ button.pair-setting{border:0;border-radius:0;background:transparent;color:var(--
   #app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
   #app[data-view="list"] .list-head{padding-top:8px}
 }
+/* iOS zooms focused fields below 16px; keep manual page zoom available. */
+@supports (-webkit-touch-callout:none){
+ body :is(input,textarea,select,[contenteditable="true"]){font-size:max(16px,1em)}
+ body .composer #prompt{font-size:max(16px,var(--chat-font-size,14px))}
+}
 @media(prefers-reduced-motion:reduce){
   #tabbar,.session-drawer,.sheet,.sheet-scrim,.tab-indicator{transition-duration:.01ms!important}
   .tab.pressed,.tab.pressed svg,.tab.pressed .tab-label,.tab[aria-selected="true"] svg,
