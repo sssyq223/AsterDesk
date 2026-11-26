@@ -429,8 +429,7 @@ Plan 和 Goal 是两种 **合约模式** (D198)。他们共用一个耐用的
 投影是共享的，`planning` 和 `awaiting_approval` 始终一起读取
 可以知道会话处于哪种持久模式。
 
-当用户选择 Plan 时，`Agent / inactive` 进入 `Plan / planning`
-空闲时或 Agent 调用 `EnterPlanMode` 时。在 Plan 中，Agent 可以
+仅当用户在空闲时选择 Plan，`Agent / inactive` 才进入 `Plan / planning`。在 Plan 中，Agent 可以
 检查、使用上下文控制、通过选定的权限模式运行 Bash，
 并调用 `SubmitPlan(title, markdown, question)`。主机核心保留
 在新的不可变中提交 Markdown 字节
@@ -459,7 +458,7 @@ Plan 和 Goal 是两种 **合约模式** (D198)。他们共用一个耐用的
 仅在会话空闲后才提交配置。
 
 `Agent / inactive` 进入 `Goal / planning` 两种方式相同，由用户选择
-空闲时或通过 Agent 调用 `EnterGoalMode`。 Goal 有相同的工具
+空闲时。 Goal 有相同的工具
 表面为 Plan，只不过其提交工具是
 `SubmitGoal(title, markdown, question)` 及其工件被写入
 `.pi/goal/<unique-name>.md`。提交的 Markdown 是一个**目标合约**——

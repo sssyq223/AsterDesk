@@ -659,8 +659,8 @@ mode with no kind, and is the only mode that executes freely. Because the
 projection is shared, `planning` and `awaiting_approval` are always read together
 with the kind to know which durable mode a session is in.
 
-`Agent / inactive` enters `Plan / planning` either when the user selects Plan
-while idle or when the Agent calls `EnterPlanMode`. In Plan, the Agent can
+`Agent / inactive` enters `Plan / planning` only when the user selects Plan
+while idle. In Plan, the Agent can
 inspect, use context controls, run Bash through the selected permission mode,
 and call `SubmitPlan(title, markdown, question)`. Host-core preserves the
 submitted Markdown bytes in a new immutable
@@ -691,7 +691,7 @@ execution; a second prompt or execution is rejected, while staged
 configuration is submitted only after the session is idle.
 
 `Agent / inactive` enters `Goal / planning` the same two ways, by user selection
-while idle or by the Agent calling `EnterGoalMode`. Goal has the identical tool
+while idle. Goal has the identical tool
 surface as Plan, except that its submit tool is
 `SubmitGoal(title, markdown, question)` and its artifact is written to
 `.pi/goal/<unique-name>.md`. The submitted Markdown is a **goal contract** — the

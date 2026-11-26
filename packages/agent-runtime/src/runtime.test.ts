@@ -2161,8 +2161,6 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "ViewImage",
       "asktool",
       "Skill",
-      "EnterPlanMode",
-      "EnterGoalMode",
       "new_context",
       "ToolSearch",
     ]);
@@ -2410,6 +2408,41 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
 });
 
 describe("DesktopAgentRuntime mode and tool composition", () => {
+  it.each(["agent", "plan", "goal"] as const)(
+    "keeps %s mode under user control and rejects retired model tools",
+    async (mode) => {
+      const host = { call: vi.fn() };
+      const runtime = createRuntime({ mode, host });
+      const agent = (runtime as any).agent;
+      for (const name of ["EnterPlanMode", "EnterGoalMode"]) {
+        expect(agent.state.tools.map((tool: any) => tool.name)).not.toContain(name);
+        expect((runtime as any).isToolAllowedInMode(name)).toBe(false);
+        expect((runtime as any).toolCatalog.has(name)).toBe(false);
+        expect(agent.state.systemPrompt).not.toContain(name);
+        const search = agent.state.tools.find((tool: any) => tool.name === "ToolSearch");
+        if (search) {
+          const result = await search.execute("search-mode", { query: name });
+          expect(result.details.matches).toEqual([]);
+          expect(result.details.activated).toEqual([]);
+        }
+        const toolCall = { type: "toolCall", id: "retired-mode", name, arguments: {} };
+        await expect(agent.beforeToolCall({
+          assistantMessage: { content: [toolCall] },
+          toolCall,
+          args: {},
+          context: {},
+        })).resolves.toMatchObject({
+          block: true,
+          reason: "Only the user can change the operating mode using the mode selector.",
+        });
+        expect(runtime.getMode()).toBe(mode);
+      }
+      expect(agent.state.systemPrompt).toContain("Operating modes are controlled by the user");
+      expect(host.call).not.toHaveBeenCalled();
+      await runtime.dispose();
+    },
+  );
+
   it("switches one pi Agent between Agent and Plan tool sets", async () => {
     const runtime = createRuntime({
       pluginTools: [
@@ -2429,7 +2462,6 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
         "Write",
         "Edit",
         "Bash",
-        "EnterPlanMode",
         "ToolSearch",
       ]),
     );
@@ -2463,7 +2495,7 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
 
     runtime.setMode("agent");
     expect((runtime as any).agent).toBe(initialAgent);
-    expect(agent.state.tools.map((tool: any) => tool.name)).toContain("EnterPlanMode");
+    expect(agent.state.tools.map((tool: any) => tool.name)).toContain("Write");
     await runtime.dispose();
   });
 
@@ -2514,28 +2546,19 @@ describe("DesktopAgentRuntime plan transitions", () => {
     const mixedBatch = {
       assistantMessage: {
         content: [
-          { type: "toolCall", id: "enter-call", name: "EnterPlanMode", arguments: {} },
+          { type: "toolCall", id: "submit-call", name: "SubmitPlan", arguments: {} },
           { type: "toolCall", id: "read-call", name: "Read", arguments: { path: "a.txt" } },
         ],
       },
-      toolCall: { id: "enter-call", name: "EnterPlanMode", arguments: {} },
+      toolCall: { id: "submit-call", name: "SubmitPlan", arguments: {} },
       args: {},
       context: {},
     };
     await expect(beforeToolCall(mixedBatch)).resolves.toMatchObject({ block: true });
 
-    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
-    const enterTool = agent.state.tools.find((tool: any) => tool.name === "EnterPlanMode");
-    const enterResult = await enterTool.execute("enter-call", {});
-    expect(enterResult.terminate).toBeUndefined();
+    runtime.setMode("plan");
     expect(runtime.getMode()).toBe("plan");
     expect(agent.state.tools.map((tool: any) => tool.name)).toContain("SubmitPlan");
-    expect(host.call).toHaveBeenNthCalledWith(1, "plans.enter", {
-      sessionId: "session-1",
-      turnId: "turn-1",
-      toolCallId: "enter-call",
-      kind: "plan",
-    });
 
     const exactMarkdown = "  # Implement it\n\n1. Make the change.  \n";
     const proposal = {
@@ -2583,7 +2606,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
         question: proposal.question,
       }),
     );
-    expect(host.call).toHaveBeenCalledTimes(2);
+    expect(host.call).toHaveBeenCalledTimes(1);
 
     await runtime.dispose();
   });
@@ -2593,18 +2616,9 @@ describe("DesktopAgentRuntime plan transitions", () => {
     const runtime = createRuntime({ host, turnId: "turn-1" });
     const agent = (runtime as any).agent;
 
-    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
-    const enterTool = agent.state.tools.find(
-      (tool: any) => tool.name === "EnterGoalMode",
-    );
-    await enterTool.execute("enter-goal-call", {});
+    runtime.setMode("goal");
     expect(runtime.getMode()).toBe("goal");
-    expect(host.call).toHaveBeenNthCalledWith(1, "plans.enter", {
-      sessionId: "session-1",
-      turnId: "turn-1",
-      toolCallId: "enter-goal-call",
-      kind: "goal",
-    });
+    expect(host.call).not.toHaveBeenCalled();
 
     const markdown = "# Goal\n\nCheckout works.\n\n## Acceptance criteria\n- tests pass\n";
     const proposal = {
@@ -2659,10 +2673,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
     const runtime = createRuntime({ host, turnId: "turn-1" });
     const agent = (runtime as any).agent;
 
-    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
-    await agent.state.tools
-      .find((tool: any) => tool.name === "EnterGoalMode")
-      .execute("enter-goal-call", {});
+    runtime.setMode("goal");
 
     const markdown = "# Goal\n\nShip it.\n\n## Acceptance criteria\n- tests pass\n";
     const proposal = {
@@ -2730,11 +2741,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
     const runtime = createRuntime({ host, turnId: "turn-1" });
     const agent = (runtime as any).agent;
 
-    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
-    const enterTool = agent.state.tools.find(
-      (tool: any) => tool.name === "EnterGoalMode",
-    );
-    await enterTool.execute("enter-goal-call", {});
+    runtime.setMode("goal");
 
     host.call.mockRejectedValueOnce(error);
     const submitTool = agent.state.tools.find(

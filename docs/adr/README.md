@@ -334,6 +334,7 @@ Each ADR includes:
 | 0303 | [Work-panel browser and plugin views as `<webview>`](0303-work-panel-views-as-webview.md) | Proposed |
 | 0304 | [Session-scoped agent sidecar processes](0304-session-sidecar-process-isolation.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
+| user-controlled-operating-modes | [User-controlled operating modes](user-controlled-operating-modes.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |
 | agent-pointer-appearance | [Shared agent pointer appearance](agent-pointer-appearance.md) | Accepted for implementation |
 

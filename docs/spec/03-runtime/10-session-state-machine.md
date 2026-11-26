@@ -34,8 +34,8 @@ with Goal/`SubmitGoal` substituted for Plan/`SubmitPlan`:
 
 ```text
 Agent / inactive
-  -- user selects Plan while idle OR Agent calls EnterPlanMode --> Plan / planning
-  -- user selects Goal while idle OR Agent calls EnterGoalMode --> Goal / planning
+  -- user selects Plan while idle --> Plan / planning
+  -- user selects Goal while idle --> Goal / planning
 Plan | Goal / planning
   -- SubmitGoal under effective auto --> Agent / queued, same Agent continues
   -- SubmitPlan or non-auto SubmitGoal (title, markdown, question) --> awaiting_approval
@@ -48,6 +48,10 @@ Agent / queued
 Agent / running
   -- complete | fail | abort --> Agent / inactive
 ```
+
+Only explicit user mode selection enters Plan or Goal. Model tools cannot change
+operating modes. Retired mode tools are unavailable and rejected. User changes
+rebuild the prompt and tools on the same pi Agent.
 
 Both contract modes retain the permission-mode selector. Their `Bash` policy is
 `ask` or

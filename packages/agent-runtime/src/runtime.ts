@@ -961,7 +961,7 @@ function executionModeForTool(
     : "sequential";
 }
 
-/** Tools that ask the host to switch this session into a contract mode (D198). */
+/** Retired model tool names, retained only to reject stale or replayed calls. */
 const ENTER_TOOL_NAMES: Record<ProposalKind, string> = {
   plan: "EnterPlanMode",
   goal: "EnterGoalMode",
@@ -2636,6 +2636,7 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
+        "Operating modes are controlled by the user through the mode selector. Never switch modes yourself. A request for a plan in Agent mode can be answered directly without changing the operating mode.",
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
         editingToolGuidance(currentTools) ?? "",
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [
@@ -2830,11 +2831,10 @@ export class DesktopAgentRuntime {
       }
     }
     if (!transition) return this.extensionToolCall(context);
-    const enterKind = enterToolKind(context.toolCall.name);
-    if (enterKind && this.mode !== "agent") {
+    if (enterToolKind(context.toolCall.name)) {
       return {
         block: true,
-        reason: `${context.toolCall.name} is available only in Agent mode.`,
+        reason: "Only the user can change the operating mode using the mode selector.",
       };
     }
     const submitKind = submitToolKind(context.toolCall.name);
@@ -4243,10 +4243,8 @@ export class DesktopAgentRuntime {
           },
         ]
       : [];
-    const modeTools =
-      this.mode === "agent"
-        ? [this.buildEnterModeTool("plan"), this.buildEnterModeTool("goal")]
-        : [this.buildSubmitTool(this.mode)];
+    // Operating modes are selected by the user, never by a model tool call.
+    const modeTools = this.mode === "agent" ? [] : [this.buildSubmitTool(this.mode)];
     // Delegation is an Agent-mode capability: Plan and Goal are read-only
     // contract negotiations, and a delegate with Bash or Edit would drive
     // straight through that (ADR 0062). The global gate only removes Task;
@@ -4329,6 +4327,7 @@ export class DesktopAgentRuntime {
   }
 
   private isToolAllowedInMode(name: string): boolean {
+    if (enterToolKind(name)) return false;
     if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;
@@ -4477,43 +4476,6 @@ export class DesktopAgentRuntime {
     };
   }
 
-  private buildEnterModeTool(kind: ProposalKind): AgentTool {
-    const name = ENTER_TOOL_NAMES[kind];
-    const label = modeLabel(kind);
-    return {
-      name,
-      label: `Enter ${label} Mode`,
-      description:
-        kind === "plan"
-          ? "Switch this same agent into Plan mode after the host confirms the durable session transition. Use when the user wants to agree on the implementation steps before any change is made."
-          : "Switch this same agent into Goal mode after the host confirms the durable session transition. Use when the user states an outcome and wants you to agree on the goal and its acceptance criteria, then reach it autonomously.",
-      parameters: Type.Object({}),
-      executionMode: "sequential",
-      execute: async (toolCallId) => {
-        await this.host.call("plans.enter", {
-          sessionId: this.sessionId,
-          turnId: this.turnId,
-          toolCallId,
-          kind,
-        });
-        // The host is authoritative. Rebuild the live prompt and tool set only
-        // after plans.enter has committed the new mode.
-        this.setMode(kind);
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal. Under Full access the host starts it directly; other permission modes ask the user first.",
-            },
-          ],
-          details: { mode: kind, kind, planningState: "planning" },
-        };
-      },
-    };
-  }
 
   /** Shared execution strategy, without the parent's user-facing cadence. */
   private behaviorPrompt(mode: AgentBehaviorMode): string {
