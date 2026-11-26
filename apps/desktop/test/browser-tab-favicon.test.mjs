@@ -30,3 +30,39 @@ test("a late state event cannot repaint a tab with another tab's icon", () => {
   // The live state is only trusted when it names this tab.
   assert.match(workPanel, /browserState\?\.tabId\?\.trim\(\) === tab\.id/);
 });
+
+const browserChrome = readFileSync(
+  fileURLToPath(new URL("../resources/plugins/pi.browser/views/browser.html", import.meta.url)),
+  "utf8",
+);
+
+function chromeRule(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = browserChrome.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`))?.[1];
+  assert.ok(body, `Missing browser chrome rule: ${selector}`);
+  return body;
+}
+
+test("the address bar contains and vertically centers its favicon", () => {
+  const form = chromeRule("form.url");
+  assert.match(form, /display:\s*flex/);
+  assert.match(form, /align-items:\s*center/);
+  assert.match(form, /height:\s*28px/);
+  assert.match(form, /border:\s*1px solid var\(--border\)/);
+  assert.match(form, /border-radius:\s*999px/);
+  assert.match(form, /background:\s*color-mix/);
+
+  const input = chromeRule("form.url input");
+  assert.match(input, /flex:\s*1/);
+  assert.match(input, /min-width:\s*0/);
+  assert.match(input, /border:\s*0/);
+  assert.match(input, /background:\s*transparent/);
+  assert.doesNotMatch(input, /width:\s*100%/);
+  assert.match(chromeRule(".site-icon"), /margin-right:\s*6px/);
+  assert.match(chromeRule(".site-icon[hidden]"), /display:\s*none/);
+});
+
+test("address bar focus outlines the shared container, not just the text input", () => {
+  assert.match(chromeRule("form.url:focus-within"), /outline:\s*2px solid/);
+  assert.match(chromeRule("form.url input"), /outline:\s*none/);
+});
