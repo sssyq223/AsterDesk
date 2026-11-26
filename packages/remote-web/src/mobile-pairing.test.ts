@@ -18,6 +18,20 @@ function scanHarness(){
  `)((id:string)=>nodes[id],{createPairingScanner:()=>scanner},message,{origin:'http://192.168.1.2:5000'});
  return {api,nodes,scanner,message};
 }
+function linkHarness({token='ppt1.camera-test',connectErrors=[],pairOk=true,mode='lan'}:{token?:string;connectErrors?:Error[];pairOk?:boolean;mode?:string}={}){
+ const nodes:any={'#token':{value:''},'#label':{value:''},'#pairBtn':{disabled:false,textContent:''}};
+ const history={replaceState:vi.fn()},message=vi.fn(),close=vi.fn(),open=vi.fn(),view=vi.fn(),claim=vi.fn();
+ const connect=vi.fn(async()=>{const error=connectErrors.shift();if(error)throw error});
+ const fetcher=vi.fn(async()=>({ok:pairOk,text:async()=> 'invalid or expired pairing token'}));
+ const api=new Function('$','connect','fetch','history','setPairMessage','closePairingDialog','openPairingDialog','setView','claimRelayFromHash','TRANSPORT_MODE','location',`
+  let pairingBusy=false;const stopPairingScan=()=>{},showToast=()=>{},renderDisconnectedHome=()=>{};
+  const pairingRelayHash=value=>value;
+  ${section('async function pairFromToken(','let pairingScanner=')}
+  ${section('async function restoreDesktopConnection(){','/* ---------- 三屏视图')}
+  return {restoreDesktopConnection,pairFromToken};
+ `)((id:string)=>nodes[id],connect,fetcher,history,message,close,open,view,claim,mode,{search:token?'?pair='+encodeURIComponent(token):'',pathname:'/'});
+ return {api,nodes,connect,fetcher,history,message,close,open,view,claim};
+}
 describe('mobile pairing input', () => {
  it('accepts a pairing code or a link from the current desktop', () => {
   expect(parse(' ppt1.example ')).toBe('ppt1.example');
@@ -65,6 +79,44 @@ describe('mobile pairing input', () => {
   expect(parseRelay('https://relay.example/#pair=one&pk=two')).toBe('#pair=one&pk=two');
   expect(()=>parseRelay('https://elsewhere.example/#pair=one&pk=two')).toThrow('当前桌面地址不同');
   expect(()=>parseRelay('https://relay.example/#pair=one')).toThrow('完整的公网配对链接');
+ });
+ it('prefills a camera-opened link until cookie authentication succeeds, without creating another device',async()=>{
+  const h=linkHarness();
+  h.connect.mockImplementationOnce(async()=>{expect(h.nodes['#token'].value).toBe('ppt1.camera-test');expect(h.history.replaceState).not.toHaveBeenCalled()});
+  await h.api.restoreDesktopConnection();
+  expect(h.fetcher).not.toHaveBeenCalled();expect(h.history.replaceState).toHaveBeenCalledOnce();
+  expect(h.nodes['#token'].value).toBe('');expect(h.open).not.toHaveBeenCalled();
+ });
+ it('automatically exchanges the camera link once if the initial cookie connection fails',async()=>{
+  const h=linkHarness({connectErrors:[new Error('no device cookie')]});
+  await h.api.restoreDesktopConnection();
+  expect(h.connect).toHaveBeenCalledTimes(2);expect(h.fetcher).toHaveBeenCalledOnce();
+  expect(h.fetcher).toHaveBeenCalledWith('/pair',expect.objectContaining({method:'POST',credentials:'same-origin',body:JSON.stringify({token:'ppt1.camera-test',label:''})}));
+  expect(h.close).toHaveBeenCalledOnce();expect(h.open).not.toHaveBeenCalled();expect(h.history.replaceState).toHaveBeenCalledOnce();
+ });
+ it('keeps an invalid camera invitation visible for correction instead of leaving a disconnected home',async()=>{
+  const h=linkHarness({connectErrors:[new Error('no device cookie')],pairOk:false});
+  await h.api.restoreDesktopConnection();
+  expect(h.fetcher).toHaveBeenCalledOnce();expect(h.connect).toHaveBeenCalledOnce();expect(h.close).not.toHaveBeenCalled();
+  expect(h.nodes['#token'].value).toBe('ppt1.camera-test');expect(h.history.replaceState).not.toHaveBeenCalled();
+  expect(h.message).toHaveBeenLastCalledWith('invalid or expired pairing token','error');
+  expect(h.view).toHaveBeenCalledWith('settings');expect(h.open).toHaveBeenCalledOnce();
+ });
+ it('does not erase the camera invitation when the paired socket also fails',async()=>{
+  const h=linkHarness({connectErrors:[new Error('first connection failed'),new Error('retry failed')]});
+  await h.api.restoreDesktopConnection();
+  expect(h.connect).toHaveBeenCalledTimes(2);expect(h.fetcher).toHaveBeenCalledOnce();expect(h.close).not.toHaveBeenCalled();
+  expect(h.history.replaceState).not.toHaveBeenCalled();expect(h.nodes['#token'].value).toBe('ppt1.camera-test');
+  expect(h.open).toHaveBeenCalledOnce();expect(h.message).toHaveBeenLastCalledWith('retry failed','error');
+ });
+ it('does not auto-pair an ordinary home visit without an invitation',async()=>{
+  const h=linkHarness({token:'',connectErrors:[new Error('offline')]});
+  await h.api.restoreDesktopConnection();
+  expect(h.connect).toHaveBeenCalledOnce();expect(h.fetcher).not.toHaveBeenCalled();expect(h.open).not.toHaveBeenCalled();
+ });
+ it('leaves the encrypted relay claim flow unchanged',async()=>{
+  const h=linkHarness({mode:'relay'});await h.api.restoreDesktopConnection();
+  expect(h.claim).toHaveBeenCalledOnce();expect(h.connect).toHaveBeenCalledOnce();expect(h.fetcher).not.toHaveBeenCalled();expect(h.nodes['#token'].value).toBe('');
  });
  for(const mode of ['lan','relay'])it(`submits ${mode} pairing once and closes only after connection succeeds`,async()=>{
   const button={disabled:false,textContent:''},connect=vi.fn(async()=>{}),close=vi.fn(),fetcher=vi.fn(async()=>({ok:true})),claim=vi.fn(async()=>true);

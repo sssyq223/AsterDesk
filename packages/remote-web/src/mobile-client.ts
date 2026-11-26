@@ -1312,8 +1312,8 @@ async function pairFromToken(token){
  try{
   if(TRANSPORT_MODE==='relay')await claimRelayFromHash(pairingRelayHash(token));
   else{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text())}
-  history.replaceState(null,'/',location.pathname);setPairMessage('配对成功，正在连接桌面…','success');await connect();setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接')
- }catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}
+  setPairMessage('配对成功，正在连接桌面…','success');await connect();history.replaceState(null,'/',location.pathname);setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接');return true
+ }catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error');return false}
  finally{pairingBusy=false;button.disabled=false;button.textContent='连接桌面'}
 }
 let pairingScanner=null,pairingScanGeneration=0,pairingFocus=null;
@@ -1417,8 +1417,19 @@ $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.c
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset).observe($('#composer'));new ResizeObserver(()=>scrollIfPinned(followTranscriptBottom)).observe($('#chat'))}
 window.addEventListener('resize',syncComposerInset);if(window.visualViewport)window.visualViewport.addEventListener('resize',syncComposerInset);
 async function restoreDesktopConnection(){
- try{if(TRANSPORT_MODE==='relay')await claimRelayFromHash();else if(new URLSearchParams(location.search).has('pair'))history.replaceState(null,'/',location.pathname);await connect()}
- catch(error){setPairMessage('连接失败：'+error.message,'error');renderDisconnectedHome()}
+ const queryToken=TRANSPORT_MODE==='lan'?new URLSearchParams(location.search).get('pair')?.trim():'';
+ if(queryToken)$('#token').value=queryToken;
+ try{
+  if(TRANSPORT_MODE==='relay')await claimRelayFromHash();
+  await connect();
+  if(queryToken){history.replaceState(null,'/',location.pathname);$('#token').value=''}
+ }catch(error){
+  // A camera-opened browser may not retain the GET response's device cookie.
+  // Re-exchange the explicit invitation once; never retry without a pairing link.
+  if(queryToken){if(await pairFromToken(queryToken))return;setView('settings');openPairingDialog()}
+  else setPairMessage('连接失败：'+error.message,'error');
+  renderDisconnectedHome()
+ }
 }
 /* ---------- 三屏视图（列表 / 会话 / 设置） ---------- */
 const VIEW_NAMES=new Set(['list','chat','settings']);
