@@ -12,9 +12,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
-const composerSource = await readComposerSource();
+const sliderSource = await readFile(new URL("../../../packages/chat-ui/src/thinking-slider.tsx", import.meta.url), "utf8");
+const composerSource = (await readComposerSource()) + sliderSource;
 const composerToolbarSource = await readComposerModule("ComposerToolbar.tsx");
-const composerModelPickerSource = await readComposerModule("ComposerModelPicker.tsx");
+const composerModelPickerSource = (await readComposerModule("ComposerModelPicker.tsx")) + sliderSource;
 const transcriptSource = (await readTranscriptSource()) + await readFile(new URL("../../../packages/chat-ui/src/thinking-row.tsx", import.meta.url), "utf8");
 const transcriptSharedSource = await readTranscriptModule("shared.tsx");
 const transcriptToolRowSource = await readTranscriptModule("ToolRow.tsx");
@@ -74,7 +75,7 @@ test("composer exposes the runtime thinking level order and provider filtering",
 
 test("thinking labels are localized while selection retains canonical wire levels", () => {
   assert.match(composerSource, /const thinkingLabel = thinkingLevelDisplayName\(thinkingLevel, t\)/);
-  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)/);
+  assert.match(composerModelPickerSource, /formatLevel=\{level => thinkingLevelDisplayName\(level, t\)\}/);
   assert.match(composerModelPickerSource, /commitThinkingLevel\(level\)/);
   assert.match(composerModelPickerSource, /composer-model-thinking-level">\{thinkingLabel\}/);
   assert.match(transcriptSharedSource, /modelDisplayName\(modelId, provider, catalog\)/);

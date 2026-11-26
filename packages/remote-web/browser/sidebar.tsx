@@ -72,6 +72,7 @@ export function renderSidebar(element: HTMLElement, props: Props) {
 
 export { renderTranscript, renderInteractions, clearTranscript, getTranscriptClock, updateTranscriptClock, elapsedSeconds } from "./transcript";
 export { renderQueuedPrompts } from "./queued-prompts";
+export { renderThinkingSlider, clearThinkingSlider } from "./thinking-slider";
 export { sessionActivityPreview } from "./session-preview";
 export { orderSessions } from "./session-order";
 export { groupHistoryTurns } from "./history";
