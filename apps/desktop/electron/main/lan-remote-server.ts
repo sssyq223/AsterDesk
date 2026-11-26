@@ -203,6 +203,28 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
         response.end(MOBILE_CLIENT);
         return true;
       }
+      if (request.method === "GET" && url.pathname === "/v1/device-session") {
+        // sameOriginOnly guards WebSocket upgrades; HTTP reads need their own gate.
+        const origin = request.headers.origin;
+        if (origin !== undefined && origin !== url.origin) {
+          json(response, 403, { code: "ORIGIN_NOT_ALLOWED" });
+          return true;
+        }
+        let token: string | null;
+        try {
+          token = cookieToken(request.headers.cookie, COOKIE_NAME);
+        } catch (error) {
+          if (!(error instanceof URIError)) throw error;
+          token = null;
+        }
+        const auth = await authenticator.authenticateToken(token, "device-session-http");
+        if (auth?.kind !== "device") {
+          json(response, 401, { code: "DEVICE_AUTH_REQUIRED" });
+          return true;
+        }
+        json(response, 200, { authenticated: true });
+        return true;
+      }
       if (request.method === "GET" && url.pathname === "/health") {
         json(response, 200, { ok: true, hostId });
         return true;

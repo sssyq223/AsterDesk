@@ -27,6 +27,13 @@ export async function assertMobileTranscriptRendering(script) {
     ] },
     ssr: { noExternal: [/^@asterdesk\//] },
     plugins: [{
+      name: 'test-node-commonjs-decoder', enforce: 'pre',
+      transform(_source, id) {
+        if (!id.replaceAll('\\', '/').endsWith('/remote-web/browser/vendor/jsqr.cjs')) return;
+        // Keep the actual decoder, but load its UMD/CommonJS wrapper with Node rather than SSR ESM.
+        return `import { createRequire } from 'node:module'; export default createRequire(${JSON.stringify(import.meta.url)})(${JSON.stringify(`${root}/packages/remote-web/browser/vendor/jsqr.cjs`)});`;
+      },
+    }, {
       name: "test-mobile-ssr-mount", enforce: "pre",
       transform(source, id) {
         if (id.replaceAll("\\", "/").endsWith("/remote-web/browser/sidebar.tsx")) {

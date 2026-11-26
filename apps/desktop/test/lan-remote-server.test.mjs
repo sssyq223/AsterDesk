@@ -118,6 +118,21 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
   process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
   let app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
   try {
+    const probeDeviceSession = async (headers = {}, status = 401, expected = { code: "DEVICE_AUTH_REQUIRED" }) => {
+      const response = await fetch(`http://127.0.0.1:${app.address.port}/v1/device-session`, { headers });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("set-cookie"), null, "probing must not issue or renew credentials");
+      assert.equal(response.headers.get("access-control-allow-origin"), null);
+      assert.equal(response.headers.get("access-control-allow-credentials"), null);
+      assert.deepEqual(await response.json(), expected, "the probe must not disclose tokens or device identity");
+    };
+    await probeDeviceSession();
+    await probeDeviceSession({ Cookie: "asterdesk_device=forged" });
+    await probeDeviceSession({ Cookie: "asterdesk_device=%E0%A4%A" });
+    const health = await fetch(`http://127.0.0.1:${app.address.port}/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).ok, true);
     const pageResponse = await fetch(`http://127.0.0.1:${app.address.port}/`);
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.text();
@@ -361,7 +376,37 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(await directResponse.text(), /AsterDesk/);
     assert.match(directResponse.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly; SameSite=Lax/);
 
+    const directDeviceCookie = directCookie.split(";")[0];
+    const probeOrigin = `http://127.0.0.1:${app.address.port}`;
+    const credentialsPath = join(dataDir, "lan-remote", "credentials.json");
+    const credentialState = async () => {
+      const state = JSON.parse(await readFile(credentialsPath, "utf8"));
+      // authenticateToken records last-seen activity, but must not change authorization.
+      return { ...state, devices: state.devices.map(({ lastSeenAt, ...device }) => device) };
+    };
+    const beforeProbes = await credentialState();
+    await probeDeviceSession({ Cookie: directDeviceCookie }, 200, { authenticated: true });
+    await probeDeviceSession({ Cookie: directDeviceCookie, Origin: probeOrigin }, 200, { authenticated: true });
+    await probeDeviceSession({ Cookie: `${directDeviceCookie}forged` });
+    await probeDeviceSession({ Cookie: `asterdesk_device=${encodeURIComponent(directPairing.token)}` });
+    await probeDeviceSession({ Cookie: directDeviceCookie.replace("asterdesk_device=", "other_device=") });
+    await probeDeviceSession({ Authorization: `Bearer ${decodeURIComponent(directDeviceCookie.split("=")[1])}` });
+    for (const origin of ["http://example.invalid", "http://127.0.0.1:1", probeOrigin.replace("http:", "https:"), "null", "not-an-origin"]) {
+      await probeDeviceSession({ Cookie: directDeviceCookie, Origin: origin }, 403, { code: "ORIGIN_NOT_ALLOWED" });
+    }
+    await probeDeviceSession({ Origin: "http://example.invalid" }, 403, { code: "ORIGIN_NOT_ALLOWED" });
+    const preflight = await fetch(`${probeOrigin}/v1/device-session`, {
+      method: "OPTIONS",
+      headers: { Origin: "http://example.invalid", "Access-Control-Request-Method": "GET" },
+    });
+    assert.equal(preflight.status, 404, "the read-only probe must not add a CORS preflight route");
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+    assert.equal(preflight.headers.get("set-cookie"), null);
+    await preflight.text();
+    assert.deepEqual(await credentialState(), beforeProbes, "probing must not mint, rotate, extend, consume, or revoke credentials");
+
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    await probeDeviceSession({ Cookie: directDeviceCookie });
     const baseUrl = `http://127.0.0.1:${app.address.port}`;
     const profiles = [
       ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", "iPhone · Safari"],
@@ -491,6 +536,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
 
     const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     assert.equal(await revokedConnection, 1008, "refresh must immediately disconnect an already connected device");
+    await probeDeviceSession({ Cookie: cookie.split(";")[0] });
     for (const profile of pairedProfiles) {
       const denied = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: profile.cookie } });
       assert.equal(denied.status, 401, "refresh must revoke every device and the old invitation");
@@ -526,6 +572,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     const activeDevices = await app.listDevices();
     assert.deepEqual(activeDevices.map((device) => device.label), ["renamed phone"]);
     replacementSocket.terminate();
+    assert.equal(await app.revokeDevice(activeDevices[0].deviceId), true);
+    await probeDeviceSession({ Cookie: replacementCookie.split(";")[0] });
   } finally {
     await app.stop();
     await rm(dataDir, { recursive: true, force: true });
