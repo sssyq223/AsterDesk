@@ -15,6 +15,7 @@ export const tr = {
     cancel: "İptal",
     save: "Kaydet",
     saving: "Kaydediliyor…",
+    deleting: "Siliniyor…",
     loading: "Yükleniyor…",
   },
   window: {
@@ -145,6 +146,8 @@ export const tr = {
     conversation: "Sohbet",
     toggleSidebar: "Kenar çubuğunu aç/kapat",
     toggleWorkPanel: "Yan paneli aç/kapat",
+    showWorkPanel: "Sağ çalışma alanını göster",
+    hideWorkPanel: "Sağ çalışma alanını gizle",
     sessions: "Oturumlar",
     collapseSidebar: "Kenar çubuğunu daralt",
     expandSidebar: "Kenar çubuğunu genişlet",

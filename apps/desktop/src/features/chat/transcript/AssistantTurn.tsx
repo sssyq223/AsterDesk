@@ -666,7 +666,11 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // A reconnect can close a partial response before steering
                 // and resumed work. Keep it visible here, never move it below
                 // that later work or hide it when the final answer settles.
-                const showStep = open || part.kind === "compaction" || isFailedAssistantPart(part) ||
+                // The compaction row is no exception: it mounts at its
+                // chronological slot and obeys the same disclosure, so a
+                // checkpoint that lands after the answer settles cannot float
+                // outside the collapsed region.
+                const showStep = open || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
                 return userMessage

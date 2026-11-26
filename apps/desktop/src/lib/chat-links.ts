@@ -3,9 +3,9 @@
  * transcript can preview them: HTML in the work-panel browser, other files
  * with the OS default handler, URLs in the embedded browser.
  *
- * File detection is deliberately conservative: a bare token only counts as a
- * file when it carries a known extension, so ordinary dotted identifiers in
- * prose (`store.messages`) stay plain text. Explicit `@path` tokens from the
+ * Markdown auto-linking requires a path separator or an explicit `@ref`.
+ * A filename alone has no location and stays literal instead of being bound
+ * to the current workspace. Explicit `@path` tokens from the
  * composer (D124 / D320) are accepted even when quoted or absolute.
  *
  * Path tokens recognize Unicode letters and digits, so non-ASCII filenames
@@ -26,7 +26,7 @@ const KNOWN_EXTS = new Set([
   "bash", "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h",
   "cpp", "hpp", "cs", "php", "vue", "svelte", "xml", "ini", "cfg", "conf",
   "env", "lock", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf",
-  "csv", "tsv", "log",
+  "csv", "tsv", "log", "ps1", "psm1", "psd1",
 ]);
 
 const KNOWN_BARE_NAMES = new Set([
@@ -64,6 +64,8 @@ function leafName(path: string): string {
 }
 
 function isLikelyFilePath(path: string): boolean {
+  // Ellipses in prose abbreviate a name; they are not evidence of a file target.
+  if (/(?:\.{3,}|…)/u.test(path)) return false;
   // A Windows path arrives with `\`, so the leaf and the "has a separator"
   // test both have to read either separator; otherwise `C:\...\x.cmd` looked
   // like a single bare name and failed the extension allowlist.
@@ -396,6 +398,19 @@ export function resolvePreviewTarget(
   return null;
 }
 
+/** Resolve an automatic reference without guessing a bare filename's directory. */
+export function resolveAutoPreviewTarget(
+  text: string,
+  root?: string | null,
+  baseDir?: string | null,
+): ChatPreviewTarget | null {
+  const target = resolvePreviewTarget(text, root, baseDir);
+  if (target?.kind === "file" && !unwrapAtFileRef(text) && !/[\\/]/.test(text)) {
+    return null;
+  }
+  return target;
+}
+
 /** Tool-call args → preview target (Read/Write/Edit paths, fetch URLs). */
 export function getToolPreviewTarget(
   args: unknown,
@@ -442,7 +457,7 @@ export type ChatTextSegment =
 // run stops at whitespace, quotes, and the punctuation that ends a sentence,
 // and a trailing dot is trimmed below so `...done.` keeps its period.
 const SCAN_RE =
-  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
+  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
 
 /**
  * Split plain chat text (user messages) into literal runs and previewable
@@ -453,21 +468,27 @@ export function splitChatText(
   text: string,
   root?: string | null,
   baseDir?: string | null,
+  options: { requirePath?: boolean } = {},
 ): ChatTextSegment[] {
+  const resolveToken = options.requirePath ? resolveAutoPreviewTarget : resolvePreviewTarget;
   const segments: ChatTextSegment[] = [];
   let last = 0;
   for (const match of text.matchAll(SCAN_RE)) {
     const raw = match[0];
     const start = match.index ?? 0;
+    // A scan can start after an ellipsis or inside its remaining path tail.
+    // Keep that entire abbreviated token literal rather than linking a suffix.
+    const prefix = text.slice(Math.max(0, start - 512), start).match(/[^\s<>"'()[\]{}，。；：！？、,;!?]*$/u)?.[0] ?? "";
+    if (!isHttpUrl(raw) && /(?:\.{3,}|…)/u.test(prefix + raw)) continue;
     // A path ends a sentence as often as not (`...\Reset-Assistant.cmd.`), and
     // the scan is greedy, so the period lands inside the token and the whole
     // reference then fails to resolve. Retry once without the punctuation and
     // leave it behind as literal text.
     let token = raw;
-    let target = resolvePreviewTarget(token, root, baseDir);
+    let target = resolveToken(token, root, baseDir);
     while (!target && token.length > 1 && /[.,;:!?。，；：！？、]$/.test(token)) {
       token = token.slice(0, -1);
-      target = resolvePreviewTarget(token, root, baseDir);
+      target = resolveToken(token, root, baseDir);
     }
     if (!target) continue;
     if (start > last) segments.push({ kind: "text", text: text.slice(last, start) });
@@ -519,6 +540,24 @@ export function linkifyMdastTree(
 ): void {
   walk(tree, false);
 
+  function compactLabel(value: string): string {
+    const normalized = value.replaceAll("\\", "/");
+    return normalized.slice(normalized.lastIndexOf("/") + 1);
+  }
+
+  function compactExplicitLabel(node: MdastNode): void {
+    if (node.children?.length !== 1) return;
+    const label = node.children[0];
+    if ((label.type !== "text" && label.type !== "inlineCode") || !label.value) return;
+    const destination = decodeLocalFileHref(node.url) ?? node.url;
+    const target = destination ? resolvePreviewTarget(destination, root, baseDir) : null;
+    const labelTarget = resolvePreviewTarget(label.value, root, baseDir);
+    if (target?.kind === "file" && labelTarget?.kind === "file" &&
+      target.path.replaceAll("\\", "/") === labelTarget.path.replaceAll("\\", "/")) {
+      label.value = compactLabel(label.value);
+    }
+  }
+
   function walk(node: MdastNode | null | undefined, skip: boolean) {
     if (!node || typeof node.type !== "string") return;
     const nextSkip = skip || SKIP_MDAST.has(node.type);
@@ -528,6 +567,7 @@ export function linkifyMdastTree(
       if (!child || typeof child.type !== "string") continue;
       if (child.type === "link" || child.type === "image" || child.type === "definition") {
         encodeLocalLinkNode(child, source);
+        if (!nextSkip && child.type === "link") compactExplicitLabel(child);
       }
       // Inline code that holds nothing but a path is a file reference, not
       // code: assistants wrap paths in backticks to keep them intact, and the
@@ -538,15 +578,17 @@ export function linkifyMdastTree(
       if (!nextSkip && child.type === "inlineCode" && typeof child.value === "string") {
         const code = child.value.trim();
         if (code && !/\s/.test(code)) {
-          const target = resolvePreviewTarget(code, root, baseDir);
+          const target = resolveAutoPreviewTarget(code, root, baseDir);
           if (target) {
-            next.push({ type: "link", url: hrefForTarget(target), children: [child] });
+            next.push({ type: "link", url: hrefForTarget(target), children: [
+              target.kind === "file" ? { ...child, value: compactLabel(code) } : child,
+            ] });
             continue;
           }
         }
       }
       if (!nextSkip && child.type === "text" && typeof child.value === "string") {
-        const segments = splitChatText(child.value, root, baseDir);
+        const segments = splitChatText(child.value, root, baseDir, { requirePath: true });
         if (segments.length === 1 && segments[0].kind === "text") {
           next.push(child);
           continue;
@@ -559,7 +601,7 @@ export function linkifyMdastTree(
           next.push({
             type: "link",
             url: hrefForTarget(segment.target),
-            children: [{ type: "text", value: segment.text }],
+            children: [{ type: "text", value: segment.target.kind === "file" ? compactLabel(segment.text) : segment.text }],
           });
         }
         continue;

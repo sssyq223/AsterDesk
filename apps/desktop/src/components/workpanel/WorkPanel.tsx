@@ -6,6 +6,7 @@ import {
   useState,
   type ComponentType,
   type CSSProperties,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,6 +55,7 @@ import {
   MAIN_PANE_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
+  SUBAGENT_PANEL_MAX_WIDTH,
   clampWorkPanelWidth,
   shouldCollapseWorkPanel,
   workPanelLayout,
@@ -207,7 +209,6 @@ export function WorkPanel({
   exiting = false,
   onExitAnimationEnd,
   subagentPanel = null,
-  onCloseSubagentPanel,
   containerWidth = 0,
   sidebarCollapsed = false,
   sidebarExiting = false,
@@ -216,6 +217,7 @@ export function WorkPanel({
   maximized = false,
   onClose,
   onToggleMaximize,
+  headerActions,
 }: {
   /**
    * Hides every native surface in the panel. Both the preview browser and a
@@ -228,7 +230,6 @@ export function WorkPanel({
   onExitAnimationEnd?: () => void;
   /** Temporarily replaces the resource body with the selected subagent detail. */
   subagentPanel?: SubagentPanelSelection | null;
-  onCloseSubagentPanel?: () => void;
   /** Current renderer shell width used for the three-column budget. */
   containerWidth?: number;
   /** Sidebar state is part of the shared shell budget. */
@@ -244,6 +245,8 @@ export function WorkPanel({
   onClose?: () => void;
   /** Toggles the preview mode from the panel header. */
   onToggleMaximize?: () => void;
+  /** Keeps the shared visibility toggle reachable when chat is maximized away. */
+  headerActions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const blockingOverlayActive = useBlockingOverlayActive();
@@ -329,6 +332,7 @@ export function WorkPanel({
     sidebarCollapsed: !sidebarOccupiesBudget,
     requestedPanelWidth,
     maximized,
+    panelMaxWidth: subagentPanel ? SUBAGENT_PANEL_MAX_WIDTH : undefined,
   });
   const renderPanelWidth = layout.panelWidth;
   const isResizing = panelDragWidth !== null;
@@ -754,14 +758,14 @@ export function WorkPanel({
       onClose?.();
       return;
     }
-    drag.currentWidth = nextWidth;
+    drag.currentWidth = subagentPanel ? Math.min(nextWidth, layout.maxPanelWidth) : nextWidth;
     if (drag.frame) return;
     drag.frame = requestAnimationFrame(() => {
       if (panelResizeState.current !== drag) return;
       drag.frame = 0;
       setPanelDragWidth(drag.currentWidth);
     });
-  }, [finishPanelResize, onClose, setWidth]);
+  }, [finishPanelResize, layout.maxPanelWidth, onClose, setWidth, subagentPanel]);
 
   const onPanelResizeCommit = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1042,17 +1046,7 @@ export function WorkPanel({
             )}
           </div>
           <div className="work-panel-actions no-drag">
-            {subagentPanel && onCloseSubagentPanel ? (
-              <TooltipButton
-                type="button"
-                className="work-panel-subagent-back"
-                tooltip={t("panel.subagentClose")}
-                ariaLabel={t("panel.subagentClose")}
-                onClick={onCloseSubagentPanel}
-              >
-                <IconChevronLeft size={15} />
-              </TooltipButton>
-            ) : (
+            {!subagentPanel && (
               <TooltipButton
                 ref={newTabButtonRef}
                 type="button"
@@ -1064,16 +1058,7 @@ export function WorkPanel({
                 <IconPlus size={16} />
               </TooltipButton>
             )}
-            <TooltipButton
-              type="button"
-              className="work-panel-close"
-              tooltip={t("panel.collapse")}
-              ariaLabel={t("panel.collapse")}
-              disabled={exiting}
-              onClick={onClose}
-            >
-              <IconClose size={15} />
-            </TooltipButton>
+            {headerActions}
             {/* Restore must stay reachable while maximized. Hiding this button
                 whenever a browser tab was active removed the only way back out,
                 leaving a full-screen web page with no visible exit. */}

@@ -14,6 +14,7 @@ export const de = {
     "cancel": "Abbrechen",
     "save": "Speichern",
     "saving": "Speichern…",
+    deleting: "Löschen…",
     "loading": "Laden…"
   },
   "window": {
@@ -136,6 +137,8 @@ export const de = {
     "conversation": "Konversation",
     "toggleSidebar": "Seitenleiste umschalten",
     "toggleWorkPanel": "Seitenpanel umschalten",
+    "showWorkPanel": "Rechten Arbeitsbereich anzeigen",
+    "hideWorkPanel": "Rechten Arbeitsbereich ausblenden",
     "sessions": "Sitzungen",
     "collapseSidebar": "Seitenleiste einklappen",
     "expandSidebar": "Seitenleiste erweitern",

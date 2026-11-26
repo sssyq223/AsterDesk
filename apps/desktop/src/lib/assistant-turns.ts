@@ -197,16 +197,14 @@ function chainLatestCalls(
  * user-level turn or replacing the request clock.
  */
 function assistantTurnHasCompletedAnswer(entry: AssistantTurnEntry): boolean {
-  return entry.parts.some(
-    (part) =>
-      part.kind === "message" &&
-      part.message.role === "assistant" &&
-      Boolean(part.message.content?.trim()) &&
-      part.message.status !== "streaming" &&
-      part.message.status !== "aborted" &&
-      part.message.status !== "error" &&
-      !part.message.error,
-  );
+  // Text before later tools is progress, not a successful final answer. A
+  // terminal error must survive even when an earlier progress row completed.
+  const last = entry.parts.findLast(part => part.kind !== "compaction" &&
+    (part.kind !== "message" || part.message.role !== "user"));
+  return last?.kind === "message" && last.message.role === "assistant" &&
+    Boolean(last.message.content?.trim()) && last.message.status !== "streaming" &&
+    last.message.status !== "aborted" && last.message.status !== "error" &&
+    !last.message.error;
 }
 
 export function buildTranscriptEntries(

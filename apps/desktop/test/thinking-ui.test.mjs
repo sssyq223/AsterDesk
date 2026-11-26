@@ -59,7 +59,9 @@ test("composer exposes the runtime thinking level order and provider filtering",
   assert.match(composerSource, /supportsReasoning/);
   assert.match(composerSource, /thinkingLevelForProvider/);
   assert.match(composerSource, /thinkingLevel:\s*level/);
-  assert.match(composerSource, /composer-thinking-list/);
+  assert.match(composerSource, /composer-thinking-slider/);
+  assert.doesNotMatch(composerSource, /type="range"/);
+  assert.match(composerModelPickerSource, /className="composer-thinking-slider-tick"/);
   assert.doesNotMatch(stylesSource, /\.composer-thinking-levels/);
   assert.doesNotMatch(stylesSource, /\.composer-thinking-level\b/);
   assert.match(
@@ -72,11 +74,27 @@ test("composer exposes the runtime thinking level order and provider filtering",
 
 test("thinking labels are localized while selection retains canonical wire levels", () => {
   assert.match(composerSource, /const thinkingLabel = thinkingLevelDisplayName\(thinkingLevel, t\)/);
-  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(level, t\)/);
-  assert.match(composerModelPickerSource, /selectThinkingLevel\(level\)/);
-  assert.match(composerModelPickerSource, /composer-menu-entry-value">\{thinkingLabel\}/);
+  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)/);
+  assert.match(composerModelPickerSource, /commitThinkingLevel\(level\)/);
+  assert.match(composerModelPickerSource, /composer-model-thinking-level">\{thinkingLabel\}/);
   assert.match(transcriptSharedSource, /modelDisplayName\(modelId, provider, catalog\)/);
   assert.match(composerSource, /modelDisplayName\(modelId, provider, selectedModelCatalog\)/);
+});
+
+test("reasoning slider keeps prototype particles stable and respects reduced motion", () => {
+  assert.match(composerModelPickerSource, /const THINKING_SPARK_COUNT = 90;/);
+  assert.match(composerModelPickerSource, /const THINKING_SLIDER_SPEED = 1\.5;/);
+  assert.doesNotMatch(composerModelPickerSource, /Math\.random\(/);
+  assert.match(composerModelPickerSource, /const duration = \(0\.9 \+ noise\(4\) \* 1\.9\) \/ THINKING_SLIDER_SPEED;/);
+  assert.match(composerModelPickerSource, /size: \(1\.4 \+ noise\(3\) \* 2\.2\)/);
+  assert.match(composerModelPickerSource, /18 \+ noise\(2\) \* 64/);
+  assert.match(composerModelPickerSource, /delay: \(-\(noise\(5\) \* duration\)\)/);
+  assert.match(composerModelPickerSource, /\(thinkingSliderRatio \* 100 - 25\) \/ 75/);
+  assert.match(composerModelPickerSource, /THINKING_SPARK_ORDER\.indexOf\(index\) < thinkingLiveSparkCount/);
+  assert.match(composerModelPickerSource, /"--spark-scale": \(1 \/ \(1 \+ 1\.8 \* thinkingIntensity\)\)/);
+  assert.match(stylesSource, /animation: composer-thinking-spark-float calc\(var\(--spark-cycle, 1\.2s\) \* var\(--spark-scale, 1\)\) linear infinite;/);
+  assert.match(stylesSource, /\.composer-thinking-slider-spark\[data-live="false"\]\s*\{\s*visibility: hidden;/);
+  assert.match(stylesSource, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.composer-thinking-slider-spark,[\s\S]*?animation: none;/);
 });
 
 test("Composer owns permission and model controls without a duplicate mode switch", () => {

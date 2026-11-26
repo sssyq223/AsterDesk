@@ -7,6 +7,7 @@ import {
   MAIN_PANE_REOPEN_TARGET_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
+  SUBAGENT_PANEL_MAX_WIDTH,
   sidebarReopenFitsDock,
   shouldCollapseWorkPanel,
   clampWorkPanelChatWidth,
@@ -20,6 +21,31 @@ import {
   workPanelWidthForSidebarReopen,
 } from "../src/lib/work-panel-resize.ts";
 
+test("only delegated conversations opt into the readable dock width cap", () => {
+  const budget = {
+    containerWidth: 2560,
+    sidebarWidth: 275,
+    sidebarCollapsed: false,
+    requestedPanelWidth: 1900,
+  };
+  const capped = workPanelLayout({ ...budget, panelMaxWidth: SUBAGENT_PANEL_MAX_WIDTH });
+  assert.equal(capped.panelWidth, 800);
+  assert.equal(capped.maxPanelWidth, 800);
+  assert.equal(capped.mainWidth, 1485);
+  assert.equal(capped.shouldCollapseSidebar, false);
+  assert.equal(workPanelWidthBounds(capped.maxPanelWidth).maximum, 800);
+
+  // Switching to a browser/file/image view restores the ordinary width budget.
+  const preview = workPanelLayout(budget);
+  assert.equal(preview.panelWidth, 1835);
+  assert.equal(preview.maxPanelWidth, 1835);
+  assert.equal(workPanelLayout({ ...budget, requestedPanelWidth: 560,
+    panelMaxWidth: SUBAGENT_PANEL_MAX_WIDTH }).panelWidth, 560);
+  const narrow = workPanelLayout({ ...budget, containerWidth: 1100,
+    panelMaxWidth: SUBAGENT_PANEL_MAX_WIDTH });
+  assert.equal(narrow.panelWidth, 375);
+  assert.equal(narrow.mainWidth, MAIN_PANE_MIN_WIDTH);
+});
 test("the three-column budget protects MainChat and collapses the sidebar at the threshold", () => {
   assert.equal(MAIN_PANE_MIN_WIDTH, 450);
   assert.equal(MAIN_PANE_REOPEN_TARGET_WIDTH, 460);

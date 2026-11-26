@@ -198,9 +198,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
-    assert.match(foldedRuntime, /turn-process-step"[\s\S]*上下文自动压缩/);
-    // Compaction has a durable visible slot even while the process is folded;
-    // tool/prose disclosures still obey their independent hidden/inert rules.
+    // Compaction keeps its chronological slot but obeys the turn's disclosure
+    // exactly like every other process row: nothing may float outside the
+    // collapsed region once the answer settles.
     const visibleCheckpoint = (html) => {
       const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
       assert.ok(slot, "checkpoint must have its own direct process slot");
@@ -208,7 +208,12 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
       return slot[2];
     };
-    assert.doesNotMatch(visibleCheckpoint(foldedRuntime), /\bdisabled\b/);
+    const foldedCheckpointSlot = (html) => {
+      const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b[^>]*data-compaction-id="checkpoint"/);
+      assert.ok(slot, "checkpoint must keep its own direct process slot");
+      assert.match(slot[1], /\bhidden\b/);
+    };
+    foldedCheckpointSlot(foldedRuntime);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));
@@ -219,7 +224,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     };
     const foldedCheckpoint = renderCheckpoint(finishedCheckpoint);
     assert.match(foldedCheckpoint, /aria-expanded="false"/);
-    assert.doesNotMatch(visibleCheckpoint(foldedCheckpoint), /\bdisabled\b/);
+    foldedCheckpointSlot(foldedCheckpoint);
     assert.ok(foldedCheckpoint.indexOf('data-compaction-id="checkpoint"') < foldedCheckpoint.indexOf("CHECKPOINT FINAL ANSWER"));
     assert.match(foldedCheckpoint, /<\/section>[\s\S]*CHECKPOINT FINAL ANSWER/);
     const expandedCheckpoint = renderCheckpoint(finishedCheckpoint, {
@@ -239,7 +244,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
           ? { ...part, mark: { ...part.mark, phase, attempt, summary: undefined } } : part),
       };
       const html = renderCheckpoint(retryEntry);
-      assert.match(visibleCheckpoint(html), /\bdisabled=""/);
+      // The row keeps its id and chronological slot across retries; whether it
+      // is visible is purely the turn disclosure's business now.
+      assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
       assert.ok(html.indexOf('data-compaction-id="checkpoint"') < html.indexOf("CHECKPOINT FINAL ANSWER"));
       assert.doesNotMatch(html, /class="transcript-compaction-dialog"/);
     }

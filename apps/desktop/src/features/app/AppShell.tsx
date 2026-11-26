@@ -2,10 +2,7 @@ import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect } from "r
 import { ChatSurface } from "../../components/ChatSurface";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
-import {
-  IconPanel,
-  IconPanelOpen,
-} from "../../components/icons";
+import { IconPanel } from "../../components/icons";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
 import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
@@ -45,8 +42,6 @@ export function AppShell() {
     activeSessionId,
     subagentPanel,
     subagentPanelOpen,
-    closeSubagentPanel,
-    workPanelOpen,
     searchOpen,
     setSearchOpen,
     sidebarCollapsed,
@@ -82,6 +77,20 @@ export function AppShell() {
     sidebarToggleShortcut,
     workPanelToggleTooltip,
   } = useAppShellRuntime();
+
+  const workPanelToggle = (
+    <TooltipButton
+      type="button"
+      className="app-work-panel-toggle no-drag"
+      tooltip={workPanelToggleTooltip}
+      ariaLabel={workPanelToggleTooltip}
+      aria-pressed={presentedWorkPanelOpen}
+      disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
+      onClick={togglePresentedWorkPanel}
+    >
+      <IconPanel size={15} />
+    </TooltipButton>
+  );
 
   // Compatibility for a restored/externally supplied legacy page value.
   useEffect(() => {
@@ -223,6 +232,7 @@ export function AppShell() {
               </div>
             )}
 
+            {workPanelToggle}
             <Suspense fallback={<RoutePending />}>
               {page === "pulls" ? (
                 <div className="route-surface route-page">
@@ -247,7 +257,6 @@ export function AppShell() {
                 finishWorkPanelExit(workPanelExitGeneration.current)
               }
               subagentPanel={subagentPanelOpen ? subagentPanel : null}
-              onCloseSubagentPanel={closeSubagentPanel}
               containerWidth={shellWidth}
               sidebarWidth={sidebarWidth}
               sidebarCollapsed={sidebarCollapsed}
@@ -256,25 +265,10 @@ export function AppShell() {
               maximized={workPanelMaximized}
               onClose={togglePresentedWorkPanel}
               onToggleMaximize={toggleWorkPanelMaximize}
+              headerActions={workPanelMaximized ? workPanelToggle : undefined}
             />
           )}
 
-          {!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting ? (
-          <TooltipButton
-            type="button"
-            className="app-work-panel-toggle no-drag"
-            tooltip={workPanelToggleTooltip}
-            ariaLabel={workPanelToggleTooltip}
-            aria-pressed={workPanelOpen || presentedWorkPanelOpen}
-            disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
-            onClick={togglePresentedWorkPanel}
-          >
-            <span className="app-work-panel-toggle-icon" aria-hidden>
-              <IconPanel size={15} />
-              <IconPanelOpen size={15} />
-            </span>
-          </TooltipButton>
-          ) : null}
 
           <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
           <ToastHost />

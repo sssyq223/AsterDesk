@@ -219,115 +219,190 @@
   padding: 7px 10px;
 }
 
-.composer-thinking-heading {
-  padding: 4px 10px 7px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
-  line-height: var(--leading-compact);
-}
 
-.composer-thinking-list {
-  display: flex;
-  max-height: 264px;
-  flex-direction: column;
-  overflow-y: auto;
-}
 
-/* Reasoning slider (issue #417): the menu root carries the slider directly
-   under the Reasoning level entry; the entry opens the classic radio list. */
+/* Reasoning slider: literal layers and motion from slider-demo.html. */
+.composer-thinking-slider-container {
+  padding: 4px 6px 8px;
+  border-radius: 999px;
+  outline: none;
+}
 .composer-thinking-slider {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 6px 4px;
-}
-
-.composer-thinking-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 18px;
-  margin: 0;
-  background: transparent;
+  --track-h: 34px;
+  --thumb: 26px;
+  --ease-snap: cubic-bezier(0.42, 0, 0.58, 1);
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-dur: 240ms;
+  position: relative;
+  height: var(--track-h);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
 }
 
-.composer-thinking-range:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 2px;
+.composer-thinking-slider[data-motion="drag"] {
+  --motion-dur: 110ms;
 }
 
-.composer-thinking-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(
-    to right,
-    var(--ds-accent) 0,
-    var(--ds-accent) var(--composer-thinking-progress, 0%),
-    var(--ds-border-subtle) var(--composer-thinking-progress, 0%),
-    var(--ds-border-subtle) 100%
-  );
+/* Keyboard focus draws an inset ring on the groove, so the default sharp
+   outline never wraps the pill in a rectangle. */
+.composer-thinking-slider:focus-visible {
+  outline: none;
 }
 
-.composer-thinking-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border: 2px solid var(--ds-bg-elevated-opaque);
-  border-radius: var(--radius-full);
-  background: var(--ds-accent);
+.composer-thinking-slider:focus-visible .composer-thinking-slider-groove {
+  box-shadow: inset 0 0 0 2px var(--ds-text-secondary);
 }
 
-.composer-thinking-range::-moz-range-track {
-  height: 4px;
-  border-radius: var(--radius-full);
-  background: var(--ds-border-subtle);
+.composer-thinking-slider-groove {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ds-text-muted) 16%, transparent);
 }
 
-.composer-thinking-range::-moz-range-progress {
-  height: 4px;
-  border-radius: var(--radius-full);
-  background: var(--ds-accent);
-}
-.composer-thinking-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--ds-bg-elevated-opaque);
-  border-radius: var(--radius-full);
-  background: var(--ds-accent);
+/* The prototype's inset shadow is tuned for a dark card; on the light theme it
+   reads as a dark rim along the top edge, so it only applies in dark. */
+:root[data-theme="dark"] .composer-thinking-slider-groove {
+  background: #ffffff12;
+  box-shadow: inset 0 1px 2px #00000059;
 }
 
-/* One label per stop; long ladders ellipsize instead of wrapping. */
-.composer-thinking-ticks {
-  display: flex;
-  gap: 2px;
-}
-
-.composer-thinking-tick {
-  flex: 1 1 0;
-  min-width: 0;
+.composer-thinking-slider-range {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
   overflow: hidden;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ds-text-muted);
-  font-size: var(--text-2xs);
-  line-height: var(--leading-compact);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--motion-duration-fast) var(--motion-ease-out);
+  background-color: #7c5cff;
+  background-image: radial-gradient(120% 180% at 0% 50%, #5b8cff 0%, #7c5cff 42%, #b45cff 74%, #ff6ec7 100%);
+  clip-path: inset(0 100% 0 0 round 999px);
+  transition: clip-path var(--motion-dur, 240ms) var(--motion-ease);
 }
 
-.composer-thinking-tick:hover,
-.composer-thinking-tick:focus-visible {
-  color: var(--ds-text-primary);
+.composer-thinking-slider-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity .28s var(--ease-snap),
+    clip-path var(--motion-dur, 240ms) var(--motion-ease);
+  border-radius: 999px;
+  overflow: hidden;
 }
 
-.composer-thinking-tick.active {
-  color: var(--ds-accent);
-  font-weight: var(--font-weight-strong);
+.composer-thinking-slider-spark {
+  position: absolute;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0;
+  animation: composer-thinking-spark-float calc(var(--spark-cycle, 1.2s) * var(--spark-scale, 1)) linear infinite;
+}
+
+.composer-thinking-slider-spark[data-live="false"] {
+  visibility: hidden;
+}
+
+@keyframes composer-thinking-spark-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.6);
+  }
+
+  18% {
+    opacity: 0.95;
+  }
+
+  60% {
+    opacity: 0.5;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.15);
+  }
+}
+
+.composer-thinking-slider-burst {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.composer-thinking-slider-burst[data-fire="true"] {
+  animation: composer-thinking-burst .52s ease-out;
+}
+
+@keyframes composer-thinking-burst {
+  0% {
+    opacity: 0.85;
+    box-shadow: 0 0 0 0 #c9a7ffcc, 0 0 26px 6px #a066ffab;
+  }
+
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px #c9a7ff00, 0 0 40px 18px #a066ff00;
+  }
+}
+
+.composer-thinking-slider-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.composer-thinking-slider-tick {
+  position: absolute;
+  top: 50%;
+  width: 1px;
+  height: 10px;
+  margin-top: -5px;
+  background: #ffffff2e;
+  border-radius: 1px;
+  transition: opacity .2s var(--ease-snap);
+}
+
+.composer-thinking-slider-thumbpos {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb) / 2 + 2px);
+  width: var(--thumb);
+  height: var(--thumb);
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  transition: left var(--motion-dur, 240ms) var(--motion-ease);
+}
+
+.composer-thinking-slider-thumbspring {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.composer-thinking-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  background: #ffffff;
+  /* No hover halo: the prototype's white ring turned into a purple fog
+     along the left edge of the fill and read as a stray glow. */
+  box-shadow:
+    0 1px 3px #00000059,
+    0 0 0 0.5px #0000001f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-thinking-slider-spark,
+  .composer-thinking-slider-burst[data-fire="true"] {
+    animation: none;
+  }
 }
 
 @keyframes composer-menu-in {
@@ -444,12 +519,6 @@
   color: var(--ds-text-faint);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-}
-
-.composer-thinking-list .composer-plus-item > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .composer-plus-item.active {

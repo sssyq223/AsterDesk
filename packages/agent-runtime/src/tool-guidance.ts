@@ -22,7 +22,7 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
       ? "For a persistent server or watcher use Process start with a foreground command. Process runs until explicit stop, command exit or app/host exit."
       : "No Process tool is available to this delegate. If a persistent service is required, report that prerequisite to the main agent; do not attempt WMI or other detachment workarounds.",
     tools
-      ? "A running taskId is not completion. Use Bash action wait/status/stop with that taskId; never relaunch the command just to collect output. Wait polls are bounded to 10 seconds."
+      ? "Delegate Bash runs in the foreground until completion, timeout or cancellation. Pass command and, if needed, timeout."
       : "Any foreground Bash command can yield its wait when user input arrives, even if it was expected to be quick. A returned running taskId is not completion: handle the user input, then use Bash action wait/status/stop with taskId; never relaunch the command to collect its output. Wait polls are bounded to 10 seconds and also yield to new input.",
     `Use ${shellScratchVariable(shell)} for the session scratch directory${scratchDir ? ` (${scratchDir})` : " when available"}.`,
   ].join(" ");
@@ -32,7 +32,10 @@ export function commandShellToolDescription(shell: CommandShellOption, tools?: R
   const persistent = !tools || tools.has("Process")
     ? "Use Process for persistent servers."
     : "Persistent services require the main agent; this delegate has no Process tool.";
-  return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. A running taskId can be queried with action wait/status/stop. ${persistent}`;
+  const execution = tools
+    ? "Runs in the foreground until completion, timeout or cancellation."
+    : "A running taskId can be queried with action wait/status/stop.";
+  return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. ${execution} ${persistent}`;
 }
 
 /** Location policy is independent of shell availability (e.g. Write-only delegates). */
@@ -41,6 +44,7 @@ export function fileLocationGuidance(scratchDir?: string): string {
     "File locations: keep project/source deliverables in the workspace or the user's specified destination.",
     `Put temporary/intermediate files${scratchDir ? ` in the session scratch directory \`${scratchDir}\`` : " in the session scratch directory when available"}, using absolute paths.`,
     "For standalone reports/images intended to open from chat, use scratch unless the user specifies another destination. Keep workspace deliverables in place; create a scratch preview copy when needed and link its absolute path.",
+    "When referencing a file in a reply, use a Markdown link [filename](<complete path>) with the exact known absolute or workspace-relative path as its destination. Only the visible label may be shortened; never replace any part of the destination with ... or an ellipsis, and never invent a path. If the full path is unknown, explain that rather than presenting an abbreviated name as an openable file.",
     "Scratch persists across turns and is removed when the session is deleted.",
     "Native file tools accept workspace-relative paths or absolute scratch paths. An explicit path outside these roots requires permission unless the effective mode is Auto; do not retry a denied path blindly.",
   ].join(" ");

@@ -13,6 +13,7 @@ export const en = {
     cancel: "Cancel",
     save: "Save",
     saving: "Saving…",
+    deleting: "Deleting…",
     loading: "Loading…",
   },
   window: {
@@ -143,6 +144,8 @@ export const en = {
     conversation: "Conversation",
     toggleSidebar: "Toggle sidebar",
     toggleWorkPanel: "Toggle side panel",
+    showWorkPanel: "Show right workspace",
+    hideWorkPanel: "Hide right workspace",
     sessions: "Sessions",
     collapseSidebar: "Collapse sidebar",
     expandSidebar: "Expand sidebar",

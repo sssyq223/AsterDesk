@@ -15,6 +15,7 @@ export const ko = {
     cancel: "취소",
     save: "저장",
     saving: "저장 중…",
+    deleting: "삭제 중…",
     loading: "불러오는 중…",
   },
   window: {
@@ -145,6 +146,8 @@ export const ko = {
     conversation: "대화",
     toggleSidebar: "사이드바 전환",
     toggleWorkPanel: "사이드 패널 전환",
+    showWorkPanel: "오른쪽 작업 영역 표시",
+    hideWorkPanel: "오른쪽 작업 영역 숨기기",
     sessions: "세션",
     collapseSidebar: "사이드바 접기",
     expandSidebar: "사이드바 펼치기",

@@ -47,9 +47,9 @@ test("work panel replaces the context panel overlay", async () => {
   assert.doesNotMatch(appSource, /key\.toLowerCase\(\) === "j"/);
 });
 
-test("work panel exposes close and maximize controls with a separate reopen entry", () => {
+test("work panel keeps a persistent visibility toggle and separate maximize control", () => {
   assert.match(appSource, /className="app-work-panel-toggle no-drag"/);
-  assert.match(appSource, /aria-pressed=\{workPanelOpen \|\| presentedWorkPanelOpen\}/);
+  assert.match(appSource, /aria-pressed=\{presentedWorkPanelOpen\}/);
   assert.match(appSource, /togglePresentedWorkPanel/);
   assert.match(appSource, /if \(store\.subagentPanel\) \{\s*store\.toggleWorkPanel\(\);/s);
   assert.doesNotMatch(appSource, /onCollapse=/);
@@ -57,7 +57,7 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   assert.doesNotMatch(panelSource, /work-panel-toolbar-collapse/);
   assert.match(
     globalStyles,
-    /\.app-work-panel-toggle \{[^}]*position:\s*fixed;[^}]*z-index:\s*30;/s,
+    /\.app-work-panel-toggle \{[^}]*position:\s*absolute;[^}]*z-index:\s*110;/s,
   );
   assert.match(
     globalStyles,
@@ -73,26 +73,33 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /:root\[data-platform="win32"\] \.app-work-panel-toggle,\s*:root\[data-platform="linux"\] \.app-work-panel-toggle\s*\{\s*right:\s*var\(--ds-window-controls-width\);\s*\}/,
+    /:root\[data-platform="win32"\] \.main-pane,\s*:root\[data-platform="linux"\] \.main-pane\s*\{\s*--main-pane-chrome-end-inset:\s*var\(--ds-window-controls-width\);\s*\}/,
   );
+  assert.match(globalStyles, /:root \.app-shell:has\(> \.work-panel\) > \.main-pane\s*\{\s*--main-pane-chrome-end-inset:\s*12px;/);
+  assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*right:\s*calc\(\s*var\(--main-pane-chrome-end-inset, 12px\) \+ var\(--ds-titlebar-button-width\)/s);
   // The toggle and window controls now share full-height contiguous hit bands;
   // the dock's in-flow action gap must not be added to the OS control offset.
   const toggleRule = globalStyles.match(/\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
   assert.ok(toggleRule);
   assert.match(toggleRule, /top: 0;/);
+  assert.match(toggleRule, /right: var\(--main-pane-chrome-end-inset, 12px\);/);
   assert.match(toggleRule, /width: var\(--ds-titlebar-button-width\);/);
   assert.match(toggleRule, /height: var\(--ds-toolbar-height\);/);
-  assert.match(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting/);
+  assert.match(toggleRule, /z-index:\s*110;/);
+  assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*z-index:\s*1201;/s);
+  assert.doesNotMatch(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting \?/);
+  assert.match(appSource, /aria-pressed={presentedWorkPanelOpen}/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
-  assert.match(panelSource, /className="work-panel-close"[\s\S]*?onClick=\{onClose\}/);
-  assert.ok(panelSource.indexOf('className="work-panel-close"') < panelSource.indexOf('className="work-panel-maximize"'));
+  assert.match(appSource, /headerActions={workPanelMaximized \? workPanelToggle : undefined}/);
+  assert.doesNotMatch(panelSource, /work-panel-close/);
+  assert.ok(panelSource.indexOf('{headerActions}') < panelSource.indexOf('className="work-panel-maximize"'));
   assert.match(panelSource, /browserTabActive/);
   // A browser tab stays maximizable now that restore has a visible control and
   // Escape exits; the old guard refused to keep the dock maximized, which made a
   // full-screen page look frozen with no way back.
   assert.doesNotMatch(panelSource, /if \(browserTabActive && maximized\) onToggleMaximize\?\.\(\)/);
   assert.match(panelSource, /\{!browserTabActive \|\| maximized \? \(/);
-  // Keep upstream shared control spacing; the close button is now in-flow.
+  // Keep shared control spacing; visibility is owned by the persistent toggle.
   assert.doesNotMatch(globalStyles, /--ds-work-panel-toggle-gap/);
   assert.match(
     globalStyles,
@@ -124,10 +131,7 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   // only. A filled tile of their own re-seated the header's quiet group as two
   // filled squares beside the toggle (chrome-control-geometry.test.mjs owns the
   // family and its interaction states).
-  assert.match(
-    globalStyles,
-    /\.work-panel-new-tab,\n\.work-panel-close,\n\.work-panel-maximize \{[^}]*background:\s*transparent;/s,
-  );
+  assert.match(globalStyles, /\.work-panel-new-tab,\s*\.work-panel-maximize \{/);
   assert.doesNotMatch(
     globalStyles,
     /\.work-panel-(?:new-tab|maximize)\s*\{[^}]*background:\s*var\(--ds-tile/,
@@ -136,6 +140,10 @@ test("work panel exposes close and maximize controls with a separate reopen entr
     globalStyles,
     /\.app-work-panel-toggle\[aria-pressed="true"\] \{[^}]*box-shadow:/s,
   );
+  assert.doesNotMatch(globalStyles, /\.app-work-panel-toggle\[aria-pressed=/);
+  assert.doesNotMatch(globalStyles, /app-work-panel-toggle-icon/);
+  assert.match(appSource, /<IconPanel size=\{15\} \/>/);
+  assert.doesNotMatch(appSource, /IconPanelOpen/);
   assert.match(mainSource, /WORK_PANEL_HEADER_PROBE/);
   assert.match(mainSource, /querySelector\('\.work-panel-new-tab'\)/);
   assert.doesNotMatch(mainSource, /work-panel-switcher-trigger/);
@@ -257,7 +265,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(panelSource, /data-work-panel-launcher-item=\{item\.id\}/);
   assert.doesNotMatch(panelSource, /aria-haspopup|work-panel-new-menu|role="menuitemradio"/);
   assert.match(panelSource, /role="tabpanel"/);
-  assert.match(panelSource, /className="work-panel-subagent-back"/);
+  assert.doesNotMatch(panelSource, /work-panel-subagent-back/);
   assert.match(panelSource, /IconChevronLeft/);
   // Reopening an already-open plugin view must reuse its tab so the browser
   // keeps its location instead of being replaced by a blank singleton.

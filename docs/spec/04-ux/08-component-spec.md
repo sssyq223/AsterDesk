@@ -350,8 +350,10 @@ combined model × reasoning selection (§11).
   instead of rendering at a size or on a surface of its own, so the icon alone
   carries it until the semantic hover wash paints a surface. The panel header's
   lane reserve is derived from that same control size rather than from a
-  literal, and the toggle's open state is its glyph swap plus the engaged ink —
-  no control in this family paints a filled or raised "on" pill.
+  literal. The work-panel visibility toggle uses the same arrow-free panel glyph
+  and ordinary ink in both states; `aria-pressed` and its show/hide tooltip report
+  visibility without a persistent fill. No control in this family paints a filled
+  or raised "on" pill.
   With the sidebar collapsed, Plugins, Pull requests, and Scheduled render their
   sidebar/New Task actions inside `.main-titlebar`, not the preview-only
   `.window-chrome-row`. Both containers must share the same geometry, rest,
@@ -1737,8 +1739,11 @@ Single message render — either user (plaintext) or assistant (markdown streami
   browser's centered button text.
 - Assistant: transparent surface, left-aligned, markdown rendered at full
   content width. Workspace file paths in that markdown are previewable:
-  inline code, markdown links, and bare path tokens (with a known
-  extension) complete and open like a chip against every folder of the open
+  inline code and automatically detected path tokens require an explicit path
+  separator; a filename alone remains literal, including in tables and bold text.
+  A preceding directory in prose is not used to guess a destination. Authored
+  markdown links may still target a workspace-root filename.
+  These references complete and open like a chip against every folder of the open
   project (ADR 0263): the resolved file in the bundled
   `pi.file-manager` view (the host `file:` tab without it), a `.html`/`.htm`
   page of the primary folder in the side browser, and nothing plus a report when
@@ -1748,6 +1753,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   resolve from the workspace root; `./` and `../` resolve from the workspace
   root in chat, and from the viewed file's directory when previewing a
   markdown document in the files tab. Parent escapes stay inert.
+  Shared Markdown parsing supports CJK emphasis boundaries, including
+  `**中文。**后接中文`, without inserting visible spacing. Desktop prose prices
+  such as `US$99.99` and unpaired numeric dollar amounts stay text; paired
+  dollar and TeX-delimited formulas remain supported. Currency escaping keeps
+  source-selection offsets mapped to the original message and leaves code
+  and HTTP(S) link destinations intact. Long inline and display formulas
+  scroll within the message width instead of expanding the transcript.
 - Thinking: separate lightweight disclosure above the answer with no card
   background or outer border. Its Sparkles/chevron trigger uses secondary text,
   and the expanded markdown is indented by a subtle theme-token left rule. It

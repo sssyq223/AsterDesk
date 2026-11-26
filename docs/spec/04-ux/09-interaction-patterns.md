@@ -113,12 +113,19 @@ recency only breaks ties between equally relevant matches.
   titlebar keeps sidebar actions at the left edge and native window controls at
   the conversation pane's right edge while the work panel is closed. While the
   work panel is open, those controls stay viewport-fixed at the window's right
-  edge over the panel header, which reserves the control band plus the
-  work-panel toggle so resource close remains reachable. The sole panel
-  collapse control is that viewport-fixed toggle. Destination history has no visible back/forward
-  controls and remains available through the renderer shortcuts. The first
-  transcript row starts below the 46px titlebar control band so user and
-  assistant content cannot overlap the minimize, maximize/restore, or close
+  edge over the panel header, which reserves the window-control band.
+  The work-panel visibility toggle stays in the conversation pane beside the
+  SideAsk control, whether the panel is open or hidden. Its pressed state tracks
+  the visible panel and its tooltip says Show or Hide right workspace, retaining
+  the keyboard shortcut. Both chat controls share the pane's right-edge inset:
+  the window-control band while the panel is hidden, or a 12px inset while open.
+  Full-width mode removes the conversation pane, so the same visibility toggle
+  appears beside the panel's restore control. The panel has no separate overall
+  close X; tab close and desktop window close remain distinct. Hiding the panel
+  does not stop tasks or close retained resource tabs. Destination history has no
+  visible back/forward controls and remains available through renderer shortcuts.
+  The first transcript row starts below the 46px titlebar control band so user
+  and assistant content cannot overlap the minimize, maximize/restore, or close
   targets. Destination pages and the plugin detail sheet start below the same
   band, so page header actions and the sheet close control never stack under
   those targets. F10 and Shift+F10 are not consumed by shell chrome.
@@ -651,6 +658,9 @@ task/interactive visibility policy or durable completion-record creation.
   message removal, or loss of eligibility dismiss it; stale confirmations cannot
   target another session's same-ID message. Submission is single-flight and uses
   the existing store action/error surface, without changing Host semantics.
+- During submission the confirm button reads "Deleting…" and the dialog exposes
+  its busy state. Failures appear inside the dialog and re-enable its actions
+  for retry; a successful deletion dismisses it.
 - The shared overlay portal keeps the dialog outside transcript layout. Cancel
   receives initial focus, Tab stays inside, and dismissal restores connected
   trigger focus. Native plugin views are shielded while the modal is open.
@@ -1465,6 +1475,17 @@ Project drag/drop follows these patterns:
   where it resolved (ADR 0262). A tool surface therefore picks no destination of
   its own, and a reference it cannot resolve reports itself instead of opening a
   panel.
+- Automatic file-link detection in user and assistant prose (including a
+  backticked path) leaves names containing ASCII `...` or Unicode `…` literal.
+  These abbreviations do not identify a file; the remaining suffix must not
+  become a separate link, preview tooltip, or request to choose a base folder.
+  Normal `./` and `../` references retain their existing completion behavior.
+  An explicitly authored Markdown link with a complete destination remains
+  openable even when its visible label is abbreviated. Agent file-reference
+  guidance requires `[filename](<complete path>)`, using a known absolute or
+  workspace-relative destination without omitted segments or invented paths.
+  This display rule does not change stored messages, allowed roots, or the
+  existing recovery flow for genuine unresolved relative references.
 
 ### 8a.3 Keyboard while open
 

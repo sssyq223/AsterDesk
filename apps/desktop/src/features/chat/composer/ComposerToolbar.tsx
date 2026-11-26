@@ -117,7 +117,27 @@ export function ComposerToolbar({
               void pickAndAttach();
             }}
           >
-            <IconPlus size={15} aria-hidden="true" />
+            {/* Disc and glyph share one 20-unit viewBox, so their centres are
+                equal by construction. A CSS background disc is snapped to
+                whole device pixels while SVG content is not, which left the
+                plus visibly off-centre inside the hover circle. */}
+            <svg
+              className="composer-plus-glyph"
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle className="composer-plus-disc" cx="10" cy="10" r="10" />
+              <path
+                d="M10 5.75V14.25M5.75 10H14.25"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </TooltipButton>
         </div>
         {!assistantSimple ? <AnchoredMenu

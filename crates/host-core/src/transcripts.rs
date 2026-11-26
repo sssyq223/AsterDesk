@@ -216,6 +216,10 @@ pub struct TranscriptLayout {
     message_positions: Option<Arc<HashMap<String, usize>>>,
     /// Last physical user record carrying regenerate metadata.
     pub last_revision_user: Option<usize>,
+    /// Every physical user record carrying regenerate metadata, oldest first.
+    /// A byte-range delete needs the previous entry when the newest one is the
+    /// record being removed.
+    revision_users: Vec<usize>,
     incomplete_line: bool,
     page_only: bool,
     /// Top-level non-steering user requests, in physical message coordinates.
@@ -590,9 +594,9 @@ fn scan_layout_parallel(
                     .map(|(id, i)| (id, base + i)),
             );
         }
-        if let Some(i) = part.last_revision_user {
-            result.last_revision_user = Some(base + i);
-        }
+        result
+            .revision_users
+            .extend(part.revision_users.into_iter().map(|i| base + i));
         for (i, id) in part.request_boundaries {
             if request_ids.insert(id.clone()) {
                 result.request_boundaries.push((base + i, id));
@@ -605,6 +609,7 @@ fn scan_layout_parallel(
     }
     result.page_only = page_only;
     result.message_positions = (!page_only).then(|| Arc::new(positions));
+    result.last_revision_user = result.revision_users.last().copied();
     Ok(result)
 }
 
@@ -703,7 +708,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
                                 .and_then(Value::as_i64)
                                 .is_some()
                         {
-                            layout.last_revision_user = Some(layout.message_offsets.len());
+                            layout.revision_users.push(layout.message_offsets.len());
                         }
                         Arc::make_mut(positions).insert(record.id, layout.message_offsets.len());
                     }
@@ -741,6 +746,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
         }
     }
     layout.file_len = offset;
+    layout.last_revision_user = layout.revision_users.last().copied();
     Ok(layout)
 }
 
@@ -1042,6 +1048,11 @@ fn record_layout_read(bytes: usize) {
         });
     }
 }
+
+// Bytes a byte-range rewrite copied. A tail deletion can shorten the file
+// instead, which is the difference this counter makes observable.
+#[cfg(test)]
+thread_local! { pub(crate) static REWRITE_COPY_IO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 
 pub fn read_transcript_window_with_layout(
     data_dir: &Path,
@@ -1424,6 +1435,440 @@ pub fn update_message(data_dir: &Path, session_id: &str, record: &MessageRecord)
     }
     swap_into_place(&tmp, &path)?;
     Ok(true)
+}
+
+/// Identity of one physical message line: enough to maintain the search index
+/// without materializing the record's blocks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageIdentity {
+    pub id: String,
+    pub role: String,
+}
+
+/// Read only the identity fields of one message line.
+fn parse_message_identity(line: &str) -> Option<MessageIdentity> {
+    #[derive(Deserialize)]
+    struct Identity {
+        id: String,
+        role: String,
+    }
+    serde_json::from_str::<Identity>(line.trim())
+        .ok()
+        .map(|identity| MessageIdentity {
+            id: identity.id,
+            role: identity.role,
+        })
+}
+
+/// Resolve what one message deletion owns, reading only the lines involved.
+///
+/// A human request owns the non-user lines that follow it up to the next human
+/// request; every other role owns only itself. That is the same scope the
+/// whole-transcript rewrite decided from a materialized history, but the cost
+/// here is one round instead of the whole file. A line that cannot be read as a
+/// message is dropped by the rewrite and never counted, exactly like the
+/// record-based rebuild that silently omitted it.
+pub fn removal_scope(
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    start: usize,
+) -> Result<(usize, Vec<MessageIdentity>)> {
+    let total = layout.message_count();
+    if start >= total {
+        return Err(anyhow!("message position is outside the transcript"));
+    }
+    let path = transcript_path(data_dir, session_id)?;
+    let mut reader = BufReader::with_capacity(
+        64 * 1024,
+        File::open(&path).with_context(|| format!("read {}", path.display()))?,
+    );
+    let mut line = String::new();
+    let mut removed = Vec::new();
+    for position in start..total {
+        reader
+            .seek(SeekFrom::Start(layout.message_offsets[position]))
+            .with_context(|| format!("seek {}", path.display()))?;
+        line.clear();
+        anyhow::ensure!(reader.read_line(&mut line)? != 0, "stale transcript layout");
+        #[cfg(test)]
+        record_layout_read(line.len());
+        let identity = parse_message_identity(&line)
+            .ok_or_else(|| anyhow!("unreadable message in deletion range"))?;
+        // A skipped multi-megabyte line must not leave its capacity attached to
+        // every following read.
+        if line.capacity() > 1024 * 1024 {
+            line = String::new();
+        }
+        if position == start {
+            let owns_round = identity.role == "user";
+            removed.push(identity);
+            if !owns_round {
+                return Ok((start + 1, removed));
+            }
+            continue;
+        }
+        if identity.role == "user" {
+            return Ok((position, removed));
+        }
+        removed.push(identity);
+    }
+    Ok((total, removed))
+}
+
+/// Preserve previous bytes until the associated SQL transaction commits.
+/// Tail backups copy only the suffix; replacements retain the original inode.
+#[derive(Debug)]
+pub struct TranscriptBackup {
+    path: PathBuf,
+    backup: PathBuf,
+    tail_from: Option<u64>,
+    active: bool,
+}
+
+impl TranscriptBackup {
+    pub fn capture(data_dir: &Path, session_id: &str, tail_from: Option<u64>) -> Result<Self> {
+        Self::capture_path(transcript_path(data_dir, session_id)?, tail_from)
+    }
+
+    pub fn capture_inflight(data_dir: &Path, session_id: &str) -> Result<Self> {
+        Self::capture_path(inflight_path(data_dir, session_id)?, None)
+    }
+
+    fn capture_path(path: PathBuf, tail_from: Option<u64>) -> Result<Self> {
+        let backup = path.with_extension(format!("delete-{}.bak", uuid::Uuid::new_v4()));
+        if let Some(from) = tail_from {
+            let mut source = File::open(&path)?;
+            source.seek(SeekFrom::Start(from))?;
+            let mut sink = File::create(&backup)?;
+            std::io::copy(&mut source, &mut sink)?;
+            sink.sync_all()?;
+        } else if fs::hard_link(&path, &backup).is_err() {
+            fs::copy(&path, &backup)?;
+            File::open(&backup)?.sync_all()?;
+        }
+        Ok(Self {
+            path,
+            backup,
+            tail_from,
+            active: true,
+        })
+    }
+
+    pub fn rollback(mut self) -> Result<()> {
+        self.restore()
+    }
+
+    fn restore(&mut self) -> Result<()> {
+        if !self.active {
+            return Ok(());
+        }
+        if let Some(from) = self.tail_from {
+            let mut source = File::open(&self.backup)?;
+            let len = from + source.metadata()?.len();
+            let mut sink = OpenOptions::new().write(true).open(&self.path)?;
+            sink.seek(SeekFrom::Start(from))?;
+            std::io::copy(&mut source, &mut sink)?;
+            sink.set_len(len)?;
+            sink.sync_all()?;
+        } else {
+            fs::rename(&self.backup, &self.path)?;
+        }
+        self.active = false;
+        let _ = fs::remove_file(&self.backup);
+        Ok(())
+    }
+
+    pub fn commit(mut self) {
+        self.active = false;
+        if let Err(error) = fs::remove_file(&self.backup) {
+            tracing::warn!(%error, path = %self.backup.display(), "could not remove committed deletion backup");
+        }
+    }
+}
+
+impl Drop for TranscriptBackup {
+    fn drop(&mut self) {
+        if let Err(error) = self.restore() {
+            tracing::error!(%error, backup = %self.backup.display(), "could not restore transcript after failed deletion");
+        }
+    }
+}
+
+/// Outcome of deleting one physical message range from a transcript in place.
+#[derive(Debug)]
+pub struct TranscriptRewrite {
+    /// Layout describing the file that was just written. It is derived data, so
+    /// carrying it forward keeps the next read from rescanning the history that
+    /// did not change.
+    pub layout: TranscriptLayout,
+    /// Checkpoints dropped because their boundary no longer survives.
+    pub dropped_compactions: usize,
+    pub backup: TranscriptBackup,
+}
+
+/// Delete the physical message lines `[start, end)` from the live transcript.
+///
+/// Surviving bytes are copied verbatim, so a message body is never parsed into a
+/// record and re-serialized: the file keeps its exact payloads, including tool
+/// results and collaboration provenance. A checkpoint is retained while its
+/// through id survives and its optional first-kept id still precedes it, which
+/// is the chain the record-based rewrite used to filter, and a line past the
+/// validated prefix (a torn append) is not carried into the new file.
+pub fn remove_message_range(
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    start: usize,
+    end: usize,
+) -> Result<TranscriptRewrite> {
+    let total = layout.message_count();
+    anyhow::ensure!(start < end && end <= total, "invalid message range");
+    let path = transcript_path(data_dir, session_id)?;
+    let from = layout.message_offsets[start];
+    let to = layout
+        .message_offsets
+        .get(end)
+        .copied()
+        .unwrap_or(layout.file_len);
+    let positions = layout.message_positions.as_deref();
+    anyhow::ensure!(
+        positions.is_some() || layout.compaction_offsets.is_empty(),
+        "transcript layout is missing its identity index"
+    );
+    // Last surviving physical position of an id, or None when its only copy is
+    // inside the deleted range.
+    let survivor = |id: &str| -> Option<usize> {
+        positions
+            .and_then(|positions| positions.get(id).copied())
+            .filter(|position| *position < start || *position >= end)
+    };
+    let previews: HashMap<u64, &CompactionRecord> = layout
+        .compaction_previews
+        .iter()
+        .map(|(offset, record)| (*offset, record))
+        .collect();
+    let checkpoint_survives = |record: &CompactionRecord| -> bool {
+        let Some(through) = survivor(&record.through_message_id) else {
+            return false;
+        };
+        record
+            .first_kept_message_id
+            .as_deref()
+            .is_none_or(|id| survivor(id).is_some_and(|first| first <= through))
+    };
+    // Plan the chain before touching the file: a checkpoint whose boundary no
+    // longer exists is dropped wherever it sits, exactly like the record-based
+    // rewrite filtered the chain it re-serialized. An unreadable checkpoint line
+    // cannot be revalidated and is dropped for the same reason.
+    let dropped_checkpoints: std::collections::HashSet<u64> = layout
+        .compaction_offsets
+        .iter()
+        .filter(|offset| {
+            !previews
+                .get(offset)
+                .is_some_and(|preview| checkpoint_survives(preview))
+        })
+        .copied()
+        .collect();
+    let dropped_compactions = dropped_checkpoints.len();
+
+    // A deletion that owns the end of the file only has to shorten it: the bytes
+    // a full copy would write are exactly this prefix. A surviving checkpoint
+    // inside the range blocks this, because its line still has to be kept, and so
+    // does a file the layout does not fully describe.
+    if end == total
+        && fs::metadata(&path)?.len() == layout.file_len
+        && !dropped_checkpoints.iter().any(|offset| *offset < from)
+        && !layout
+            .compaction_offsets
+            .iter()
+            .any(|offset| *offset >= from && !dropped_checkpoints.contains(offset))
+    {
+        let backup = TranscriptBackup::capture(data_dir, session_id, Some(from))?;
+        let file = OpenOptions::new().write(true).open(&path)?;
+        file.set_len(from)?;
+        file.sync_data()?;
+        drop(file);
+        let revision_users: Vec<usize> = layout
+            .revision_users
+            .iter()
+            .copied()
+            .filter(|position| *position < start)
+            .collect();
+        return Ok(TranscriptRewrite {
+            layout: TranscriptLayout {
+                message_offsets: layout.message_offsets[..start].to_vec(),
+                message_positions: layout.message_positions.as_ref().map(|positions| {
+                    Arc::new(
+                        positions
+                            .iter()
+                            .filter(|(_, position)| **position < start)
+                            .map(|(id, position)| (id.clone(), *position))
+                            .collect(),
+                    )
+                }),
+                last_revision_user: revision_users.last().copied(),
+                revision_users,
+                incomplete_line: false,
+                page_only: false,
+                request_boundaries: layout
+                    .request_boundaries
+                    .iter()
+                    .filter(|(position, _)| *position < start)
+                    .cloned()
+                    .collect(),
+                compaction_offsets: layout
+                    .compaction_offsets
+                    .iter()
+                    .copied()
+                    .filter(|offset| *offset < from)
+                    .collect(),
+                compaction_previews: layout
+                    .compaction_previews
+                    .iter()
+                    .filter(|(offset, _)| *offset < from)
+                    .cloned()
+                    .collect(),
+                file_len: from,
+            },
+            dropped_compactions,
+            backup,
+        });
+    }
+
+    let tmp = path.with_extension("jsonl.tmp");
+    let mut source = BufReader::with_capacity(
+        256 * 1024,
+        File::open(&path).with_context(|| format!("read {}", path.display()))?,
+    );
+    let mut sink = BufWriter::with_capacity(256 * 1024, File::create(&tmp)?);
+    let mut line: Vec<u8> = Vec::new();
+    let mut offset = 0u64;
+    let mut written = 0u64;
+    let mut next_message = 0usize;
+    let mut next_checkpoint = 0usize;
+    let mut message_offsets = Vec::with_capacity(total - (end - start));
+    let mut compaction_offsets = Vec::with_capacity(layout.compaction_offsets.len());
+    let mut compaction_previews = Vec::with_capacity(layout.compaction_previews.len());
+    let mut stale_layout = false;
+    loop {
+        line.clear();
+        let read = source.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let line_start = offset;
+        offset += read as u64;
+        // Only a torn trailing line can sit past the validated prefix, and a
+        // rewrite has always dropped those rather than keep a half record. A
+        // complete line there means the layout describes an older file.
+        if line_start >= layout.file_len {
+            stale_layout = line.ends_with(b"\n");
+            break;
+        }
+        let is_message = layout.message_offsets.get(next_message) == Some(&line_start);
+        let is_checkpoint = layout.compaction_offsets.get(next_checkpoint) == Some(&line_start);
+        if is_message {
+            next_message += 1;
+        }
+        if is_checkpoint {
+            next_checkpoint += 1;
+        }
+        let inside = line_start >= from && line_start < to;
+        let keep = if is_message {
+            !inside
+        } else if is_checkpoint {
+            !dropped_checkpoints.contains(&line_start)
+        } else {
+            !inside
+        };
+        if !keep {
+            continue;
+        }
+        sink.write_all(&line)?;
+        #[cfg(test)]
+        REWRITE_COPY_IO.with(|io| io.set(io.get() + read as u64));
+        if is_message {
+            message_offsets.push(written);
+        }
+        if is_checkpoint {
+            compaction_offsets.push(written);
+            if let Some(preview) = previews.get(&line_start) {
+                compaction_previews.push((written, CompactionRecord::clone(*preview)));
+            }
+        }
+        written += read as u64;
+        // Do not keep a huge skipped line's capacity attached to the buffer.
+        if line.capacity() > 1024 * 1024 {
+            line = Vec::new();
+        }
+    }
+    // Fail closed on a layout that does not describe this file: the rewrite is
+    // still only a temp file, so a mismatch costs the copy and never the
+    // transcript.
+    if stale_layout || next_message != total || next_checkpoint != layout.compaction_offsets.len() {
+        drop(sink);
+        let _ = fs::remove_file(&tmp);
+        return Err(anyhow!(
+            "transcript layout does not describe {}",
+            path.display()
+        ));
+    }
+    sink.flush()?;
+    sink.get_ref().sync_data()?;
+    drop(sink);
+    drop(source);
+    let backup = TranscriptBackup::capture(data_dir, session_id, None)?;
+    swap_into_place(&tmp, &path)?;
+
+    let removed_count = end - start;
+    // Surviving coordinates move left by the deleted span; everything before it
+    // is untouched because the removal is one contiguous run of message lines.
+    let shift = |position: usize| -> Option<usize> {
+        if position < start {
+            Some(position)
+        } else if position >= end {
+            Some(position - removed_count)
+        } else {
+            None
+        }
+    };
+    let message_positions = positions.map(|positions| {
+        let mut moved = HashMap::with_capacity(positions.len());
+        for (id, position) in positions {
+            if let Some(position) = shift(*position) {
+                moved.insert(id.clone(), position);
+            }
+        }
+        Arc::new(moved)
+    });
+    let request_boundaries = layout
+        .request_boundaries
+        .iter()
+        .filter_map(|(position, id)| shift(*position).map(|position| (position, id.clone())))
+        .collect();
+    let revision_users: Vec<usize> = layout
+        .revision_users
+        .iter()
+        .filter_map(|position| shift(*position))
+        .collect();
+    Ok(TranscriptRewrite {
+        layout: TranscriptLayout {
+            message_offsets,
+            message_positions,
+            last_revision_user: revision_users.last().copied(),
+            revision_users,
+            incomplete_line: false,
+            page_only: false,
+            request_boundaries,
+            compaction_offsets,
+            compaction_previews,
+            file_len: written,
+        },
+        dropped_compactions,
+        backup,
+    })
 }
 
 // Large legacy archives contain many unrelated branches. Keep their bytes
@@ -2663,5 +3108,79 @@ mod tests {
         assert_eq!(layout.message_source_bytes(4, 4), 0);
         assert_eq!(layout.message_source_bytes(usize::MAX, 0), 0);
         assert_eq!(TranscriptLayout::default().message_source_bytes(0, 1), 0);
+    }
+
+    #[test]
+    fn message_range_removal_copies_survivors_and_moves_the_index() {
+        let dir = tempdir().unwrap();
+        let created = "2026-07-26T00:00:00Z";
+        for id in ["m1", "m2", "m3", "m4"] {
+            append_message(dir.path(), "s1", created, &record(id, id)).unwrap();
+        }
+        // The checkpoint anchors on the record the test deletes below.
+        append_compaction(dir.path(), "s1", created, &compaction()).unwrap();
+        let layout = refresh_layout(dir.path(), "s1", TranscriptLayout::default()).unwrap();
+        assert_eq!(layout.message_count(), 4);
+        let before = fs::read_to_string(transcript_path(dir.path(), "s1").unwrap()).unwrap();
+        let line_for = |id: &str| -> String {
+            before
+                .lines()
+                .find(|line| line.starts_with(&format!("{{\"type\":\"message\",\"id\":\"{id}\"")))
+                .unwrap()
+                .to_string()
+        };
+        let header = before.lines().next().unwrap().to_string();
+        let expected = vec![header, line_for("m1"), line_for("m3"), line_for("m4")];
+
+        let rewrite = remove_message_range(dir.path(), "s1", &layout, 1, 2).unwrap();
+
+        assert_eq!(rewrite.dropped_compactions, 1);
+        assert_eq!(
+            fs::read_to_string(transcript_path(dir.path(), "s1").unwrap())
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            expected.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+        let after = rewrite.layout;
+        let fresh = refresh_layout(dir.path(), "s1", TranscriptLayout::default()).unwrap();
+        assert_eq!(after.message_offsets, fresh.message_offsets);
+        assert_eq!(after.compaction_offsets, fresh.compaction_offsets);
+        assert_eq!(after.request_boundaries, fresh.request_boundaries);
+        assert_eq!(after.file_len, fresh.file_len);
+        assert_eq!(after.message_count(), 3);
+        assert!(find_message_position(dir.path(), "s1", &after, "m2")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            find_message_position(dir.path(), "s1", &after, "m3").unwrap(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn message_range_removal_fails_closed_on_a_stale_layout() {
+        let dir = tempdir().unwrap();
+        let created = "2026-07-26T00:00:00Z";
+        append_message(dir.path(), "s1", created, &record("m1", "one")).unwrap();
+        append_message(dir.path(), "s1", created, &record("m2", "two")).unwrap();
+        let stale = refresh_layout(dir.path(), "s1", TranscriptLayout::default()).unwrap();
+        // An append the layout does not describe must never be silently dropped.
+        append_message(dir.path(), "s1", created, &record("m3", "three")).unwrap();
+        let before = fs::read(transcript_path(dir.path(), "s1").unwrap()).unwrap();
+
+        let error = remove_message_range(dir.path(), "s1", &stale, 0, 1)
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("does not describe"), "{error}");
+        assert_eq!(
+            fs::read(transcript_path(dir.path(), "s1").unwrap()).unwrap(),
+            before
+        );
+        assert!(!transcript_path(dir.path(), "s1")
+            .unwrap()
+            .with_extension("jsonl.tmp")
+            .exists());
     }
 }

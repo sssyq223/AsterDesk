@@ -14,6 +14,7 @@ export const es = {
     "cancel": "Cancelar",
     "save": "Guardar",
     "saving": "Guardando…",
+    deleting: "Eliminando…",
     "loading": "Cargando…"
   },
   "window": {
@@ -136,6 +137,8 @@ export const es = {
     "conversation": "Conversación",
     "toggleSidebar": "Alternar barra lateral",
     "toggleWorkPanel": "Alternar panel lateral",
+    "showWorkPanel": "Mostrar el espacio de trabajo derecho",
+    "hideWorkPanel": "Ocultar el espacio de trabajo derecho",
     "sessions": "Sesiones",
     "collapseSidebar": "Contraer barra lateral",
     "expandSidebar": "Expandir barra lateral",

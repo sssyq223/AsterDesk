@@ -1190,6 +1190,17 @@ hands to compaction. That request carries the session's conversation id rather
 than the per-call id the harness would otherwise mint, so a summary reaches the
 same gateway backend as the conversation it summarizes.
 
+### 6.3 Responses tool schema strictness
+
+For `openai-responses` models, the shared provider binding defaults
+`compat.supportsStrictMode` to `true`, allowing pi-ai to send explicit
+`strict: false` on ordinary function tools. Omitting `strict` can cause
+Responses services to normalize optional fields into required fields; Bash
+then receives conflicting execution and task-inspection arguments. The
+explicit non-strict flag preserves the tool's original optional properties.
+An explicit catalog `supportsStrictMode: false` remains authoritative for
+services that reject the flag. This applies to root and delegate model
+bindings and does not change command execution or wait/yield semantics.
 
 ## 7. System prompt composition
 
@@ -1363,9 +1374,10 @@ project instruction chain (§7.3) is appended last, so a delegate follows the
 same project rules as its session. Delegate shell guidance and its Bash tool
 description recommend Process only when Process is actually available. Otherwise
 a persistent-service prerequisite goes back to the main agent, without WMI or
-other detachment workarounds. Delegates retain taskId polling/stop guidance but
-are not instructed to handle direct user input. Parent steering guidance is
-unchanged. User-authored role overrides are not rewritten by preset updates.
+other detachment workarounds. Delegate Bash accepts a required `command` and
+an optional `timeout`. It waits in the foreground until completion, timeout or
+cancellation. The root session retains its existing Bash task control and steering
+behavior. User-authored role overrides are not rewritten by preset updates.
 
 ### 7.3 Project instruction chain
 

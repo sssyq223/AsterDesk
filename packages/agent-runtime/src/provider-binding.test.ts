@@ -555,6 +555,53 @@ describe("buildProviderModel model-level wire API", () => {
     expect(result.stopReason).toBe("error");
     expect(urls).toEqual(["https://opencode.ai/zen/go/v1/responses"]);
   });
+
+  it.each([undefined, true, false])(
+    "preserves optional Responses tool arguments with supportsStrictMode=%s",
+    async (supportsStrictMode) => {
+      const provider: RuntimeProviderConfig = {
+        ...keyedProvider,
+        apiStyle: "responses",
+        modelConfig: {
+          ...museCatalog,
+          compat: supportsStrictMode === undefined ? {} : { supportsStrictMode },
+        },
+      };
+      const requests: any[] = [];
+      const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)));
+        return new Response("bad gateway", { status: 502 });
+      });
+      const model = buildProviderModel(provider);
+      await createProviderModels(provider, model)
+        .streamSimple(model, {
+          messages: [{ role: "user", content: "run a command", timestamp: 1 }],
+          tools: [{
+            name: "Bash",
+            description: "Start with command; inspect with action and taskId.",
+            parameters: {
+              type: "object",
+              properties: {
+                command: { type: "string" },
+                action: { type: "string", enum: ["wait", "status", "stop"] },
+                taskId: { type: "string" },
+              },
+              required: [],
+            },
+          }],
+        }, { fetch })
+        .result();
+      expect(requests).toHaveLength(1);
+      const tool = requests[0].tools[0];
+      expect(tool.parameters.required).toEqual([]);
+      expect(tool.parameters.properties.command).toEqual({ type: "string" });
+      if (supportsStrictMode === false) {
+        expect(tool).not.toHaveProperty("strict");
+      } else {
+        expect(tool.strict).toBe(false);
+      }
+    },
+  );
 });
 
 describe("GitHub Copilot transport identity", () => {

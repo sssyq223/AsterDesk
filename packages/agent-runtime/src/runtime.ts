@@ -3238,7 +3238,10 @@ export class DesktopAgentRuntime {
     });
   }
 
-  private buildToolDefinitions(behaviorMode: AgentBehaviorMode = this.behaviorMode): AgentTool[] {
+  private buildToolDefinitions(
+    behaviorMode: AgentBehaviorMode = this.behaviorMode,
+    bashScope: "root" | "delegate" = "root",
+  ): AgentTool[] {
     // Shared location/workflow rules live in tool-guidance; descriptions keep
     // each tool's purpose and result contract alongside its parameter schema.
     const describe = (toolName: string): string => {
@@ -3439,9 +3442,13 @@ export class DesktopAgentRuntime {
         maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
       },
       Bash: {
-        command: Type.Optional(Type.String({ description: "Command to execute; required unless inspecting an existing task." })),
-        action: Type.Optional(Type.Union(["wait", "status", "stop"].map(value => Type.Literal(value)), { description: "Inspect a task returned when a running command yielded to a user message. Omit to start a command." })),
-        taskId: Type.Optional(Type.String({ description: "Task ID returned by Bash; required with action. Do not rerun the original command." })),
+        ...(bashScope === "delegate"
+          ? { command: Type.String({ description: "Foreground command to execute." }) }
+          : {
+              command: Type.Optional(Type.String({ description: "Command to execute; required unless inspecting an existing task." })),
+              action: Type.Optional(Type.Union(["wait", "status", "stop"].map(value => Type.Literal(value)), { description: "Inspect a task returned when a running command yielded to a user message. Omit to start a command." })),
+              taskId: Type.Optional(Type.String({ description: "Task ID returned by Bash; required with action. Do not rerun the original command." })),
+            }),
         timeout: Type.Optional(
           Type.Number({
             minimum: MIN_COMMAND_TIMEOUT_SECONDS,
@@ -3882,6 +3889,9 @@ export class DesktopAgentRuntime {
         description: describe(toolName),
         parameters: Type.Object(
           parameters[toolName] ?? { command: Type.String() },
+          // Starting and inspecting a root Bash task require different keys.
+          // Make the absence of unconditionally required fields explicit on the wire.
+          toolName === "Bash" && bashScope === "root" ? { required: [] } : undefined,
         ),
         // Normalizing here, above the write lock, means every consumer below
         // this line — the lock key, the host call, the transcript record — sees
@@ -4523,7 +4533,7 @@ export class DesktopAgentRuntime {
    * inherited tools aligned even when the parent and child use different modes. */
   private subagentToolCatalog(definition: SubagentDefinition): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition)).map((tool) => [
+      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate").map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),

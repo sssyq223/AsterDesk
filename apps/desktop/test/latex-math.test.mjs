@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import {
+  escapeMarkdownCurrency,
   normalizeLatexMathDelimiters,
   remarkLatexBracketDisplay,
 } from "../src/lib/latex-math.ts";
@@ -53,5 +54,25 @@ test("renders TeX parentheses inline and TeX brackets as KaTeX display math", ()
     assert.match(html, /class="katex"/);
     if (display) assert.match(html, /class="katex-display"/);
     else assert.doesNotMatch(html, /class="katex-display"/);
+  }
+});
+
+test("currency stays prose alongside ordinary dollar and TeX math", () => {
+  for (const [source, expected] of [
+    ["US$99.99／年，US$179.99。", "US\\$99.99／年，US\\$179.99。"],
+    ["CA$9 AU$10 HK$11 SG$12 NT$13 R$14", "CA\\$9 AU\\$10 HK\\$11 SG\\$12 NT\\$13 R\\$14"],
+    ["$99.99 and $179.99", "\\$99.99 and \\$179.99"],
+    ["$5 per month and $x+1$", "\\$5 per month and $x+1$"],
+    ["$99.99", "\\$99.99"],
+    ["$x$ $2x+1$ $2 + 2$ $100$", "$x$ $2x+1$ $2 + 2$ $100$"],
+    [String.raw`$$2+US$99$$`, String.raw`$$2+US$99$$`],
+    [String.raw`\(US$99\) \[US$179\]`, String.raw`\(US$99\) \[US$179\]`],
+    [String.raw`US\$99.99`, String.raw`US\$99.99`],
+    ["`US$99.99`", "`US$99.99`"],
+    ["```text\nUS$99.99\n```", "```text\nUS$99.99\n```"],
+    ["~~~text\nUS$99.99\n~~~", "~~~text\nUS$99.99\n~~~"],
+  ]) {
+    assert.equal(escapeMarkdownCurrency(source), expected, source);
+    assert.equal(escapeMarkdownCurrency(expected), expected, `idempotent: ${source}`);
   }
 });

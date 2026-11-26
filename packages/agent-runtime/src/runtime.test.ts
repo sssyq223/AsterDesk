@@ -8051,6 +8051,19 @@ describe("DesktopAgentRuntime subagents", () => {
       expect(names.includes("Process")).toBe(inheritTools);
       expect(child.systemPrompt.includes("use Process start")).toBe(inheritTools);
       expect(bash.description.includes("Use Process")).toBe(inheritTools);
+      const parentBash = (runtime as any).agent.state.tools.find(
+        (tool: { name: string }) => tool.name === "Bash",
+      );
+      expect(JSON.parse(JSON.stringify(parentBash.parameters))).toMatchObject({
+        required: [],
+        properties: { command: {}, action: {}, taskId: {}, timeout: {} },
+      });
+      const parameters = JSON.parse(JSON.stringify(bash.parameters));
+      expect(parameters.required).toEqual(["command"]);
+      expect(Object.keys(parameters.properties).sort()).toEqual(["command", "timeout"]);
+      expect(bash.description).toContain("Runs in the foreground");
+      expect(bash.description).not.toMatch(/taskId|wait\/status\/stop/);
+      expect(child.systemPrompt).not.toMatch(/taskId|wait\/status\/stop/);
       expect(child.systemPrompt).toContain("Tool availability is not permission");
       if (!inheritTools) {
         expect(child.systemPrompt).toContain("No Process tool is available");

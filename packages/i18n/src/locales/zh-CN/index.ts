@@ -14,6 +14,7 @@ export const zhCN = {
     cancel: "取消",
     save: "保存",
     saving: "正在保存…",
+    deleting: "正在删除…",
     loading: "正在加载…",
   },
   window: {
@@ -138,6 +139,8 @@ export const zhCN = {
     conversation: "对话",
     toggleSidebar: "切换侧边栏",
     toggleWorkPanel: "切换侧边面板",
+    showWorkPanel: "显示右侧工作区",
+    hideWorkPanel: "隐藏右侧工作区",
     sessions: "会话",
     collapseSidebar: "收起侧边栏",
     expandSidebar: "展开侧边栏",

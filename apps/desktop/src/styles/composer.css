@@ -476,15 +476,63 @@
   color: var(--ds-text-primary);
 }
 
-/* The attachment control is a single plus affordance, not a pill. Keep the
-   hit area for accessibility while leaving only the glyph visible. */
+/* A block wrapper would place the inline-flex button on the text baseline,
+   which lifted it above the centred toolbar chips. Flex removes the line
+   box from the calculation. */
+.composer-plus {
+  display: flex;
+  align-items: center;
+}
+
+/* The attachment control is a single plus affordance: a square hit area that
+   reads as a circle, matching the other round toolbar buttons. The left margin
+   nudges it clear of the composer edge. */
 .composer-plus .icon-btn.icon-btn-square {
+  /* Both axes pinned: `.icon-btn` sets `height: 28px` and `min-width: 28px`,
+     so a width-only override still rendered a 28x20 ellipse. */
   width: 20px;
+  box-sizing: border-box;
+  align-self: center;
   min-width: 20px;
-  flex-basis: 20px;
-  border-radius: 0;
+  height: 20px;
+  min-height: 20px;
+  max-height: 20px;
+  flex: 0 0 20px;
+  margin-left: 4px;
+  border-radius: 50%;
+  padding: 0;
   background: transparent;
   color: var(--ds-text-primary);
+}
+
+
+/* The toolbar's shared neutral hover paints a background box, and Chromium
+   snaps box backgrounds to whole device pixels while leaving SVG content
+   unsnapped. This control therefore draws its own disc inside the same
+   20-unit viewBox as the glyph, and must not paint a second one behind it. */
+.composer-toolbar .composer-plus .icon-btn.icon-btn-square[data-ui-tooltip]:not(:disabled):hover,
+.composer-toolbar .composer-plus .icon-btn.icon-btn-square[data-ui-tooltip]:not(:disabled):active {
+  background: transparent !important;
+}
+
+.composer-plus .icon-btn > .composer-plus-glyph {
+  display: block;
+  /* Pin both axes: `.composer-toolbar .icon-btn > svg` would otherwise
+     shrink this 20-unit viewBox to 15px and rescale the plus with it. */
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.composer-plus-disc {
+  fill: transparent;
+  transition: fill var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.composer-plus .icon-btn:not(:disabled):hover .composer-plus-disc,
+.composer-plus .icon-btn:not(:disabled):active .composer-plus-disc,
+.composer-plus .icon-btn:focus-visible .composer-plus-disc {
+  fill: var(--composer-control-hover);
 }
 
 .composer-plus .icon-btn.icon-btn-square:hover,
