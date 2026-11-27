@@ -9486,6 +9486,80 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
+  it("stops reporting a turn as running once a delegate wait is stopped", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+
+    await tool.execute("task-1", {
+      agent: "explorer",
+      task: "Find it.",
+    });
+    const record = [...(runtime as any).delegations.values()][0];
+    (runtime as any).beginDelegationWait([record]);
+    expect((runtime as any).getStatus().isRunning).toBe(true);
+
+    // Stop lands while the parent is parked on that delegate. The wait belongs
+    // to the run that Stop just ended, so it must not keep advertising itself:
+    // the activity outlived the run, `isRunning` stayed true with no turn left
+    // to close it, and the session sat in "running" as if the turn never ended.
+    await runtime.abort();
+
+    expect((runtime as any).agentActivity).toBeUndefined();
+    expect((runtime as any).getStatus().isRunning).toBe(false);
+    // The survivor itself is untouched (D352): only the wait went away.
+    expect((runtime as any).delegations.get(record.delegationId).status).toBe("running");
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
+  it("still delivers a survivor's report after its turn was stopped", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+    const prompt = vi.fn(async () => undefined);
+    (runtime as any).agent.prompt = prompt;
+    (runtime as any).agent.waitForIdle = vi.fn(async () => undefined);
+
+    await tool.execute("task-1", {
+      agent: "explorer",
+      task: "Find it.",
+    });
+    const record = [...(runtime as any).delegations.values()][0];
+    (runtime as any).beginDelegationWait([record]);
+    await runtime.abort();
+
+    // Stop leaves the turn cancelled but keeps its delegate running, so the
+    // report still owes the user an answer. Both the cancelled flag and the
+    // stopped turn's own epoch used to read as "a live turn owns this", which
+    // silently dropped the result the stop was meant to preserve.
+    subagentRuns.resolveRun!({
+      agentName: "explorer",
+      status: "completed",
+      report: "src/app.ts:12 misses the null check.",
+      turns: 1,
+      toolCalls: 3,
+    });
+
+    await vi.waitFor(() => {
+      expect(prompt).toHaveBeenCalledTimes(1);
+    });
+    const delivered = String(
+      (prompt.mock.calls as unknown as unknown[][])[0]?.[0] ?? "",
+    );
+    expect(delivered).toContain("src/app.ts:12 misses the null check.");
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
   it("wakes the parent for a report that arrived after the turn was stopped", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;

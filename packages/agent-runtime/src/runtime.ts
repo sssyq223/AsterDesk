@@ -5616,8 +5616,10 @@ export class DesktopAgentRuntime {
    * live wait would have had.
    */
   private wakeParentForUnclaimedReport(record: DelegationRecord): void {
-    if (this.disposed || this.runCancelled || this.turnHadError) return;
-    if (record.startedEpoch === this.turnEpoch) return;
+    if (this.disposed || this.turnHadError) return;
+    // A stopped turn keeps its epoch, so an epoch-only test would read its own
+    // survivors as "owned by the live turn" and never deliver their reports.
+    if (record.startedEpoch === this.turnEpoch && !this.runCancelled) return;
     // A parent turn still in flight owns its own resume loop; only a session
     // with no run in flight needs a new one.
     if (this.activeRun) return;
@@ -5634,22 +5636,24 @@ export class DesktopAgentRuntime {
 
   /** Hand every settled-but-undelivered report to a fresh parent turn. */
   private async deliverUnclaimedReports(): Promise<void> {
-    if (this.disposed || this.runCancelled || this.turnHadError) return;
+    if (this.disposed || this.turnHadError) return;
     if (this.activeRun || this.agent.state.isStreaming) return;
     const unclaimed = this.undeliveredDelegations();
     if (unclaimed.length === 0) return;
-    const lines = unclaimed.map((entry) => {
-      entry.reportDelivered = true;
-      return (
+    const lines = unclaimed.map(
+      (entry) =>
         `## ${entry.agentName} (${entry.delegationId}) \u2014 ${entry.status}\r\n` +
-        `${entry.result?.report ?? `(${entry.status} without a report)`}`
-      );
-    });
+        `${entry.result?.report ?? `(${entry.status} without a report)`}`,
+    );
     const text =
       `Background subagent results arrived after the previous turn ended. ` +
       `Summarize them for the user, then stop.\r\n\r\n` +
       lines.join("\r\n\r\n");
+    // Mark only after the wake turn is accepted. A prompt rejected as
+    // `AGENT_BUSY` used to leave the report flagged as delivered while no
+    // turn ever received it, so it was dropped for good.
     await this.prompt(text);
+    for (const entry of unclaimed) entry.reportDelivered = true;
   }
 
   /** Settled delegates whose report no turn has consumed yet. */
@@ -5658,7 +5662,7 @@ export class DesktopAgentRuntime {
       (record) =>
         record.status !== "running" &&
         !record.reportDelivered &&
-        record.startedEpoch !== this.turnEpoch,
+        (record.startedEpoch !== this.turnEpoch || this.runCancelled),
     );
   }
 
@@ -10187,6 +10191,11 @@ export class DesktopAgentRuntime {
     // Stop only the parent run. Child tasks stay registered so a later turn
     // can inspect or wait for their results; use TaskStop to cancel them.
     this.turnSubagentUsage = undefined;
+    // The parent stops waiting here, so its wait must stop advertising too.
+    // The activity outlived Stop otherwise: status stayed `running`, the turn
+    // looked alive with nobody left to end it, and the wake below refused to
+    // fire because the session looked busy.
+    this.endDelegationWait();
     this.agent.abort();
     this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
