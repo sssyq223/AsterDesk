@@ -10887,9 +10887,9 @@ This test plan spec is accepted when:
   its report without the user sending “continue”. 3) Interrupt a `TaskWait` with new user input while the delegate is still
   running and read the heartbeat the parent receives; the delegate keeps
   running. 4) `TaskList` a running delegate and confirm elapsed / last-tool
-  fields. 5) `TaskStop` aborts the delegate; a user Stop ends only the parent turn,
-  leaves the delegate running, and the next prompt can `TaskList`, `TaskWait`
-  or `TaskStop` it. 6) Run a delegate whose
+  fields. 5) `TaskStop` aborts the delegate; a user Stop aborts the delegates
+  that turn was running too, so the turn ends with nothing left to list, wait
+  for or stop. 6) Run a delegate whose
   document declares `maxTurns: 2` and let it pass two tool-calling turns;
   confirm the key is ignored and the delegate keeps running. 7) Start a
   delegate on another model, exhaust the parent HTTP 429 budget, and click
@@ -10905,7 +10905,9 @@ This test plan spec is accepted when:
   heartbeat, and states that this is not a failure. No turn count ends a
   delegate, and no status reports one. Explorer's catalog includes
   `Bash` while code-reviewer remains read-only. A terminal parent 429 aborts
-  leftover delegates and Continue is not `AGENT_BUSY` (D352). In step 8 the
+  leftover delegates and Continue is not `AGENT_BUSY` (D352). A user Stop
+  aborts that turn's delegates and starts no wake turn of its own (D602). In
+  step 8 the
   capped delegate's request carries the declared output limit and the uncapped
   one carries the model's published limit, so the cap overrides the derived
   `max_tokens` / `max_completion_tokens` / `max_output_tokens` without
@@ -10914,7 +10916,7 @@ This test plan spec is accepted when:
   are not replayed after they reach the parent.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f,
   `03-runtime/08-error-codes.md`, `03-runtime/09-logging-and-observability.md`,
-  ADR 0166, ADR 0189, decisions-log D328 / D352 / D383
+  ADR 0166, ADR 0189, decisions-log D328 / D352 / D383 / D602
 - **Acceptance**: C (conversation), E (tools & permissions), H (diagnostics), Quality
 - **Milestone**: M6+
 - **Status**: Covered by unit tests; full desktop journey pending. The output
