@@ -18,7 +18,9 @@ const macOptions =
   )?.[0] ?? "";
 
 function styleBlock(selector) {
-  return stylesSource.match(new RegExp(`(?:^|\\n)${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+  // Base declarations may be split across partials; inspect the full cascade.
+  return [...stylesSource.matchAll(new RegExp(`(?:^|\\n)${selector}\\s*\\{[^}]*\\}`, "g"))]
+    .map((match) => match[0]).join("\n");
 }
 
 function functionSource(source, name) {

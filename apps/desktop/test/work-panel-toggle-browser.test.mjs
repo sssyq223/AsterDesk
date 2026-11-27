@@ -269,7 +269,14 @@ const mount = async ({ platform, theme }) => {
     settings: Object.assign({}, store.settings, { theme }),
     bootstrap: async () => {},
     activeSessionId: 'fixture-session',
-    sessions: [{ id: 'fixture-session', title: 'Work panel toggle fixture' }],
+    // Geometry checks require both actions, so give this conversation an ask.
+    sessions: [
+      { id: 'fixture-session', title: 'Work panel toggle fixture' },
+      {
+        id: 'fixture-sideask', title: 'Fixture side question',
+        sideAskParent: { sessionId: 'fixture-session', messageId: 'fixture-message', question: 'Fixture side question' },
+      },
+    ],
     workPanelOpen: false,
     workPanelTabs: [tab],
     activeWorkPanelTabId: tab.id,
@@ -283,7 +290,7 @@ const mount = async ({ platform, theme }) => {
     <I18nextProvider i18n={i18n}><AppShell key={'shell-' + state.mounts} /></I18nextProvider>,
   ));
   await waitFor(() => paneNow(), 'the shell mounts its main pane');
-  await waitFor(() => !document.querySelector('.startup-splash'), 'the boot splash releases the chrome');
+  await waitFor(() => !document.querySelector('.app-shell.is-booting'), 'the boot splash releases the chrome');
   await waitFor(() => rect(paneNow()).height > 0, 'the main pane is laid out');
   await frame();
   await frame();
@@ -587,6 +594,41 @@ const windowCloseWiring = async () => {
   return true;
 };
 
+const closeWithTrace = async ({ platform }) => {
+  const trace = [];
+  toggleNow().click();
+  const started = performance.now();
+  while (performance.now() - started < 2500) {
+    await frame();
+    // Observe layout after ResizeObserver has updated the inset before paint.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const shell = document.querySelector(".app-shell");
+    const dock = dockNow();
+    const right = rect(toggleNow()).right;
+    const controlsProbe = document.createElement("div");
+    controlsProbe.style.cssText = "position:absolute;width:var(--ds-window-controls-width);height:0;pointer-events:none";
+    shell.appendChild(controlsProbe);
+    const controlsWidth = rect(controlsProbe).width;
+    controlsProbe.remove();
+    check(Number.isFinite(controlsWidth) && controlsWidth > 0, "window controls have a measurable width");
+    const boundary = rect(shell).right - (platform === "darwin" ? 12 : controlsWidth);
+    trace.push({ right, dockWidth: dock ? rect(dock).width : 0 });
+    check(right <= boundary + 1, "closing toggle stays outside window controls: " + JSON.stringify(trace));
+    if (trace.length > 1) {
+      check(right >= trace[trace.length - 2].right - 1,
+        "closing toggle never rebounds left: " + JSON.stringify(trace));
+    }
+    if (!dock) break;
+  }
+  check(!dockNow(), "the closing animation unmounts the dock");
+  check(trace.some(sample => sample.dockWidth > 0 && sample.dockWidth < 350),
+    "the trace measures intermediate closing frames");
+  await frame();
+  check(near(rect(toggleNow()).right, trace[trace.length - 1].right, 1),
+    "unmounting the dock does not move the toggle");
+  return trace;
+};
+
 const focusInfo = async () => {
   const toggle = toggleNow();
   toggle.focus();
@@ -677,7 +719,7 @@ window.fixture = {
   mount, closedChecks, tooltipChecks, tooltipGone, togglePoint, awayPoint,
   openViaToggle, openChecks, waitForClosed, makeTab, tabCloseChecks, maximizeViaClick, maximizedChecks,
   restoreViaClick, dragStart, afterResize, hideWhileMaximized, reopenSplitChecks, windowCloseWiring,
-  focusInfo, focusRingChecks, keyboardOpenChecks, widthSweepChecks, narrowChecks, result,
+  focusInfo, focusRingChecks, keyboardOpenChecks, widthSweepChecks, narrowChecks, closeWithTrace, result,
 };
 `;
 
@@ -763,11 +805,11 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
     });
     await send('Page.enable', {}, sessionId);
     await send('Runtime.enable', {}, sessionId);
-    // Reduced motion keeps the boot splash deterministic and is a real user
-    // preference; the dock's own width animation is still driven by CSS.
+    // Exercise real dock motion so intermediate-frame regressions are visible.
+    // StartupSplash is stubbed independently of the motion preference.
     await send('Emulation.setEmulatedMedia', {
       media: 'screen',
-      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }],
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }, { name: 'prefers-color-scheme', value: 'dark' }],
     }, sessionId);
     const metrics = (width) => send('Emulation.setDeviceMetricsOverride', {
       width, height: 900, deviceScaleFactor: 1, mobile: false,
@@ -858,7 +900,7 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
           && ['rgba(0, 0, 0, 0)', 'transparent'].includes(restingState.background),
           'open toggle returns to a transparent resting background: ' + platform + '/' + theme
             + ' ' + JSON.stringify(restingState));
-        await clickAt(await phase('togglePoint'));
+        await phase('closeWithTrace', { platform });
         await phase('waitForClosed');
         await phase('closedChecks', { platform });
       }
