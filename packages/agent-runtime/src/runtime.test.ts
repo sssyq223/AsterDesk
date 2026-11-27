@@ -9486,6 +9486,40 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
+  it("keeps the status idle while a stopped turn's delegate still runs", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+
+    await tool.execute("task-1", {
+      agent: "explorer",
+      task: "Find it.",
+    });
+    const record = [...(runtime as any).delegations.values()][0];
+    (runtime as any).beginDelegationWait([record]);
+    await runtime.abort();
+
+    // The delegate keeps emitting after Stop. Its progress used to refresh
+    // the wait activity, which is part of `isRunning`, so the stopped turn
+    // went back to looking live and its timer never stopped.
+    const instance = subagentRuns.instances[0] as any;
+    instance?.onEvent?.({ kind: "tool", toolName: "Bash", isError: false });
+
+    // The transcript counts seconds from this flag, so a stopped turn that
+    // still shows running keeps the timer climbing with no parent left to end
+    // it. Background work belongs to the delegate list, not to the turn.
+    const status = (runtime as any).getStatus();
+    expect(status.isRunning).toBe(false);
+    expect(status.runningDelegationIds).toContain(record.delegationId);
+    expect((runtime as any).delegations.get(record.delegationId).status).toBe("running");
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
   it("stops reporting a turn as running once a delegate wait is stopped", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
