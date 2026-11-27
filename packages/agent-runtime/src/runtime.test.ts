@@ -8263,17 +8263,15 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("withholds Task without definitions and in contract modes", async () => {
+  it("withholds Task without definitions and in Goal, but allows Plan research", async () => {
     const withoutDefinitions = createRuntime();
     expect(taskTool(withoutDefinitions)).toBeUndefined();
     await withoutDefinitions.dispose();
 
-    // Plan and Goal are read-only contract negotiations (D198): a delegate
-    // with Bash or Edit would drive straight through them.
     for (const mode of ["plan", "goal"] as const) {
       const runtime = createRuntime({ mode, subagents: [explorer] });
-      expect(taskTool(runtime)).toBeUndefined();
-      expect((runtime as any).toolCatalog.has("Task")).toBe(false);
+      expect(Boolean(taskTool(runtime))).toBe(mode === "plan");
+      expect((runtime as any).toolCatalog.has("Task")).toBe(mode === "plan");
       await runtime.dispose();
     }
   });
@@ -8282,7 +8280,10 @@ describe("DesktopAgentRuntime subagents", () => {
     const runtime = createRuntime({ subagents: [explorer] });
 
     runtime.setMode("plan");
-    expect((runtime as any).toolCatalog.has("Task")).toBe(false);
+    expect((runtime as any).toolCatalog.has("Task")).toBe(true);
+    expect(taskTool(runtime).description).toContain("Plan research delegation");
+    runtime.setMode("goal");
+    expect(taskTool(runtime)).toBeUndefined();
     runtime.setMode("agent");
     expect(taskTool(runtime)).toBeDefined();
 

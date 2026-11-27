@@ -1,4 +1,5 @@
 import { CompactionPresentation } from "./compaction-presentation.js";
+import { isPlanResearchTool, planResearchDefinition, PLAN_DELEGATION_GUIDANCE } from "./plan-delegation.js";
 import {
   commandShellGuidance,
   commandShellToolDescription,
@@ -2627,7 +2628,7 @@ export class DesktopAgentRuntime {
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
     const resumablePrompt =
-      this.allowSubagents && this.subagents.length > 0
+      this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
         ? this.delegationChains.promptBlock({
             runningDelegationIds: this.runningDelegationIds(),
           })
@@ -2641,8 +2642,9 @@ export class DesktopAgentRuntime {
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [
           "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
         ] : []),
-        ...(this.allowSubagents && this.subagents.length > 0
-          ? [subagentToolsPrompt(), this.subagentModelSummary() ?? ""]
+        ...(this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
+          ? [this.mode === "plan" ? PLAN_DELEGATION_GUIDANCE : subagentToolsPrompt(),
+              this.subagentModelSummary() ?? ""]
           : []),
       this.assistantTimeAwareness ? assistantTimePrompt() : "",
         this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
@@ -3241,6 +3243,7 @@ export class DesktopAgentRuntime {
   private buildToolDefinitions(
     behaviorMode: AgentBehaviorMode = this.behaviorMode,
     bashScope: "root" | "delegate" = "root",
+    researchOnly = false,
   ): AgentTool[] {
     // Shared location/workflow rules live in tool-guidance; descriptions keep
     // each tool's purpose and result contract alongside its parameter schema.
@@ -4190,7 +4193,10 @@ export class DesktopAgentRuntime {
         if (isMemoryTool(tools[index])) tools.splice(index, 1);
       }
     }
+    if (researchOnly && behaviorMode === "fast") tools.push("ReadContext");
     const builtins = tools.map(exec);
+    // Research delegates receive only host-backed builtins, never same-name extensions.
+    if (researchOnly) return builtins.filter((tool) => isPlanResearchTool(tool.name));
 
     // Plugins contribute Agent tools by default. Plan/Goal modes only
     // expose plugins that declare plan-safe actions (ADR 0211); the
@@ -4247,14 +4253,12 @@ export class DesktopAgentRuntime {
       this.mode === "agent"
         ? [this.buildEnterModeTool("plan"), this.buildEnterModeTool("goal")]
         : [this.buildSubmitTool(this.mode)];
-    // Delegation is an Agent-mode capability: Plan and Goal are read-only
-    // contract negotiations, and a delegate with Bash or Edit would drive
-    // straight through that (ADR 0062). The global gate only removes Task;
-    // keep Wait/List/Stop available for existing delegations (ADR 0089).
+    // Plan supports capped research delegates; Goal retains its existing boundary.
+    // The global gate removes only Task, not management of existing delegates.
     const subagentTools =
-      this.mode === "agent" && this.subagents.length
+      this.mode !== "goal" && this.subagents.length
         ? [
-            ...(this.allowSubagents ? [this.buildSubagentTool()] : []),
+            ...(this.allowSubagents && this.availableSubagents().length > 0 ? [this.buildSubagentTool()] : []),
             this.buildSubagentWaitTool(),
             this.buildSubagentListTool(),
             this.buildSubagentStopTool(),
@@ -4332,6 +4336,8 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;
+    if (this.mode === "plan" && [SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_TOOL_NAME,
+      SUBAGENT_LIST_TOOL_NAME, SUBAGENT_STOP_TOOL_NAME].includes(name)) return true;
     // Contract modes are read-only: inspection tools, plan-safe plugin
     // actions (ADR 0211), and the one submit tool that belongs to this kind.
     if (this.isPlanSafePluginTool(name)) return true;
@@ -4531,9 +4537,9 @@ export class DesktopAgentRuntime {
 
   /** Build a delegate catalog using its own safe/fast choreography. This keeps
    * inherited tools aligned even when the parent and child use different modes. */
-  private subagentToolCatalog(definition: SubagentDefinition): Map<string, AgentTool> {
+  private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan"): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate").map((tool) => [
+      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly).map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),
@@ -4543,8 +4549,9 @@ export class DesktopAgentRuntime {
   /** Resolve definition tools through the delegate's own profile. Stored
    * definitions use the stable `Edit` grant; Fast delegates receive PatchEdit
    * and ReadContext so their toolset matches the profile the prompt describes. */
-  private resolvedSubagentToolNames(definition: SubagentDefinition): string[] {
-    const catalog = this.subagentToolCatalog(definition);
+  private resolvedSubagentToolNames(definition: SubagentDefinition, researchOnly = this.mode === "plan"): string[] {
+    if (researchOnly) definition = planResearchDefinition(definition);
+    const catalog = this.subagentToolCatalog(definition, researchOnly);
     const behaviorMode = this.subagentBehaviorMode(definition);
     const names = resolveSubagentToolNames(definition, [...catalog.keys()]);
     const resolved: string[] = [];
@@ -4730,11 +4737,12 @@ export class DesktopAgentRuntime {
    * collaboration rules are deliberately left out — a delegate has no user to
    * talk to, and its report format is set by `composeSubagentSystemPrompt`.
    */
-  private subagentGuidance(definition: SubagentDefinition): string[] {
+  private subagentGuidance(definition: SubagentDefinition, researchOnly = this.mode === "plan"): string[] {
     const tools = new Set(
-      this.resolvedSubagentToolNames(definition),
+      this.resolvedSubagentToolNames(definition, researchOnly),
     );
     const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
+    if (researchOnly) blocks.push(PLAN_DELEGATION_GUIDANCE);
     const search = searchToolGuidance(tools);
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
@@ -4916,9 +4924,15 @@ export class DesktopAgentRuntime {
    * the system prompt, because the two change together: a project adding an
    * agent file changes the tool, and nothing else about the prompt.
    */
+  private availableSubagents(): SubagentDefinition[] {
+    return this.mode === "plan"
+      ? this.subagents.map(planResearchDefinition).filter((definition) => definition.tools.length > 0)
+      : this.subagents;
+  }
   private buildSubagentTool(): AgentTool {
-    const names = this.subagents.map((definition) => definition.name);
-    const catalog = this.subagents
+    const available = this.availableSubagents();
+    const names = available.map((definition) => definition.name);
+    const catalog = available
       .map((definition) => {
         const defaultModel = definition.model
           ? `${subagentModelKey(definition.model)}; omit model or repeat this key to keep this default.`
@@ -4931,6 +4945,7 @@ export class DesktopAgentRuntime {
       label: "Task",
       description: [
         "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.",
+        ...(this.mode === "plan" ? [PLAN_DELEGATION_GUIDANCE] : []),
         SUBAGENT_DELEGATION_POLICY,
         ...(this.availableSubagentModelKeys().length
           ? [
@@ -4982,8 +4997,11 @@ export class DesktopAgentRuntime {
             "Subagents are disabled in Settings. Do this work yourself; Task cannot start or resume a delegation in this execution turn.",
           );
         }
+        if (this.mode === "goal" || this.assistantCoordinator) {
+          return this.subagentToolError(toolCallId, "Research delegation is available only in Agent or Plan mode.");
+        }
         const requested = isRecord(params) ? String(params.agent ?? "") : "";
-        const definition = this.subagents.find(
+        let definition = this.subagents.find(
           (candidate) => candidate.name === normalizeSubagentName(requested),
         );
         if (!definition) {
@@ -5061,8 +5079,14 @@ export class DesktopAgentRuntime {
             );
           }
         }
-        const delegateCatalog = this.subagentToolCatalog(definition);
-        const declaredToolNames = this.resolvedSubagentToolNames(definition);
+        // Model resolution may await: re-check the live mode before starting anything.
+        if (this.getMode() === "goal" || !this.allowSubagents) {
+          return this.subagentToolError(toolCallId, "Delegation is no longer available in this turn.");
+        }
+        const researchOnly = this.mode === "plan";
+        if (researchOnly) definition = planResearchDefinition(definition);
+        const delegateCatalog = this.subagentToolCatalog(definition, researchOnly);
+        const declaredToolNames = this.resolvedSubagentToolNames(definition, researchOnly);
         const tools = declaredToolNames
           .map((name) => delegateCatalog.get(name))
           .filter((tool): tool is AgentTool => tool !== undefined);
@@ -5176,7 +5200,7 @@ export class DesktopAgentRuntime {
         };
         this.delegations.set(delegationId, record);
         const availableToolNames = new Set(declaredToolNames);
-        const scopedTools = this.scopeDelegateTools(tools, definition).map((tool) =>
+        const scopedTools = this.scopeDelegateTools(tools, definition, researchOnly).map((tool) =>
           tool.name === "Bash"
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
             : tool,
@@ -5205,7 +5229,7 @@ export class DesktopAgentRuntime {
           },
           systemPrompt: composeSubagentSystemPrompt({
             definition,
-            guidance: this.subagentGuidance(definition),
+            guidance: this.subagentGuidance(definition, researchOnly),
             toolNames: declaredToolNames,
           }),
           tools: scopedTools,
@@ -5287,13 +5311,20 @@ export class DesktopAgentRuntime {
   private scopeDelegateTools(
     tools: AgentTool[],
     definition: SubagentDefinition,
+    researchOnly = this.mode === "plan",
   ): AgentTool[] {
-    const scope = definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
-    if (scope === DEFAULT_SUBAGENT_PERMISSION) return tools;
     return tools.map((tool) => ({
       ...tool,
       execute: async (toolCallId, args, signal, onUpdate) => {
-        this.delegatePermissionScopes.set(toolCallId, scope);
+        // A Plan launch stays capped even if the parent later switches to Agent.
+        // Agent launches also lose non-research capabilities when entering Plan/Goal.
+        if ((researchOnly || this.mode !== "agent") && !isPlanResearchTool(tool.name)) {
+          throw new Error("PLAN_RESEARCH_TOOL_DENIED: only read-only research tools are available.");
+        }
+        const scope = researchOnly || this.mode !== "agent"
+          ? DEFAULT_SUBAGENT_PERMISSION
+          : definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
+        if (scope !== DEFAULT_SUBAGENT_PERMISSION) this.delegatePermissionScopes.set(toolCallId, scope);
         try {
           return await tool.execute(toolCallId, args, signal, onUpdate);
         } finally {

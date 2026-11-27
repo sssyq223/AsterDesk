@@ -812,9 +812,12 @@ not override the parent session by default: they follow `auto` completely
 their normal approval behavior. An explicit builtin or user scope remains an
 intentional override.
 
-**Tools (ADR 0089).** Delegation is a four-tool lifecycle, built only in Agent
-mode and only when the catalog is non-empty, and all four belong to the Agent
-core set rather than the on-demand catalog of §7.1:
+**Tools (ADR 0089).** Delegation is a four-tool lifecycle, built in Agent and Plan
+modes when the catalog is non-empty. All four belong to the mode's core set
+rather than the on-demand catalog of §7.1. Plan delegates receive only built-in
+reading/search tools and inherit session permissions without definition-level
+overrides. Resumes reapply this restriction. Shell commands, file mutation,
+plugins, and further delegation are unavailable (tools spec section 10.2):
 
 - `Task(agent, task, description?, model?, resume?)` — validates its arguments (an
   unknown `agent`, an empty `task`, an unresolvable model pin and a definition
