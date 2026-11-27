@@ -5146,10 +5146,11 @@ export class DesktopAgentRuntime {
                 provider,
                 definition.thinkingLevel ?? this.thinkingLevel,
               );
-        // Only TaskStop, user Stop, dispose, and a parent fatal error abort a
-        // delegate (D328 / D352). The Task tool call returns immediately; tying
-        // the background run to that call's signal would kill it when the parent
-        // loop idled.
+        // Only TaskStop, session disposal, and a parent fatal error abort a
+        // delegate (D352). A user Stop ends the parent run alone, so a later
+        // turn can still list, wait for or stop these children. The Task tool
+        // call returns immediately; tying the background run to that call's
+        // signal would kill it when the parent loop idled.
         const abortSignal = controller.signal;
         let resolveCompletion: () => void = () => {};
         const completion = new Promise<void>((resolve) => {
@@ -10178,7 +10179,7 @@ export class DesktopAgentRuntime {
 
   getStatus(): AgentStatus {
     const { messages } = this.liveSessionContext();
-    const runningSubagents = this.runningDelegations().length;
+    const runningDelegations = this.runningDelegations();
     const contextTokens = this.contextBudget(messages).tokens;
     const contextGeneration = this.activeCompaction
       ? checkpointGeneration(this.activeCompaction.details)
@@ -10191,8 +10192,17 @@ export class DesktopAgentRuntime {
         this.compactionInProgress ||
         this.agentActivity !== undefined,
       // Subagents outlive a stopped parent turn without keeping the session
-      // busy: a later turn must be able to list, wait for or stop them.
-      ...(runningSubagents > 0 ? { runningSubagents } : {}),
+      // busy: a later turn must be able to list, wait for or stop them. The
+      // ids travel beside the count so the transcript can keep showing a
+      // survivor as running instead of inferring its end from the turn.
+      ...(runningDelegations.length > 0
+        ? {
+            runningSubagents: runningDelegations.length,
+            runningDelegationIds: runningDelegations.map(
+              (record) => record.delegationId,
+            ),
+          }
+        : {}),
       currentTurnId: this.turnId,
       ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       modelId: this.provider.modelId,

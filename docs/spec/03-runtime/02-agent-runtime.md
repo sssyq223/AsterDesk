@@ -874,8 +874,10 @@ a stale streaming message flag does not override a terminal tool status.
   available to later turns; `TaskStop` cancels them, while session disposal
   cleans them up. A stopped parent turn is not `AGENT_BUSY`: `status.isRunning`
   describes the parent turn only, surviving subagents are reported as
-  `runningSubagents`, and the next prompt can `TaskList`, `TaskWait`, or
-  `TaskStop` them.
+  `runningSubagents` and `runningDelegationIds`, and the next prompt can
+  `TaskList`, `TaskWait`, or `TaskStop` them. The transcript keeps a leftover
+  `running` node live only while its id is on that list, so a Stop can never
+  present a delegate that is still working as finished.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);

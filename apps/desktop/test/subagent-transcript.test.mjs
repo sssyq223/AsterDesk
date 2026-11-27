@@ -71,9 +71,15 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
     transcriptSource,
     /const delegationStatuses = turnDelegationStatuses \?\? collectDelegationStatuses\(items\)/,
   );
+  // The turn hands the runtime's survivors to the collector, so a delegate
+  // that outlived a stopped turn is not rewritten as aborted (D352).
   assert.match(
     transcriptSource,
-    /collectDelegationStatuses\(turnAllActivityItems, \{ turnLive: isActive \}\)/,
+    /collectDelegationStatuses\(turnAllActivityItems, \{\s*\n\s*turnLive: isActive,\s*\n\s*\.\.\.\(liveDelegationIds \? \{ liveDelegationIds \} : \{\}\),\s*\n\s*\}\)/,
+  );
+  assert.match(
+    transcriptSource,
+    /state\.agentStatuses\[decisionSessionId\]\?\.runningDelegationIds/,
   );
 });
 

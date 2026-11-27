@@ -601,7 +601,9 @@ Plan 委派只获得内置读取和搜索工具，强制继承会话权限，不
   仍可稍后投递。为兼容旧调用而接受的 `timeoutSeconds` 会被忽略。用户新消息会释放等待但
   不会停止子任务。停止父级回合后，子任务仍保留并可由后续回合查询/等待；`TaskStop` 会
   明确取消子任务，会话销毁时则清理子任务。停止父级后会话不再处于 `AGENT_BUSY`：
-  `status.isRunning` 只描述父级回合，仍在运行的子任务通过 `runningSubagents` 上报，
+  `status.isRunning` 只描述父级回合，仍在运行的子任务通过 `runningSubagents` 与 `runningDelegationIds` 上报，
+  桌面端只在 id 仍在该列表中时保留遗留的 `running` 节点，因此 Stop 不会把仍在
+  工作的子智能体显示成已结束，
   因此下一轮可以直接 `TaskList` / `TaskWait` / `TaskStop`。
 - `TaskList()` — 立即取得状态快照，不等待；仅在用户明确询问进度时调用，不要轮询。
 - `TaskStop(delegationIds?)` — 停止正在运行的委托（默认全部）；等待每次

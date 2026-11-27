@@ -33,14 +33,21 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
     () => findSelectedSubagent(messages, selection.delegationId),
     [messages, selection.delegationId],
   );
+  // Delegates outlive a stopped parent turn (D352), so this panel must not
+  // read `isRunning` as "my subagent is over": the runtime's survivor list
+  // is what keeps the open card live.
+  const liveDelegationIds = useAppStore(
+    (state) => state.agentStatuses[selection.sessionId]?.runningDelegationIds,
+  );
   const delegationStatuses = useMemo<ReadonlyMap<string, SubagentOutcome>>(
     () =>
       selected
         ? collectDelegationStatuses(selected.turnActivityItems, {
             turnLive: isRunning,
+            ...(liveDelegationIds ? { liveDelegationIds } : {}),
           })
         : new Map(),
-    [isRunning, selected],
+    [isRunning, liveDelegationIds, selected],
   );
   const delegationFailures = useMemo<ReadonlyMap<string, DelegationFailure>>(
     () =>

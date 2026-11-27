@@ -9372,7 +9372,13 @@ describe("DesktopAgentRuntime subagents", () => {
       // later turn can list, wait for or stop it, and the session is not busy.
       expect((runtime as any).delegations.get(delegationId).status).toBe("running");
       expect((runtime as any).runningDelegations()).toHaveLength(1);
-      expect(runtime.getStatus()).toMatchObject({ isRunning: false, runningSubagents: 1 });
+      // The ids ship with the count: the transcript keeps a survivor's node
+      // live off this list instead of inferring its end from the turn.
+      expect(runtime.getStatus()).toMatchObject({
+        isRunning: false,
+        runningSubagents: 1,
+        runningDelegationIds: [delegationId],
+      });
 
       await runtime.dispose();
       await vi.waitFor(() => {

@@ -327,7 +327,12 @@ function TranscriptBody({
     !askPending &&
     !approvalPending &&
     !assistantIsAnswering &&
-    (reconnecting || !activeToolGroup);
+    // A suspended wait is the one phase an activity row cannot replace:
+    // the Task row already there is finished input, and the parent has no
+    // output of its own until a delegate wakes it. Hiding the row after a
+    // fan-out left the user unable to see that anything waited.
+    (reconnecting || !activeToolGroup ||
+      specializedActivity?.phase === "waiting-subagents");
   // The same request-based clock covers quiet pre-token time and streamed work.
   // Never add a second WorkingIndicator beside the whole-turn header.
   const showPendingTurn = transcriptRunning && lastEntry?.kind !== "assistant-turn";
