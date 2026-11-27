@@ -377,7 +377,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   // tool is in a different activity part (the agent emitted text between Task
   // and TaskWait), the turn-level statuses computed by the parent give us the
   // cross-part view we need.
-  const delegationStatuses = turnDelegationStatuses ?? collectDelegationStatuses(items);
+  // The same view also has to know whether the turn is still live, or a
+  // delegate whose id the runtime has not dropped yet keeps its node ticking
+  // after a Stop.
+  const delegationStatuses =
+    turnDelegationStatuses ??
+    collectDelegationStatuses(items, { turnLive: turnActive });
   const delegationTimings =
     turnDelegationTimings ?? collectDelegationTimings(items);
   const subagentSummary = summarizeSubagentActivity(

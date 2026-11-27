@@ -69,18 +69,16 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
   assert.match(
     transcriptSource,
-    /const delegationStatuses = turnDelegationStatuses \?\? collectDelegationStatuses\(items\)/,
+    /const delegationStatuses =\s*\n?\s*turnDelegationStatuses \?\?\s*\n?\s*collectDelegationStatuses\(items, \{ turnLive: turnActive \}\)/,
   );
-  // The turn hands the runtime's survivors to the collector, so a delegate
-  // that outlived a stopped turn is not rewritten as aborted (D352).
+  // Stop ends the turn and takes its delegates with it, so the turn's own
+  // liveness settles a leftover `running` row instead of a survivor list.
   assert.match(
     transcriptSource,
-    /collectDelegationStatuses\(turnAllActivityItems, \{\s*\n\s*turnLive: isActive,\s*\n\s*\.\.\.\(liveDelegationIds \? \{ liveDelegationIds \} : \{\}\),\s*\n\s*\}\)/,
+    /collectDelegationStatuses\(turnAllActivityItems, \{\s*turnLive: isActive,\s*\}\)/,
   );
-  assert.match(
-    transcriptSource,
-    /state\.agentStatuses\[decisionSessionId\]\?\.runningDelegationIds/,
-  );
+  assert.doesNotMatch(transcriptSource, /liveDelegationIds/);
+  assert.doesNotMatch(transcriptSource, /runningDelegationIds/);
 });
 
 test("a lifecycle row summarizes by agent name, never by delegation id", () => {

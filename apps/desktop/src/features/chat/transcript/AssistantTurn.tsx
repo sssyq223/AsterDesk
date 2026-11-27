@@ -474,21 +474,15 @@ export const AssistantTurn = memo(function AssistantTurn({
       ),
     [entry.parts],
   );
-  // A stopped turn keeps its delegates running (D352). Only the runtime can
-  // say which nodes are still live; without that, a survivor would be
-  // rewritten as aborted the moment the turn ended.
-  const liveDelegationIds = useAppStore((state) =>
-    decisionSessionId
-      ? state.agentStatuses[decisionSessionId]?.runningDelegationIds
-      : undefined,
-  );
+  // Stop ends the turn and takes its delegates with it, so the turn's own
+  // liveness decides: a delegate row that still says `running` after the turn
+  // ended did not survive it, and must not keep a live clock.
   const rawDelegationStatuses = useMemo(
     () =>
       collectDelegationStatuses(turnAllActivityItems, {
         turnLive: isActive,
-        ...(liveDelegationIds ? { liveDelegationIds } : {}),
       }),
-    [turnAllActivityItems, isActive, liveDelegationIds],
+    [turnAllActivityItems, isActive],
   );
   const rawDelegationTimings = useMemo(
     () => collectDelegationTimings(turnAllActivityItems),
