@@ -9459,6 +9459,75 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
+  it("does not let a stopped turn's survivor hold a later turn open", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+
+    const started = await tool.execute("task-1", {
+      agent: "explorer",
+      task: "Find it.",
+    });
+    const delegationId = (started.details as any).delegationId as string;
+    expect((runtime as any).delegations.get(delegationId).status).toBe("running");
+
+    // The user stops that turn; the delegate survives for a later TaskWait
+    // (D352). The next turn is new work and owes the survivor nothing, so the
+    // suppression must not fire: an `agent_end` swallowed here never returns,
+    // and the turn timer would run forever with no one left to wake it.
+    (runtime as any).turnEpoch += 1;
+    expect((runtime as any).keepTurnOpenForDelegates()).toBe(false);
+    expect((runtime as any).delegations.get(delegationId).status).toBe("running");
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
+  it("wakes the parent for a report that arrived after the turn was stopped", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+    const prompt = vi.fn(async () => undefined);
+    (runtime as any).agent.prompt = prompt;
+    (runtime as any).agent.waitForIdle = vi.fn(async () => undefined);
+
+    await tool.execute("task-1", {
+      agent: "explorer",
+      task: "Find it.",
+    });
+
+    // D352: the user stops the parent turn while the delegate keeps running.
+    // Because the turn moved on, nothing is waiting when the report lands, so
+    // the result used to sit unread until the user typed again.
+    (runtime as any).turnEpoch += 1;
+    expect((runtime as any).activeRun).toBeUndefined();
+
+    subagentRuns.resolveRun!({
+      agentName: "explorer",
+      status: "completed",
+      report: "src/app.ts:12 misses the null check.",
+      turns: 1,
+      toolCalls: 3,
+    });
+
+    await vi.waitFor(() => {
+      expect(prompt).toHaveBeenCalledTimes(1);
+    });
+    const delivered = String(
+      (prompt.mock.calls as unknown as unknown[][])[0]?.[0] ?? "",
+    );
+    expect(delivered).toContain("src/app.ts:12 misses the null check.");
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
   it("feeds finished reports back after the parent run ends", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;

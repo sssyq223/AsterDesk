@@ -604,7 +604,9 @@ Plan 委派只获得内置读取和搜索工具，强制继承会话权限，不
   `status.isRunning` 只描述父级回合，仍在运行的子任务通过 `runningSubagents` 与 `runningDelegationIds` 上报，
   桌面端只在 id 仍在该列表中时保留遗留的 `running` 节点，因此 Stop 不会把仍在
   工作的子智能体显示成已结束，
-  因此下一轮可以直接 `TaskList` / `TaskWait` / `TaskStop`。
+  因此下一轮可以直接 `TaskList` / `TaskWait` / `TaskStop`。父级回合结束后才完成的报告
+  不会被搁置：会话空闲时运行时会自动开启新回合，让主智能体汇总该结果，此后该报告
+  记为已投递。
 - `TaskList()` — 立即取得状态快照，不等待；仅在用户明确询问进度时调用，不要轮询。
 - `TaskStop(delegationIds?)` — 停止正在运行的委托（默认全部）；等待每次
   中止结算后，在 `details.stopped[]` 上持久化 `status: "stopped"` 与

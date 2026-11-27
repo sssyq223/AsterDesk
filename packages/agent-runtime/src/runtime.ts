@@ -2099,6 +2099,8 @@ export class DesktopAgentRuntime {
   private agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
   private delegationWaitTargets?: DelegationRecord[];
+  /** One in-flight wakeup for reports that outlived their turn. */
+  private pendingDelegationWake = false;
   private providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
@@ -5357,6 +5359,7 @@ export class DesktopAgentRuntime {
     this.refreshDelegationWait();
     this.refreshResumablePrompt();
     this.pruneFinishedDelegations();
+    this.wakeParentForUnclaimedReport(record);
   }
 
   private publishDelegationSettlement(record: DelegationRecord): void {
@@ -5439,11 +5442,17 @@ export class DesktopAgentRuntime {
     this.clearAgentActivity();
   }
 
-  /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
+  /**
+   * D328 keeps a parent idle turn open only for the delegates that turn will
+   * actually deliver a report from. A survivor of an earlier, stopped turn is
+   * not one of them: D352 leaves it registered so a later `TaskWait` can still
+   * read it, but counting it here held every following turn open forever. The
+   * suppressed `agent_end` never came back, so the turn timer ran on with
+   * nothing left that could ever wake it.
+   */
   private keepTurnOpenForDelegates(): boolean {
     return (
-      (this.runningDelegations().length > 0 ||
-        this.pendingCurrentTurnDelegations().length > 0) &&
+      this.pendingCurrentTurnDelegations().length > 0 &&
       !this.runCancelled &&
       !this.turnHadError
     );
@@ -5596,6 +5605,61 @@ export class DesktopAgentRuntime {
     if (this.agentActivity?.phase === "waiting-subagents") {
       this.clearAgentActivity();
     }
+  }
+
+  /**
+   * A delegate that outlives its turn still owes the session a report. D352
+   * leaves it running through a user Stop, so nothing is waiting when it
+   * finally settles: without a wake the result sat in the record until the
+   * user happened to type again. Start a fresh turn for it once the parent is
+   * genuinely idle, which gives the main agent the same report hand-off a
+   * live wait would have had.
+   */
+  private wakeParentForUnclaimedReport(record: DelegationRecord): void {
+    if (this.disposed || this.runCancelled || this.turnHadError) return;
+    if (record.startedEpoch === this.turnEpoch) return;
+    // A parent turn still in flight owns its own resume loop; only a session
+    // with no run in flight needs a new one.
+    if (this.activeRun) return;
+    if (this.agent.state.isStreaming || this.agentActivity) return;
+    if (this.pendingDelegationWake) return;
+    this.pendingDelegationWake = true;
+    void Promise.resolve()
+      .then(() => this.deliverUnclaimedReports())
+      .catch(() => undefined)
+      .finally(() => {
+        this.pendingDelegationWake = false;
+      });
+  }
+
+  /** Hand every settled-but-undelivered report to a fresh parent turn. */
+  private async deliverUnclaimedReports(): Promise<void> {
+    if (this.disposed || this.runCancelled || this.turnHadError) return;
+    if (this.activeRun || this.agent.state.isStreaming) return;
+    const unclaimed = this.undeliveredDelegations();
+    if (unclaimed.length === 0) return;
+    const lines = unclaimed.map((entry) => {
+      entry.reportDelivered = true;
+      return (
+        `## ${entry.agentName} (${entry.delegationId}) \u2014 ${entry.status}\r\n` +
+        `${entry.result?.report ?? `(${entry.status} without a report)`}`
+      );
+    });
+    const text =
+      `Background subagent results arrived after the previous turn ended. ` +
+      `Summarize them for the user, then stop.\r\n\r\n` +
+      lines.join("\r\n\r\n");
+    await this.prompt(text);
+  }
+
+  /** Settled delegates whose report no turn has consumed yet. */
+  private undeliveredDelegations(): DelegationRecord[] {
+    return [...this.delegations.values()].filter(
+      (record) =>
+        record.status !== "running" &&
+        !record.reportDelivered &&
+        record.startedEpoch !== this.turnEpoch,
+    );
   }
 
   /**

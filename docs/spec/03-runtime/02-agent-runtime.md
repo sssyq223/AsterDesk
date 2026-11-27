@@ -877,7 +877,10 @@ a stale streaming message flag does not override a terminal tool status.
   `runningSubagents` and `runningDelegationIds`, and the next prompt can
   `TaskList`, `TaskWait`, or `TaskStop` them. The transcript keeps a leftover
   `running` node live only while its id is on that list, so a Stop can never
-  present a delegate that is still working as finished.
+  present a delegate that is still working as finished. A report that lands
+  after its turn ended is not left unread: once the session is idle the
+  runtime starts a fresh turn so the main agent can summarize it, and the
+  report counts as delivered from then on.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
