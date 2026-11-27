@@ -87,15 +87,15 @@ describe('mobile pairing input', () => {
   expect(h.fetcher).not.toHaveBeenCalled();expect(h.history.replaceState).toHaveBeenCalledOnce();
   expect(h.nodes['#token'].value).toBe('');expect(h.open).not.toHaveBeenCalled();
  });
- it('automatically exchanges the camera link once if the initial cookie connection fails',async()=>{
-  const h=linkHarness({connectErrors:[new Error('no device cookie')]});
+ it('automatically exchanges the camera link once if the initial cookie connection fails auth',async()=>{
+  const h=linkHarness({connectErrors:[Object.assign(new Error('no device cookie'),{code:'DEVICE_AUTH_REQUIRED'})]});
   await h.api.restoreDesktopConnection();
   expect(h.connect).toHaveBeenCalledTimes(2);expect(h.fetcher).toHaveBeenCalledOnce();
   expect(h.fetcher).toHaveBeenCalledWith('/pair',expect.objectContaining({method:'POST',credentials:'same-origin',body:JSON.stringify({token:'ppt1.camera-test',label:''})}));
   expect(h.close).toHaveBeenCalledOnce();expect(h.open).not.toHaveBeenCalled();expect(h.history.replaceState).toHaveBeenCalledOnce();
  });
  it('keeps an invalid camera invitation visible for correction instead of leaving a disconnected home',async()=>{
-  const h=linkHarness({connectErrors:[new Error('no device cookie')],pairOk:false});
+  const h=linkHarness({connectErrors:[Object.assign(new Error('no device cookie'),{code:'DEVICE_AUTH_REQUIRED'})],pairOk:false});
   await h.api.restoreDesktopConnection();
   expect(h.fetcher).toHaveBeenCalledOnce();expect(h.connect).toHaveBeenCalledOnce();expect(h.close).not.toHaveBeenCalled();
   expect(h.nodes['#token'].value).toBe('ppt1.camera-test');expect(h.history.replaceState).not.toHaveBeenCalled();
@@ -103,11 +103,18 @@ describe('mobile pairing input', () => {
   expect(h.view).toHaveBeenCalledWith('settings');expect(h.open).toHaveBeenCalledOnce();
  });
  it('does not erase the camera invitation when the paired socket also fails',async()=>{
-  const h=linkHarness({connectErrors:[new Error('first connection failed'),new Error('retry failed')]});
+  const h=linkHarness({connectErrors:[Object.assign(new Error('first connection failed'),{code:'DEVICE_AUTH_REQUIRED'}),new Error('retry failed')]});
   await h.api.restoreDesktopConnection();
   expect(h.connect).toHaveBeenCalledTimes(2);expect(h.fetcher).toHaveBeenCalledOnce();expect(h.close).not.toHaveBeenCalled();
   expect(h.history.replaceState).not.toHaveBeenCalled();expect(h.nodes['#token'].value).toBe('ppt1.camera-test');
   expect(h.open).toHaveBeenCalledOnce();expect(h.message).toHaveBeenLastCalledWith('retry failed','error');
+ });
+ it('does not re-pair or pop the pairing dialog on a transient handshake timeout from a camera link',async()=>{
+  const h=linkHarness({connectErrors:[new Error('建立桌面连接超时（WebSocket 握手未完成）')]});
+  await h.api.restoreDesktopConnection();
+  expect(h.connect).toHaveBeenCalledOnce();expect(h.fetcher).not.toHaveBeenCalled();
+  expect(h.open).not.toHaveBeenCalled();expect(h.view).not.toHaveBeenCalled();
+  expect(h.message).toHaveBeenLastCalledWith('连接失败：建立桌面连接超时（WebSocket 握手未完成）','error');
  });
  it('does not auto-pair an ordinary home visit without an invitation',async()=>{
   const h=linkHarness({token:'',connectErrors:[new Error('offline')]});

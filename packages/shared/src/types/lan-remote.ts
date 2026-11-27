@@ -14,9 +14,17 @@ export type LanRemoteStatus = {
   running: boolean;
   host?: string;
   port?: number;
+  configuredPort?: number;
+  preferredAddress?: string;
+  url?: string;
   addresses: string[];
+  error?: string;
   pairing?: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[] };
   devices: LanRemoteDeviceSummary[];
+};
+
+export type LanRemoteConfigureRequest = {
+  port: number;
 };
 
 export type LanRemoteIssuePairingRequest = {

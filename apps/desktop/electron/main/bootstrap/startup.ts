@@ -65,6 +65,7 @@ export type StartupState = {
   closeBehavior: CloseBehavior;
   agentHostBridge: AgentHostBridge | null;
   lanRemote: LanRemoteServer | null;
+  lanRemoteError: string | null;
   relayRemote: RelayRemoteService | null;
   backendRouter: BackendRouter | null;
   desktopControl: McpControlController | null;
@@ -292,9 +293,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           bridge: state.agentHostBridge,
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
         });
+        state.lanRemoteError = null;
       } catch (error) {
-        logger.app("runtime", "warn", "LAN remote control server failed to start", { data: String(error) });
+        const message = error instanceof Error ? error.message : String(error);
+        logger.app("runtime", "warn", "LAN remote control server failed to start", { data: message });
         state.lanRemote = null;
+        state.lanRemoteError = message;
       }
     }
     if (!bootError && state.agentHostBridge) {

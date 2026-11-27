@@ -23,6 +23,14 @@ describe("mobile transport connection recovery", () => {
     }
   });
 
+  it("opens LAN WebSocket directly without a pre-flight /v1/device-session fetch on normal connect", async () => {
+    const h = make();
+    await h.connect();
+    expect(h.state().connectionReady).toBe(true);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.fetcher).not.toHaveBeenCalled();
+  });
+
   it("retries the first transient failure with bounded backoff and resets after success", async () => {
     const h = make({ hasConnected: false }); h.auth(503);
     await expect(h.connect()).rejects.toThrow();
@@ -46,8 +54,9 @@ describe("mobile transport connection recovery", () => {
     h.document.hidden = false; h.navigator.onLine = false; await h.resume("online");
     expect(h.fetcher).toHaveBeenCalledTimes(1);
     h.navigator.onLine = true; h.auth(200);
+    const socketsBefore = h.sockets.length;
     await Promise.all([h.resume("online"), h.resume("pageshow"), h.resume("visible")]);
-    expect(h.sockets).toHaveLength(1); expect(h.state().connectionReady).toBe(true);
+    expect(h.sockets).toHaveLength(socketsBefore + 1); expect(h.state().connectionReady).toBe(true);
   });
 
   it("never calls a network error, timeout or 5xx expired credentials", async () => {
@@ -77,31 +86,90 @@ describe("mobile transport connection recovery", () => {
     });
   }
 
-  it("reconnects a half-open socket after a bounded ping without duplicate subscriptions", async () => {
+  it("reconnects a half-open socket after a bounded 2s ping without duplicate subscriptions", async () => {
     const h = make(); await h.connect();
     h.handle(method => method === "connection/ping" ? "NO_RESPONSE" : undefined);
-    const work = h.resume("visible"); await vi.advanceTimersByTimeAsync(5000); await work;
+    const work = h.resume("visible"); await vi.advanceTimersByTimeAsync(2000); await work;
     expect(h.sockets).toHaveLength(2); expect(h.state().connectionReady).toBe(true);
     expect(h.state().subscriptions).toBe(2); expect(h.state().pending).toBe(0);
     expect(h.snapshots).toHaveLength(2); expect(h.snapshots.every((v: any) => v.preserve)).toBe(true);
   });
 
+  it("reconnects immediately when a stale socket closes mid-resume probe instead of waiting for backoff", async () => {
+    const h = make(); await h.connect();
+    h.handle(method => method === "connection/ping" ? "NO_RESPONSE" : undefined);
+    const work = h.resume("visible");
+    await vi.advanceTimersByTimeAsync(50);
+    h.sockets[0].drop(1006);
+    await work;
+    expect(h.sockets).toHaveLength(2);
+    expect(h.state().connectionReady).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("probes an idle foreground socket after 25s and reconnects if silent", async () => {
+    const h = make(); await h.connect();
+    h.handle(method => method === "connection/ping" ? "NO_RESPONSE" : undefined);
+    await vi.advanceTimersByTimeAsync(25000);
+    const probe = h.keepalive();
+    await vi.advanceTimersByTimeAsync(3000);
+    await probe;
+    expect(h.sockets).toHaveLength(2);
+    expect(h.state().connectionReady).toBe(true);
+  });
+
+  it("bounds session recovery under the same 20s handshake deadline", async () => {
+    const h = make();
+    h.handle(method => method === "session/attach" ? "NO_RESPONSE" : undefined);
+    const work = h.connect().catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect((await work).message).toBe("建立桌面连接超时（恢复会话未完成）");
+    expect(h.state()).toMatchObject({ connectionReady: false, state: "unreachable", blocked: false });
+  });
+
   it("bounds opening sockets and retries without waiting forever for onopen", async () => {
-    const h = make({ autoOpen: false }); const work = h.connect().catch(() => {});
-    await vi.advanceTimersByTimeAsync(20000); await work;
+    const h = make({ autoOpen: false }); const work = h.connect().catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect((await work).message).toBe('建立桌面连接超时（WebSocket 握手未完成）');
+    expect(h.nodes.get('#settingsConnectionHint').textContent).toContain('WebSocket 握手未完成');
     expect(h.state()).toMatchObject({ connectionReady: false, state: "unreachable", blocked: false });
     expect(h.state().pending).toBe(0); expect(vi.getTimerCount()).toBe(1);
   });
 
   it("times out an initialize request and ignores its late response", async () => {
     const h = make(); h.handle(method => method === "connection/initialize" ? "NO_RESPONSE" : undefined);
-    const work = h.connect().catch(() => {}); await vi.advanceTimersByTimeAsync(20000); await work;
+    const work = h.connect().catch((error: Error) => error); await vi.advanceTimersByTimeAsync(20000);
+    expect((await work).message).toBe('建立桌面连接超时（桌面初始化未完成）');
+    expect(h.nodes.get('#settingsConnectionHint').textContent).toContain('桌面初始化未完成');
     expect(h.state().connectionReady).toBe(false); expect(h.state().pending).toBe(0);
     h.handle(null); await h.resume("manual");
     h.sockets[0].onmessage?.({ data: JSON.stringify({ id: 1, result: { capabilities: { stale: true } } }) });
     expect(h.state().connectionReady).toBe(true); expect(h.state().subscriptions).toBe(2);
   });
 
+  it('reports malformed initialization data immediately instead of masking it as a timeout', async () => {
+    const h = make(); h.handle(method => method === 'connection/initialize' ? 'NO_RESPONSE' : undefined);
+    const work = h.connect().catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    h.sockets[0].onmessage({ data: '{invalid-json' });
+    expect((await work).message).toBe('桌面消息处理失败（桌面初始化）');
+    expect(h.state()).toMatchObject({ blocked: false, pending: 0, connectionReady: false });
+    expect(vi.getTimerCount()).toBe(1);
+    h.handle(null); await h.resume('manual');
+    expect(h.state().connectionReady).toBe(true);
+  });
+
+  it('keeps close code and connection stage without exposing the peer close reason', async () => {
+    const h = make(); h.handle(method => method === 'connection/initialize' ? 'NO_RESPONSE' : undefined);
+    const work = h.connect().catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    h.sockets[0].drop(1006);
+    expect((await work).message).toBe('桌面连接被关闭（桌面初始化，关闭码 1006）');
+    expect(h.nodes.get('#settingsConnectionHint').textContent).toContain('关闭码 1006');
+    expect(h.state()).toMatchObject({ blocked: false, pending: 0, connectionReady: false });
+    h.handle(null); await h.resume('manual');
+    expect(h.state().failure).toBe('');
+  });
   it("does not overwrite a newly selected session when an old attach resolves", async () => {
     const h = make(); let release!: (v: any) => void;
     h.handle(method => method === "session/attach" ? new Promise(resolve => { release = resolve; }) : undefined);
@@ -134,5 +202,42 @@ describe("mobile transport connection recovery", () => {
     expect(h.state().pendingInteractions).toEqual([{ id: "approval" }]);
     expect(h.nodes.get("#composer").value).toBe("unsent draft");
     expect(h.calls.filter(c => c.method === "turn/start")).toHaveLength(0);
+  });
+
+  it("falls back to LAN HTTP SSE+POST when WebSocket handshake stalls while HTTP is healthy", async () => {
+    const h = make({ autoOpen: false, httpStream: true });
+    const work = h.connect();
+    await vi.advanceTimersByTimeAsync(3500);
+    await work;
+    expect(h.sockets).toHaveLength(1);
+    expect(h.eventSources).toHaveLength(1);
+    expect(h.state()).toMatchObject({ connectionReady: true, state: "ready", lanTransportMode: "http" });
+    expect(h.calls.map(c => c.method)).toEqual(["connection/initialize", "notifications/initialized", "events/subscribe", "session/list", "session/attach", "events/subscribe"]);
+    // Subsequent reconnects reuse HTTP stream directly without waiting on a stalled WebSocket.
+    h.eventSources[0].onerror?.();
+    await h.resume("manual");
+    expect(h.sockets).toHaveLength(1);
+    expect(h.eventSources).toHaveLength(2);
+    expect(h.state()).toMatchObject({ connectionReady: true, state: "ready", lanTransportMode: "http" });
+  });
+
+  it("classifies 401 auth failure without opening HTTP stream when WebSocket stalls", async () => {
+    const h = make({ autoOpen: false, httpStream: true });
+    h.auth(401);
+    const work = h.connect().catch((error: any) => error);
+    await vi.advanceTimersByTimeAsync(3500);
+    expect((await work).code).toBe("DEVICE_AUTH_REQUIRED");
+    expect(h.eventSources).toHaveLength(0);
+    expect(h.state()).toMatchObject({ blocked: true, state: "auth", lanTransportMode: "ws" });
+  });
+
+  it("treats server-sent HTTP stream close code 1008 as revocation", async () => {
+    const h = make({ autoOpen: false, httpStream: true });
+    const work = h.connect();
+    await vi.advanceTimersByTimeAsync(3500);
+    await work;
+    h.eventSources[0].emit("close", JSON.stringify({ code: 1008, reason: "device revoked" }));
+    expect(h.state()).toMatchObject({ blocked: true, state: "auth", connectionReady: false });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

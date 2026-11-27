@@ -4,7 +4,8 @@
  * production cookies, credentials, or user profiles. All services bind loopback.
  *
  * Usage: node scripts/e2e-mobile-connection-recovery.mjs [--rounds 3]
- *        [--edge C:\\path\\msedge.exe] [--scenario exact-name] [--no-build]
+ *        [--edge C:\\path\\msedge.exe] [--scenario exact-name] [--no-build] [--non-localhost]
+ * --non-localhost requires an explicit LAN scenario and maps a reserved .test hostname to loopback.
  * Prerequisites: installed workspace dependencies and built shared/chat-ui assets.
  * By default compile remote-web into its real dist, then call mobileClientHtml.
  * Relay encryption and real iOS suspension are explicitly NOT covered here.
@@ -26,6 +27,7 @@ const options = { rounds: 3, build: true };
 for (let index = 2; index < process.argv.length; index++) {
   const argument = process.argv[index];
   if (argument === '--no-build') options.build = false;
+  else if (argument === '--non-localhost') options.nonLocalhost = true;
   else if (['--rounds', '--edge', '--scenario'].includes(argument)) {
     const value = process.argv[++index];
     assert.ok(value && !value.startsWith('--'), `Missing value for ${argument}`);
@@ -35,6 +37,7 @@ for (let index = 2; index < process.argv.length; index++) {
 assert.ok(Number.isInteger(options.rounds) && options.rounds >= 1 && options.rounds <= 100, '--rounds must be 1..100');
 const selected = options.scenario ? scenarios.filter(scenario => scenario.name === options.scenario) : scenarios;
 assert.ok(selected.length, 'Unknown --scenario; available: ' + scenarios.map(scenario => scenario.name).join(', '));
+assert.ok(!options.nonLocalhost || (options.scenario && selected.every(scenario => !scenario.relay)), '--non-localhost requires an explicit LAN --scenario (Relay requires a secure origin)');
 const started = Date.now();
 const report = { coverage: 'LAN and encrypted Relay mock RACP over real HTTP/WebSocket and Edge CDP', rounds: options.rounds, results: [], skipped: ['Real iOS/WebKit suspension; lifecycle events here are synthetic Chromium events'] };
 let directory, browser, fixture, page;
@@ -67,7 +70,7 @@ try {
   report.compiled = options.build;
   const { mobileClientHtml } = await import(pathToFileURL(dist).href);
   const htmlFor = mode => mobileClientHtml({ appVersion: 'connection-regression', subprotocol: SUBPROTOCOL, mode });
-  browser = await startEdge(await edgeExecutable(options.edge), join(directory, 'edge-profile'));
+  browser = await startEdge(await edgeExecutable(options.edge), join(directory, 'edge-profile'), { nonLocalhost: Boolean(options.nonLocalhost) });
   log({ phase: 'isolated-browser-ready', revision: report.revision, base: report.base, branch: report.branch, bundleSha256: report.bundleSha256, rounds: options.rounds, skipped: report.skipped, relayIncluded: selected.some(scenario => scenario.relay) });
   for (let round = 1; round <= options.rounds; round++) {
     for (const scenario of selected) {
@@ -78,7 +81,11 @@ try {
         fixture.mode = scenario.mode || 'ready'; await fixture.start();
         const relayPair = JSON.stringify({ pairId: RELAY_PAIR_ID, key: Buffer.from(RELAY_KEY_HEX, 'hex').toString('base64url') });
         const beforeLoadScript = scenario.relay ? `localStorage.setItem(${JSON.stringify(RELAY_STORAGE_KEY)},${JSON.stringify(relayPair)});` : '';
-        page = await newPage(browser, `http://127.0.0.1:${fixture.port}/`, { beforeLoadScript });
+        const hostname = options.nonLocalhost ? 'asterdesk-lan.test' : '127.0.0.1';
+        page = await newPage(browser, `http://${hostname}:${fixture.port}/`, { beforeLoadScript });
+        const context = await page.evaluate('({ secure: isSecureContext, origin: location.origin })');
+        result.context = context;
+        assert.equal(context.secure, !options.nonLocalhost, 'Browser security context matches the requested test origin');
         const phase = async name => log({ round, scenario: scenario.name, phase: name, stageMs: Date.now() - begin, browser: safeSnapshot(await page.snapshot()), transport: fixture.summary() });
         await phase('html-ready');
         await scenario.run({ page, fixture, phase });

@@ -65,11 +65,12 @@ export async function edgeExecutable(explicit) {
   throw new Error('Local Edge not found; use --edge <path-to-msedge.exe>');
 }
 
-export async function startEdge(executable, profile) {
+export async function startEdge(executable, profile, { nonLocalhost = false } = {}) {
   const child = spawn(executable, [
     '--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
+    ...(nonLocalhost ? ['--host-resolver-rules=MAP asterdesk-lan.test 127.0.0.1'] : []),
     '--disable-extensions', '--disable-default-apps', '--no-proxy-server', 'about:blank',
   ], { stdio: 'ignore', windowsHide: true });
   let launchError;

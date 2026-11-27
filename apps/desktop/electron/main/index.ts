@@ -74,7 +74,7 @@ import {
 import { createPlanUiProbe } from "./plan-ui-probe";
 import type { McpControlController, McpControlServer } from "./mcp-control";
 import type { AgentHostBridge } from "./agent-host-bridge";
-import type { LanRemoteServer } from "./lan-remote-server";
+import { reconfigureLanRemoteServer, type LanRemoteServer } from "./lan-remote-server";
 import type { RelayRemoteService } from "./relay-remote-service";
 import { registerIpcHandlers } from "./ipc/register";
 import {
@@ -223,6 +223,8 @@ let sidecar: AgentSidecar | null = null;
 let mcpControl: McpControlServer | null = null;
 let agentHostBridge: AgentHostBridge | null = null;
 let lanRemote: LanRemoteServer | null = null;
+let lanRemoteError: string | null = null;
+let lanRemoteReconfigure: Promise<LanRemoteServer> | null = null;
 let relayRemote: RelayRemoteService | null = null;
 let desktopControl: McpControlController | null = null;
 let quitting = false;
@@ -1224,6 +1226,31 @@ function registerIpc() {
     getSidecar: () => sidecar,
     getAgentHostBridge: () => agentHostBridge,
     getLanRemote: () => lanRemote,
+    getLanRemoteError: () => lanRemoteError,
+    reconfigureLanRemote: async (port: number) => {
+      if (lanRemoteReconfigure) return lanRemoteReconfigure;
+      if (!agentHostBridge) throw new Error("Agent host is not ready");
+      const bridge = agentHostBridge;
+      const run = (async () => {
+        const result = await reconfigureLanRemoteServer({
+          dataDir,
+          bridge,
+          log: (level, message, data) => logger.app("runtime", level, message, { data }),
+          port,
+          current: lanRemote,
+        });
+        lanRemote = result.server;
+        lanRemoteError = result.server ? null : result.error;
+        if (result.error) throw new Error(result.error);
+        return result.server!;
+      })();
+      lanRemoteReconfigure = run;
+      try {
+        return await run;
+      } finally {
+        if (lanRemoteReconfigure === run) lanRemoteReconfigure = null;
+      }
+    },
     getRelayRemote: () => relayRemote,
     getBackendRouter: () => startupState.backendRouter,
     showNativeNotification: nativeNotifications.show,
@@ -1350,6 +1377,12 @@ const startupState: StartupState = {
   },
   set lanRemote(value) {
     lanRemote = value;
+  },
+  get lanRemoteError() {
+    return lanRemoteError;
+  },
+  set lanRemoteError(value) {
+    lanRemoteError = value;
   },
   get relayRemote() {
     return relayRemote;

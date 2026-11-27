@@ -8,7 +8,7 @@ function section(start: string, end: string): string {
   return script.slice(a, b);
 }
 
-export function connectionHarness(options: { mode?: "lan" | "relay"; view?: string; autoOpen?: boolean; hasConnected?: boolean } = {}) {
+export function connectionHarness(options: { mode?: "lan" | "relay"; view?: string; autoOpen?: boolean; hasConnected?: boolean; httpStream?: boolean } = {}) {
   const nodes = new Map<string, any>();
   const query = (key: string) => {
     if (!nodes.has(key)) nodes.set(key, { hidden: false, disabled: false, textContent: "", value: "draft", classList: { toggle() {} } });
@@ -19,13 +19,83 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
   let handler: ((method: string, params: any) => any) | null = null;
   const calls: { method: string; params: any; socket: any }[] = [], snapshots: any[] = [], notices: string[] = [];
   const sockets: any[] = [];
-  const fetcher = vi.fn(async (_url, init) => {
-    if (init.signal.aborted) throw new Error("aborted");
+  const eventSources: any[] = [];
+  let streamSequence = 0;
+  const activeStreams = new Map<string, any>();
+  class MockEventSource {
+    url: string;
+    closed = false;
+    streamId: string;
+    onmessage: ((event: any) => void) | null = null;
+    onerror: (() => void) | null = null;
+    listeners = new Map<string, Set<(event: any) => void>>();
+    constructor(url: string) {
+      this.url = url;
+      this.streamId = `stream-${++streamSequence}`;
+      eventSources.push(this);
+      activeStreams.set(this.streamId, this);
+      void Promise.resolve().then(() => {
+        if (this.closed) return;
+        if (authStatus !== 200 || fetchError) {
+          this.onerror?.();
+          return;
+        }
+        this.emit("ready", JSON.stringify({ streamId: this.streamId }));
+      });
+    }
+    addEventListener(type: string, fn: (event: any) => void) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type)!.add(fn);
+    }
+    emit(type: string, data: string) {
+      if (this.closed) return;
+      if (type === "message") {
+        this.onmessage?.({ data });
+        return;
+      }
+      for (const fn of this.listeners.get(type) ?? []) fn({ data });
+    }
+    close() {
+      this.closed = true;
+      activeStreams.delete(this.streamId);
+    }
+  }
+  const dispatchRpc = async (request: any, target: any, emit: (frame: string) => void) => {
+    const call = { method: request.method, params: request.params, socket: target };
+    calls.push(call);
+    if (!request.id) return;
+    const fallback = () => request.method === "events/subscribe" ? { subscriptionId: `sub-${calls.length}` }
+      : request.method === "session/attach" ? { session: { id: request.params.sessionId }, snapshot: { items: [], queuedTurns: [] } }
+        : { capabilities: {}, ok: true };
+    try {
+      const result = handler ? await handler(request.method, request.params) : fallback();
+      if (result === "NO_RESPONSE") return;
+      emit(JSON.stringify({ id: request.id, result: result ?? fallback() }));
+    } catch (error: any) {
+      emit(JSON.stringify({ id: request.id, error: { code: error.code, message: error.message } }));
+    }
+  };
+  const fetcher = vi.fn(async (url, init = {}) => {
+    if (init.signal?.aborted) throw new Error("aborted");
     if (fetchError) throw fetchError;
+    const streamMatch = /^\/v1\/racp\/stream\/([^/]+)\/(send|close)$/.exec(String(url));
+    if (streamMatch) {
+      if (authStatus === 401) return { status: 401, ok: false, json: async () => ({ code: "DEVICE_AUTH_REQUIRED" }) };
+      const stream = activeStreams.get(decodeURIComponent(streamMatch[1]!));
+      if (!stream) return { status: 404, ok: false, json: async () => ({ code: "STREAM_NOT_FOUND" }) };
+      if (streamMatch[2] === "close") {
+        stream.close();
+        return { status: 204, ok: true };
+      }
+      void dispatchRpc(JSON.parse(String(init.body)), stream, (frame) => stream.emit("message", frame));
+      return { status: 204, ok: true };
+    }
     return { status: authStatus, ok: authStatus === 200, json: async () => ({ authenticated: true }) };
   });
   class Socket {
+    static CONNECTING = 0;
     static OPEN = 1;
+    static CLOSED = 3;
     readyState = 0;
     onopen?: () => Promise<void>;
     onclose?: (event: any) => void;
@@ -33,7 +103,12 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     onmessage?: (event: any) => void;
     constructor(..._args: unknown[]) {
       sockets.push(this);
-      if (options.autoOpen !== false) void Promise.resolve().then(() => this.open());
+      if (options.autoOpen !== false) {
+        void Promise.resolve().then(() => {
+          if (options.mode !== "relay" && (authStatus !== 200 || fetchError)) this.drop(1006);
+          else this.open();
+        });
+      }
     }
     open() {
       this.readyState = 1; void this.onopen?.();
@@ -42,26 +117,17 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
     drop(code = 1006) { this.readyState = 3; this.onclose?.({ code }); }
     async respond(request: any) {
-      const call = { method: request.method, params: request.params, socket: this };
-      calls.push(call);
-      if (!request.id) return;
-      const fallback = () => request.method === "events/subscribe" ? { subscriptionId: `sub-${calls.length}` }
-        : request.method === "session/attach" ? { session: { id: request.params.sessionId }, snapshot: { items: [], queuedTurns: [] } }
-          : { capabilities: {}, ok: true };
-      try {
-        const result = handler ? await handler(request.method, request.params) : fallback();
-        if (result === "NO_RESPONSE") return;
-        this.onmessage?.({ data: JSON.stringify({ id: request.id, result: result ?? fallback() }) });
-      } catch (error: any) {
-        this.onmessage?.({ data: JSON.stringify({ id: request.id, error: { code: error.code, message: error.message } }) });
-      }
+      await dispatchRpc(request, this, (frame) => this.onmessage?.({ data: frame }));
     }
   }
   const deps = {
-    WebSocket: Socket, document, navigator, fetch: fetcher, AbortController,
+    WebSocket: Socket, EventSource: options.httpStream ? MockEventSource : undefined, document, navigator, fetch: fetcher, AbortController,
     location: { protocol: "http:", host: "localhost" }, query, calls, snapshots, notices,
     mode: options.mode || "lan", view: options.view || "chat", connected: options.hasConnected ?? true,
-    transmit: (socket: Socket, frame: string) => socket.respond(JSON.parse(frame)),
+    transmit: (socket: any, frame: string) => {
+      if (typeof socket.respond === "function") return socket.respond(JSON.parse(frame));
+      return socket.send(frame);
+    },
   };
   const api = new Function(...Object.keys(deps), `
     const TRANSPORT_MODE=mode,RACP_SUBPROTOCOL='racp.v1',CLIENT_VERSION='test',$=query;
@@ -80,15 +146,15 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     const reconcileSelectedSession=async()=>{await restoreConnectionSession(ws,connectionControl.generation,currentSession,sessionSelection)};
     ${section("function rpc(", "async function selectSession(")}
     ${section("function pauseMobileConnection(", "document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseMobileConnection()")}
-    return {connect,resume:resumeMobileConnection,pause:pauseMobileConnection,rpc,
-      state:()=>({currentView,currentSession,currentSubscription,hostSubscription,connectionReady,hasConnected,ws,reconnectTimer,
+    return {connect,resume:resumeMobileConnection,keepalive:keepaliveMobileConnection,pause:pauseMobileConnection,rpc,
+      state:()=>({currentView,currentSession,currentSubscription,hostSubscription,connectionReady,hasConnected,ws,reconnectTimer,lanTransportMode,
         pending:pending.size,subscriptions:eventDelivery.subscriptions.size,pendingAttachments,pendingInteractions,...connectionControl}),
       choose:(id,nextView=currentView)=>{currentSession=id;currentView=nextView;sessionSelection++},
       view:()=>currentView,dispose:()=>{clearConnectionRetry();connectionControl.generation++;connectionControl.cancel?.();if(ws){const old=ws;ws=null;old.close()}}
     };
   `)(...Object.values(deps));
   return {
-    ...api, sockets, calls, snapshots, notices, nodes, document, navigator, fetcher,
+    ...api, sockets, eventSources, calls, snapshots, notices, nodes, document, navigator, fetcher,
     auth(status: number) { authStatus = status; },
     fetchFails(error: Error | null) { fetchError = error; },
     handle(fn: typeof handler) { handler = fn; },
