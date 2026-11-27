@@ -1190,7 +1190,20 @@ async function restoreConnectionSession(socket,generation,sessionId,selection){
   currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
   $('#composer').hidden=false;renderQueue();renderInteractions();renderComposerControls();
 }
-let lanTransportMode='ws';
+const LAN_TRANSPORT_STORAGE_KEY='asterdesk.lan.transport.v1';
+function loadLanTransportMode(){
+  try{return typeof localStorage!=='undefined'&&localStorage.getItem(LAN_TRANSPORT_STORAGE_KEY)==='http'?'http':'ws'}
+  catch{return 'ws'}
+}
+function saveLanTransportMode(mode){
+  lanTransportMode=mode;
+  try{
+    if(typeof localStorage==='undefined')return;
+    if(mode==='http')localStorage.setItem(LAN_TRANSPORT_STORAGE_KEY,'http');
+    else localStorage.removeItem(LAN_TRANSPORT_STORAGE_KEY);
+  }catch{}
+}
+let lanTransportMode=loadLanTransportMode();
 function createLanHttpSocket(){
   const CONNECTING=WebSocket.CONNECTING??0,OPEN=WebSocket.OPEN??1,CLOSED=WebSocket.CLOSED??3;
   let readyState=CONNECTING,streamId=null,closed=false,sendChain=Promise.resolve();
@@ -1302,7 +1315,7 @@ async function establishMobileConnection(generation){
         ()=>{
           if(generation!==connectionControl.generation||settled||failing)return;
           if(document.hidden||navigator.onLine===false){finalizeFailure(new Error('连接已暂停'),false);return}
-          lanTransportMode='http';
+          saveLanTransportMode('http');
           attachSocket(createLanHttpSocket(),'http','HTTP 流式连接');
         },
         probeError=>{
@@ -1317,12 +1330,17 @@ async function establishMobileConnection(generation){
       if(failing||!isCurrent(socket))return;
       if(!settled&&!opened&&!auth&&!cancelled&&activeKind==='ws'&&canUseLanHttp()&&!document.hidden&&navigator.onLine!==false&&tryLanHttpFallback('ws-error',error))return;
       failing=true;
-      if(!opened&&activeKind==='http')lanTransportMode='ws';
+      const failedUnopenedHttp=!opened&&activeKind==='http';
       clearTimers();resolveRelayPeer();detachMobileSocket(socket);activeSocket=null;
       try{socket.close()}catch{}
       if(!settled&&!auth&&!cancelled&&TRANSPORT_MODE==='lan'&&!document.hidden&&navigator.onLine!==false){
         void checkDeviceSession(generation).then(
-          ()=>{if(generation===connectionControl.generation)finalizeFailure(error,false)},
+          ()=>{
+            if(generation!==connectionControl.generation)return;
+            // Server is healthy over HTTP but the stream endpoint failed before opening; fall back to WebSocket on retry.
+            if(failedUnopenedHttp)saveLanTransportMode('ws');
+            finalizeFailure(error,false);
+          },
           probeError=>{if(generation===connectionControl.generation)finalizeFailure(probeError?.code==='DEVICE_AUTH_REQUIRED'?probeError:error,probeError?.code==='DEVICE_AUTH_REQUIRED')}
         );
         return;

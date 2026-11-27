@@ -240,4 +240,39 @@ describe("mobile transport connection recovery", () => {
     expect(h.state()).toMatchObject({ blocked: true, state: "auth", connectionReady: false });
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("persists HTTP stream preference across reloads while preserving it across transient offline outages", async () => {
+    const storage = new Map<string, string>();
+    const first = make({ autoOpen: false, httpStream: true, storage });
+    const firstWork = first.connect();
+    await vi.advanceTimersByTimeAsync(3500);
+    await firstWork;
+    expect(storage.get("asterdesk.lan.transport.v1")).toBe("http");
+
+    // Full page reload connects directly over HTTP stream with zero WebSocket wait.
+    const reloaded = make({ autoOpen: false, httpStream: true, storage });
+    await reloaded.connect();
+    expect(reloaded.sockets).toHaveLength(0);
+    expect(reloaded.eventSources).toHaveLength(1);
+    expect(reloaded.state()).toMatchObject({ connectionReady: true, lanTransportMode: "http" });
+
+    // Transient desktop offline outage keeps the persisted HTTP preference for immediate recovery.
+    const offline = make({ autoOpen: false, httpStream: true, storage });
+    offline.fetchFails(new Error("offline"));
+    await expect(offline.connect()).rejects.toThrow();
+    expect(storage.get("asterdesk.lan.transport.v1")).toBe("http");
+    offline.fetchFails(null);
+    await offline.resume("manual");
+    expect(offline.sockets).toHaveLength(0);
+    expect(offline.state()).toMatchObject({ connectionReady: true, lanTransportMode: "http" });
+
+    // If desktop HTTP is healthy but the stream endpoint is unsupported, reset back to WebSocket.
+    const legacy = make({ autoOpen: true, httpStream: true, httpStreamError: true, storage });
+    await expect(legacy.connect()).rejects.toThrow();
+    expect(storage.has("asterdesk.lan.transport.v1")).toBe(false);
+    expect(legacy.state().lanTransportMode).toBe("ws");
+    await legacy.resume("manual");
+    expect(legacy.sockets).toHaveLength(1);
+    expect(legacy.state()).toMatchObject({ connectionReady: true, lanTransportMode: "ws" });
+  });
 });

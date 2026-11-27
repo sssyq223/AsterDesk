@@ -8,20 +8,26 @@ function section(start: string, end: string): string {
   return script.slice(a, b);
 }
 
-export function connectionHarness(options: { mode?: "lan" | "relay"; view?: string; autoOpen?: boolean; hasConnected?: boolean; httpStream?: boolean } = {}) {
+export function connectionHarness(options: { mode?: "lan" | "relay"; view?: string; autoOpen?: boolean; hasConnected?: boolean; httpStream?: boolean; httpStreamError?: boolean; storage?: Map<string, string> } = {}) {
   const nodes = new Map<string, any>();
   const query = (key: string) => {
     if (!nodes.has(key)) nodes.set(key, { hidden: false, disabled: false, textContent: "", value: "draft", classList: { toggle() {} } });
     return nodes.get(key);
   };
   const document = { hidden: false }, navigator = { onLine: true };
-  let authStatus = 200, fetchError: Error | null = null;
+  let authStatus = 200, fetchError: Error | null = null, httpStreamError = options.httpStreamError ?? false;
   let handler: ((method: string, params: any) => any) | null = null;
   const calls: { method: string; params: any; socket: any }[] = [], snapshots: any[] = [], notices: string[] = [];
   const sockets: any[] = [];
   const eventSources: any[] = [];
   let streamSequence = 0;
   const activeStreams = new Map<string, any>();
+  const storageMap = options.storage ?? new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => storageMap.get(key) ?? null,
+    setItem: (key: string, value: string) => { storageMap.set(key, String(value)); },
+    removeItem: (key: string) => { storageMap.delete(key); },
+  };
   class MockEventSource {
     url: string;
     closed = false;
@@ -36,7 +42,7 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
       activeStreams.set(this.streamId, this);
       void Promise.resolve().then(() => {
         if (this.closed) return;
-        if (authStatus !== 200 || fetchError) {
+        if (httpStreamError || authStatus !== 200 || fetchError) {
           this.onerror?.();
           return;
         }
@@ -121,7 +127,7 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     }
   }
   const deps = {
-    WebSocket: Socket, EventSource: options.httpStream ? MockEventSource : undefined, document, navigator, fetch: fetcher, AbortController,
+    WebSocket: Socket, EventSource: options.httpStream ? MockEventSource : undefined, localStorage, document, navigator, fetch: fetcher, AbortController,
     location: { protocol: "http:", host: "localhost" }, query, calls, snapshots, notices,
     mode: options.mode || "lan", view: options.view || "chat", connected: options.hasConnected ?? true,
     transmit: (socket: any, frame: string) => {
@@ -154,9 +160,10 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     };
   `)(...Object.values(deps));
   return {
-    ...api, sockets, eventSources, calls, snapshots, notices, nodes, document, navigator, fetcher,
+    ...api, sockets, eventSources, storage: storageMap, calls, snapshots, notices, nodes, document, navigator, fetcher,
     auth(status: number) { authStatus = status; },
     fetchFails(error: Error | null) { fetchError = error; },
+    streamFails(value: boolean) { httpStreamError = value; },
     handle(fn: typeof handler) { handler = fn; },
   };
 }
