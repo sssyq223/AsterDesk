@@ -870,17 +870,17 @@ a stale streaming message flag does not override a terminal tool status.
   re-read by id. The joined result is bounded to `MAX_TASKWAIT_RESULT_CHARS`
   (50k); omitted finished reports remain eligible for later delivery. Legacy
   `timeoutSeconds` is accepted but ignored. New user input releases the wait
-  without stopping children. Stopping the parent turn leaves child tasks
-  available to later turns; `TaskStop` cancels them, while session disposal
-  cleans them up. A stopped parent turn is not `AGENT_BUSY`: `status.isRunning`
-  describes the parent turn only, surviving subagents are reported as
-  `runningSubagents` and `runningDelegationIds`, and the next prompt can
-  `TaskList`, `TaskWait`, or `TaskStop` them. The transcript keeps a leftover
-  `running` node live only while its id is on that list, so a Stop can never
-  present a delegate that is still working as finished. A report that lands
-  after its turn ended is not left unread: once the session is idle the
-  runtime starts a fresh turn so the main agent can summarize it, and the
-  report counts as delivered from then on.
+  without stopping children. Stopping the parent turn aborts the delegates
+  that turn was running, so a Stop never leaves a survivor behind and no
+  later turn has to collect its report (D602); `TaskStop` cancels them
+  explicitly, while session disposal cleans them up. A stopped parent turn is
+  not `AGENT_BUSY`: `status.isRunning` describes the parent turn only, and a
+  delegation still working while the runtime holds the turn open is what
+  `runningSubagents` and `runningDelegationIds` report. The transcript keeps
+  a delegate's `running` node live only while its id is on that list, so a
+  Stop can never present a delegate that is still working as finished. A
+  report that already settled stays readable by id; the runtime never opens a
+  turn of its own to deliver one.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
@@ -948,10 +948,11 @@ duration only covers starting the background work.
 **Delegate lifetime (D328).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still
 parses so old documents load, but those values are not armed. A delegate runs
-until it finishes, fails, is `TaskStop`'d, or the runtime is disposed. A user
-Stop ends only the parent turn. The parent agent judges whether to
-cancel via `TaskStop`; a one-line heartbeat (who, status, elapsed, turns, last
-tool) is what it has to go on while the delegate is running.
+until it finishes, fails, is `TaskStop`'d, is aborted by a Stop of its parent
+turn, or the runtime is disposed. While the turn is open the parent agent
+judges whether to cancel via `TaskStop`; a one-line heartbeat (who, status,
+elapsed, turns, last tool) is what it has to go on while the delegate is
+running.
 
 When the parent stops calling tools while delegates are still running, the
 runtime swallows that `agent_end`, keeps the durable turn open, waits for the
@@ -1078,9 +1079,9 @@ exists to avoid.
 handling. The parent may keep working or talk to the user after `Task`. If it
 stops calling tools while delegates still run, the runtime keeps the durable
 turn open and delivers the reports when they finish. `TaskStop`, runtime
-dispose, or a parent fatal error (D352) abort a still-running delegate; a user
-Stop ends only the parent turn and leaves the delegate running for a later
-turn.
+dispose, and a parent fatal error (D352) abort a still-running delegate; a
+user Stop aborts the delegates of the turn it cancels before that turn ends,
+so no delegate outlives the turn it belonged to (D602).
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 

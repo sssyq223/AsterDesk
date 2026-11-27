@@ -3,8 +3,8 @@
 - Status: Accepted for implementation
 - Date: 2026-09-06
 - Deciders: AsterDesk core
-- Related: D328, ADR 0089, ADR 0119, ADR 0129, issue discussion on
-  GitHub #44 follow-on (parent closing kills unfinished delegates)
+- Related: D328, D352, D602, ADR 0089, ADR 0119, ADR 0129, issue discussion
+  on GitHub #44 follow-on (parent closing kills unfinished delegates)
 
 ## Context
 
@@ -31,7 +31,8 @@ loop; models are not reliable event loops.
 2. **Do not abort on parent idle.** `agent_end` / `turn_end` while
    delegates are running are swallowed. The durable turn stays open.
    User Stop, `TaskStop`, runtime dispose, and a parent fatal error (D352 /
-   ADR 0189) abort a delegate.
+   ADR 0189) abort a delegate. A Stop takes the delegates of the turn it
+   cancels with it, so nothing survives the turn that owned it (D602).
 3. **Deliver reports when they finish.** After the parent loop idles with
    running delegates, the runtime waits for them and prompts the parent
    with the joined reports (not shown as a user bubble). The parent then
@@ -47,6 +48,9 @@ loop; models are not reliable event loops.
   and the parent actually finishes.
 - The parent no longer has to poll correctly for the job to survive.
 - A looping delegate without `maxTurns` can run until the user Stops it.
+- A Stop is final for the delegates of the turn it cancels: interrupted work
+  has to be delegated again in a later turn, and no turn nobody asked for is
+  started to deliver a report (D602).
 - ADR 0119 / ADR 0129 watchdog policy is withdrawn for killing. Their
   "silence vs slowness" analysis remains historical.
 

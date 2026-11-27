@@ -183,16 +183,14 @@ export function delegationTimingBounds(
  * `details.stopped[]`. Those rows — which are deliberately not topology nodes —
  * are what tells a delegation card how its subagent actually finished.
  *
- * A stopped parent turn no longer ends its delegates (D352), so `turnLive`
- * alone cannot settle them. `liveDelegationIds` is the runtime's own list of
- * survivors: an id that is still on it keeps its `running` node and its live
- * clock, and the runtime refreshes the Task row when the delegate really
- * ends. A leftover id the runtime dropped is reconstructed as `aborted`. A
- * `TaskStop` snapshot that still says `running` is `stopped`.
+ * A live turn is the only thing that can own a delegate: Stop ends the turn
+ * and takes its delegates with it, so `turnLive` settles the rest. A delegate
+ * whose own row still says `running` once the turn is over did not survive
+ * it. A `TaskStop` snapshot that still says `running` is `stopped`.
  */
 export function collectDelegationStatuses(
   items: readonly AssistantActivityItem[],
-  options?: { turnLive?: boolean; liveDelegationIds?: readonly string[] },
+  options?: { turnLive?: boolean },
 ): ReadonlyMap<string, SubagentOutcome> {
   const statuses = new Map<string, SubagentOutcome>();
   for (const item of items) {
@@ -219,15 +217,14 @@ export function collectDelegationStatuses(
     }
   }
   if (options?.turnLive === false) {
-    const live = new Set(options.liveDelegationIds ?? []);
     for (const item of items) {
       if (item.kind !== "tool" || !isDelegationActivityItem(item)) continue;
       const payload = asRecord(toolResultPayload(item.message));
       const id = payload?.delegationId;
       if (typeof id !== "string" || !id) continue;
-      // The runtime still owns this delegate, so its node stays live and
-      // keeps counting: only the runtime may declare it over.
-      if (live.has(id)) continue;
+      // The turn is over, so it owns none of its delegates: whatever the
+      // runtime has not declared yet did not survive it. Keeping the id alive
+      // here left the node counting seconds past the stop that ended it.
       const current = statuses.get(id);
       if (!current || current === "running") statuses.set(id, "aborted");
     }

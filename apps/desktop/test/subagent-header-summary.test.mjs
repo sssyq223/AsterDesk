@@ -41,8 +41,13 @@ test("subagent headers state the outcome once, with one settled fraction and ela
           ...(statuses.includes("running") ? { startedAt: runningStartedAt } : {}),
         } },
       } }));
+      // A delegate that still says `running` only stays live while its turn
+      // does: Stop ends the turn and takes its delegates with it, so the
+      // running rows need a live turn to be live at all.
+      const items_ = items;
+      const isActive = statuses.includes("running");
       const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
-        createElement(ActivityGroup, { items, isActive: false })));
+        createElement(ActivityGroup, { items: items_, isActive })));
       const header = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0];
       assert.ok(header, "the collapsed disclosure has a header");
       const text = header.replace(/<[^>]*>/g, "");

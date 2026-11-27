@@ -184,7 +184,9 @@ turn that has ended.
     snapshot.
 17. A terminal parent provider/stream error aborts leftover delegates and
     returns the session to idle so Continue is accepted. Parent idle with
-    running delegates still keeps the turn open (D328 / D352).
+    running delegates still keeps the turn open (D328 / D352), while a user
+    Stop aborts the delegates that turn was running and then ends the turn,
+    so no delegate survives it (D602).
 
 ## 4. Persistence points
 

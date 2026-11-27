@@ -2099,8 +2099,12 @@ export class DesktopAgentRuntime {
   private agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
   private delegationWaitTargets?: DelegationRecord[];
-  /** One in-flight wakeup for reports that outlived their turn. */
-  private pendingDelegationWake = false;
+  /**
+   * The run-end frames this turn dropped to stay open for a delegate. They are
+   * one-shot, so Stop has to replay them or the turn never ends.
+   */
+  private turnEndHeldForDelegates = false;
+  private agentEndHeldForDelegates = false;
   private providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
@@ -5359,7 +5363,6 @@ export class DesktopAgentRuntime {
     this.refreshDelegationWait();
     this.refreshResumablePrompt();
     this.pruneFinishedDelegations();
-    this.wakeParentForUnclaimedReport(record);
   }
 
   private publishDelegationSettlement(record: DelegationRecord): void {
@@ -5607,66 +5610,11 @@ export class DesktopAgentRuntime {
     }
   }
 
-  /**
-   * A delegate that outlives its turn still owes the session a report. D352
-   * leaves it running through a user Stop, so nothing is waiting when it
-   * finally settles: without a wake the result sat in the record until the
-   * user happened to type again. Start a fresh turn for it once the parent is
-   * genuinely idle, which gives the main agent the same report hand-off a
-   * live wait would have had.
-   */
-  private wakeParentForUnclaimedReport(record: DelegationRecord): void {
-    if (this.disposed || this.runCancelled || this.turnHadError) return;
-    if (record.startedEpoch === this.turnEpoch) return;
-    // A parent turn still in flight owns its own resume loop; only a session
-    // with no run in flight needs a new one.
-    if (this.activeRun) return;
-    if (this.agent.state.isStreaming || this.agentActivity) return;
-    if (this.pendingDelegationWake) return;
-    this.pendingDelegationWake = true;
-    void Promise.resolve()
-      .then(() => this.deliverUnclaimedReports())
-      .catch(() => undefined)
-      .finally(() => {
-        this.pendingDelegationWake = false;
-      });
-  }
-
-  /** Hand every settled-but-undelivered report to a fresh parent turn. */
-  private async deliverUnclaimedReports(): Promise<void> {
-    if (this.disposed || this.runCancelled || this.turnHadError) return;
-    if (this.activeRun || this.agent.state.isStreaming) return;
-    const unclaimed = this.undeliveredDelegations();
-    if (unclaimed.length === 0) return;
-    const lines = unclaimed.map((entry) => {
-      entry.reportDelivered = true;
-      return (
-        `## ${entry.agentName} (${entry.delegationId}) \u2014 ${entry.status}\r\n` +
-        `${entry.result?.report ?? `(${entry.status} without a report)`}`
-      );
-    });
-    const text =
-      `Background subagent results arrived after the previous turn ended. ` +
-      `Summarize them for the user, then stop.\r\n\r\n` +
-      lines.join("\r\n\r\n");
-    await this.prompt(text);
-  }
-
-  /** Settled delegates whose report no turn has consumed yet. */
-  private undeliveredDelegations(): DelegationRecord[] {
-    return [...this.delegations.values()].filter(
-      (record) =>
-        record.status !== "running" &&
-        !record.reportDelivered &&
-        record.startedEpoch !== this.turnEpoch,
-    );
-  }
 
   /**
    * Keep the parent turn open until a delegate finishes, then feed its
-   * report back so the main agent can continue (D328). User Stop interrupts
-   * the parent wait but leaves delegates registered for later turns. Session
-   * disposal and parent fatal errors abort leftover delegates (D352).
+   * report back so the main agent can continue (D328). Stop ends the turn and
+   * takes its delegates with it, so there is never a survivor to wait for.
    */
   private async resumeAfterDelegations(): Promise<void> {
     if (this.disposed || this.runCancelled || this.turnHadError) {
@@ -6718,6 +6666,8 @@ export class DesktopAgentRuntime {
     this.pendingGoalContinuation = false;
     this.goalContinuationInProgress = false;
     this.suppressGoalRunEnd = false;
+    this.turnEndHeldForDelegates = false;
+    this.agentEndHeldForDelegates = false;
     this.goalCompletionRequested = false;
     this.approvedGoalCriteria = [];
     this.providerRetryNowRequested = false;
@@ -9434,10 +9384,13 @@ export class DesktopAgentRuntime {
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
-          this.suppressGoalRunEnd ||
-          this.keepTurnOpenForDelegates()
+          this.suppressGoalRunEnd
         )
           break;
+        if (this.keepTurnOpenForDelegates()) {
+          this.turnEndHeldForDelegates = true;
+          break;
+        }
         const subagentUsage = this.turnSubagentUsage;
         this.turnSubagentUsage = undefined;
         this.emit({
@@ -9454,10 +9407,13 @@ export class DesktopAgentRuntime {
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
-          this.suppressGoalRunEnd ||
-          this.keepTurnOpenForDelegates()
+          this.suppressGoalRunEnd
         )
           break;
+        if (this.keepTurnOpenForDelegates()) {
+          this.agentEndHeldForDelegates = true;
+          break;
+        }
         this.acceptingSteering = false;
         this.retainPendingSteering();
         this.autonomousExecution = false;
@@ -10184,9 +10140,15 @@ export class DesktopAgentRuntime {
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
     this.resolvePendingAskTools();
-    // Stop only the parent run. Child tasks stay registered so a later turn
-    // can inspect or wait for their results; use TaskStop to cancel them.
+    // Stop means stop: the parent's delegates go with it. Leaving them alive
+    // turned one Stop into a survivor, a wake turn of its own and a second
+    // ledger, while the turn the user cancelled still had no end event.
     this.turnSubagentUsage = undefined;
+    // The parent stops waiting here, so its wait must stop advertising too.
+    // The activity outlived Stop otherwise: status stayed `running` and the
+    // turn looked alive with nobody left to end it.
+    this.endDelegationWait();
+    this.abortRunningDelegations();
     this.agent.abort();
     this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
@@ -10194,6 +10156,35 @@ export class DesktopAgentRuntime {
     this.steeringWaitAbort?.abort();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
+    this.settleHeldRunEnd();
+  }
+
+  /**
+   * Close the run whose end frames this turn dropped to stay open.
+   *
+   * `turn_end`/`agent_end` are one-shot, so a drop is permanent: the hold is
+   * gone the moment the run is cancelled, but nothing re-sends the frames. The
+   * renderer therefore kept the turn running with nobody left to close it, and
+   * its clock counted on until an unrelated turn happened to end.
+   */
+  private settleHeldRunEnd(): void {
+    const turnEndHeld = this.turnEndHeldForDelegates;
+    const agentEndHeld = this.agentEndHeldForDelegates;
+    this.turnEndHeldForDelegates = false;
+    this.agentEndHeldForDelegates = false;
+    if (!agentEndHeld) return;
+    this.acceptingSteering = false;
+    this.retainPendingSteering();
+    this.autonomousExecution = false;
+    this.clearAgentActivity();
+    if (turnEndHeld) {
+      const subagentUsage = this.turnSubagentUsage;
+      this.turnSubagentUsage = undefined;
+      this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}) });
+    }
+    const { currentTurnId: _settledTurnId, ...settledStatus } = this.getStatus();
+    this.emit({ type: "status", status: { ...settledStatus, isRunning: false } });
+    this.emit({ type: "agent_end", messageIds: [] });
   }
 
   async waitForSettlement(): Promise<void> {
