@@ -8897,8 +8897,9 @@ describe("DesktopAgentRuntime subagents", () => {
         else await runtime.abort();
         await run;
         expect(requests, stop).toBe(2);
+        // Stop takes the delegates with it, whichever way the run was ended.
         expect([...internal.delegations.values()].every(record =>
-          record.status === (stop === "dispose" ? "aborted" : "running"),
+          record.status === "aborted",
         )).toBe(true);
         expect(runtime.getStatus().isRunning).toBe(false);
       } finally {
@@ -8906,60 +8907,6 @@ describe("DesktopAgentRuntime subagents", () => {
         await runtime.abort();
         await runtime.dispose();
       }
-    }
-  });
-
-  it("a later turn can query and wait for a child after the parent is stopped", async () => {
-    const runtime = createRuntime({ subagents: [explorer] });
-    const internal = runtime as unknown as {
-      agent: Agent;
-      agentActivity?: { phase: string };
-      delegations: Map<string, import("./runtime.js").DelegationRecord>;
-    };
-    const requests: unknown[][] = [];
-    internal.agent.streamFunction = (_model, context) => {
-      requests.push(structuredClone(context.messages));
-      const n = requests.length;
-      const content = n === 1
-        ? [{ type: "toolCall", id: "persistent-child", name: "Task", arguments: { agent: "explorer", task: "research" } }]
-        : n === 2
-          ? [{ type: "toolCall", id: "parent-wait", name: "TaskWait", arguments: { timeoutSeconds: 1 } }]
-          : n === 3
-            ? [{ type: "toolCall", id: "later-list", name: "TaskList", arguments: {} }]
-            : n === 4
-              ? [{ type: "toolCall", id: "later-wait", name: "TaskWait", arguments: {} }]
-              : [{ type: "text", text: "The previous child report is integrated." }];
-      const toolUse = content.some(part => part.type === "toolCall");
-      const message = assistantMessage({ content, stopReason: toolUse ? "toolUse" : "stop" }) as AssistantMessage;
-      const stream = createAssistantMessageEventStream();
-      queueMicrotask(() => { stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message }); stream.end(); });
-      return stream;
-    };
-    subagentRuns.deferred = true;
-    try {
-      const stoppedTurn = runtime.prompt("Research this", "first-user", "first-turn");
-      await vi.waitFor(() => expect(internal.agentActivity?.phase).toBe("waiting-subagents"));
-      expect(requests).toHaveLength(2);
-      await runtime.abort();
-      await stoppedTurn;
-      const record = [...internal.delegations.values()][0]!;
-      expect(record.status).toBe("running");
-      expect(record.reportDelivered).toBe(false);
-
-      const resumedTurn = runtime.prompt("Check the earlier research and wait for its result", "next-user", "next-turn");
-      await vi.waitFor(() => {
-        expect(requests).toHaveLength(4);
-        expect(internal.agentActivity?.phase).toBe("waiting-subagents");
-      });
-      expect(JSON.stringify(requests[3])).toContain("running");
-      expect(record.status).toBe("running");
-      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "surviving child report", turns: 1, toolCalls: 0 });
-      await resumedTurn;
-      expect(JSON.stringify(requests[4])).toContain("surviving child report");
-      expect(record.reportDelivered).toBe(true);
-    } finally {
-      subagentRuns.deferred = false;
-      await runtime.dispose();
     }
   });
 
@@ -9324,35 +9271,7 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("abort releases the real TaskWait without stopping running delegates", async () => {
-    const runtime = createRuntime({ subagents: [explorer] });
-    subagentRuns.deferred = true;
-    try {
-      const task = taskTool(runtime);
-      const started = await task.execute("task-explicit-abort", { agent: "explorer", task: "wait" });
-      const id = (started.details as any).delegationId;
-      const tools = (runtime as any).agent.state.tools as Array<{
-        name: string;
-        execute: (id: string, params: unknown) => Promise<any>;
-      }>;
-      const pending = tools.find((tool) => tool.name === "TaskWait")!.execute("parent-wait", {});
-      await runtime.abort();
-      // Stop ends the parent wait, not the child: the delegate stays running.
-      expect((runtime as any).delegations.get(id).status).toBe("running");
-      await tools.find((tool) => tool.name === "TaskStop")!.execute("stop", {});
-      const settled = await pending;
-      expect(settled.details).toMatchObject({
-        status: "completed",
-        delegations: [{ status: "stopped" }],
-      });
-      expect((runtime as any).runningDelegations()).toHaveLength(0);
-    } finally {
-      subagentRuns.deferred = false;
-      await runtime.dispose();
-    }
-  });
-
-  it("keeps running delegates on user abort and aborts them on dispose", async () => {
+  it("stops the delegates a stopped turn was waiting on", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
     subagentRuns.instances.length = 0;
@@ -9366,24 +9285,19 @@ describe("DesktopAgentRuntime subagents", () => {
         task: "Find it.",
       });
       const delegationId = (started.details as any).delegationId as string;
-
-      await runtime.abort();
-      // Stop only ends the parent turn. The delegate stays registered so a
-      // later turn can list, wait for or stop it, and the session is not busy.
-      expect((runtime as any).delegations.get(delegationId).status).toBe("running");
       expect((runtime as any).runningDelegations()).toHaveLength(1);
-      // The ids ship with the count: the transcript keeps a survivor's node
-      // live off this list instead of inferring its end from the turn.
-      expect(runtime.getStatus()).toMatchObject({
-        isRunning: false,
-        runningSubagents: 1,
-        runningDelegationIds: [delegationId],
-      });
 
-      await runtime.dispose();
+      // Stop means stop. Leaving the delegate alive turned one Stop into a
+      // survivor, a wake turn of its own and a second ledger, while the turn
+      // the user cancelled still had no end event.
+      await runtime.abort();
       await vi.waitFor(() => {
         expect((runtime as any).delegations.get(delegationId).status).toBe("aborted");
       });
+      expect((runtime as any).runningDelegations()).toHaveLength(0);
+      // Nothing is left to advertise, so the count disappears entirely.
+      expect(runtime.getStatus()).toMatchObject({ isRunning: false });
+      expect(runtime.getStatus().runningSubagents).toBeUndefined();
     } finally {
       subagentRuns.deferred = false;
       await runtime.dispose();
@@ -9459,34 +9373,7 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("does not let a stopped turn's survivor hold a later turn open", async () => {
-    const runtime = createRuntime({ subagents: [explorer] });
-    subagentRuns.calls.length = 0;
-    subagentRuns.instances.length = 0;
-    subagentRuns.deferred = true;
-    subagentRuns.resolveRun = undefined;
-    const tool = taskTool(runtime);
-
-    const started = await tool.execute("task-1", {
-      agent: "explorer",
-      task: "Find it.",
-    });
-    const delegationId = (started.details as any).delegationId as string;
-    expect((runtime as any).delegations.get(delegationId).status).toBe("running");
-
-    // The user stops that turn; the delegate survives for a later TaskWait
-    // (D352). The next turn is new work and owes the survivor nothing, so the
-    // suppression must not fire: an `agent_end` swallowed here never returns,
-    // and the turn timer would run forever with no one left to wake it.
-    (runtime as any).turnEpoch += 1;
-    expect((runtime as any).keepTurnOpenForDelegates()).toBe(false);
-    expect((runtime as any).delegations.get(delegationId).status).toBe("running");
-
-    subagentRuns.deferred = false;
-    await runtime.dispose();
-  });
-
-  it("keeps the status idle while a stopped turn's delegate still runs", async () => {
+  it("keeps the status idle after a stop that had a delegate waiting", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
     subagentRuns.instances.length = 0;
@@ -9502,19 +9389,48 @@ describe("DesktopAgentRuntime subagents", () => {
     (runtime as any).beginDelegationWait([record]);
     await runtime.abort();
 
-    // The delegate keeps emitting after Stop. Its progress used to refresh
-    // the wait activity, which is part of `isRunning`, so the stopped turn
-    // went back to looking live and its timer never stopped.
-    const instance = subagentRuns.instances[0] as any;
-    instance?.onEvent?.({ kind: "tool", toolName: "Bash", isError: false });
-
     // The transcript counts seconds from this flag, so a stopped turn that
-    // still shows running keeps the timer climbing with no parent left to end
-    // it. Background work belongs to the delegate list, not to the turn.
+    // still reported running kept its clock climbing with no parent left to
+    // end it. Stop now ends the delegate too, which is why the count is zero.
     const status = (runtime as any).getStatus();
     expect(status.isRunning).toBe(false);
-    expect(status.runningDelegationIds).toContain(record.delegationId);
-    expect((runtime as any).delegations.get(record.delegationId).status).toBe("running");
+    // Stop took the delegate with it, so nothing is left to advertise.
+    expect(status.runningDelegationIds).toBeUndefined();
+
+    subagentRuns.deferred = false;
+    await runtime.dispose();
+  });
+
+  it("closes a stopped turn whose run end was held for a delegate", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent });
+    subagentRuns.calls.length = 0;
+    subagentRuns.instances.length = 0;
+    subagentRuns.deferred = true;
+    subagentRuns.resolveRun = undefined;
+    const tool = taskTool(runtime);
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const events = () =>
+      onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+
+    await tool.execute("task-1", { agent: "explorer", task: "Find it." });
+    expect((runtime as any).keepTurnOpenForDelegates()).toBe(true);
+
+    // The model finished its turn, but the delegate still holds it open: both
+    // run-end frames are dropped on purpose so the turn can wait visibly.
+    await handleAgentEvent({ type: "turn_end" });
+    await handleAgentEvent({ type: "agent_end", messages: [] });
+    expect(events().some((event) => event.type === "agent_end")).toBe(false);
+
+    // Stop ends the run. The hold is gone, yet the frames are one-shot and
+    // never come back, so without a replay the renderer never learns the turn
+    // ended: its clock ran on and the next wake inherited a busy-looking
+    // session.
+    await runtime.abort();
+    expect(events().some((event) => event.type === "agent_end")).toBe(true);
+    expect(events().some((event) => event.type === "turn_end")).toBe(true);
+    const settled = events().filter((event) => event.type === "status").at(-1);
+    expect(settled.status.isRunning).toBe(false);
 
     subagentRuns.deferred = false;
     await runtime.dispose();
@@ -9528,130 +9444,14 @@ describe("DesktopAgentRuntime subagents", () => {
     subagentRuns.resolveRun = undefined;
     const tool = taskTool(runtime);
 
-    await tool.execute("task-1", {
-      agent: "explorer",
-      task: "Find it.",
-    });
+    await tool.execute("task-1", { agent: "explorer", task: "Find it." });
     const record = [...(runtime as any).delegations.values()][0];
     (runtime as any).beginDelegationWait([record]);
     expect((runtime as any).getStatus().isRunning).toBe(true);
 
-    // Stop lands while the parent is parked on that delegate. The wait belongs
-    // to the run that Stop just ended, so it must not keep advertising itself:
-    // the activity outlived the run, `isRunning` stayed true with no turn left
-    // to close it, and the session sat in "running" as if the turn never ended.
     await runtime.abort();
-
-    expect((runtime as any).agentActivity).toBeUndefined();
     expect((runtime as any).getStatus().isRunning).toBe(false);
-    // The survivor itself is untouched (D352): only the wait went away.
-    expect((runtime as any).delegations.get(record.delegationId).status).toBe("running");
-
-    subagentRuns.deferred = false;
-    await runtime.dispose();
-  });
-
-  it("still delivers a survivor's report after its turn was stopped", async () => {
-    const calls: Array<{ method: string; params: any }> = [];
-    const host = {
-      call: vi.fn(async (method: string, params: any) => {
-        calls.push({ method, params });
-        return method === "session.beginTurn" ? { turnId: "turn-wake" } : undefined;
-      }),
-      onNotification: vi.fn(() => () => {}),
-    };
-    const runtime = createRuntime({ subagents: [explorer], host: host as never });
-    subagentRuns.calls.length = 0;
-    subagentRuns.instances.length = 0;
-    subagentRuns.deferred = true;
-    subagentRuns.resolveRun = undefined;
-    const tool = taskTool(runtime);
-    const prompt = vi.fn(async () => undefined);
-    (runtime as any).agent.prompt = prompt;
-    (runtime as any).agent.waitForIdle = vi.fn(async () => undefined);
-
-    await tool.execute("task-1", {
-      agent: "explorer",
-      task: "Find it.",
-    });
-    const record = [...(runtime as any).delegations.values()][0];
-    (runtime as any).beginDelegationWait([record]);
-    await runtime.abort();
-
-    // Stop leaves the turn cancelled but keeps its delegate running, so the
-    // report still owes the user an answer. Both the cancelled flag and the
-    // stopped turn's own epoch used to read as "a live turn owns this", which
-    // silently dropped the result the stop was meant to preserve.
-    subagentRuns.resolveRun!({
-      agentName: "explorer",
-      status: "completed",
-      report: "src/app.ts:12 misses the null check.",
-      turns: 1,
-      toolCalls: 3,
-    });
-
-    await vi.waitFor(() => {
-      expect(prompt).toHaveBeenCalledTimes(1);
-    });
-    const delivered = String(
-      (prompt.mock.calls as unknown as unknown[][])[0]?.[0] ?? "",
-    );
-    expect(delivered).toContain("src/app.ts:12 misses the null check.");
-
-    // The wake is a real turn, so it needs a real row: started with an id
-    // invented in this process, its messages were stored under no turn and
-    // nothing ever closed it.
-    expect(calls.map((entry) => entry.method)).toContain("session.beginTurn");
-    expect(calls.find((entry) => entry.method === "session.beginTurn")?.params)
-      .toMatchObject({ sessionId: expect.any(String) });
-    await vi.waitFor(() => {
-      expect(calls.map((entry) => entry.method)).toContain("session.endTurn");
-    });
-    expect(calls.find((entry) => entry.method === "session.endTurn")?.params)
-      .toMatchObject({ turnId: "turn-wake" });
-    expect((runtime as any).turnId).toBe("turn-wake");
-
-    subagentRuns.deferred = false;
-    await runtime.dispose();
-  });
-
-  it("wakes the parent for a report that arrived after the turn was stopped", async () => {
-    const runtime = createRuntime({ subagents: [explorer] });
-    subagentRuns.calls.length = 0;
-    subagentRuns.instances.length = 0;
-    subagentRuns.deferred = true;
-    subagentRuns.resolveRun = undefined;
-    const tool = taskTool(runtime);
-    const prompt = vi.fn(async () => undefined);
-    (runtime as any).agent.prompt = prompt;
-    (runtime as any).agent.waitForIdle = vi.fn(async () => undefined);
-
-    await tool.execute("task-1", {
-      agent: "explorer",
-      task: "Find it.",
-    });
-
-    // D352: the user stops the parent turn while the delegate keeps running.
-    // Because the turn moved on, nothing is waiting when the report lands, so
-    // the result used to sit unread until the user typed again.
-    (runtime as any).turnEpoch += 1;
-    expect((runtime as any).activeRun).toBeUndefined();
-
-    subagentRuns.resolveRun!({
-      agentName: "explorer",
-      status: "completed",
-      report: "src/app.ts:12 misses the null check.",
-      turns: 1,
-      toolCalls: 3,
-    });
-
-    await vi.waitFor(() => {
-      expect(prompt).toHaveBeenCalledTimes(1);
-    });
-    const delivered = String(
-      (prompt.mock.calls as unknown as unknown[][])[0]?.[0] ?? "",
-    );
-    expect(delivered).toContain("src/app.ts:12 misses the null check.");
+    expect((runtime as any).agentActivity).toBeUndefined();
 
     subagentRuns.deferred = false;
     await runtime.dispose();
