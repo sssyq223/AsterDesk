@@ -7,6 +7,20 @@
 
 ---
 
+## 本轮记录（2026-11-28）：Stop 后回合不结算——已修复并合入 main
+
+- 合入：main `94f4fa1f3`（`fix(runtime): merge the stopped-turn settlement and delegate card fix`），来源分支 `fix/turn-settles-before-next-prompt`（`fa6af365e`）已推送；该分支、对应工作树与远端分支均已删除。
+- 语义变更：**Stop 现在会连带中止本回合的子智能体**，原 D352「父停子继续」作废；紫色等待（D328）保持不变。
+- 父级根因：`turn_end` / `agent_end` 是**一次性**事件。为维持紫色等待，`keepTurnOpenForDelegates()` 会 `break` 把它们丢掉，而 Stop 让等待条件瞬间消失后没有人补发，界面永远收不到回合结束，所以计时不停、下一轮也继承不到干净状态。现由 `settleHeldRunEnd()` 在 Stop 时补发 `turn_end` / 结算状态 / `agent_end`。
+- 连带删除：整套唤醒回合机制（`wakeParentForUnclaimedReport`、`beginWakeTurn` 等）与 sidecar 白名单里的 `session.beginTurn` / `session.endTurn`——没有幸存者后无人调用它们。
+- 子智能体卡片根因：卡片秒数依赖 store 的 `runningDelegationIds`（旧的「幸存者」名单），该名单要等派发结算事件才清空，于是卡片在已停止后又多走了几秒。现改为只由回合自身的存活状态结算。
+- 验证：agent-runtime 1076 通过 / 1 跳过；host-runtime 112 通过；桌面定向 54 通过；`typecheck`、`docs:check`、`architecture`、`policy-sync` 均通过；两处反向验证（恢复幸存者名单、关掉结算分支）都能让测试变红。
+- 用户实测（包 `test-turn-settles-9a89422e2`）：会话 `80665ddd-ec04-4db9-90b4-cf0814a7d34d` 回合 `db9be464-2208-4467-9fb0-d4225689fd59` 在 11.78s 中止，`sleep 30s` 未跑完，子智能体面板显示「已停止 · 9 秒」。卡片秒数修复（包 `test-turn-settles-357d99d8f`）经用户确认后合入，未单独留桌面复测记录。
+
+### 遗留（仍未修复）
+
+1. **`runningDelegationIds` 已无桌面端使用者** —— 它仍保留在运行时状态和 RPC 契约中，并有测试覆盖。本轮只移除了桌面端的消费，没有删除字段本身；删除它属于协议改动，需要连带处理运行时、host 与相应测试。
+
 ## 暂缓处理记录（2026-10-27）
 
 > 用户决定：先记录，不修改产品代码；等用户准备好干净工作区基线、再次授权后处理。
