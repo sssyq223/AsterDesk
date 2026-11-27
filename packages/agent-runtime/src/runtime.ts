@@ -1,5 +1,5 @@
 import { CompactionPresentation } from "./compaction-presentation.js";
-import { isPlanResearchTool, planResearchDefinition, PLAN_DELEGATION_GUIDANCE } from "./plan-delegation.js";
+import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
   commandShellGuidance,
   commandShellToolDescription,
@@ -9,7 +9,7 @@ import {
 } from "./tool-guidance.js";
 export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
-import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
+import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
@@ -2637,13 +2637,14 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
+        DELEGATION_ROUTING_PROMPT,
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
         editingToolGuidance(currentTools) ?? "",
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [
           "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
         ] : []),
         ...(this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
-          ? [this.mode === "plan" ? PLAN_DELEGATION_GUIDANCE : subagentToolsPrompt(),
+          ? [this.mode === "plan" ? PLAN_PARENT_DELEGATION_GUIDANCE : subagentToolsPrompt(),
               this.subagentModelSummary() ?? ""]
           : []),
       this.assistantTimeAwareness ? assistantTimePrompt() : "",
@@ -4742,7 +4743,7 @@ export class DesktopAgentRuntime {
       this.resolvedSubagentToolNames(definition, researchOnly),
     );
     const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
-    if (researchOnly) blocks.push(PLAN_DELEGATION_GUIDANCE);
+    if (researchOnly) blocks.push(PLAN_RESEARCH_SUBAGENT_GUIDANCE);
     const search = searchToolGuidance(tools);
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
@@ -4945,7 +4946,7 @@ export class DesktopAgentRuntime {
       label: "Task",
       description: [
         "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.",
-        ...(this.mode === "plan" ? [PLAN_DELEGATION_GUIDANCE] : []),
+        ...(this.mode === "plan" ? [PLAN_PARENT_DELEGATION_GUIDANCE] : []),
         SUBAGENT_DELEGATION_POLICY,
         ...(this.availableSubagentModelKeys().length
           ? [

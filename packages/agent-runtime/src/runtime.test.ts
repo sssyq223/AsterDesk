@@ -8263,6 +8263,21 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
+  it("keeps Task versus independent-session routing in every parent mode", async () => {
+    for (const assistantCoordinator of [false, true]) {
+      const runtime = createRuntime({ assistantCoordinator });
+      try {
+        for (const mode of ["agent", "plan", "goal"] as const) {
+          runtime.setMode(mode);
+          const prompt = (runtime as any).composeSystemPrompt();
+          expect(prompt).toContain("Use Task subagents by default for ordinary delegation");
+          expect(prompt).toContain("explicitly asks to open a separate session or conversation");
+          expect(prompt).toContain("instead of silently substituting SessionTask");
+        }
+      } finally { await runtime.dispose(); }
+    }
+  });
+
   it("withholds Task without definitions and in Goal, but allows Plan research", async () => {
     const withoutDefinitions = createRuntime();
     expect(taskTool(withoutDefinitions)).toBeUndefined();
@@ -8281,7 +8296,8 @@ describe("DesktopAgentRuntime subagents", () => {
 
     runtime.setMode("plan");
     expect((runtime as any).toolCatalog.has("Task")).toBe(true);
-    expect(taskTool(runtime).description).toContain("Plan research delegation");
+    expect(taskTool(runtime).description).toContain("You may use Task to start or resume read-only research subagents in Plan mode");
+    expect(taskTool(runtime).description).not.toContain("or delegate further");
     runtime.setMode("goal");
     expect(taskTool(runtime)).toBeUndefined();
     runtime.setMode("agent");

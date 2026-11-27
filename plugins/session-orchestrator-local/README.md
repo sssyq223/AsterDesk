@@ -18,19 +18,23 @@ notifications. The plugin does not infer success from assistant text.
 
 This plugin deliberately has **no panel, no command, and nothing to
 configure** after install. It works inside your existing Agent chat: the agent
-gains one tool, `SessionTask`, and decides to use it from your goal — **no
-special keyword is required**. Just describe what you want:
+gains one tool, `SessionTask`. Creating a new independent session requires an
+explicit request for a separate session or conversation, not special syntax.
+Ordinary delegation, parallel work, and subagent follow-up use the built-in Task
+lifecycle by default, including resume. Do not silently substitute SessionTask
+when Task is unavailable. Contacting an intended existing independent session
+and managing already-authorized session work remain supported. Examples:
 
 | You say (any language) | What happens |
 | --- | --- |
-| 开两个子会话，一个跑测试一个改文档 / "spawn two workers: one runs the tests, one updates the docs" | Two real sessions are created and start working in parallel |
+| 新开两个独立会话，一个跑测试一个改文档 / "open two independent sessions: one runs the tests, one updates the docs" | Two real sessions are created and start working in parallel |
 | 把这个报错发给修 Bug 的那个会话继续查 / "send this error to the bug-fixing session" | A follow-up message goes to that existing session, keeping its model and context |
-| 子会话跑完了吗？/ "are the workers done?" | `result` reports the exact delivery's live host-owned state |
+| 刚才新建的独立会话跑完了吗？/ "are those independent sessions done?" | `result` reports the exact delivery's live host-owned state |
 
 Deliveries are pull-first: check `result(sessionId, messageId)` when you want
 the outcome; pass `notifyOnCompletion: true` only if you want a completion
 message back. If the agent does not pick the tool up, say explicitly "用
-SessionTask 开一个子会话…" / "use SessionTask to spawn a worker that…".
+SessionTask 开一个子会话…" / "use SessionTask to open an independent session that…".
 
 详细机制见下文 / The full reference — actions, model selection, state and
 recovery — follows below.

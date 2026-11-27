@@ -817,7 +817,9 @@ modes when the catalog is non-empty. All four belong to the mode's core set
 rather than the on-demand catalog of §7.1. Plan delegates receive only built-in
 reading/search tools and inherit session permissions without definition-level
 overrides. Resumes reapply this restriction. Shell commands, file mutation,
-plugins, and further delegation are unavailable (tools spec section 10.2):
+plugins, and further delegation are unavailable to children. The parent system
+prompt and Task description explicitly permit research delegation; child-only
+restrictions appear only in the child prompt (tools spec section 10.2):
 
 - `Task(agent, task, description?, model?, resume?)` — validates its arguments (an
   unknown `agent`, an empty `task`, an unresolvable model pin and a definition
@@ -1105,6 +1107,13 @@ assignable tools; a definition that names either is treated as an unknown
 tool name and dropped with a parse warning.
 
 ### 5f.3 Plugin-mediated session collaboration (D409, ADR 0239)
+
+Ordinary delegation, parallel work, and subagent follow-up default to Task,
+including resume. SessionTask creation requires an explicit user request for
+a separate session or conversation. Contacting an intended existing session and
+managing already-authorized session work remain supported. Unavailable Task
+tools must not silently fall back to SessionTask. Routing does not override
+mode or permission restrictions. See [Task routing](../../adr/task-and-session-routing.md).
 
 The official `pi.session-orchestrator` plugin is the reviewed exception for
 durable cross-session communication. Its `desktop.control` calls are composed

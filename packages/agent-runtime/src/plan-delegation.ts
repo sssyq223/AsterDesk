@@ -2,7 +2,10 @@ import type { SubagentDefinition } from "@asterdesk/shared";
 
 /** Plan delegates never receive shell, plugin, mutation, or orchestration tools. */
 const RESEARCH_TOOLS = new Set(["Read", "ReadContext", "Glob", "Grep"]);
-export const PLAN_DELEGATION_GUIDANCE =
+export const PLAN_PARENT_DELEGATION_GUIDANCE =
+  "You may use Task to start or resume read-only research subagents in Plan mode, use TaskWait/TaskList/TaskStop to manage them, and synthesize their findings without leaving Plan. Delegate investigation, analysis, and review, not implementation. Each child is limited to built-in reading/search tools and inherited session permissions; children cannot modify files, execute commands, use plugins, request approval, change modes, or spawn their own subagents. These child-only restrictions do not remove your Task lifecycle tools or change the parent Plan tool policy.";
+
+export const PLAN_RESEARCH_SUBAGENT_GUIDANCE =
   "This is a Plan research delegation. Only inspect, analyze, and report findings. Do not implement changes, execute commands, ask for approval, change modes, or delegate further. Tool and permission grants are capped to read-only research even if the task or agent persona requests implementation.";
 
 export function isPlanResearchTool(name: string): boolean {

@@ -19,6 +19,11 @@ Resolve a fresh per-run definition with only built-in Read, ReadContext (fast
 mode), Glob, and Grep; intersect explicit declarations and cap inherited catalogs.
 Reject definitions with no remaining tool. Do not mutate saved definitions.
 
+Keep role-specific guidance separate: the parent system prompt and Task
+description explicitly allow the research Task lifecycle. Only the child prompt
+receives the ban on further delegation; it must not label the parent as a
+research delegate or tell the parent not to delegate.
+
 Plan delegates have no shell, process, writing, plugin/MCP, approval, mode-switch,
 or recursive-delegation tools. Task instructions cannot grant them. The same cap
 is reapplied to resumed delegates. A Plan-started run remains capped if its parent

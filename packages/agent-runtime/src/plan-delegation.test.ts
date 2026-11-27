@@ -71,6 +71,24 @@ describe("Plan research delegation", () => {
     expect(planResearchDefinition({ ...definition, tools: ["Bash"], inheritTools: true }).tools).toEqual(["Read", "Glob", "Grep"]);
   });
 
+  it("keeps parent orchestration guidance separate from child-only restrictions", async () => {
+    const { runtime, view, tool } = setup();
+    const assertParentGuidance = () => {
+      for (const text of [view.agent.state.systemPrompt, tool("Task").description]) {
+        expect(text).toContain("You may use Task to start or resume read-only research subagents in Plan mode");
+        expect(text).not.toContain("This is a Plan research delegation");
+        expect(text).not.toContain("or delegate further");
+      }
+    };
+    try {
+      assertParentGuidance();
+      runtime.setMode("agent");
+      expect(view.agent.state.systemPrompt).not.toContain("This is a Plan research delegation");
+      runtime.setMode("plan");
+      assertParentGuidance();
+    } finally { await runtime.dispose(); }
+  });
+
   it("runs a real child loop, rejects invented mutation tools, and returns research through TaskWait", async () => {
     const requests = fixtureTransport([
       [{ type: "toolCall", id: "read-source", name: "Read", arguments: { path: "src/example.ts" } }],
@@ -88,6 +106,8 @@ describe("Plan research delegation", () => {
       expect(requests).toHaveLength(3);
       expect(requests.every((request) => request.tools.every(isPlanResearchTool))).toBe(true);
       expect(requests[0].prompt).toContain("This is a Plan research delegation");
+      expect(requests[0].prompt).toContain("or delegate further");
+      expect(requests[0].prompt).not.toContain("You may use Task to start or resume");
       expect(JSON.stringify(requests[2].messages)).toContain("not found");
       const executions = host.call.mock.calls.filter(([method]) => method === "tools.execute");
       expect(executions).toHaveLength(1);
