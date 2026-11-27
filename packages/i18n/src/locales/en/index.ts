@@ -605,6 +605,8 @@ export const en = {
     },
     subagentAgent: "Subagent",
     subagentWaited: "Waited for subagents",
+    subagentProgressChecking: "Checking subagent progress",
+    subagentProgressChecked: "Checked subagent progress",
     subagentListed: "Checked subagents",
     subagentStopped: "Stopped subagents",
     subagentWaiting: "Waiting for subagents",

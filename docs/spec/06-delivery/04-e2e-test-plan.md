@@ -1,5 +1,15 @@
 # 04. E2E Test Plan
 
+### Subagent progress-query presentation
+
+- Start two subagents, then return from `TaskWait` while they are still running.
+  Verify the activity header says progress was checked, not delegated again,
+  and no completed call retains the running-label style.
+- Repeat with stale message streaming flags, `TaskList`, and `TaskStop`.
+  Preserve lifecycle-specific labels, expanded wait outcomes, and child status.
+- Verify the separate purple runtime row continues to show the wait count.
+
+
 ### Session sidecar process isolation
 
 - With two loaded sessions and real stdio workers, crash worker A during an

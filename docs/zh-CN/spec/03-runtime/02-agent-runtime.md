@@ -589,6 +589,11 @@ Plan 委派只获得内置读取和搜索工具，强制继承会话权限，不
   当某个模型键没有被预先解析时，运行时会请求 Electron main 通过
   `provider.resolveSubagentModel` RPC 按需解析。已启动的 `Task` 结果详情会记录
   本次运行实际使用的 `modelId`。
+**生命周期显示。** `TaskWait` 过程标题表示查询已有子智能体的进度，不表示再次派发。
+即使父回合或子任务仍在运行，已结束的工具调用也使用完成态标签；过期的消息流式标记
+不能覆盖工具终态。展开的等待行保留本次等待结果和名单，持续等待仍由紫色运行状态行
+表达。这项显示调整不会启动、停止或改变任何委派。
+
 - `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — 收敛
   正在运行的委托（默认全部）并返回它们的报告；`mode: "any"` 配合
   `minCompleted` 可以在前 N 个完成时提前收敛。已结算的委托立即返回，

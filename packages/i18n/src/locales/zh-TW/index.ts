@@ -598,6 +598,8 @@ export const zhTW = {
     },
     subagentAgent: "子智慧體",
     subagentWaited: "本次等待結束",
+    subagentProgressChecking: "正在查詢子智慧體進度",
+    subagentProgressChecked: "已查詢子智慧體進度",
     subagentListed: "已檢視子智慧體",
     subagentStopped: "已停止子智慧體",
     subagentWaiting: "正在等待子智慧體",

@@ -599,6 +599,8 @@ export const zhCN = {
     },
     subagentAgent: "子智能体",
     subagentWaited: "本次等待结束",
+    subagentProgressChecking: "正在查询子智能体进度",
+    subagentProgressChecked: "已查询子智能体进度",
     subagentListed: "已查看子智能体",
     subagentStopped: "已停止子智能体",
     subagentWaiting: "正在等待子智能体",

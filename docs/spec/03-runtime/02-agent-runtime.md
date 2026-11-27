@@ -855,6 +855,14 @@ restrictions appear only in the child prompt (tools spec section 10.2):
   used for that run. The level is resolved after inheritance and target-model
   capability clamping; `omit` records that no provider thinking override was
   sent.
+**Lifecycle presentation.** `TaskWait` activity headers describe checking
+existing subagent progress, not starting another delegation. Completed calls
+use completed-action labels even while the parent turn or child work continues;
+a stale streaming message flag does not override a terminal tool status.
+Expanded wait rows retain their wait outcome and roster. The purple runtime
+status row remains responsible for showing ongoing waits. This presentation
+change does not start, stop, or alter any delegation.
+
 - `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — converges
   on running delegations (defaults to all of them) and returns their reports;
   `mode: "any"` with `minCompleted` converges as soon as the first N settle.

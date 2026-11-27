@@ -606,6 +606,8 @@ export const ko = {
     },
     subagentAgent: "서브에이전트",
     subagentWaited: "서브에이전트를 기다림",
+    subagentProgressChecking: "서브에이전트 진행 상황 확인 중",
+    subagentProgressChecked: "서브에이전트 진행 상황 확인함",
     subagentListed: "서브에이전트 확인함",
     subagentStopped: "서브에이전트 중지함",
     subagentWaiting: "서브에이전트 대기 중",

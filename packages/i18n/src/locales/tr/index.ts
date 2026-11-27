@@ -606,6 +606,8 @@ export const tr = {
     },
     subagentAgent: "Alt ajan",
     subagentWaited: "Alt ajanlar beklendi",
+    subagentProgressChecking: "Alt ajanların ilerlemesi kontrol ediliyor",
+    subagentProgressChecked: "Alt ajanların ilerlemesi kontrol edildi",
     subagentListed: "Alt ajanlar kontrol edildi",
     subagentStopped: "Alt ajanlar durduruldu",
     subagentWaiting: "Alt ajanlar bekleniyor",

@@ -90,6 +90,33 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         { delegationId: "one", agent: "fixer", status: "completed" },
         { delegationId: "two", agent: "fixer", status: "completed" },
       ] } } };
+    // Polling existing delegates must never look like a second fan-out.
+    const headerText = (message, isActive) => {
+      const html = render(ActivityGroup, {
+        items: [{ kind: "tool", message }], isActive,
+        runtimeActivity: { phase: "waiting-subagents", since: now, subagentCount: 2 },
+      });
+      const header = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+      if (message.toolStatus === "success") {
+        assert.doesNotMatch(header, /class="[^"]*\brunning\b/, "completed calls are not live tickers");
+      }
+      return header.replace(/<[^>]*>/g, "");
+    };
+    for (const isActive of [false, true]) {
+      const text = headerText(roster, isActive);
+      assert.ok(text.includes("已查询子智能体进度"), text);
+      assert.doesNotMatch(text, /委派|正在查询|正在等待|×2/);
+      const staleStreaming = headerText({ ...roster, status: "streaming" }, isActive);
+      assert.ok(staleStreaming.includes("已查询子智能体进度"), staleStreaming);
+      for (const [toolName, label] of [["TaskList", "已查看子智能体"], ["TaskStop", "已停止子智能体"]]) {
+        const lifecycleText = headerText({ ...roster, toolName }, isActive);
+        assert.ok(lifecycleText.includes(label), lifecycleText);
+        assert.doesNotMatch(lifecycleText, /委派/);
+      }
+    }
+    const querying = headerText({ ...roster, toolStatus: "running", status: "streaming" }, true);
+    assert.ok(querying.includes("正在查询子智能体进度"), querying);
+    assert.doesNotMatch(querying, /委派|正在等待/);
     assert.ok(render(ToolRow, { message: roster }).includes("修复者 ×2"));
     assert.equal(activityItemDetail({ kind: "tool", message: roster }, i18n.t.bind(i18n)), "修复者 ×2");
     for (const status of ["completed", "running"]) {

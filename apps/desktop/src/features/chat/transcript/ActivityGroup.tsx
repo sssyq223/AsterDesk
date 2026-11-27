@@ -70,6 +70,8 @@ import {
 import {
   TOOL_ACTION_KEYS,
   TOOL_RUNNING_KEYS,
+  LIFECYCLE_LABEL_KEYS,
+  LIFECYCLE_RUNNING_KEYS,
   ToolActionIcon,
   DisclosureCollapseRail,
   useAutomaticDisclosure,
@@ -169,6 +171,14 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   return actions;
 }
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
+  // A parent's live turn is not evidence that a completed tool is still running.
+  running = running && (message.toolStatus === "running" ||
+    (!message.toolStatus && message.status === "streaming" && !message.toolCompletedAt));
+  const lifecycle = lifecycleKindOf(message);
+  if (lifecycle === "wait") {
+    return t(running ? "chat.subagentProgressChecking" : "chat.subagentProgressChecked");
+  }
+  if (lifecycle) return t(running ? LIFECYCLE_RUNNING_KEYS[lifecycle] : LIFECYCLE_LABEL_KEYS[lifecycle]);
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
   const processAction = getProcessToolAction(message.toolName, message.toolArgs);
@@ -388,8 +398,8 @@ export const ActivityGroup = memo(function ActivityGroup({
   const toolIsLive = items.some(
     (item) =>
       item.kind === "tool" &&
-      (item.message.status === "streaming" ||
-        item.message.toolStatus === "running"),
+      (item.message.toolStatus === "running" ||
+        (!item.message.toolStatus && item.message.status === "streaming" && !item.message.toolCompletedAt)),
   );
   // A provider can keep the same assistant snapshot in `streaming` while it
   // has already started emitting answer text. `isTransientThinkingVisible`
@@ -414,7 +424,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     toolIsLive ||
     hostedSearchIsLive ||
     thinkingIsLive ||
-    (!responseStarted && isActive && !thinkingHasAnswerText);
+    (!responseStarted && isActive && !thinkingHasAnswerText &&
+      !items.some((item) => item.kind === "tool"));
   const searchTarget = useContext(TranscriptSearchContext);
   const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
     ? searchTarget.requestId : undefined;
@@ -492,8 +503,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     );
   } else if (live && lastItem?.kind === "tool") {
     label = [
-      activityToolLabel(lastItem.message, true, t),
-      liveOperationDetail,
+      activityToolLabel(lastItem.message, currentToolRunning, t),
+      currentToolRunning ? liveOperationDetail : "",
     ].filter(Boolean).join(" · ");
   } else if (live && lastItem?.kind === "thinking") {
     label = thinkingLiveDetail;
