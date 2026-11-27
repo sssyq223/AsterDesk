@@ -586,19 +586,21 @@
   background: var(--ds-tile);
 }
 
-/* Both chat controls share one inset; window controls occupy the right edge
-   only while the dock is hidden. The open-dock rule wins on every platform. */
+/* Both chat controls share the space left of the window controls throughout
+   dock resize and exit, including the frame before the dock is unmounted.
+   A two-state `:has()` switch cannot follow that animation. `AppShell`
+   measures the real gap each frame; subtracting it keeps the toggle moving
+   with the dock instead of flashing out to the window controls and back. */
 .main-pane {
   --main-pane-chrome-end-inset: 12px;
 }
 
 :root[data-platform="win32"] .main-pane,
 :root[data-platform="linux"] .main-pane {
-  --main-pane-chrome-end-inset: var(--ds-window-controls-width);
-}
-
-:root .app-shell:has(> .work-panel) > .main-pane {
-  --main-pane-chrome-end-inset: 12px;
+  --main-pane-chrome-end-inset: max(
+    12px,
+    calc(var(--ds-window-controls-width) - var(--main-pane-right-space, 0px))
+  );
 }
 
 /* The visibility toggle stays in chat chrome instead of becoming a panel X. */

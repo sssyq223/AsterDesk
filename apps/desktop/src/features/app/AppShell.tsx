@@ -1,4 +1,4 @@
-import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
 import { ChatSurface } from "../../components/ChatSurface";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
@@ -77,6 +77,34 @@ export function AppShell() {
     sidebarToggleShortcut,
     workPanelToggleTooltip,
   } = useAppShellRuntime();
+
+  // The window controls hold the right edge while the dock is closed, so chat
+  // chrome inset flips when the dock mounts or unmounts. Inset cannot follow
+  // that split: the dock animates, and the frame before it unmounts still draws
+  // with the old inset, which is what made the workspace toggle jump to the
+  // window controls and snap back. Publish the measured gap instead and let the
+  // rule below subtract it, so the toggle moves with the dock frame by frame.
+  useLayoutEffect(() => {
+    const shell = appShellRef.current;
+    const mainPane = shell?.querySelector<HTMLElement>(":scope > .main-pane");
+    if (!shell || !mainPane) return;
+    const updateChromeSpace = () => {
+      // Measure the animated layout, including the dock's final exit frame.
+      const space = Math.max(
+        0,
+        shell.getBoundingClientRect().right - mainPane.getBoundingClientRect().right,
+      );
+      mainPane.style.setProperty("--main-pane-right-space", `${space}px`);
+    };
+    updateChromeSpace();
+    const observer = new ResizeObserver(updateChromeSpace);
+    observer.observe(shell);
+    observer.observe(mainPane);
+    return () => {
+      observer.disconnect();
+      mainPane.style.removeProperty("--main-pane-right-space");
+    };
+  }, [appShellRef, ready, page, workPanelMaximized]);
 
   const workPanelToggle = (
     <TooltipButton
