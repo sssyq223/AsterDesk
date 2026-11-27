@@ -571,9 +571,22 @@ is guidance, not the security boundary.
 
 ### 10.2 Delegation and subagent tool scope (D201, ADR 0062)
 
-`Task` is available in Agent mode only, and only when the session has at least
-one subagent definition. Plan and Goal are read-only contract negotiations, so a
-delegate with `Bash`, `Edit` or `Write` would drive straight through them.
+`Task` is available in Agent and Plan modes when the session has a subagent
+definition and the global subagent setting allows it. Goal retains its existing
+no-delegation boundary. Plan also exposes `TaskWait`, `TaskList`, and `TaskStop`.
+
+Plan delegates receive only host-backed `Read`, `ReadContext` (fast mode), `Glob`,
+and `Grep`, intersected with their declared tools. `tools: inherit` receives this
+research set, never the parent's full catalog. Definitions with no eligible tool
+cannot start. Shell commands, mutation tools, plugins/MCP, approvals, mode changes,
+and nested delegation are unavailable. Each Plan run uses inherited session
+permissions, ignoring definition-level overrides; host-core also ignores delegate
+permission scopes in contract modes. External reads retain the session's normal
+path and approval checks. A resume re-applies this projection, and an existing
+Plan run remains capped after the parent returns to Agent mode. Saved mutating
+delegate tools are blocked while the parent is in a contract mode.
+
+The remaining broader catalog rules below describe Agent-mode delegation.
 
 A definition declares the tools its delegate may call. By default those names
 are drawn only from the seven working tools `Read`, `Glob`, `Grep`,

@@ -1008,7 +1008,10 @@ export function registerAgentIpc({
       resolution.version > 0
         ? resolution.version
         : undefined;
-    const result = await host.call<PlanResolutionResult>("plans.resolve", {
+    // Do not apply a response from an old host/bridge generation after restart.
+    const resolvingHost = host;
+    const resolvingBridge = agentHostBridge;
+    const result = await resolvingHost.call<PlanResolutionResult>("plans.resolve", {
       proposalId,
       sessionId,
       turnId,
@@ -1017,7 +1020,17 @@ export function registerAgentIpc({
       ...(version !== undefined ? { version } : {}),
       ...(targetPermissionMode ? { targetPermissionMode } : {}),
     });
-    agentHostBridge?.settleApproval(proposalId, {
+    if (getHost() !== resolvingHost || getAgentHostBridge() !== resolvingBridge) return result;
+    resolvingBridge?.syncPlanningState({
+      sessionId,
+      proposalId: result.proposal.id,
+      state: result.state,
+      kind: result.proposal.kind,
+      proposal: result.proposal,
+      action: result.action,
+      targetPermissionMode: result.targetPermissionMode,
+    });
+    resolvingBridge?.settleApproval(proposalId, {
       decision: action,
       ...(targetPermissionMode ? { permissionMode: targetPermissionMode } : {}),
     });

@@ -324,25 +324,23 @@ test("a refreshed Task row carries its terminal failure before lifecycle polling
   assert.deepEqual(failures.get("d1"), { code: "PROVIDER_ERROR", message: "provider failed" });
 });
 
-test("a finished turn treats leftover running delegates as aborted", () => {
-  const live = collectDelegationStatuses(
-    [task("d1", "success", "running")],
-    { turnLive: true },
-  );
+// A live turn is the only thing that owns a delegate. Stop ends the turn and
+// takes its delegates with it, so a leftover `running` row at turn end did not
+// survive: its clock stops with the turn instead of counting on for seconds.
+test("a finished turn settles the delegates it can no longer own", () => {
+  const items = [task("d1", "success", "running")];
+  // A live turn owns its delegate: its own row is the truth.
+  const live = collectDelegationStatuses(items, { turnLive: true });
   assert.equal(live.get("d1"), undefined);
-  assert.equal(
-    subagentOutcome(task("d1", "success", "running").message, live),
-    "running",
-  );
-  const settled = collectDelegationStatuses(
-    [task("d1", "success", "running")],
-    { turnLive: false },
-  );
+  assert.equal(subagentOutcome(items[0].message, live), "running");
+  // The turn is over, so nothing it started is still running.
+  const settled = collectDelegationStatuses(items, { turnLive: false });
   assert.equal(settled.get("d1"), "aborted");
-  assert.equal(
-    subagentOutcome(task("d1", "success", "running").message, settled),
-    "aborted",
-  );
+  assert.equal(subagentOutcome(items[0].message, settled), "aborted");
+  // Without a turn hint the caller is not claiming liveness either.
+  const hintless = collectDelegationStatuses(items);
+  assert.equal(hintless.get("d1"), undefined);
+  assert.equal(subagentOutcome(items[0].message, hintless), "running");
 });
 
 test("summarizes partial fan-out without deduplicating repeated agent names", () => {

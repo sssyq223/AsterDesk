@@ -171,6 +171,18 @@ export type AgentStatus = {
   sessionId: string;
   compactionProgress?: ContextCompactionProgress;
   isRunning: boolean;
+  /**
+   * Subagents still running after their parent turn ended. They are not a
+   * parent turn, so they never make `isRunning` true or block the next prompt.
+   */
+  runningSubagents?: number;
+  /**
+   * The delegation ids behind `runningSubagents`. A stopped parent turn keeps
+   * its delegates running (D352), so a transcript must never turn a leftover
+   * `running` node into a terminal one just because its turn ended; only an
+   * id the runtime no longer lists has actually stopped being its.
+   */
+  runningDelegationIds?: string[];
   currentTurnId?: string;
   /** Local monotonic wall-clock anchor for the visible turn timer. */
   turnStartedAt?: number;

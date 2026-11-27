@@ -335,6 +335,8 @@ Each ADR includes:
 | 0304 | [Session-scoped agent sidecar processes](0304-session-sidecar-process-isolation.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | user-controlled-operating-modes | [User-controlled operating modes](user-controlled-operating-modes.md) | Accepted |
+| task-and-session-routing | [Task delegation and independent-session routing](task-and-session-routing.md) | Accepted |
+| plan-research-delegation | [Read-only research delegates in Plan mode](plan-research-delegation.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |
 | agent-pointer-appearance | [Shared agent pointer appearance](agent-pointer-appearance.md) | Accepted for implementation |
 

@@ -27,6 +27,13 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.doesNotMatch(transcript, /tool-activity-current|currentStatus|activityItemStatus/);
   assert.match(transcript, /waiting-model/);
   assert.match(transcript, /waitingForSubagents/);
+  // A suspended wait must survive an activity row: after a fan-out the Task
+  // group is the newest content, and hiding the phase row there left the
+  // user with no visible sign that the parent was waiting (D352 follow-up).
+  assert.match(
+    transcript,
+    /specializedActivity\?\.phase === "waiting-subagents"/,
+  );
   assert.match(transcript, /waitingForSubagentNamed/);
   assert.doesNotMatch(transcript, /startingTurn/);
   assert.match(transcript, /preparingNextRequest/);

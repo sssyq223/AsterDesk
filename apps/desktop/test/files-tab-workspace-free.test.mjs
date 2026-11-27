@@ -115,3 +115,46 @@ test("switching workspace-free sessions clears loaded external content", async (
   f.switchSession("session-b"); await f.settle();
   assert.equal(byClass(f.tree, "file-viewer").length, 0);
 });
+
+
+test("Plan and Goal checkpoints open without a workspace and never expand the window's tree", async () => {
+  for (const [index, kind] of ["plan", "goal"].entries()) {
+    for (const workspace of [null, { path: "D:/unrelated-project" }]) {
+      const f = fixture(workspace);
+      const path = `.pi/${kind}/review.md`;
+      f.request(path, 200 + index);
+      await f.settle();
+      assert.deepEqual(f.reads, [{ path, mimeType: undefined, sessionId: "session-a" }]);
+      assert.equal(nodes(f.tree, (n) => n.type === "Markdown")[0].props.source, "scratch document");
+      assert.ok(!f.lists.some((entry) => entry.startsWith(".pi")));
+    }
+  }
+});
+
+test("a delayed checkpoint read cannot display another session's plan", async () => {
+  const f = fixture(); const release = f.hold();
+  f.request(".pi/plan/review.md", 210); await f.settle();
+  assert.equal(f.reads.length, 1);
+  f.switchSession("session-b"); await f.settle();
+  release(); await f.settle();
+  assert.equal(byClass(f.tree, "file-viewer").length, 0);
+});
+
+
+test("returning to a session reloads its retained checkpoint request", async () => {
+  const f = fixture();
+  f.request(".pi/plan/review.md", 220); await f.settle();
+  assert.equal(f.reads.length, 1);
+  f.switchSession("session-b"); await f.settle();
+  f.switchSession("session-a");
+  f.request(".pi/plan/review.md", 220); await f.settle();
+  assert.equal(f.reads.length, 2);
+  assert.equal(nodes(f.tree, (n) => n.type === "Markdown")[0].props.source, "scratch document");
+});
+
+test("remounting the file tab reloads the retained checkpoint request", async () => {
+  const first = fixture(); first.request(".pi/goal/review.md", 230); await first.settle();
+  const restored = fixture(); restored.request(".pi/goal/review.md", 230); await restored.settle();
+  assert.equal(restored.reads.length, 1);
+  assert.equal(nodes(restored.tree, (n) => n.type === "Markdown")[0].props.source, "scratch document");
+});

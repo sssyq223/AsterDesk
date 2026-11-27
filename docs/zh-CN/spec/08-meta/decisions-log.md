@@ -284,7 +284,7 @@
 | D444 | 跨会话消息 id 碰撞时改写；outbox 的 UNIQUE 不再停整队 | **修订 ADR 0041 / D327：`session.appendMessage` 仍把本会话已索引的 id 当作无操作（或用终态助手替换流式行）。若该全局唯一 `messages.id` 已属于另一会话，主机在写 JSONL 或索引之前改写为 `{sessionId}:{id}`，之后重放原始 id 也对改写后的行无操作。Electron 持久化 outbox 把 `UNIQUE constraint failed: messages.id` 当作幂等确认并继续排空，因此一个撞车的 toolCallId 不会卡住之后所有助手/工具行，也不会把 1024 上限填满。不改协议或 schema 版本。** | 工具行曾把 `toolCallId`（如 `call_421522`）当作 `messages.id`，这些 id 并不全局唯一。碰撞会在 JSONL 写完后 SQLite 失败，FIFO outbox 停在队头，所有会话的后续行都无法落盘，退出后再开就像前期历史丢了（issue #523）。 |
 | D597 | 丢弃 outbox 毒消息；接受投递回合内的 steering | **修订 ADR 0041 / ADR 0239 / ADR active-turn-steering / D444：Electron 持久化 outbox 把消息正文带 `PERMISSION_DENIED:` 前缀的追加当作永久拒绝，丢掉该行并继续排空。`PLUGIN_PERMISSION_DENIED` 和其他失败仍暂停。宿主 provenance 在目标会话一致时接受已认领协作投递回合上的 `UiMessage.steering`，不盖投递来源，并清掉客户端带来的 `session_message`。跨会话 steering 仍是 `PERMISSION_DENIED`。不改协议或 schema 版本。** | 向 session-collaboration 投递回合按 Alt+Enter 会被当成投递不匹配拒绝，outbox 永远重试队头，打满 1024 后丢掉后面的助手/工具行，转录只剩用户消息。 |
 | D328 | 由父级判定的子智能体寿命 | **修订 ADR 0089 / ADR 0119 / ADR 0129：不武装空闲和时长看门狗；父级 `agent_end` 不中止仍在跑的委托；运行时保持持久回合打开，完成时把报告交给父级。`TaskWait` 超时和 `TaskList` 返回心跳。只有 `TaskStop` 和用户 Stop 会中止委托。显式 `maxTurns` 和并发上限 10 保留。运行时专用，不改 IPC、存储或主机协议。** | 父级看不到实时委托工作，把 `TaskWait` 到期当成可以收工；等待是事件循环，模型不是。 |
-| D352 | 父级终态错误中止残留委托 | **修订 D328 / ADR 0166：父级空闲仍不中止委托。终端父级 provider/stream 错误（含耗尽的 HTTP 429）、溢出恢复失败、变更预算终止或拒绝的提示会中止残留委托、跳过 D328 续跑提示并发出 `agent_end`。`isRunning` 在该错误后不计残留委托，因此继续不会变成 `AGENT_BUSY`。见 ADR 0189 与 E2E-155。** | 父级 429 后 UI 显示继续，子智能体仍占 sidecar，下一条提示变成 session already has an active turn。 |
+| D352 | 父级终态错误中止残留委托 | **修订 D328 / ADR 0166：父级空闲仍不中止委托。终端父级 provider/stream 错误（含耗尽的 HTTP 429）、溢出恢复失败、变更预算终止或拒绝的提示会中止残留委托、跳过 D328 续跑提示并发出 `agent_end`。`isRunning` 在该错误后不计残留委托，因此继续不会变成 `AGENT_BUSY`。见 ADR 0189 与 E2E-155。** *（已被 D602 修订：用户 Stop 也会中止它所取消回合的委托，因此不存在幸存者，也不存在唤醒回合）* | 父级 429 后 UI 显示继续，子智能体仍占 sidecar，下一条提示变成 session already has an active turn。 |
 | D354 | 同时标注两个 macOS 发布架构 | **修订 D353 / ADR 0145：两条原生 macOS 发布通道都使用带架构后缀的 electron-builder 模式。公开资产为 `AsterDesk-<version>-arm64.dmg` / `-arm64-mac.zip` 以及 `-x64.dmg` / `-x64-mac.zip`。更新源 URL 与校验和保持一致。只改发布资产命名。** | arm64 资产原先不标明架构，x64 又用另一套 Intel 约定。 |
 | D353 | 区分 Intel macOS 发布工件 | **修订 D285 / ADR 0145：原生 macOS x64 发布通道使用目标特定 electron-builder 模式，公开资产为 `AsterDesk-<version>-Intel.dmg` 和 `AsterDesk-<version>-Intel-mac.zip`。生成的 `latest-mac-x64.yml` 保留这些 URL 与校验和。arm64 通道仍用通用版本名。只改发布资产命名。** | 两个架构都用通用版本名时，用户无法可靠区分 Intel 下载。 |
 | D329 | 由智能体选择的 Bash 超时 | **修订 D190 / D273 / ADR 0054：Bash 默认仍是 60 秒。显式 `timeout` 为 1 到 21600 秒。超过 21600 的值按毫秒读取、换算并钳到 21600 秒。范围内的 600 和 1800 仍是秒。超时/中止仍杀掉整棵进程树。** | 300 秒上限会杀掉合法构建，并拒绝 `timeout: 600` / `1800`。 |
@@ -4576,3 +4576,9 @@ that amendment are retired by ADR 0268; the upstream work-panel lifecycle stays.
   渲染。无迁移、协议或 schema 变更。
 - 渲染器产物不再产出任何应用字体面，只剩 KaTeX 的 `woff2` 字形。见 ADR 0298、
   `04-ux/06-settings-ia.md`、`04-ux/07-ui-design-system.md` 与 E2E-126。
+
+## 2026-11-27 —— 停止即中止该回合的委托；没有幸存者，也没有唤醒回合（D602）
+
+- 决策 D602 修订 D352 / ADR 0166，不动 D328 的空闲契约：父级在委托仍在运行时停止调用工具，运行时仍保持持久回合打开，并在同一回合里把报告交回。改变的只是停止路径——用户 Stop 会中止被取消回合正在运行的委托，而不是把它们留到后续回合，与 `TaskStop`、运行时销毁和父级终态错误（D352 / ADR 0189）的行为一致。
+- 既然 Stop 之后没有幸存者，运行时也就不再自行开启无人请求的回合：`wakeParentForUnclaimedReport`、`deliverUnclaimedReports`、`beginWakeTurn`、`endWakeTurn`、`undeliveredDelegations` 与 `pendingDelegationWake` 全部删除，sidecar 的反向 RPC 白名单也不再需要为自建回合保留 `session.beginTurn` / `session.endTurn`。Stop 之前已经结算的报告仍可用 `TaskWait` 按 id 重读；回合结束后不再有报告的自动投递。
+- 某个回合若为了委托而扣住了运行结束帧，现在会在被停止时把这些帧补齐，因此 Stop 真的会在界面上结束该回合，而不是留下一个没人能关掉的计时器。仅运行时：不改 IPC、存储、宿主协议、权限或持久化数据。见 ADR 0166、`03-runtime/02-agent-runtime.md` §5f、`03-runtime/08-error-codes.md`（`AGENT_BUSY`）、`03-runtime/10-session-state-machine.md` §3、`04-ux/08-component-spec.md` §4.3 与 E2E-155。

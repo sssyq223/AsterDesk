@@ -26,6 +26,25 @@ export async function canPreviewExternalFile(
   }
 }
 
+/** Checkpoints belong to a session, not the mutable window workspace. Only the
+ * host-owned, single-file Plan/Goal namespace uses this resolution path. */
+export async function planPreviewRoot(
+  call: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  path: string,
+  sessionId: string | undefined,
+): Promise<string | null> {
+  if (!sessionId || !/^\.pi\/(?:plan|goal)\/[^/\\]+\.md$/.test(path)) return null;
+  const result = await call("session.list") as {
+    sessions: { id: string; projectPath?: string | null }[];
+  };
+  const session = result.sessions.find(entry => entry.id === sessionId);
+  if (!session) throw new Error("plan preview session not found");
+  if (session.projectPath) return session.projectPath;
+  const scratch = await call("session.getScratchPath", { sessionId }) as { path?: string };
+  if (!scratch.path) throw new Error("plan preview workspace unavailable");
+  return scratch.path;
+}
+
 /** Only an explicit absolute regular file; no basename search, devices or URLs. */
 export async function externalPreviewTarget(path: string): Promise<{
   path: string;

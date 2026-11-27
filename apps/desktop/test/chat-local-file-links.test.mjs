@@ -210,7 +210,7 @@ test("a backticked path becomes a link while real code stays code", () => {
   const [path, command, literal] = tree.children[0].children;
   assert.equal(path.type, "link");
   assert.equal(decodeLocalFileHref(path.url), BARE_SCRIPT);
-  assert.equal(path.children[0].value, BARE_SCRIPT, "the visible text keeps its backticks-free path");
+  assert.equal(path.children[0].value, "Reset-Assistant.cmd", "the visible label uses the filename while the target keeps the full path");
   // A command with a space, and a snippet that is not a path, keep code styling.
   assert.equal(command.type, "inlineCode");
   assert.equal(command.value, "npm run build");
@@ -227,7 +227,7 @@ test("a bare windows path links even when it lives outside the workspace", () =>
   // The whole path survives; the old scan matched only the `Reset-Assistant.cmd`
   // tail, which resolved to nothing outside the root and stayed plain text.
   assert.equal(decodeLocalFileHref(link.url), BARE_SCRIPT);
-  assert.equal(link.children[0].value, BARE_SCRIPT);
+  assert.equal(link.children[0].value, "Reset-Assistant.cmd");
 });
 
 test("a drive path under the workspace still resolves to a workspace-relative target", () => {

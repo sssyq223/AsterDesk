@@ -785,7 +785,9 @@ export function useTranscriptScroll({
       const realBottomDistance = el.scrollHeight - submittedTurnRunwayRef.current - el.scrollTop - el.clientHeight;
       const atRealBottom = realBottomDistance <= TRANSCRIPT_REPIN_DISTANCE_PX &&
         (submittedTurnRunwayRef.current === 0 || realBottomDistance >= -TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX);
-      if (atRealBottom && el.scrollTop >= lastScrollTopRef.current) {
+      // Animation and native scroll anchoring can emit scroll events while the
+      // clicked disclosure still owns the reader's position near the tail.
+      if (atRealBottom && el.scrollTop >= lastScrollTopRef.current && !isDisclosureAnchorHeld()) {
         releaseDisclosureAnchor();
         settledHistoryAnchorRef.current = null;
         clearSubmittedTurnRunway();

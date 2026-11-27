@@ -33,7 +33,7 @@ test("plan approval exposes only the artifact and preserves the session permissi
   assert.match(approvalBar, /proposal\.title/);
   assert.match(
     approvalBar,
-    /preferredFileWorkPanelTab\(artifactPath, pluginViews\)/,
+    /fileWorkPanelTab\(artifactPath\)/,
   );
   assert.match(approvalBar, /openWorkPanelTabForSession/);
   assert.match(approvalBar, /const isPending = proposal\.status === "pending"/);

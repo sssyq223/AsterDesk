@@ -37,7 +37,7 @@ import {
   resolveRealOpenablePath,
 } from "@asterdesk/host-runtime";
 import { resolveChatFileRef } from "../chat-ref-resolve";
-import { canPreviewExternalFile, externalPreviewTarget } from "../session-file-preview";
+import { canPreviewExternalFile, externalPreviewTarget, planPreviewRoot } from "../session-file-preview";
 import { createSessionLinkRecovery } from "../session-link-recovery";
 import { getWorkspaceFileIndex } from "../fs-index";
 import {
@@ -845,12 +845,18 @@ export function registerWorkspaceIpc({
     IPC.invoke.fsRead,
     async (input: { path?: string; mimeType?: string; sessionId?: string } = {}) => {
       const requested = String(input.path ?? "").trim();
-      let workspaceRoot: string | null = null;
-      try {
-        workspaceRoot = await requireWorkspaceRoot();
-      } catch (error) {
-        if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
-          throw error;
+      const readingHost = host;
+      const checkpointRoot = readingHost
+        ? await planPreviewRoot((method, params) => readingHost.call(method, params), requested, input.sessionId)
+        : null;
+      let workspaceRoot: string | null = checkpointRoot;
+      if (!checkpointRoot) {
+        try {
+          workspaceRoot = await requireWorkspaceRoot();
+        } catch (error) {
+          if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
+            throw error;
+          }
         }
       }
       const extraRoots = await fsExtraRoots(workspaceRoot);
@@ -879,12 +885,18 @@ export function registerWorkspaceIpc({
 
   handle(IPC.invoke.fsReveal, async (input: { path?: string; sessionId?: string } = {}) => {
     const requested = String(input.path ?? "").trim();
-    let workspaceRoot: string | null = null;
-    try {
-      workspaceRoot = await requireWorkspaceRoot();
-    } catch (error) {
-      if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
-        throw error;
+    const readingHost = host;
+    const checkpointRoot = readingHost
+      ? await planPreviewRoot((method, params) => readingHost.call(method, params), requested, input.sessionId)
+      : null;
+    let workspaceRoot: string | null = checkpointRoot;
+    if (!checkpointRoot) {
+      try {
+        workspaceRoot = await requireWorkspaceRoot();
+      } catch (error) {
+        if (!isAbsolute(requested) && !isAttachmentBlobRef(requested)) {
+          throw error;
+        }
       }
     }
     const target = await resolveRealOpenablePath(

@@ -812,9 +812,14 @@ not override the parent session by default: they follow `auto` completely
 their normal approval behavior. An explicit builtin or user scope remains an
 intentional override.
 
-**Tools (ADR 0089).** Delegation is a four-tool lifecycle, built only in Agent
-mode and only when the catalog is non-empty, and all four belong to the Agent
-core set rather than the on-demand catalog of §7.1:
+**Tools (ADR 0089).** Delegation is a four-tool lifecycle, built in Agent and Plan
+modes when the catalog is non-empty. All four belong to the mode's core set
+rather than the on-demand catalog of §7.1. Plan delegates receive only built-in
+reading/search tools and inherit session permissions without definition-level
+overrides. Resumes reapply this restriction. Shell commands, file mutation,
+plugins, and further delegation are unavailable to children. The parent system
+prompt and Task description explicitly permit research delegation; child-only
+restrictions appear only in the child prompt (tools spec section 10.2):
 
 - `Task(agent, task, description?, model?, resume?)` — validates its arguments (an
   unknown `agent`, an empty `task`, an unresolvable model pin and a definition
@@ -850,22 +855,34 @@ core set rather than the on-demand catalog of §7.1:
   used for that run. The level is resolved after inheritance and target-model
   capability clamping; `omit` records that no provider thinking override was
   sent.
-- `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — converges
-  on running delegations (defaults to all of them) and returns their reports;
-  `mode: "any"` with `minCompleted` converges as soon as the first N settle.
-  Settled delegations return immediately, so re-reading a report by id is
-  cheap. The joined result is bounded to `MAX_TASKWAIT_RESULT_CHARS` (50k); if
-  the bound omits finished reports, those reports remain undelivered and the
-  runtime sends them on the idle resume (or they can be re-read by id).
-  `timeoutSeconds` defaults to 600 and is clamped to 900: the wait blocks the
-  turn, so the ceiling is what bounds how long a session can look hung. Expiry
-  is not a failure and does not stop the delegates (D328) — the wait returns a
-  heartbeat (agent, status, elapsed, turns, last tool) plus any finished
-  reports. The runtime keeps the parent turn open and delivers remaining
-  reports when they finish, even if the parent already stopped calling tools.
-  Only `TaskStop` or user Stop aborts a delegate.
-- `TaskList()` — reports every delegation of the session with status and a
-  running heartbeat.
+**Lifecycle presentation.** `TaskList` is an explicit status snapshot; its
+label says that progress was queried. `TaskWait` is not a query: while pending,
+it is represented only by the purple runtime wait indicator. A settled TaskWait
+remains as a wait-completion record with its child roster. Completed tool calls
+keep completed-action labels even while the parent turn or child work continues;
+a stale streaming message flag does not override a terminal tool status.
+
+- `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — suspends
+  until a target completes or the wait is interrupted; it has no elapsed-time
+  wakeups. `mode` defaults to `"any"`, so the first completion resumes the
+  parent; explicit `"all"` waits for every target, and `minCompleted` selects
+  the first N. Settled delegations return immediately, so a report can be
+  re-read by id. The joined result is bounded to `MAX_TASKWAIT_RESULT_CHARS`
+  (50k); omitted finished reports remain eligible for later delivery. Legacy
+  `timeoutSeconds` is accepted but ignored. New user input releases the wait
+  without stopping children. Stopping the parent turn aborts the delegates
+  that turn was running, so a Stop never leaves a survivor behind and no
+  later turn has to collect its report (D602); `TaskStop` cancels them
+  explicitly, while session disposal cleans them up. A stopped parent turn is
+  not `AGENT_BUSY`: `status.isRunning` describes the parent turn only, and a
+  delegation still working while the runtime holds the turn open is what
+  `runningSubagents` and `runningDelegationIds` report. The transcript keeps
+  a delegate's `running` node live only while its id is on that list, so a
+  Stop can never present a delegate that is still working as finished. A
+  report that already settled stays readable by id; the runtime never opens a
+  turn of its own to deliver one.
+- `TaskList()` — takes an immediate status snapshot without waiting; use it
+  when the user explicitly asks to check progress, not as a polling loop.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
   waits for each abort to settle, then persists `status: "stopped"` with
   `completedAt` on `details.stopped[]`. Stopped delegations read as `stopped`.
@@ -931,10 +948,11 @@ duration only covers starting the background work.
 **Delegate lifetime (D328).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still
 parses so old documents load, but those values are not armed. A delegate runs
-until it finishes, fails, is `TaskStop`'d, or the user Stops / the runtime is
-disposed. The parent agent judges whether to
-cancel via `TaskStop`; a one-line heartbeat (who, status, elapsed, turns, last
-tool) is what it has to go on while the delegate is running.
+until it finishes, fails, is `TaskStop`'d, is aborted by a Stop of its parent
+turn, or the runtime is disposed. While the turn is open the parent agent
+judges whether to cancel via `TaskStop`; a one-line heartbeat (who, status,
+elapsed, turns, last tool) is what it has to go on while the delegate is
+running.
 
 When the parent stops calling tools while delegates are still running, the
 runtime swallows that `agent_end`, keeps the durable turn open, waits for the
@@ -1060,9 +1078,10 @@ exists to avoid.
 **Turn ownership.** A delegate's lifecycle never reaches Electron main's turn
 handling. The parent may keep working or talk to the user after `Task`. If it
 stops calling tools while delegates still run, the runtime keeps the durable
-turn open and delivers the reports when they finish. User Stop, `TaskStop`,
-runtime dispose, or a parent fatal error (D352) abort a still-running
-delegate.
+turn open and delivers the reports when they finish. `TaskStop`, runtime
+dispose, and a parent fatal error (D352) abort a still-running delegate; a
+user Stop aborts the delegates of the turn it cancels before that turn ends,
+so no delegate outlives the turn it belonged to (D602).
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 
@@ -1102,6 +1121,13 @@ assignable tools; a definition that names either is treated as an unknown
 tool name and dropped with a parse warning.
 
 ### 5f.3 Plugin-mediated session collaboration (D409, ADR 0239)
+
+Ordinary delegation, parallel work, and subagent follow-up default to Task,
+including resume. SessionTask creation requires an explicit user request for
+a separate session or conversation. Contacting an intended existing session and
+managing already-authorized session work remain supported. Unavailable Task
+tools must not silently fall back to SessionTask. Routing does not override
+mode or permission restrictions. See [Task routing](../../adr/task-and-session-routing.md).
 
 The official `pi.session-orchestrator` plugin is the reviewed exception for
 durable cross-session communication. Its `desktop.control` calls are composed

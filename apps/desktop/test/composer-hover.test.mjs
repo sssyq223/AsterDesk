@@ -30,7 +30,7 @@ test("composer actions share one neutral hover without changing geometry or focu
 test("the attachment control is a circular hit area, not a pill", () => {
   const rule = css.match(/\.composer-plus \.icon-btn\.icon-btn-square\s*\{([^}]+)\}/);
   assert.ok(rule, "the attachment control rule is missing");
-  assert.match(rule[1], /border-radius:\s*50%/);
+  assert.match(rule[1], /border-radius:\s*var\(--radius-round\)/);
   assert.doesNotMatch(rule[1], /border-radius:\s*0\b/);
   // A circle needs equal width and height; inheriting the 28px control height
   // is what made it read as an ellipse.

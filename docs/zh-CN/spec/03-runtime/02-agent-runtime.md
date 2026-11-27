@@ -552,8 +552,19 @@ Frontmatter 新增 `permission: inherit | ask | accept-edits | auto`（默认
 `ui-designer` 也默认继承父会话：`auto` 下跟随父会话自动放行，而 `ask` 和
 `accept-edits` 仍保留各自的审批边界。显式声明的内置或用户作用域仍然是一次有意的覆盖。
 
-**工具（ADR 0089）。** 委托是四个工具的生命周期，仅在 Agent 模式下且目录
-非空时构建，四个工具都属于 Agent 核心集而不是第 7.1 节的按需目录：
+普通派发、并行调查及对子智能体的跟进交流默认使用 Task，继续已有子智能体
+使用 resume。只有用户明确要求新开独立会话或对话，才可用 SessionTask 创建
+会话；联系指定的已有独立会话、管理已授权的会话任务仍然保留。Task 不可用时
+应说明情况，不得静默改用跨会话协作，也不得借此绕过模式或权限限制。参见
+[委派路由决策](../../../adr/task-and-session-routing.md)。
+
+**工具（ADR 0089）。** 委派是四个工具的生命周期，在 Agent 或 Plan 模式且目录
+非空时构建，四个工具都属于当前模式的核心集，而不是第 7.1 节的按需目录。
+Plan 委派只获得内置读取和搜索工具，强制继承会话权限，不接受定义级提权。
+恢复旧委派时重新执行限制；子智能体不可使用命令、文件修改、插件和再次委派。
+主智能体系统提示及 Task 描述明确允许研究委派；禁止子智能体继续委派的指令
+只放在子智能体提示中，不得用于限制主智能体
+（参见工具与权限规范第 10.2 节）：
 
 - `Task(agent, task, description?, model?)` — 验证其参数（未知的 `agent`、空的
   `task`、无法解析的模型引脚以及工具全部不可用的定义，各自返回一个工具
@@ -577,16 +588,24 @@ Frontmatter 新增 `permission: inherit | ask | accept-edits | auto`（默认
   当某个模型键没有被预先解析时，运行时会请求 Electron main 通过
   `provider.resolveSubagentModel` RPC 按需解析。已启动的 `Task` 结果详情会记录
   本次运行实际使用的 `modelId`。
-- `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — 收敛
-  正在运行的委托（默认全部）并返回它们的报告；`mode: "any"` 配合
-  `minCompleted` 可以在前 N 个完成时提前收敛。已结算的委托立即返回，
-  因此按 id 重读报告代价很低。合并结果上限为 `MAX_TASKWAIT_RESULT_CHARS`
-  （50k）。`timeoutSeconds` 默认 600 秒并被夹到 900 秒：等待会阻塞回合，
-  所以这个上限决定了会话最长能看起来卡住多久。到点不是失败，也不会停掉委托
-  （D328）—— 等待返回心跳（谁、状态、已用时、轮数、最后工具）以及已完成的
-  报告。运行时会保持父级回合打开，并在它们完成时把剩余报告交回，即使父级已经
-  停止调用工具。只有 `TaskStop` 或用户 Stop 才会中止委托。
-- `TaskList()` — 报告会话的每个委托及其状态和运行中心跳。
+**生命周期显示。** `TaskList` 是一次主动状态快照，标签明确表示已查询进度。
+`TaskWait` 不是查询：等待期间只由紫色运行状态行表示；结算后保留一条等待完成记录及
+子智能体名单。即使父回合或子任务仍在运行，已结束的工具调用也使用完成态标签；过期的
+消息流式标记不能覆盖工具终态。
+
+- `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — 挂起，直到目标
+  子智能体完成或等待被中断；不会因经过时间而唤醒。`mode` 默认 `"any"`，首个完成即
+  唤醒父级；显式 `"all"` 等待所有目标，`minCompleted` 等待前 N 个。已结算委托可按 id
+  立即重读报告。合并结果上限为 `MAX_TASKWAIT_RESULT_CHARS`（50k）；未纳入的已完成报告
+  仍可稍后投递。为兼容旧调用而接受的 `timeoutSeconds` 会被忽略。用户新消息会释放等待但
+  不会停止子任务。停止父级回合会同时中止该回合正在运行的委托，因此 Stop 不会留下
+  幸存者，后续回合也无需代收它的报告（D602）；`TaskStop` 会明确取消子任务，会话销毁时
+  则清理子任务。停止后的父级回合不处于 `AGENT_BUSY`：`status.isRunning` 只描述父级回合，
+  运行时为委托保持回合打开期间，仍在工作的委托由 `runningSubagents` 与
+  `runningDelegationIds` 上报，桌面端只在 id 仍在该列表中时保留该委托的 `running` 节点，
+  因此 Stop 不会把仍在工作的子智能体显示成已结束。已经结算的报告仍可按 id 重读；
+  运行时绝不会自己开启回合来投递报告。
+- `TaskList()` — 立即取得状态快照，不等待；仅在用户明确询问进度时调用，不要轮询。
 - `TaskStop(delegationIds?)` — 停止正在运行的委托（默认全部）；等待每次
   中止结算后，在 `details.stopped[]` 上持久化 `status: "stopped"` 与
   `completedAt`。被停止的委托读作 `stopped`。
@@ -594,7 +613,7 @@ Frontmatter 新增 `permission: inherit | ask | accept-edits | auto`（默认
 **委托循环。** `SubagentRun` 是同一 sidecar 进程中的第二个 pi `Agent`，
 使用该定义的系统提示、其（可能已固定的）provider/model、其声明的工具，
 以及与父级相同的主机连接，并遵循与父级相同的有界提供程序重试策略。
-委托没有轮次上限：它会在自己结束时、父级调用 `TaskStop` 时、用户 Stop 时结束，
+委托没有轮次上限：它会在自己结束时、父级调用 `TaskStop` 时、用户 Stop 中止该委托所属的父级回合时结束，
 或因父级终态错误而被中止（ADR 0253）。仍声明 `maxTurns` 的文档会正常加载，该键
 会像其他任何无法识别的 frontmatter 键一样被忽略。
 `maxTokens` 是可选的按定义输出上限（最大 200000）；省略、`none` 或 `0` 表示跟随模型
@@ -615,8 +634,8 @@ Frontmatter 新增 `permission: inherit | ask | accept-edits | auto`（默认
 
 **委托生命周期（D328）。** 运行时不再用空闲或总时长掐死委托。
 `idle-timeout` / `max-duration` 仍会解析以便旧文档能加载，但不会被武装。
-委托一直跑到自己结束、失败、被 `TaskStop`，或用户
-Stop / 运行时销毁。主 Agent 用 `TaskStop` 判断要不要取消；运行中只能看到
+委托一直跑到自己结束、失败、被 `TaskStop`、因父级回合被 Stop 而中止，或运行时销毁。
+回合打开期间由主 Agent 用 `TaskStop` 判断要不要取消；运行中只能看到
 一行心跳（谁、状态、已用时、轮数、最后工具）。
 
 当父级在委托仍在跑时停止调用工具，运行时吞掉这次 `agent_end`，保持持久
@@ -688,7 +707,8 @@ Electron main 里解析一次——凭据与 models.dev 快照都在那里——
 **回合所有权。** 委托的生命周期永远不会轮到 Electron main
 处理。父级可以在 `Task` 之后继续自己的主线或对用户说话。如果它在委托仍在
 跑时停止调用工具，运行时保持持久回合打开，并在它们完成时交回报告。用户
-Stop、`TaskStop`、运行时销毁或父级终态错误（D352）会中止仍在运行的委托。
+`TaskStop`、运行时销毁或父级终态错误（D352）会中止仍在运行的委托；用户 Stop
+会先中止它取消的那个回合的委托，再结束该回合，因此没有委托能活过所属回合（D602）。
 
 ### 5f.1 委托权限作用域（ADR 0089）
 

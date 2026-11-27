@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-26
-- Amends: [ADR 0062](0062-native-read-only-plan-mode.md), [ADR 0198](0198-goal-contract-mode.md)
+- Amends: [ADR 0055](0055-agent-only-mode.md), [ADR 0211](0211-plan-safe-plugin-actions.md)
 
 ## Context
 

@@ -816,7 +816,8 @@ reading surface of the workstation.
   rendered, so the same failure is not presented twice. Continue remains
   available after a terminal parent error (including HTTP 429) even if leftover
   subagents were still running; those delegates are aborted and must not leave
-  the session `AGENT_BUSY` (D352).
+  the session `AGENT_BUSY` (D352). A user Stop aborts that turn's running
+  delegates as well, so a stopped turn leaves no work behind either (D602).
 - Scroll behavior: auto-scroll to bottom on new message while pinned; the first
   upward manual movement pauses auto-scroll without a snap-back; send / retry /
   regenerate re-pins and positions the latest content during the layout phase,

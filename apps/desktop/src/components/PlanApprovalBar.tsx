@@ -7,7 +7,7 @@ import type {
   ProposalKind,
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
-import { preferredFileWorkPanelTab } from "../lib/work-panel-tabs";
+import { fileWorkPanelTab } from "../lib/work-panel-tabs";
 import {
   IconCheck,
   IconChevronDown,
@@ -57,7 +57,6 @@ export function PlanApprovalBar({
   const { t } = useTranslation();
   const resolvePlan = useAppStore((state) => state.resolvePlan);
   const showToast = useAppStore((state) => state.showToast);
-  const pluginViews = useAppStore((state) => state.pluginViews);
   const openWorkPanelTabForSession = useAppStore(
     (state) => state.openWorkPanelTabForSession,
   );
@@ -130,7 +129,7 @@ export function PlanApprovalBar({
     if (!artifactPath) return;
     openWorkPanelTabForSession(
       proposal.sessionId,
-      preferredFileWorkPanelTab(artifactPath, pluginViews),
+      fileWorkPanelTab(artifactPath),
     );
   };
 
