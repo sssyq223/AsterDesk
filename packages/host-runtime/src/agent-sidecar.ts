@@ -60,6 +60,14 @@ const HOST_PROXY_ALLOWED = new Set([
   "session.appendMessage",
   "session.appendCompaction", "session.setCompactionProgress",
   "session.replaceMessages",
+  // A wake turn is started by the agent loop, not by the UI, so the loop owns
+  // its row: without these two the report that arrives after Stop runs under
+  // an id nobody knows, and its messages land with no turn at all.
+  "session.beginTurn",
+  "session.endTurn",
+  // A wake turn is started by the agent loop, not by the UI, so the loop owns
+  // its row: without these two the report that arrives after Stop runs under
+  // an id nobody knows, and its messages land with no turn at all.
   "workspace.get",
   "plans.enter",
   "plans.submit",
