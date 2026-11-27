@@ -23,6 +23,24 @@
 
 ## 1. 目标
 
+### Plan checkpoint preview and rejection queue recovery
+
+- Submit a Plan or Goal with no selected window project, then click Open plan.
+  The built-in read-only viewer must show the exact file from the owning
+  session's project or scratch root, even if another project has a same-named
+  file. Do not switch the window workspace, invoke an editor plugin, approve
+  the proposal, or expose another session's late read result.
+- Queue a revision while approval is pending; Send now must remain blocked.
+  Reject the proposal, then Send now: exactly one planning turn starts with
+  unchanged permissions and no approved-execution dispatch. Cover notification
+  plus response, response-only recovery, failed rejection, stale runtime frames,
+  replacement proposals, and old host responses after restart.
+- Automated coverage: `plan-preview-flow.test.mjs` executes the real approval
+  button and filesystem IPC handler against isolated files;
+  `files-tab-workspace-free.test.mjs` checks rendered Markdown and session
+  switching; `plan-rejection-queue.test.mjs` exercises IPC, bridge and Agent Host.
+  These are component/integration checks, not a packaged-desktop E2E claim.
+
 - 记录 MVP 必须验证的每个用户可见和协议可见的行为。
 - 提供映射到验收标准 (A–H) 和里程碑 (M1–M6) 的场景目录。
 - 作为可追溯性主干：场景 ID ↔ 验收标准 ↔ 规范。

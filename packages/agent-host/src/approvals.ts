@@ -185,6 +185,10 @@ export class ApprovalBroker {
         ...(entry.version !== undefined ? { version: entry.version } : {}),
       });
     }
+    // A host notification can settle the same durable decision during the
+    // awaited RPC. Preserve that result rather than publishing it twice.
+    const settled = this.results.get(response.approvalId);
+    if (settled) return { ...settled, alreadyResolved: true };
     return this.settle(response.approvalId, {
       status: "resolved",
       decision: response.decision,

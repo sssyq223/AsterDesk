@@ -169,7 +169,7 @@ test("plan approval sends exact identities and waits for host confirmation", () 
   assert.match(storeSource, /openPlanArtifact/);
   assert.match(
     storeSource,
-    /preferredFileWorkPanelTab\(relativePath, pluginViews\)/,
+    /fileWorkPanelTab\(relativePath\)/,
   );
   assert.match(barSource, /const isPending = proposal\.status === "pending"/);
   const resolveBlock = interactionSource.slice(interactionSource.indexOf("resolvePlan: async"));
@@ -180,11 +180,9 @@ test("plan approval sends exact identities and waits for host confirmation", () 
   assert.doesNotMatch(resolveBlock, /finally[\s\S]*pendingPlans/);
 });
 
-test("the startup artifact restore resolves launchable views first", () => {
-  // The artifact's surface comes from the launchable plugin views, and the
-  // renderer only reads that list after `ready`. Opening the artifact before
-  // that read used the host file tab and then took a second tab when
-  // `selectSession` restored the same approval.
+test("startup refreshes launchable views before restoring checkpoint tabs", () => {
+  // Launcher state is refreshed before work-panel restoration. Checkpoints
+  // themselves always use the same read-only file tab, including on reload.
   const bootstrapStart = storeSource.indexOf("bootstrap: async");
   assert.ok(bootstrapStart > -1, "bootstrap is declared in the store source");
   const bootstrap = storeSource.slice(bootstrapStart);
