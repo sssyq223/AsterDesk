@@ -8664,6 +8664,321 @@ describe("DesktopAgentRuntime subagents", () => {
     }
   });
 
+  it.each([undefined, 1, 600, 900, 2000])("TaskWait ignores legacy timeout %s and wakes on the first independent completion", async (timeoutSeconds) => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as {
+      agent: Agent;
+      delegations: Map<string, import("./runtime.js").DelegationRecord>;
+    };
+    subagentRuns.deferred = true;
+    try {
+      const first = await taskTool(runtime).execute("wait-first", { agent: "explorer", task: "first" });
+      const firstId = first.details.delegationId as string;
+      const second = await taskTool(runtime).execute("wait-second", { agent: "explorer", task: "second" });
+      const secondId = second.details.delegationId as string;
+      const secondRun = subagentRuns.instances.at(-1)!;
+      const wait = internal.agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      vi.useFakeTimers();
+      let returned = false;
+      const pending = wait.execute("wait-event", { ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }) })
+        .then(result => { returned = true; return result; });
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(returned).toBe(false);
+      expect(internal.delegations.get(firstId)?.status).toBe("running");
+      // Finish the newer child first: completion must not depend on launch order.
+      secondRun.settled = true;
+      secondRun.resolve({ agentName: "explorer", status: "completed", report: "second report", turns: 1, toolCalls: 0 });
+      const result = await pending;
+      expect(result.details).toMatchObject({ status: "completed", delegations: [
+        { delegationId: firstId, status: "running" },
+        { delegationId: secondId, status: "completed", report: "second report" },
+      ] });
+      expect(internal.delegations.get(secondId)?.reportDelivered).toBe(true);
+      expect(internal.delegations.get(firstId)?.reportDelivered).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
+  it.each([{ mode: "all" }, { mode: "any", minCompleted: 2 }])("TaskWait retains explicit convergence %j", async (params) => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as {
+      agent: Agent;
+      delegations: Map<string, import("./runtime.js").DelegationRecord>;
+    };
+    subagentRuns.deferred = true;
+    try {
+      const first = await taskTool(runtime).execute("all-first", { agent: "explorer", task: "first" });
+      await taskTool(runtime).execute("all-second", { agent: "explorer", task: "second" });
+      const firstRun = subagentRuns.instances.at(-2)!;
+      const secondRun = subagentRuns.instances.at(-1)!;
+      let returned = false;
+      const wait = internal.agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      const pending = wait.execute("wait-all", params).then(result => { returned = true; return result; });
+      firstRun.settled = true;
+      firstRun.resolve({ agentName: "explorer", status: "completed", report: "first report", turns: 1, toolCalls: 0 });
+      await internal.delegations.get(first.details.delegationId)!.completion;
+      await Promise.resolve();
+      expect(returned).toBe(false);
+      secondRun.settled = true;
+      secondRun.resolve({ agentName: "explorer", status: "failed", report: "second failed", turns: 1, toolCalls: 0 });
+      expect((await pending).details).toMatchObject({ status: "completed", delegations: [
+        { status: "completed" }, { status: "failed" },
+      ] });
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
+  it.each(["agent", "plan"] as const)("guides %s parents to suspend and use TaskList only for requested progress", async (mode) => {
+    const runtime = createRuntime({ mode, subagents: [explorer] });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    try {
+      expect(agent.state.systemPrompt).toContain("Use TaskList only when the user explicitly asks for progress");
+      expect(agent.state.systemPrompt).toContain("Do not poll or repeatedly narrate waiting");
+      const wait = agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      expect(wait.description).toContain('mode defaults to "any"');
+      expect(wait.description).toContain("Legacy `timeoutSeconds` is ignored");
+      expect(JSON.stringify(wait.parameters)).not.toContain("defaults to 600");
+      expect(agent.state.tools.find(tool => tool.name === "TaskList")!.description).toContain("current snapshot");
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["explicit", "implicit"])("%s waiting resumes the real parent loop once per independent child completion, never by time", async (kind) => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as {
+      agent: Agent;
+      agentActivity?: { phase: string };
+      delegations: Map<string, import("./runtime.js").DelegationRecord>;
+    };
+    const requests: unknown[][] = [];
+    internal.agent.streamFunction = (_model, context) => {
+      requests.push(structuredClone(context.messages));
+      const n = requests.length;
+      const calls = n === 1 ? [
+        { type: "toolCall", id: "child-a", name: "Task", arguments: { agent: "explorer", task: "first" } },
+        { type: "toolCall", id: "child-b", name: "Task", arguments: { agent: "explorer", task: "second" } },
+      ] : n === 2 && kind === "explicit" ? [
+        { type: "toolCall", id: "parent-wait", name: "TaskWait", arguments: { timeoutSeconds: 1 } },
+      ] : [{ type: "text", text: "Integrated available evidence." }];
+      const toolUse = calls.some(part => part.type === "toolCall");
+      const message = assistantMessage({ content: calls, stopReason: toolUse ? "toolUse" : "stop" }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => { stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message }); stream.end(); });
+      return stream;
+    };
+    subagentRuns.deferred = true;
+    try {
+      const run = runtime.prompt("Investigate both independent paths", "initial-user", "parent-events");
+      await vi.waitFor(() => expect(internal.agentActivity?.phase).toBe("waiting-subagents"));
+      expect(requests).toHaveLength(2);
+      const records = [...internal.delegations.values()];
+      const firstRun = subagentRuns.instances.at(-2)!;
+      const secondRun = subagentRuns.instances.at(-1)!;
+      vi.useFakeTimers();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(requests).toHaveLength(2);
+      vi.useRealTimers();
+      secondRun.settled = true;
+      secondRun.resolve({ agentName: "explorer", status: "completed", report: "unique second evidence", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => {
+        expect(requests).toHaveLength(3);
+        expect(internal.agentActivity?.phase).toBe("waiting-subagents");
+      });
+      expect(JSON.stringify(requests[2])).toContain("unique second evidence");
+      expect(records[0].status).toBe("running");
+      firstRun.settled = true;
+      firstRun.resolve({ agentName: "explorer", status: "completed", report: "unique first evidence", turns: 1, toolCalls: 0 });
+      await run;
+      expect(requests).toHaveLength(4);
+      const final = requests[3] as Array<{ role?: string; content?: unknown }>;
+      expect(JSON.stringify(final.at(-1))).toContain("unique first evidence");
+      expect(JSON.stringify(final.at(-1))).not.toContain("unique second evidence");
+      expect(records.every(record => record.reportDelivered)).toBe(true);
+      expect(runtime.getStatus().isRunning).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      subagentRuns.deferred = false;
+      await runtime.abort();
+      await runtime.dispose();
+    }
+  });
+
+  it("steering a real parent TaskWait delivers user input and a TaskList snapshot before child completion", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as { agent: Agent; agentActivity?: { phase: string } };
+    const requests: unknown[][] = [];
+    internal.agent.streamFunction = (_model, context) => {
+      requests.push(structuredClone(context.messages));
+      const n = requests.length;
+      const content = n === 1 ? [{ type: "toolCall", id: "steer-child", name: "Task", arguments: { agent: "explorer", task: "research" } }]
+        : n === 2 ? [{ type: "toolCall", id: "steer-wait", name: "TaskWait", arguments: { timeoutSeconds: 1 } }]
+        : n === 3 ? [{ type: "toolCall", id: "progress-snapshot", name: "TaskList", arguments: {} }]
+        : [{ type: "text", text: n === 4 ? "Research is still running." : "Research integrated." }];
+      const toolUse = content.some(part => part.type === "toolCall");
+      const message = assistantMessage({ content, stopReason: toolUse ? "toolUse" : "stop" }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => { stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message }); stream.end(); });
+      return stream;
+    };
+    subagentRuns.deferred = true;
+    try {
+      const run = runtime.prompt("Research this", "first-user", "steering-parent");
+      await vi.waitFor(() => expect(internal.agentActivity?.phase).toBe("waiting-subagents"));
+      runtime.steer({ text: "What is the progress?" }, "steering-parent", {
+        id: "progress-user", role: "user", content: "What is the progress?", status: "complete", createdAt: new Date().toISOString(),
+      });
+      await vi.waitFor(() => {
+        expect(requests).toHaveLength(4);
+        expect(internal.agentActivity?.phase).toBe("waiting-subagents");
+      });
+      expect(JSON.stringify(requests[2])).toContain("What is the progress?");
+      expect(JSON.stringify(requests[2])).toContain("user_message");
+      expect(JSON.stringify(requests[3])).toContain("running");
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "research final evidence", turns: 1, toolCalls: 0 });
+      await run;
+      expect(requests).toHaveLength(5);
+      expect(JSON.stringify(requests[4])).toContain("research final evidence");
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.abort();
+      await runtime.dispose();
+    }
+  });
+
+  it.each([false, true])("TaskWait releases on tool abort (already aborted: %s) without stopping the child", async (preAborted) => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    subagentRuns.deferred = true;
+    try {
+      await taskTool(runtime).execute("abort-child", { agent: "explorer", task: "research" });
+      const wait = agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      const controller = new AbortController();
+      if (preAborted) controller.abort();
+      const pending = wait.execute("aborted-wait", {}, controller.signal);
+      controller.abort();
+      expect((await pending).details).toMatchObject({ status: "interrupted", delegations: [{ status: "running" }] });
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
+  it.each(["explicit", "implicit"])("user stop releases %s suspension without another parent request", async (kind) => {
+    for (const stop of ["abort", "dispose", "graceful"] as const) {
+      const runtime = createRuntime({ subagents: [explorer] });
+      const internal = runtime as unknown as {
+        agent: Agent;
+        agentActivity?: { phase: string };
+        delegations: Map<string, import("./runtime.js").DelegationRecord>;
+      };
+      let requests = 0;
+      internal.agent.streamFunction = () => {
+        const n = ++requests;
+        const content = n === 1 ? [{ type: "toolCall", id: "stop-child", name: "Task", arguments: { agent: "explorer", task: "research" } }]
+          : n === 2 && kind === "explicit" ? [{ type: "toolCall", id: "stop-wait", name: "TaskWait", arguments: {} }]
+          : [{ type: "text", text: "Waiting for evidence." }];
+        const toolUse = content.some(part => part.type === "toolCall");
+        const message = assistantMessage({ content, stopReason: toolUse ? "toolUse" : "stop" }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => { stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message }); stream.end(); });
+        return stream;
+      };
+      subagentRuns.deferred = true;
+      try {
+        const run = runtime.prompt("Research", "stop-user", "stop-parent");
+        await vi.waitFor(() => expect(internal.agentActivity?.phase).toBe("waiting-subagents"));
+        expect(requests).toBe(2);
+        if (stop === "graceful") expect(runtime.requestGracefulStop()).toEqual({ requested: true });
+        else if (stop === "dispose") await runtime.dispose();
+        else await runtime.abort();
+        await run;
+        expect(requests, stop).toBe(2);
+        expect([...internal.delegations.values()].every(record =>
+          record.status === (stop === "dispose" ? "aborted" : "running"),
+        )).toBe(true);
+        expect(runtime.getStatus().isRunning).toBe(false);
+      } finally {
+        subagentRuns.deferred = false;
+        await runtime.abort();
+        await runtime.dispose();
+      }
+    }
+  });
+
+  it("a later turn can query and wait for a child after the parent is stopped", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as {
+      agent: Agent;
+      agentActivity?: { phase: string };
+      delegations: Map<string, import("./runtime.js").DelegationRecord>;
+    };
+    const requests: unknown[][] = [];
+    internal.agent.streamFunction = (_model, context) => {
+      requests.push(structuredClone(context.messages));
+      const n = requests.length;
+      const content = n === 1
+        ? [{ type: "toolCall", id: "persistent-child", name: "Task", arguments: { agent: "explorer", task: "research" } }]
+        : n === 2
+          ? [{ type: "toolCall", id: "parent-wait", name: "TaskWait", arguments: { timeoutSeconds: 1 } }]
+          : n === 3
+            ? [{ type: "toolCall", id: "later-list", name: "TaskList", arguments: {} }]
+            : n === 4
+              ? [{ type: "toolCall", id: "later-wait", name: "TaskWait", arguments: {} }]
+              : [{ type: "text", text: "The previous child report is integrated." }];
+      const toolUse = content.some(part => part.type === "toolCall");
+      const message = assistantMessage({ content, stopReason: toolUse ? "toolUse" : "stop" }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => { stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message }); stream.end(); });
+      return stream;
+    };
+    subagentRuns.deferred = true;
+    try {
+      const stoppedTurn = runtime.prompt("Research this", "first-user", "first-turn");
+      await vi.waitFor(() => expect(internal.agentActivity?.phase).toBe("waiting-subagents"));
+      expect(requests).toHaveLength(2);
+      await runtime.abort();
+      await stoppedTurn;
+      const record = [...internal.delegations.values()][0]!;
+      expect(record.status).toBe("running");
+      expect(record.reportDelivered).toBe(false);
+
+      const resumedTurn = runtime.prompt("Check the earlier research and wait for its result", "next-user", "next-turn");
+      await vi.waitFor(() => {
+        expect(requests).toHaveLength(4);
+        expect(internal.agentActivity?.phase).toBe("waiting-subagents");
+      });
+      expect(JSON.stringify(requests[3])).toContain("running");
+      expect(record.status).toBe("running");
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "surviving child report", turns: 1, toolCalls: 0 });
+      await resumedTurn;
+      expect(JSON.stringify(requests[4])).toContain("surviving child report");
+      expect(record.reportDelivered).toBe(true);
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
+  it("TaskStop wakes a suspended TaskWait with the stopped snapshot", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    subagentRuns.deferred = true;
+    try {
+      await taskTool(runtime).execute("stop-target", { agent: "explorer", task: "research" });
+      const wait = agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      const pending = wait.execute("stopped-wait", {});
+      await agent.state.tools.find(tool => tool.name === "TaskStop")!.execute("stop", {});
+      expect((await pending).details).toMatchObject({ status: "completed", delegations: [{ status: "stopped" }] });
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
@@ -9009,27 +9324,35 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("abort releases the real TaskWait and stops all running delegates", async () => {
+  it("abort releases the real TaskWait without stopping running delegates", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.deferred = true;
     try {
       const task = taskTool(runtime);
       const started = await task.execute("task-explicit-abort", { agent: "explorer", task: "wait" });
       const id = (started.details as any).delegationId;
-      const waiting = (runtime as any).waitForDelegations(
-        [(runtime as any).delegations.get(id)], 1, null,
-      );
+      const tools = (runtime as any).agent.state.tools as Array<{
+        name: string;
+        execute: (id: string, params: unknown) => Promise<any>;
+      }>;
+      const pending = tools.find((tool) => tool.name === "TaskWait")!.execute("parent-wait", {});
       await runtime.abort();
-      await waiting;
+      // Stop ends the parent wait, not the child: the delegate stays running.
+      expect((runtime as any).delegations.get(id).status).toBe("running");
+      await tools.find((tool) => tool.name === "TaskStop")!.execute("stop", {});
+      const settled = await pending;
+      expect(settled.details).toMatchObject({
+        status: "completed",
+        delegations: [{ status: "stopped" }],
+      });
       expect((runtime as any).runningDelegations()).toHaveLength(0);
-      expect((runtime as any).delegations.get(id).status).toBe("aborted");
     } finally {
       subagentRuns.deferred = false;
       await runtime.dispose();
     }
   });
 
-  it("aborts running delegates on user abort or dispose, not on parent idle", async () => {
+  it("keeps running delegates on user abort and aborts them on dispose", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
     subagentRuns.instances.length = 0;
@@ -9037,22 +9360,28 @@ describe("DesktopAgentRuntime subagents", () => {
     subagentRuns.resolveRun = undefined;
     const tool = taskTool(runtime);
 
-    const started = await tool.execute("task-1", {
-      agent: "explorer",
-      task: "Find it.",
-    });
-    const delegationId = (started.details as any).delegationId as string;
+    try {
+      const started = await tool.execute("task-1", {
+        agent: "explorer",
+        task: "Find it.",
+      });
+      const delegationId = (started.details as any).delegationId as string;
 
-    await runtime.abort();
-    await vi.waitFor(() => {
-      expect((runtime as any).delegations.get(delegationId).status).toBe(
-        "aborted",
-      );
-    });
-    expect((runtime as any).runningDelegations()).toHaveLength(0);
+      await runtime.abort();
+      // Stop only ends the parent turn. The delegate stays registered so a
+      // later turn can list, wait for or stop it, and the session is not busy.
+      expect((runtime as any).delegations.get(delegationId).status).toBe("running");
+      expect((runtime as any).runningDelegations()).toHaveLength(1);
+      expect(runtime.getStatus()).toMatchObject({ isRunning: false, runningSubagents: 1 });
 
-    subagentRuns.deferred = false;
-    await runtime.dispose();
+      await runtime.dispose();
+      await vi.waitFor(() => {
+        expect((runtime as any).delegations.get(delegationId).status).toBe("aborted");
+      });
+    } finally {
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
   });
 
   it("aborts leftover delegates on parent rate-limit exhaustion so the session can continue", async () => {

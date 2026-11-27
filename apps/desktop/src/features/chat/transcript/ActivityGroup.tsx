@@ -175,9 +175,6 @@ function activityToolLabel(message: ActivityItem["message"], running: boolean, t
   running = running && (message.toolStatus === "running" ||
     (!message.toolStatus && message.status === "streaming" && !message.toolCompletedAt));
   const lifecycle = lifecycleKindOf(message);
-  if (lifecycle === "wait") {
-    return t(running ? "chat.subagentProgressChecking" : "chat.subagentProgressChecked");
-  }
   if (lifecycle) return t(running ? LIFECYCLE_RUNNING_KEYS[lifecycle] : LIFECYCLE_LABEL_KEYS[lifecycle]);
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
@@ -359,8 +356,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   // treatment inside the group -- never whether the reasoning text exists at
   // all. Blank frames are dropped in both modes.
   const items = useMemo(
+    // Pending waits are represented solely by the purple runtime indicator.
+    // Keep settled waits, real Task topology, and unrelated tools in mixed batches.
     () => rawItems.filter(item =>
-      item.kind !== "thinking" || Boolean(thinkingText(item.message).trim())),
+      !(item.kind === "tool" && lifecycleKindOf(item.message) === "wait" &&
+        (item.message.toolStatus === "running" ||
+          (!item.message.toolStatus && item.message.status === "streaming" && !item.message.toolCompletedAt))) &&
+      (item.kind !== "thinking" || Boolean(thinkingText(item.message).trim()))),
     [rawItems],
   );
   const detailsId = useId();

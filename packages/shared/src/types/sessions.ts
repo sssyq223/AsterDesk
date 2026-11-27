@@ -171,6 +171,11 @@ export type AgentStatus = {
   sessionId: string;
   compactionProgress?: ContextCompactionProgress;
   isRunning: boolean;
+  /**
+   * Subagents still running after their parent turn ended. They are not a
+   * parent turn, so they never make `isRunning` true or block the next prompt.
+   */
+  runningSubagents?: number;
   currentTurnId?: string;
   /** Local monotonic wall-clock anchor for the visible turn timer. */
   turnStartedAt?: number;

@@ -248,6 +248,11 @@ export const ToolRow = memo(function ToolRow({
   const roster = lifecycle ? delegationRoster(message) : [];
   const rosterSummary = lifecycle ? delegationRosterSummary(roster, (name) => subagentDisplayName(name, t)) : "";
   const rosterOutcome = lifecycle ? delegationRosterOutcome(roster) : null;
+  const queryWithRoster = lifecycle === "list" && roster.length > 0;
+  const queryLabel = queryWithRoster ? t(
+    status === "running" ? "chat.subagentProgressSummaryRunning" : "chat.subagentProgressSummary",
+    { countLabel: t("chat.subagentCount", { count: roster.length }), agents: rosterSummary },
+  ) : "";
   const agentName =
     action === "delegate" && !lifecycle
       ? subagentDisplayName(delegateAgentName(message, delegate), t)
@@ -493,7 +498,7 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
-              {lifecycle
+              {queryWithRoster ? queryLabel : lifecycle
                 ? t(
                     (status === "running"
                       ? LIFECYCLE_RUNNING_KEYS
@@ -501,7 +506,7 @@ export const ToolRow = memo(function ToolRow({
                   )
                 : actionLabel}
             </span>
-            {lifecycle && roster.length > 0 ? (
+            {lifecycle && !queryWithRoster && roster.length > 0 ? (
               <span className="tool-row-agent is-count">
                 {t("chat.subagentCount", { count: roster.length })}
               </span>
@@ -511,7 +516,7 @@ export const ToolRow = memo(function ToolRow({
                 {agentName}
               </span>
             ) : null}
-            {summary ? (
+            {summary && !queryWithRoster ? (
               <span
                 className={`tool-row-summary${previewTarget ? " linked" : ""}`}
                 title={

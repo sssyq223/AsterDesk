@@ -607,6 +607,8 @@ export const en = {
     subagentWaited: "Waited for subagents",
     subagentProgressChecking: "Checking subagent progress",
     subagentProgressChecked: "Checked subagent progress",
+    subagentProgressSummary: "Checked progress · {{countLabel}}: {{agents}}",
+    subagentProgressSummaryRunning: "Checking progress · {{countLabel}}: {{agents}}",
     subagentListed: "Checked subagents",
     subagentStopped: "Stopped subagents",
     subagentWaiting: "Waiting for subagents",

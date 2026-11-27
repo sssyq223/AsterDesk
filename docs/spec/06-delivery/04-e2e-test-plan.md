@@ -1,13 +1,22 @@
 # 04. E2E Test Plan
 
-### Subagent progress-query presentation
+### Event-driven subagent waits and progress queries
 
-- Start two subagents, then return from `TaskWait` while they are still running.
-  Verify the activity header says progress was checked, not delegated again,
-  and no completed call retains the running-label style.
-- Repeat with stale message streaming flags, `TaskList`, and `TaskStop`.
-  Preserve lifecycle-specific labels, expanded wait outcomes, and child status.
-- Verify the separate purple runtime row continues to show the wait count.
+- Start two subagents and suspend through `TaskWait`. Advance fake time without
+  resolving either child; verify no parent model request or polling narration
+  occurs. Resolve the second child first and verify that completion wakes the
+  parent with that report, independent of launch order. Verify explicit `all`
+  waits for both and legacy `timeoutSeconds` causes no timed wakeup.
+- Steer a suspended parent with a user message. Verify it resumes to answer the
+  request, can take a `TaskList` snapshot when progress was explicitly requested,
+  and the unfinished child remains running. Verify user Stop releases the parent
+  while preserving children for a later turn; `TaskStop` cancels children and
+  session disposal cleans them up.
+- In the transcript, show only the purple runtime row for a pending `TaskWait`;
+  preserve a settled wait-completion record and child status. `TaskList` says
+  “progress queried” and its expanded row reads as one natural sentence. A
+  completed tool never retains running-label styling, including stale streaming
+  snapshots; mixed batches keep unrelated tools visible.
 
 
 ### Session sidecar process isolation
@@ -10479,9 +10488,9 @@ This test plan spec is accepted when:
      `mode: "any"`, `minCompleted: 1`; confirm it returns as soon as the first
      settles and that the still-running delegates keep running.
   5. Prompt a turn that starts a delegate and then ends the turn without
-     `TaskWait`/`TaskStop`; confirm the delegate is stopped at run end and its
-     node reads `aborted`, and that the next turn's model context contains no
-     delegate rows.
+     `TaskWait`/`TaskStop`; confirm the runtime keeps the durable turn open,
+     delivers the report, leaves the delegate running, and that the next turn's
+     model context contains no delegate rows.
   6. Prompt ten `Task` calls in one turn and one more; confirm the eleventh
      fails as a tool error naming the 10-delegate cap, and that `TaskStop`
      frees a slot so an eleventh delegation can start.
@@ -10875,10 +10884,12 @@ This test plan spec is accepted when:
 - **Steps**: 1) Start a delegate and let the parent stop calling tools while
   it still runs; confirm the durable turn stays open and the delegate is not
   aborted. 2) Let the delegate finish and confirm the parent is prompted with
-  its report without the user sending “continue”. 3) Let a `TaskWait` expire
-  while the delegate is still running and read the heartbeat the parent
-  receives. 4) `TaskList` a running delegate and confirm elapsed / last-tool
-  fields. 5) `TaskStop` and user Stop still abort. 6) Run a delegate whose
+  its report without the user sending “continue”. 3) Interrupt a `TaskWait` with new user input while the delegate is still
+  running and read the heartbeat the parent receives; the delegate keeps
+  running. 4) `TaskList` a running delegate and confirm elapsed / last-tool
+  fields. 5) `TaskStop` aborts the delegate; a user Stop ends only the parent turn,
+  leaves the delegate running, and the next prompt can `TaskList`, `TaskWait`
+  or `TaskStop` it. 6) Run a delegate whose
   document declares `maxTurns: 2` and let it pass two tool-calling turns;
   confirm the key is ignored and the delegate keeps running. 7) Start a
   delegate on another model, exhaust the parent HTTP 429 budget, and click

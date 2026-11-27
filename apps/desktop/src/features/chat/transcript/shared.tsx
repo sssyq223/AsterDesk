@@ -329,14 +329,14 @@ export const TOOL_ACTION_KEYS: Record<ToolAction, string> = {
  */
 export const LIFECYCLE_LABEL_KEYS: Record<"wait" | "list" | "stop", string> = {
   wait: "chat.subagentWaited",
-  list: "chat.subagentListed",
+  list: "chat.subagentProgressChecked",
   stop: "chat.subagentStopped",
 };
 
 /** A wait in progress is the one lifecycle row that visibly takes time. */
 export const LIFECYCLE_RUNNING_KEYS: Record<"wait" | "list" | "stop", string> = {
   wait: "chat.subagentWaiting",
-  list: "chat.subagentListing",
+  list: "chat.subagentProgressChecking",
   stop: "chat.subagentStopping",
 };
 

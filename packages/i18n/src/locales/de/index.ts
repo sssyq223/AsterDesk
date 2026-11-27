@@ -599,6 +599,8 @@ export const de = {
     "subagentWaited": "Wartete auf Subagenten",
     "subagentProgressChecking": "Fortschritt der Subagenten wird geprüft",
     "subagentProgressChecked": "Fortschritt der Subagenten geprüft",
+    "subagentProgressSummary": "Fortschritt geprüft · {{countLabel}}: {{agents}}",
+    "subagentProgressSummaryRunning": "Fortschritt wird geprüft · {{countLabel}}: {{agents}}",
     "subagentListed": "Geprüfte Subagenten",
     "subagentStopped": "Gestoppte Subagenten",
     "subagentWaiting": "Warten auf Subagenten",

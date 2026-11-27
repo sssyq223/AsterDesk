@@ -628,15 +628,6 @@ async function generateOpenAiImageWithResponses(
  */
 const MAX_RETAINED_DELEGATIONS = 100;
 /**
- * `TaskWait` blocks the turn, and the model picks the timeout, so the ceiling
- * is what bounds how long a session can look hung with no way to intervene.
- * Expiry is not a failure and does not stop the delegates (D328) — the wait
- * returns a heartbeat plus any finished reports, and the runtime delivers the
- * rest when they finish even if the parent already stopped calling tools.
- */
-const TASKWAIT_DEFAULT_TIMEOUT_SECONDS = 600;
-const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
-/**
  * A `TaskWait` result is the parent's context; like a delegate's report, it
  * must not become the context problem delegation exists to avoid.
  */
@@ -767,7 +758,7 @@ function formatDelegationHeartbeat(record: DelegationRecord): string {
 }
 
 const DELEGATION_RESUME_PROMPT =
-  "The following subagents have finished. Integrate their reports and continue the user's original task. Call TaskStop only if you have decided a still-running delegate should not continue.";
+  "The following subagents have finished. Integrate their reports and continue the user's original task. If remaining results are needed and no independent work remains, suspend with TaskWait; do not poll or narrate repeated waiting. Call TaskStop only if you have decided a still-running delegate should not continue.";
 
 /** Join delegation results into one bounded text block for the model. */
 function formatDelegationResults(
@@ -2558,6 +2549,9 @@ export class DesktopAgentRuntime {
       // Explicit graceful Stop finishes at the next assistant/tool boundary.
       // Queuing and immediate steering never set this flag.
       shouldStopAfterTurn: async (turn) => {
+        // A cancelled delegation wait is a boundary, not another model request.
+        if ((this.runCancelled || this.disposed) &&
+            turn.toolResults.some(result => result.toolName === SUBAGENT_WAIT_TOOL_NAME)) return true;
         if (this.gracefulStopRequested) {
           this.gracefulStopRequested = false;
           this.pendingAssistantDispatch = undefined;
@@ -5399,7 +5393,7 @@ export class DesktopAgentRuntime {
     );
   }
 
-  /** Abort every running delegation (user Stop, dispose, parent fatal error). */
+  /** Abort every running delegation when the session is disposed or the parent fails. */
   private abortRunningDelegations(): void {
     for (const record of this.runningDelegations()) {
       record.abort();
@@ -5428,12 +5422,6 @@ export class DesktopAgentRuntime {
         record.status !== "stopped" &&
         record.status !== "aborted",
     );
-  }
-
-  private abortDelegationsFromPreviousTurns(): void {
-    for (const record of this.runningDelegations()) {
-      if (record.startedEpoch !== this.turnEpoch) record.abort();
-    }
   }
 
   /**
@@ -5610,10 +5598,10 @@ export class DesktopAgentRuntime {
   }
 
   /**
-   * Keep the parent turn open until running delegates finish, then feed their
-   * reports back so the main agent can continue (D328). User Stop / dispose
-   * set `runCancelled` and abort the delegates instead. A parent fatal error
-   * aborts leftover delegates and returns without a resume prompt (D352).
+   * Keep the parent turn open until a delegate finishes, then feed its
+   * report back so the main agent can continue (D328). User Stop interrupts
+   * the parent wait but leaves delegates registered for later turns. Session
+   * disposal and parent fatal errors abort leftover delegates (D352).
    */
   private async resumeAfterDelegations(): Promise<void> {
     if (this.disposed || this.runCancelled || this.turnHadError) {
@@ -5634,7 +5622,7 @@ export class DesktopAgentRuntime {
       this.steeringWaitAbort = waitAbort;
       try {
         if (!this.pendingSteering.size) {
-          await this.waitForDelegations(targets, targets.length, null, waitAbort.signal);
+          await this.waitForDelegations(targets, 1, waitAbort.signal);
         }
       } finally {
         if (this.steeringWaitAbort === waitAbort) this.steeringWaitAbort = undefined;
@@ -5700,7 +5688,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_WAIT_TOOL_NAME,
       label: "Task Wait",
       description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input releases this wait without stopping delegates. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
+        "Suspend until a subagent started by Task finishes and return its report; no periodic wakeups or progress polling. `delegationIds` defaults to every running subagent and mode defaults to \"any\" (one completion); use `minCompleted` for the first N or explicit mode \"all\" for every target. Settled delegations return immediately, so reports can be re-read by id. New user input releases this wait without stopping delegates. Legacy `timeoutSeconds` is ignored; omit it. Use TaskList only when the user explicitly asks for progress.",
       parameters: Type.Object({
         delegationIds: Type.Optional(
           Type.Array(
@@ -5710,7 +5698,7 @@ export class DesktopAgentRuntime {
         ),
         mode: Type.Optional(
           Type.Union([Type.Literal("all"), Type.Literal("any")], {
-            description: "Wait for every target (all) or the first to finish (any).",
+            description: "Defaults to any: wait for the first to finish. Use all for every target.",
           }),
         ),
         minCompleted: Type.Optional(
@@ -5722,8 +5710,7 @@ export class DesktopAgentRuntime {
         timeoutSeconds: Type.Optional(
           Type.Number({
             minimum: 1,
-            maximum: TASKWAIT_MAX_TIMEOUT_SECONDS,
-            description: `Max seconds to wait; defaults to ${TASKWAIT_DEFAULT_TIMEOUT_SECONDS}.`,
+            description: "Deprecated compatibility field; ignored. Waits end on completion or interruption, never elapsed time. Omit this field.",
           }),
         ),
       }),
@@ -5733,18 +5720,12 @@ export class DesktopAgentRuntime {
           isRecord(params) && Array.isArray(params.delegationIds)
             ? params.delegationIds.map(String)
             : [];
-        const mode = isRecord(params) && params.mode === "any" ? "any" : "all";
+        const mode = isRecord(params) && params.mode === "all" ? "all" : "any";
         const minCompleted =
           isRecord(params) && typeof params.minCompleted === "number"
             ? Math.max(1, Math.floor(params.minCompleted))
             : 1;
-        const timeoutSeconds =
-          isRecord(params) && typeof params.timeoutSeconds === "number"
-            ? Math.min(
-                Math.max(1, Math.floor(params.timeoutSeconds)),
-                TASKWAIT_MAX_TIMEOUT_SECONDS,
-              )
-            : TASKWAIT_DEFAULT_TIMEOUT_SECONDS;
+        // Accept legacy timeoutSeconds without scheduling a model wakeup.
 
         const targets = ids.length
           ? ids
@@ -5753,7 +5734,7 @@ export class DesktopAgentRuntime {
           : this.runningDelegations();
         if (targets.length === 0) {
           const text = ids.length
-            ? "None of the requested delegation ids exist in this session. Call TaskList to see them."
+            ? "None of the requested delegation ids exist in this session. Use delegation ids returned by Task."
             : "No subagents are currently running.";
           return {
             content: [{ type: "text", text }],
@@ -5765,17 +5746,10 @@ export class DesktopAgentRuntime {
           mode === "all"
             ? targets.length
             : Math.min(Math.max(minCompleted, 1), targets.length);
-        const deadline = Date.now() + timeoutSeconds * 1000;
         this.beginDelegationWait(targets);
-        let timedOut = false;
         const wait = this.toolSteeringWait(signal);
         try {
-          timedOut = await this.waitForDelegations(
-            targets,
-            targetCompleted,
-            deadline,
-            wait.signal,
-          );
+          await this.waitForDelegations(targets, targetCompleted, wait.signal);
         } finally {
           wait.dispose();
           this.endDelegationWait();
@@ -5783,7 +5757,7 @@ export class DesktopAgentRuntime {
         // A settled report included in this bounded result reached the parent;
         // the idle resume must not deliver it a second time. Omitted reports
         // stay pending so the idle resume can deliver them later. Running
-        // delegates keep their shot: a timeout or early `any` convergence has
+        // delegates keep their shot: interruption or early `any` convergence has
         // not consumed it.
         const results = targets.map((record) => ({
           delegationId: record.delegationId,
@@ -5799,14 +5773,12 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
-        const interrupted = wait.signal.aborted && !signal?.aborted && this.pendingSteering.size > 0;
+        const interrupted = wait.signal.aborted;
+        const userMessage = interrupted && !signal?.aborted && this.pendingSteering.size > 0;
         const note = interrupted
-          ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a timeout or failure. Use TaskWait again when their results are needed."
-          : timedOut
-          ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
-              .filter((record) => record.status === "running")
-              .map(formatDelegationHeartbeat)
-              .join("\n")}`
+          ? userMessage
+            ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a failure. Use TaskList only if the user asks for progress, or TaskWait again when results are needed."
+            : "The wait was interrupted; no completion is implied for unfinished delegates."
           : mode === "any"
             ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
             : undefined;
@@ -5834,8 +5806,8 @@ export class DesktopAgentRuntime {
             },
           ],
           details: {
-            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
-            ...(interrupted ? { reason: "user_message" } : {}),
+            status: interrupted ? "interrupted" : "completed",
+            ...(userMessage ? { reason: "user_message" } : {}),
             ...(unknownIds.length ? { unknownIds } : {}),
             delegations: results,
           },
@@ -5845,43 +5817,35 @@ export class DesktopAgentRuntime {
   }
 
   /**
-   * Resolve once `targetCompleted` of the targets are settled, or the deadline
-   * passes, or the calling run aborts. Returns true on timeout/abort.
-   * `deadline` null waits until they settle (D328 auto-resume).
+   * Suspend until enough targets settle or the calling wait is interrupted.
+   * Completion promises and abort signals are the only wake sources; no timer.
    */
   private waitForDelegations(
     targets: DelegationRecord[],
     targetCompleted: number,
-    deadline: number | null,
     signal?: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const settledCount = () =>
       targets.filter((record) => record.status !== "running").length;
-    if (settledCount() >= targetCompleted) return Promise.resolve(false);
-    if (signal?.aborted) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
+    if (settledCount() >= targetCompleted || signal?.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
       let done = false;
-      const finish = (timedOut: boolean) => {
+      const finish = () => {
         if (done) return;
         done = true;
-        if (timer !== undefined) clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        resolve(timedOut);
+        resolve();
       };
       const check = () => {
-        if (settledCount() >= targetCompleted) finish(false);
+        if (settledCount() >= targetCompleted) finish();
       };
       for (const record of targets) {
         if (record.status === "running") {
           record.completion.then(check);
         }
       }
-      const onAbort = () => finish(true);
+      const onAbort = () => finish();
       signal?.addEventListener("abort", onAbort, { once: true });
-      const timer =
-        deadline === null
-          ? undefined
-          : setTimeout(() => finish(true), Math.max(0, deadline - Date.now()));
     });
   }
 
@@ -5891,7 +5855,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_LIST_TOOL_NAME,
       label: "Task List",
       description:
-        "List the subagents started by Task in this session with their status. Use it to check progress without waiting, or before TaskStop to choose what to stop.",
+        "Take a current snapshot of this session's subagents and their status without waiting. Use only when the user explicitly asks for progress; do not poll.",
       parameters: Type.Object({}),
       executionMode: "sequential",
       execute: async () => {
@@ -9620,7 +9584,6 @@ export class DesktopAgentRuntime {
       this.allowSilentCompletion = false;
       this.resetRunRecoveryState();
       this.turnEpoch += 1;
-      this.abortDelegationsFromPreviousTurns();
       this.currentAssistant = undefined;
       this.requestStartedAt = Date.now();
       this.turnStartedAt = this.requestStartedAt;
@@ -9676,7 +9639,6 @@ export class DesktopAgentRuntime {
     this.runCancelled = false;
     this.resetRunRecoveryState();
     this.turnEpoch += 1;
-    this.abortDelegationsFromPreviousTurns();
     this.currentAssistant = undefined;
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
@@ -9807,7 +9769,6 @@ export class DesktopAgentRuntime {
       origin.targetSessionId === this.sessionId &&
       Boolean(origin.messageId?.trim() && origin.replyToMessageId?.trim());
     this.turnEpoch += 1;
-    this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
     this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
@@ -10138,6 +10099,12 @@ export class DesktopAgentRuntime {
   }
   /** Ask pi-agent-core to stop after the current assistant/tool turn. */
   requestGracefulStop(): { requested: boolean } {
+    // No parent work is executing during delegation suspension. Stop now rather
+    // than waiting indefinitely for a child to provide the next boundary.
+    if (!this.disposed && this.agentActivity?.phase === "waiting-subagents") {
+      void this.abort();
+      return { requested: true };
+    }
     if (this.disposed || !this.agent.state.isStreaming) {
       return { requested: false };
     }
@@ -10152,7 +10119,8 @@ export class DesktopAgentRuntime {
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
     this.resolvePendingAskTools();
-    this.abortRunningDelegations();
+    // Stop only the parent run. Child tasks stay registered so a later turn
+    // can inspect or wait for their results; use TaskStop to cancel them.
     this.turnSubagentUsage = undefined;
     this.agent.abort();
     this.pendingCommands.abortAll();
@@ -10210,6 +10178,7 @@ export class DesktopAgentRuntime {
 
   getStatus(): AgentStatus {
     const { messages } = this.liveSessionContext();
+    const runningSubagents = this.runningDelegations().length;
     const contextTokens = this.contextBudget(messages).tokens;
     const contextGeneration = this.activeCompaction
       ? checkpointGeneration(this.activeCompaction.details)
@@ -10220,8 +10189,10 @@ export class DesktopAgentRuntime {
       isRunning:
         this.agent.state.isStreaming ||
         this.compactionInProgress ||
-        this.agentActivity !== undefined ||
-        (!this.turnHadError && this.runningDelegations().length > 0),
+        this.agentActivity !== undefined,
+      // Subagents outlive a stopped parent turn without keeping the session
+      // busy: a later turn must be able to list, wait for or stop them.
+      ...(runningSubagents > 0 ? { runningSubagents } : {}),
       currentTurnId: this.turnId,
       ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       modelId: this.provider.modelId,
