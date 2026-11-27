@@ -109,7 +109,14 @@ export function AppShell() {
   const workPanelToggle = (
     <TooltipButton
       type="button"
-      className="app-work-panel-toggle no-drag"
+      // Closing slides the toggle with the dock, out from under a pointer that
+      // has not moved. Chromium keeps :hover on the old hit target until the
+      // next mouse event, so the hover wash would stay under the cursor for
+      // the whole exit. Mark the departure and suppress the wash.
+      className={cx(
+        "app-work-panel-toggle no-drag",
+        workPanelExiting && "is-yielding",
+      )}
       tooltip={workPanelToggleTooltip}
       ariaLabel={workPanelToggleTooltip}
       aria-pressed={presentedWorkPanelOpen}

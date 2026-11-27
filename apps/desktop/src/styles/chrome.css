@@ -549,6 +549,14 @@
   color: var(--ds-text-primary);
 }
 
+/* The toggle rides the dock edge on its way out, so the pointer stops
+   being over it the moment the exit starts. Chromium keeps `:hover` on
+   the old hit target until the next mouse event, which would hold the
+   hover wash for the whole animation. Drop it with the dock instead. */
+.app-work-panel-toggle.is-yielding:hover:not(:disabled) {
+  background: transparent;
+}
+
 .conversation-topbar .ct-icon-btn:active:not(:disabled),
 .app-work-panel-toggle:active:not(:disabled),
 .main-titlebar .title-nav-btn:active:not(:disabled),

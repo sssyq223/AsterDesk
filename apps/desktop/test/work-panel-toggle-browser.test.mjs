@@ -594,6 +594,15 @@ const windowCloseWiring = async () => {
   return true;
 };
 
+// The toggle slides out from under a pointer that never moved. Chromium holds
+// :hover on the old hit target until the next mouse event, so the hover wash
+// has to leave with the dock rather than when the pointer catches up.
+const hoverWashSample = () => {
+  const t = toggleNow();
+  if (!t) return null;
+  return { bg: getComputedStyle(t).backgroundColor, hover: t.matches(":hover"), dock: !!dockNow() };
+};
+
 const closeWithTrace = async ({ platform }) => {
   const trace = [];
   toggleNow().click();
@@ -719,7 +728,7 @@ window.fixture = {
   mount, closedChecks, tooltipChecks, tooltipGone, togglePoint, awayPoint,
   openViaToggle, openChecks, waitForClosed, makeTab, tabCloseChecks, maximizeViaClick, maximizedChecks,
   restoreViaClick, dragStart, afterResize, hideWhileMaximized, reopenSplitChecks, windowCloseWiring,
-  focusInfo, focusRingChecks, keyboardOpenChecks, widthSweepChecks, narrowChecks, closeWithTrace, result,
+  focusInfo, focusRingChecks, keyboardOpenChecks, widthSweepChecks, narrowChecks, closeWithTrace, hoverWashSample, result,
 };
 `;
 
@@ -928,7 +937,25 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
     await phase('makeTab');
     await phase('tabCloseChecks');
     const openPoint = await phase('togglePoint');
-    await clickAt(openPoint);
+    // Point at the toggle and click, then hold still. The toggle rides the
+    // dock edge out from under the cursor, so any hover wash left on it is
+    // washed-out state the user watches for the whole exit animation.
+    await mouseTo(openPoint);
+    await mousePress(openPoint);
+    await mouseRelease(openPoint);
+    {
+      const washed = [];
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 1800) {
+        const state = await phase('hoverWashSample');
+        if (!state) break;
+        if (state.hover && state.bg !== 'rgba(0, 0, 0, 0)') washed.push(state);
+        if (!state.dock) break;
+      }
+      assert.deepEqual(washed, [],
+        'the hover wash leaves with the dock while the pointer stays still: '
+          + JSON.stringify(washed.slice(0, 3)));
+    }
     await phase('waitForClosed');
     await clickAt(await phase('togglePoint'));
     await phase('openChecks', { platform: 'win32' });
