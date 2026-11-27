@@ -5652,8 +5652,46 @@ export class DesktopAgentRuntime {
     // Mark only after the wake turn is accepted. A prompt rejected as
     // `AGENT_BUSY` used to leave the report flagged as delivered while no
     // turn ever received it, so it was dropped for good.
-    await this.prompt(text);
+    const wakeTurnId = await this.beginWakeTurn();
+    try {
+      await this.prompt(text, undefined, wakeTurnId);
+    } finally {
+      if (wakeTurnId) await this.endWakeTurn(wakeTurnId, this.runCancelled);
+    }
     for (const entry of unclaimed) entry.reportDelivered = true;
+  }
+
+  /**
+   * Open the durable row for a turn this process starts on its own. A wake
+   * runs exactly like a user turn, but nothing above asked for it, so it had
+   * no row and its messages were written with no turn id: the transcript
+   * could not attribute them, and usage never reached the turn ledger.
+   */
+  private async beginWakeTurn(): Promise<string | undefined> {
+    try {
+      const begun = await this.host.call<{ turnId?: string }>("session.beginTurn", {
+        sessionId: this.sessionId,
+        providerId: this.provider.id,
+        modelId: this.provider.modelId,
+      });
+      const turnId = String(begun?.turnId ?? "").trim();
+      return turnId || undefined;
+    } catch {
+      // A host without a turn ledger keeps the previous fallback id.
+      return undefined;
+    }
+  }
+
+  /** Close a wake turn: nothing else knows this row exists. */
+  private async endWakeTurn(turnId: string, cancelled: boolean): Promise<void> {
+    try {
+      await this.host.call("session.endTurn", {
+        turnId,
+        status: cancelled ? "aborted" : "completed",
+      });
+    } catch {
+      // Best effort: a turn row left open is worse, but never fail the wake.
+    }
   }
 
   /** Settled delegates whose report no turn has consumed yet. */

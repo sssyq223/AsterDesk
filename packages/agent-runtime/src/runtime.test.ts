@@ -9518,7 +9518,15 @@ describe("DesktopAgentRuntime subagents", () => {
   });
 
   it("still delivers a survivor's report after its turn was stopped", async () => {
-    const runtime = createRuntime({ subagents: [explorer] });
+    const calls: Array<{ method: string; params: any }> = [];
+    const host = {
+      call: vi.fn(async (method: string, params: any) => {
+        calls.push({ method, params });
+        return method === "session.beginTurn" ? { turnId: "turn-wake" } : undefined;
+      }),
+      onNotification: vi.fn(() => () => {}),
+    };
+    const runtime = createRuntime({ subagents: [explorer], host: host as never });
     subagentRuns.calls.length = 0;
     subagentRuns.instances.length = 0;
     subagentRuns.deferred = true;
@@ -9555,6 +9563,19 @@ describe("DesktopAgentRuntime subagents", () => {
       (prompt.mock.calls as unknown as unknown[][])[0]?.[0] ?? "",
     );
     expect(delivered).toContain("src/app.ts:12 misses the null check.");
+
+    // The wake is a real turn, so it needs a real row: started with an id
+    // invented in this process, its messages were stored under no turn and
+    // nothing ever closed it.
+    expect(calls.map((entry) => entry.method)).toContain("session.beginTurn");
+    expect(calls.find((entry) => entry.method === "session.beginTurn")?.params)
+      .toMatchObject({ sessionId: expect.any(String) });
+    await vi.waitFor(() => {
+      expect(calls.map((entry) => entry.method)).toContain("session.endTurn");
+    });
+    expect(calls.find((entry) => entry.method === "session.endTurn")?.params)
+      .toMatchObject({ turnId: "turn-wake" });
+    expect((runtime as any).turnId).toBe("turn-wake");
 
     subagentRuns.deferred = false;
     await runtime.dispose();
