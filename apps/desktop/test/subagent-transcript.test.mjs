@@ -412,7 +412,7 @@ test("the delegation card keeps inset from its tile and stays live off the tail 
   // Parent Read/Grep/thinking after a Task fan-out is a later activity part, so
   // the card is not the turn's live tail while its delegates are still running.
   assert.match(transcriptSource, /const topologyLive = hasSubagentTopology && subagentSummary\.running > 0/);
-  assert.match(transcriptSource, /const live =\s*topologyLive \|\|\s*toolIsLive \|\|\s*hostedSearchIsLive \|\|\s*thinkingIsLive \|\|\s*\(!responseStarted && isActive && !thinkingHasAnswerText\)/);
+  assert.match(transcriptSource, /const live =\s*topologyLive \|\|\s*toolIsLive \|\|\s*hostedSearchIsLive \|\|\s*thinkingIsLive \|\|\s*\(!responseStarted && isActive && !thinkingHasAnswerText &&\s*!items\.some\(\(item\) => item\.kind === "tool"\)\)/);
   assert.match(transcriptSource, /delegationTimingBounds\(delegateItems, delegationTimings\)/);
   assert.match(
     messagesCss,
