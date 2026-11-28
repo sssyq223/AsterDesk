@@ -113,6 +113,18 @@ test("subagent headers state the outcome once, with one settled fraction and ela
       assert.ok(stopHeader.includes("已停止子智能体"), stopHeader);
     }
     const pendingWait = { ...roster, toolStatus: "running", status: "streaming" };
+    // Stopping a turn aborts the wait that held it open. The runtime reports
+    // that as an interrupted result, which is not an answer to a status
+    // question: it belongs with the pending waits, not in the row list.
+    const interruptedWait = { ...roster, toolResult: { details: {
+      status: "interrupted",
+      delegations: [{ delegationId: "one", agent: "fixer", status: "aborted" }],
+    } } };
+    for (const isActive of [false, true]) {
+      const dropped = renderLifecycle(interruptedWait, isActive);
+      assert.equal(dropped, "", "an interrupted TaskWait leaves no activity row");
+      assert.doesNotMatch(dropped, /已查询子智能体状态/);
+    }
     assert.equal(renderLifecycle(pendingWait, true), "", "pending TaskWait has no duplicate gray activity row");
     const oneAgentQuery = { ...roster, toolName: "TaskList", toolResult: { details: { delegations: [
       { delegationId: "one", agent: "fixer", status: "completed" },

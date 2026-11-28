@@ -38,6 +38,7 @@ import {
   collectDelegationTimings,
   delegationTimingBounds,
   isDelegationActivityItem,
+  interruptedWait,
   lifecycleKindOf,
   summarizeSubagentActivity,
   type SubagentOutcome,
@@ -355,11 +356,14 @@ export const ActivityGroup = memo(function ActivityGroup({
   // treatment inside the group -- never whether the reasoning text exists at
   // all. Blank frames are dropped in both modes.
   const items = useMemo(
-    // Pending waits are represented solely by the purple runtime indicator.
+    // Unsettled and interrupted waits are represented solely by the purple
+    // runtime indicator: a Stop ends the wait that was holding the turn open,
+    // and a row reporting that abort would read as an inquiry nobody made.
     // Keep settled waits, real Task topology, and unrelated tools in mixed batches.
     () => rawItems.filter(item =>
       !(item.kind === "tool" && lifecycleKindOf(item.message) === "wait" &&
-        (item.message.toolStatus === "running" ||
+        (interruptedWait(item.message) ||
+          item.message.toolStatus === "running" ||
           (!item.message.toolStatus && item.message.status === "streaming" && !item.message.toolCompletedAt))) &&
       (item.kind !== "thinking" || Boolean(thinkingText(item.message).trim()))),
     [rawItems],

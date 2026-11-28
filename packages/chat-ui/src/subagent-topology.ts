@@ -137,6 +137,20 @@ export function delegationRosterOutcome(roster: readonly DelegationRosterEntry[]
   if (roster.some(entry => entry.status === "running")) return "running";
   return roster.find(entry => entry.status === "failed" || entry.status === "denied")?.status ?? roster.find(entry => entry.status !== "completed")?.status ?? "completed";
 }
+/**
+ * A wait the runtime interrupted instead of letting it settle on its own.
+ *
+ * Stopping a turn aborts the wait that was holding the turn open, and the
+ * runtime still has to hand the model a result, so it reports the wait as
+ * `interrupted`. That is a cancelled wait, not an answer to a question about
+ * the delegates: it belongs with the pending waits the purple indicator owns,
+ * otherwise a Stop leaves behind a row claiming an inquiry nobody made.
+ */
+export function interruptedWait(message: DelegationMessage): boolean {
+  if (lifecycleKindOf(message) !== "wait") return false;
+  const payload = delegationPayload(message);
+  return payload?.status === "interrupted";
+}
 export function lifecycleKindOf(message: DelegationMessage): DelegationLifecycleKind | null { return delegationLifecycleKind(message.toolName); }
 export function subagentOutcome(message: DelegationMessage, known?: ReadonlyMap<string, SubagentOutcome>): SubagentOutcome {
   const payload = delegationPayload(message), id = payload?.delegationId;
