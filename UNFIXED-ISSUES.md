@@ -7,6 +7,16 @@
 
 ---
 
+## 本轮记录：浏览器页面留在面板之上（串会话 / 串子智能体面板）—— 已修复，待实测
+
+- 分支：`fix/browser-guest-surface-leak`（自 main `f71551c20` 迁出），修复提交 `2260026c9`。
+- 现象：右侧工作面板的浏览器已不在前台（切到子智能体面板，或切到另一个会话的标签），SillyTavern 页面仍画在最上层，而且位置仍是旧矩形（右侧与下方留白）。用标签上的 × 关闭才能让它消失。
+- 根因一：工作面板隐藏插件视图时**不销毁**它（返回的标签要保留页面），隐藏走 `pluginViews.setVisible(false)`；但这条调用被 `plugin-ui-ipc` 的所有权守卫 `!ownsChromeSession(...)` 提前 `return` 吞掉。`BrowserHost.disposeTab()` 会把 `chromeTabId` 清成 `null` 却保留 `chromeSessionId`，此后任何 `（会话, 标签)` 都匹配不上，表面**永远**不会 detach → `chrome` 不清 → 客人继续可见。
+- 根因二：`hole`（网页在插件视图内的矩形）在该表面离开或换成别的插件时不清空；同一插件视图重新挂上时会先按旧矩形把页面画一次。
+- 修复：① 没有任何会话/标签仍占着 chrome 时，隐藏必须照常 detach（新增 `hasChromeOwner()`）；② 丢了标签 id 的 chrome 仍归其会话所有，该会话自己的隐藏仍能把它撤下；③ 表面离开或换插件时清 `hole`。
+- 验证：新增 `apps/desktop/test/browser-guest-surface.test.mjs`（5 条）；三处反向验证各自能让对应测试变红；桌面定向 271 通过；全量 4305 条中 11 条失败与 main 基线的 12 条为同一批既存失败（main 多出的 `subagent prose fills its resized dock` 为偶发），**零新增失败**；`typecheck`、`docs:check`、`architecture`、`policy-sync` 均通过。
+- 未采用：`BrowserHost.setGuestVisible` 再加一层表面校验——`guestBounds()` 已要求 `chrome.visible` 且 `holePluginId` 与插件匹配，该层冗余，反向验证无法失败，按死代码规则未加入。
+
 ## 本轮记录（2026-11-28）：Stop 后回合不结算——已修复并合入 main
 
 - 合入：main `94f4fa1f3`（`fix(runtime): merge the stopped-turn settlement and delegate card fix`），来源分支 `fix/turn-settles-before-next-prompt`（`fa6af365e`）已推送；该分支、对应工作树与远端分支均已删除。
