@@ -569,6 +569,13 @@ export function useTranscriptScroll({
     cancelFollowScroll();
     pinnedRef.current = true;
     setShowJump(false);
+    // A freshly mounted pane lands here, not in the reveal branch below: the
+    // visibility ref starts at its current value, so `becameVisible` never fires
+    // for the first layout. The composer publishes its dock height from its own
+    // layout effect, which runs after this one, so without this the first frame
+    // reserves the previous session's height (a running session's dock is taller)
+    // and the tail is measured against the wrong box before it settles.
+    syncComposerDockHeightFromDom();
     scrollToBottom();
   }, [cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom]);
 
