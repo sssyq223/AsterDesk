@@ -11,6 +11,7 @@ import {
   type FsChatRefProjectRoot,
   type FsChatRefResolveResult,
   type ProjectGroupRecord,
+  type SessionTouchedPath,
 } from "@asterdesk/shared";
 import {
   loadComposerTemplates,
@@ -18,6 +19,7 @@ import {
 } from "@asterdesk/agent-runtime";
 import { cloneGitRepository } from "../git-clone";
 import { readGitProjectDetails } from "../git-project";
+import { collectSessionWorkspaceEvidence } from "../session-workspace-evidence";
 import {
   importComposerFiles,
   saveComposerPasteFiles,
@@ -366,6 +368,39 @@ export function registerWorkspaceIpc({
     // slow poll to notice them.
     gitWatcher.watch(projectPath);
     return readGitProjectDetails(projectPath);
+  });
+  // The composer chip asks where this conversation is working. Deliberately not
+  // routed through managedProjectPath: a session launched from C:\ routinely
+  // writes into repositories elsewhere, and those paths are not registered
+  // projects. The renderer only sends paths that loaded history already proved
+  // were written, so the set stays small and bounded.
+  //
+  // The field is `touched`, not a list of paths to act on: these are evidence
+  // of what history already did, never instructions for a filesystem write.
+  // Attachment import must keep going through a picker token, and main's own
+  // path input stays reserved for that forbidden shape.
+  handle(IPC.invoke.sessionWorkspaceEvidence, async (input: {
+    touched?: unknown;
+    startupPath?: unknown;
+  } = {}) => {
+    const touched = Array.isArray(input.touched) ? input.touched : [];
+    const entries: SessionTouchedPath[] = [];
+    for (const value of touched) {
+      if (typeof value !== "object" || value === null) continue;
+      const record = value as { path?: unknown; additions?: unknown; deletions?: unknown };
+      if (typeof record.path !== "string" || !record.path) continue;
+      entries.push({
+        path: record.path,
+        additions: typeof record.additions === "number" && record.additions >= 0 ? record.additions : 0,
+        deletions: typeof record.deletions === "number" && record.deletions >= 0 ? record.deletions : 0,
+      });
+      // A defensive cap: a pathological session must not turn one chip render
+      // into thousands of filesystem probes.
+      if (entries.length >= 500) break;
+    }
+    return collectSessionWorkspaceEvidence(entries, {
+      startupPath: typeof input.startupPath === "string" && input.startupPath ? input.startupPath : undefined,
+    });
   });
   handle(IPC.invoke.projectOpen, async () => {
     if (!host) throw new Error("host unavailable");

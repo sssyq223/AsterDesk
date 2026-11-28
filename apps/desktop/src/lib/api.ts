@@ -81,6 +81,7 @@ import type {
   ProjectMemoryEntry,
   ProjectWorkspace,
   GitProjectDetails,
+  SessionWorkspaceEvidence,
   PullRequestSummary,
   ScheduledTask,
   ProviderCreateInput,
@@ -660,6 +661,10 @@ export const api = {
     invoke<{ ok: boolean; path: string }>(IPC.invoke.projectOpenFolder, path),
   projectGitDetails: (path: string) =>
     invoke<GitProjectDetails>(IPC.invoke.projectGitDetails, { path }),
+  sessionWorkspaceEvidence: (input: {
+    touched: { path: string; additions: number; deletions: number }[];
+    startupPath?: string;
+  }) => invoke<SessionWorkspaceEvidence>(IPC.invoke.sessionWorkspaceEvidence, input),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
   moveSessionProject: (sessionId: string, projectPath: string) =>

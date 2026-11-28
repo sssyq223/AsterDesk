@@ -118,6 +118,7 @@ export const IPC = {
     sessionOpenScratchPath: "asterdesk/session/openScratchPath",
     projectOpenFolder: "asterdesk/project/openFolder",
     projectGitDetails: "asterdesk/project/gitDetails",
+    sessionWorkspaceEvidence: "asterdesk/session/workspaceEvidence",
     settingsGet: "asterdesk/settings/get",
     sidebarPreferencesLoad: "asterdesk/sidebarPreferences/load",
     sidebarPreferencesSave: "asterdesk/sidebarPreferences/save",

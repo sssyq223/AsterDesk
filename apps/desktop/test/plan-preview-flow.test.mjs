@@ -47,6 +47,7 @@ const { registerWorkspaceIpc } = load('../electron/main/ipc/workspace-ipc.ts', {
   '../safe-open-external': {}, '../chat-ref-resolve': {}, '../session-file-preview': preview,
   '../session-link-recovery': { createSessionLinkRecovery: () => () => {} }, '../fs-index': {},
   '../workspace-roots': { projectFolderPaths: () => [] }, '../browser-host': {},
+  '../session-workspace-evidence': {},
   '../git-watch': { GitProjectWatcher: class {} },
 });
 

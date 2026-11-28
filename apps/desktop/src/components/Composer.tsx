@@ -652,6 +652,8 @@ export function Composer({
           />
           <ComposerToolbar
             assistantSimple={Boolean(assistant)}
+            sessionMessages={liveMessages}
+            workspacePath={workspacePath}
             t={t}
             mode={mode}
             planningLive={planningLive}

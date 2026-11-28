@@ -361,6 +361,300 @@
   letter-spacing: var(--tracking-wide);
 }
 
+/* ==========================================================================
+   Composer worktree chip — which worktree this conversation is editing.
+
+   The popover deliberately reuses the `.composer-changes-popover` metrics
+   (340px, `6px 2px 8px 10px`, radius-md, shadow-dialog, translateY(4px) → 0)
+   so both composer popovers read as one family. The two deliberate departures
+   are documented at their rules.
+   ========================================================================== */
+.composer-worktree {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.composer-worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 210px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* The trigger gets its own fill, so the pointer never rests on invisible chrome
+ * while the popover is open. Same reasoning as the compact changes summary. */
+.composer-worktree:hover .composer-worktree-chip,
+.composer-worktree:focus-within .composer-worktree-chip,
+.composer-worktree.is-open .composer-worktree-chip {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-worktree-chip.is-faint {
+  color: var(--ds-text-faint);
+}
+
+.composer-worktree-chip.is-broken {
+  color: var(--ds-error);
+}
+
+.composer-worktree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* `+N` counts the *other* worktrees this session touched. It carries no unit on
+ * purpose: "2 repositories" would claim two are being edited at once, which is
+ * a stronger and different statement from having written into two. */
+.composer-worktree-more {
+  flex: none;
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-wide);
+}
+
+.composer-worktree-caret {
+  flex: none;
+  opacity: 0.55;
+}
+
+.composer-worktree-popover {
+  position: absolute;
+  bottom: 100%;
+  /* Departure 1: the changes popover centres itself with `left: 50%` because its
+   * trigger is a centred pill. This chip sits at the left edge of the toolbar,
+   * so centring a 340px panel would push it off screen. Metrics stay identical. */
+  left: -8px;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  /* The 8px bottom gap is padding, not an offset, for the same reason as the
+   * changes popover: an offset leaves a dead strip that closes the panel before
+   * the pointer arrives. */
+  padding: 6px 2px 8px 10px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-raised);
+  box-shadow: var(--ds-shadow-dialog);
+  transform: translateY(4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+
+.composer-worktree:hover .composer-worktree-popover,
+.composer-worktree:focus-within .composer-worktree-popover,
+.composer-worktree-popover:hover,
+.composer-worktree.is-open .composer-worktree-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.composer-worktree-label {
+  display: block;
+  padding: 2px 12px 3px 2px;
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-compact);
+  letter-spacing: var(--tracking-wide);
+}
+
+/* Departure 2: the section break is a 1px rule rather than nested padding, so
+ * surfaces stay divider-free in the D297 sense while still being separated. */
+.composer-worktree-label.is-separated {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.composer-worktree-current {
+  padding: 0 12px 8px 2px;
+}
+
+.composer-worktree-current-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.composer-worktree-branch {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--tracking-wide);
+}
+
+/* `--leading-body` (17.4px) rather than anything shorter: this element carries
+ * `overflow: hidden` for the ellipsis, and a line box shorter than the glyph
+ * content box clips descenders instead of merely tightening the row. */
+.composer-worktree-path {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-body);
+}
+
+.composer-worktree-path.is-broken {
+  color: var(--ds-error);
+}
+
+.composer-worktree-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+}
+
+/* Same shared-track grid as the changes popover: one track set for the list, so
+ * the add column lands on one x across rows with and without the separator. */
+.composer-worktree-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content max-content;
+  column-gap: 8px;
+  /* Stated here, not inherited: `1lh` resolves against this element's own font
+   * size, and inheriting 16px turned the five-row cap into six rows. */
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  max-height: calc(5 * (1lh + 8px));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  list-style: none;
+}
+
+/* Scrolls, but never draws a bar. */
+.composer-worktree-list::-webkit-scrollbar {
+  display: none;
+}
+
+.composer-worktree-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  /* baseline, not center: mono digits and sans names sit in glyph boxes that
+   * differ by ~2px at this size, and centring makes the capsules drift. */
+  align-items: baseline;
+  padding: 3px;
+  border-radius: var(--radius-xs);
+}
+
+.composer-worktree-row:hover {
+  background: var(--ds-bg-hover);
+}
+
+.composer-worktree-row > * {
+  padding: 0;
+}
+
+.composer-worktree-mark {
+  grid-column: 1;
+  min-width: 26px;
+  color: var(--ds-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-wide);
+}
+
+.composer-worktree-row-name {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+}
+
+.composer-worktree-row > .diff-count-add {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.composer-worktree-row > .diff-count-del {
+  grid-column: 4;
+  justify-self: end;
+}
+
+.composer-worktree-meta > .diff-count-add,
+.composer-worktree-meta > .diff-count-del {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-wide);
+}
+
+.composer-worktree-meta > .diff-count-add {
+  background: var(--ds-diff-add-bg);
+  color: var(--ds-success);
+}
+
+.composer-worktree-meta > .diff-count-del {
+  background: var(--ds-diff-del-bg);
+  color: var(--ds-error);
+}
+
+/* A footnote, always one line: it sits under the list and a wrapped second line
+ * would push the popover past the rows it is anchored to. */
+.composer-worktree-note {
+  margin: 4px 0 0;
+  padding: 6px 4px 0;
+  border-top: 1px solid var(--ds-border-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-compact);
+}
+
+.composer-worktree-note-path {
+  font-family: var(--font-mono);
+  letter-spacing: var(--tracking-wide);
+}
+
 /* Asktool uses the same decision surface as Plan and Goal approval: it is
  * mounted in the transparent composer dock, so it paints the composer plate
  * with its shadow rather than the in-flow `--ds-tile` wash (03-permission-ux

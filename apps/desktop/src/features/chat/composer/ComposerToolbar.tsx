@@ -11,6 +11,7 @@ import type { AppState } from "../../../stores/app-store";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
 import { TooltipButton } from "../../../components/ui";
+import { ComposerWorktreeChip } from "./ComposerWorktreeChip";
 import {
   IconArrowUp,
   IconCheck,
@@ -64,6 +65,11 @@ export type ComposerToolbarProps = {
   hasDraftContent: boolean;
   abort: AppState["abort"];
   submit: () => Promise<void>;
+  /** Loaded session history, used to derive which worktree is being edited.
+   * Absent before history loads, which is a legitimate state, not an error. */
+  sessionMessages?: AppState["messages"];
+  /** Launch directory of the session. */
+  workspacePath?: string;
 };
 
 /** Composer controls: permission, model, enhancement, and send/stop. */
@@ -98,6 +104,8 @@ export function ComposerToolbar({
   hasDraftContent,
   abort,
   submit,
+  sessionMessages = [],
+  workspacePath,
   assistantSimple = false,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
@@ -140,6 +148,10 @@ export function ComposerToolbar({
             </svg>
           </TooltipButton>
         </div>
+        {/* Sits between the attach button and the permission chip because all
+            three answer one question — what came in with this session, where
+            the work is happening, and how far the agent may go. */}
+        <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
         {!assistantSimple ? <AnchoredMenu
           className="composer-permission"
           open={permissionOpen}

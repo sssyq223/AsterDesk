@@ -129,6 +129,45 @@ export type GitProjectDetails = {
   workspace: GitProjectWorkspace;
 };
 
+/** A path that this session wrote to, as reported by loaded history. */
+export type SessionTouchedPath = {
+  /** Absolute path of the changed file. */
+  path: string;
+  additions: number;
+  deletions: number;
+};
+/**
+ * A worktree this conversation actually wrote into.
+ *
+ * Ordered by recency, so index 0 is what the composer chip shows collapsed.
+ * The repository's other worktrees are absent on purpose: the chip answers
+ * "what is this session working on", not "what exists in this repository".
+ */
+export type SessionWorktreeEvidence = {
+  path: string;
+  /** Main checkout, used to group worktrees that belong to one repository. */
+  repoRoot: string;
+  branch?: string;
+  head?: string;
+  detached?: boolean;
+  /** False once the directory is gone; the chip then shows a stale state. */
+  present: boolean;
+  files: number;
+  additions: number;
+  deletions: number;
+};
+
+export type SessionWorkspaceEvidence = {
+  startupPath?: string;
+  /** How the launch directory relates to Git. `unknown` means it was not sent. */
+  /** Root of the worktree the session was launched from, when it is in a repo. */
+  startupWorktreePath?: string;
+  startupBranch?: string;
+  startupHead?: string;
+  startupKind: "project" | "worktree" | "non-project" | "missing" | "unknown";
+  worktrees: SessionWorktreeEvidence[];
+};
+
 /**
  * `authKind` for a provider row whose credential is a vendor-account OAuth
  * login rather than a pasted API key. Shared so main, the sidecar runtime and
