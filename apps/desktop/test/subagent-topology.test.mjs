@@ -517,3 +517,48 @@ test("settled Task snapshots outrank stale lifecycle polling during a parallel f
   // History reconstruction must preserve success, rather than infer abortion.
   assert.equal(collectDelegationStatuses(items, { turnLive: false }).get("first"), "completed");
 });
+
+// A rejected `Task` is rejected before the delegate runtime is reached. It is a
+// tool row that failed, so it keeps its own activity row; folding it into the
+// subagent card made one rejected attempt read as a delegate that failed.
+test("a rejected Task call keeps its own row instead of joining the delegation card", async () => {
+  const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
+  const at = "2026-08-10T00:00:00.000Z";
+  const rejected = {
+    id: "rejected",
+    role: "tool",
+    content: "",
+    createdAt: at,
+    toolName: "Task",
+    toolStatus: "error",
+    toolResult: {
+      content: [
+        {
+          type: "text",
+          text: 'Validation failed for tool "Task":\n  - agent: must have required properties agent',
+        },
+      ],
+      details: {},
+    },
+  };
+  const { entries } = buildTranscriptEntries([
+    { id: "u1", role: "user", content: "go", createdAt: at },
+    rejected,
+    task("spawned", "success", "completed").message,
+  ]);
+  const turn = entries.find((entry) => entry.kind === "assistant-turn");
+  const activities = turn.parts.filter((part) => part.kind === "activity");
+  assert.equal(
+    activities.length,
+    2,
+    "the rejected call must not share the delegation card's group",
+  );
+  assert.deepEqual(
+    activities[0].items.map((item) => item.message.id),
+    ["rejected"],
+  );
+  assert.deepEqual(
+    activities[1].items.map((item) => item.message.id),
+    ["spawned"],
+  );
+});

@@ -6,6 +6,7 @@ import type {
 } from "@asterdesk/shared";
 import { hostedSearchRounds } from "@asterdesk/shared";
 import { isDelegationStartTool } from "./tool-display";
+import { isDelegationActivityItem } from "@asterdesk/chat-ui/transcript";
 
 export type AssistantActivityItem =
   | { kind: "thinking"; message: UiMessage }
@@ -88,9 +89,12 @@ function isVisibleMessage(message: UiMessage): boolean {
 }
 
 /** A `Task` start call belongs on the delegation card; parent thinking, workspace
- * tools, and lifecycle rows (TaskWait/TaskList/TaskStop) do not (D319). */
+ * tools, and lifecycle rows (TaskWait/TaskList/TaskStop) do not (D319).
+ * A call the runtime rejected never spawned a delegate at all, so it is an
+ * ordinary failed tool row: folding it into the card painted it as subagent
+ * work and made one rejected attempt look like a delegate that failed. */
 function isDelegationStartActivity(item: AssistantActivityItem): boolean {
-  return item.kind === "tool" && isDelegationStartTool(item.message.toolName);
+  return item.kind === "tool" && isDelegationActivityItem(item);
 }
 
 /** Delegate rows grouped by the `Task` call that produced them, chains merged. */
