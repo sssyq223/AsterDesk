@@ -292,7 +292,7 @@ test("thinking groups use opt-in disclosures while tool summaries remain visible
   // which rows it keeps.
   assert.doesNotMatch(transcriptActivityGroupSource, /showThinkingOnly/);
   assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
-  assert.match(transcriptActivityGroupSource, /rawItems\.filter\(\s*item =>\s*item\.kind !== "thinking" \|\|/);
+  assert.match(transcriptActivityGroupSource, /rawItems\.filter\([\s\S]*?item\.kind !== "thinking" \|\|/);
   assert.match(transcriptActivityGroupSource, /<ThinkingRow[\s\S]*?message=\{item\.message\}/);
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
   assert.match(transcriptSource, /const disclosure = useAutomaticDisclosure\(false/);

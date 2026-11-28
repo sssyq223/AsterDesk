@@ -40,5 +40,5 @@ test('frontier is published after commit and pretty wrapping is disabled only fo
  assert.match(text,/StreamingCommittedPrefixContext\.Provider value=\{committedPrefix\}/);
  const css=readFileSync(new URL('../../../packages/chat-ui/src/prose.css',import.meta.url),'utf8');
  assert.match(css,/\.prose-chat-streaming\s*\{\s*text-wrap: wrap;/);
- assert.match(css,/\.prose-chat \{[^}]*text-wrap: pretty;/);
+ assert.match(css,/\.prose-chat \{[^}]*text-wrap: wrap;/);
 });

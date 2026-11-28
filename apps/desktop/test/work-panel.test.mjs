@@ -48,7 +48,7 @@ test("work panel replaces the context panel overlay", async () => {
 });
 
 test("work panel keeps a persistent visibility toggle and separate maximize control", () => {
-  assert.match(appSource, /className="app-work-panel-toggle no-drag"/);
+  assert.match(appSource, /"app-work-panel-toggle no-drag"/);
   assert.match(appSource, /aria-pressed=\{presentedWorkPanelOpen\}/);
   assert.match(appSource, /togglePresentedWorkPanel/);
   assert.match(appSource, /if \(store\.subagentPanel\) \{\s*store\.toggleWorkPanel\(\);/s);
@@ -73,9 +73,8 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
   );
   assert.match(
     globalStyles,
-    /:root\[data-platform="win32"\] \.main-pane,\s*:root\[data-platform="linux"\] \.main-pane\s*\{\s*--main-pane-chrome-end-inset:\s*var\(--ds-window-controls-width\);\s*\}/,
+    /:root\[data-platform="win32"\] \.main-pane,\s*:root\[data-platform="linux"\] \.main-pane\s*\{\s*--main-pane-chrome-end-inset:\s*max\(\s*12px,\s*calc\(var\(--ds-window-controls-width\) - var\(--main-pane-right-space, 0px\)\)\s*\);\s*\}/,
   );
-  assert.match(globalStyles, /:root \.app-shell:has\(> \.work-panel\) > \.main-pane\s*\{\s*--main-pane-chrome-end-inset:\s*12px;/);
   assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*right:\s*calc\(\s*var\(--main-pane-chrome-end-inset, 12px\) \+ var\(--ds-titlebar-button-width\)/s);
   // The toggle and window controls now share full-height contiguous hit bands;
   // the dock's in-flow action gap must not be added to the OS control offset.

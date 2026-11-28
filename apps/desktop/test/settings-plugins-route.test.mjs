@@ -57,6 +57,7 @@ function hooks() {
         if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
         return [slots[i], (next) => { slots[i] = typeof next === "function" ? next(slots[i]) : next; }];
       },
+      useLayoutEffect: noop,
       useEffect(effect, deps) {
         const i = cursor++;
         if (!slots[i] || deps.some((value, j) => !Object.is(value, slots[i][j]))) pending.push(effect);

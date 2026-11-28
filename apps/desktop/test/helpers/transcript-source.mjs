@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const desktopSourceRoot = fileURLToPath(new URL("../../src/", import.meta.url));
 const transcriptRoot = join(desktopSourceRoot, "features/chat/transcript");
-const sharedTranscriptPaths = ["transcript.tsx", "tool-action-icon.tsx"].map((name) =>
+const sharedTranscriptPaths = ["transcript.tsx", "thinking-row.tsx", "tool-action-icon.tsx"].map((name) =>
   fileURLToPath(new URL(`../../../../packages/chat-ui/src/${name}`, import.meta.url)),
 );
 
