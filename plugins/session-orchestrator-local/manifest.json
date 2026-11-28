@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "pi.session-orchestrator",
   "name": "Session Orchestrator (AsterDesk local)",
-  "version": "0.7.2-asterdesk.4",
+  "version": "0.7.2-asterdesk.5",
   "description": "Coordinate durable PI-Desktop sessions with pull-first results, opt-in notifications and verified safe-pause outcomes.",
   "i18n": {
     "en": {
@@ -64,6 +64,11 @@
               "type": "string",
               "maxLength": 512,
               "description": "For spawn only: configured provider/model key, model ID, alias, family/name, or reasoning capability intent. Inspect models for task-specific selection; ambiguous matches require an exact key. Omit to inherit the current source session model; the patched AsterDesk host falls back only to the application default."
+            },
+            "projectPath": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "For spawn only: optional absolute path of a registered project or its verified Git worktree so the new worker runs with that project's cwd, instructions, and memory. Omit to inherit the source session's workspace (or create a non-project scratch session when the source has none)."
             },
             "sessionId": {
               "type": "string",

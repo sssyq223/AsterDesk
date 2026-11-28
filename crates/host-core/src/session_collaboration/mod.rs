@@ -219,8 +219,47 @@ fn send_record_with_hops(
 }
 
 fn spawn(db: &Database, input: &Value) -> Result<Value> {
+    let requested_project = match input.get("projectPath") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(task_grants::validate_registered_project_path(db, trimmed)?)
+            }
+        }
+        Some(_) => return Err(anyhow!("INVALID_ARGUMENT: projectPath must be a string")),
+    };
     let tx = db.conn().unchecked_transaction()?;
-    let result = spawn_record(db, input, None, None)?;
+    if let Some(canonical) = requested_project.as_deref() {
+        let source = string(input, "sourceSessionId", 256)?;
+        if !crate::assistant_identity::is_assistant(db, source)? {
+            let parent = sessions::get_session_with_options(
+                db,
+                source,
+                sessions::SessionReadOptions {
+                    message_limit: Some(1),
+                    content_limit: Some(1),
+                    ..Default::default()
+                },
+            )?
+            .ok_or_else(|| anyhow!("NOT_FOUND: parent session"))?;
+            let same_repo = parent.summary.project_path.as_deref().is_some_and(|p| {
+                crate::db::canonical_project_path(p).as_deref() == Some(canonical)
+                    || task_grants::same_registered_repository(
+                        std::path::Path::new(canonical),
+                        std::path::Path::new(p),
+                    )
+            });
+            if !same_repo {
+                return Err(anyhow!(
+                    "PERMISSION_DENIED: cross-project spawn requires personal assistant authorization"
+                ));
+            }
+        }
+    }
+    let result = spawn_record(db, input, None, requested_project.as_deref())?;
     tx.commit()?;
     Ok(result)
 }
@@ -238,6 +277,22 @@ fn spawn_record(
     if let Some(existing) = repository::existing(db, plugin, source, key)? {
         if existing.content != content || existing.kind != "task" {
             return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
+        }
+        if let Some(expected_project) = task_project {
+            let existing_project = sessions::get_session_with_options(
+                db,
+                &existing.target_session_id,
+                sessions::SessionReadOptions {
+                    message_limit: Some(1),
+                    content_limit: Some(1),
+                    ..Default::default()
+                },
+            )?
+            .and_then(|s| s.summary.project_path)
+            .and_then(|p| crate::db::canonical_project_path(&p));
+            if existing_project.as_deref() != Some(expected_project) {
+                return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
+            }
         }
         check_memory_retry(db, input, &existing)?;
         return Ok(json!({"message":existing,"sessionId":existing.target_session_id}));

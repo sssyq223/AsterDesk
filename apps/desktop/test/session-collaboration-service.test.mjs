@@ -376,6 +376,31 @@ test("spawn never substitutes the first delegation model when current and defaul
   assert.deepEqual(methodCalls(host, "session.collaboration.spawn"), []);
 });
 
+test("spawn forwards optional projectPath while send rejects non-empty projectPath", async () => {
+  const host = spawnHost();
+  await invokeSpawn(spawnService(host), { task: "Review repo", projectPath: "D:/AsterDesk" });
+  assert.equal(methodCalls(host, "session.collaboration.spawn")[0].params.projectPath, "D:/AsterDesk");
+
+  const emptyHost = spawnHost();
+  await invokeSpawn(spawnService(emptyHost), { task: "Scratch task", projectPath: "" });
+  assert.equal("projectPath" in methodCalls(emptyHost, "session.collaboration.spawn")[0].params, false);
+
+  await assert.rejects(
+    spawnService(spawnHost()).invoke({
+      operation: "session/collaboration/send",
+      source: "plugin",
+      args: [{ sessionId: "worker-1", content: "Follow up", projectPath: "D:/AsterDesk" }],
+      pluginContext: {
+        pluginId: "demo-plugin",
+        sessionId: "source-session",
+        turnId: "turn-1",
+        invocationId: "invocation-1",
+      },
+    }),
+    { code: "INVALID_ARGUMENT", message: /projectPath is only supported by spawn/ },
+  );
+});
+
 function sendInput() { return { source: 'plugin', pluginContext: { pluginId: 'plugin.test', sessionId: 'source-session', turnId: 'source-turn', invocationId: 'invocation' } }; }
 function grantFixture(options = {}) {
   let active = 'source-turn', enabled = true;

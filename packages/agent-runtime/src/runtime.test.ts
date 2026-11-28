@@ -351,18 +351,19 @@ describe("DesktopAgentRuntime configuration matching", () => {
       {name:"evil_execution",description:"execute",parameters:{type:"object",properties:{}}}
     ]});
     try {
-      const expected = ["asktool", "AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"];
+      const expected = ["Read", "asktool", "AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"];
       expect([...(runtime as any).toolCatalog.keys()]).toEqual(expected);
       expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(expected);
       expect((runtime as any).agent.state.tools.map((t:any)=>t.name)).toEqual(expected);
       expect((runtime as any).deferredToolNames.has("asktool")).toBe(false);
-      for (const name of ["Bash", "Read", "Write", "Edit", "ToolSearch", "Task", "evil_execution"]) {
+      expect((runtime as any).deferredToolNames.has("Read")).toBe(false);
+      for (const name of ["Bash", "Glob", "Grep", "Write", "Edit", "ToolSearch", "Task", "evil_execution"]) {
         expect((runtime as any).isToolAllowedInMode(name)).toBe(false);
       }
-      for (const name of ["Bash", "Read", "Write", "Edit", "evil_execution"]) {
+      for (const name of ["Bash", "Glob", "Grep", "Write", "Edit", "evil_execution"]) {
         const tool = (runtime as any).buildToolDefinitions().find((t:any) => t.name === name);
         expect(tool).toBeDefined();
-        await expect(tool.execute("forged", { path: "forbidden.txt", command: "echo forbidden", content: "forbidden" })).rejects.toThrow("management tools only");
+        await expect(tool.execute("forged", { path: "forbidden.txt", command: "echo forbidden", content: "forbidden", pattern: "*" })).rejects.toThrow("management tools only");
       }
       expect(host.call).not.toHaveBeenCalled();
       host.call.mockResolvedValue({ok:true,content:{sessionId:"worker",messageId:"receipt"}});

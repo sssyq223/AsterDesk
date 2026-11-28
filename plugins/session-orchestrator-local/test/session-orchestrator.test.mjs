@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.4");
+  assert.equal(manifest.version, "0.7.2-asterdesk.5");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
@@ -81,13 +81,18 @@ test("any existing session supports bidirectional messages without reselecting m
   assert.equal(h.modelReads, 0);
   assert.equal(h.calls.at(-1).args[0].notifyOnCompletion, false);
   await assert.rejects(h.execute({ action: "send", sessionId: "existing", message: "Change it", model: "default/general" }), rejectsCode("INVALID_ARGUMENT"));
+  await assert.rejects(h.execute({ action: "send", sessionId: "existing", message: "Move it", projectPath: "D:/AsterDesk" }), rejectsCode("INVALID_ARGUMENT"));
   // #978: some models materialize every schema key with empty values; an
-  // empty model string is "not provided", not a model reselection.
-  const emptied = await h.execute({ action: "send", sessionId: "existing", message: "Materialized schema", model: "" });
+  // empty model/projectPath string is "not provided", not a reselection.
+  const emptied = await h.execute({ action: "send", sessionId: "existing", message: "Materialized schema", model: "", projectPath: "" });
   assert.equal(emptied.sessionId, "existing");
   assert.equal(h.sessions.get("existing").modelKey, "existing/unchanged");
   await assert.rejects(h.execute({ action: "send", sessionId: "existing", message: "Forged completion", kind: "completion" }), rejectsCode("INVALID_ARGUMENT"));
   assert.equal(h.calls.filter((entry) => entry.operation === prefix + "spawn").length, 0);
+
+  const bound = await h.execute({ action: "spawn", task: "Inspect repo", title: "Repo", projectPath: "D:/AsterDesk" });
+  assert.equal(h.sessions.get(bound.sessionId).projectPath, "D:/AsterDesk");
+  assert.equal(h.calls.at(-1).args[0].projectPath, "D:/AsterDesk");
 });
 
 test("list discovers independent top-level sessions without turning plugin history into authority", async (t) => {

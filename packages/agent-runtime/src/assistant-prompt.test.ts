@@ -10,6 +10,8 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("notifyOnCompletion explicitly enabled");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("rely on the linked work card");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Without that notification, keep following the receipt");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("pass projectPath on spawn");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Use Read only for brief reading");
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("If Task is unavailable, explain the limitation");
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("at most three compact points");
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("several layouts may mean multiple valid rooms");
