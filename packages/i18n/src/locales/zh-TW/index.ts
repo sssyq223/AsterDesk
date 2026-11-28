@@ -597,7 +597,7 @@ export const zhTW = {
       cdp: "正在執行瀏覽器指令",
     },
     subagentAgent: "子智慧體",
-    subagentWaited: "本次等待結束",
+    subagentWaited: "已查詢子智慧體狀態",
     subagentProgressChecking: "正在查詢子智慧體進度",
     subagentProgressChecked: "已查詢子智慧體進度",
     subagentProgressSummary: "已查詢進度 · {{countLabel}}：{{agents}}",

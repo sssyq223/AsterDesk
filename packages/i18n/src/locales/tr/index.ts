@@ -605,7 +605,7 @@ export const tr = {
       cdp: "Tarayıcı komutu çalıştırılıyor",
     },
     subagentAgent: "Alt ajan",
-    subagentWaited: "Alt ajanlar beklendi",
+    subagentWaited: "Alt ajan durumu denetlendi",
     subagentProgressChecking: "Alt ajanların ilerlemesi kontrol ediliyor",
     subagentProgressChecked: "Alt ajanların ilerlemesi kontrol edildi",
     subagentProgressSummary: "İlerleme kontrol edildi · {{countLabel}}: {{agents}}",

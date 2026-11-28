@@ -598,7 +598,7 @@ export const zhCN = {
       cdp: "正在执行浏览器命令",
     },
     subagentAgent: "子智能体",
-    subagentWaited: "本次等待结束",
+    subagentWaited: "已查询子智能体状态",
     subagentProgressChecking: "正在查询子智能体进度",
     subagentProgressChecked: "已查询子智能体进度",
     subagentProgressSummary: "已查询进度 · {{countLabel}}：{{agents}}",

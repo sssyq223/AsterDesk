@@ -596,7 +596,7 @@ export const es = {
       "cdp": "Ejecutando comando del navegador",
     },
     "subagentAgent": "Subagente",
-    "subagentWaited": "Esperó subagentes",
+    "subagentWaited": "Estado de los subagentes consultado",
     "subagentProgressChecking": "Consultando el progreso de los subagentes",
     "subagentProgressChecked": "Progreso de los subagentes consultado",
     "subagentProgressSummary": "Progreso consultado · {{countLabel}}: {{agents}}",

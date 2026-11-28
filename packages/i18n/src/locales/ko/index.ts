@@ -605,7 +605,7 @@ export const ko = {
       cdp: "브라우저 명령 실행 중",
     },
     subagentAgent: "서브에이전트",
-    subagentWaited: "서브에이전트를 기다림",
+    subagentWaited: "서브에이전트 상태 확인",
     subagentProgressChecking: "서브에이전트 진행 상황 확인 중",
     subagentProgressChecked: "서브에이전트 진행 상황 확인함",
     subagentProgressSummary: "진행 상황 확인함 · {{countLabel}}: {{agents}}",

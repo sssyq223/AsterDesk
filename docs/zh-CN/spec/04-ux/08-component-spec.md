@@ -1533,7 +1533,7 @@ pi-ai 结果信封携带 `details` 中的结构化有效负载并重复它
 从自身参数生成摘要：
 
 ```text
-└─ [bot] 等待子智能体  2 个 Subagent  explorer, fixer   失败   [›]
+└─ [bot] 已查询子智能体状态  2 个 Subagent  explorer, fixer   失败   [›]
    ├─ 提示
    │  ## explorer (d1) — completed …
    └─ 详情

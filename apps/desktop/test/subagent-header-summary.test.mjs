@@ -102,10 +102,10 @@ test("subagent headers state the outcome once, with one settled fraction and ela
     });
     for (const isActive of [false, true]) {
       const waitHeader = renderLifecycle(roster, isActive).match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
-      assert.ok(waitHeader.includes("本次等待结束"), waitHeader);
-      assert.doesNotMatch(waitHeader, /查询|查看|委派/);
+      assert.ok(waitHeader.includes("已查询子智能体状态"), waitHeader);
+      assert.doesNotMatch(waitHeader, /已查询子智能体进度|委派/);
       const staleStreaming = renderLifecycle({ ...roster, status: "streaming" }, isActive);
-      assert.ok(staleStreaming.includes("本次等待结束"), staleStreaming);
+      assert.ok(staleStreaming.includes("已查询子智能体状态"), staleStreaming);
       const listHeader = renderLifecycle({ ...roster, toolName: "TaskList" }, isActive);
       assert.ok(listHeader.includes("已查询子智能体进度"), listHeader);
       assert.doesNotMatch(listHeader, /已查看子智能体|委派/);
@@ -126,11 +126,11 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         { delegationId: "one", agent: "fixer", status },
       ] } } };
       const html = render(ToolRow, { message: wait });
-      assert.ok(html.includes("本次等待结束"));
+      assert.ok(html.includes("已查询子智能体状态"));
       assert.ok(html.includes("1 个子智能体"));
       assert.ok(html.includes("修复者"));
       assert.doesNotMatch(html, /Subagent|>fixer</);
-      assert.doesNotMatch(html, /已等待子智能体/);
+      assert.doesNotMatch(html, /本次等待结束/);
       if (status === "running") assert.doesNotMatch(html, /已完成/);
     }
     assert.ok(render(RunActivityIndicator, { activity: {

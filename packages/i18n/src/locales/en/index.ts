@@ -604,7 +604,7 @@ export const en = {
       cdp: "Running browser command",
     },
     subagentAgent: "Subagent",
-    subagentWaited: "Waited for subagents",
+    subagentWaited: "Checked subagent status",
     subagentProgressChecking: "Checking subagent progress",
     subagentProgressChecked: "Checked subagent progress",
     subagentProgressSummary: "Checked progress · {{countLabel}}: {{agents}}",

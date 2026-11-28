@@ -2303,7 +2303,7 @@ lifecycle row is called with delegation ids, which read as bare UUIDs, so it
 never summarizes from its own arguments:
 
 ```text
-└─ [bot] Waited for subagents  2 subagents  explorer, fixer   Failed  [›]
+└─ [bot] Checked subagent status  2 subagents  explorer, fixer   Failed  [›]
    ├─ Notice
    │  ## explorer (d1) — completed …
    └─ Details

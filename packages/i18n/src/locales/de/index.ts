@@ -596,7 +596,7 @@ export const de = {
       "cdp": "Browserbefehl wird ausgeführt",
     },
     "subagentAgent": "Subagent",
-    "subagentWaited": "Wartete auf Subagenten",
+    "subagentWaited": "Subagentenstatus geprüft",
     "subagentProgressChecking": "Fortschritt der Subagenten wird geprüft",
     "subagentProgressChecked": "Fortschritt der Subagenten geprüft",
     "subagentProgressSummary": "Fortschritt geprüft · {{countLabel}}: {{agents}}",
