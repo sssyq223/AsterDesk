@@ -55,14 +55,15 @@ export const SUBAGENT_PRESETS: readonly SubagentPreset[] = [
       `\n` +
       `Report in this shape:\n` +
       `\n` +
-      `<files>\n` +
-      `- src/app.ts:42 — brief description of what's there\n` +
-      `</files>\n` +
-      `<answer>\n` +
+      `**Files**\n` +
+      `\n` +
+      `- \`src/app.ts:42\` — brief description of what's there\n` +
+      `\n` +
+      `**Answer**\n` +
+      `\n` +
       `Concise answer to the question. If you could not find it, say what you\n` +
       `searched and where the trail went cold — a precise dead end is more useful\n` +
-      `than a guess.\n` +
-      `</answer>\n`,
+      `than a guess.`,
   },
   {
     id: "code-reviewer",
@@ -131,16 +132,18 @@ or paste the full log when a few relevant lines or a log path suffice.
       `\n` +
       `Report in this shape:\n` +
       `\n` +
-      `<summary>\n` +
+      `**Summary**\n` +
+      `\n` +
       `2-3 sentences: what was implemented and the outcome.\n` +
-      `</summary>\n` +
-      `<changes>\n` +
-      `- path/file.ts: what changed (function or line level)\n` +
-      `</changes>\n` +
-      `<verification>\n` +
+      `\n` +
+      `**Changes**\n` +
+      `\n` +
+      `- \`path/file.ts\`: what changed (function or line level)\n` +
+      `\n` +
+      `**Verification**\n` +
+      `\n` +
       `- Tests: [passed / failed / skipped: reason]\n` +
-      `- Validation: [passed / failed / skipped: reason]\n` +
-      `</verification>\n`,
+      `- Validation: [passed / failed / skipped: reason]\n`,
   },
   {
     id: "ui-designer",
