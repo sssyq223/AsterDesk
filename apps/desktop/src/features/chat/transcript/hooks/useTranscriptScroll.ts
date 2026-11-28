@@ -1,4 +1,8 @@
 import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
+import {
+  applyRememberedComposerDockHeight,
+  syncComposerDockHeightFromDom,
+} from "../../../../lib/composer-dock-height";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
 import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
 import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
@@ -594,6 +598,14 @@ export function useTranscriptScroll({
       return;
     }
     if (!becameVisible) return;
+    // The composer commits before this pane positions itself but publishes its
+    // height from its own layout effect, which runs after this one. Take this
+    // session's reserve first: a running session's dock is taller (stop control,
+    // queued prompts, changes summary), so measuring the reserve left over from
+    // the previous session shifted every row by that difference. Its DOM is
+    // already committed, so measuring the element gives this session's height;
+    // the remembered value covers a dock that has not been laid out yet.
+    if (!syncComposerDockHeightFromDom()) applyRememberedComposerDockHeight(sessionId);
     followLayoutRef.current = null;
     layoutHeldRef.current = false;
     if (presentingTurn && submittedTurnActiveRef.current && !userReleasedFollowRef.current) {

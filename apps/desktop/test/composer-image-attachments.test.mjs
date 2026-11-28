@@ -78,7 +78,10 @@ test("in-shell thumbnails wrap and scroll in compact viewports while dock height
   assert.match(strip, /padding:\s*12px 12px 6px/);
   assert.match(strip, /max-height:\s*min\(212px, 30dvh\)/);
   assert.match(strip, /overflow-y:\s*auto/);
-  assert.match(composer, /const el = dockRef.current;[\s\S]*?el.getBoundingClientRect\(\).height[\s\S]*?"--composer-dock-height"[\s\S]*?new ResizeObserver\(publish\)[\s\S]*?ro.observe\(el\)/);
+  const dockHeight = readFileSync(new URL("../src/lib/composer-dock-height.ts", import.meta.url), "utf8");
+  assert.match(composer, /const el = dockRef.current;[\s\S]*?el.getBoundingClientRect\(\)\.height[\s\S]*?writeComposerDockHeight\(h\)[\s\S]*?new ResizeObserver\(publish\)[\s\S]*?ro.observe\(el\)/);
+  // The dock height is one document property; a shared publisher owns the write.
+  assert.match(dockHeight, /setProperty\(\s*"--composer-dock-height"/);
 });
 
 test("legacy thumbnail CSS cannot match the body-portaled preview dialog", () => {

@@ -65,6 +65,11 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   const deps = {
     ...geometry, historyPageHead: 'u', hasMoreBefore: false, alignTranscriptTail: () => {},
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
+    // The dock reserve is now published by a shared per-session helper; these
+    // synthetic runs only need it to be inert.
+    syncComposerDockHeightFromDom: () => false,
+    applyRememberedComposerDockHeight: () => false,
+    sessionId: 'session-a',
     paneVisible: true, paneVisibleRef: ref(true), readingWindow,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),

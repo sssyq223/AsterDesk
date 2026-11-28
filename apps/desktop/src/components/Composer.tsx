@@ -21,6 +21,10 @@ import {
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
+import {
+  rememberComposerDockHeight,
+  writeComposerDockHeight,
+} from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
 import {
@@ -176,7 +180,6 @@ export function Composer({
   const enhancementInvalidateRef = useRef<() => void>(() => {});
   const composerShellRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const publishedDockHeightRef = useRef(-1);
 
   const invalidatePromptEnhancement = () => {
     enhancementInvalidateRef.current();
@@ -529,14 +532,13 @@ export function Composer({
     if (!el) return;
     // Setting a custom property on documentElement invalidates style for the
     // whole document, so an unchanged dock height must not be republished.
+    // The height is also remembered per session: retained panes stay mounted
+    // (ADR 0137) and a revealed pane lays out before this effect runs, so it
+    // has to be able to apply its own session's reserve first.
     const publish = () => {
       const h = Math.round(el.getBoundingClientRect().height);
-      if (h === publishedDockHeightRef.current) return;
-      publishedDockHeightRef.current = h;
-      document.documentElement.style.setProperty(
-        "--composer-dock-height",
-        `${h}px`,
-      );
+      rememberComposerDockHeight(activeSessionId, h);
+      if (!writeComposerDockHeight(h)) return;
       // Reconcile the visible transcript before paint, not at the next token.
       window.dispatchEvent(new Event("asterdesk:composer-layout"));
     };
