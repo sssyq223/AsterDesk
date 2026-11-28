@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "Yapılandırılabilir sabit port, sabit erişim adresi ve yenileme sonrası hatırlanan otomatik HTTP akış yedeğiyle mobil LAN uzaktan kontrolü kararlı hale getirildi.",
+      "Mobil ayarlarda yerel QR eşleştirme eklendi, masaüstü düşünme seviyesi kaydırıcısı ve sohbet görünümleri paylaşıldı, yeniden bağlanmada taslaklar ve oturum durumu korundu.",
+      "Plan modunda sınırlı araştırma devri eklendi, mod geçişleri kullanıcı kontrolünde tutuldu ve durdurulan turlar alt ajanlarıyla birlikte temiz şekilde sonlandırıldı.",
+      "Oturum başına düzenleyici yerleşimi, açılır bölümlerde kaydırma sabitlemesi, çalışma paneli düğme boşluğu ile tarayıcı sekme simgeleri ve yaşam döngüsü iyileştirildi.",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [

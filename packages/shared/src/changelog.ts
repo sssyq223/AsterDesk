@@ -29,6 +29,16 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "Stabilize phone LAN remote control with a configurable fixed port, fixed access address, and automatic HTTP streaming fallback remembered across reloads.",
+      "Add local QR pairing in phone settings, share the desktop reasoning slider and transcript views on mobile, and preserve drafts and session state across reconnects.",
+      "Support bounded research delegation in Plan mode, keep operating mode switches under user control, and settle stopped turns cleanly with their subagents.",
+      "Stabilize per-session composer layout, disclosure scroll anchoring, work-panel toggle clearance, and browser tab lifecycle and icons.",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [
@@ -904,6 +914,16 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "手机局域网远程控制支持固定端口与固定访问地址，并在浏览器 WebSocket 握手卡住时自动切换 HTTP 流式通道且跨刷新记忆。",
+      "手机端设置支持本地扫码配对，共享桌面思考强度滑块与对话视图，断线重连保留草稿与会话状态。",
+      "Plan 模式支持有界调研委派，模式切换完全由用户控制，停止回合时同步稳定收敛子智能体状态。",
+      "修复按会话隔离的输入框布局与折叠定位、工作面板开关避让，以及浏览器标签页图标与页面生命周期问题。",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [
@@ -1778,6 +1798,16 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "手機區域網路遠端控制支援固定連接埠與固定存取位址，並在瀏覽器 WebSocket 握手卡住時自動切換 HTTP 串流通道且跨重新整理記憶。",
+      "手機端設定支援本地掃碼配對，共用桌面思考強度滑桿與對話檢視，斷線重連保留草稿與對話狀態。",
+      "Plan 模式支援有界調研委派，模式切換完全由使用者控制，停止回合時同步穩定收斂子代理狀態。",
+      "修復依對話隔離的輸入框版面與折疊定位、工作面板開關避讓，以及瀏覽器分頁圖示與頁面生命週期問題。",
+    ],
+  },
   {
     version: "0.16.10",
     date: "2026-11-20",

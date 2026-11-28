@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "Control remoto LAN móvil estabilizado con puerto fijo configurable, dirección de acceso fija y respaldo automático por flujo HTTP recordado tras recargar.",
+      "Emparejamiento QR local desde los ajustes del móvil, control deslizante de razonamiento y vistas de chat compartidas, conservando borradores y estado al reconectar.",
+      "Delegación acotada de investigación en modo Plan, cambios de modo bajo control del usuario y cierre limpio de turnos detenidos junto con sus subagentes.",
+      "Diseño estable del editor por sesión, anclaje de desplazamiento al desplegar detalles, mejor separación del botón del panel de trabajo y correcciones en iconos y ciclo de vida de pestañas del navegador.",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [

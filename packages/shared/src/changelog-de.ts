@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "LAN-Fernsteuerung fürs Smartphone stabilisiert: konfigurierbarer fester Port, feste Zugriffsadresse und automatischer HTTP-Streaming-Fallback mit Speicherung über Neuladen hinweg.",
+      "Lokales QR-Pairing in den Smartphone-Einstellungen, gemeinsamer Schieberegler für die Denktiefe und Chat-Ansichten sowie Erhalt von Entwürfen und Sitzungsstatus beim Neuverbinden.",
+      "Begrenzte Recherche-Delegation im Plan-Modus, benutzergesteuerte Moduswechsel und sauberes Beenden gestoppter Runden samt Unteragenten.",
+      "Stabileres Composer-Layout pro Sitzung, stabile Scroll-Anker beim Aufklappen, korrekter Abstand des Arbeitsbereich-Schalters sowie korrigierte Browser-Tab-Symbole und Lebenszyklen.",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [

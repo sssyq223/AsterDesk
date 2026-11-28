@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.17.0",
+    date: "2026-11-28",
+    highlights: [
+      "Contrôle à distance LAN sur mobile stabilisé grâce à un port fixe configurable, une adresse d’accès fixe et un basculement automatique vers le flux HTTP mémorisé après rechargement.",
+      "Appairage QR local dans les réglages mobiles, partage du curseur de raisonnement et des vues de conversation, avec conservation des brouillons et de l’état à la reconnexion.",
+      "Délégation encadrée de recherche en mode Plan, changements de mode contrôlés par l’utilisateur et clôture propre des tours arrêtés avec leurs sous-agents.",
+      "Mise en page du compositeur stabilisée par session, ancrage du défilement à l’ouverture des détails, dégagement du bouton du panneau de travail et corrections des icônes et du cycle de vie des onglets du navigateur.",
+    ],
+  },
+  {
     version: "0.16.10",
     date: "2026-11-20",
     highlights: [

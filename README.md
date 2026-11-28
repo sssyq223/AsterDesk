@@ -456,7 +456,9 @@ The desktop application also uses technologies including Electron, React, TypeSc
 
 AsterDesk is an early preview under active development.
 
-The current **0.16.x** line includes the desktop shell, streaming agent runtime, Agent / Plan / Goal workflows, permission-aware workspace tools, projects and sessions, session imports, local MCP control, MCP / Skills / Subagents, background delegation, multi-provider model configuration, plugins and marketplace support, asynchronous context compaction, SideAsk branches, notifications, release notes, and cross-platform packaging.
+The current **0.17.x** line includes the desktop shell, streaming agent runtime, Agent / Plan / Goal workflows, permission-aware workspace tools, projects and sessions, session imports, local MCP control, MCP / Skills / Subagents, background delegation, multi-provider model configuration, plugins and marketplace support, asynchronous context compaction, SideAsk branches, notifications, release notes, and cross-platform packaging.
+
+Version **0.17.0** stabilizes mobile LAN remote control with a configurable fixed port, fixed access URL, and persistent HTTP streaming fallback, shares the desktop reasoning slider and transcript views on phone, adds bounded research delegation in Plan mode, and hardens turn settlement and desktop/browser layout stability.
 
 Version **0.16.10** improves per-session worker isolation, compaction progress stability, proxy recovery, Windows notifications, and shared desktop/phone chat views. It integrates Computer Use 0.5.12.
 
