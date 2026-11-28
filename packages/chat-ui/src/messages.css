@@ -3243,14 +3243,26 @@
   column-gap: 6px;
 }
 
+/* The tinted capsule the composer and the review card already draw, so one
+ * write signal reads the same wherever it appears. Horizontal padding only:
+ * the capsule's height stays the row's line box, which leaves the reading
+ * leading the tool rows share untouched. Each column is max-content, so the
+ * capsule hugs its digits instead of filling a stretched cell. */
+.tool-row-diff-counts.diff-counts > span {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+}
+
 .tool-row-diff-counts.diff-counts > .diff-count-add {
   grid-column: 1;
   text-align: right;
+  background: var(--ds-diff-add-bg);
 }
 
 .tool-row-diff-counts.diff-counts > .diff-count-del {
   grid-column: 2;
   text-align: right;
+  background: var(--ds-diff-del-bg);
 }
 
 
