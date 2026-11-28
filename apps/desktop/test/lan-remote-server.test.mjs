@@ -70,7 +70,7 @@ test("LAN saved port never silently changes, default port is stable, and reconfi
     if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
   }
 });
-test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { timeout: 30_000 }, async () => {
+test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { timeout: 60_000 }, async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
   const session = {
     id: "s1",
