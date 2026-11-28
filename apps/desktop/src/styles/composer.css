@@ -225,10 +225,21 @@
   grid-template-columns: auto minmax(0, 1fr) max-content max-content;
   column-gap: 8px;
   row-gap: 0;
-  max-height: 232px;
+  /* Exactly five rows, then scroll. `1lh` resolves against the row's own line
+   * box, so the clip stays five whole rows when `--font-scale` moves; a fixed
+   * pixel cap would cut the fifth row in half. 8px is the row's 4px padding
+   * top and bottom. */
+  line-height: var(--leading-row);
+  max-height: calc(5 * (1lh + 8px));
   padding: 0;
   border-top: 0;
   overflow-y: auto;
+  /* Scrolls, but never draws a bar: the popover is a glance, and a visible
+   * track would add a second vertical edge beside the list. */
+  scrollbar-width: none;
+}
+.composer-changes-popover .composer-changes-files::-webkit-scrollbar {
+  display: none;
 }
 .composer-changes-popover .composer-changes-file {
   /* Subgrid keeps the row box — its padding and hover fill — while inheriting
@@ -236,7 +247,11 @@
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
-  align-items: center;
+  /* Baseline, not centre. The kind badge is monospace and the name is sans, so
+   * at the same size their glyph boxes differ by a couple of pixels and centring
+   * the boxes leaves the names visibly below the badges. Sharing a baseline is
+   * the only thing that actually moves a glyph. */
+  align-items: baseline;
   padding: 4px;
   border-radius: var(--radius-xs);
 }
@@ -297,6 +312,14 @@
   color: var(--ds-text-faint);
   font-size: var(--text-2xs);
   line-height: var(--leading-compact);
+}
+/* One line always. The hint is a footnote under the list, so a wrapped second
+   line cost more than the words it added: it pushed the popover taller than
+   the five rows it is anchored to. The full sentence stays in the title. */
+.composer-changes-summary.is-compact .composer-changes-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-changes-kind {
   flex: none;

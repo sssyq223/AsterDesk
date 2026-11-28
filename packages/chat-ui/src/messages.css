@@ -684,7 +684,11 @@
   width: 100%;
   min-width: 0;
   min-height: 24px;
-  align-items: center;
+  /* Baseline, not centre. The 12px status badge and the 14px name have the same
+   * family but not the same line box, and a centred box seats the name about a
+   * pixel low (`(ascent − descent)/2` scales with the font size). Sharing one
+   * baseline leaves only the sub-pixel difference a descender always causes. */
+  align-items: baseline;
   gap: 6px;
   margin: 0 -4px;
   padding: 2px 4px;
@@ -753,6 +757,8 @@
   line-height: var(--chat-reading-leading, var(--leading-prose));
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Right-to-left so a long path loses its head instead of its file name — the
+   * name is the part a reader scans. */
   direction: rtl;
   text-align: left;
 }
@@ -766,6 +772,14 @@
   gap: 5px;
   font-size: var(--text-2xs);
   line-height: var(--leading-compact);
+}
+
+/* The counters sit one step below the name they belong to. Declared on the
+ * digits rather than on the wrapper so the transcript's shared name/count rule
+ * stays a single selector list. */
+.review-change-card-counts .diff-count-add,
+.review-change-card-counts .diff-count-del {
+  font-size: var(--text-sm);
 }
 
 /* The pair is one right-anchored block, so with a single flex row the delete
