@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
-    "@asterdesk/plugin-devkit": "workspace:*"
+    "@asterdesk/plugin-devkit": "workspace:*",
+    "typescript": "^5.9.3"
   }
 }

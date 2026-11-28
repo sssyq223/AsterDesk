@@ -231,5 +231,16 @@ test("a tool row's counts are two pinned columns, so the digits line up", () => 
     const rule = styles.slice(ruleAt, styles.indexOf("}", ruleAt));
     assert.match(rule, new RegExp(`grid-column: ${column};`));
     assert.match(rule, /text-align: right;/);
+    // The same capsule the composer draws, so one write signal reads the same
+    // in the header, the popover and the tool rows.
+    assert.match(rule, new RegExp(`background: var\\(--ds-diff-${side}-bg\\);`));
   }
+
+  // Horizontal padding only: the capsule must not change the row's height.
+  const shapeAt = styles.indexOf(".tool-row-diff-counts.diff-counts > span {");
+  assert.ok(shapeAt >= 0, "expected a capsule shape rule for the tool row counts");
+  const shape = styles.slice(shapeAt, styles.indexOf("}", shapeAt));
+  assert.match(shape, /padding: 0 6px;/);
+  assert.match(shape, /border-radius: var\(--radius-full\);/);
+  assert.doesNotMatch(shape, /padding: \d+px \d+px;/);
 });

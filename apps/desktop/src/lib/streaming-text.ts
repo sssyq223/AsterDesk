@@ -224,10 +224,19 @@ export function useStreamingText(target: string, streaming: boolean, animate = t
     if (displayedRef.current.length < target.length || streaming) schedule();
   }, [target, streaming, animate]);
 
+  /*
+    Clearing the pending timer is not enough on its own: the ref must be reset
+    too. Development StrictMode runs every cleanup and then re-runs the effect,
+    so a cleared-but-retained id makes the re-run's schedule() return early on a
+    timer that will never fire again — the drain loop dies with the buffer still
+    below the target, and the answer renders truncated until a newer message
+    takes the animation over. Releasing the id lets the re-run schedule again.
+  */
   useEffect(
     () => () => {
       if (timerRef.current !== undefined) {
         globalThis.clearTimeout(timerRef.current);
+        timerRef.current = undefined;
       }
     },
     [],

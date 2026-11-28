@@ -108,6 +108,22 @@
   color: var(--chat-tool-ink);
 }
 
+/* Evidence blocks share one payload step. The prose-sized override above reached
+ * the `.tool-fields` container but not its children, so a block of scalars kept
+ * rendering at 12px next to a JSON block at 14px: the middle card read larger
+ * than both neighbours. Detail blocks are evidence rather than body copy, so
+ * they all settle on the same step, and the block heading drops one further as
+ * a label instead of competing with the payload. */
+.thread-content :is(.tool-row-content, .tool-row .tool-fields,
+  .tool-row .tool-field-value) {
+  font-size: var(--text-sm);
+}
+
+.thread-content .tool-row :is(.tool-row-section-head, .tool-field-label) {
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+}
+
 /* Model and behavior labels are one type step below the response body. */
 .thread-content .message-meta-chip:is(.model, .mode) {
   font-size: var(--text-md);
