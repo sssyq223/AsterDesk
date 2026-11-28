@@ -132,13 +132,34 @@ export class BrowserHost {
   }
 
   setChromeSurface(surface: ChromeSurface | null): void {
+    const previous = this.chrome;
     this.chrome = surface;
+    // The hole is content-relative to one surface. A plugin view outlives the
+    // panel that showed it, so it can keep reporting a rect it measured for a
+    // surface that is no longer the one on screen. Dropping the hole whenever
+    // the surface leaves or another plugin takes the panel over keeps a stale
+    // rect from ever placing the guest again.
+    if (!surface || previous?.pluginId !== surface.pluginId) {
+      this.hole = null;
+      this.holePluginId = null;
+    }
     this.applyGuest();
   }
 
+  /** True while any session or tab still claims the shared chrome. */
+  hasChromeOwner(): boolean {
+    return this.chromeSessionId !== null || this.chromeTabId !== null;
+  }
+
   ownsChromeSession(sessionId?: string, tabId?: string): boolean {
-    return this.chromeSessionId === (sessionId?.trim() || null) &&
-      this.chromeTabId === (tabId?.trim() || null);
+    const session = sessionId?.trim() || null;
+    const tab = tabId?.trim() || null;
+    if (this.chromeSessionId !== session) return false;
+    // A chrome whose tab was disposed keeps its session and loses its tab id.
+    // That session's own hide is then the only signal that can take the surface
+    // off screen: comparing against a tab id that no longer exists would leave
+    // the browser page attached, and therefore painted, forever.
+    return this.chromeTabId === null || this.chromeTabId === tab;
   }
 
   isChromeTab(tabId: string): boolean {

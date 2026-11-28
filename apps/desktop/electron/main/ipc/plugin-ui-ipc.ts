@@ -267,8 +267,18 @@ export function registerPluginUiIpc({
       ) {
         browserHost.setChromeSession(sessionId, tabId);
       }
-      if (payload?.visible !== true && pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID &&
-          (sessionId || tabId) && !browserHost.ownsChromeSession(sessionId, tabId)) {
+      // A hide only protects a tab that still owns the shared chrome. When
+      // nothing owns it the surface has to come down, otherwise a view that
+      // outlived its surface keeps the guest painted over whatever the panel
+      // shows next.
+      if (
+        payload?.visible !== true &&
+        pluginId === BROWSER_PLUGIN_ID &&
+        viewId === BROWSER_VIEW_ID &&
+        (sessionId || tabId) &&
+        browserHost.hasChromeOwner() &&
+        !browserHost.ownsChromeSession(sessionId, tabId)
+      ) {
         return { ok: true };
       }
       pluginViews.setVisible(pluginId, viewId, payload?.visible === true);
