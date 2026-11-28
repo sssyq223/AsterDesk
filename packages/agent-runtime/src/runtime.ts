@@ -2350,39 +2350,43 @@ export class DesktopAgentRuntime {
       rebuildChainsFromTranscript(this.transcriptHistory),
     );
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
-    const defaultSystemPrompt = [
-      DEFAULT_RUNTIME_SYSTEM_PROMPT,
-      // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
-      this.assistantCoordinator
-        ? "Collaboration: answer in the user's language. Carry requested work through end to end: acknowledge a new user request briefly before acting, delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
-        : "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
-      "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
-      "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
-      this.behaviorPrompt(this.behaviorMode),
-      ...(this.behaviorMode === "fast"
-        ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
-        : []),
-      // Observed leak: OpenAI-style models sometimes emit the internal
-      // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
-      // such tool, so the whole batch is silently lost as prose.
-      "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. To run several tools at once, emit several real tool calls in one assistant message.",
-      // Work panel browser preview (D100): workspace HTML files render
-      // in the embedded browser with live reload on file changes.
-      `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
-      // Shell dialect and scratch variable are selected by host-core.
-      commandShellGuidance(this.commandShell, this.scratchDir),
-      fileLocationGuidance(this.scratchDir),
-      // Plugin skills (D174): the catalog rides in the base prompt so a
-      // path-scoped instruction reload never drops it, and it stays ahead of
-      // the instruction chain so the user's own AGENTS.md keeps the last word.
-      ...(skillsPrompt ? [skillsPrompt] : []),
-    ].join("\n\n");
+    const nativeToolCallGuidance =
+      "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. To run several tools at once, emit several real tool calls in one assistant message.";
+    const defaultSystemPrompt = this.assistantCoordinator
+      ? [ASSISTANT_COORDINATOR_PROMPT, nativeToolCallGuidance].join("\n\n")
+      : [
+          DEFAULT_RUNTIME_SYSTEM_PROMPT,
+          // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
+          "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
+          "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
+          "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
+          this.behaviorPrompt(this.behaviorMode),
+          ...(this.behaviorMode === "fast"
+            ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
+            : []),
+          // Observed leak: OpenAI-style models sometimes emit the internal
+          // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
+          // such tool, so the whole batch is silently lost as prose.
+          nativeToolCallGuidance,
+          // Work panel browser preview (D100): workspace HTML files render
+          // in the embedded browser with live reload on file changes.
+          `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
+          // Shell dialect and scratch variable are selected by host-core.
+          commandShellGuidance(this.commandShell, this.scratchDir),
+          fileLocationGuidance(this.scratchDir),
+          // Plugin skills (D174): the catalog rides in the base prompt so a
+          // path-scoped instruction reload never drops it, and it stays ahead of
+          // the instruction chain so the user's own AGENTS.md keeps the last word.
+          ...(skillsPrompt ? [skillsPrompt] : []),
+        ].join("\n\n");
     // A caller-supplied prompt is a persona override, not permission to drop
     // the runtime's operational rules. Long-running sessions otherwise lose
     // the visible-progress contract as soon as a custom prompt is present.
-    const operationalSystemPrompt = defaultSystemPrompt
-      .slice(DEFAULT_RUNTIME_SYSTEM_PROMPT.length)
-      .trim();
+    const operationalSystemPrompt = this.assistantCoordinator
+      ? defaultSystemPrompt
+      : defaultSystemPrompt
+          .slice(DEFAULT_RUNTIME_SYSTEM_PROMPT.length)
+          .trim();
     this.baseSystemPrompt = opts.systemPrompt?.trim()
       ? [opts.systemPrompt.trim(), operationalSystemPrompt]
           .filter(Boolean)
@@ -2390,7 +2394,7 @@ export class DesktopAgentRuntime {
       : defaultSystemPrompt;
     this.assistantTimeAwareness = this.assistantCoordinator && opts.assistantTimeAwareness === true;
     this.assistantPersona = this.assistantCoordinator ? normalizeAssistantPersona(opts.assistantPersona) : "";
-    if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
+    if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         // Retries of this transport keep its context generation, even if a
@@ -2638,7 +2642,7 @@ export class DesktopAgentRuntime {
       [
         this.baseSystemPrompt,
         "Operating modes are controlled by the user through the mode selector. Never switch modes yourself. A request for a plan in Agent mode can be answered directly without changing the operating mode.",
-        DELEGATION_ROUTING_PROMPT,
+        ...(this.assistantCoordinator ? [] : [DELEGATION_ROUTING_PROMPT]),
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
         editingToolGuidance(currentTools) ?? "",
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [

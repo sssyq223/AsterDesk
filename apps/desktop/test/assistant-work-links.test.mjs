@@ -3,7 +3,7 @@ import test from 'node:test';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
-const { assistantWorkLink, assistantWorkLinks, assistantWorkState, assistantWorkTitle } = await import('../src/lib/assistant-work-links.ts');
+const { assistantWorkLink, assistantWorkLinks, assistantWorkMeta, assistantWorkState, assistantWorkTitle } = await import('../src/lib/assistant-work-links.ts');
 const { readSessionCollaboration } = await import('../electron/main/services/session-collaboration.ts');
 const receipt={accepted:true,action:'send',messageId:'receipt-1',sessionId:'worker',status:'running'};
 const message={role:'tool',toolName:'plugin_pi_session_orchestrator_SessionTask',toolArgs:{action:'send',kind:'task'},toolResult:{content:[{type:'text',text:JSON.stringify(receipt)}],details:receipt,isError:false}};
@@ -42,8 +42,28 @@ test('assistant-only task entry, retained tabs and scoped-memory rules remain wi
  const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');
  assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,2);
  assert.ok(dialog.includes('node.tabIndex !== -1'));assert.ok(dialog.includes('ArrowRight'));
- const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
- assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('give one brief acknowledgement before acting'));assert.ok(prompt.includes('rely on the linked task card instead of sending an acknowledgement'));
+  const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
+  assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('rely on the linked work card'));assert.ok(prompt.includes('verify key assumptions against actual source files'));
+});
+
+test('assistantWorkMeta extracts concise project and model labels without duplicating the title', () => {
+  assert.equal(assistantWorkMeta('Review plan', { projectPath: 'D:\\AsterDesk', modelId: 'gpt-5.6-sol' }), 'AsterDesk · gpt-5.6-sol');
+  assert.equal(assistantWorkMeta('评审方案（gpt-5.6-sol）', { projectPath: 'D:/AsterDesk/', modelId: 'gpt-5.6-sol' }), 'AsterDesk');
+  assert.equal(assistantWorkMeta('AsterDesk 评审（gpt-5.6-sol）', { projectPath: 'D:/AsterDesk', modelId: 'gpt-5.6-sol' }), undefined);
+  assert.equal(assistantWorkMeta('Review plan', {}), undefined);
+});
+
+test('exact running receipt reports waiting_permission only for the matching turn', async () => {
+  const f = retryFixture();
+  f.live.pendingToolConfirmations = 1;
+  const waiting = await f.read('receipt-1');
+  assert.equal(waiting.status, 'waiting_permission');
+  assert.equal(waiting.activity, undefined);
+  assert.equal(assistantWorkState(waiting, 'receipt-1'), 'waiting_permission');
+  f.live.currentTurnId = 'other-turn';
+  const unrelated = await f.read('receipt-1');
+  assert.equal(unrelated.status, 'running');
+  assert.equal(assistantWorkState(unrelated, 'receipt-1'), 'running');
 });
 
 

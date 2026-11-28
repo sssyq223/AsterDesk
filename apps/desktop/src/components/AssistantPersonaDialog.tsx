@@ -73,9 +73,9 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       <label htmlFor="assistant-persona-text">角色描述</label>
       <Textarea id="assistant-persona-text" rows={10} maxLength={8000} value={value} disabled={loading || busy || !loaded}
         aria-describedby="assistant-persona-help" onChange={event => setValue(event.target.value)}
-        placeholder="例如：你叫小星，是我的私人助理。用自然、简短的中文交流；先给结论，只有必要时才展开细节。" />
+        placeholder="例如：你叫小星，是我的私人助理。用自然、友善的中文交流；简单事简短回复，复杂方案和结论讲清楚依据和取舍。" />
       <div className="assistant-persona-count">{value.length} / 8000</div>
-      <p id="assistant-persona-help">留空使用默认角色：私人助理、协调任务、简短回复。保存后从下一条请求起生效，不中断当前任务。角色描述不能改变工具权限、任务确认或记忆访问范围。</p>
+      <p id="assistant-persona-help">留空使用默认角色：私人助理、主动推进并把关结果、沟通自然清晰。保存后从下一条请求起生效，不中断当前任务。角色描述不能改变工具权限、任务确认或记忆访问范围。</p>
       <label className="assistant-time-setting">
         <input type="checkbox" role="switch" checked={timeAwareness} disabled={loading || busy || !loaded} aria-describedby="assistant-time-help"
           onChange={event => setTimeAwareness(event.target.checked)} />

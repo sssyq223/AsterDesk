@@ -53,7 +53,12 @@ export async function readSessionCollaboration(
     const live = message.status === "running" && message.turnId ? await readLive() : undefined;
     const result = { messageId: message.id, turnId: message.turnId, status: message.status, taskOutcome: message.taskOutcome };
     const activity = collaborationRetryActivity(live, sessionId, result);
-    return { sessionId, title: message.targetTitle, status: message.status, observedAt: new Date().toISOString(),
+    const waitingPermission = Boolean(
+      message.status === "running" && message.turnId &&
+      live?.isRunning && live.sessionId === sessionId &&
+      live.currentTurnId === message.turnId && live.pendingToolConfirmations > 0,
+    );
+    return { sessionId, title: message.targetTitle, status: waitingPermission ? "waiting_permission" : message.status, observedAt: new Date().toISOString(),
       result, recentExchanges: [], ...(activity ? { activity } : {}) };
   }
   const [summary, live] = await Promise.all([

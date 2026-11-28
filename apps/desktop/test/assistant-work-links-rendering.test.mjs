@@ -25,7 +25,7 @@ const summary = (status, extra = {}) => ({sessionId:"worker",status,result:{mess
 async function harness(locale = "zh-CN") {
   const i18n = createInstance();
   await i18n.init({lng:locale,resources:{[locale]:{translation:catalogs[locale]}}});
-  let stateValues, index, effect, options;
+  let stateValues, index, effect, options, storeSessions = [];
   const reads = [];
   const exports = {};
   const modules = {
@@ -33,15 +33,16 @@ async function harness(locale = "zh-CN") {
     "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
     "../lib/assistant-work-links": workLinks,
     "../lib/api": {api:{getSessionCollaboration: (...args) => { reads.push(args); }}},
-    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:[],pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
+    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:storeSessions,pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
     "../features/sessions/session-collaboration-reader": {observeSessionCollaboration: value => { options = value; return () => {}; }},
     "./ManualContinuationAction": {ManualContinuationAction: ({request}) => React.createElement("span",{"data-handback":request.originalMessageId,"data-original-turn":request.originalTurnId ?? "none"})},
     "./assistant-work-links.css": {},
   };
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
-    render(value, failedRead = false) {
-      stateValues = [value,failedRead,false,""]; index = 0;
+    render(value, failedRead = false, sessions = []) {
+      stateValues = [value,failedRead,false,"",0]; index = 0;
+      storeSessions = sessions;
       return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
     },
     observe() { effect(); return options; },
@@ -64,18 +65,21 @@ test("completed delivery renders feedback, not acceptance, with a neutral messag
   }
 });
 
-test("paused, retrying, failures and unavailable receipts keep their distinct icons and labels", async () => {
+test("paused, retrying, permission wait, loading, failures and unavailable receipts keep distinct icons and labels", async () => {
   const h = await harness();
   const retry = {...summary("running"),activity:{state:"retrying",messageId:link.messageId,turnId:"turn-1"}};
+  const waitingPermission = {...summary("running"),status:"waiting_permission"};
   for (const [value,label,icon,spinning] of [
+    [undefined,"正在查询状态…","loader-circle",true],
     [summary("completed",{taskOutcome:{state:"paused"}}),"已暂停","circle-pause",false],
+    [waitingPermission,"等待授权","circle-alert",false],
     [retry,"连接异常，正在重试","loader-circle",true],
     [summary("queued"),"排队中","loader-circle",true],
     [summary("running"),"进行中","loader-circle",true],
     [summary("failed"),"失败","circle-alert",false],
     [summary("cancelled"),"已取消","circle-alert",false],
     [summary("interrupted"),"已中断","circle-alert",false],
-    [undefined,"状态待确认","circle-question-mark",false],
+    [{sessionId:"worker",status:"idle",recentExchanges:[]},"状态待确认","circle-question-mark",false],
   ]) {
     const html = h.render(value);
     assert.ok(html.includes(label),label);
@@ -83,8 +87,13 @@ test("paused, retrying, failures and unavailable receipts keep their distinct ic
     assert.equal(html.includes("assistant-work-spinner"),spinning,label);
   }
   const unavailable = h.render(summary("completed"),true);
-  assert.match(unavailable,/状态待确认/);
+  assert.match(unavailable,/状态暂不可用/);
+  assert.match(unavailable,/assistant-work-retry/);
+  assert.match(unavailable,/重试/);
   assert.doesNotMatch(unavailable,/已反馈/);
+
+  const withMeta = h.render(summary("running"),false,[{id:"worker",projectPath:"D:\\AsterDesk",modelId:"gpt-5.6-sol"}]);
+  assert.match(withMeta,/assistant-work-meta">AsterDesk · gpt-5\.6-sol</);
 });
 
 test("returned receipts retain slow reconciliation for later pause evidence and exact read scoping", async () => {

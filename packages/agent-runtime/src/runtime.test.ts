@@ -319,9 +319,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const worker = createRuntime();
     try {
       const prompt = (assistant as any).baseSystemPrompt;
-      expect(prompt).toContain("Carry requested work through end to end");
+      expect(prompt).toContain("rely on the linked work card to show live status");
+      expect(prompt).toContain("Match your response depth to the task");
       expect(prompt).not.toContain("read the evidence quietly");
-      expect(prompt).toContain("rely on task cards instead of intermediate chat messages");
       expect(prompt).not.toContain("briefly acknowledge it");
       expect(prompt).not.toContain("4–8 actual tool calls");
       expectPhaseCollaboration((worker as any).baseSystemPrompt);
@@ -373,11 +373,13 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(runtime.matches({assistantCoordinator:false} as any)).toBe(false);
       const prompt = (runtime as any).baseSystemPrompt;
       expect(prompt).toContain("a coordinator, not a coding executor");
-      expect(prompt).toContain("at most three compact points");
-      expect(prompt).toContain("Current evidence can supersede an older pending item only for the exact path it proves");
-      expect(prompt).toContain("Do not revive deferred or paused work");
-      expect(prompt).toContain("A proposal is not dispatch");
-      expect(prompt).toContain("separate closing Markdown delimiters");
+      expect(prompt).toContain("Match your response depth to the task");
+      expect(prompt).toContain("verify key assumptions against actual source files");
+      expect(prompt).toContain("a proposal awaits user confirmation and is not yet dispatched");
+      expect(prompt).toContain("leave a space or newline after the closing delimiter");
+      expect(prompt).not.toContain("local-first coding agent");
+      expect(prompt).not.toContain("BrowserPreview tool");
+      expect(prompt).not.toContain("Shell commands run through Bash");
     } finally {await runtime.dispose();}
   });
   it("ordinary runtime retains execution tools", async () => {
@@ -8270,19 +8272,26 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("keeps Task versus independent-session routing in every parent mode", async () => {
-    for (const assistantCoordinator of [false, true]) {
-      const runtime = createRuntime({ assistantCoordinator });
-      try {
-        for (const mode of ["agent", "plan", "goal"] as const) {
-          runtime.setMode(mode);
-          const prompt = (runtime as any).composeSystemPrompt();
-          expect(prompt).toContain("Use Task subagents by default for ordinary delegation");
-          expect(prompt).toContain("explicitly asks to open a separate session or conversation");
-          expect(prompt).toContain("instead of silently substituting SessionTask");
-        }
-      } finally { await runtime.dispose(); }
-    }
+  it("keeps Task versus independent-session routing in ordinary parent modes without blocking assistant coordination", async () => {
+    const ordinary = createRuntime({ assistantCoordinator: false });
+    try {
+      for (const mode of ["agent", "plan", "goal"] as const) {
+        ordinary.setMode(mode);
+        const prompt = (ordinary as any).composeSystemPrompt();
+        expect(prompt).toContain("Use Task subagents by default for ordinary delegation");
+        expect(prompt).toContain("explicitly asks to open a separate session or conversation");
+        expect(prompt).toContain("instead of silently substituting SessionTask");
+      }
+    } finally { await ordinary.dispose(); }
+
+    const assistant = createRuntime({ assistantCoordinator: true });
+    try {
+      assistant.setMode("agent");
+      const prompt = (assistant as any).composeSystemPrompt();
+      expect(prompt).toContain("plugin_pi_session_orchestrator_SessionTask");
+      expect(prompt).not.toContain("Use Task subagents by default for ordinary delegation");
+      expect(prompt).not.toContain("instead of silently substituting SessionTask");
+    } finally { await assistant.dispose(); }
   });
 
   it("withholds Task without definitions and in Goal, but allows Plan research", async () => {

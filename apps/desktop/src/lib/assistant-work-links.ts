@@ -34,8 +34,24 @@ export function assistantWorkLinks(parts: AssistantTurnPart[]): AssistantWorkLin
 export function assistantWorkTitle(link: AssistantWorkLink, summaryTitle?: string, sessionTitle?: string): string {
   return link.taskTitle || summaryTitle || sessionTitle || link.title;
 }
+/** Compact project/model context for the work pill, omitting details already in the title. */
+export function assistantWorkMeta(
+  title: string,
+  session?: { projectPath?: string; modelId?: string },
+): string | undefined {
+  if (!session) return;
+  const parts: string[] = [];
+  const rawPath = session.projectPath?.trim().replace(/[\\/]+$/, "");
+  const project = rawPath ? rawPath.split(/[\\/]/).pop()?.trim() : "";
+  const lowerTitle = title.toLowerCase();
+  if (project && !lowerTitle.includes(project.toLowerCase())) parts.push(project);
+  const model = session.modelId?.trim();
+  if (model && !lowerTitle.includes(model.toLowerCase())) parts.push(model);
+  return parts.length ? parts.join(" · ") : undefined;
+}
 export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
   const receipt = summary?.result?.messageId === id ? summary.result : summary?.recentExchanges.find(row => row.messageId === id);
+  if (receipt?.status === "running" && summary?.result?.messageId === id && summary?.status === "waiting_permission") return "waiting_permission";
   if (receipt?.status === "running" && summary?.activity?.state === "retrying" && summary.activity.messageId === id) return "retrying";
   // Transport completion only means the worker returned. This projection has no
   // receipt-bound acceptance/review outcome; prose and current session state are not evidence.

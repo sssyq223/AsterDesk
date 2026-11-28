@@ -8,14 +8,27 @@ const error=id=>({message:{id,role:"tool",toolStatus:"error",content:JSON.string
 test("tool errors are readable, deduplicated and stay before later replies",()=>{
  const result=assistantVisibleParts([reply("a","Checking"),{kind:"activity",items:[error("b"),error("c"),error("d")]},reply("e","**Result**")]);
  assert.deepEqual(result.map(x=>x.kind),["message","error","message"]);
- assert.equal(result[1].text,"跨项目只读访问未开启。请点助理顶部的记忆按钮，在记忆管理中勾选“允许助理跨项目、跨会话只读检索记忆”，然后重新提问。此权限不允许修改或执行操作。");
+ assert.equal(result[1].text,"跨项目只读访问未开启。请点侧栏「私人助理 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。");
  assert.equal(result[2].message.content,"**Result**");
  assert(!JSON.stringify(result).includes('details'));
 });
 test("hidden tool payloads and reasoning never become assistant replies",()=>{
  assert.deepEqual(assistantVisibleParts([{kind:"activity",items:[{message:{id:"ok",content:"secret payload",toolStatus:"success"}}]}, {kind:"message",message:{id:"user",role:"user",content:"hello"}}]),[]);
- assert.equal(assistantToolFailure({content:'{"internal":"payload"}'}),"这次操作未成功；不代表后续尝试或整个任务失败。");
+ assert.equal(assistantToolFailure({content:'{"internal":"payload"}'}),"刚才那步执行出了点问题，你可以重试一下，或让我换种方式处理。");
+ assert.equal(assistantToolFailure({error:{message:"MODEL_NOT_CONFIGURED"}}),"所选模型暂不可用，请检查模型配置后重试。");
+ assert.equal(assistantToolFailure({error:{message:"LIMIT_EXCEEDED: active worker limit reached"}}),"当前并行工作会话已达上限，请等待已有会话完成后再派工。");
  assert.equal(assistantToolFailure({toolStatus:"denied"}),"这项操作未获授权，未执行。");
+});
+test("generic intermediate tool failures are suppressed once the same turn recovers with work or a reply",()=>{
+ const genericError={id:"err-1",role:"tool",toolStatus:"error",content:'{"internal":"transient"}'};
+ const dispatch={id:"ok-1",role:"tool",toolName:"plugin_pi_session_orchestrator_SessionTask",toolStatus:"success",toolArgs:{action:"spawn",title:"Review A"},toolResult:{details:{accepted:true,messageId:"m1",sessionId:"w1"}}};
+ const recoveredByDispatch=assistantVisibleParts([activity(genericError,dispatch)]);
+ assert.deepEqual(recoveredByDispatch.map(part=>part.kind),["work-link"]);
+ const recoveredByReply=assistantVisibleParts([activity(genericError),reply("final","已调整方式完成安排。")]);
+ assert.deepEqual(recoveredByReply.map(part=>part.kind),["message"]);
+ const unrecovered=assistantVisibleParts([reply("before","我来看一下"),activity(genericError)]);
+ assert.deepEqual(unrecovered.map(part=>part.kind),["message","error"]);
+ assert.equal(unrecovered[1].text,"刚才那步执行出了点问题，你可以重试一下，或让我换种方式处理。");
 });
 
 const decision = (id, extra = {}) => ({ id, role: "tool", toolName: "asktool", toolCallId: `call-${id}`, toolStatus: "success", content: "", ...extra });

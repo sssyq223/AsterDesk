@@ -17,17 +17,49 @@ function errorText(value: unknown, depth = 0): string {
   ].map(item => errorText(item, depth + 1)).join("\n");
 }
 
-/** Never surface raw tool payloads in the personal assistant conversation. */
-export function assistantToolFailure(message: UiMessage): string {
+type ClassifiedToolFailure = { text: string; actionable: boolean };
+
+function classifyToolFailure(message: UiMessage): ClassifiedToolFailure {
   const raw = [message.error?.message, errorText(message.toolResult), errorText(message.content)].join("\n");
   if (raw.includes("target permission mode exceeds the sending session's authorization")) {
-    return "未能转交给该会话：目标会话的权限高于助理，已阻止这次转交。允许单次工具调用不会提升助理的权限模式。";
+    return {
+      actionable: true,
+      text: "未能转交给该会话：目标会话的权限高于助理，已阻止这次转交。允许单次工具调用不会提升助理的权限模式。",
+    };
   }
   if (raw.includes("Cross-project read access is disabled")) {
-    return "跨项目只读访问未开启。请点助理顶部的记忆按钮，在记忆管理中勾选“允许助理跨项目、跨会话只读检索记忆”，然后重新提问。此权限不允许修改或执行操作。";
+    return {
+      actionable: true,
+      text: "跨项目只读访问未开启。请点侧栏「私人助理 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。",
+    };
   }
-  if (message.toolStatus === "denied") return "这项操作未获授权，未执行。";
-  return "这次操作未成功；不代表后续尝试或整个任务失败。";
+  if (raw.includes("MODEL_NOT_CONFIGURED") || raw.includes("model is unavailable") || raw.includes("No matching configured model")) {
+    return {
+      actionable: true,
+      text: "所选模型暂不可用，请检查模型配置后重试。",
+    };
+  }
+  if (raw.includes("active worker limit")) {
+    return {
+      actionable: true,
+      text: "当前并行工作会话已达上限，请等待已有会话完成后再派工。",
+    };
+  }
+  if (message.toolStatus === "denied") {
+    return {
+      actionable: true,
+      text: "这项操作未获授权，未执行。",
+    };
+  }
+  return {
+    actionable: false,
+    text: "刚才那步执行出了点问题，你可以重试一下，或让我换种方式处理。",
+  };
+}
+
+/** Never surface raw tool payloads in the personal assistant conversation. */
+export function assistantToolFailure(message: UiMessage): string {
+  return classifyToolFailure(message).text;
 }
 
 type AssistantVisiblePart =
@@ -36,19 +68,23 @@ type AssistantVisiblePart =
   | { kind: "decision"; message: UiMessage }
   | { kind: "work-link"; link: AssistantWorkLink; messageId: string };
 
+type CandidatePart =
+  | AssistantVisiblePart
+  | { kind: "recoverable-error"; id: string; text: string };
+
 export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): AssistantVisiblePart[] {
   const seenErrors = new Set<string>();
   const seenReceipts = new Set<string>();
   const seenDecisionIds = new Set<string>();
   const seenDecisionCalls = new Set<string>();
-  const visible: AssistantVisiblePart[] = [];
+  const candidates: CandidatePart[] = [];
   for (const part of parts) {
     if (part.kind === "message" && part.message.role === "user" && part.message.steering && !part.message.sessionMessage) {
       // Real user guidance belongs to this turn, not to hidden collaboration activity.
       // Preserve attachment-only input as well as text; MessageRow owns its presentation.
-      visible.push({ kind: "message", message: part.message });
+      candidates.push({ kind: "message", message: part.message });
     } else if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
-      visible.push({ kind: "message", message: part.message });
+      candidates.push({ kind: "message", message: part.message });
     } else if (part.kind === "activity") {
       for (const item of part.items) {
         const message = item.message;
@@ -56,26 +92,46 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
         // Decision failures belong to their receipt, not a second generic error.
         if (isDecisionMessage(message)) {
           if (!seenDecisionIds.has(message.id) && !(message.toolCallId && seenDecisionCalls.has(message.toolCallId))) {
-            visible.push({ kind: "decision", message });
+            candidates.push({ kind: "decision", message });
           }
           seenDecisionIds.add(message.id);
           if (message.toolCallId) seenDecisionCalls.add(message.toolCallId);
           continue;
         }
         if (message.status === "error" || message.toolStatus === "error" || message.toolStatus === "denied" || message.error) {
-          const text = assistantToolFailure(message);
-          if (!seenErrors.has(text)) {
-            seenErrors.add(text);
-            visible.push({ kind: "error", id: message.id, text });
+          const failure = classifyToolFailure(message);
+          if (!seenErrors.has(failure.text)) {
+            seenErrors.add(failure.text);
+            candidates.push({
+              kind: failure.actionable ? "error" : "recoverable-error",
+              id: message.id,
+              text: failure.text,
+            });
           }
           continue;
         }
         const link = assistantWorkLink(message);
         if (link && !seenReceipts.has(link.messageId)) {
           seenReceipts.add(link.messageId);
-          visible.push({ kind: "work-link", link, messageId: message.id });
+          candidates.push({ kind: "work-link", link, messageId: message.id });
         }
       }
+    }
+  }
+  // Drop generic intermediate tool hiccups when the assistant already recovered
+  // later in the same turn with a work dispatch, decision card, or reply.
+  const visible: AssistantVisiblePart[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    if (item.kind !== "recoverable-error") {
+      visible.push(item);
+      continue;
+    }
+    const recoveredLater = candidates.slice(i + 1).some(
+      next => next.kind === "work-link" || next.kind === "decision" || (next.kind === "message" && next.message.role === "assistant"),
+    );
+    if (!recoveredLater) {
+      visible.push({ kind: "error", id: item.id, text: item.text });
     }
   }
   return visible;

@@ -24,9 +24,9 @@ describe("Task and independent-session routing", () => {
     expect(description).not.toContain("No special keyword is required");
   });
 
-  it("does not turn missing Task tools into permission to spawn a coordinator session", () => {
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("New independent-session creation requires an explicit user request");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("If Task is unavailable, explain the limitation");
+  it("keeps Task-over-SessionTask for ordinary sessions without blocking assistant coordination", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("plugin_pi_session_orchestrator_SessionTask");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("If Task is unavailable, explain the limitation");
     expect(DELEGATION_ROUTING_PROMPT).toContain("Routing does not override Plan/Goal restrictions or disabled subagents");
   });
 });
