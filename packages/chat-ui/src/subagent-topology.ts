@@ -22,8 +22,23 @@ export function delegationPayload(message: DelegationMessage): Record<string, un
   if (Array.isArray(envelope.content) && envelope.content.some(block => asRecord(block)?.type === "text")) return null;
   return envelope;
 }
+/**
+ * Whether this row actually reached a delegate.
+ *
+ * A `Task` call can be rejected before the runtime spawns anything — a missing
+ * `agent`, a disabled subagent pool, a refused permission. Those rows carry no
+ * `delegationId`, so presenting them as subagent nodes invents an agent that
+ * never existed and inflates the coordinator's delegation count.
+ */
+export function hasDelegationHandle(message: DelegationMessage): boolean {
+  const delegationId = delegationPayload(message)?.delegationId;
+  return typeof delegationId === "string" && delegationId.length > 0;
+}
 export function isDelegationActivityItem<T extends ActivityItem>(item: T): item is T & { kind: "tool" } {
-  return item.kind === "tool" && isDelegationStartTool(item.message.toolName) && getToolAction(item.message.toolName) === "delegate";
+  if (item.kind !== "tool" || !isDelegationStartTool(item.message.toolName) || getToolAction(item.message.toolName) !== "delegate") return false;
+  // A call that is still spawning has no handle yet and keeps its creating
+  // card; a settled call without one produced no delegate at all.
+  return item.message.toolStatus === "running" || hasDelegationHandle(item.message);
 }
 const statuses = new Set<SubagentOutcome>(["running", "completed", "timed_out", "aborted", "failed", "stopped"]);
 function statusOf(value: unknown): SubagentOutcome | null {

@@ -145,6 +145,21 @@ test("subagent headers state the outcome once, with one settled fraction and ela
       assert.doesNotMatch(html, /本次等待结束/);
       if (status === "running") assert.doesNotMatch(html, /已完成/);
     }
+    // A `Task` call the runtime rejected never spawned a delegate, so it is its
+    // own failed tool row: no subagent card is drawn for it, and the collapsed
+    // row names the failure instead of a delegation that never happened.
+    const rejected = {
+      id: "rejected", role: "tool", content: "", status: "error",
+      toolName: "Task", toolStatus: "error",
+      createdAt: "2026-11-12T00:00:00.000Z",
+      toolArgs: { resume: "abc", task: "continue" },
+      toolResult: { content: [{ type: "text", text: 'Validation failed for tool "Task": - agent' }], details: {} },
+    };
+    const rejectedHeader = render(ActivityGroup, {
+      items: [{ kind: "tool", message: rejected }], isActive: false,
+    }).match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    assert.ok(rejectedHeader.includes("子智能体调用失败"), rejectedHeader);
+    assert.doesNotMatch(rejectedHeader, /已完成|个委派任务/);
     assert.ok(render(RunActivityIndicator, { activity: {
       phase: "waiting-subagents", since: Date.now(), subagentCount: 2,
     } }).includes("正在等待 2 个子智能体"));

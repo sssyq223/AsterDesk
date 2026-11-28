@@ -38,6 +38,7 @@ import {
   collectDelegationTimings,
   delegationTimingBounds,
   isDelegationActivityItem,
+  hasDelegationHandle,
   interruptedWait,
   lifecycleKindOf,
   summarizeSubagentActivity,
@@ -52,6 +53,7 @@ import {
   getProcessToolAction,
   getBashTaskAction,
   getBrowserElementLabel,
+  isDelegationStartTool,
   getToolAction,
   getToolSummary,
   getToolSummaryValue,
@@ -493,6 +495,14 @@ export const ActivityGroup = memo(function ActivityGroup({
   const currentToolRunning = runningTools.length > 0;
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;
+  // A `Task` call the runtime rejected never spawned a delegate at all, so this
+  // group is not a subagent card: the collapsed row names the failure instead
+  // of reading like a delegation that took place.
+  const rejectedDelegation = !hasSubagentTopology && renderedItems.some(
+    (item) => item.kind === "tool" &&
+      isDelegationStartTool(item.message.toolName) &&
+      !isToolRunning(item.message) && !hasDelegationHandle(item.message),
+  );
   let label: string;
   if (hasSubagentTopology) {
     label = t(
@@ -533,10 +543,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   // While a batch is live, the collapsed header is a live ticker: show the
   // current thinking/tool operation. Once the batch settles, switch back to
   // the compact completed-action summary.
-  const headerLabel = !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
-    && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
-    ? toolBatchLabels(renderedItems, false, t).join("、")
-    : label;
+  const headerLabel = rejectedDelegation
+    ? t("chat.subagentCallFailed")
+    : !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
+      && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
+      ? toolBatchLabels(renderedItems, false, t).join("、")
+      : label;
   const memoryIcon = live
     ? !!liveLatestTool && !!memoryToolDisplay(liveLatestTool.message, t)
     : renderedItems.some(item => item.kind === "tool") && renderedItems.every(item => item.kind === "tool" && !!memoryToolDisplay(item.message, t));

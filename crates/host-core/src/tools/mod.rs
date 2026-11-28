@@ -2075,10 +2075,107 @@ impl Utf8Decoder {
     }
 }
 
+
+/// Strips ANSI/VT escape sequences from command output.
+///
+/// The transcript renders tool output as plain text, so a colour sequence does
+/// not tint anything: the `ESC` byte has no glyph and shows as a tofu box while
+/// its parameters (`[41m`) leak through beside it. Stripping belongs here
+/// rather than in the renderer for two reasons: the model reads the same string
+/// and pays for those bytes as if they were content, and only the executor can
+/// tell where a sequence is cut by a pipe chunk boundary.
+///
+/// `pending` carries the tail of a sequence that a pipe split, so the next chunk
+/// resumes mid-sequence instead of re-emitting `[41m`. A partial sequence left
+/// when the stream ends is dropped, matching `stripAnsi` on the whole string.
+fn strip_ansi_sequences(text: &str, pending: &mut String) -> String {
+    let mut input = std::mem::take(pending);
+    input.push_str(text);
+    let bytes = input.as_bytes();
+    let mut output = String::with_capacity(input.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            // ESC. The byte after it decides how long the sequence runs.
+            0x1b => match ansi_sequence_end(bytes, index) {
+                Some(next) => index = next,
+                None => {
+                    *pending = input[index..].to_string();
+                    return output;
+                }
+            },
+            // 8-bit CSI (`\u{9b}`): same payload as `ESC [`, no introducer byte.
+            0x9b => match csi_end(bytes, index + 1) {
+                Some(next) => index = next,
+                None => {
+                    *pending = input[index..].to_string();
+                    return output;
+                }
+            },
+            _ => {
+                // Copy one whole character. Output can hold CJK paths, so this
+                // may not advance by a single byte.
+                let length = utf8_character_len(bytes[index]);
+                let end = (index + length).min(bytes.len());
+                output.push_str(input.get(index..end).unwrap_or_default());
+                index = end;
+            }
+        }
+    }
+    output
+}
+
+/// Index just past the escape sequence starting at `start` (an `ESC`), or `None`
+/// when the sequence runs past the end of `bytes`.
+fn ansi_sequence_end(bytes: &[u8], start: usize) -> Option<usize> {
+    match *bytes.get(start + 1)? {
+        b'[' => csi_end(bytes, start + 2),
+        // OSC runs to `BEL` or `ESC \`, and carries window titles and hyperlinks.
+        b']' => {
+            let mut index = start + 2;
+            while let Some(byte) = bytes.get(index) {
+                match *byte {
+                    0x07 => return Some(index + 1),
+                    0x1b if bytes.get(index + 1) == Some(&b'\\') => return Some(index + 2),
+                    0x1b => return Some(index + 1),
+                    _ => index += 1,
+                }
+            }
+            None
+        }
+        // Two-character escape (`ESC c`, `ESC 7`, …).
+        _ => Some(start + 2),
+    }
+}
+
+/// Index just past a CSI sequence's final byte, or `None` when the sequence is
+/// still incomplete.
+fn csi_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut index = start;
+    while let Some(byte) = bytes.get(index) {
+        if (0x40..=0x7e).contains(byte) {
+            return Some(index + 1);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Byte length of the UTF-8 character that starts with `lead`.
+fn utf8_character_len(lead: u8) -> usize {
+    match lead {
+        0x00..=0x7f => 1,
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        _ => 4,
+    }
+}
 #[derive(Debug, Default)]
 struct CapturedOutput {
     bytes: Vec<u8>,
     decoder: Utf8Decoder,
+    /// Tail of a split ANSI sequence, held back from the previous chunk.
+    ansi_pending: String,
     retained_lines: usize,
     omitted_bytes: u64,
     omitted_lines: u64,
@@ -2088,14 +2185,19 @@ struct CapturedOutput {
 impl CapturedOutput {
     fn push(&mut self, bytes: &[u8]) -> String {
         let decoded = self.decoder.push(bytes);
-        self.retain(&decoded);
-        decoded
+        let text = strip_ansi_sequences(&decoded, &mut self.ansi_pending);
+        self.retain(&text);
+        text
     }
 
     fn finish(&mut self) -> String {
         let decoded = self.decoder.finish();
-        self.retain(&decoded);
-        decoded
+        let text = strip_ansi_sequences(&decoded, &mut self.ansi_pending);
+        // A sequence left open at EOF never completes: emit nothing for it
+        // rather than the bare parameters it was carrying.
+        self.ansi_pending.clear();
+        self.retain(&text);
+        text
     }
 
     fn retain(&mut self, text: &str) {
@@ -4470,6 +4572,48 @@ mod tests {
         assert!(captured.bytes.len() <= CAPTURE_MAX_BYTES);
         const { assert!(CAPTURE_MAX_BYTES > BUDGET_SHELL.max_bytes) };
         const { assert!(CAPTURE_MAX_LINES > BUDGET_SHELL.max_lines) };
+    }
+
+    #[test]
+    fn captured_output_drops_color_sequences() {
+        // `npx` writes a red banner when the package is unknown; the ESC byte has
+        // no glyph, so it rendered as a tofu box with its parameters beside it.
+        let mut captured = CapturedOutput::default();
+        let live = captured.push(b"\x1b[41m   \x1b[0m\nplain\n");
+        assert_eq!(live, "   \nplain\n", "streaming chunk is already clean");
+        let (text, _) = captured.result();
+        assert_eq!(text, "   \nplain\n");
+        assert!(!text.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn captured_output_holds_a_sequence_split_across_chunks() {
+        // A pipe can cut anywhere, including inside the sequence. The tail is held
+        // back instead of being emitted as the bare `[41m` it looked like.
+        let mut captured = CapturedOutput::default();
+        assert_eq!(captured.push(b"before\x1b["), "before");
+        assert_eq!(captured.push(b"41m"), "");
+        assert_eq!(captured.push(b" after\n"), " after\n");
+        let (text, _) = captured.result();
+        assert_eq!(text, "before after\n");
+    }
+
+    #[test]
+    fn captured_output_keeps_text_around_and_inside_non_ascii() {
+        // Stripping walks bytes, so a multi-byte character has to advance by its
+        // own length: PowerShell output routinely holds CJK paths.
+        let mut captured = CapturedOutput::default();
+        let live = captured.push("已运行 \x1b[1m命令\x1b[0m 结束\n".as_bytes());
+        assert_eq!(live, "已运行 命令 结束\n");
+        assert_eq!(captured.result().0, "已运行 命令 结束\n");
+    }
+
+    #[test]
+    fn unfinished_sequence_at_end_of_stream_emits_nothing() {
+        let mut captured = CapturedOutput::default();
+        assert_eq!(captured.push(b"done\x1b[3"), "done");
+        assert_eq!(captured.finish(), "");
+        assert_eq!(captured.result().0, "done");
     }
 
     #[test]

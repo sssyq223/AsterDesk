@@ -619,6 +619,7 @@ export const tr = {
     subagentWorkUnnamed: "Alt ajanın yaptıkları",
     subagentProcess: "Etkinlik",
     subagentUnnamed: "Adsız alt ajan",
+    subagentCallFailed: "Alt ajan çağrısı başarısız",
     subagentCoordinator: "Ana ajan",
     subagentCoordinating_one: "{{count}} devredilmiş görev koordine ediliyor",
     subagentCoordinating_other: "{{count}} devredilmiş görev koordine ediliyor",
