@@ -6,6 +6,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as review from "../src/lib/workspace-review.ts";
+import * as fileKind from "../src/lib/file-kind.ts";
 import * as tabs from "../src/lib/work-panel-tabs.ts";
 import { en } from "../../../packages/i18n/src/locales/en/index.ts";
 
@@ -116,6 +117,7 @@ function fixture(extra = {}, realHooks = false) {
     } }) };
     if (id.endsWith("/app-store")) return { useAppStore };
     if (id.endsWith("/workspace-review")) return review;
+    if (id.endsWith("/file-kind")) return fileKind;
     if (id.endsWith("/work-panel-tabs")) return tabs;
     return require(id);
   }, exports);

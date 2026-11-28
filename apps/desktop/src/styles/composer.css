@@ -68,13 +68,22 @@
 .composer-changes-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; }
 .composer-changes-incomplete, .composer-changes-binary { color: var(--ds-text-secondary); font-size: var(--text-xs-plus); }
 .composer-changes-summary.is-compact {
-  margin-bottom: 4px;
+  /* The base card is a full-width block above the input; this variant is a
+   * pill that hugs its label, so it must drop the inherited width and the
+   * centring margins instead of inheriting a 100%-minus-gutter track. */
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 4px;
   /* The compact card sits directly on the composer background: no frame, no
    * fill and no radius, so only the label and the counts stay visible. A filled
    * surface read as a bordered box against --ds-bg-primary in both themes. */
   border: 0;
   border-radius: 0;
   background: transparent;
+  /* The base card clips to its rounded frame; this variant is transparent and
+   * borderless, so there is nothing to clip, and keeping `hidden` here made the
+   * absolutely positioned popover — which sits above the pill — never paint. */
+  overflow: visible;
 }
 .composer-changes-summary.is-compact .composer-changes-header {
   justify-content: center;
@@ -160,6 +169,144 @@
 .composer-changes-more { margin: 0 4px 4px; color: var(--ds-text-secondary); }
 .composer-changes-more:focus-visible, .composer-changes-review:focus-visible { outline: 2px solid var(--ds-text-primary); outline-offset: -2px; }
 .composer-changes-more:hover, .composer-changes-review:hover { color: var(--ds-text-primary); background: var(--ds-bg-hover); }
+
+/* Compact mode has no room for the list inline, so the same rows live in a
+ * hover/focus popover above the summary. The trigger is the whole card, which
+ * keeps the hit target large; focus-within covers keyboard users. Width is
+ * fixed so the popover does not jump between files with longer names. */
+.composer-changes-summary.is-compact {
+  position: relative;
+}
+.composer-changes-popover {
+  position: absolute;
+  /* The 8px gap is padding rather than an offset: an offset leaves a strip the
+   * pointer crosses while `pointer-events: none` is still in force, so the
+   * popover closed before the cursor reached it and nothing inside was
+   * hoverable. Padding keeps that strip inside the hover target. */
+  bottom: 100%;
+  left: 50%;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  margin-bottom: 0;
+  padding: 8px 2px 8px 10px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-raised);
+  box-shadow: var(--ds-shadow-dialog);
+  transform: translate(-50%, 4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+.composer-changes-summary.is-compact:hover .composer-changes-popover,
+.composer-changes-summary.is-compact:focus-within .composer-changes-popover,
+.composer-changes-popover:hover {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+/* The hover target itself gets a fill, so the pill reads as pressed while the
+ * popover is open instead of leaving the pointer on invisible chrome. */
+.composer-changes-summary.is-compact:hover,
+.composer-changes-summary.is-compact:focus-within {
+  background: var(--ds-bg-hover);
+  border-radius: var(--radius-md);
+}
+.composer-changes-popover .composer-changes-files {
+  /* One shared track set for the whole list, not one grid per row. With a grid
+   * per row, every row sized its own `max-content` count columns, so a `−449`
+   * row made its `+0` sit left of the shorter rows' and the add column read as
+   * ragged. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content max-content;
+  column-gap: 8px;
+  row-gap: 0;
+  max-height: 232px;
+  padding: 0;
+  border-top: 0;
+  overflow-y: auto;
+}
+.composer-changes-popover .composer-changes-file {
+  /* Subgrid keeps the row box — its padding and hover fill — while inheriting
+   * the list's columns, so both count columns line up down the whole list. */
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 4px;
+  border-radius: var(--radius-xs);
+}
+.composer-changes-popover .composer-changes-file:hover {
+  background: var(--ds-bg-hover);
+}
+/* The popover rows own their own padding, so the shared cell padding from the
+ * bar layout would double the row's height here. */
+.composer-changes-popover .composer-changes-file > *,
+.composer-changes-popover .composer-changes-file > .diff-counts > span {
+  padding: 0;
+}
+/* Names only in the popover: the full path is the transcript card's job. */
+.composer-changes-popover .composer-changes-path {
+  grid-column: 2;
+  font-size: var(--text-sm);
+  color: var(--ds-text-primary);
+}
+/* The kind marker reads as a label at a glance: one solid ink from the text
+ * ramp rather than per-language hues, which have no palette tokens. */
+.composer-changes-popover .composer-changes-kind {
+  grid-column: 1;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+.composer-changes-popover .composer-changes-file > .diff-counts > .diff-count-add {
+  grid-column: 3;
+}
+.composer-changes-popover .composer-changes-file > .diff-counts > .diff-count-del {
+  grid-column: 4;
+}
+/* The same tinted capsule the transcript uses, so one write signal reads the
+ * same in all three places. Kept explicit rather than shared because the
+ * transcript rules are scoped to `.thread-content` surfaces. The row reset
+ * above zeroes padding for the bar layout, so the capsule padding has to be
+ * restated here. */
+.composer-changes-summary .composer-changes-totals > .diff-counts > span,
+.composer-changes-summary .composer-changes-popover .composer-changes-file > .diff-counts > span {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  /* Hug the digits and sit on the shared column's right edge, so `+0` and `+8`
+   * end on the same x instead of each capsule filling its own stretched cell. */
+  justify-self: end;
+  text-align: right;
+}
+.composer-changes-summary .composer-changes-totals > .diff-counts > .diff-count-add,
+.composer-changes-summary .composer-changes-popover .composer-changes-file > .diff-counts > .diff-count-add {
+  background: var(--ds-diff-add-bg);
+}
+.composer-changes-summary .composer-changes-totals > .diff-counts > .diff-count-del,
+.composer-changes-summary .composer-changes-popover .composer-changes-file > .diff-counts > .diff-count-del {
+  background: var(--ds-diff-del-bg);
+}
+.composer-changes-note {
+  margin: 6px 0 0;
+  padding: 6px 4px 0;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-faint);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-compact);
+}
+.composer-changes-kind {
+  flex: none;
+  min-width: 26px;
+  color: var(--ds-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-wide);
+}
 
 /* Asktool uses the same decision surface as Plan and Goal approval: it is
  * mounted in the transparent composer dock, so it paints the composer plate

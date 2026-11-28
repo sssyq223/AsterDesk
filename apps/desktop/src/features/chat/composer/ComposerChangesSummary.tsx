@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { fileKindBadge, fileNameOf } from "../../../lib/file-kind";
 import { toolWorkPanelTab } from "../../../lib/work-panel-tabs";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
 import { useAppStore } from "../../../stores/app-store";
@@ -58,7 +59,7 @@ function ChangesCard({ summary, onReview, canReview, compact }: {
   const historyNote = t("chat.composerChanges.historyNote");
   const visibleFiles = open ? summary.files : summary.files.slice(0, 3);
   return (
-    <section className={`composer-changes-summary${compact ? " is-compact" : ""}`} aria-label={label} title={`${scope}\n${historyNote}`}>
+    <section className={`composer-changes-summary${compact ? " is-compact" : ""}`} aria-label={label}>
       <div className="composer-changes-header">
         <div className="composer-changes-heading" aria-live="polite" aria-atomic="true">
           <span className="composer-changes-label">{label}</span>
@@ -75,19 +76,43 @@ function ChangesCard({ summary, onReview, canReview, compact }: {
           {t("chat.composerChanges.review")}
         </button> : null}
       </div>
-      {compact ? null : (
-        <ul className="composer-changes-files" id={listId}>
-          {visibleFiles.map((file) => (
-            <li key={file.key} className="composer-changes-file">
-              <span className="composer-changes-path" title={file.path}>{file.path}</span>
-              <span className="composer-changes-scope">
-                {file.root === "external" ? <span className="composer-changes-binary">{t("chat.composerChanges.external")}</span> : null}
-                {file.binary ? <span className="composer-changes-binary">{t("chat.composerChanges.binary")}</span> : null}
-              </span>
-              {file.hasTextChanges ? <LineCounts additions={file.additions} deletions={file.deletions} /> : null}
-            </li>
-          ))}
-        </ul>
+      {compact ? (
+        <div className="composer-changes-popover" role="tooltip">
+          <ul className="composer-changes-files">
+            {summary.files.map((file) => (
+              <li key={file.key} className="composer-changes-file">
+                <span className="composer-changes-kind" aria-hidden>{fileKindBadge(file.path)}</span>
+                <span className="composer-changes-path" title={file.path}>{fileNameOf(file.path)}</span>
+                {file.hasTextChanges ? <LineCounts additions={file.additions} deletions={file.deletions} /> : null}
+              </li>
+            ))}
+          </ul>
+          {/* A footnote that must stay one line in the compact popover: a wrap
+              made it taller than the five rows it is anchored to. The second
+              sentence only qualifies the first, so compact keeps it in the
+              tooltip; the wide card has the room and shows both. */}
+          <p className="composer-changes-note" title={`${scope} ${historyNote}`}>
+            {compact ? scope : `${scope} ${historyNote}`}
+          </p>
+        </div>
+      ) : (
+        <>
+          <ul className="composer-changes-files" id={listId}>
+            {visibleFiles.map((file) => (
+              <li key={file.key} className="composer-changes-file">
+                <span className="composer-changes-path" title={file.path}>{file.path}</span>
+                <span className="composer-changes-scope">
+                  {file.root === "external" ? <span className="composer-changes-binary">{t("chat.composerChanges.external")}</span> : null}
+                  {file.binary ? <span className="composer-changes-binary">{t("chat.composerChanges.binary")}</span> : null}
+                </span>
+                {file.hasTextChanges ? <LineCounts additions={file.additions} deletions={file.deletions} /> : null}
+              </li>
+            ))}
+          </ul>
+          <p className="composer-changes-note">
+            {scope} {historyNote}
+          </p>
+        </>
       )}
       {!compact && summary.fileCount > 3 ? <button type="button" className="composer-changes-more" aria-expanded={open} aria-controls={listId}
         onClick={() => setOpen(!open)}>

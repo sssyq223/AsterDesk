@@ -181,6 +181,9 @@
   --ds-purple: #c27aff;
   --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
   --ds-shadow-settings-card: 0 3px 12px rgba(0, 0, 0, 0.22);
+  /* Diff-count pills: tinted capsule behind the +/- numbers. */
+  --ds-diff-add-bg: color-mix(in oklab, var(--ds-success) 18%, transparent);
+  --ds-diff-del-bg: color-mix(in oklab, var(--ds-error) 18%, transparent);
   /* Codex --elevation-prominent (same stroke+lift in dark and light) */
   --ds-elevation-stroke: 0 0 0 0.5px color-mix(in oklab, var(--gray-0) 12%, transparent);
   /* D297: the composer lifts by shadow alone; the hairline stroke is gone. */
@@ -340,10 +343,13 @@
   --ds-success: #00a240;
   --ds-warning: #e25507;
   --ds-error: #e02e2a;
-  --ds-info: #5d5d5d;
+  --ds-info: #4b5d71;
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(52, 73, 94, 0.18);
   --ds-shadow-settings-card: 0 3px 12px rgba(52, 73, 94, 0.06);
+  /* Diff-count pills: tinted capsule behind the +/- numbers. */
+  --ds-diff-add-bg: color-mix(in oklab, var(--ds-success) 14%, transparent);
+  --ds-diff-del-bg: color-mix(in oklab, var(--ds-error) 12%, transparent);
   --ds-elevation-stroke: 0 0 0 1px #d5dde6;
   --ds-shadow-composer: 0 8px 24px rgba(52, 73, 94, 0.12), 0 1px 0 #ffffff inset;
   --ds-bg-elevated-primary: #ffffff;
