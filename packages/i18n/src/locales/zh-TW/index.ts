@@ -611,6 +611,7 @@ export const zhTW = {
     subagentWorkUnnamed: "子智慧體的工作過程",
     subagentProcess: "工作過程",
     subagentUnnamed: "未命名子智慧體",
+    subagentCallFailed: "子智慧體呼叫失敗",
     subagentCoordinator: "主 Agent",
     subagentCoordinating_one: "正在協調 {{count}} 個委派任務",
     subagentCoordinating_other: "正在協調 {{count}} 個委派任務",

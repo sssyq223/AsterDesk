@@ -2,7 +2,7 @@
 export {
   collectDelegationStatuses, collectDelegationTimings, collectDelegationFailures,
   delegationTimingBounds, delegationIsCreating, delegationRoster, delegationRosterOutcome,
-  delegationRosterSummary, interruptedWait, isDelegationActivityItem, lifecycleKindOf, subagentOutcome,
+  delegationRosterSummary, hasDelegationHandle, interruptedWait, isDelegationActivityItem, lifecycleKindOf, subagentOutcome,
   summarizeSubagentActivity,
   type SubagentOutcome, type SubagentTiming, type DelegationFailure, type DelegationRosterEntry,
 } from "@asterdesk/chat-ui/transcript";

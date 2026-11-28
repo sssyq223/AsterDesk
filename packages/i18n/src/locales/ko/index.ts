@@ -619,6 +619,7 @@ export const ko = {
     subagentWorkUnnamed: "서브에이전트가 한 작업",
     subagentProcess: "활동",
     subagentUnnamed: "이름 없는 서브에이전트",
+    subagentCallFailed: "서브에이전트 호출 실패",
     subagentCoordinator: "메인 에이전트",
     subagentCoordinating_one: "위임된 작업 {{count}}개 조정 중",
     subagentCoordinating_other: "위임된 작업 {{count}}개 조정 중",

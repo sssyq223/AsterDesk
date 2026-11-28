@@ -610,6 +610,7 @@ export const fr = {
     "subagentWorkUnnamed": "Qu'est-ce que le sous-agent a fait",
     "subagentProcess": "Activité",
     "subagentUnnamed": "Sous-agent sans nom",
+    "subagentCallFailed": "Échec de l'appel du sous-agent",
     "subagentCoordinator": "Agent principal",
     "subagentCoordinating_one": "Coordonner {{count}} tâche déléguée",
     "subagentCoordinating_other": "Coordonner {{count}} tâches déléguées",

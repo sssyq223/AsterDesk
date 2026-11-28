@@ -92,6 +92,31 @@ test("detects exact delegation activities without absorbing ordinary tools", () 
   );
 });
 
+test("a Task call the runtime rejected is a failed row, not a subagent", () => {
+  // A malformed call is rejected before the delegate runtime is reached: the
+  // result carries a message and an empty details slot, never a delegationId.
+  // Drawing it as a node invents an unnamed agent and inflates the count.
+  const rejected = {
+    kind: "tool",
+    message: {
+      ...task("rejected", "error").message,
+      toolResult: {
+        content: [
+          {
+            type: "text",
+            text: 'Validation failed for tool "Task":\n  - agent: must have required properties agent',
+          },
+        ],
+        details: {},
+      },
+    },
+  };
+  assert.equal(isDelegationActivityItem(rejected), false);
+  // A delegate that spawned and then failed still owns a card: the handle is
+  // what separates "a subagent that failed" from "a call that never spawned".
+  assert.equal(isDelegationActivityItem(task("failed", "success", "failed")), true);
+});
+
 test("prefers the structured delegate outcome over the transport status", () => {
   assert.equal(subagentOutcome(task("running", "running").message), "running");
   assert.equal(

@@ -53,6 +53,7 @@ import {
   delegationRoster,
   delegationRosterOutcome,
   delegationRosterSummary,
+  hasDelegationHandle,
   lifecycleKindOf,
   subagentOutcome,
   type SubagentOutcome,
@@ -164,6 +165,12 @@ export const ToolRow = memo(function ToolRow({
   // (D227). Property reads only, so a streaming row can afford it every tick.
   const run = action === "run" ? runOutcome(message) : null;
   const failed = status === "error" || run === "failed";
+  // A `Task` call the runtime rejected never reached a delegate. It is a failed
+  // tool call, not a subagent, so the row states the failure in one line instead
+  // of presenting an unnamed agent card that never existed.
+  const delegateCallFailed =
+    action === "delegate" && variant !== "topology" && status === "error" &&
+    !hasDelegationHandle(message);
   // Tool details are always user-opened. Failure stays visible in the row head
   // through its status icon/label without expanding the payload automatically.
   const disclosure = useAutomaticDisclosure(false);
@@ -194,20 +201,20 @@ export const ToolRow = memo(function ToolRow({
     ? t(`chat.${status === "running" ? "bashTaskActionRunning" : "bashTaskAction"}.${bashTaskAction}`) : "";
   const processLabel = processAction ? t(`chat.${status === "running" ? "processActionRunning" : "processAction"}.${processAction}`) : "";
   const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || bashTaskLabel || (sessionAction
-    ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
-    : browserAction
-    ? t(
-        status === "running"
-          ? `chat.browserActionRunning.${browserAction}`
-          : `chat.browserAction.${browserAction}`,
-      )
-    : t(
-        action === "run" && run === "running"
-          ? TOOL_RUNNING_KEYS[action]
-          : status === "running"
+      ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
+      : browserAction
+      ? t(
+          status === "running"
+            ? `chat.browserActionRunning.${browserAction}`
+            : `chat.browserAction.${browserAction}`,
+        )
+      : t(
+          action === "run" && run === "running"
             ? TOOL_RUNNING_KEYS[action]
-            : TOOL_ACTION_KEYS[action],
-      )));
+            : status === "running"
+              ? TOOL_RUNNING_KEYS[action]
+              : TOOL_ACTION_KEYS[action],
+        )));
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
@@ -488,7 +495,7 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
-              {queryWithRoster ? queryLabel : lifecycle
+              {delegateCallFailed ? t("chat.subagentCallFailed") : queryWithRoster ? queryLabel : lifecycle
                 ? t(
                     (status === "running"
                       ? LIFECYCLE_RUNNING_KEYS

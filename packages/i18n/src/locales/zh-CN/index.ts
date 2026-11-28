@@ -612,6 +612,7 @@ export const zhCN = {
     subagentWorkUnnamed: "子智能体的工作过程",
     subagentProcess: "工作过程",
     subagentUnnamed: "未命名子智能体",
+    subagentCallFailed: "子智能体调用失败",
     subagentCoordinator: "主 Agent",
     subagentCoordinating_one: "正在协调 {{count}} 个委派任务",
     subagentCoordinating_other: "正在协调 {{count}} 个委派任务",
