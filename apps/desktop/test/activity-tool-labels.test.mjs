@@ -18,7 +18,7 @@ test("desktop activity labels preserve concrete Bash actions and content search"
   const module = await transform(shared, { loader: "ts", format: "esm" });
   const helpers = await import(`data:text/javascript;base64,${Buffer.from(module.code).toString("base64")}`);
   const desktopShared = await read("apps/desktop/src/features/chat/transcript/shared.tsx");
-  const keySource = desktopShared.match(/export const TOOL_(?:ACTION|RUNNING)_KEYS[\s\S]*?\n\};/g)?.join("\n");
+  const keySource = desktopShared.match(/export const (?:TOOL_(?:ACTION|RUNNING)|LIFECYCLE_(?:LABEL|RUNNING))_KEYS[\s\S]*?\n\};/g)?.join("\n");
   assert.ok(keySource);
   const keyModule = await transform(keySource, { loader: "ts", format: "esm" });
   const keys = await import(`data:text/javascript;base64,${Buffer.from(keyModule.code).toString("base64")}`);
@@ -26,6 +26,7 @@ test("desktop activity labels preserve concrete Bash actions and content search"
   const dependencies = {
     ...helpers,
     ...keys,
+    lifecycleKindOf: m => helpers.delegationLifecycleKind(m.toolName),
     isToolRunning: m => m.status === "running",
     memoryToolDisplay: () => null,
     delegationPurposeLabel: () => "",

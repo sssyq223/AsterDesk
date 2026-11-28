@@ -1,5 +1,17 @@
 # 04. E2E 测试 Plan
 
+### 子智能体事件驱动等待与进度查询
+
+- 派发两个子智能体并通过 `TaskWait` 挂起。推进虚拟时间但不完成子任务，确认父模型不再
+  请求、不轮询也不反复播报等待。先完成后启动的子任务，确认它能立即唤醒父级并带回报告，
+  与启动顺序无关。确认显式 `all` 等待全部目标，旧参数 `timeoutSeconds` 不会触发定时唤醒。
+- 向挂起中的父级发送用户消息，确认父级恢复并响应，且未完成的子任务继续运行。用户 Stop
+  只停止父级回合，子任务仍可由后续回合联系；`TaskStop` 明确取消子任务，会话销毁时清理。
+- 转录界面中，待处理 `TaskWait` 只显示紫色状态行；结算后保留等待完成记录和子任务状态。
+  `TaskList` 显示“已查询进度”，展开行是一句自然的话。即使消息流状态过期，已结束工具也不
+  使用运行态样式；混合批次仍显示无关工具。
+
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/04-e2e-test-plan) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
@@ -10,6 +22,24 @@
 ---
 
 ## 1. 目标
+
+### Plan checkpoint preview and rejection queue recovery
+
+- Submit a Plan or Goal with no selected window project, then click Open plan.
+  The built-in read-only viewer must show the exact file from the owning
+  session's project or scratch root, even if another project has a same-named
+  file. Do not switch the window workspace, invoke an editor plugin, approve
+  the proposal, or expose another session's late read result.
+- Queue a revision while approval is pending; Send now must remain blocked.
+  Reject the proposal, then Send now: exactly one planning turn starts with
+  unchanged permissions and no approved-execution dispatch. Cover notification
+  plus response, response-only recovery, failed rejection, stale runtime frames,
+  replacement proposals, and old host responses after restart.
+- Automated coverage: `plan-preview-flow.test.mjs` executes the real approval
+  button and filesystem IPC handler against isolated files;
+  `files-tab-workspace-free.test.mjs` checks rendered Markdown and session
+  switching; `plan-rejection-queue.test.mjs` exercises IPC, bridge and Agent Host.
+  These are component/integration checks, not a packaged-desktop E2E claim.
 
 - 记录 MVP 必须验证的每个用户可见和协议可见的行为。
 - 提供映射到验收标准 (A–H) 和里程碑 (M1–M6) 的场景目录。
@@ -6385,7 +6415,7 @@ IPC 请求无法关闭。
   4. 提示一轮，启动三个委托后以 `mode: "any"`、`minCompleted: 1` 调用
      `TaskWait`；确认它在第一个结算时立即返回，且仍在运行的委托继续运行。
   5. 提示一轮，启动一个委托后不调用 `TaskWait`/`TaskStop` 就结束本轮；确认
-     该委托在运行结束时被停止、其节点读作 `aborted`，并且下一轮的模型上下文
+     运行时保持该回合打开并交回报告、委托不会被中止，并且下一轮的模型上下文
      中没有任何委托行。
   6. 在一轮里提示十次 `Task` 再加一次；确认第十一次以指明 10 个委托上限的
      工具错误失败，并且 `TaskStop` 会释放一个名额，使第十一个委托得以启动。

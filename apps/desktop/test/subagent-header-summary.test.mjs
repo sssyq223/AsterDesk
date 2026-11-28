@@ -41,8 +41,13 @@ test("subagent headers state the outcome once, with one settled fraction and ela
           ...(statuses.includes("running") ? { startedAt: runningStartedAt } : {}),
         } },
       } }));
+      // A delegate that still says `running` only stays live while its turn
+      // does: Stop ends the turn and takes its delegates with it, so the
+      // running rows need a live turn to be live at all.
+      const items_ = items;
+      const isActive = statuses.includes("running");
       const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
-        createElement(ActivityGroup, { items, isActive: false })));
+        createElement(ActivityGroup, { items: items_, isActive })));
       const header = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0];
       assert.ok(header, "the collapsed disclosure has a header");
       const text = header.replace(/<[^>]*>/g, "");
@@ -90,8 +95,32 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         { delegationId: "one", agent: "fixer", status: "completed" },
         { delegationId: "two", agent: "fixer", status: "completed" },
       ] } } };
-    assert.ok(render(ToolRow, { message: roster }).includes("修复者 ×2"));
-    assert.equal(activityItemDetail({ kind: "tool", message: roster }, i18n.t.bind(i18n)), "修复者 ×2");
+    // TaskWait is an actual wait record; TaskList is an explicit snapshot.
+    const renderLifecycle = (message, isActive = false) => render(ActivityGroup, {
+      items: [{ kind: "tool", message }], isActive,
+      runtimeActivity: { phase: "waiting-subagents", since: now, subagentCount: 2 },
+    });
+    for (const isActive of [false, true]) {
+      const waitHeader = renderLifecycle(roster, isActive).match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+      assert.ok(waitHeader.includes("本次等待结束"), waitHeader);
+      assert.doesNotMatch(waitHeader, /查询|查看|委派/);
+      const staleStreaming = renderLifecycle({ ...roster, status: "streaming" }, isActive);
+      assert.ok(staleStreaming.includes("本次等待结束"), staleStreaming);
+      const listHeader = renderLifecycle({ ...roster, toolName: "TaskList" }, isActive);
+      assert.ok(listHeader.includes("已查询子智能体进度"), listHeader);
+      assert.doesNotMatch(listHeader, /已查看子智能体|委派/);
+      const stopHeader = renderLifecycle({ ...roster, toolName: "TaskStop" }, isActive);
+      assert.ok(stopHeader.includes("已停止子智能体"), stopHeader);
+    }
+    const pendingWait = { ...roster, toolStatus: "running", status: "streaming" };
+    assert.equal(renderLifecycle(pendingWait, true), "", "pending TaskWait has no duplicate gray activity row");
+    const oneAgentQuery = { ...roster, toolName: "TaskList", toolResult: { details: { delegations: [
+      { delegationId: "one", agent: "fixer", status: "completed" },
+    ] } } };
+    const queryRow = render(ToolRow, { message: oneAgentQuery }).replace(/<[^>]*>/g, "").replace(/&middot;|&#xB7;/g, "·").replace(/&nbsp;/g, " ");
+    assert.ok(queryRow.includes("已查询进度 · 1 个子智能体：修复者"), queryRow);
+    assert.doesNotMatch(queryRow, /已查看子智能体|1 个子智能体.*1 个子智能体/);
+    assert.equal(activityItemDetail({ kind: "tool", message: oneAgentQuery }, i18n.t.bind(i18n)), "修复者");
     for (const status of ["completed", "running"]) {
       const wait = { ...roster, toolResult: { details: { delegations: [
         { delegationId: "one", agent: "fixer", status },

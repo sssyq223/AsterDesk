@@ -19,6 +19,7 @@ import type {
   AgentQueueChangedEvent,
   AgentQueuePushRequest,
   AskToolResolution,
+  PlanningStateEvent,
   QueuedTurnSummary,
   RacpApprovalResult,
   RacpPermissionMode,
@@ -378,6 +379,10 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
           error: String(error),
         });
       }
+    },
+    /** Host-core notifications and successful resolve responses share one authority. */
+    syncPlanningState(event: PlanningStateEvent): void {
+      agentHost.syncPlanningState(event);
     },
     /** The desktop card or an IPC caller settled an approval outside the module. */
     settleApproval(

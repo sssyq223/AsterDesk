@@ -662,6 +662,16 @@ export class BrowserPane {
       // A background tab must not overwrite the visible tab's browser state.
       if (this.activeEntry() === entry) this.publish();
     };
+    // An icon is the one part of a tab's state the panel cannot recover later:
+    // the page reports it once, on a tab that may not be the visible one, and a
+    // returning tab only republishes what its entry already holds. Two tabs on
+    // the same site therefore showed different icons - the visible one had
+    // reported, the other never did. Remember it on the entry either way; the
+    // switch itself republishes from `setTabId`.
+    const rememberFavicon = (value: string) => {
+      entry.favicon = value;
+      push();
+    };
     let failedLoad = false;
     wc.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) failedLoad = false;
@@ -697,7 +707,7 @@ export class BrowserPane {
     wc.on("page-favicon-updated", (_event, favicons) => {
       const raw =
         Array.isArray(favicons) && typeof favicons[0] === "string" ? favicons[0] : "";
-      entry.favicon = raw;
+      rememberFavicon(raw);
       // The browser chrome is a plugin view under an egress allowlist that
       // cancels every remote request, so it can never render this URL itself.
       // Read the bytes here, where the network is reachable, and replace the
@@ -706,7 +716,7 @@ export class BrowserPane {
         void inlineFavicon(raw).then((inlined) => {
           // A newer navigation may have replaced the icon while this loaded.
           if (!inlined || entry.favicon !== raw) return;
-          entry.favicon = inlined;
+          rememberFavicon(inlined);
           if (!failedLoad && !wc.isDestroyed()) {
             void this.history.updateFavicon(wc.getURL(), inlined).catch(() => {
               // An icon write must not interrupt browsing or revive removed history.

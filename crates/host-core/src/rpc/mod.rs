@@ -4510,7 +4510,10 @@ async fn handle_request(
                     // then `ask`. A subagent's tool call carries its own scope
                     // (ADR 0089), which resolves the call under that mode
                     // instead; external-path gating and the contract modes'
-                    // hard deny are untouched by the override.
+                    // hard deny are untouched by the override. Contract modes
+                    // (Plan/Goal, D198) never take the delegated scope: they
+                    // negotiate a proposal, so a delegate must not be able to
+                    // raise its own permission surface by borrowing one.
                     let session_pm = sessions::session_permission_mode(&st.db, &p.session_id)
                         .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
                         .filter(|m| m != "inherit");
@@ -4533,7 +4536,14 @@ async fn handle_request(
                         Some(scope)
                             if sessions::is_valid_permission_mode(scope) && scope != "inherit" =>
                         {
-                            scope.to_string()
+                            // Plan and Goal keep the session permission mode:
+                            // a delegated scope may never escalate a contract
+                            // mode past its own prompts.
+                            if sessions::is_contract_mode(&durable_mode) {
+                                effective_pm
+                            } else {
+                                scope.to_string()
+                            }
                         }
                         _ => effective_pm,
                     };
@@ -11011,6 +11021,142 @@ mod tests {
         let allowed = pending.await.unwrap().unwrap();
         assert_eq!(allowed["ok"], true);
         assert_eq!(allowed["content"]["root"], "external");
+    }
+
+    /// Plan and Goal are contract modes, so a delegated `permissionScope` must
+    /// not raise their permission surface: the session permission mode still
+    /// decides, and the user still sees the prompt.
+    #[tokio::test]
+    async fn plan_session_ignores_delegate_permission_scope_and_still_prompts() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let project = data_dir.path().join("project");
+        let outside = data_dir.path().join("outside");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let outside_file = outside.join("note.txt");
+        fs::write(&outside_file, "outside content").unwrap();
+
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let session = sessions::create_session(
+            &app_state.db,
+            Some("Plan delegate scope".into()),
+            Some("plan".into()),
+            None,
+            None,
+            Some(project.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        let session_id = session.id.clone();
+        sessions::configure_session_with_thinking(
+            &app_state.db,
+            &session_id,
+            "plan",
+            None,
+            None,
+            None,
+            Some("ask"),
+        )
+        .unwrap();
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        // 1. An external Read carrying `permissionScope: auto` still asks: the
+        //    contract mode keeps the session's `ask` instead of the scope.
+        let (notify_tx, mut notify_rx) = mpsc::unbounded_channel();
+        let pending_state = state.clone();
+        let pending_session_id = session_id.clone();
+        let pending_path = outside_file.to_string_lossy().into_owned();
+        let pending = tokio::spawn(async move {
+            handle_request(
+                pending_state,
+                "tools.execute",
+                json!({
+                    "sessionId": pending_session_id,
+                    "toolCallId": "plan-scoped-external-read",
+                    "toolName": "Read",
+                    "args": { "path": pending_path },
+                    "mode": "agent",
+                    "permissionScope": "auto"
+                }),
+                notify_tx,
+            )
+            .await
+        });
+        let notification = notify_rx.recv().await.unwrap();
+        let notification: Value = serde_json::from_str(&notification).unwrap();
+        assert_eq!(notification["method"], "permissions.request");
+        assert_eq!(
+            notification["params"]["reason"],
+            "Accesses a path outside the session workspace"
+        );
+        let request_id = notification["params"]["requestId"].as_str().unwrap();
+        handle_request(
+            state.clone(),
+            "permissions.resolve",
+            json!({ "requestId": request_id, "decision": "deny" }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        // A denied external Read never touches the file.
+        let denied = pending.await.unwrap().unwrap();
+        assert_eq!(denied["ok"], false);
+        assert_eq!(denied["denied"], true);
+        assert_eq!(denied["errorCode"], "TOOL_DENIED");
+        assert!(
+            denied["content"].get("content").is_none(),
+            "denied Read returned content: {denied}"
+        );
+
+        // 2. The same delegation on Bash keeps asking under `ask`; the prompt is
+        //    denied, so the fixture command never runs.
+        let command_shell_id = crate::tools::shell::default_shell_id();
+        #[cfg(windows)]
+        let plan_scope_bash_command = "[Console]::Out.Write('plan-scope-bash')";
+        #[cfg(not(windows))]
+        let plan_scope_bash_command = "printf plan-scope-bash";
+        let (notify_tx, mut notify_rx) = mpsc::unbounded_channel();
+        let pending_state = state.clone();
+        let pending_session_id = session_id.clone();
+        let pending = tokio::spawn(async move {
+            handle_request(
+                pending_state,
+                "tools.execute",
+                json!({
+                    "sessionId": pending_session_id,
+                    "toolCallId": "plan-scoped-bash",
+                    "toolName": "Bash",
+                    "args": { "command": plan_scope_bash_command },
+                    "expectedCommandShellId": command_shell_id,
+                    "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(command_shell_id),
+                    "mode": "agent",
+                    "permissionScope": "auto"
+                }),
+                notify_tx,
+            )
+            .await
+        });
+        let notification = notify_rx.recv().await.unwrap();
+        let notification: Value = serde_json::from_str(&notification).unwrap();
+        assert_eq!(notification["method"], "permissions.request");
+        assert_eq!(
+            notification["params"]["reason"],
+            "Runs a shell command in your workspace"
+        );
+        let request_id = notification["params"]["requestId"].as_str().unwrap();
+        handle_request(
+            state.clone(),
+            "permissions.resolve",
+            json!({ "requestId": request_id, "decision": "deny" }),
+            tx,
+        )
+        .await
+        .unwrap();
+        let denied = pending.await.unwrap().unwrap();
+        assert_eq!(denied["ok"], false);
+        assert_eq!(denied["denied"], true);
+        assert_eq!(denied["errorCode"], "TOOL_DENIED");
     }
 
     #[tokio::test]

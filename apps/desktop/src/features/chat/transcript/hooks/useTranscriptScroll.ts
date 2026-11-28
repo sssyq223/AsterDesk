@@ -1,4 +1,11 @@
 import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
+import {
+  applyRememberedComposerDockHeight,
+  isComposerDockHeightPublished,
+  isComposerDockMounted,
+  syncComposerDockHeightFromDom,
+  waitForComposerDockHeight,
+} from "../../../../lib/composer-dock-height";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
 import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
 import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
@@ -90,6 +97,73 @@ function meaningfulDistanceFromBottom(
   });
 }
 
+/**
+ * Run `place` once the composer published `sessionId`'s own dock height.
+ *
+ * The composer is the only writer of `--composer-dock-height`, and it writes
+ * after restoring the destination session's draft and resizing that session's
+ * editor. A pane's first or revealing layout runs before that, while the dock
+ * still carries the departing session's height - a running session's dock is a
+ * full row taller (queued prompts, stop control, changes summary). Placing or
+ * releasing a submitted-turn runway against that reserve cannot be undone, so
+ * the placement waits for the publication and every automatic placement stays
+ * blocked through `pendingRef` until it arrives.
+ *
+ * Two escapes keep a pane from ever waiting forever: a dock that is not mounted
+ * at all owns no height (an embedded transcript), and a frame later - once every
+ * layout effect of the revealing commit has run - the committed dock is final
+ * even when its session never publishes (a cold switch keeps the previous pane,
+ * and the dock, on another session).
+ */
+function placeOnComposerDockHeight(
+  session: string | undefined,
+  pendingRef: { current: string | null },
+  cancelRef: { current: (() => void) | null },
+  place: () => void,
+): void {
+  const waitingFor = session ?? null;
+  cancelRef.current?.();
+  cancelRef.current = null;
+  if (!waitingFor || isComposerDockHeightPublished(waitingFor) || !isComposerDockMounted()) {
+    pendingRef.current = null;
+    place();
+    return;
+  }
+  pendingRef.current = waitingFor;
+  let settled = false;
+  let frame = 0;
+  let unsubscribe = () => {};
+  const cancel = () => {
+    settled = true;
+    unsubscribe();
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    if (cancelRef.current === cancel) cancelRef.current = null;
+    if (pendingRef.current === waitingFor) pendingRef.current = null;
+  };
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    const stillWaiting = pendingRef.current === waitingFor;
+    unsubscribe();
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    if (cancelRef.current === cancel) cancelRef.current = null;
+    if (pendingRef.current === waitingFor) pendingRef.current = null;
+    // A hide or a newer reveal already took the placement over.
+    if (stillWaiting) place();
+  };
+  cancelRef.current = cancel;
+  unsubscribe = waitForComposerDockHeight(waitingFor, settle);
+  frame = requestAnimationFrame(() => {
+    if (settled) return;
+    const sample = syncComposerDockHeightFromDom(waitingFor);
+    // Only a dock that cannot be measured may consult the remembered hint.
+    if (!sample.measured) applyRememberedComposerDockHeight(waitingFor);
+    settle();
+  });
+}
+
 export function useTranscriptScroll({
   sessionId,
   messages,
@@ -157,6 +231,12 @@ export function useTranscriptScroll({
   // A dock-only resize holds position, not ownership of subsequent streaming.
   const followLayoutRef = useRef<TranscriptFollowLayout | null>(null);
   const layoutHeldRef = useRef(false);
+  // The session whose composer dock height has not been published yet. While it
+  // is set the pane is looking at the departing session's reserve, so no
+  // automatic placement may run: a submitted-turn runway released here cannot be
+  // restored. `dockWaitRef` is the matching unsubscribe for that wait.
+  const dockHeightPendingRef = useRef<string | null>(null);
+  const dockWaitRef = useRef<(() => void) | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
@@ -507,7 +587,17 @@ export function useTranscriptScroll({
 
 
   automaticScrollRef.current = (behavior = "auto") => {
-    if (!paneVisible || readingWindow || !scrollRef.current || !transcriptHasLayout(scrollRef.current)) return;
+    // While this session's dock height is unpublished every measurement is the
+    // departing session's reserve: positioning here would release a submitted
+    // runway that cannot be recreated. The wait in `placeOnComposerDockHeight`
+    // places the pane as soon as the composer publishes.
+    if (
+      !paneVisible ||
+      readingWindow ||
+      dockHeightPendingRef.current !== null ||
+      !scrollRef.current ||
+      !transcriptHasLayout(scrollRef.current)
+    ) return;
     const phase = transcriptFollowPhase({
       manual: userReleasedFollowRef.current,
       reserve: submittedTurnActiveRef.current,
@@ -556,9 +646,27 @@ export function useTranscriptScroll({
     return () => window.removeEventListener("asterdesk:composer-layout", reconcileDock);
   }, []);
 
+  // A pane's first layout runs before the composer publishes this session's dock
+  // height (the composer's own layout effect runs after this one), so it would
+  // otherwise measure the departing session's dock - a running session's is one
+  // full row taller - and reserve the wrong box for the tail. Register the wait
+  // ahead of the activation effect below: its trailing settle is then either
+  // already this session's value or blocked until the publication arrives in
+  // this same commit. A pane that mounts hidden has no layout to settle yet, and
+  // measuring the dock here would describe whichever session owns it, so it
+  // waits for its own reveal instead. A mount-time read: activation happens once
+  // per pane, and a pane belongs to one session.
+  const mountVisibleRef = useRef(paneVisible);
+  useLayoutEffect(() => {
+    if (mountVisibleRef.current) {
+      placeOnComposerDockHeight(sessionId, dockHeightPendingRef, dockWaitRef, scrollToBottom);
+    }
+  }, [sessionId, scrollToBottom]);
+
   // This instance belongs to one session for its whole lifetime (ADR 0137), so
   // "activation" is its own first layout: settle at the newest turn before the
-  // first paint, with no cross-session state to unwind.
+  // first paint, with no cross-session state to unwind. The settle above makes
+  // this either the published dock's tail or a no-op until that publication.
   useLayoutEffect(() => {
     releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;
@@ -588,6 +696,12 @@ export function useTranscriptScroll({
       releaseDisclosureAnchor();
       settledHistoryAnchorRef.current = null;
       cancelFollowScroll();
+      // A wait started before the hide must not place the transcript against a
+      // collapsed box when the composer publishes, and a hidden pane may not
+      // release the submitted runway either.
+      dockWaitRef.current?.();
+      dockWaitRef.current = null;
+      dockHeightPendingRef.current = null;
       // Do not read `el.scrollTop` here: the hide CSS has already skipped
       // rendering, so the box reports 0. Restore the last laid-out offset.
       retainedScrollTopRef.current = lastLaidOutScrollTopRef.current;
@@ -596,27 +710,35 @@ export function useTranscriptScroll({
     if (!becameVisible) return;
     followLayoutRef.current = null;
     layoutHeldRef.current = false;
-    if (presentingTurn && submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
-      // A running turn keeps its reading owner across pane switches. Measure
-      // the revealed layout: only real content exhausting the remaining runway
-      // may hand off to bottom follow. Hide cleanup already cancelled motion;
-      // revisiting is reconciliation, never another sending animation.
-      submittedMotionStartedRef.current = true;
-      positionSubmittedTurn();
-      return;
-    }
-    if (!userReleasedFollowRef.current && (pinnedRef.current || submittedTurnActiveRef.current)) {
-      // Completed turns retain the legacy revisit-to-tail behavior.
-      clearSubmittedTurnRunway();
-      pinnedRef.current = true;
-      scrollToBottom();
-      return;
-    }
-    const retained = retainedScrollTopRef.current;
-    if (retained === null) return;
-    el.scrollTop = retained;
-    lastScrollTopRef.current = retained;
-    lastLaidOutScrollTopRef.current = retained;
+    // The dock is committed but still carries the departing session's height,
+    // and the composer publishes this session's value from its own layout
+    // effect, which runs after this one. Position only from that publication: a
+    // running session's dock is taller (stop control, queued prompts, changes
+    // summary), and a runway released against the shorter reserve cannot be
+    // restored.
+    placeOnComposerDockHeight(sessionId, dockHeightPendingRef, dockWaitRef, () => {
+      if (presentingTurn && submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
+        // A running turn keeps its reading owner across pane switches. Measure
+        // the revealed layout: only real content exhausting the remaining runway
+        // may hand off to bottom follow. Hide cleanup already cancelled motion;
+        // revisiting is reconciliation, never another sending animation.
+        submittedMotionStartedRef.current = true;
+        positionSubmittedTurn();
+        return;
+      }
+      if (!userReleasedFollowRef.current && (pinnedRef.current || submittedTurnActiveRef.current)) {
+        // Completed turns retain the legacy revisit-to-tail behavior.
+        clearSubmittedTurnRunway();
+        pinnedRef.current = true;
+        scrollToBottom();
+        return;
+      }
+      const retained = retainedScrollTopRef.current;
+      if (retained === null) return;
+      el.scrollTop = retained;
+      lastScrollTopRef.current = retained;
+      lastLaidOutScrollTopRef.current = retained;
+    });
   }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, releaseDisclosureAnchor, scrollToBottom]);
 
   // A revealed pane can first see the previous composer's height. Publish
@@ -785,7 +907,9 @@ export function useTranscriptScroll({
       const realBottomDistance = el.scrollHeight - submittedTurnRunwayRef.current - el.scrollTop - el.clientHeight;
       const atRealBottom = realBottomDistance <= TRANSCRIPT_REPIN_DISTANCE_PX &&
         (submittedTurnRunwayRef.current === 0 || realBottomDistance >= -TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX);
-      if (atRealBottom && el.scrollTop >= lastScrollTopRef.current) {
+      // Animation and native scroll anchoring can emit scroll events while the
+      // clicked disclosure still owns the reader's position near the tail.
+      if (atRealBottom && el.scrollTop >= lastScrollTopRef.current && !isDisclosureAnchorHeld()) {
         releaseDisclosureAnchor();
         settledHistoryAnchorRef.current = null;
         clearSubmittedTurnRunway();

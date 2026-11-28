@@ -20,7 +20,8 @@ describe("assistant memory freshness guidance", () => {
   it("uses memory as context and follows requested execution through workers", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("not as a substitute for carrying out the current request");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Delegate requested execution and follow through to its result");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("create an ordinary worker without inventing a project requirement");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("New independent-session creation requires an explicit user request");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("If Task is unavailable, explain the limitation rather than substituting SessionTask");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Follow existing tasks rather than duplicating them");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("clearly labeled as historical");
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("Do not send messages, spawn workers");

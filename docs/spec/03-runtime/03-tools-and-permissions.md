@@ -33,9 +33,7 @@ Let the agent get things done, but stay under control by default.
 | `Glob` | low | List files by pattern |
 | `Grep` | low | Content search; uses system `rg` when installed, else in-process; mints a per-file `tag` |
 | `BrowserPreview` | low | Open a workspace-relative preview in the bundled Browser plugin (fails if `pi.browser` is disabled) |
-| `EnterPlanMode` | low | Move the same Agent from Agent to Plan after host validation |
 | `SubmitPlan` | low | Preserve exact Markdown bytes in a new `.pi/plan/*.md` artifact and request approval |
-| `EnterGoalMode` | low | Move the same Agent from Agent to Goal after host validation |
 | `SubmitGoal` | low | Preserve exact Markdown bytes in a new `.pi/goal/*.md` artifact; under effective `auto` approve and queue it atomically, otherwise request approval |
 | `Write` | high | Create/overwrite files; returns the post-write `tag` |
 | `Edit` | high | Modify files through line-anchored ops against a verified `tag` ([18](18-line-anchored-edit-contract.md)) |
@@ -565,17 +563,30 @@ through host-core before creating an approval row. A Goal submitted while its
 effective permission mode is `auto` is approved with that same mode and queued
 in the same host transaction, so Full access never creates an approval card or
 downgrades the session. Other Goal submissions and every Plan submission remain
-pending until the user resolves them. `EnterPlanMode` and
-`EnterGoalMode` are available only in Agent, and each must be the only tool call
-in its batch. The host validates the durable mode, the proposal kind, and the
+pending until the user resolves them. Only explicit user mode selection enters Plan or Goal. Retired
+`EnterPlanMode` and `EnterGoalMode` calls are rejected and cannot be discovered
+or activated, including when an extension registers either name. The host validates the durable mode, the proposal kind, and the
 active-turn/configuration boundary before any transition; the visible tool list
 is guidance, not the security boundary.
 
 ### 10.2 Delegation and subagent tool scope (D201, ADR 0062)
 
-`Task` is available in Agent mode only, and only when the session has at least
-one subagent definition. Plan and Goal are read-only contract negotiations, so a
-delegate with `Bash`, `Edit` or `Write` would drive straight through them.
+`Task` is available in Agent and Plan modes when the session has a subagent
+definition and the global subagent setting allows it. Goal retains its existing
+no-delegation boundary. Plan also exposes `TaskWait`, `TaskList`, and `TaskStop`.
+
+Plan delegates receive only host-backed `Read`, `ReadContext` (fast mode), `Glob`,
+and `Grep`, intersected with their declared tools. `tools: inherit` receives this
+research set, never the parent's full catalog. Definitions with no eligible tool
+cannot start. Shell commands, mutation tools, plugins/MCP, approvals, mode changes,
+and nested delegation are unavailable. Each Plan run uses inherited session
+permissions, ignoring definition-level overrides; host-core also ignores delegate
+permission scopes in contract modes. External reads retain the session's normal
+path and approval checks. A resume re-applies this projection, and an existing
+Plan run remains capped after the parent returns to Agent mode. Saved mutating
+delegate tools are blocked while the parent is in a contract mode.
+
+The remaining broader catalog rules below describe Agent-mode delegation.
 
 A definition declares the tools its delegate may call. By default those names
 are drawn only from the seven working tools `Read`, `Glob`, `Grep`,

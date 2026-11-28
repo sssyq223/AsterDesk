@@ -1,4 +1,5 @@
 import { CompactionPresentation } from "./compaction-presentation.js";
+import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
   commandShellGuidance,
   commandShellToolDescription,
@@ -8,7 +9,7 @@ import {
 } from "./tool-guidance.js";
 export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
-import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
+import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
@@ -627,15 +628,6 @@ async function generateOpenAiImageWithResponses(
  */
 const MAX_RETAINED_DELEGATIONS = 100;
 /**
- * `TaskWait` blocks the turn, and the model picks the timeout, so the ceiling
- * is what bounds how long a session can look hung with no way to intervene.
- * Expiry is not a failure and does not stop the delegates (D328) — the wait
- * returns a heartbeat plus any finished reports, and the runtime delivers the
- * rest when they finish even if the parent already stopped calling tools.
- */
-const TASKWAIT_DEFAULT_TIMEOUT_SECONDS = 600;
-const TASKWAIT_MAX_TIMEOUT_SECONDS = 900;
-/**
  * A `TaskWait` result is the parent's context; like a delegate's report, it
  * must not become the context problem delegation exists to avoid.
  */
@@ -766,7 +758,7 @@ function formatDelegationHeartbeat(record: DelegationRecord): string {
 }
 
 const DELEGATION_RESUME_PROMPT =
-  "The following subagents have finished. Integrate their reports and continue the user's original task. Call TaskStop only if you have decided a still-running delegate should not continue.";
+  "The following subagents have finished. Integrate their reports and continue the user's original task. If remaining results are needed and no independent work remains, suspend with TaskWait; do not poll or narrate repeated waiting. Call TaskStop only if you have decided a still-running delegate should not continue.";
 
 /** Join delegation results into one bounded text block for the model. */
 function formatDelegationResults(
@@ -961,7 +953,7 @@ function executionModeForTool(
     : "sequential";
 }
 
-/** Tools that ask the host to switch this session into a contract mode (D198). */
+/** Retired model tool names, retained only to reject stale or replayed calls. */
 const ENTER_TOOL_NAMES: Record<ProposalKind, string> = {
   plan: "EnterPlanMode",
   goal: "EnterGoalMode",
@@ -2107,6 +2099,12 @@ export class DesktopAgentRuntime {
   private agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
   private delegationWaitTargets?: DelegationRecord[];
+  /**
+   * The run-end frames this turn dropped to stay open for a delegate. They are
+   * one-shot, so Stop has to replay them or the turn never ends.
+   */
+  private turnEndHeldForDelegates = false;
+  private agentEndHeldForDelegates = false;
   private providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
@@ -2557,6 +2555,9 @@ export class DesktopAgentRuntime {
       // Explicit graceful Stop finishes at the next assistant/tool boundary.
       // Queuing and immediate steering never set this flag.
       shouldStopAfterTurn: async (turn) => {
+        // A cancelled delegation wait is a boundary, not another model request.
+        if ((this.runCancelled || this.disposed) &&
+            turn.toolResults.some(result => result.toolName === SUBAGENT_WAIT_TOOL_NAME)) return true;
         if (this.gracefulStopRequested) {
           this.gracefulStopRequested = false;
           this.pendingAssistantDispatch = undefined;
@@ -2627,7 +2628,7 @@ export class DesktopAgentRuntime {
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
     const resumablePrompt =
-      this.allowSubagents && this.subagents.length > 0
+      this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
         ? this.delegationChains.promptBlock({
             runningDelegationIds: this.runningDelegationIds(),
           })
@@ -2636,13 +2637,16 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
+        "Operating modes are controlled by the user through the mode selector. Never switch modes yourself. A request for a plan in Agent mode can be answered directly without changing the operating mode.",
+        DELEGATION_ROUTING_PROMPT,
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
         editingToolGuidance(currentTools) ?? "",
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [
           "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
         ] : []),
-        ...(this.allowSubagents && this.subagents.length > 0
-          ? [subagentToolsPrompt(), this.subagentModelSummary() ?? ""]
+        ...(this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
+          ? [this.mode === "plan" ? PLAN_PARENT_DELEGATION_GUIDANCE : subagentToolsPrompt(),
+              this.subagentModelSummary() ?? ""]
           : []),
       this.assistantTimeAwareness ? assistantTimePrompt() : "",
         this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
@@ -2830,11 +2834,10 @@ export class DesktopAgentRuntime {
       }
     }
     if (!transition) return this.extensionToolCall(context);
-    const enterKind = enterToolKind(context.toolCall.name);
-    if (enterKind && this.mode !== "agent") {
+    if (enterToolKind(context.toolCall.name)) {
       return {
         block: true,
-        reason: `${context.toolCall.name} is available only in Agent mode.`,
+        reason: "Only the user can change the operating mode using the mode selector.",
       };
     }
     const submitKind = submitToolKind(context.toolCall.name);
@@ -3241,6 +3244,7 @@ export class DesktopAgentRuntime {
   private buildToolDefinitions(
     behaviorMode: AgentBehaviorMode = this.behaviorMode,
     bashScope: "root" | "delegate" = "root",
+    researchOnly = false,
   ): AgentTool[] {
     // Shared location/workflow rules live in tool-guidance; descriptions keep
     // each tool's purpose and result contract alongside its parameter schema.
@@ -4190,7 +4194,10 @@ export class DesktopAgentRuntime {
         if (isMemoryTool(tools[index])) tools.splice(index, 1);
       }
     }
+    if (researchOnly && behaviorMode === "fast") tools.push("ReadContext");
     const builtins = tools.map(exec);
+    // Research delegates receive only host-backed builtins, never same-name extensions.
+    if (researchOnly) return builtins.filter((tool) => isPlanResearchTool(tool.name));
 
     // Plugins contribute Agent tools by default. Plan/Goal modes only
     // expose plugins that declare plan-safe actions (ADR 0211); the
@@ -4243,18 +4250,14 @@ export class DesktopAgentRuntime {
           },
         ]
       : [];
-    const modeTools =
-      this.mode === "agent"
-        ? [this.buildEnterModeTool("plan"), this.buildEnterModeTool("goal")]
-        : [this.buildSubmitTool(this.mode)];
-    // Delegation is an Agent-mode capability: Plan and Goal are read-only
-    // contract negotiations, and a delegate with Bash or Edit would drive
-    // straight through that (ADR 0062). The global gate only removes Task;
-    // keep Wait/List/Stop available for existing delegations (ADR 0089).
+    // Operating modes are selected by the user, never by a model tool call.
+    const modeTools = this.mode === "agent" ? [] : [this.buildSubmitTool(this.mode)];
+    // Plan supports capped research delegates; Goal retains its existing boundary.
+    // The global gate removes only Task, not management of existing delegates.
     const subagentTools =
-      this.mode === "agent" && this.subagents.length
+      this.mode !== "goal" && this.subagents.length
         ? [
-            ...(this.allowSubagents ? [this.buildSubagentTool()] : []),
+            ...(this.allowSubagents && this.availableSubagents().length > 0 ? [this.buildSubagentTool()] : []),
             this.buildSubagentWaitTool(),
             this.buildSubagentListTool(),
             this.buildSubagentStopTool(),
@@ -4329,9 +4332,12 @@ export class DesktopAgentRuntime {
   }
 
   private isToolAllowedInMode(name: string): boolean {
+    if (enterToolKind(name)) return false;
     if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;
+    if (this.mode === "plan" && [SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_TOOL_NAME,
+      SUBAGENT_LIST_TOOL_NAME, SUBAGENT_STOP_TOOL_NAME].includes(name)) return true;
     // Contract modes are read-only: inspection tools, plan-safe plugin
     // actions (ADR 0211), and the one submit tool that belongs to this kind.
     if (this.isPlanSafePluginTool(name)) return true;
@@ -4477,43 +4483,6 @@ export class DesktopAgentRuntime {
     };
   }
 
-  private buildEnterModeTool(kind: ProposalKind): AgentTool {
-    const name = ENTER_TOOL_NAMES[kind];
-    const label = modeLabel(kind);
-    return {
-      name,
-      label: `Enter ${label} Mode`,
-      description:
-        kind === "plan"
-          ? "Switch this same agent into Plan mode after the host confirms the durable session transition. Use when the user wants to agree on the implementation steps before any change is made."
-          : "Switch this same agent into Goal mode after the host confirms the durable session transition. Use when the user states an outcome and wants you to agree on the goal and its acceptance criteria, then reach it autonomously.",
-      parameters: Type.Object({}),
-      executionMode: "sequential",
-      execute: async (toolCallId) => {
-        await this.host.call("plans.enter", {
-          sessionId: this.sessionId,
-          turnId: this.turnId,
-          toolCallId,
-          kind,
-        });
-        // The host is authoritative. Rebuild the live prompt and tool set only
-        // after plans.enter has committed the new mode.
-        this.setMode(kind);
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal. Under Full access the host starts it directly; other permission modes ask the user first.",
-            },
-          ],
-          details: { mode: kind, kind, planningState: "planning" },
-        };
-      },
-    };
-  }
 
   /** Shared execution strategy, without the parent's user-facing cadence. */
   private behaviorPrompt(mode: AgentBehaviorMode): string {
@@ -4531,9 +4500,9 @@ export class DesktopAgentRuntime {
 
   /** Build a delegate catalog using its own safe/fast choreography. This keeps
    * inherited tools aligned even when the parent and child use different modes. */
-  private subagentToolCatalog(definition: SubagentDefinition): Map<string, AgentTool> {
+  private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan"): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate").map((tool) => [
+      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly).map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),
@@ -4543,8 +4512,9 @@ export class DesktopAgentRuntime {
   /** Resolve definition tools through the delegate's own profile. Stored
    * definitions use the stable `Edit` grant; Fast delegates receive PatchEdit
    * and ReadContext so their toolset matches the profile the prompt describes. */
-  private resolvedSubagentToolNames(definition: SubagentDefinition): string[] {
-    const catalog = this.subagentToolCatalog(definition);
+  private resolvedSubagentToolNames(definition: SubagentDefinition, researchOnly = this.mode === "plan"): string[] {
+    if (researchOnly) definition = planResearchDefinition(definition);
+    const catalog = this.subagentToolCatalog(definition, researchOnly);
     const behaviorMode = this.subagentBehaviorMode(definition);
     const names = resolveSubagentToolNames(definition, [...catalog.keys()]);
     const resolved: string[] = [];
@@ -4730,11 +4700,12 @@ export class DesktopAgentRuntime {
    * collaboration rules are deliberately left out — a delegate has no user to
    * talk to, and its report format is set by `composeSubagentSystemPrompt`.
    */
-  private subagentGuidance(definition: SubagentDefinition): string[] {
+  private subagentGuidance(definition: SubagentDefinition, researchOnly = this.mode === "plan"): string[] {
     const tools = new Set(
-      this.resolvedSubagentToolNames(definition),
+      this.resolvedSubagentToolNames(definition, researchOnly),
     );
     const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
+    if (researchOnly) blocks.push(PLAN_RESEARCH_SUBAGENT_GUIDANCE);
     const search = searchToolGuidance(tools);
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
@@ -4916,9 +4887,15 @@ export class DesktopAgentRuntime {
    * the system prompt, because the two change together: a project adding an
    * agent file changes the tool, and nothing else about the prompt.
    */
+  private availableSubagents(): SubagentDefinition[] {
+    return this.mode === "plan"
+      ? this.subagents.map(planResearchDefinition).filter((definition) => definition.tools.length > 0)
+      : this.subagents;
+  }
   private buildSubagentTool(): AgentTool {
-    const names = this.subagents.map((definition) => definition.name);
-    const catalog = this.subagents
+    const available = this.availableSubagents();
+    const names = available.map((definition) => definition.name);
+    const catalog = available
       .map((definition) => {
         const defaultModel = definition.model
           ? `${subagentModelKey(definition.model)}; omit model or repeat this key to keep this default.`
@@ -4931,6 +4908,7 @@ export class DesktopAgentRuntime {
       label: "Task",
       description: [
         "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.",
+        ...(this.mode === "plan" ? [PLAN_PARENT_DELEGATION_GUIDANCE] : []),
         SUBAGENT_DELEGATION_POLICY,
         ...(this.availableSubagentModelKeys().length
           ? [
@@ -4982,8 +4960,11 @@ export class DesktopAgentRuntime {
             "Subagents are disabled in Settings. Do this work yourself; Task cannot start or resume a delegation in this execution turn.",
           );
         }
+        if (this.mode === "goal" || this.assistantCoordinator) {
+          return this.subagentToolError(toolCallId, "Research delegation is available only in Agent or Plan mode.");
+        }
         const requested = isRecord(params) ? String(params.agent ?? "") : "";
-        const definition = this.subagents.find(
+        let definition = this.subagents.find(
           (candidate) => candidate.name === normalizeSubagentName(requested),
         );
         if (!definition) {
@@ -5061,8 +5042,14 @@ export class DesktopAgentRuntime {
             );
           }
         }
-        const delegateCatalog = this.subagentToolCatalog(definition);
-        const declaredToolNames = this.resolvedSubagentToolNames(definition);
+        // Model resolution may await: re-check the live mode before starting anything.
+        if (this.getMode() === "goal" || !this.allowSubagents) {
+          return this.subagentToolError(toolCallId, "Delegation is no longer available in this turn.");
+        }
+        const researchOnly = this.mode === "plan";
+        if (researchOnly) definition = planResearchDefinition(definition);
+        const delegateCatalog = this.subagentToolCatalog(definition, researchOnly);
+        const declaredToolNames = this.resolvedSubagentToolNames(definition, researchOnly);
         const tools = declaredToolNames
           .map((name) => delegateCatalog.get(name))
           .filter((tool): tool is AgentTool => tool !== undefined);
@@ -5127,10 +5114,11 @@ export class DesktopAgentRuntime {
                 provider,
                 definition.thinkingLevel ?? this.thinkingLevel,
               );
-        // Only TaskStop, user Stop, dispose, and a parent fatal error abort a
-        // delegate (D328 / D352). The Task tool call returns immediately; tying
-        // the background run to that call's signal would kill it when the parent
-        // loop idled.
+        // Only TaskStop, session disposal, and a parent fatal error abort a
+        // delegate (D352). A user Stop ends the parent run alone, so a later
+        // turn can still list, wait for or stop these children. The Task tool
+        // call returns immediately; tying the background run to that call's
+        // signal would kill it when the parent loop idled.
         const abortSignal = controller.signal;
         let resolveCompletion: () => void = () => {};
         const completion = new Promise<void>((resolve) => {
@@ -5176,7 +5164,7 @@ export class DesktopAgentRuntime {
         };
         this.delegations.set(delegationId, record);
         const availableToolNames = new Set(declaredToolNames);
-        const scopedTools = this.scopeDelegateTools(tools, definition).map((tool) =>
+        const scopedTools = this.scopeDelegateTools(tools, definition, researchOnly).map((tool) =>
           tool.name === "Bash"
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
             : tool,
@@ -5205,7 +5193,7 @@ export class DesktopAgentRuntime {
           },
           systemPrompt: composeSubagentSystemPrompt({
             definition,
-            guidance: this.subagentGuidance(definition),
+            guidance: this.subagentGuidance(definition, researchOnly),
             toolNames: declaredToolNames,
           }),
           tools: scopedTools,
@@ -5287,13 +5275,20 @@ export class DesktopAgentRuntime {
   private scopeDelegateTools(
     tools: AgentTool[],
     definition: SubagentDefinition,
+    researchOnly = this.mode === "plan",
   ): AgentTool[] {
-    const scope = definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
-    if (scope === DEFAULT_SUBAGENT_PERMISSION) return tools;
     return tools.map((tool) => ({
       ...tool,
       execute: async (toolCallId, args, signal, onUpdate) => {
-        this.delegatePermissionScopes.set(toolCallId, scope);
+        // A Plan launch stays capped even if the parent later switches to Agent.
+        // Agent launches also lose non-research capabilities when entering Plan/Goal.
+        if ((researchOnly || this.mode !== "agent") && !isPlanResearchTool(tool.name)) {
+          throw new Error("PLAN_RESEARCH_TOOL_DENIED: only read-only research tools are available.");
+        }
+        const scope = researchOnly || this.mode !== "agent"
+          ? DEFAULT_SUBAGENT_PERMISSION
+          : definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
+        if (scope !== DEFAULT_SUBAGENT_PERMISSION) this.delegatePermissionScopes.set(toolCallId, scope);
         try {
           return await tool.execute(toolCallId, args, signal, onUpdate);
         } finally {
@@ -5367,7 +5362,7 @@ export class DesktopAgentRuntime {
     );
   }
 
-  /** Abort every running delegation (user Stop, dispose, parent fatal error). */
+  /** Abort every running delegation when the session is disposed or the parent fails. */
   private abortRunningDelegations(): void {
     for (const record of this.runningDelegations()) {
       record.abort();
@@ -5398,12 +5393,6 @@ export class DesktopAgentRuntime {
     );
   }
 
-  private abortDelegationsFromPreviousTurns(): void {
-    for (const record of this.runningDelegations()) {
-      if (record.startedEpoch !== this.turnEpoch) record.abort();
-    }
-  }
-
   /**
    * Parent fatal error: abort leftover delegates so the session can go idle
    * and Continue is not rejected as `AGENT_BUSY` (D352).
@@ -5418,11 +5407,17 @@ export class DesktopAgentRuntime {
     this.clearAgentActivity();
   }
 
-  /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
+  /**
+   * D328 keeps a parent idle turn open only for the delegates that turn will
+   * actually deliver a report from. A survivor of an earlier, stopped turn is
+   * not one of them: D352 leaves it registered so a later `TaskWait` can still
+   * read it, but counting it here held every following turn open forever. The
+   * suppressed `agent_end` never came back, so the turn timer ran on with
+   * nothing left that could ever wake it.
+   */
   private keepTurnOpenForDelegates(): boolean {
     return (
-      (this.runningDelegations().length > 0 ||
-        this.pendingCurrentTurnDelegations().length > 0) &&
+      this.pendingCurrentTurnDelegations().length > 0 &&
       !this.runCancelled &&
       !this.turnHadError
     );
@@ -5577,11 +5572,11 @@ export class DesktopAgentRuntime {
     }
   }
 
+
   /**
-   * Keep the parent turn open until running delegates finish, then feed their
-   * reports back so the main agent can continue (D328). User Stop / dispose
-   * set `runCancelled` and abort the delegates instead. A parent fatal error
-   * aborts leftover delegates and returns without a resume prompt (D352).
+   * Keep the parent turn open until a delegate finishes, then feed its
+   * report back so the main agent can continue (D328). Stop ends the turn and
+   * takes its delegates with it, so there is never a survivor to wait for.
    */
   private async resumeAfterDelegations(): Promise<void> {
     if (this.disposed || this.runCancelled || this.turnHadError) {
@@ -5602,7 +5597,7 @@ export class DesktopAgentRuntime {
       this.steeringWaitAbort = waitAbort;
       try {
         if (!this.pendingSteering.size) {
-          await this.waitForDelegations(targets, targets.length, null, waitAbort.signal);
+          await this.waitForDelegations(targets, 1, waitAbort.signal);
         }
       } finally {
         if (this.steeringWaitAbort === waitAbort) this.steeringWaitAbort = undefined;
@@ -5668,7 +5663,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_WAIT_TOOL_NAME,
       label: "Task Wait",
       description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input releases this wait without stopping delegates. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
+        "Suspend until a subagent started by Task finishes and return its report; no periodic wakeups or progress polling. `delegationIds` defaults to every running subagent and mode defaults to \"any\" (one completion); use `minCompleted` for the first N or explicit mode \"all\" for every target. Settled delegations return immediately, so reports can be re-read by id. New user input releases this wait without stopping delegates. Legacy `timeoutSeconds` is ignored; omit it. Use TaskList only when the user explicitly asks for progress.",
       parameters: Type.Object({
         delegationIds: Type.Optional(
           Type.Array(
@@ -5678,7 +5673,7 @@ export class DesktopAgentRuntime {
         ),
         mode: Type.Optional(
           Type.Union([Type.Literal("all"), Type.Literal("any")], {
-            description: "Wait for every target (all) or the first to finish (any).",
+            description: "Defaults to any: wait for the first to finish. Use all for every target.",
           }),
         ),
         minCompleted: Type.Optional(
@@ -5690,8 +5685,7 @@ export class DesktopAgentRuntime {
         timeoutSeconds: Type.Optional(
           Type.Number({
             minimum: 1,
-            maximum: TASKWAIT_MAX_TIMEOUT_SECONDS,
-            description: `Max seconds to wait; defaults to ${TASKWAIT_DEFAULT_TIMEOUT_SECONDS}.`,
+            description: "Deprecated compatibility field; ignored. Waits end on completion or interruption, never elapsed time. Omit this field.",
           }),
         ),
       }),
@@ -5701,18 +5695,12 @@ export class DesktopAgentRuntime {
           isRecord(params) && Array.isArray(params.delegationIds)
             ? params.delegationIds.map(String)
             : [];
-        const mode = isRecord(params) && params.mode === "any" ? "any" : "all";
+        const mode = isRecord(params) && params.mode === "all" ? "all" : "any";
         const minCompleted =
           isRecord(params) && typeof params.minCompleted === "number"
             ? Math.max(1, Math.floor(params.minCompleted))
             : 1;
-        const timeoutSeconds =
-          isRecord(params) && typeof params.timeoutSeconds === "number"
-            ? Math.min(
-                Math.max(1, Math.floor(params.timeoutSeconds)),
-                TASKWAIT_MAX_TIMEOUT_SECONDS,
-              )
-            : TASKWAIT_DEFAULT_TIMEOUT_SECONDS;
+        // Accept legacy timeoutSeconds without scheduling a model wakeup.
 
         const targets = ids.length
           ? ids
@@ -5721,7 +5709,7 @@ export class DesktopAgentRuntime {
           : this.runningDelegations();
         if (targets.length === 0) {
           const text = ids.length
-            ? "None of the requested delegation ids exist in this session. Call TaskList to see them."
+            ? "None of the requested delegation ids exist in this session. Use delegation ids returned by Task."
             : "No subagents are currently running.";
           return {
             content: [{ type: "text", text }],
@@ -5733,17 +5721,10 @@ export class DesktopAgentRuntime {
           mode === "all"
             ? targets.length
             : Math.min(Math.max(minCompleted, 1), targets.length);
-        const deadline = Date.now() + timeoutSeconds * 1000;
         this.beginDelegationWait(targets);
-        let timedOut = false;
         const wait = this.toolSteeringWait(signal);
         try {
-          timedOut = await this.waitForDelegations(
-            targets,
-            targetCompleted,
-            deadline,
-            wait.signal,
-          );
+          await this.waitForDelegations(targets, targetCompleted, wait.signal);
         } finally {
           wait.dispose();
           this.endDelegationWait();
@@ -5751,7 +5732,7 @@ export class DesktopAgentRuntime {
         // A settled report included in this bounded result reached the parent;
         // the idle resume must not deliver it a second time. Omitted reports
         // stay pending so the idle resume can deliver them later. Running
-        // delegates keep their shot: a timeout or early `any` convergence has
+        // delegates keep their shot: interruption or early `any` convergence has
         // not consumed it.
         const results = targets.map((record) => ({
           delegationId: record.delegationId,
@@ -5767,14 +5748,12 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
-        const interrupted = wait.signal.aborted && !signal?.aborted && this.pendingSteering.size > 0;
+        const interrupted = wait.signal.aborted;
+        const userMessage = interrupted && !signal?.aborted && this.pendingSteering.size > 0;
         const note = interrupted
-          ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a timeout or failure. Use TaskWait again when their results are needed."
-          : timedOut
-          ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
-              .filter((record) => record.status === "running")
-              .map(formatDelegationHeartbeat)
-              .join("\n")}`
+          ? userMessage
+            ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a failure. Use TaskList only if the user asks for progress, or TaskWait again when results are needed."
+            : "The wait was interrupted; no completion is implied for unfinished delegates."
           : mode === "any"
             ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
             : undefined;
@@ -5802,8 +5781,8 @@ export class DesktopAgentRuntime {
             },
           ],
           details: {
-            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
-            ...(interrupted ? { reason: "user_message" } : {}),
+            status: interrupted ? "interrupted" : "completed",
+            ...(userMessage ? { reason: "user_message" } : {}),
             ...(unknownIds.length ? { unknownIds } : {}),
             delegations: results,
           },
@@ -5813,43 +5792,35 @@ export class DesktopAgentRuntime {
   }
 
   /**
-   * Resolve once `targetCompleted` of the targets are settled, or the deadline
-   * passes, or the calling run aborts. Returns true on timeout/abort.
-   * `deadline` null waits until they settle (D328 auto-resume).
+   * Suspend until enough targets settle or the calling wait is interrupted.
+   * Completion promises and abort signals are the only wake sources; no timer.
    */
   private waitForDelegations(
     targets: DelegationRecord[],
     targetCompleted: number,
-    deadline: number | null,
     signal?: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const settledCount = () =>
       targets.filter((record) => record.status !== "running").length;
-    if (settledCount() >= targetCompleted) return Promise.resolve(false);
-    if (signal?.aborted) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
+    if (settledCount() >= targetCompleted || signal?.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
       let done = false;
-      const finish = (timedOut: boolean) => {
+      const finish = () => {
         if (done) return;
         done = true;
-        if (timer !== undefined) clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        resolve(timedOut);
+        resolve();
       };
       const check = () => {
-        if (settledCount() >= targetCompleted) finish(false);
+        if (settledCount() >= targetCompleted) finish();
       };
       for (const record of targets) {
         if (record.status === "running") {
           record.completion.then(check);
         }
       }
-      const onAbort = () => finish(true);
+      const onAbort = () => finish();
       signal?.addEventListener("abort", onAbort, { once: true });
-      const timer =
-        deadline === null
-          ? undefined
-          : setTimeout(() => finish(true), Math.max(0, deadline - Date.now()));
     });
   }
 
@@ -5859,7 +5830,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_LIST_TOOL_NAME,
       label: "Task List",
       description:
-        "List the subagents started by Task in this session with their status. Use it to check progress without waiting, or before TaskStop to choose what to stop.",
+        "Take a current snapshot of this session's subagents and their status without waiting. Use only when the user explicitly asks for progress; do not poll.",
       parameters: Type.Object({}),
       executionMode: "sequential",
       execute: async () => {
@@ -6657,6 +6628,8 @@ export class DesktopAgentRuntime {
     this.pendingGoalContinuation = false;
     this.goalContinuationInProgress = false;
     this.suppressGoalRunEnd = false;
+    this.turnEndHeldForDelegates = false;
+    this.agentEndHeldForDelegates = false;
     this.goalCompletionRequested = false;
     this.approvedGoalCriteria = [];
     this.providerRetryNowRequested = false;
@@ -9373,10 +9346,13 @@ export class DesktopAgentRuntime {
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
-          this.suppressGoalRunEnd ||
-          this.keepTurnOpenForDelegates()
+          this.suppressGoalRunEnd
         )
           break;
+        if (this.keepTurnOpenForDelegates()) {
+          this.turnEndHeldForDelegates = true;
+          break;
+        }
         const subagentUsage = this.turnSubagentUsage;
         this.turnSubagentUsage = undefined;
         this.emit({
@@ -9393,10 +9369,13 @@ export class DesktopAgentRuntime {
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
-          this.suppressGoalRunEnd ||
-          this.keepTurnOpenForDelegates()
+          this.suppressGoalRunEnd
         )
           break;
+        if (this.keepTurnOpenForDelegates()) {
+          this.agentEndHeldForDelegates = true;
+          break;
+        }
         this.acceptingSteering = false;
         this.retainPendingSteering();
         this.autonomousExecution = false;
@@ -9588,7 +9567,6 @@ export class DesktopAgentRuntime {
       this.allowSilentCompletion = false;
       this.resetRunRecoveryState();
       this.turnEpoch += 1;
-      this.abortDelegationsFromPreviousTurns();
       this.currentAssistant = undefined;
       this.requestStartedAt = Date.now();
       this.turnStartedAt = this.requestStartedAt;
@@ -9644,7 +9622,6 @@ export class DesktopAgentRuntime {
     this.runCancelled = false;
     this.resetRunRecoveryState();
     this.turnEpoch += 1;
-    this.abortDelegationsFromPreviousTurns();
     this.currentAssistant = undefined;
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
@@ -9775,7 +9752,6 @@ export class DesktopAgentRuntime {
       origin.targetSessionId === this.sessionId &&
       Boolean(origin.messageId?.trim() && origin.replyToMessageId?.trim());
     this.turnEpoch += 1;
-    this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
     this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
@@ -10106,6 +10082,12 @@ export class DesktopAgentRuntime {
   }
   /** Ask pi-agent-core to stop after the current assistant/tool turn. */
   requestGracefulStop(): { requested: boolean } {
+    // No parent work is executing during delegation suspension. Stop now rather
+    // than waiting indefinitely for a child to provide the next boundary.
+    if (!this.disposed && this.agentActivity?.phase === "waiting-subagents") {
+      void this.abort();
+      return { requested: true };
+    }
     if (this.disposed || !this.agent.state.isStreaming) {
       return { requested: false };
     }
@@ -10120,8 +10102,15 @@ export class DesktopAgentRuntime {
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
     this.resolvePendingAskTools();
-    this.abortRunningDelegations();
+    // Stop means stop: the parent's delegates go with it. Leaving them alive
+    // turned one Stop into a survivor, a wake turn of its own and a second
+    // ledger, while the turn the user cancelled still had no end event.
     this.turnSubagentUsage = undefined;
+    // The parent stops waiting here, so its wait must stop advertising too.
+    // The activity outlived Stop otherwise: status stayed `running` and the
+    // turn looked alive with nobody left to end it.
+    this.endDelegationWait();
+    this.abortRunningDelegations();
     this.agent.abort();
     this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
@@ -10129,6 +10118,35 @@ export class DesktopAgentRuntime {
     this.steeringWaitAbort?.abort();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
+    this.settleHeldRunEnd();
+  }
+
+  /**
+   * Close the run whose end frames this turn dropped to stay open.
+   *
+   * `turn_end`/`agent_end` are one-shot, so a drop is permanent: the hold is
+   * gone the moment the run is cancelled, but nothing re-sends the frames. The
+   * renderer therefore kept the turn running with nobody left to close it, and
+   * its clock counted on until an unrelated turn happened to end.
+   */
+  private settleHeldRunEnd(): void {
+    const turnEndHeld = this.turnEndHeldForDelegates;
+    const agentEndHeld = this.agentEndHeldForDelegates;
+    this.turnEndHeldForDelegates = false;
+    this.agentEndHeldForDelegates = false;
+    if (!agentEndHeld) return;
+    this.acceptingSteering = false;
+    this.retainPendingSteering();
+    this.autonomousExecution = false;
+    this.clearAgentActivity();
+    if (turnEndHeld) {
+      const subagentUsage = this.turnSubagentUsage;
+      this.turnSubagentUsage = undefined;
+      this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}) });
+    }
+    const { currentTurnId: _settledTurnId, ...settledStatus } = this.getStatus();
+    this.emit({ type: "status", status: { ...settledStatus, isRunning: false } });
+    this.emit({ type: "agent_end", messageIds: [] });
   }
 
   async waitForSettlement(): Promise<void> {
@@ -10178,6 +10196,7 @@ export class DesktopAgentRuntime {
 
   getStatus(): AgentStatus {
     const { messages } = this.liveSessionContext();
+    const runningDelegations = this.runningDelegations();
     const contextTokens = this.contextBudget(messages).tokens;
     const contextGeneration = this.activeCompaction
       ? checkpointGeneration(this.activeCompaction.details)
@@ -10188,8 +10207,19 @@ export class DesktopAgentRuntime {
       isRunning:
         this.agent.state.isStreaming ||
         this.compactionInProgress ||
-        this.agentActivity !== undefined ||
-        (!this.turnHadError && this.runningDelegations().length > 0),
+        this.agentActivity !== undefined,
+      // Subagents outlive a stopped parent turn without keeping the session
+      // busy: a later turn must be able to list, wait for or stop them. The
+      // ids travel beside the count so the transcript can keep showing a
+      // survivor as running instead of inferring its end from the turn.
+      ...(runningDelegations.length > 0
+        ? {
+            runningSubagents: runningDelegations.length,
+            runningDelegationIds: runningDelegations.map(
+              (record) => record.delegationId,
+            ),
+          }
+        : {}),
       currentTurnId: this.turnId,
       ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       modelId: this.provider.modelId,

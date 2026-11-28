@@ -1,7 +1,7 @@
 /* Reasoning slider: literal layers and motion from slider-demo.html. */
 .composer-thinking-slider-container {
   padding: 4px 6px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full, 999px);
   outline: none;
 }
 .composer-thinking-slider {
@@ -35,7 +35,7 @@
 .composer-thinking-slider-groove {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full, 999px);
   background: color-mix(in oklab, var(--ds-text-muted) 16%, transparent);
 }
 
@@ -49,7 +49,7 @@
 .composer-thinking-slider-range {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full, 999px);
   overflow: hidden;
   background-color: #7c5cff;
   background-image: radial-gradient(120% 180% at 0% 50%, #5b8cff 0%, #7c5cff 42%, #b45cff 74%, #ff6ec7 100%);
@@ -65,7 +65,7 @@
   transition:
     opacity .28s var(--ease-snap),
     clip-path var(--motion-dur, 240ms) var(--motion-ease);
-  border-radius: 999px;
+  border-radius: var(--radius-full, 999px);
   overflow: hidden;
 }
 
@@ -73,7 +73,7 @@
   position: absolute;
   width: 2.5px;
   height: 2.5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round, 50%);
   background: #ffffff;
   opacity: 0;
   animation: composer-thinking-spark-float calc(var(--spark-cycle, 1.2s) * var(--spark-scale, 1)) linear infinite;
@@ -106,7 +106,7 @@
 .composer-thinking-slider-burst {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full, 999px);
   pointer-events: none;
   opacity: 0;
 }
@@ -140,7 +140,7 @@
   height: 10px;
   margin-top: -5px;
   background: #ffffff2e;
-  border-radius: 1px;
+  border-radius: var(--radius-full, 999px);
   transition: opacity .2s var(--ease-snap);
 }
 
@@ -166,7 +166,7 @@
 .composer-thinking-slider-thumb {
   width: var(--thumb);
   height: var(--thumb);
-  border-radius: 50%;
+  border-radius: var(--radius-round, 50%);
   background: #ffffff;
   /* No hover halo: the prototype's white ring turned into a purple fog
      along the left edge of the fill and read as a stray glow. */

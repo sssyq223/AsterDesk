@@ -145,6 +145,10 @@ type SessionState = {
   revision: number;
   status: RacpSessionStatus;
   planningState: RacpPlanningState;
+  pendingPlanId?: string;
+  /** Host-core owns proposal transitions; runtime status is only a projection. */
+  authoritativePlanning?: PlanningStateEvent;
+  closedPlanIds: Set<string>;
   permissionMode: RacpPermissionMode;
   activeTurnId?: string;
   lastTurnStartedAt?: string;
@@ -418,7 +422,11 @@ export class AgentHost {
       }
       case "planning_state": {
         const planning: PlanningStateEvent = { ...event, sessionId: state.id };
+        const authority = state.authoritativePlanning;
+        if (authority && (planning.state !== authority.state || planning.proposalId !== authority.proposalId)) return;
+        if (planning.proposalId && state.closedPlanIds.has(planning.proposalId) && planning.state === "awaiting_approval") return;
         state.planningState = planning.state;
+        state.pendingPlanId = planning.state === "awaiting_approval" ? planning.proposalId : undefined;
         const approval = this.approvals.fromPlanningState(planning, {
           turnId: turnId ?? state.activeTurnId ?? "",
           revision: state.revision + 1,
@@ -427,7 +435,10 @@ export class AgentHost {
         this.emit(state, "session.changed", { event: planning }, meta2);
         if (approval) this.emit(state, "approval.requested", approval, meta2);
         this.emitHostSessionChanged(state);
-        if (planning.state !== "awaiting_approval") void this.drain(state.id);
+        // Approval execution has its own dispatcher. Do not race it by
+        // draining ordinary input as soon as the durable approval commits.
+        if (planning.state !== "awaiting_approval" && planning.action !== "approve" &&
+            !(planning.state === "inactive" && planning.proposalId)) void this.drain(state.id);
         return;
       }
       case "status": {
@@ -443,6 +454,50 @@ export class AgentHost {
         const exhaustive: never = event;
         throw new Error(`unhandled agent event ${String((exhaustive as { type?: string }).type)}`);
       }
+    }
+  }
+
+  /** Apply a durable host-core transition, even after the submitting turn or
+   * broker request expired. Never infer approval from a runtime status frame. */
+  syncPlanningState(event: PlanningStateEvent): void {
+    const state = this.state(event.sessionId);
+    const proposalId = event.proposalId ?? event.proposal?.id;
+    const alreadyClosed = proposalId ? state.closedPlanIds.has(proposalId) : false;
+    if (alreadyClosed && event.state === "awaiting_approval") return;
+    if (proposalId && event.state !== "awaiting_approval") {
+      state.closedPlanIds.add(proposalId);
+      // A delayed resolution for an old proposal cannot unlock its replacement.
+      if (state.pendingPlanId && state.pendingPlanId !== proposalId) return;
+      if (alreadyClosed && state.authoritativePlanning?.proposalId !== proposalId) return;
+    }
+    const previousId = state.pendingPlanId;
+    if (previousId && previousId !== proposalId) {
+      state.closedPlanIds.add(previousId);
+      this.settleApprovalExternally(previousId, { status: "canceled" });
+    }
+    const planning: PlanningStateEvent = {
+      ...event,
+      ...(event.proposal ? {
+        title: event.proposal.title,
+        question: event.proposal.question,
+        artifact: event.proposal.artifact,
+        version: event.proposal.version,
+      } : {}),
+      ...(proposalId ? { proposalId } : {}),
+    };
+    state.authoritativePlanning = planning;
+    this.ingest({
+      sessionId: state.id,
+      ...(event.proposal?.turnId ? { turnId: event.proposal.turnId } : {}),
+      ts: this.clock.now(),
+      event: { type: "planning_state", ...planning },
+    });
+    if (proposalId && event.state !== "awaiting_approval") {
+      this.settleApprovalExternally(proposalId, {
+        status: event.action ? "resolved" : event.proposal?.status === "expired" ? "expired" : "canceled",
+        decision: event.action,
+        permissionMode: event.targetPermissionMode,
+      });
     }
   }
 
@@ -1284,7 +1339,7 @@ export class AgentHost {
     } else if (state.status === "running" || state.status === "waiting_permission") {
       state.status = "idle";
     }
-    if (status.planningState) state.planningState = status.planningState;
+    if (status.planningState && !state.authoritativePlanning) state.planningState = status.planningState;
   }
 
   private emit(
@@ -1557,6 +1612,7 @@ export class AgentHost {
         revision: 0,
         status: "idle",
         planningState: "inactive",
+        closedPlanIds: new Set(),
         permissionMode: "ask",
         turns: new Map(),
         activeItems: new Map(),

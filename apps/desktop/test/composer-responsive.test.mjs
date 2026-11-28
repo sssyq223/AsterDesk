@@ -118,6 +118,11 @@ test("SSR preserves permission text with shield in all modes, model/thinking tex
       assert.match(right, /composer-model-thinking-level">深度思考<\/span>/);
       for (const svg of html.matchAll(/<svg\b[^>]*>/g)) {
         if (svg[0].includes("context-inspector-ring")) continue; // sized by scoped CSS above
+        if (svg[0].includes("composer-plus-glyph")) {
+          assert.match(svg[0], /width="20"/);
+          assert.match(svg[0], /height="20"/);
+          continue; // the attachment disc and plus share one 20px SVG
+        }
         if (svg[0].includes('width="11"')) continue;
         assert.match(svg[0], /width="15"/);
         assert.match(svg[0], /height="15"/);

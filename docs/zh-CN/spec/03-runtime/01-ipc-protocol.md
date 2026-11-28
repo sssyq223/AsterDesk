@@ -281,6 +281,21 @@ type AgentCompactResponse = { accepted: boolean };
 条目
 并且提交仍然是 Agent/host 操作，而不是渲染器 preload 方法。
 
+Checkpoint review uses the built-in read-only file tab, not the editable plugin
+view. Exact `.pi/plan/<name>.md` and `.pi/goal/<name>.md` reads with a session ID
+resolve against that session's persisted project root, or its host-owned scratch
+root when projectless. The selected window project is not a fallback. Unknown
+sessions and unavailable roots fail closed; existing file-containment checks
+still apply. Other file references retain their existing resolution behavior.
+
+Host-owned `plans.changed` notifications and successful `plans.resolve`
+responses synchronize the Agent Host's queue gate before completion is exposed
+to callers. Rejection returns to `planning` without granting execution rights;
+a queued message can then start another planning turn. Delayed runtime status
+or a resolution for an older proposal must not reinstate a rejected proposal or
+unlock a replacement. Failed resolutions leave the pending gate intact, and
+approval keeps execution dispatch separate from ordinary queued input.
+
 ```ts
 type PlanningState = "inactive" | "planning" | "awaiting_approval";
 

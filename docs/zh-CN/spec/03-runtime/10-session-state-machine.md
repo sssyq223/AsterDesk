@@ -5,6 +5,9 @@
 
 ## 0. 持久运行模式与实时规划状态
 
+仅用户显式选择才能进入 Plan 或 Goal；模型工具不能切换操作模式。
+旧切换工具不可用，其调用会被拒绝。用户切换后在同一 pi Agent 上重建提示和工具。
+
 每个会话仅保留一种操作模式：`agent | plan | goal`。那里
 是一
 pi Agent。实时计划状态和执行状态是 host/runtime 投影。
@@ -15,8 +18,8 @@ Plan 和 Goal 是**合约模式**：两者在执行之前协商提案
 
 ```text
 Agent / inactive
-  -- user selects Plan while idle OR Agent calls EnterPlanMode --> Plan / planning
-  -- user selects Goal while idle OR Agent calls EnterGoalMode --> Goal / planning
+  -- user selects Plan while idle --> Plan / planning
+  -- user selects Goal while idle --> Goal / planning
 Plan | Goal / planning
   -- SubmitPlan | SubmitGoal (title, markdown, question) --> awaiting_approval
 Plan | Goal / awaiting_approval
@@ -103,7 +106,7 @@ accept_prompt
    工具行开始，中止保留部分转录本并恢复不
    草稿。
 4. 权限超时变为工具被拒绝，然后代理可以根据运行时处理继续或结束
-5. 终端回合状态持久后，会话状态返回空闲状态。父级终态错误会中止残留委托，因此“继续”不会变成 `AGENT_BUSY`（D352）
+5. 终端回合状态持久后，会话状态返回空闲状态。父级终态错误会中止残留委托，因此“继续”不会变成 `AGENT_BUSY`（D352）；用户 Stop 会先中止该回合正在运行的委托再结束回合，因此也没有委托能活过它（D602）
 6. 更改渲染器的活动 project/session 不会转换或中止
    任何后台会话
 7. 工具转换保留原始会话的持久项目根；

@@ -106,7 +106,7 @@ HTTP 404 只有存在模型证据时才使用 `MODEL_NOT_CONFIGURED`。HTTP 认�
 
 | 代码 | 可重审的 | 意义 |
 |---|---|---|
-| `AGENT_BUSY` | 不 | 会话已经有活动轮次；父级终态错误后的残留子智能体不会让会话保持忙碌（D352） |
+| `AGENT_BUSY` | 不 | 会话已经有活动轮次；运行中的子智能体从不让会话保持忙碌——Stop 会中止它所取消回合的委托，父级终态错误会中止残留委托（D602、D352） |
 | `AGENT_NOT_FOUND` | 不 | 会话丢失 |
 | `TURN_NOT_FOUND` | 不 | 使 id 无效 |
 | `TURN_ABORTED` | 不 | 回合被 user/system 中止 |

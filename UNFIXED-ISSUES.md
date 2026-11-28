@@ -7,6 +7,31 @@
 
 ---
 
+## 本轮记录：浏览器页面留在面板之上（串会话 / 串子智能体面板）—— 已修复，已合入 main 并经用户实测通过
+
+- 分支：`fix/browser-guest-surface-leak`（自 main `f71551c20` 迁出）；合入 main `f01c88107`（`--ff-only` 快进，三个提交）。
+- 修复提交：`2260026c9`（表面下屏）、`397a56d3e`（本文档记录）、`f01c88107`（后台标签图标）。
+- 现象：右侧工作面板的浏览器已不在前台（切到子智能体面板，或切到另一个会话的标签），SillyTavern 页面仍画在最上层，而且位置仍是旧矩形（右侧与下方留白）。用标签上的 × 关闭才能让它消失。
+- 根因一：工作面板隐藏插件视图时**不销毁**它（返回的标签要保留页面），隐藏走 `pluginViews.setVisible(false)`；但这条调用被 `plugin-ui-ipc` 的所有权守卫 `!ownsChromeSession(...)` 提前 `return` 吞掉。`BrowserHost.disposeTab()` 会把 `chromeTabId` 清成 `null` 却保留 `chromeSessionId`，此后任何 `（会话, 标签)` 都匹配不上，表面**永远**不会 detach → `chrome` 不清 → 客人继续可见。
+- 根因二：`hole`（网页在插件视图内的矩形）在该表面离开或换成别的插件时不清空；同一插件视图重新挂上时会先按旧矩形把页面画一次。
+- 修复：① 没有任何会话/标签仍占着 chrome 时，隐藏必须照常 detach（新增 `hasChromeOwner()`）；② 丢了标签 id 的 chrome 仍归其会话所有，该会话自己的隐藏仍能把它撤下；③ 表面离开或换插件时清 `hole`。
+- 验证：新增 `apps/desktop/test/browser-guest-surface.test.mjs`（5 条）；三处反向验证各自能让对应测试变红；桌面定向 271 通过；全量 4305 条中 11 条失败与 main 基线的 12 条为同一批既存失败（main 多出的 `subagent prose fills its resized dock` 为偶发），**零新增失败**；`typecheck`、`docs:check`、`architecture`、`policy-sync` 均通过。
+- 未采用：`BrowserHost.setGuestVisible` 再加一层表面校验——`guestBounds()` 已要求 `chrome.visible` 且 `holePluginId` 与插件匹配，该层冗余，反向验证无法失败，按死代码规则未加入。
+
+## 本轮记录（2026-11-28）：Stop 后回合不结算——已修复并合入 main
+
+- 合入：main `94f4fa1f3`（`fix(runtime): merge the stopped-turn settlement and delegate card fix`），来源分支 `fix/turn-settles-before-next-prompt`（`fa6af365e`）已推送；该分支、对应工作树与远端分支均已删除。
+- 语义变更：**Stop 现在会连带中止本回合的子智能体**，原 D352「父停子继续」作废；紫色等待（D328）保持不变。
+- 父级根因：`turn_end` / `agent_end` 是**一次性**事件。为维持紫色等待，`keepTurnOpenForDelegates()` 会 `break` 把它们丢掉，而 Stop 让等待条件瞬间消失后没有人补发，界面永远收不到回合结束，所以计时不停、下一轮也继承不到干净状态。现由 `settleHeldRunEnd()` 在 Stop 时补发 `turn_end` / 结算状态 / `agent_end`。
+- 连带删除：整套唤醒回合机制（`wakeParentForUnclaimedReport`、`beginWakeTurn` 等）与 sidecar 白名单里的 `session.beginTurn` / `session.endTurn`——没有幸存者后无人调用它们。
+- 子智能体卡片根因：卡片秒数依赖 store 的 `runningDelegationIds`（旧的「幸存者」名单），该名单要等派发结算事件才清空，于是卡片在已停止后又多走了几秒。现改为只由回合自身的存活状态结算。
+- 验证：agent-runtime 1076 通过 / 1 跳过；host-runtime 112 通过；桌面定向 54 通过；`typecheck`、`docs:check`、`architecture`、`policy-sync` 均通过；两处反向验证（恢复幸存者名单、关掉结算分支）都能让测试变红。
+- 用户实测（包 `test-turn-settles-9a89422e2`）：会话 `80665ddd-ec04-4db9-90b4-cf0814a7d34d` 回合 `db9be464-2208-4467-9fb0-d4225689fd59` 在 11.78s 中止，`sleep 30s` 未跑完，子智能体面板显示「已停止 · 9 秒」。卡片秒数修复（包 `test-turn-settles-357d99d8f`）经用户确认后合入，未单独留桌面复测记录。
+
+### 遗留（仍未修复）
+
+1. **`runningDelegationIds` 已无桌面端使用者** —— 它仍保留在运行时状态和 RPC 契约中，并有测试覆盖。本轮只移除了桌面端的消费，没有删除字段本身；删除它属于协议改动，需要连带处理运行时、host 与相应测试。
+
 ## 暂缓处理记录（2026-10-27）
 
 > 用户决定：先记录，不修改产品代码；等用户准备好干净工作区基线、再次授权后处理。

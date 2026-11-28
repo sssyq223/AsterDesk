@@ -1,4 +1,4 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type PlanExecutionFinishStatus, type Risk } from "@asterdesk/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type PlanExecutionFinishStatus, type PlanningStateEvent, type Risk } from "@asterdesk/shared";
 import { assertLinuxGlibcSupported } from "../linux-glibc";
 import { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -303,11 +303,15 @@ export function createHostRuntime({
         }),
       );
     } else if (method === "plans.changed") {
-      sendToRenderer(IPC.event.plansChanged, params);
-      const planChange = params as {
+      const planChange = params as (PlanningStateEvent & {
         automatic?: boolean;
         execution?: unknown;
-      } | null;
+      }) | null;
+      if (planChange && typeof planChange.sessionId === "string" &&
+          (planChange.state === "planning" || planChange.state === "inactive" || planChange.state === "awaiting_approval")) {
+        runtimeState.agentHostBridge?.syncPlanningState(planChange);
+      }
+      sendToRenderer(IPC.event.plansChanged, params);
       if (planChange?.automatic && planChange.execution) {
         void dispatchApprovedPlan(planChange.execution);
       }

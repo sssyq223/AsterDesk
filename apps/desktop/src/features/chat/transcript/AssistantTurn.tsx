@@ -474,9 +474,14 @@ export const AssistantTurn = memo(function AssistantTurn({
       ),
     [entry.parts],
   );
+  // Stop ends the turn and takes its delegates with it, so the turn's own
+  // liveness decides: a delegate row that still says `running` after the turn
+  // ended did not survive it, and must not keep a live clock.
   const rawDelegationStatuses = useMemo(
     () =>
-      collectDelegationStatuses(turnAllActivityItems, { turnLive: isActive }),
+      collectDelegationStatuses(turnAllActivityItems, {
+        turnLive: isActive,
+      }),
     [turnAllActivityItems, isActive],
   );
   const rawDelegationTimings = useMemo(

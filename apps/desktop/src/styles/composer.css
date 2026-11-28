@@ -499,7 +499,7 @@
   max-height: 20px;
   flex: 0 0 20px;
   margin-left: 4px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   padding: 0;
   background: transparent;
   color: var(--ds-text-primary);

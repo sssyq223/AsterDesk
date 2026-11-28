@@ -66,12 +66,16 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task], { turnLive: false })), "aborted");
   assert.match(
     transcriptSource,
-    /const delegationStatuses = turnDelegationStatuses \?\? collectDelegationStatuses\(items\)/,
+    /const delegationStatuses =\s*\n?\s*turnDelegationStatuses \?\?\s*\n?\s*collectDelegationStatuses\(items, \{ turnLive: turnActive \}\)/,
   );
+  // Stop ends the turn and takes its delegates with it, so the turn's own
+  // liveness settles a leftover `running` row instead of a survivor list.
   assert.match(
     transcriptSource,
-    /collectDelegationStatuses\(turnAllActivityItems, \{ turnLive: isActive \}\)/,
+    /collectDelegationStatuses\(turnAllActivityItems, \{\s*turnLive: isActive,\s*\}\)/,
   );
+  assert.doesNotMatch(transcriptSource, /liveDelegationIds/);
+  assert.doesNotMatch(transcriptSource, /runningDelegationIds/);
 });
 
 test("a lifecycle row summarizes by agent name, never by delegation id", () => {
@@ -414,7 +418,7 @@ test("the delegation card keeps inset from its tile and stays live off the tail 
   // Parent Read/Grep/thinking after a Task fan-out is a later activity part, so
   // the card is not the turn's live tail while its delegates are still running.
   assert.match(transcriptSource, /const topologyLive = hasSubagentTopology && subagentSummary\.running > 0/);
-  assert.match(transcriptSource, /const live =\s*topologyLive \|\|\s*toolIsLive \|\|\s*hostedSearchIsLive \|\|\s*thinkingIsLive \|\|\s*\(!responseStarted && isActive && !thinkingHasAnswerText\)/);
+  assert.match(transcriptSource, /const live =\s*topologyLive \|\|\s*toolIsLive \|\|\s*hostedSearchIsLive \|\|\s*thinkingIsLive \|\|\s*\(!responseStarted && isActive && !thinkingHasAnswerText &&\s*!items\.some\(\(item\) => item\.kind === "tool"\)\)/);
   assert.match(transcriptSource, /delegationTimingBounds\(delegateItems, delegationTimings\)/);
   assert.match(
     messagesCss,

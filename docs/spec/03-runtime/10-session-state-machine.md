@@ -34,8 +34,8 @@ with Goal/`SubmitGoal` substituted for Plan/`SubmitPlan`:
 
 ```text
 Agent / inactive
-  -- user selects Plan while idle OR Agent calls EnterPlanMode --> Plan / planning
-  -- user selects Goal while idle OR Agent calls EnterGoalMode --> Goal / planning
+  -- user selects Plan while idle --> Plan / planning
+  -- user selects Goal while idle --> Goal / planning
 Plan | Goal / planning
   -- SubmitGoal under effective auto --> Agent / queued, same Agent continues
   -- SubmitPlan or non-auto SubmitGoal (title, markdown, question) --> awaiting_approval
@@ -48,6 +48,10 @@ Agent / queued
 Agent / running
   -- complete | fail | abort --> Agent / inactive
 ```
+
+Only explicit user mode selection enters Plan or Goal. Model tools cannot change
+operating modes. Retired mode tools are unavailable and rejected. User changes
+rebuild the prompt and tools on the same pi Agent.
 
 Both contract modes retain the permission-mode selector. Their `Bash` policy is
 `ask` or
@@ -184,7 +188,9 @@ turn that has ended.
     snapshot.
 17. A terminal parent provider/stream error aborts leftover delegates and
     returns the session to idle so Continue is accepted. Parent idle with
-    running delegates still keeps the turn open (D328 / D352).
+    running delegates still keeps the turn open (D328 / D352), while a user
+    Stop aborts the delegates that turn was running and then ends the turn,
+    so no delegate survives it (D602).
 
 ## 4. Persistence points
 

@@ -69,6 +69,8 @@ import {
 import {
   TOOL_ACTION_KEYS,
   TOOL_RUNNING_KEYS,
+  LIFECYCLE_LABEL_KEYS,
+  LIFECYCLE_RUNNING_KEYS,
   DisclosureCollapseRail,
   useAutomaticDisclosure,
   ThinkingRow,
@@ -167,7 +169,10 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   return actions;
 }
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
+  // A parent's live turn is not evidence that a completed tool is still running.
   running = running && isToolRunning(message);
+  const lifecycle = lifecycleKindOf(message);
+  if (lifecycle) return t(running ? LIFECYCLE_RUNNING_KEYS[lifecycle] : LIFECYCLE_LABEL_KEYS[lifecycle]);
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
   const processAction = getProcessToolAction(message.toolName, message.toolArgs);
@@ -350,8 +355,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   // treatment inside the group -- never whether the reasoning text exists at
   // all. Blank frames are dropped in both modes.
   const items = useMemo(
+    // Pending waits are represented solely by the purple runtime indicator.
+    // Keep settled waits, real Task topology, and unrelated tools in mixed batches.
     () => rawItems.filter(item =>
-      item.kind !== "thinking" || Boolean(thinkingText(item.message).trim())),
+      !(item.kind === "tool" && lifecycleKindOf(item.message) === "wait" &&
+        (item.message.toolStatus === "running" ||
+          (!item.message.toolStatus && item.message.status === "streaming" && !item.message.toolCompletedAt))) &&
+      (item.kind !== "thinking" || Boolean(thinkingText(item.message).trim()))),
     [rawItems],
   );
   const detailsId = useId();
@@ -366,7 +376,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   // tool is in a different activity part (the agent emitted text between Task
   // and TaskWait), the turn-level statuses computed by the parent give us the
   // cross-part view we need.
-  const delegationStatuses = turnDelegationStatuses ?? collectDelegationStatuses(items);
+  // The same view also has to know whether the turn is still live, or a
+  // delegate whose id the runtime has not dropped yet keeps its node ticking
+  // after a Stop.
+  const delegationStatuses =
+    turnDelegationStatuses ??
+    collectDelegationStatuses(items, { turnLive: turnActive });
   const delegationTimings =
     turnDelegationTimings ?? collectDelegationTimings(items);
   const subagentSummary = summarizeSubagentActivity(
@@ -412,7 +427,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     toolIsLive ||
     hostedSearchIsLive ||
     thinkingIsLive ||
-    (!responseStarted && isActive && !thinkingHasAnswerText);
+    (!responseStarted && isActive && !thinkingHasAnswerText &&
+      !items.some((item) => item.kind === "tool"));
   const searchTarget = useContext(TranscriptSearchContext);
   const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
     ? searchTarget.requestId : undefined;

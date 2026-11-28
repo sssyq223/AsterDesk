@@ -193,7 +193,8 @@ test("transcript density and hover actions are quiet", () => {
 });
 
 test("transcript markup uses dedicated user text and assistant turn surfaces", () => {
-  assert.match(transcriptSource, /className="message-user-text selectable"/);
+  assert.match(transcriptSource, /<CollapsibleMessageText key=\{`\$\{message\.id\}:\$\{activeRevision\}`\}>/);
+  assert.match(transcriptSource, /message-user-text selectable message-text-preview/);
   assert.match(transcriptSource, /streaming \? " streaming" : ""/);
   assert.match(transcriptSource, /CopyButton text=\{displayContent\}/);
   assert.match(transcriptSource, /const displayContent = sessionMessageDisplayText\(message\.content \|\| "", message\.sessionMessage,/);

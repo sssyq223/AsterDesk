@@ -110,7 +110,7 @@ import { createSidebarPreferencesSync } from "../lib/sidebar-preferences-sync";
 import { settleStoppedAssistantMetrics } from "../lib/context-usage";
 import { formatToolValue } from "../lib/tool-display";
 import { withReviewChangeState } from "../lib/workspace-review";
-import { preferredFileWorkPanelTab } from "../lib/work-panel-tabs";
+import { fileWorkPanelTab } from "../lib/work-panel-tabs";
 import {
   clearSessionPermissions,
   enqueuePermission,
@@ -321,14 +321,12 @@ export type AppState = import("./app-state").AppState;
 function openPlanArtifact(
   proposal: PlanProposal,
   openWorkPanelTabForSession: AppState["openWorkPanelTabForSession"],
-  pluginViews: AppState["pluginViews"],
+  _pluginViews: AppState["pluginViews"],
 ) {
   const relativePath = proposal.artifact?.relativePath;
   if (!relativePath) return;
-  openWorkPanelTabForSession(
-    proposal.sessionId,
-    preferredFileWorkPanelTab(relativePath, pluginViews),
-  );
+  // Immutable checkpoints use the host's session-rooted, read-only viewer.
+  openWorkPanelTabForSession(proposal.sessionId, fileWorkPanelTab(relativePath));
 }
 
 function decorateSessions(
@@ -721,10 +719,8 @@ export const useAppStore = create<AppState>((set, get) => {
         sessionOutcomes: latestSessionOutcomes(notifications.notifications),
       });
 
-      // The artifact's surface depends on which plugin views are launchable, and
-      // the launcher list is only read after `ready`. Resolve it before the
-      // restore, so the approval artifact does not fall back to the host file tab
-      // and then take a second tab from `selectSession`.
+      // Refresh launcher entries before restoring retained work-panel state.
+      // Checkpoints always use the session-rooted, read-only file tab.
       await get().refreshPluginViews();
       for (const proposal of activePendingPlans) {
         openPlanArtifact(

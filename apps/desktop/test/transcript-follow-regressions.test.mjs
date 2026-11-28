@@ -30,7 +30,42 @@ function extract(name, deps) {
   return new Function(...Object.keys(deps), `${code}; return run;`)(...Object.values(deps));
 }
 
-function harness({ reserve = false, runway = 0, reducedMotion = true, readingWindow = false } = {}) {
+/**
+ * One synthetic composer dock: the publication channel, the readiness query and
+ * the committed dock a fallback may still measure. `publish()` is the composer's
+ * side of the contract (draft restored, editor resized, this session's final
+ * height sent); a pane's wait must not place anything before it.
+ */
+function dockChannel({ published = ['session-a'], mounted = true, measuredHeight = 135 } = {}) {
+  const sessions = new Set(published);
+  const waiters = new Map();
+  let id = 0;
+  return {
+    isComposerDockHeightPublished: (session) => Boolean(session) && sessions.has(session),
+    isComposerDockMounted: () => mounted,
+    waitForComposerDockHeight: (session, run) => {
+      const key = ++id;
+      waiters.set(key, { session, run });
+      return () => waiters.delete(key);
+    },
+    syncComposerDockHeightFromDom: () => (measuredHeight === null
+      ? { measured: false, changed: false, height: null }
+      : { measured: true, changed: false, height: measuredHeight }),
+    applyRememberedComposerDockHeight: () => ({ measured: false, changed: false, height: null }),
+    publish(session) {
+      sessions.add(session);
+      for (const [key, waiter] of [...waiters]) {
+        if (waiter.session !== session) continue;
+        waiters.delete(key);
+        waiter.run();
+      }
+    },
+    pending: () => waiters.size,
+  };
+}
+
+
+function harness({ reserve = false, runway = 0, reducedMotion = true, readingWindow = false, dock: dockOptions } = {}) {
   const layout = { body: 1200, inset: 216, runway, rowTop: 1000, viewportTop: 46, contentTop: 0 };
   const writes = [];
   const jumps = [];
@@ -38,6 +73,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   let frameId = 0;
   let disclosure = false;
   const ref = (current) => ({ current });
+  const dock = dockChannel(dockOptions);
   const el = {
     scrollTop: 616, clientHeight: 800, clientWidth: 900,
     get scrollHeight() { return Math.max(this.clientHeight, Math.ceil(layout.body + layout.inset + layout.runway)); },
@@ -65,6 +101,19 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   const deps = {
     ...geometry, historyPageHead: 'u', hasMoreBefore: false, alignTranscriptTail: () => {},
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
+    // A synthetic composer dock: one publisher, one publication channel, and a
+    // committed dock that can still be measured. The default publishes the
+    // pane's own session, so a legacy test sees an already ready dock.
+    isComposerDockHeightPublished: dock.isComposerDockHeightPublished,
+    isComposerDockMounted: dock.isComposerDockMounted,
+    waitForComposerDockHeight: dock.waitForComposerDockHeight,
+    syncComposerDockHeightFromDom: dock.syncComposerDockHeightFromDom,
+    applyRememberedComposerDockHeight: dock.applyRememberedComposerDockHeight,
+    dockHeightPendingRef: ref(null),
+    dockWaitRef: ref(null),
+    mountVisibleRef: ref(true),
+    settledHistoryAnchorRef: ref(null),
+    sessionId: 'session-a',
     paneVisible: true, paneVisibleRef: ref(true), readingWindow,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
@@ -92,7 +141,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     scrollToBottom: (...args) => automatic(...args),
   };
   deps.meaningfulDistanceFromBottom = extract('meaningfulDistanceFromBottom', deps);
-  for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'retainSubmittedReadingPosition', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
+  for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'retainSubmittedReadingPosition', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll', 'placeOnComposerDockHeight']) {
     deps[name] = extract(name, deps);
   }
   automatic = extract('automaticScrollRef.current', deps);
@@ -101,7 +150,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   const jump = extract('jumpToLatest', deps);
   const observe = extract('observer', { ...deps, content, scroller: el });
   return {
-    deps, layout, el, writes, jumps, run: automatic, scroll, input, observe, jump,
+    deps, layout, el, writes, jumps, dock, run: automatic, scroll, input, observe, jump,
     setDisclosure: (value) => { disclosure = value; },
     frame(now = 0) { const pending = [...frames.values()]; frames.clear(); pending.forEach((fn) => fn(now)); },
   };
@@ -126,6 +175,7 @@ function retainedHarness(options) {
   deps.scrollToBottom = (...args) => automatic(...args);
   function render() {
     deps.positionSubmittedTurn = extract('positionSubmittedTurn', deps);
+    deps.placeOnComposerDockHeight = extract('placeOnComposerDockHeight', deps);
     automatic = extract('automaticScrollRef.current', deps);
   }
   render();
@@ -171,6 +221,70 @@ test('running revisit retains the submitted anchor and recalculates remaining ru
   assert.equal(h.deps.pinnedRef.current, false);
   assert.ok(Math.abs(h.layout.rowTop - h.el.scrollTop - offset) < 0.001);
   assert.ok(Math.abs(h.layout.runway - (runway - 50)) < 0.001);
+});
+
+test('a reveal waits for this session dock publication before releasing the submitted runway', () => {
+  const h = retainedHarness({ reserve: true, dock: { published: [] } });
+  h.run();
+  assert.ok(h.layout.runway > 0);
+  h.setVisible(false);
+  h.layout.body += 90; h.layout.rowTop += 40;
+  const writes = h.writes.length;
+  // The reveal commit runs before the composer restored this session's draft and
+  // resized its editor, so the dock still carries the departing reserve.
+  h.setVisible(true);
+  assert.equal(h.dock.pending(), 1, 'the reveal registers for this session');
+  assert.equal(h.deps.dockHeightPendingRef.current, 'session-a');
+  assert.equal(h.writes.length, writes, 'no placement against transitional geometry');
+  assert.equal(h.deps.submittedTurnActiveRef.current, true, 'the submitted runway is kept');
+  // A dock reconcile and a streamed token while the dock is still transitional
+  // may not place either: the reserve would be measured on the wrong box.
+  h.run(); h.observe();
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.deps.submittedTurnActiveRef.current, true);
+  // Same commit, later layout effect: the composer publishes this session's
+  // final dock height and the reveal places from it.
+  h.dock.publish('session-a');
+  assert.equal(h.deps.dockHeightPendingRef.current, null, 'the wait ends with the publication');
+  assert.ok(h.writes.length > writes, 'placement runs from the publication');
+  assert.equal(h.deps.submittedTurnActiveRef.current, true);
+});
+
+test('the first layout of a pane waits for its own dock before settling', () => {
+  const h = harness({ dock: { published: [] } });
+  const writes = h.writes.length;
+  extract('effect:dockWaitRef, scrollToBottom);', h.deps)();
+  assert.equal(h.dock.pending(), 1);
+  assert.equal(h.deps.dockHeightPendingRef.current, 'session-a');
+  assert.equal(h.writes.length, writes, 'no settle against the departing reserve');
+  h.dock.publish('session-a');
+  assert.equal(h.deps.dockHeightPendingRef.current, null);
+  assert.ok(h.writes.length > writes, 'the first layout settles after the publication');
+});
+
+test('a pane whose dock never publishes places from the committed dock one frame later', () => {
+  const h = retainedHarness({ reserve: true, dock: { published: [], measuredHeight: 135 } });
+  h.run();
+  h.setVisible(false); h.layout.body += 90;
+  const writes = h.writes.length;
+  h.setVisible(true);
+  assert.equal(h.writes.length, writes);
+  // Bounded escape: a cold switch can keep the dock on another session, so no
+  // publication for this one may ever arrive. Every layout effect of the
+  // revealing commit has run by the next frame, which makes the dock final.
+  h.frame();
+  assert.equal(h.deps.dockHeightPendingRef.current, null);
+  assert.equal(h.dock.pending(), 0);
+  assert.ok(h.writes.length > writes, 'placement still happens without a publication');
+});
+
+test('a dock that is not mounted at all never delays the first layout', () => {
+  const h = harness({ dock: { published: [], mounted: false } });
+  const writes = h.writes.length;
+  extract('effect:dockWaitRef, scrollToBottom);', h.deps)();
+  assert.equal(h.dock.pending(), 0, 'an embedded transcript has no dock to wait for');
+  assert.equal(h.deps.dockHeightPendingRef.current, null);
+  assert.ok(h.writes.length > writes);
 });
 
 test('hidden body growth exhausting runway hands running revisit to natural follow', () => {

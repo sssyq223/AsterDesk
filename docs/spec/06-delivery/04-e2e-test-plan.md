@@ -1,5 +1,24 @@
 # 04. E2E Test Plan
 
+### Event-driven subagent waits and progress queries
+
+- Start two subagents and suspend through `TaskWait`. Advance fake time without
+  resolving either child; verify no parent model request or polling narration
+  occurs. Resolve the second child first and verify that completion wakes the
+  parent with that report, independent of launch order. Verify explicit `all`
+  waits for both and legacy `timeoutSeconds` causes no timed wakeup.
+- Steer a suspended parent with a user message. Verify it resumes to answer the
+  request, can take a `TaskList` snapshot when progress was explicitly requested,
+  and the unfinished child remains running. Verify user Stop releases the parent
+  while preserving children for a later turn; `TaskStop` cancels children and
+  session disposal cleans them up.
+- In the transcript, show only the purple runtime row for a pending `TaskWait`;
+  preserve a settled wait-completion record and child status. `TaskList` says
+  “progress queried” and its expanded row reads as one natural sentence. A
+  completed tool never retains running-label styling, including stale streaming
+  snapshots; mixed batches keep unrelated tools visible.
+
+
 ### Session sidecar process isolation
 
 - With two loaded sessions and real stdio workers, crash worker A during an
@@ -42,6 +61,24 @@
    unavailable in the MVP capability response.
 
 ## 1. Goals
+
+### Plan checkpoint preview and rejection queue recovery
+
+- Submit a Plan or Goal with no selected window project, then click Open plan.
+  The built-in read-only viewer must show the exact file from the owning
+  session's project or scratch root, even if another project has a same-named
+  file. Do not switch the window workspace, invoke an editor plugin, approve
+  the proposal, or expose another session's late read result.
+- Queue a revision while approval is pending; Send now must remain blocked.
+  Reject the proposal, then Send now: exactly one planning turn starts with
+  unchanged permissions and no approved-execution dispatch. Cover notification
+  plus response, response-only recovery, failed rejection, stale runtime frames,
+  replacement proposals, and old host responses after restart.
+- Automated coverage: `plan-preview-flow.test.mjs` executes the real approval
+  button and filesystem IPC handler against isolated files;
+  `files-tab-workspace-free.test.mjs` checks rendered Markdown and session
+  switching; `plan-rejection-queue.test.mjs` exercises IPC, bridge and Agent Host.
+  These are component/integration checks, not a packaged-desktop E2E claim.
 
 ### Transcript selected-text copying
 
@@ -10469,9 +10506,9 @@ This test plan spec is accepted when:
      `mode: "any"`, `minCompleted: 1`; confirm it returns as soon as the first
      settles and that the still-running delegates keep running.
   5. Prompt a turn that starts a delegate and then ends the turn without
-     `TaskWait`/`TaskStop`; confirm the delegate is stopped at run end and its
-     node reads `aborted`, and that the next turn's model context contains no
-     delegate rows.
+     `TaskWait`/`TaskStop`; confirm the runtime keeps the durable turn open,
+     delivers the report, leaves the delegate running, and that the next turn's
+     model context contains no delegate rows.
   6. Prompt ten `Task` calls in one turn and one more; confirm the eleventh
      fails as a tool error naming the 10-delegate cap, and that `TaskStop`
      frees a slot so an eleventh delegation can start.
@@ -10865,10 +10902,12 @@ This test plan spec is accepted when:
 - **Steps**: 1) Start a delegate and let the parent stop calling tools while
   it still runs; confirm the durable turn stays open and the delegate is not
   aborted. 2) Let the delegate finish and confirm the parent is prompted with
-  its report without the user sending “continue”. 3) Let a `TaskWait` expire
-  while the delegate is still running and read the heartbeat the parent
-  receives. 4) `TaskList` a running delegate and confirm elapsed / last-tool
-  fields. 5) `TaskStop` and user Stop still abort. 6) Run a delegate whose
+  its report without the user sending “continue”. 3) Interrupt a `TaskWait` with new user input while the delegate is still
+  running and read the heartbeat the parent receives; the delegate keeps
+  running. 4) `TaskList` a running delegate and confirm elapsed / last-tool
+  fields. 5) `TaskStop` aborts the delegate; a user Stop aborts the delegates
+  that turn was running too, so the turn ends with nothing left to list, wait
+  for or stop. 6) Run a delegate whose
   document declares `maxTurns: 2` and let it pass two tool-calling turns;
   confirm the key is ignored and the delegate keeps running. 7) Start a
   delegate on another model, exhaust the parent HTTP 429 budget, and click
@@ -10884,7 +10923,9 @@ This test plan spec is accepted when:
   heartbeat, and states that this is not a failure. No turn count ends a
   delegate, and no status reports one. Explorer's catalog includes
   `Bash` while code-reviewer remains read-only. A terminal parent 429 aborts
-  leftover delegates and Continue is not `AGENT_BUSY` (D352). In step 8 the
+  leftover delegates and Continue is not `AGENT_BUSY` (D352). A user Stop
+  aborts that turn's delegates and starts no wake turn of its own (D602). In
+  step 8 the
   capped delegate's request carries the declared output limit and the uncapped
   one carries the model's published limit, so the cap overrides the derived
   `max_tokens` / `max_completion_tokens` / `max_output_tokens` without
@@ -10893,7 +10934,7 @@ This test plan spec is accepted when:
   are not replayed after they reach the parent.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f,
   `03-runtime/08-error-codes.md`, `03-runtime/09-logging-and-observability.md`,
-  ADR 0166, ADR 0189, decisions-log D328 / D352 / D383
+  ADR 0166, ADR 0189, decisions-log D328 / D352 / D383 / D602
 - **Acceptance**: C (conversation), E (tools & permissions), H (diagnostics), Quality
 - **Milestone**: M6+
 - **Status**: Covered by unit tests; full desktop journey pending. The output
