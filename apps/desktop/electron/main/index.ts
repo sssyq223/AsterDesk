@@ -40,6 +40,13 @@ import {
 } from "@asterdesk/shared";
 import { genericModelConfig } from "@asterdesk/agent-runtime";
 import { AgentExtensionBridge } from "./agent-extensions";
+import {
+  applicationLifecycleState,
+  state,
+  startupState,
+  shutdownState,
+  windowLifecycleState,
+} from "./main-state";
 
 import { HostProcess } from "./host-process";
 import {
@@ -147,7 +154,7 @@ const hasSingleInstanceLock = singleInstanceRequired
   ? app.requestSingleInstanceLock()
   : true;
 if (!hasSingleInstanceLock) {
-  // Nothing has booted yet: no window, no tray, no child process, no log line.
+  // Nothing has booted yet: no window, no state.tray, no child process, no log line.
   // Quit here and let the instance that holds the lock surface itself from
   // `second-instance`.
   app.quit();
@@ -162,83 +169,26 @@ const WINDOW_BOUNDS_SETTLE_MS = 300;
 const WORK_PANEL_NATIVE_RESIZE_SETTLE_MS = 180;
 const WORK_PANEL_CHAT_RESIZE_SETTLE_MS = WINDOW_BOUNDS_SETTLE_MS + 120;
 
-let mainWindow: BrowserWindow | null = null;
-let tray: Tray | null = null;
-let pluginLauncherWindow: BrowserWindow | null = null;
-let pluginLauncherCreationPromise: Promise<BrowserWindow> | null = null;
-let pluginLauncherAccelerator: string | null = null;
-let pluginLauncherBinding: string | null = null;
-let toggleWindowAccelerator: string | null = null;
 const launcherState: LauncherState = {
   get creationPromise() {
-    return pluginLauncherCreationPromise;
+    return state.pluginLauncherCreationPromise;
   },
   set creationPromise(value) {
-    pluginLauncherCreationPromise = value;
+    state.pluginLauncherCreationPromise = value;
   },
   get pluginLauncherAccelerator() {
-    return pluginLauncherAccelerator;
+    return state.pluginLauncherAccelerator;
   },
   set pluginLauncherAccelerator(value) {
-    pluginLauncherAccelerator = value;
+    state.pluginLauncherAccelerator = value;
   },
   get toggleWindowAccelerator() {
-    return toggleWindowAccelerator;
+    return state.toggleWindowAccelerator;
   },
   set toggleWindowAccelerator(value) {
-    toggleWindowAccelerator = value;
+    state.toggleWindowAccelerator = value;
   },
 };
-let windowCreationPromise: Promise<void> | null = null;
-let applicationBooted = false;
-const pendingApplicationMenuCommands: AppMenuCommand[] = [];
-type MenuRendererReadyGate = {
-  window: BrowserWindow;
-  ready: boolean;
-  promise: Promise<void>;
-  resolve: () => void;
-};
-let menuRendererReadyGate: MenuRendererReadyGate | null = null;
-let requestedWorkPanelReservation = 0;
-let workPanelReservation = emptyWorkPanelReservationState();
-let workPanelDisplayKey: string | null = null;
-// Base bounds are persistable; last-applied bounds isolate later native deltas.
-let workPanelBaseBounds: WindowBounds | null = null;
-let workPanelLastAppliedBounds: WindowBounds | null = null;
-// A reservation changes native bounds intentionally. The next matching move
-// event belongs to that mutation, not to a user dragging the window between
-// displays.
-let expectedWorkPanelBounds: WindowBounds | null = null;
-// Set while a native `move` stream is unaccounted for, which is what separates
-// a display change the user caused by dragging from one the OS imposed on
-// bounds we asked for (D263). A flag rather than a deadline: attribution must
-// not depend on how long the main process took to reach the classification.
-let workPanelUserMovePending = false;
-let workPanelNativeResizeActive = false;
-let workPanelChatResizeActive = false;
-let workPanelChatResizeTimer: NodeJS.Timeout | null = null;
-let setWorkPanelChatWidthForWindow: ((width: number) => number) | null = null;
-let host: HostProcess | null = null;
-let sidecar: AgentSidecar | null = null;
-let mcpControl: McpControlServer | null = null;
-let agentHostBridge: AgentHostBridge | null = null;
-let lanRemote: LanRemoteServer | null = null;
-let lanRemoteError: string | null = null;
-let lanRemoteReconfigure: Promise<LanRemoteServer> | null = null;
-let relayRemote: RelayRemoteService | null = null;
-let desktopControl: McpControlController | null = null;
-let quitting = false;
-let shutdownComplete = false;
-let shutdownPromise: Promise<void> | null = null;
-// User-chosen close behavior on Windows/Linux; "ask" prompts on first close.
-// The tray itself is owned by D216 (always present on every platform), so
-// close behavior only decides whether a close hides the window to it.
-let closeBehavior: CloseBehavior = "ask";
-let closePromptOpen = false;
-// Set when the user has explicitly confirmed a quit through the confirmation
-// dialog (Cmd+Q, tray quit, etc.). Prevents the dialog from showing again when
-// `app.quit()` is re-issued after the user confirmed.
-let quitConfirmed = false;
 // Windows whose close handler has already decided to let the close through.
 // Per-window rather than a module-level latch, so a real close never leaks
 // permission to close into the next window `ensureWindow()` creates.
@@ -247,200 +197,57 @@ const windowsAllowedToClose = new WeakSet<BrowserWindow>();
 // The window bootstrap owns this mutable boundary. Accessors keep the
 // existing lifecycle state available to the remaining main-process services
 // while preventing the bootstrap module from reaching into their globals.
-const windowLifecycleState: WindowLifecycleState = {
-  get mainWindow() {
-    return mainWindow;
-  },
-  set mainWindow(value) {
-    mainWindow = value;
-  },
-  get notificationViewingSessionId() {
-    return notificationViewingSessionId;
-  },
-  set notificationViewingSessionId(value) {
-    notificationViewingSessionId = value;
-  },
-  get requestedWorkPanelReservation() {
-    return requestedWorkPanelReservation;
-  },
-  set requestedWorkPanelReservation(value) {
-    requestedWorkPanelReservation = value;
-  },
-  get workPanelReservation() {
-    return workPanelReservation;
-  },
-  set workPanelReservation(value) {
-    workPanelReservation = value;
-  },
-  get workPanelDisplayKey() {
-    return workPanelDisplayKey;
-  },
-  set workPanelDisplayKey(value) {
-    workPanelDisplayKey = value;
-  },
-  get workPanelBaseBounds() {
-    return workPanelBaseBounds;
-  },
-  set workPanelBaseBounds(value) {
-    workPanelBaseBounds = value;
-  },
-  get workPanelLastAppliedBounds() {
-    return workPanelLastAppliedBounds;
-  },
-  set workPanelLastAppliedBounds(value) {
-    workPanelLastAppliedBounds = value;
-  },
-  get expectedWorkPanelBounds() {
-    return expectedWorkPanelBounds;
-  },
-  set expectedWorkPanelBounds(value) {
-    expectedWorkPanelBounds = value;
-  },
-  get workPanelUserMovePending() {
-    return workPanelUserMovePending;
-  },
-  set workPanelUserMovePending(value) {
-    workPanelUserMovePending = value;
-  },
-  get workPanelNativeResizeActive() {
-    return workPanelNativeResizeActive;
-  },
-  set workPanelNativeResizeActive(value) {
-    workPanelNativeResizeActive = value;
-  },
-  get workPanelChatResizeTimer() {
-    return workPanelChatResizeTimer;
-  },
-  set workPanelChatResizeTimer(value) {
-    workPanelChatResizeTimer = value;
-  },
-  get workPanelChatResizeActive() {
-    return workPanelChatResizeActive;
-  },
-  set workPanelChatResizeActive(value) {
-    workPanelChatResizeActive = value;
-  },
-  get setWorkPanelChatWidthForWindow() {
-    return setWorkPanelChatWidthForWindow;
-  },
-  set setWorkPanelChatWidthForWindow(value) {
-    setWorkPanelChatWidthForWindow = value;
-  },
-  get pluginLauncherBinding() {
-    return pluginLauncherBinding;
-  },
-  set pluginLauncherBinding(value) {
-    pluginLauncherBinding = value;
-  },
-  get closePromptOpen() {
-    return closePromptOpen;
-  },
-  set closePromptOpen(value) {
-    closePromptOpen = value;
-  },
-  get quitConfirmed() {
-    return quitConfirmed;
-  },
-  set quitConfirmed(value) {
-    quitConfirmed = value;
-  },
-  get menuRendererReadyGate() {
-    return menuRendererReadyGate;
-  },
-  set menuRendererReadyGate(value) {
-    menuRendererReadyGate = value;
-  },
-  get quitting() {
-    return quitting;
-  },
-  set quitting(value) {
-    quitting = value;
-  },
-  get tray() {
-    return tray;
-  },
-  set tray(value) {
-    tray = value;
-  },
-  get closeBehavior() {
-    return closeBehavior;
-  },
-  set closeBehavior(value) {
-    closeBehavior = value;
-  },
-  get developerMode() {
-    return developerMode;
-  },
-  set developerMode(value) {
-    developerMode = value;
-  },
-  get pluginLauncherWindow() {
-    return pluginLauncherWindow;
-  },
-  set pluginLauncherWindow(value) {
-    pluginLauncherWindow = value;
-  },
-  get host() {
-    return host;
-  },
-  set host(value) {
-    host = value;
-  },
-};
 
 const runtimeState: RuntimeState = {
   get host() {
-    return host;
+    return state.host;
   },
   set host(value) {
-    host = value;
+    state.host = value;
   },
   get sidecar() {
-    return sidecar;
+    return state.sidecar;
   },
   set sidecar(value) {
-    sidecar = value;
+    state.sidecar = value;
   },
   get agentHostBridge() {
-    return agentHostBridge;
+    return state.agentHostBridge;
   },
   set agentHostBridge(value) {
-    agentHostBridge = value;
+    state.agentHostBridge = value;
   },
 };
 
-let applicationLifecycle: ReturnType<typeof createApplicationLifecycle> | null = null;
-let launcherRuntime: ReturnType<typeof createLauncher> | null = null;
-let closeBehaviorRuntime: ReturnType<typeof createCloseBehaviorRuntime> | null = null;
 const showPluginLauncherForLifecycle = (): Promise<void> => {
-  if (!launcherRuntime) {
+  if (!state.launcherRuntime) {
     return Promise.reject(new Error("launcher is not initialized"));
   }
-  return launcherRuntime.showPluginLauncher();
+  return state.launcherRuntime.showPluginLauncher();
 };
 const applyPluginLauncherShortcutForLifecycle = (
   keybindings?: KeybindingOverrides,
 ) => {
-  launcherRuntime?.applyPluginLauncherShortcut(keybindings);
+  state.launcherRuntime?.applyPluginLauncherShortcut(keybindings);
 };
 const applyToggleWindowShortcutForLifecycle = (
   keybindings?: KeybindingOverrides,
 ) => {
-  launcherRuntime?.applyToggleWindowShortcut(keybindings);
+  state.launcherRuntime?.applyToggleWindowShortcut(keybindings);
 };
 const applyCloseBehaviorForLifecycle = (next: CloseBehavior) => {
-  if (!closeBehaviorRuntime) {
+  if (!state.closeBehaviorRuntime) {
     throw new Error("close behavior runtime is not initialized");
   }
-  closeBehaviorRuntime.applyCloseBehavior(next);
+  state.closeBehaviorRuntime.applyCloseBehavior(next);
 };
 const askCloseBehaviorForLifecycle = (
   window: BrowserWindow,
 ): Promise<CloseBehavior | null> => {
-  if (!closeBehaviorRuntime) {
+  if (!state.closeBehaviorRuntime) {
     return Promise.reject(new Error("close behavior runtime is not initialized"));
   }
-  return closeBehaviorRuntime.askCloseBehavior(window);
+  return state.closeBehaviorRuntime.askCloseBehavior(window);
 };
 
 const workPanelRuntime = createWorkPanelRuntime({
@@ -458,7 +265,7 @@ const {
 
 const desktopServices = createDesktopServices({
   getLogger: () => logger,
-  getMainWindow: () => mainWindow,
+  getMainWindow: () => state.mainWindow,
 });
 const {
   clipboardHistory,
@@ -479,11 +286,11 @@ const dataDir = desktopDataDir(
 process.env.ASTERDESK_DATA_DIR = dataDir;
 
 // Agent extensions (D387/D388, ADR 0214): plugins contribute the modules,
-// the sidecar loads them; this bridge carries commands, diagnostics, and
+// the state.sidecar loads them; this bridge carries commands, diagnostics, and
 // prompts between the two.
 const agentExtensions = new AgentExtensionBridge({
   hasRenderer: () =>
-    !!mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed(),
+    !!state.mainWindow && !state.mainWindow.isDestroyed() && !state.mainWindow.webContents.isDestroyed(),
   onChanged: () => sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
   onPrompt: (prompt) => {
     logger.app("plugin", "info", "extension prompt", {
@@ -516,18 +323,18 @@ const persistenceOutbox = new PersistenceOutbox(dataDir, (level, message, data) 
 const steeringReplies = new Set<string>();
 const scheduledRuntime = createScheduledRuntime({
   dataDir,
-  getHost: () => host,
+  getHost: () => state.host,
   logger,
 });
 const { importLegacyScheduled } = scheduledRuntime;
-// The reply currently streaming in each session, checkpointed to host-core so
+// The reply currently streaming in each session, checkpointed to state.host-core so
 // a quit or crash mid-reply keeps the text the user already saw (D299). A
-// checkpoint is a best-effort write against a live host; the outbox is not
+// checkpoint is a best-effort write against a live state.host; the outbox is not
 // involved because a stale checkpoint must never be replayed after the final
 // row.
 const inflightCheckpointer = new InflightCheckpointer(async (checkpoint) => {
-  if (!host || !host.isAvailable()) return;
-  await host.call(
+  if (!state.host || !state.host.isAvailable()) return;
+  await state.host.call(
     "session.saveInflightMessage",
     {
       sessionId: checkpoint.sessionId,
@@ -538,29 +345,18 @@ const inflightCheckpointer = new InflightCheckpointer(async (checkpoint) => {
   );
 });
 
-/** Product UI locale for shipped-locale update notes (mirrored from settings). */
-let updaterLocale = "en";
-type PluginPanelTheme = "light" | "dark";
-let pluginPanelTheme: PluginPanelTheme = nativeTheme.shouldUseDarkColors
-  ? "dark"
-  : "light";
-/** Raw theme preference from AppSettings.theme, surfaced by `app.getAppearance`. */
-let appThemePreference: string = "system";
-/** Last appearance broadcast to plugin panels; avoids redundant pushes. */
-let broadcastAppearanceSignature = "";
-let userMessageColor: string | undefined;
 
 const updater = new AppUpdaterController({
   logger,
   send: sendToRenderer,
   currentVersion: APP_VERSION,
   isPackaged: !isDevelopmentBuild,
-  getLocale: () => updaterLocale,
+  getLocale: () => state.updaterLocale,
 });
 
 /**
  * Vendor-account logins. Holds the pi-ai credential plumbing so tokens stay in
- * this process; the renderer sees progress events and the sidecar sees only
+ * this process; the renderer sees progress events and the state.sidecar sees only
  * resolved request auth.
  */
 const modelsDevCatalog = new ModelsDevCatalog({
@@ -571,8 +367,8 @@ const modelsDevCatalog = new ModelsDevCatalog({
 
 const vendorOAuth = new VendorOAuth({
   call: <T,>(method: string, params?: unknown): Promise<T> => {
-    if (!host) throw new Error("host unavailable");
-    return host.call<T>(method, params);
+    if (!state.host) throw new Error("host unavailable");
+    return state.host.call<T>(method, params);
   },
   emit: (event) => sendToRenderer(IPC.event.providersOauth, event),
   openExternal: async (url) => {
@@ -595,12 +391,11 @@ const vendorOAuth = new VendorOAuth({
 const wallpaperEngine = new WallpaperEngineService(() => {
   sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
 });
-let sessionLaunchRuntime: ReturnType<typeof createSessionLaunchRuntime> | null = null;
 const pluginServices = createPluginServices({
   dataDir,
   logger,
-  getMainWindow: () => mainWindow,
-  getHost: () => host,
+  getMainWindow: () => state.mainWindow,
+  getHost: () => state.host,
   sendToRenderer,
   safeOpenExternal,
   stripWinLongPrefix,
@@ -608,22 +403,22 @@ const pluginServices = createPluginServices({
   getPluginNotificationPermission,
   requestPluginNotificationPermission,
   showPluginNativeNotification,
-  getUpdaterLocale: () => updaterLocale,
-  getPluginPanelTheme: () => pluginPanelTheme,
+  getUpdaterLocale: () => state.updaterLocale,
+  getPluginPanelTheme: () => state.pluginPanelTheme,
   getAppearance: () => {
-    if (!applicationLifecycle) {
+    if (!state.applicationLifecycle) {
       throw new Error("application lifecycle is not initialized");
     }
-    return applicationLifecycle.resolveAppearance();
+    return state.applicationLifecycle.resolveAppearance();
   },
   getWorkspacePath: currentWorkspacePath,
   isHostUnavailable,
   resolveAgentRuntimeLaunch: (...args) => {
-    if (!sessionLaunchRuntime) {
+    if (!state.sessionLaunchRuntime) {
       throw new Error("session launch runtime is not initialized");
     }
     return (
-      sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
+      state.sessionLaunchRuntime.resolveAgentRuntimeLaunch as (
         ...args: any[]
       ) => Promise<any>
     )(...args);
@@ -651,7 +446,7 @@ const rememberPluginScopes = pluginScopeCache.remember.bind(pluginScopeCache);
 const pluginActiveInProject = pluginScopeCache.activeInProject.bind(pluginScopeCache);
 
 const providerCatalogRuntime = createProviderCatalogRuntime({
-  getHost: () => host,
+  getHost: () => state.host,
   modelsDevCatalog,
 });
 const {
@@ -685,7 +480,7 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
 });
-sessionLaunchRuntime = createdSessionLaunchRuntime;
+state.sessionLaunchRuntime = createdSessionLaunchRuntime;
 const {
   refreshUserMcp,
   activeUserSkills,
@@ -700,7 +495,7 @@ const {
 /**
  * The workspace the window is showing, from the cache Main keeps in sync with
  * every `workspace.get` / open-folder result. Synchronous on purpose: scope
- * filtering runs inside IPC handlers that must not await the host.
+ * filtering runs inside IPC handlers that must not await the state.host.
  */
 function currentWorkspacePath(): string | null {
   return (globalThis as { __piWorkspacePath?: string | null }).__piWorkspacePath ?? null;
@@ -724,7 +519,7 @@ function setCurrentWorkspacePath(path: string | null): void {
   // was already open sees them without waiting for the next switch; every later
   // switch finds the snapshot warm and broadcasts exactly once (ADR 0263).
   if (knownProjectGroups() === null) {
-    void refreshProjectGroups(host).then((changed) => {
+    void refreshProjectGroups(state.host).then((changed) => {
       if (!changed) return;
       const enriched = pluginWorkspaceInfo(currentWorkspacePath());
       broadcastPluginPanelEvent("workspace:changed", enriched);
@@ -734,24 +529,24 @@ function setCurrentWorkspacePath(path: string | null): void {
 }
 
 const refreshTaskbarBadge = createTaskbarBadgeRefresher({
-  getWindow: () => mainWindow,
-  getHost: () => host,
+  getWindow: () => state.mainWindow,
+  getHost: () => state.host,
 });
 
 const nativeNotifications = createNativeNotificationDelivery({
   supported: () => SystemNotification.isSupported(),
   allowed: notice => shouldShowNativeNotification({
     ...notice,
-    viewingSessionId: notificationViewingSessionId,
-    windowVisible: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible(),
-    windowFocused: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    viewingSessionId: state.notificationViewingSessionId,
+    windowVisible: !!state.mainWindow && !state.mainWindow.isDestroyed() && state.mainWindow.isVisible(),
+    windowFocused: !!state.mainWindow && !state.mainWindow.isDestroyed() && state.mainWindow.isFocused(),
   }),
   create: options => new SystemNotification(options),
   activate: async ({ id, sessionId }) => {
     await ensureWindow();
-    const window = mainWindow;
+    const window = state.mainWindow;
     if (!window || window.isDestroyed() || !(await waitForMenuRenderer(window))) return;
-    if (window !== mainWindow || window.isDestroyed()) return;
+    if (window !== state.mainWindow || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
@@ -766,18 +561,18 @@ function sendToRenderer(channel: string, payload: unknown) {
     void refreshTaskbarBadge();
     const notification = (payload as { notification?: AppNotification })?.notification;
     if (notification) {
-      const notice = taskNotificationNotice(notification, updaterLocale);
+      const notice = taskNotificationNotice(notification, state.updaterLocale);
       if (notice) void nativeNotifications.show(notice);
     }
   }
-  applicationLifecycle?.traySessions.observeEvent(channel, payload);
+  state.applicationLifecycle?.traySessions.observeEvent(channel, payload);
   if (channel === IPC.event.pluginChanged) {
-    applicationLifecycle?.applyNativeThemeSource({
+    state.applicationLifecycle?.applyNativeThemeSource({
       theme: applicationAppearanceState.appThemePreference,
     });
   }
   if (!IPC_WHITELIST.has(channel)) return;
-  const window = mainWindow;
+  const window = state.mainWindow;
   if (
     !window ||
     window.isDestroyed() ||
@@ -789,78 +584,50 @@ function sendToRenderer(channel: string, payload: unknown) {
     window.webContents.send(channel, payload);
   } catch {
     // The renderer's main frame can be disposed — the window closed while the
-    // app keeps running (macOS dock, resident tray) or a teardown race where
+    // app keeps running (macOS dock, resident state.tray) or a teardown race where
     // webContents.isDestroyed() has not flipped yet — before the send reaches
     // it. Notifying a gone frame is routine teardown, never an error:
     // supervision must keep running with no window attached.
   }
 }
 
-let appliedMenuSettings: string | null = null;
 
-/**
- * Devtools stay locked until the user opts in via settings (D-dev mode);
- * mirrors `AppSettings.developerMode` so the IPC handler, the F12 shortcut
- * and the macOS View menu all read one flag.
- */
-let developerMode = false;
 
-const applicationLifecycleState: ApplicationLifecycleState = {
-  get windowCreationPromise() {
-    return windowCreationPromise;
-  },
-  set windowCreationPromise(value) {
-    windowCreationPromise = value;
-  },
-  get applicationBooted() {
-    return applicationBooted;
-  },
-  set applicationBooted(value) {
-    applicationBooted = value;
-  },
-  pendingApplicationMenuCommands,
-  get appliedMenuSettings() {
-    return appliedMenuSettings;
-  },
-  set appliedMenuSettings(value) {
-    appliedMenuSettings = value;
-  },
-};
 
 const applicationAppearanceState: ApplicationAppearanceState = {
   get updaterLocale() {
-    return updaterLocale;
+    return state.updaterLocale;
   },
   set updaterLocale(value) {
-    updaterLocale = value;
+    state.updaterLocale = value;
   },
   get pluginPanelTheme() {
-    return pluginPanelTheme;
+    return state.pluginPanelTheme;
   },
   set pluginPanelTheme(value) {
-    pluginPanelTheme = value;
+    state.pluginPanelTheme = value;
   },
   get appThemePreference() {
-    return appThemePreference;
+    return state.appThemePreference;
   },
   set appThemePreference(value) {
-    appThemePreference = value;
+    state.appThemePreference = value;
   },
   get broadcastAppearanceSignature() {
-    return broadcastAppearanceSignature;
+    return state.broadcastAppearanceSignature;
   },
   set broadcastAppearanceSignature(value) {
-    broadcastAppearanceSignature = value;
+    state.broadcastAppearanceSignature = value;
   },
   get userMessageColor() {
-    return userMessageColor;
+    return state.userMessageColor;
   },
   set userMessageColor(value) {
-    userMessageColor = value;
+    state.userMessageColor = value;
   },
 };
 
-applicationLifecycle = createApplicationLifecycle({
+state.applicationLifecycle = createApplicationLifecycle({
   getRunningSessionIds: () => activeTurns.keys(),
   state: windowLifecycleState,
   appState: applicationLifecycleState,
@@ -890,7 +657,7 @@ applicationLifecycle = createApplicationLifecycle({
   applyPluginLauncherShortcut: applyPluginLauncherShortcutForLifecycle,
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
-  getHost: () => host,
+  getHost: () => state.host,
 });
 const {
   applyDevelopmentBranding,
@@ -914,38 +681,38 @@ const {
   resolveAppearance,
   broadcastAppearance,
   flushPendingApplicationMenuCommands,
-} = applicationLifecycle;
+} = state.applicationLifecycle;
 
 wirePluginThemeRuntimeServices({
   plugins,
-  getHost: () => host,
+  getHost: () => state.host,
   sendToRenderer,
   applyAppThemePreference,
   broadcastAppearance,
 });
 
-closeBehaviorRuntime = createCloseBehaviorRuntime({
+state.closeBehaviorRuntime = createCloseBehaviorRuntime({
   state: windowLifecycleState,
   dataDir,
-  getLocale: () => updaterLocale,
+  getLocale: () => state.updaterLocale,
   createTray,
 });
 const {
   applyCloseBehavior,
   askCloseBehavior,
   confirmQuitDialog,
-} = closeBehaviorRuntime;
+} = state.closeBehaviorRuntime;
 
 const createdLauncher = createLauncher({
   state: windowLifecycleState,
   launcherState,
   appState: applicationLifecycleState,
-  getHost: () => host,
+  getHost: () => state.host,
   logger,
   safeOpenExternal,
   toggleMainWindow,
 });
-launcherRuntime = createdLauncher;
+state.launcherRuntime = createdLauncher;
 const {
   prewarmPluginLauncher,
   showPluginLauncher,
@@ -954,11 +721,11 @@ const {
   applyToggleWindowShortcut,
 } = createdLauncher;
 
-/** sessionId → open host turn id, for turn bookkeeping across agent events. */
+/** sessionId → open state.host turn id, for turn bookkeeping across agent events. */
 const activeTurns = new Map<string, string>();
 /** Plan submission turns end without a task-complete notification. */
 const planSubmissionTurnIds = new Set<string>();
-/** sessionId → host execution id for an approved plan currently dispatched. */
+/** sessionId → state.host execution id for an approved plan currently dispatched. */
 const approvedExecutionIdsBySession = new Map<string, string>();
 /** executionId → durable execution turn identity. */
 const approvedExecutionTurns = new Map<
@@ -980,19 +747,16 @@ const approvedGoalCompletions = new Set<string>();
 /** execution ids whose accepted Goal audit is currently being persisted. */
 const approvedGoalCompletionWrites = new Map<string, Promise<void>>();
 const inFlightExecutionFinishes = new Set<string>();
-let approvedExecutionDrain: Promise<void> | null = null;
 const planRuntimeState: PlanRuntimeState = {
   get approvedExecutionDrain() {
-    return approvedExecutionDrain;
+    return state.approvedExecutionDrain;
   },
   set approvedExecutionDrain(value) {
-    approvedExecutionDrain = value;
+    state.approvedExecutionDrain = value;
   },
 };
 /** sessionId → scheduled task_run id awaiting completion. */
 const scheduledRunsBySession = new Map<string, string>();
-/** Session currently rendered on the chat page; focus remains Main-owned. */
-let notificationViewingSessionId: string | null = null;
 /** Preserve tool metadata until the result is persisted at tool_end. Subagent
  * calls also carry their attribution, which is what lets a permission request
  * name the delegate that asked (ADR 0062). */
@@ -1010,8 +774,8 @@ const activeToolCalls = new Map<
 
 const sessionCoordination = createSessionCoordination({
   activeTurns,
-  getMainWindow: () => mainWindow,
-  getViewingSessionId: () => notificationViewingSessionId,
+  getMainWindow: () => state.mainWindow,
+  getViewingSessionId: () => state.notificationViewingSessionId,
 });
 const {
   turnSettlements,
@@ -1029,49 +793,42 @@ const {
 } = sessionCoordination;
 
 
-/**
- * Applies a close-behavior choice. The tray icon is owned by D216 and stays
- * resident on every platform, so switching to "quit" must not destroy it —
- * minimize-to-tray still needs it to bring the window back.
- */
-let runtimeLifecycle: ReturnType<typeof createRuntimeLifecycle> | null = null;
 const superviseRestart = (kind: "host" | "sidecar"): Promise<void> => {
-  if (!runtimeLifecycle) {
+  if (!state.runtimeLifecycle) {
     return Promise.reject(new Error("runtime lifecycle is not initialized"));
   }
-  return runtimeLifecycle.superviseRestart(kind);
+  return state.runtimeLifecycle.superviseRestart(kind);
 };
 
 const planUiProbe = createPlanUiProbe({
-  getHost: () => host,
-  getSidecar: () => sidecar,
+  getHost: () => state.host,
+  getSidecar: () => state.sidecar,
   logger,
 });
 
-let emitAgentEvent: (envelope: AgentEventEnvelope) => void = () => undefined;
 
 const sessionCollaboration = createSessionCollaborationService({
-  getHost: () => host,
-  getSidecar: () => sidecar,
-  getBridge: () => agentHostBridge,
+  getHost: () => state.host,
+  getSidecar: () => state.sidecar,
+  getBridge: () => state.agentHostBridge,
   getActiveTurn: (sessionId) => activeTurns.get(sessionId),
   flushTranscript: async () => {
-    await persistenceOutbox.flush(() => host);
+    await persistenceOutbox.flush(() => state.host);
     return persistenceOutbox.size() === 0;
   },
   isPluginLoaded: (pluginId) => plugins.listLoaded().some((plugin) => plugin.manifest.id === pluginId),
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
   onChanged: () => sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" }),
   log: (message, data) => logger.app("runtime", "warn", message, { data }),
 });
 
 const assistantController = createAssistantController({
   readReportStatus: sessionId => {
-    if (!host) throw new Error("Local Host unavailable");
-    return readSessionCollaboration(host, sidecar, sessionId);
+    if (!state.host) throw new Error("Local Host unavailable");
+    return readSessionCollaboration(state.host, state.sidecar, sessionId);
   },
   reminderDelivered: (sessionId, message) => sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message }),
-  dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
+  dataDir, host: () => state.host, available: () => !!state.host && !!state.agentHostBridge && !state.quitting,
   collaboration: sessionCollaboration,
   changed: () => sendToRenderer(IPC.event.assistantTasksChanged, {}),
   log: (error) => logger.app("runtime", "warn", "Assistant scheduler", { data: String(error) }),
@@ -1097,10 +854,10 @@ const planRuntime = createPlanRuntime({
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
   announceTurnEnded,
-  emitAgentEvent: (envelope) => emitAgentEvent(envelope),
+  emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
   acquireSessionOperation,
   resolveAgentRuntimeLaunch,
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
   onTurnSettled: sessionCollaboration.settle,
 });
 const {
@@ -1131,7 +888,7 @@ const eventPersistence = createEventPersistence({
   finishTurn,
   isStaleTerminalEvent,
   finishApprovedExecution,
-  emitAgentEvent: (envelope) => emitAgentEvent(envelope),
+  emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
 });
 const { persistAgentEvent } = eventPersistence;
 
@@ -1153,7 +910,7 @@ const sidecarRuntime = createSidecarRuntime({
   isStaleTerminalEvent,
   finishApprovedExecution,
   superviseRestart,
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
   dataDir,
   agentExtensions,
   vendorOAuth,
@@ -1168,7 +925,7 @@ const sidecarRuntime = createSidecarRuntime({
   pluginActiveInProject,
   currentNetworkProxy,
 });
-emitAgentEvent = sidecarRuntime.emitAgentEvent;
+state.emitAgentEvent = sidecarRuntime.emitAgentEvent;
 const { wireSidecar, startSidecar } = sidecarRuntime;
 
 const { wireHost, startHost } = createHostRuntime({
@@ -1183,7 +940,7 @@ const { wireHost, startHost } = createHostRuntime({
   userMcp,
   pluginActiveInProject,
   sendToRenderer,
-  emitAgentEvent,
+  emitAgentEvent: state.emitAgentEvent,
   togglePluginLauncher,
   finishTurn,
   isTurnDispatchable,
@@ -1194,10 +951,10 @@ const { wireHost, startHost } = createHostRuntime({
   claimedExecutionSessions,
   importLegacyScheduled,
   superviseRestart,
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
 });
 
-runtimeLifecycle = createRuntimeLifecycle({
+state.runtimeLifecycle = createRuntimeLifecycle({
   runtimeState,
   dataDir,
   logger,
@@ -1210,55 +967,55 @@ runtimeLifecycle = createRuntimeLifecycle({
   setCurrentWorkspacePath,
   rememberPluginScopes,
   refreshUserMcp,
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
   getDisplayLocale: () => applicationAppearanceState.updaterLocale,
 });
-const { bootHostStatus, runtimeArch, bootBackends } = runtimeLifecycle;
+const { bootHostStatus, runtimeArch, bootBackends } = state.runtimeLifecycle;
 
 function registerIpc() {
   return registerIpcHandlers({
     assistantController,
     drainSessionCollaboration: sessionCollaboration.drain,
-    traySessions: applicationLifecycle!.traySessions,
+    traySessions: state.applicationLifecycle!.traySessions,
     ipcMain,
-    getMainWindow: () => mainWindow,
-    getHost: () => host,
-    getSidecar: () => sidecar,
-    getAgentHostBridge: () => agentHostBridge,
-    getLanRemote: () => lanRemote,
-    getLanRemoteError: () => lanRemoteError,
+    getMainWindow: () => state.mainWindow,
+    getHost: () => state.host,
+    getSidecar: () => state.sidecar,
+    getAgentHostBridge: () => state.agentHostBridge,
+    getLanRemote: () => state.lanRemote,
+    getLanRemoteError: () => state.lanRemoteError,
     reconfigureLanRemote: async (port: number) => {
-      if (lanRemoteReconfigure) return lanRemoteReconfigure;
-      if (!agentHostBridge) throw new Error("Agent host is not ready");
-      const bridge = agentHostBridge;
+      if (state.lanRemoteReconfigure) return state.lanRemoteReconfigure;
+      if (!state.agentHostBridge) throw new Error("Agent host is not ready");
+      const bridge = state.agentHostBridge;
       const run = (async () => {
         const result = await reconfigureLanRemoteServer({
           dataDir,
           bridge,
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
           port,
-          current: lanRemote,
+          current: state.lanRemote,
         });
-        lanRemote = result.server;
-        lanRemoteError = result.server ? null : result.error;
+        state.lanRemote = result.server;
+        state.lanRemoteError = result.server ? null : result.error;
         if (result.error) throw new Error(result.error);
         return result.server!;
       })();
-      lanRemoteReconfigure = run;
+      state.lanRemoteReconfigure = run;
       try {
         return await run;
       } finally {
-        if (lanRemoteReconfigure === run) lanRemoteReconfigure = null;
+        if (state.lanRemoteReconfigure === run) state.lanRemoteReconfigure = null;
       }
     },
-    getRelayRemote: () => relayRemote,
+    getRelayRemote: () => state.relayRemote,
     getBackendRouter: () => startupState.backendRouter,
     showNativeNotification: nativeNotifications.show,
-    getNotificationViewingSessionId: () => notificationViewingSessionId,
+    getNotificationViewingSessionId: () => state.notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
-      notificationViewingSessionId = sessionId;
+      state.notificationViewingSessionId = sessionId;
     },
-    getPluginLauncherWindow: () => pluginLauncherWindow,
+    getPluginLauncherWindow: () => state.pluginLauncherWindow,
     togglePluginLauncher,
     safeOpenExternal,
     updater,
@@ -1293,16 +1050,16 @@ function registerIpc() {
     agentExtensions,
     activeUserSkills,
     pluginActiveInProject,
-    getWorkPanelReservationWidth: () => requestedWorkPanelReservation,
+    getWorkPanelReservationWidth: () => state.requestedWorkPanelReservation,
     setWorkPanelReservationWidth: (width: number) => {
-      requestedWorkPanelReservation = width;
+      state.requestedWorkPanelReservation = width;
     },
-    setWorkPanelReservation: (state: WorkPanelReservationState) => {
-      workPanelReservation = state;
+    setWorkPanelReservation: (reservation: WorkPanelReservationState) => {
+      state.workPanelReservation = reservation;
     },
-    getWorkPanelChatWidthSetter: () => setWorkPanelChatWidthForWindow,
+    getWorkPanelChatWidthSetter: () => state.setWorkPanelChatWidthForWindow,
     applyCloseBehavior,
-    getCloseBehavior: () => closeBehavior,
+    getCloseBehavior: () => state.closeBehavior,
     markMenuRendererReady,
     executeNativeMenuAction,
     scheduledRunsBySession,
@@ -1323,7 +1080,7 @@ function registerIpc() {
     finishApprovedExecution,
     dispatchApprovedPlan,
     dispatchExecutionForProposal,
-    emitAgentEvent,
+    emitAgentEvent: state.emitAgentEvent,
     userMcp,
     mcpOAuth,
     refreshUserMcp,
@@ -1334,9 +1091,9 @@ function registerIpc() {
     pluginScopes,
     rememberPluginScopes,
     pluginPanels,
-    getUpdaterLocale: () => updaterLocale,
-    getPluginPanelTheme: () => pluginPanelTheme,
-    isDeveloperMode: () => developerMode,
+    getUpdaterLocale: () => state.updaterLocale,
+    getPluginPanelTheme: () => state.pluginPanelTheme,
+    isDeveloperMode: () => state.developerMode,
     sendToRenderer,
     refreshTaskbarBadge,
   });
@@ -1353,57 +1110,6 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
-const startupState: StartupState = {
-  get applicationBooted() {
-    return applicationLifecycleState.applicationBooted;
-  },
-  set applicationBooted(value) {
-    applicationLifecycleState.applicationBooted = value;
-  },
-  get closeBehavior() {
-    return closeBehavior;
-  },
-  set closeBehavior(value) {
-    closeBehavior = value;
-  },
-  get agentHostBridge() {
-    return agentHostBridge;
-  },
-  set agentHostBridge(value) {
-    agentHostBridge = value;
-  },
-  get lanRemote() {
-    return lanRemote;
-  },
-  set lanRemote(value) {
-    lanRemote = value;
-  },
-  get lanRemoteError() {
-    return lanRemoteError;
-  },
-  set lanRemoteError(value) {
-    lanRemoteError = value;
-  },
-  get relayRemote() {
-    return relayRemote;
-  },
-  set relayRemote(value) {
-    relayRemote = value;
-  },
-  backendRouter: null,
-  get desktopControl() {
-    return desktopControl;
-  },
-  set desktopControl(value) {
-    desktopControl = value;
-  },
-  get mcpControl() {
-    return mcpControl;
-  },
-  set mcpControl(value) {
-    mcpControl = value;
-  },
-};
 
 registerApplicationStartup({
   isolatedProfile: !singleInstanceRequired,
@@ -1416,9 +1122,9 @@ registerApplicationStartup({
   plugins,
   activeTurns,
   isSessionBusy,
-  getHost: () => host,
+  getHost: () => state.host,
   wallpaperEngine,
-  getMainWindow: () => mainWindow,
+  getMainWindow: () => state.mainWindow,
   sendToRenderer,
   applyDevelopmentBranding,
   createTray,
@@ -1444,66 +1150,16 @@ registerApplicationStartup({
   },
 });
 
-const shutdownState: ShutdownState = {
-  get shutdownComplete() {
-    return shutdownComplete;
-  },
-  set shutdownComplete(value) {
-    shutdownComplete = value;
-  },
-  get shutdownPromise() {
-    return shutdownPromise;
-  },
-  set shutdownPromise(value) {
-    shutdownPromise = value;
-  },
-  get quitting() {
-    return quitting;
-  },
-  set quitting(value) {
-    quitting = value;
-  },
-  get quitConfirmed() {
-    return quitConfirmed;
-  },
-  set quitConfirmed(value) {
-    quitConfirmed = value;
-  },
-  get closeBehavior() {
-    return closeBehavior;
-  },
-  set closeBehavior(value) {
-    closeBehavior = value;
-  },
-  get tray() {
-    return tray;
-  },
-  set tray(value) {
-    tray = value;
-  },
-  get pluginLauncherAccelerator() {
-    return pluginLauncherAccelerator;
-  },
-  set pluginLauncherAccelerator(value) {
-    pluginLauncherAccelerator = value;
-  },
-  get toggleWindowAccelerator() {
-    return toggleWindowAccelerator;
-  },
-  set toggleWindowAccelerator(value) {
-    toggleWindowAccelerator = value;
-  },
-};
 
 registerShutdownHandlers({
   stopAssistant: () => assistantController.stop(),
   hasSingleInstanceLock,
   state: shutdownState,
-  getHost: () => host,
-  getSidecar: () => sidecar,
-  getMcpControl: () => mcpControl,
-  getLanRemote: () => lanRemote,
-  getRelayRemote: () => relayRemote,
+  getHost: () => state.host,
+  getSidecar: () => state.sidecar,
+  getMcpControl: () => state.mcpControl,
+  getLanRemote: () => state.lanRemote,
+  getRelayRemote: () => state.relayRemote,
   activeTurns,
   persistenceOutbox,
   wallpaperEngine,
@@ -1521,7 +1177,7 @@ registerShutdownHandlers({
 
 registerApplicationActivation({
   restoreMainWindow,
-  isQuitting: () => quitting,
+  isQuitting: () => state.quitting,
   isApplicationBooted: () => applicationLifecycleState.applicationBooted,
   hasVisibleWindow,
 });
