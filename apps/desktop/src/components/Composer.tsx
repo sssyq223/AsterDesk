@@ -21,10 +21,7 @@ import {
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
-import {
-  rememberComposerDockHeight,
-  writeComposerDockHeight,
-} from "../lib/composer-dock-height";
+import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
 import {
@@ -346,7 +343,14 @@ export function Composer({
     }
     // CSS owns overflow against the actual client box, including wrapping and
     // font changes that do not change the draft and therefore do not run here.
-  }, [value, variant, assistant]);
+    //
+    // This is the editor's final height for the session being shown, and the
+    // dock publisher below runs after it in the same commit. `activeSessionId`
+    // is a dependency for that reason alone: the draft hook restores the
+    // destination session's text earlier in this commit, and the publisher must
+    // never measure a dock whose editor still carries the departing session's
+    // height.
+  }, [value, variant, assistant, activeSessionId]);
 
 
   const activeSession = sessions.find((session) => session.id === activeSessionId);
@@ -527,20 +531,22 @@ export function Composer({
   // Keep the transcript's bottom reserve in sync with the composer's real
   // height (it grows with multi-line input) so the last message sits just
   // above the box instead of far below it.
+  //
+  // This is the single publisher of `--composer-dock-height`, and it is the
+  // ordering contract every retained pane (ADR 0137) relies on:
+  // draft restored -> editor resized -> this session's dock height published.
+  // The effects above run first in this commit, so by the time this one runs the
+  // dock is that session's final geometry. A pane places itself from the
+  // publication instead of measuring the transitional dock on its own.
   useLayoutEffect(() => {
     const el = dockRef.current;
     if (!el) return;
     // Setting a custom property on documentElement invalidates style for the
-    // whole document, so an unchanged dock height must not be republished.
-    // The height is also remembered per session: retained panes stay mounted
-    // (ADR 0137) and a revealed pane lays out before this effect runs, so it
-    // has to be able to apply its own session's reserve first.
+    // whole document, so an unchanged dock height is not republished; the
+    // helper still records the session as the dock's owner, because a pane
+    // waiting for this session must place itself even when the value matches.
     const publish = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
-      rememberComposerDockHeight(activeSessionId, h);
-      if (!writeComposerDockHeight(h)) return;
-      // Reconcile the visible transcript before paint, not at the next token.
-      window.dispatchEvent(new Event("asterdesk:composer-layout"));
+      publishComposerDockHeight(activeSessionId, el.getBoundingClientRect().height);
     };
     publish();
     if (typeof ResizeObserver === "undefined") return;

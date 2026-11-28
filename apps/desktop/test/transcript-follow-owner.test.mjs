@@ -13,7 +13,7 @@ function extract(name,deps){let expression;function visit(n){
  ts.forEachChild(n,visit);
 }visit(ast);assert.ok(expression,name);return compile(expression.getText(ast),deps);}
 function compile(expression,deps){const code=ts.transpileModule('const run='+expression+';',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;return new Function(...Object.keys(deps),code+'return run;')(...Object.values(deps));}
-function owner(overrides={}){const calls=[];const deps={paneVisible:true,readingWindow:false,scrollRef:{current:{}},contentRef:{current:null},layoutHeldRef:{current:false},transcriptHasLayout:()=>true,restoreDisclosureAnchor:()=>false,transcriptFollowPhase,userReleasedFollowRef:{current:false},submittedTurnActiveRef:{current:true},pinnedRef:{current:true},positionSubmittedTurn:()=>{calls.push('reserve');return false;},writeBottom:()=>calls.push('bottom'),...overrides};return {deps,calls,run:extract('automaticScrollRef.current',deps)};}
+function owner(overrides={}){const calls=[];const deps={paneVisible:true,readingWindow:false,dockHeightPendingRef:{current:null},scrollRef:{current:{}},contentRef:{current:null},layoutHeldRef:{current:false},transcriptHasLayout:()=>true,restoreDisclosureAnchor:()=>false,transcriptFollowPhase,userReleasedFollowRef:{current:false},submittedTurnActiveRef:{current:true},pinnedRef:{current:true},positionSubmittedTurn:()=>{calls.push('reserve');return false;},writeBottom:()=>calls.push('bottom'),...overrides};return {deps,calls,run:extract('automaticScrollRef.current',deps)};}
 test('one owner prioritizes manual reading, then runway, then bottom follow',()=>{
  for(const pinned of [true,false])assert.equal(transcriptFollowPhase({manual:true,reserve:true,pinned}),'manual');
  assert.equal(transcriptFollowPhase({manual:false,reserve:true,pinned:true}),'reserve');
@@ -24,6 +24,11 @@ test('manual reading blocks both a reserve and stale pinned state',()=>{const h=
 test('consumed reserve hands off once and cannot reopen on shrinking content',()=>{const h=owner();h.run();h.deps.submittedTurnActiveRef.current=false;h.run();h.run();assert.deepEqual(h.calls,['reserve','bottom','bottom']);});
 test('hidden panes, search windows and held disclosures cannot auto-follow',()=>{
  for(const overrides of [{paneVisible:false},{readingWindow:true},{restoreDisclosureAnchor:()=>true},{transcriptHasLayout:()=>false}]){const h=owner(overrides);h.run();assert.deepEqual(h.calls,[]);}
+});
+test('a pane waiting for its own dock publication cannot auto-follow either',()=>{
+ const h=owner({dockHeightPendingRef:{current:'session-a'}});h.run();
+ assert.deepEqual(h.calls,[],'transitional geometry must not place or release the runway');
+ h.deps.dockHeightPendingRef.current=null;h.run();assert.deepEqual(h.calls,['reserve']);
 });
 test('queued frames recheck ownership at execution rather than when queued',()=>{
  const h=owner();let frame;const schedule=extract('scheduleFollowScroll',{paneVisibleRef:{current:true},followFrameRef:{current:0},isDisclosureAnchorHeld:()=>false,requestAnimationFrame:f=>{frame=f;return 1;},followScrollNow:h.run});

@@ -79,7 +79,12 @@ test("in-shell thumbnails wrap and scroll in compact viewports while dock height
   assert.match(strip, /max-height:\s*min\(212px, 30dvh\)/);
   assert.match(strip, /overflow-y:\s*auto/);
   const dockHeight = readFileSync(new URL("../src/lib/composer-dock-height.ts", import.meta.url), "utf8");
-  assert.match(composer, /const el = dockRef.current;[\s\S]*?el.getBoundingClientRect\(\)\.height[\s\S]*?writeComposerDockHeight\(h\)[\s\S]*?new ResizeObserver\(publish\)[\s\S]*?ro.observe\(el\)/);
+  // The composer is the only publisher of the dock reserve, and it publishes
+  // from the layout effect that runs after the draft restore and the editor
+  // autosize of this same commit, so the value is this session's final height.
+  assert.match(composer, /const el = dockRef\.current;[\s\S]*?const publish = \(\) => \{\s*publishComposerDockHeight\(activeSessionId, el\.getBoundingClientRect\(\)\.height\);\s*\};[\s\S]*?new ResizeObserver\(publish\)[\s\S]*?ro\.observe\(el\)/);
+  // The autosize effect must run in every commit that publishes.
+  assert.match(composer, /\}, \[value, variant, assistant, activeSessionId\]\);/);
   // The dock height is one document property; a shared publisher owns the write.
   assert.match(dockHeight, /setProperty\(\s*"--composer-dock-height"/);
 });

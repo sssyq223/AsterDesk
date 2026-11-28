@@ -4,6 +4,7 @@ import type {
   SessionSummary,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { forgetComposerDockHeight } from "../../lib/composer-dock-height";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import {
   rememberProject,
@@ -139,6 +140,9 @@ function clearLocalSessionState(
   id: string,
 ): void {
   manualSessionTitles.delete(id);
+  // The dock height cache is keyed by session; a deleted session can never own
+  // the composer again, so its hint goes with the rest of its local state.
+  forgetComposerDockHeight(id);
   runtime.pendingSessionConfigurations.delete(id);
   runtime.sessionTranscriptCache.delete(id);
   runtime.sessionHistoryCache.delete(id);

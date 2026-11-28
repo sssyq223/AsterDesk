@@ -82,7 +82,7 @@ test('retired identity cleanup purges assistant caches only and never calls Host
   const runtime=Object.fromEntries(cacheNames.map(key=>[key,new Map([['old','remove'],['worker','keep']])])),manualSessionTitles=new Set(['old','worker']);
   const retired=[]; runtime.forgetRetiredAssistant=id=>retired.push(id);
   const omit=(record,id)=>Object.fromEntries(Object.entries(record).filter(([key])=>key!==id));
-  const modules={'i18next':{},'../../lib/api':{api:{deleteSession(){throw Error('must not delete')}}},'../../lib/recent-projects':{},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit},'../../lib/sidebar-preferences':{},'../../lib/sidebar-session-groups':{}};
+  const modules={'i18next':{},'../../lib/api':{api:{deleteSession(){throw Error('must not delete')}}},'../../lib/composer-dock-height':{forgetComposerDockHeight:()=>{}},'../../lib/recent-projects':{},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit},'../../lib/sidebar-preferences':{},'../../lib/sidebar-session-groups':{}};
   const {createProjectSlice}=compile(source,modules);
   const slice=createProjectSlice({get:()=>state,set:update=>{state={...state,...update(state)}},runtime,manualSessionTitles,withoutRecordKey:omit,persistCurrentSidebar(){}});
   slice.forgetRetiredAssistantSessions(['old']);
