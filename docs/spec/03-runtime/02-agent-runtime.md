@@ -986,10 +986,13 @@ name normalized on rebuild — so resumability survives a sidecar restart.
 Chain identity (`delegateSessionId`) stays internal; the parent only
 ever passes a `delegationId`, and the reverse map resolves it.
 
-Only `completed` and `failed` chains are resumable; `stopped` and `aborted` runs
-are terminal and revive only by starting a new delegation, and a run the app
-closed while it still worked rebuilds as `interrupted`, which is not resumable
-either. A chain whose read-only tool output exceeds `MAX_RESUMABLE_READ_LINES`
+A chain is resumable whenever none of its runs is live, whatever the last run
+ended on: `completed`, `failed`, `timed_out`, `stopped` and `aborted` all
+continue, and so does `interrupted`, which is what a run the app closed mid-flight
+rebuilds as. A stop is a pause, so the chain keeps its transcript, its reads and
+its session. The one gate is an absent runtime — a chain that still has a live run
+is refused, and both the live records and the chain's own status must agree that
+nothing is running. A chain whose read-only tool output exceeds `MAX_RESUMABLE_READ_LINES`
 (50000) leaves the reusable list without an in-chain trim, so a resume never
 silently drops history. The registry keeps at most
 `MAX_RESUMABLE_CHAINS_PER_AGENT` (2) reusable chains per definition name and
@@ -1006,7 +1009,7 @@ transcript is matched by model id, and when nothing resolves it the run
 continues on the definition's current binding and records the previous model id
 as `modelChangedFrom` in its lifecycle details. Changing models on purpose means
 starting a new delegation. An unknown id, an id belonging to another definition,
-a non-resumable status, an over-budget chain, and a chain whose rows are gone
+a still-running chain, an over-budget chain, and a chain whose rows are gone
 each return a tool error naming the reason and, for an unknown id, the reusable
 ids when there are any.
 

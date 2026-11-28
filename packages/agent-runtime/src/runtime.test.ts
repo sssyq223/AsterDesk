@@ -9801,6 +9801,59 @@ describe("DesktopAgentRuntime subagents", () => {
       return taskTool(runtime).execute(toolCallId, args);
     }
 
+    it("resumes the delegate a user Stop aborted, on the same session", async () => {
+      // The child had already worked before the Stop, so its chain has rows to
+      // replay; a stop with nothing recorded has nothing to continue.
+      const history: UiMessage[] = [delegateRow("child-1", "task-1")];
+      const runtime = createRuntime({ subagents: [explorer], history });
+      subagentRuns.calls.length = 0;
+      subagentRuns.instances.length = 0;
+      // Deferred so the delegate is still running when Stop lands.
+      subagentRuns.deferred = true;
+      subagentRuns.resolveRun = undefined;
+
+      const tool = taskTool(runtime);
+
+      try {
+        const first = await tool.execute("task-1", {
+          agent: "explorer",
+          task: "Find it.",
+        });
+        const delegationId = (first.details as any).delegationId as string;
+        expect((runtime as any).runningDelegations()).toHaveLength(1);
+
+        // The user Stop reaches the delegate through `abortRunningDelegations`,
+        // which never sets `stopRequested`, so the run lands on `aborted`.
+        await runtime.abort();
+        await vi.waitFor(() => {
+          expect((runtime as any).delegations.get(delegationId).status).toBe(
+            "aborted",
+          );
+        });
+
+        // A pause has to be recoverable, or the parent pays to rebuild the child
+        // from nothing every time the user stops.
+        subagentRuns.deferred = false;
+        const resumed = await tool.execute("task-2", {
+          agent: "explorer",
+          task: "Continue.",
+          resume: delegationId,
+        });
+
+        expect((resumed.details as any).error).toBeUndefined();
+        expect((resumed.details as any).resumedFrom).toBe(delegationId);
+        const record = (runtime as any).delegations.get(
+          (resumed.details as any).delegationId,
+        );
+        expect(record.delegateSessionId).toBe(delegationId);
+        // The new run replays the chain, so the child sees what it already found.
+        expect(subagentRuns.calls.at(-1).initialMessages).toBeDefined();
+      } finally {
+        subagentRuns.deferred = false;
+        await runtime.dispose();
+      }
+    });
+
     it("seeds a resumed run with the chain's prior messages and keeps its model", async () => {
       const history: UiMessage[] = [
         delegateRow("child-1", "task-1"),
@@ -10143,13 +10196,14 @@ describe("DesktopAgentRuntime subagents", () => {
       await runtime.dispose();
     });
 
-    it("refuses to resume a chain a restart rebuilt from a stopped Task row", async () => {
+    it("resumes a chain a restart rebuilt from a stopped Task row", async () => {
       const history: UiMessage[] = [
         restartedTaskRow("task-1", "del-1", { status: "stopped" }),
         delegateRow("child-1", "task-1"),
       ];
       const runtime = createRuntime({ subagents: [explorer], history });
       subagentRuns.calls.length = 0;
+      subagentRuns.result = undefined;
       subagentRuns.deferred = false;
 
       const result = await startTask(runtime, "task-2", {
@@ -10158,11 +10212,12 @@ describe("DesktopAgentRuntime subagents", () => {
         resume: "del-1",
       });
 
-      expect(String((result.details as any).error)).toContain(
-        'ended as "stopped"',
-      );
-      expect(String((result.details as any).error)).toContain("cannot be resumed");
-      expect(subagentRuns.calls).toHaveLength(0);
+      // A stop left the child with its transcript and its session, so continuing
+      // it costs the parent nothing but the turns it would spend rebuilding that.
+      expect((result.details as any).error).toBeUndefined();
+      expect((result.details as any).resumedFrom).toBe("del-1");
+      expect(subagentRuns.calls).toHaveLength(1);
+      expect(subagentRuns.calls[0].initialMessages).toBeDefined();
       await runtime.dispose();
     });
 

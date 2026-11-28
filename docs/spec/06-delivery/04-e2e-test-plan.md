@@ -10842,8 +10842,8 @@ This test plan spec is accepted when:
   - Step 12 offers each chain's latest `delegationId`, its objective, and at most
     eight of the files it read, with a `(+N more)` suffix past that. A chain that
     just settled is already there in the same session, with no app restart and no
-    new session; running, non-resumable, over-budget, and evicted chains never
-    appear.
+    new session; running, over-budget, and evicted chains never appear, while a
+    stopped or aborted chain does.
   - Step 13 rebuilds the chain relationship from the transcript, so the
     `completed` chain is offered again after relaunch and resumes as before.
   - Step 14 fails as having no recorded history, and that same id is not listed

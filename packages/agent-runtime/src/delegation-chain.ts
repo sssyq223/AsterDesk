@@ -17,12 +17,9 @@ import {
   type ResumableChain,
 } from "./delegation-history.js";
 
-const RESUMABLE_STATUSES = new Set(["completed", "failed", "timed_out"]);
-
 export type ChainLookupError =
   | { kind: "unknown" }
   | { kind: "running"; delegationId: string }
-  | { kind: "not-resumable"; status: string }
   | { kind: "agent-mismatch"; expected: string; actual: string }
   | { kind: "over-budget" };
 
@@ -62,19 +59,21 @@ export class DelegationChainRegistry {
       };
     }
     const latest = chain.latestDelegationId;
-    if (latest && options.runningDelegationIds.has(latest)) {
+    // "Runtime absent" is the whole resume gate. It has two sources of truth and
+    // either one reporting a live run has to win: opening a second runtime on a
+    // chain would duplicate it.
+    if (
+      latest &&
+      (options.runningDelegationIds.has(latest) || chain.latestStatus === "running")
+    ) {
       return { ok: false, error: { kind: "running", delegationId: latest } };
     }
-    // An unknown status only happens for a chain rebuilt from the transcript
-    // at launch, where live records are gone: its last run is settled by
-    // definition. A settled chain carries its own status, which survives
-    // `pruneFinishedDelegations` deleting the runtime's records.
-    if (chain.latestStatus && !RESUMABLE_STATUSES.has(chain.latestStatus)) {
-      return {
-        ok: false,
-        error: { kind: "not-resumable", status: chain.latestStatus },
-      };
-    }
+    // A chain that no longer has a live run is resumable whichever way that run
+    // ended. That matches the reference implementation, which reopens an agent
+    // `only when its runtime is absent` and keys nothing off the last outcome.
+    // Treating a stop as death was the bug: a user's pause is the cleanest
+    // interruption point there is, and refusing it revoked the context the
+    // parent needed to continue.
     if (!isChainWithinReadBudget(chain)) {
       return { ok: false, error: { kind: "over-budget" } };
     }
@@ -186,10 +185,15 @@ export class DelegationChainRegistry {
     for (const chain of this.chains.values()) {
       const latest = chain.latestDelegationId;
       if (!latest) continue;
-      if (options.runningDelegationIds.has(latest)) continue;
-      if (chain.latestStatus && !RESUMABLE_STATUSES.has(chain.latestStatus)) {
+      if (
+        options.runningDelegationIds.has(latest) ||
+        chain.latestStatus === "running"
+      ) {
         continue;
       }
+      // Same rule as `resolveResume`: once the runtime is gone the chain stays
+      // listed whatever its run ended on, so the prompt never hides work the
+      // tool would accept.
       if (!isChainWithinReadBudget(chain, MAX_RESUMABLE_READ_LINES)) continue;
       listed.push({
         ...chain,

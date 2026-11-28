@@ -4771,14 +4771,6 @@ export class DesktopAgentRuntime {
           ok: false,
           message: `Delegation ${error.delegationId} is still running. Call TaskWait to converge with it first, or start a new delegation. Resuming a running delegation is not queued.`,
         };
-      case "not-resumable":
-        return {
-          ok: false,
-          message:
-            error.status === "interrupted"
-              ? `Delegation ${resume} was interrupted — the app closed while it worked — so there is nothing to continue. Start a new delegation instead.`
-              : `Delegation ${resume} ended as "${error.status}" and cannot be resumed. Only completed or failed delegations continue; start a new delegation instead.`,
-        };
       case "agent-mismatch":
         return {
           ok: false,

@@ -88,8 +88,6 @@ model can act on:
 |---|---|
 | unknown or evicted id | `Unknown delegation "<id>"` plus the current resumable list |
 | still running | `Delegation <id> is still running`, call TaskWait first — a resume is never queued |
-| `stopped` / `aborted` | not resumable; a future revive path (out of scope here) |
-| `interrupted` (the app closed mid-run) | not resumable; start a new delegation |
 | `Task.agent` differs from the chain's agent | name mismatch, lists available |
 | `Task.model` present on a resume | not allowed on a resumed run — start a new delegation to change models |
 | chain exceeds the read budget | `Delegation <id> has read too much to resume cheaply` |
@@ -108,16 +106,33 @@ previous model id in the delegation's lifecycle details as `modelChangedFrom`:
 refusing instead would strand the chain forever, and swapping silently would hand
 the same conversation to a different model with no trace.
 
-### 5. Only `completed` and `failed` are resumable
+### 5. A chain is resumable whenever none of its runs is live
 
-A `failed` run's reads and findings still have value; its failed assistant row
-is dropped by the converter like any other error row. `stopped` and `aborted`
-encode the user's or the parent's decision to abandon that line of work, and
-resuming it would contradict the stop. `interrupted` (the app closed while the
-run still worked) means the same thing for this purpose: the delegate never
-settled, so there is nothing trustworthy to continue. (`timed_out` is a vestigial
-status — ADR 0119's timeouts were withdrawn by D328 — and is treated as `failed`
-for this purpose.)
+How the last run ended does not gate a resume. `completed`, `failed`,
+`timed_out`, `stopped` and `aborted` all continue, and so does `interrupted` —
+what a run the app closed mid-flight rebuilds as. The gate is one thing only: an
+absent runtime. Resuming a chain that still has a live run would put a second
+runtime on the same session, so that is rejected; both sources of truth, the live
+records and the chain's recorded status, must agree that nothing is running
+before a resume gets through.
+
+The first version of this ADR argued the opposite for `stopped`, `aborted` and
+`interrupted`: that resuming would contradict the stop, or that an unsettled run
+left nothing trustworthy to continue. Both arguments assume the parent might
+resume on its own, so a pause had to be defended against the model. A stopped
+parent cannot act, though: it runs again only when the user speaks next, which
+makes every resume either the user's decision or the model's deliberate one in a
+turn the user started. Once the stop needs no defending, it is simply a pause,
+and a pause is the cleanest interruption point a delegate can have — the
+transcript, the files it read and its session all survive. Refusing it forced
+the parent to rebuild the child's context from nothing, which cost more than the
+work the pause saved.
+
+The reference implementation reaches the same rule from the other side: it
+reopens an agent "only when its runtime is absent" and keys nothing off the last
+outcome, with `AgentStatus::Interrupted` as a resumable state of its own rather
+than an error. See `codex-rs/core/src/agent/control/resume.rs` and
+`codex-rs/core/src/agent/status.rs` upstream.
 
 ### 6. One live record per chain, ever
 
@@ -188,8 +203,9 @@ rebuilt chain still selects its own rows and still matches `Task.agent`. And eac
 call carries the status its own `Task` row recorded: the settlement projection
 rewrites that row in place, so a chain knows whether its last run was `completed`
 or `failed`. A run the app closed while it still worked never settled: its row
-still says `running`, which rebuilds as `interrupted` — not resumable, rather
-than staying open forever. A row that records no status at all is trusted as
+still says `running`, which rebuilds as `interrupted` — resumable like any
+other settled chain, while still recording that the run was cut short rather
+than finished. A row that records no status at all is trusted as
 settled, because every `Task` row this app writes carries one. The model binding
 itself is not persisted as a key, so a rebuilt chain is matched to a configured
 binding by model id; two accounts offering the same model id are
@@ -219,7 +235,6 @@ counters start at zero; `details.resumedFrom` keeps the link auditable.
 
 ## Out of scope (二期)
 
-- Reviving a `stopped` / `aborted` delegation.
 - In-chain compaction or placeholder substitution for old tool results.
 - Task queuing / work append on a running delegation.
 - Cross-session resumption.

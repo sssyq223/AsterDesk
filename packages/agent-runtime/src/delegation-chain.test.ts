@@ -93,23 +93,18 @@ describe("resolveResume", () => {
     });
   });
 
-  it("reports a settled chain whose status is not resumable", () => {
-    for (const status of ["stopped", "aborted", "interrupted"]) {
-      const registry = new DelegationChainRegistry();
-      start(registry, { delegateSessionId: "res-1", delegationId: "del-1" });
-      registry.settle("res-1", status);
-      expect(
-        registry.resolveResume({
-          resume: "del-1",
-          agentName: "explorer",
-          runningDelegationIds: NONE,
-        }),
-      ).toEqual({ ok: false, error: { kind: "not-resumable", status } });
-    }
-  });
-
-  it("accepts every settled status a delegate can end on", () => {
-    for (const status of ["completed", "failed", "timed_out"]) {
+  it("resumes a chain however its last run settled", () => {
+    // A stop is a pause, not a death: the parent needs `stopped`, `aborted` and
+    // `interrupted` chains back with their context intact, which is exactly what
+    // a pause is for.
+    for (const status of [
+      "completed",
+      "failed",
+      "timed_out",
+      "stopped",
+      "aborted",
+      "interrupted",
+    ]) {
       const registry = new DelegationChainRegistry();
       start(registry, { delegateSessionId: "res-1", delegationId: "del-1" });
       registry.settle("res-1", status);
@@ -118,7 +113,7 @@ describe("resolveResume", () => {
         agentName: "explorer",
         runningDelegationIds: NONE,
       });
-      expect(result.ok).toBe(true);
+      expect(result.ok, status).toBe(true);
     }
   });
 
@@ -167,7 +162,7 @@ describe("resolveResume", () => {
 });
 
 describe("resumableList / promptBlock", () => {
-  it("excludes running, non-resumable and over-budget chains, newest first", () => {
+  it("excludes running and over-budget chains, newest first", () => {
     vi.useFakeTimers({ now: 1_700_000_000_000 });
     const registry = new DelegationChainRegistry();
     // One agent per excluded case: eviction is per agent, so a third settled
@@ -204,17 +199,19 @@ describe("resumableList / promptBlock", () => {
     registry.noteReads("res-e", ["huge.ts"], 50_001);
     registry.settle("res-e", "completed");
 
+    // `del-d` ended as `stopped` and `del-e` blew the read budget. Only the
+    // budget keeps a chain off the list now; a stop is a pause.
     expect(
       registry
         .resumableList({ runningDelegationIds: new Set(["del-c"]) })
         .map((entry) => entry.latestDelegationId),
-    ).toEqual(["del-b", "del-a"]);
+    ).toEqual(["del-b", "del-d", "del-a"]);
     // A chain whose status is unknown is only held back while it is running.
     expect(
       registry
         .resumableList({ runningDelegationIds: NONE })
         .map((entry) => entry.latestDelegationId),
-    ).toEqual(["del-c", "del-b", "del-a"]);
+    ).toEqual(["del-c", "del-b", "del-d", "del-a"]);
   });
 
   it("prompts with the agent, the id, the objective and the files it read", () => {
@@ -237,6 +234,13 @@ describe("resumableList / promptBlock", () => {
       objective: "",
     });
     registry.settle("res-2", "failed");
+    start(registry, {
+      delegateSessionId: "res-3",
+      delegationId: "del-3",
+      agentName: "fixer",
+      objective: "patch the parser",
+    });
+    registry.settle("res-3", "stopped");
 
     const block = registry.promptBlock({ runningDelegationIds: NONE });
     expect(block).toContain("explorer / del-1: explore the parser");
@@ -244,6 +248,9 @@ describe("resumableList / promptBlock", () => {
     expect(block).toContain("(+1 more)");
     expect(block).toContain("reviewer / del-2: (no label)");
     expect(block).toContain("reviewer / del-2");
+    // A stopped chain stays on offer: the parent has to see that it can pick
+    // the work back up, not just read the chains that happened to finish.
+    expect(block).toContain("fixer / del-3: patch the parser");
   });
 
   it("says so when a chain read nothing", () => {

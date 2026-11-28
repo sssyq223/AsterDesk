@@ -486,7 +486,7 @@ describe("rebuildChainsFromTranscript restart status (ADR 0279)", () => {
     }
   });
 
-  it("keeps a stopped or aborted chain out of the resumable set", () => {
+  it("resumes a chain a restart rebuilt from a stopped or aborted Task row", () => {
     for (const status of ["stopped", "aborted"]) {
       const chains = rebuildChainsFromTranscript([
         restartedTaskRow("call-1", {
@@ -496,10 +496,7 @@ describe("rebuildChainsFromTranscript restart status (ADR 0279)", () => {
         }),
       ]);
       expect(chains[0].latestStatus).toBe(status);
-      expect(resolveRebuilt(chains, "d1")).toEqual({
-        ok: false,
-        error: { kind: "not-resumable", status },
-      });
+      expect(resolveRebuilt(chains, "d1").ok).toBe(true);
     }
   });
 
@@ -511,11 +508,11 @@ describe("rebuildChainsFromTranscript restart status (ADR 0279)", () => {
         status: "running",
       }),
     ]);
+    // The normalization still marks the run as cut short rather than completed,
+    // but it no longer costs the parent the chain: the run died with the process,
+    // not with what it had established.
     expect(chains[0].latestStatus).toBe("interrupted");
-    expect(resolveRebuilt(chains, "d1")).toEqual({
-      ok: false,
-      error: { kind: "not-resumable", status: "interrupted" },
-    });
+    expect(resolveRebuilt(chains, "d1").ok).toBe(true);
   });
 
   it("normalizes an errored Task row without a status to failed", () => {
