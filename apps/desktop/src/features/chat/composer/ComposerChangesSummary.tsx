@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { fileKindBadge, fileNameOf } from "../../../lib/file-kind";
 import { toolWorkPanelTab } from "../../../lib/work-panel-tabs";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
@@ -57,6 +58,7 @@ function ChangesCard({ summary, onReview, canReview, compact }: {
   const label = t("chat.composerChanges.files", { fileCount: summary.fileCount });
   const scope = t("chat.composerChanges.scope");
   const historyNote = t("chat.composerChanges.historyNote");
+  const openFileInPanel = useOpenChatFileRef();
   const visibleFiles = open ? summary.files : summary.files.slice(0, 3);
   return (
     <section className={`composer-changes-summary${compact ? " is-compact" : ""}`} aria-label={label}>
@@ -77,12 +79,28 @@ function ChangesCard({ summary, onReview, canReview, compact }: {
         </button> : null}
       </div>
       {compact ? (
-        <div className="composer-changes-popover" role="tooltip">
+        <div className="composer-changes-popover" role="group" aria-label={label}>
           <ul className="composer-changes-files">
             {summary.files.map((file) => (
-              <li key={file.key} className="composer-changes-file">
+              /* A row rather than a button wrapping one: the list shares a single
+               * grid track set and every row is a subgrid, so an extra box would
+               * break the column alignment that puts `+0` and `+8` on one edge. */
+              <li
+                key={file.key}
+                className="composer-changes-file"
+                role="button"
+                tabIndex={0}
+                aria-label={file.path}
+                title={file.path}
+                onClick={() => openFileInPanel(file.path)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  openFileInPanel(file.path);
+                }}
+              >
                 <span className="composer-changes-kind" aria-hidden>{fileKindBadge(file.path)}</span>
-                <span className="composer-changes-path" title={file.path}>{fileNameOf(file.path)}</span>
+                <span className="composer-changes-path">{fileNameOf(file.path)}</span>
                 {file.hasTextChanges ? <LineCounts additions={file.additions} deletions={file.deletions} /> : null}
               </li>
             ))}

@@ -87,7 +87,11 @@
 }
 .composer-changes-summary.is-compact .composer-changes-header {
   justify-content: center;
-  padding: 5px 12px;
+  /* 4px top against 6px bottom. Equal padding looks top-heavy here because the
+   * Chinese label's glyphs sit high in their line box: measured 4px of air above
+   * the ink and 2px below with 5/5. The 4/6 split evens them to 3/3 without
+   * changing the pill's 27px height, so nothing below it moves. */
+  padding: 4px 12px 6px;
 }
 .composer-changes-summary.is-compact .composer-changes-heading {
   display: inline-flex;
@@ -190,7 +194,10 @@
   width: 340px;
   max-width: calc(100vw - 48px);
   margin-bottom: 0;
-  padding: 8px 2px 8px 10px;
+  /* 6px top against 8px bottom: the pills are the tallest thing in the first row
+   * and they sit slightly below its centre, so a symmetric 8/8 reads top-heavy.
+   * The 8px bottom stays as the hover bridge down to the trigger pill. */
+  padding: 6px 2px 8px 10px;
   border: 1px solid var(--ds-border-default);
   border-radius: var(--radius-md);
   background: var(--ds-raised);
@@ -225,11 +232,21 @@
   grid-template-columns: auto minmax(0, 1fr) max-content max-content;
   column-gap: 8px;
   row-gap: 0;
+  /* 12px on the list, not the 16px it would inherit from the popover. The rows
+   * hold 12px names, and `1lh` below resolves against THIS font-size: at 16px it
+   * read 23.2px while the real row box was 17.4px, so the five-row cap clipped a
+   * whole row's worth. */
+  font-size: var(--text-sm);
+  /* 17.4px, not the 15.6px that looks tightest: the path truncates with
+   * `overflow: hidden`, so any line box shorter than the glyph's own content box
+   * slices the descenders off `py`. Measured — 15.6px cut 0.7px of ink, 16.8px
+   * still cut 0.1px, and 17px was the first clean value. */
+  line-height: var(--leading-body);
   /* Exactly five rows, then scroll. `1lh` resolves against the row's own line
    * box, so the clip stays five whole rows when `--font-scale` moves; a fixed
-   * pixel cap would cut the fifth row in half. 8px is the row's 4px padding
-   * top and bottom. */
-  line-height: var(--leading-row);
+   * pixel cap would cut the fifth row in half. The 8px is the row's own 6px
+   * padding plus the 2px the mono badge sits below the sans name on the shared
+   * baseline — without that 2px the fifth row loses its bottom sliver. */
   max-height: calc(5 * (1lh + 8px));
   padding: 0;
   border-top: 0;
@@ -252,8 +269,17 @@
    * the boxes leaves the names visibly below the badges. Sharing a baseline is
    * the only thing that actually moves a glyph. */
   align-items: baseline;
-  padding: 4px;
+  /* 3px, not 4: the pills zero their own vertical padding, so they stand exactly
+   * one line box tall and cannot shrink; the row's padding is the only slack.
+   * 3px still clears the hover fill at the row's rounded corner. */
+  padding: 3px;
   border-radius: var(--radius-xs);
+  /* The rows open their file in the work panel, so they read as controls. */
+  cursor: pointer;
+}
+.composer-changes-popover .composer-changes-file:focus-visible {
+  outline: 2px solid var(--ds-text-primary);
+  outline-offset: -2px;
 }
 .composer-changes-popover .composer-changes-file:hover {
   background: var(--ds-bg-hover);
@@ -306,7 +332,11 @@
   background: var(--ds-diff-del-bg);
 }
 .composer-changes-note {
-  margin: 6px 0 0;
+  /* The first row is measured against its pills, not its glyphs: the capsules
+   * zero their own vertical padding, so they stand a full line box tall and are
+   * the tallest thing in the row. 4px keeps the pill 10px from the card top and
+   * 10px from the rule. */
+  margin: 4px 0 0;
   padding: 6px 4px 0;
   border-top: 1px solid var(--ds-border-subtle);
   color: var(--ds-text-faint);

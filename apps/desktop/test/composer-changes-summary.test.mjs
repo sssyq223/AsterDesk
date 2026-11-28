@@ -119,10 +119,15 @@ function fixture(extra = {}, realHooks = false) {
     if (id.endsWith("/workspace-review")) return review;
     if (id.endsWith("/file-kind")) return fileKind;
     if (id.endsWith("/work-panel-tabs")) return tabs;
+    // The compact rows open their file in the work panel; record the call so a
+    // test can assert the row is wired without an Electron bridge.
+    if (id.endsWith("/use-preview-target")) {
+      return { useOpenChatFileRef: () => (path) => calls.push(["openFile", path]) };
+    }
     return require(id);
   }, exports);
-  const outer = () => exports.ComposerChangesSummary();
-  const nodes = () => {
+  const outer = (props) => exports.ComposerChangesSummary(props);
+  const nodes = (props) => {
     const found = [];
     const walk = (node) => {
       if (Array.isArray(node)) return node.forEach(walk);
@@ -131,10 +136,10 @@ function fixture(extra = {}, realHooks = false) {
       if (typeof node.type === "function") walk(node.type(node.props));
       else walk(node.props.children);
     };
-    walk(outer());
+    walk(outer(props));
     return found;
   };
-  return { state, calls, outer, Component: exports.ComposerChangesSummary,
+  return { state, calls, outer, Component: exports.ComposerChangesSummary, nodes,
     find: (name) => nodes().find((node) => node.props.className === name),
   };
 }
@@ -311,6 +316,30 @@ test("the file list is one grid with pinned columns, so every row lines its cell
     assert.match(rule, new RegExp(`grid-column: ${column};`), `${selector} pins its column`);
     assert.match(rule, /text-align: right;/, `${selector} must right-align its digits`);
   }
+});
+
+test("a compact row opens its file in the work panel", () => {
+  const result = fixture();
+  const rows = result.nodes({ compact: true })
+    .filter((node) => node.props.className === "composer-changes-file");
+  assert.ok(rows.length > 0, "the compact popover lists its files");
+  // A row is a control, not a label: reachable from the keyboard and announcing
+  // the file it opens. The popover is only `role="group"` because of this.
+  for (const row of rows) {
+    assert.equal(row.props.role, "button");
+    assert.equal(row.props.tabIndex, 0);
+    assert.equal(row.props["aria-label"], row.props.title);
+  }
+  const [first] = rows;
+  first.props.onClick();
+  assert.deepEqual(result.calls.at(-1), ["openFile", first.props.title]);
+  // Space and Enter activate it like a button; every other key must not.
+  result.calls.length = 0;
+  first.props.onKeyDown({ key: "Enter", preventDefault() {} });
+  first.props.onKeyDown({ key: " ", preventDefault() {} });
+  assert.equal(result.calls.length, 2);
+  first.props.onKeyDown({ key: "Tab", preventDefault() {} });
+  assert.equal(result.calls.length, 2, "only Enter and Space open a file");
 });
 
 test("compact file totals share the label typography and baseline", () => {
