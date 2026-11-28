@@ -83,6 +83,11 @@ test("the thinking row is a direct step child, not a grouped one", () => {
     new URL("../src/features/chat/transcript/shared.tsx", import.meta.url),
     "utf8",
   );
-  // ThinkingRow renders the bare `.tool-row` that the scoped rule targets.
-  assert.match(shared, /className=\{`tool-row thinking \$\{open \? "open" : ""\}`\}/);
+  const sharedView = readFileSync(
+    new URL("../../../packages/chat-ui/src/thinking-row.tsx", import.meta.url),
+    "utf8",
+  );
+  // ThinkingRow delegates to ThinkingRowView, which renders the bare `.tool-row` that the scoped rule targets.
+  assert.match(shared, /<ThinkingRowView\b/);
+  assert.match(sharedView, /className=\{`tool-row thinking \$\{open \? "open" : ""\}`\}/);
 });

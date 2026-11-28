@@ -80,6 +80,8 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getSidecar,
     getAgentHostBridge,
     getLanRemote,
+    getLanRemoteError,
+    reconfigureLanRemote,
     getRelayRemote,
     getBackendRouter,
     getNotificationViewingSessionId,
@@ -470,7 +472,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerSpeechIpc({ registrar, speech });
 
   registerRemoteHostIpc({ registrar });
-  registerLanRemoteIpc({ registrar, getLanRemote });
+  registerLanRemoteIpc({ registrar, getLanRemote, getLanRemoteError, reconfigureLanRemote, dataDir });
   registerRelayRemoteIpc({ registrar, getRelayRemote });
 
   registerMarketIpc({

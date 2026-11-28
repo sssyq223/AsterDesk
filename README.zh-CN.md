@@ -597,7 +597,7 @@ AsterDesk 在此基础上增加了：
 
 AsterDesk 目前仍处于 Early Preview，并在高频迭代。
 
-当前 **0.16.x** 已包含：
+当前 **0.17.x** 已包含：
 
 - Desktop Shell
 - Streaming Agent Runtime
@@ -614,6 +614,8 @@ AsterDesk 目前仍处于 Early Preview，并在高频迭代。
 - Notifications
 - Release Notes
 - macOS / Windows / Linux 打包
+
+**0.17.0** 稳定手机局域网远程控制（支持固定端口、固定访问地址与跨刷新记忆的 HTTP 流式通道自动降级），在手机端共享桌面思考强度滑块与对话视图，新增 Plan 模式有界调研委派，并加固停止回合收敛及桌面与浏览器布局稳定性。
 
 **0.16.10** 改善会话进程隔离、压缩进度显示、代理恢复、Windows 通知及桌面与手机共用对话界面，并整合 Computer Use 0.5.12。
 

@@ -2,9 +2,10 @@
 const toolLabels: Record<string, string> = {
   glob: "查找文件", list: "列出文件", listfiles: "列出文件", findfiles: "查找文件",
   grep: "搜索内容", rg: "搜索内容", search: "搜索内容", searchfiles: "搜索内容",
-  read: "读取文件", readfile: "读取文件", fileread: "读取文件", readcontext: "读取上下文",
+  read: "读取文件", readfile: "读取文件", fileread: "读取文件", readcontext: "读取文件",
   write: "写入文件", writefile: "写入文件", createfile: "创建文件",
   edit: "编辑文件", editfile: "编辑文件", patchedit: "编辑文件", applypatch: "应用修改", patch: "应用修改",
+  process: "管理后台进程",
   bash: "运行命令", shell: "运行命令", exec: "运行命令", execcommand: "运行命令", runcommand: "运行命令", command: "运行命令", run: "运行命令", terminal: "操作终端",
   websearch: "搜索网页", searchquery: "搜索网页", webfetch: "获取网页", fetch: "获取内容", http: "请求网络内容",
   browser: "操作浏览器", browserpreview: "预览页面", viewimage: "查看图片", generateimage: "生成图片",
@@ -26,9 +27,9 @@ export function mobileToolName(name?: string): string {
   if (/^(plugin|mcp)[_-]/i.test(bare)) {
     const suffix = bare.split(/[_-]/).pop()?.toLowerCase() || "";
     if (Object.hasOwn(toolLabels, suffix)) return toolLabels[suffix];
-    return "调用扩展工具";
+    return bare.replace(/^(plugin|mcp)[_-]/i, "").replace(/[_-]+/g, " ");
   }
   if (/memory/i.test(raw)) return "管理记忆";
   if (/[\u3400-\u9fff]/.test(raw)) return raw;
-  return "调用工具";
+  return bare;
 }

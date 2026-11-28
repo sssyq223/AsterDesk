@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "net.aiuo.asterdesk";
 export const APP_NAME = "AsterDesk";
-export const APP_VERSION = "0.16.10";
+export const APP_VERSION = "0.17.0";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -126,6 +126,7 @@ export const IPC = {
     dataDirSet: "asterdesk/dataDir/set",
     sidebarPublish: "asterdesk/sidebar/publish",
     lanRemoteStatus: "asterdesk/lanRemote/status",
+    lanRemoteConfigure: "asterdesk/lanRemote/configure",
     lanRemoteIssuePairing: "asterdesk/lanRemote/issuePairing",
     lanRemoteDevices: "asterdesk/lanRemote/devices",
     lanRemoteRevokeDevice: "asterdesk/lanRemote/revokeDevice",

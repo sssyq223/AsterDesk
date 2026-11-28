@@ -124,6 +124,19 @@ export const RacpSessionSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }),
   createdAt: Type.String(),
   updatedAt: Type.String(),
+  /** Stable recency anchor: changes only when a new main turn starts. */
+  lastTurnStartedAt: Type.Optional(Type.String()),
+  /** Outcome of the latest settled main turn; absent before a known result. */
+  lastTurnStatus: Type.Optional(Type.Union([Type.Literal("completed"), Type.Literal("failed"), Type.Literal("canceled"), Type.Literal("interrupted")])),
+  activity: Type.Optional(Type.Union([
+    Type.Object({ kind: Type.Literal("provider"), phase: Type.Union([Type.Literal("waiting-model"), Type.Literal("retrying")]), since: Type.Number(), attempt: Type.Optional(Type.Integer({ minimum: 1 })) }),
+    Type.Object({ kind: Type.Literal("assistant"), text: Type.String({ maxLength: 240 }) }),
+    Type.Object({ kind: Type.Literal("tools"), tools: Type.Array(Type.Object({
+      id: Type.String(), toolName: Type.String(),
+      toolArgs: Type.Record(Type.String(), Type.String({ maxLength: 180 })),
+      status: Type.Union([Type.Literal("running"), Type.Literal("completed"), Type.Literal("error")]),
+    }), { maxItems: 4 }) }),
+  ])),
 });
 export type RacpSession = Static<typeof RacpSessionSchema>;
 
@@ -139,6 +152,8 @@ export type RacpRemoteError = Static<typeof RacpRemoteErrorSchema>;
 export const RacpTurnSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   sessionId: Type.String({ minLength: 1 }),
+  /** Persisted transcript identity for this live turn; not an authorization grant. */
+  historyTurnId: Type.Optional(Type.String({ minLength: 1 })),
   status: RacpTurnStatusSchema,
   admission: RacpTurnAdmissionSchema,
   queuePosition: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -170,6 +185,7 @@ export const RACP_EVENT_KINDS = [
   "session.created",
   "session.changed",
   "session.archived",
+  "session.activity",
   "host.changed",
   "turn.queued",
   "turn.started",
@@ -191,7 +207,7 @@ export const RACP_EVENT_KINDS = [
   "resync.required",
 ] as const;
 export type RacpEventKind = (typeof RACP_EVENT_KINDS)[number];
-export const RacpEventKindSchema = Type.Union([Type.Literal("session.created"), Type.Literal("session.changed"), Type.Literal("session.archived"), Type.Literal("host.changed"), Type.Literal("turn.queued"), Type.Literal("turn.started"), Type.Literal("turn.completed"), Type.Literal("turn.interrupted"), Type.Literal("turn.failed"), Type.Literal("turn.canceled"), Type.Literal("turn.activity"), Type.Literal("item.started"), Type.Literal("item.delta"), Type.Literal("item.completed"), Type.Literal("tool.progress"), Type.Literal("terminal.changed"), Type.Literal("terminal.output"), Type.Literal("approval.requested"), Type.Literal("approval.resolved"), Type.Literal("input.requested"), Type.Literal("input.resolved"), Type.Literal("resync.required")]);
+export const RacpEventKindSchema = Type.Union([Type.Literal("session.created"), Type.Literal("session.changed"), Type.Literal("session.archived"), Type.Literal("session.activity"), Type.Literal("host.changed"), Type.Literal("turn.queued"), Type.Literal("turn.started"), Type.Literal("turn.completed"), Type.Literal("turn.interrupted"), Type.Literal("turn.failed"), Type.Literal("turn.canceled"), Type.Literal("turn.activity"), Type.Literal("item.started"), Type.Literal("item.delta"), Type.Literal("item.completed"), Type.Literal("tool.progress"), Type.Literal("terminal.changed"), Type.Literal("terminal.output"), Type.Literal("approval.requested"), Type.Literal("approval.resolved"), Type.Literal("input.requested"), Type.Literal("input.resolved"), Type.Literal("resync.required")]);
 
 /**
  * Ephemeral kinds are delivered live, never sequenced, never replayed, and
@@ -251,6 +267,17 @@ export const RacpItemSummarySchema = Type.Object({
   content: Type.Unknown(),
 });
 export type RacpItemSummary = Static<typeof RacpItemSummarySchema>;
+
+/** Bounded turn headers are independent of the physical message-page cursor. */
+export const RacpHistoryTurnSchema = Type.Object({
+  turnId: Type.String({ minLength: 1 }),
+  request: Type.Optional(Type.Unknown()),
+  partialBefore: Type.Boolean(),
+  partialAfter: Type.Boolean(),
+  steps: Type.Optional(Type.Integer({ minimum: 0 })),
+  durationMs: Type.Optional(Type.Number({ minimum: 0 })),
+});
+export type RacpHistoryTurn = Static<typeof RacpHistoryTurnSchema>;
 
 export const RACP_TOOL_APPROVAL_DECISIONS = ["allow-once", "allow-session", "deny"] as const;
 export type RacpToolApprovalDecision = (typeof RACP_TOOL_APPROVAL_DECISIONS)[number];
@@ -398,6 +425,11 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  providerWaiting: Type.Optional(Type.Object({ since: Type.Number() })),
+  providerReconnect: Type.Optional(Type.Object({
+    attempt: Type.Integer({ minimum: 1 }),
+    since: Type.Number(),
+  })),
   contextUsage: Type.Optional(Type.Object({
     display: Type.Optional(Type.Union([Type.Literal("used"), Type.Literal("remaining")])),
     contextTokens: Type.Optional(Type.Number({ minimum: 0 })),
@@ -412,6 +444,8 @@ export const RacpSessionSnapshotSchema = Type.Object({
   pendingApprovals: Type.Array(RacpApprovalRequestSchema),
   pendingInputs: Type.Array(RacpInputRequestSchema),
   hasMoreHistory: Type.Boolean(),
+  historyCursor: Type.Optional(Type.String()),
+  historyTurns: Type.Optional(Type.Array(RacpHistoryTurnSchema)),
   cursor: RacpCursorSchema,
   revision: Type.Integer({ minimum: 0 }),
   generatedAt: Type.String(),
@@ -574,6 +608,7 @@ export const RACP_OPERATIONS = {
   "session/create": { role: "controller", profile: "v1", mutation: true },
   "session/attach": { role: "viewer", profile: "v1", mutation: false },
   "session/history": { role: "viewer", profile: "v1", mutation: false },
+  "session/message/read": { role: "viewer", profile: "v1", mutation: false },
   "session/attachment/preview": { role: "viewer", profile: "v1", mutation: false },
   "events/subscribe": { role: "viewer", profile: "v1", mutation: false },
   "events/unsubscribe": { role: "viewer", profile: "v1", mutation: false },
@@ -584,6 +619,7 @@ export const RACP_OPERATIONS = {
   "turn/interrupt": { role: "controller", profile: "v1", mutation: true },
   "turn/cancel": { role: "controller", profile: "v1", mutation: true },
   "turn/prioritize": { role: "controller", profile: "v1", mutation: true },
+  "turn/send-now": { role: "controller", profile: "v1", mutation: true },
   "turn/edit": { role: "controller", profile: "v1", mutation: true },
   "turn/reorder": { role: "controller", profile: "v1", mutation: true },
   "approval/respond": { role: "approver", profile: "v1", mutation: true },
@@ -598,6 +634,7 @@ export const RACP_OPERATIONS = {
   "session/rename": { role: "controller", profile: "remote-host", mutation: true },
   "session/delete": { role: "owner", profile: "remote-host", mutation: true },
   "session/compact": { role: "controller", profile: "remote-host", mutation: true },
+  "session/retry-now": { role: "controller", profile: "remote-host", mutation: true },
   "workspace/list": { role: "viewer", profile: "remote-host", mutation: false },
   "workspace/read": { role: "viewer", profile: "remote-host", mutation: false },
   "workspace/diff": { role: "viewer", profile: "remote-host", mutation: false },
@@ -668,6 +705,7 @@ export const RACP_HTTP_ROUTES: Partial<Record<RacpOperation, { method: "GET" | "
   "session/get": { method: "GET", path: "/v1/sessions/{sessionId}" },
   "session/attach": { method: "POST", path: "/v1/sessions/{sessionId}:attach" },
   "session/history": { method: "GET", path: "/v1/sessions/{sessionId}/history" },
+  "session/message/read": { method: "GET", path: "/v1/sessions/{sessionId}/messages/{messageId}/content" },
   "session/attachment/preview": { method: "GET", path: "/v1/sessions/{sessionId}/messages/{messageId}/attachments/{attachmentIndex}/preview" },
   "turn/start": { method: "POST", path: "/v1/sessions/{sessionId}/turns" },
   "turn/get": { method: "GET", path: "/v1/turns/{turnId}" },

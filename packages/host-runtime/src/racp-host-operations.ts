@@ -34,6 +34,7 @@ function projectSummary(row: ProjectRow): RacpProjectSummary {
 export type HostOperationsDeps = {
   getHost: () => HostRpc | null;
   runtime: Pick<RuntimeService, "compact" | "isBusy">;
+  retryNow?: (sessionId: string) => Promise<{ requested: boolean }>;
   /** `pi-host` boots the sidecar's session cleanup on delete; the runtime link is optional at boot. */
   disposeSession?: (sessionId: string) => Promise<void>;
   revokeDevice?: (deviceId: string) => Promise<boolean>;
@@ -148,6 +149,14 @@ export function createSessionCatalog(deps: HostOperationsDeps): RacpSessionCatal
     async compact(sessionId) {
       try {
         return await deps.runtime.compact(sessionId);
+      } catch (error) {
+        hostError(error);
+      }
+    },
+    async retryNow(sessionId) {
+      if (!deps.retryNow) throw new RacpError("CAPABILITY_UNAVAILABLE", "immediate retry is not offered by this Host");
+      try {
+        return await deps.retryNow(sessionId);
       } catch (error) {
         hostError(error);
       }

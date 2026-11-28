@@ -4,10 +4,12 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
-const [modelMenuSource, pickerSource] = await Promise.all([
+const [modelMenuSource, pickerShellSource] = await Promise.all([
   readComposerModule("hooks/useComposerModelMenu.ts"),
   readComposerModule("ComposerModelPicker.tsx"),
 ]);
+const sliderSource = await readFile(new URL("../../../packages/chat-ui/src/thinking-slider.tsx", import.meta.url), "utf8");
+const pickerSource = `${pickerShellSource}\n${sliderSource}`;
 const composerSource = `${modelMenuSource}\n${pickerSource}`;
 const stylesSource = await loadStyles();
 
@@ -33,7 +35,7 @@ test("model and reasoning selection return to the root without closing", () => {
 test("the menu root carries a prototype slider bound to the settings ladder", () => {
   assert.doesNotMatch(pickerSource, /showView\("thinking"\)/);
   assert.doesNotMatch(composerSource, /composer-menu-entry-label">\{t\("chat.reasoningLevel"\)\}/);
-  assert.match(pickerSource, /\{thinkingMenuLevels\.length > 1 \? \(\s*<div className="composer-thinking-slider-container">/);
+  assert.match(pickerSource, /\{thinkingMenuLevels\.length > 1 \? \(\s*<ThinkingSlider/);
   assert.doesNotMatch(pickerSource, /type="range"/);
   for (const name of ["slider", "slider-groove", "slider-range", "slider-particles", "slider-spark", "slider-burst", "slider-ticks", "slider-tick", "slider-thumbpos", "slider-thumbspring", "slider-thumb"]) {
     assert.ok(pickerSource.includes(`className="composer-thinking-${name}"`), name);
@@ -44,7 +46,7 @@ test("the menu root carries a prototype slider bound to the settings ladder", ()
   assert.match(pickerSource, /aria-valuemin=\{0\}/);
   assert.match(pickerSource, /aria-valuemax=\{thinkingMenuLevels\.length - 1\}/);
   assert.match(pickerSource, /aria-valuenow=\{thinkingSliderValue\}/);
-  assert.match(pickerSource, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
+  assert.match(pickerSource, /aria-valuetext=\{formatLevel\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel\)\}/);
   assert.match(composerSource, /const commitThinkingLevel = /);
   assert.match(composerSource, /if \(!\(await commitThinkingLevel\(level\)\)\) return;/);
   assert.match(pickerSource, /if \(level && level !== thinkingLevel\) void commitThinkingLevel\(level\);/);
@@ -78,15 +80,17 @@ test("prototype geometry measures mounted tracks and closes the fill at the firs
   assert.match(stylesSource, /\[data-motion="drag"\]\s*\{\s*--motion-dur: 110ms;/);
   assert.match(stylesSource, /background-image: radial-gradient\(120% 180% at 0% 50%, #5b8cff 0%, #7c5cff 42%, #b45cff 74%, #ff6ec7 100%\)/);
   assert.match(stylesSource, /background: color-mix\(in oklab, var\(--ds-text-muted\) 16%, transparent\)/);
-  const sliderCss = stylesSource.slice(stylesSource.indexOf("/* Reasoning slider:"), stylesSource.indexOf("@keyframes composer-menu-in"));
+  const start = stylesSource.indexOf("/* Reasoning slider:");
+  const end = stylesSource.indexOf("@media (prefers-reduced-motion: reduce)", start);
+  const sliderCss = stylesSource.slice(start, end);
   assert.doesNotMatch(sliderCss, /--ds-accent/);
 });
 
 test("root slider announces a localized level without rendering stop labels", () => {
-  const root = pickerSource.slice(pickerSource.indexOf('{view === "root" ? ('), pickerSource.indexOf('className="composer-menu-back"'));
+  const root = sliderSource;
   assert.doesNotMatch(root, /thinkingMenuLevels\.map\(\(level, index\) =>/);
-  assert.doesNotMatch(root, /thinkingLevelDisplayName\(level, t\)/);
-  assert.match(root, /aria-valuetext=\{thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)\}/);
+  assert.match(pickerShellSource, /formatLevel=\{level => thinkingLevelDisplayName\(level, t\)\}/);
+  assert.match(root, /aria-valuetext=\{formatLevel\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel\)\}/);
   assert.match(root, /aria-valuemax=\{thinkingMenuLevels.length - 1\}/);
   assert.match(root, /commitThinkingLevel\(level\)/);
   assert.doesNotMatch(root, /title=\{level\}|>\s*\{level\}\s*<|thinkingMenuLevels\.filter/);

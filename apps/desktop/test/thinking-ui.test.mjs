@@ -12,10 +12,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
-const composerSource = await readComposerSource();
+const sliderSource = await readFile(new URL("../../../packages/chat-ui/src/thinking-slider.tsx", import.meta.url), "utf8");
+const composerSource = (await readComposerSource()) + sliderSource;
 const composerToolbarSource = await readComposerModule("ComposerToolbar.tsx");
-const composerModelPickerSource = await readComposerModule("ComposerModelPicker.tsx");
-const transcriptSource = await readTranscriptSource();
+const composerModelPickerSource = (await readComposerModule("ComposerModelPicker.tsx")) + sliderSource;
+const transcriptSource = (await readTranscriptSource()) + await readFile(new URL("../../../packages/chat-ui/src/thinking-row.tsx", import.meta.url), "utf8");
 const transcriptSharedSource = await readTranscriptModule("shared.tsx");
 const transcriptToolRowSource = await readTranscriptModule("ToolRow.tsx");
 const transcriptActivityGroupSource = await readTranscriptModule("ActivityGroup.tsx");
@@ -74,7 +75,7 @@ test("composer exposes the runtime thinking level order and provider filtering",
 
 test("thinking labels are localized while selection retains canonical wire levels", () => {
   assert.match(composerSource, /const thinkingLabel = thinkingLevelDisplayName\(thinkingLevel, t\)/);
-  assert.match(composerModelPickerSource, /thinkingLevelDisplayName\(thinkingMenuLevels\[thinkingSliderValue\] \?\? thinkingLevel, t\)/);
+  assert.match(composerModelPickerSource, /formatLevel=\{level => thinkingLevelDisplayName\(level, t\)\}/);
   assert.match(composerModelPickerSource, /commitThinkingLevel\(level\)/);
   assert.match(composerModelPickerSource, /composer-model-thinking-level">\{thinkingLabel\}/);
   assert.match(transcriptSharedSource, /modelDisplayName\(modelId, provider, catalog\)/);
@@ -229,7 +230,8 @@ test("transcript keeps assistant thinking in a separate disclosure", () => {
   assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
   assert.match(transcriptActivityGroupSource, /if \(!showThinking\) return null;\s*return <ThinkingRow/);
   assert.match(transcriptSharedSource, /if \(!text\.trim\(\)\) return null/);
-  assert.match(transcriptSharedSource, /\{open \? \([\s\S]*?Markdown source=\{text\}/);
+  assert.match(transcriptSharedSource, /ThinkingRowView open=\{open\}[\s\S]*?Markdown source=\{text\}/);
+  assert.match(transcriptSource, /\{open \? <div className="tool-row-body"/);
   assert.doesNotMatch(transcriptSharedSource, /className="tool-row-thinking-preview"/);
   assert.match(transcriptSource, /onlyThinking = items\.every/);
   assert.match(stylesSource, /\.thinking-prose/);
@@ -290,7 +292,7 @@ test("thinking groups use opt-in disclosures while tool summaries remain visible
   // which rows it keeps.
   assert.doesNotMatch(transcriptActivityGroupSource, /showThinkingOnly/);
   assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
-  assert.match(transcriptActivityGroupSource, /rawItems\.filter\(\s*item =>\s*item\.kind !== "thinking" \|\|/);
+  assert.match(transcriptActivityGroupSource, /rawItems\.filter\([\s\S]*?item\.kind !== "thinking" \|\|/);
   assert.match(transcriptActivityGroupSource, /<ThinkingRow[\s\S]*?message=\{item\.message\}/);
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
   assert.match(transcriptSource, /const disclosure = useAutomaticDisclosure\(false/);

@@ -18,7 +18,9 @@
   line-height: var(--leading-prose);
   overflow-wrap: break-word;
   word-break: break-word;
-  text-wrap: pretty;
+  /* Keep prose filling the available width. WebKit's paragraph-wide `pretty`
+     wrapping can pull several CJK lines inward, unlike Chromium's algorithm. */
+  text-wrap: wrap;
   letter-spacing: var(--tracking-normal);
 }
 

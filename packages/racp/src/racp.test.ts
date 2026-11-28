@@ -77,6 +77,23 @@ describe("RACP-WS handshake and authentication", () => {
     expect(stored?.label).toBe("my laptop");
   });
 
+  it("reuses explicitly enabled invitations with independent credentials and still enforces expiry", async () => {
+    let now = Date.parse("2026-09-18T00:00:00.000Z");
+    const store = new MemoryCredentialStore();
+    const auth = new DeviceTokenAuthenticator(store, () => now);
+    const invite = await auth.issuePairingToken(60_000, { reusable: true, roles: ["viewer"] });
+    const devices = await Promise.all(["iPhone", "Android", "Windows"].map(label => auth.pair(hashToken(invite.token), label)));
+    expect(new Set(devices.map(device => device.deviceId)).size).toBe(3);
+    expect(new Set(devices.map(device => device.token)).size).toBe(3);
+    expect((await store.listDevices()).every(device => device.roles.join() === "viewer")).toBe(true);
+    expect((await auth.authenticateToken(invite.token, "again"))?.kind).toBe("pairing");
+    await store.revokeDevice(devices[0]!.deviceId, new Date(now).toISOString());
+    expect(await auth.authenticateToken(devices[0]!.token, "revoked")).toBeNull();
+    expect((await auth.authenticateToken(devices[1]!.token, "other"))?.kind).toBe("device");
+    now += 60_001;
+    expect(await auth.authenticateToken(invite.token, "expired")).toBeNull();
+    await expect(auth.pair(hashToken(invite.token), "late")).rejects.toMatchObject({ errorCode: "PAIRING_TOKEN_EXPIRED" });
+  });
   it("refuses an expired pairing token and a pairing call on a device connection", async () => {
     const h = await harness();
     const expired = newPairingToken();
@@ -101,6 +118,21 @@ describe("RACP-WS handshake and authentication", () => {
     now += 121_000;
     expect(await auth.authenticateToken(device.token, "device")).toBeNull();
   });
+});
+it("delivers a queued prompt immediately through the mobile protocol", async () => {
+  const h = await harness();
+  const { client } = await h.connect(OWNER_TOKEN);
+  Object.assign(h.runtime, { steer: async (request: { sessionId: string; content: string; turnId: string }) => {
+    expect(request).toMatchObject({ sessionId: "s1", content: "queued", turnId: "rt_1" });
+    return { accepted: true };
+  } });
+  const active = await client.request<{turn: RacpTurn}>("turn/start", { sessionId: "s1", input: { text: "active" }, context: context("send-now-active") });
+  const queued = await client.request<{turn: RacpTurn}>("turn/start", { sessionId: "s1", input: { text: "queued" }, admission: "queue", context: context("send-now-queued") });
+  const viewer = await h.connect(VIEWER_TOKEN);
+  await expect(viewer.client.request("turn/send-now", { turnId: queued.turn.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const result = await client.request<{ turn: RacpTurn & { delivery: string } }>("turn/send-now", { turnId: queued.turn.id, expectedTurnId: active.turn.id });
+  expect(result.turn).toMatchObject({ id: queued.turn.id, status: "canceled", delivery: "steered" });
+  expect((await client.request<{ snapshot: RacpSessionSnapshot }>("session/attach", { sessionId: "s1" })).snapshot.queuedTurns).toEqual([]);
 });
 
 describe("RACP-WS turns, events, and approvals", () => {

@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { mobileClientHtml } from "./mobile-client.js";
+
+function harness(mode: "lan" | "relay") {
+ const script = mobileClientHtml({appVersion:"test",subprotocol:"racp.v1",mode}).match(/<script>([\s\S]*)<\/script>/)![1];
+ const section = (a:string,b:string) => {
+  const first=script.indexOf(a),last=script.indexOf(b,first+a.length);
+  expect(first).toBeGreaterThanOrEqual(0);expect(last).toBeGreaterThan(first);
+  return script.slice(first,last);
+ };
+ return new Function(
+  section("// These shared presentation","const PINNED_SESSIONS_KEY=") +
+  "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;let clockNow=0,paints=0;const AsterDeskSidebar={updateTranscriptClock:now=>{clockNow=now}},syncHeaderState=()=>{},clearInterval=()=>{},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
+  section("function messageText(","function formatElapsed(") +
+  section("function formatElapsed(","let submittedReading=") +
+  section("function envelopeTime(","function rpc(") +
+  ";return {notify(kind,event,extra={}){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(2000).toISOString(),payload:{event},...extra})},messages:()=>[...transcript.values()],state:()=>turnState,paints:()=>paints,restore(items){transcript=mergeTranscriptHistory([],items.map(normalizeItem),false)},start:()=>startTimer(1000),tick:updateElapsed,clock:()=>clockNow};"
+ )();
+}
+
+describe.each(["lan","relay"] as const)("%s live tools",mode=>{
+ it("updates the same row from start through progress to completion",()=>{
+  const h=harness(mode);
+  h.notify("item.started",{type:"tool_start",toolCallId:"read",toolName:"Read",args:{path:"src/live.ts"}});
+  expect(h.messages()).toHaveLength(1);
+  expect(h.messages()[0]).toMatchObject({id:"read",toolName:"Read",toolStatus:"running",status:"streaming",toolArgs:{path:"src/live.ts"}});
+  h.notify("tool.progress",{type:"tool_update",toolCallId:"read",partialResult:"partial"});
+  expect(h.messages()[0]).toMatchObject({toolStatus:"running",status:"streaming",toolResult:"partial"});
+  h.notify("item.completed",{type:"tool_end",toolCallId:"read",result:"done"});
+  expect(h.messages()).toHaveLength(1);
+  expect(h.messages()[0]).toMatchObject({toolStatus:"success",status:"complete",toolResult:"done"});
+  h.notify("item.started",{type:"tool_start",toolCallId:"bash",toolName:"Bash",args:{command:"pnpm test"}});
+  expect(h.messages().map((m:any)=>m.id)).toEqual(["read","bash"]);
+  expect(h.messages()[1].toolStatus).toBe("running");
+  expect(h.paints()).toBe(4);
+ });
+ it("restores a running snapshot and keeps it running through history merge and progress",()=>{
+  const h=harness(mode);
+  h.restore([{id:"tool",itemType:"tool",status:"streaming",turnId:"t",createdAt:new Date(1000).toISOString(),content:{toolCallId:"tool",toolName:"Read",args:{path:"snapshot.ts"}}}]);
+  expect(h.messages()[0]).toMatchObject({toolStatus:"running",status:"streaming",turnId:"t",toolName:"Read"});
+  h.notify("tool.progress",{type:"tool_update",toolCallId:"tool",partialResult:"more"});
+  expect(h.messages()).toHaveLength(1);expect(h.messages()[0].toolArgs).toEqual({path:"snapshot.ts"});
+  h.notify("item.completed",{type:"tool_end",toolCallId:"tool",result:"error",isError:true});
+  expect(h.messages()[0]).toMatchObject({toolStatus:"error",status:"complete",isError:true});
+ });
+ it("keeps the active elapsed clock moving past an item boundary without repainting the transcript",()=>{
+  const h=harness(mode),realNow=Date.now;
+  try {
+   Date.now=()=>5000;h.start();
+   h.notify("item.completed",{type:"tool_end",toolCallId:"tool",result:"done"});
+   expect(h.state().visibleEndedAt).toBe(2000);
+   const paints=h.paints();h.tick();expect(h.clock()).toBe(5000);
+   Date.now=()=>6000;h.tick();expect(h.clock()).toBe(6000);expect(h.paints()).toBe(paints);
+   h.notify("turn.completed",undefined);expect(h.state()).toMatchObject({active:false,endedAt:2000});
+   Date.now=()=>9000;h.tick();expect(h.clock()).toBe(9000);expect(h.state().endedAt).toBe(2000);
+  } finally {Date.now=realNow;}
+ });
+ it("keeps envelope attribution on live child tools, progress and recovered terminal rows",()=>{
+  const h=harness(mode),child={parentToolCallId:'parent-task',agentName:'explorer'};
+  h.notify('item.started',{type:'tool_start',toolCallId:'child-tool',toolName:'Read',args:{path:'src/child.ts'}},child);
+  h.notify('tool.progress',{type:'tool_update',toolCallId:'child-tool',partialResult:'partial'},child);
+  h.notify('item.completed',{type:'tool_end',toolCallId:'child-tool',result:'done'},child);
+  expect(h.messages()[0]).toMatchObject({...child,toolStatus:'success',toolName:'Read'});
+  expect(h.state().visibleEndedAt).toBeFalsy();
+  h.notify('item.completed',{type:'tool_end',toolCallId:'recovered-child',result:'restored'},child);
+  expect(h.messages()[1]).toMatchObject({...child,toolStatus:'success'});
+ });
+ it("does not settle the active clock for another session or an old turn",()=>{
+  const h=harness(mode);
+  h.notify("turn.completed",undefined,{sessionId:"other"});
+  h.notify("turn.completed",undefined,{turnId:"old"});
+  expect(h.state().active).toBe(true);
+ });
+});

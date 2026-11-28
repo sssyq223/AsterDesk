@@ -315,6 +315,17 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
     assert.match(twoBatches, /已读取文件/);
     assert.match(twoBatches, /正在阅读文件/);
+    assert.equal([...twoBatches.matchAll(/class="tool-activity-icon[^\"]*"[^>]*><svg[^>]*lucide-file-text/g)].length, 2, "settled reads and the live read retain their file icons");
+    for (const [toolName, glyph] of [["Write", "lucide-pencil-line"], ["Grep", "lucide-search"], ["Bash", '<rect x="3" y="3.5"']]) {
+      const html = renderBatch([row("icon-user", "user", "request"), row("icon-tool", "tool", "", { toolName, toolStatus: "running" })], true);
+      const icon = html.match(/class="tool-activity-icon[^\"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1];
+      assert.ok(icon?.includes(glyph), toolName + " live summary uses its operation icon");
+      assert.ok(!icon?.includes("lucide-wrench"), toolName + " is not a generic tool");
+    }
+    const liveMixed = renderBatch([row("live-user", "user", "request"),
+      row("live-read", "tool", "", { toolName: "Read", toolStatus: "success" }),
+      row("live-search", "tool", "", { toolName: "Grep", toolStatus: "running" })], true);
+    assert.match(liveMixed, /class="tool-activity-icon mixed"[^>]*><svg[^>]*lucide-search/);
     // A later tool part must not hide the earlier visible activity row while
     // the same turn is still live; doing so shrinks the scroll content and
     // lets the browser clamp the pinned viewport downward.
@@ -334,6 +345,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       messageId: "mixed-search", requestId: 2, query: "SEARCH",
     });
     assert.match(expandedMixed, /class="tool-activity-icon mixed"/);
+    assert.match(expandedMixed, /class="tool-activity-icon mixed"[^>]*><svg[^>]*lucide-wrench/);
+    assert.match(expandedMixed, /class="tool-row-icon"[^>]*><svg[^>]*lucide-search/);
     const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
       row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),
       row("batch-final", "assistant", "VISIBLE CONCLUSION", { status: "complete" })], false);

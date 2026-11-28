@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("../src/styles/composer.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../../../packages/chat-ui/src/queued-prompts.css", import.meta.url), "utf8");
 
 const rule = (selector) => css.match(new RegExp(`^\\.${selector}\\s*\\{([^}]+)\\}`, "m"))[1];
 const px = (value) => Number.parseFloat(value);

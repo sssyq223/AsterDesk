@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const desktopSourceRoot = fileURLToPath(new URL("../../src/", import.meta.url));
 const composerRoot = join(desktopSourceRoot, "features/chat/composer");
+const sharedComposerPaths = ["queued-prompts.tsx"].map((name) =>
+  fileURLToPath(new URL(`../../../../packages/chat-ui/src/${name}`, import.meta.url)),
+);
 
 async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -24,7 +27,7 @@ async function sourceFiles(directory) {
 export async function readComposerSource() {
   const facade = join(desktopSourceRoot, "components/Composer.tsx");
   const autocompleteHook = join(desktopSourceRoot, "hooks/use-composer-autocomplete.ts");
-  const paths = [facade, autocompleteHook, ...(await sourceFiles(composerRoot))];
+  const paths = [facade, autocompleteHook, ...(await sourceFiles(composerRoot)), ...sharedComposerPaths];
   const chunks = await Promise.all(
     paths.map(async (path) => {
       const source = await readFile(path, "utf8");
@@ -51,7 +54,7 @@ function sourceFilesSync(directory) {
 export function readComposerSourceSync() {
   const facade = join(desktopSourceRoot, "components/Composer.tsx");
   const autocompleteHook = join(desktopSourceRoot, "hooks/use-composer-autocomplete.ts");
-  return [facade, autocompleteHook, ...sourceFilesSync(composerRoot)]
+  return [facade, autocompleteHook, ...sourceFilesSync(composerRoot), ...sharedComposerPaths]
     .map((path) => `\n/* ${relative(desktopSourceRoot, path)} */\n${readFileSync(path, "utf8")}`)
     .join("\n");
 }

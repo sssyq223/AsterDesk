@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ToolActionIcon } from "@asterdesk/chat-ui/transcript";
 const source = readFileSync(new URL("../../../packages/chat-ui/src/tool-action-icon.tsx", import.meta.url), "utf8");
 
 test("run tools use the rounded terminal while other action icons stay distinct", () => {
@@ -24,6 +27,7 @@ test("command terminal uses rounded corners and separated prompt/cursor without 
   assert.match(command, /d="M14 15h3"/);
   assert.match(command, /style=\{glyphBox\(size\)\}/);
   assert.match(source, /const box = `calc\(\$\{size\}px \* var\(--font-scale, 1\)\)`;/);
-  assert.match(source, /size = 15,/);
+  const markup = renderToStaticMarkup(createElement(ToolActionIcon, { tool: { toolName: "Bash" } }));
+  assert.match(markup, /<svg[^>]*\bwidth="15"[^>]*\bheight="15"/);
   assert.match(icons, /export const IconSquareTerminal = icon\(SquareTerminal\)/);
 });

@@ -38,8 +38,10 @@ test('chat typography keeps prose and activity rows aligned while code remains c
   assert.match(css, /\.thread-content \.prose-chat:not\(\.thinking-prose\)\s*\{[^}]*font-size: var\(--text-base\)/);
   assert.match(css, /\.thread-content \.thinking-prose\s*\{[^}]*font-size: var\(--text-base\)/);
   assert.match(css, /\.subagent-topology-node-summary\)\s*\{[^}]*font-size: var\(--text-base\)/);
+  const typography = readFileSync(new URL('../../../packages/chat-ui/src/typography.css', import.meta.url), 'utf8');
   for (const [name, pixels] of [['base', 14], ['md', 13], ['sm', 12]]) {
-    assert.ok(tokens.includes(`--text-${name}: calc(${pixels}px * var(--font-scale))`));
+    assert.ok(typography.includes(`--typography-${name}: ${pixels}px`));
+    assert.ok(tokens.includes(`--text-${name}: calc(var(--typography-${name}) * var(--font-scale))`));
   }
   assert.doesNotMatch(css, /--font-scale\s*:/);
 });

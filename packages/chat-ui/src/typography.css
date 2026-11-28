@@ -1,0 +1,36 @@
+/* Shared desktop typography defaults. Hosts may override fonts and scale. */
+:root {
+  --typography-sans: "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --typography-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: var(--typography-sans);
+  --font-composer: -apple-system, BlinkMacSystemFont, "Segoe UI", var(--font-sans);
+  --font-mono: var(--typography-mono);
+  --typography-3xs: 10.5px;
+  --text-3xs: calc(var(--typography-3xs) * var(--font-scale, 1));
+  --typography-2xs: 11px;
+  --text-2xs: calc(var(--typography-2xs) * var(--font-scale, 1));
+  --typography-xs: 11px;
+  --text-xs: calc(var(--typography-xs) * var(--font-scale, 1));
+  --typography-xs-plus: 11.5px;
+  --text-xs-plus: calc(var(--typography-xs-plus) * var(--font-scale, 1));
+  --typography-sm: 12px;
+  --text-sm: calc(var(--typography-sm) * var(--font-scale, 1));
+  --typography-sm-plus: 12.5px;
+  --text-sm-plus: calc(var(--typography-sm-plus) * var(--font-scale, 1));
+  --typography-md: 13px;
+  --text-md: calc(var(--typography-md) * var(--font-scale, 1));
+  --typography-md-plus: 13.5px;
+  --text-md-plus: calc(var(--typography-md-plus) * var(--font-scale, 1));
+  --typography-base: 14px;
+  --text-base: calc(var(--typography-base) * var(--font-scale, 1));
+  --typography-base-plus: 15px;
+  --text-base-plus: calc(var(--typography-base-plus) * var(--font-scale, 1));
+  --typography-lg: 16px;
+  --text-lg: calc(var(--typography-lg) * var(--font-scale, 1));
+  --typography-lg-plus: 18px;
+  --text-lg-plus: calc(var(--typography-lg-plus) * var(--font-scale, 1));
+  --typography-xl: 20px;
+  --text-xl: calc(var(--typography-xl) * var(--font-scale, 1));
+  --typography-2xl: 28px;
+  --text-2xl: calc(var(--typography-2xl) * var(--font-scale, 1));
+}

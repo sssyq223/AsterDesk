@@ -10,8 +10,11 @@ test("only model and behavior labels use the next smaller type step",()=>{
  assert.equal(rules.length,1);
  assert.deepEqual(rules[0].nodes.filter(n=>n.type==="decl").map(n=>[n.prop,n.value]),[["font-size","var(--text-md)"]]);
  const tokens=readFileSync(new URL("../src/styles/tokens.css",import.meta.url),"utf8");
- assert.match(tokens,/--text-md: calc\(13px \* var\(--font-scale\)\)/);
- assert.match(tokens,/--text-base: calc\(14px \* var\(--font-scale\)\)/);
+ const typography=readFileSync(new URL("../../../packages/chat-ui/src/typography.css",import.meta.url),"utf8");
+ assert.match(typography,/--typography-md: 13px;/);
+ assert.match(typography,/--typography-base: 14px;/);
+ assert.match(tokens,/--text-md: calc\(var\(--typography-md\) \* var\(--font-scale\)\)/);
+ assert.match(tokens,/--text-base: calc\(var\(--typography-base\) \* var\(--font-scale\)\)/);
 });
 
 

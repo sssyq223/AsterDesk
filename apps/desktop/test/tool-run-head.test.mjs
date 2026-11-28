@@ -35,10 +35,10 @@ const zhCnCatalog = await readFile(
 );
 
 test("Chinese tool labels distinguish completed and running actions", () => {
-  for (const label of ["已读取文件", "已列出文件", "已搜索文件", "已写入文件", "已编辑文件", "已运行命令", "已获取内容", "已委派子智能体", "已调用工具"]) {
+  for (const label of ["已读取文件", "已列出文件", "已搜索内容", "已写入文件", "已编辑文件", "已运行命令", "已获取内容", "已委派子智能体", "已调用工具"]) {
     assert.match(zhCnCatalog, new RegExp(`tool[^:]+: "${label}"`));
   }
-  for (const label of ["正在阅读文件", "正在列出文件", "正在搜索文件", "正在写入文件", "正在编辑文件", "正在运行命令", "正在获取", "正在委派", "正在调用"]) {
+  for (const label of ["正在阅读文件", "正在列出文件", "正在搜索内容", "正在写入文件", "正在编辑文件", "正在运行命令", "正在获取", "正在委派", "正在调用"]) {
     assert.match(zhCnCatalog, new RegExp(`tool[^:]+: "${label}"`));
   }
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register } from "node:module";
@@ -15,10 +16,61 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 
 const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
-const { startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
+const { DEFAULT_LAN_REMOTE_PORT, reconfigureLanRemoteServer, startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
 const { IPC, RACP_WS_SUBPROTOCOL } = await import("@asterdesk/shared");
 
-test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", async () => {
+test("LAN saved port never silently changes, default port is stable, and reconfigure restores on conflict", { timeout: 15_000 }, async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-port-test-"));
+  const oldHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  const blocker = createServer();
+  const secondBlocker = createServer();
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => ({ call: async () => ({}) }), isSessionBusy: () => false, log: () => {}, invoke: async () => ({}) });
+  let app;
+  const connectionFile = join(dataDir, "lan-remote", "connection.json");
+  try {
+    process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
+    delete process.env.ASTERDESK_LAN_REMOTE_PORT;
+    await mkdir(join(dataDir, "lan-remote"), { recursive: true });
+    await new Promise((resolve, reject) => { blocker.once("error", reject); blocker.listen(0, "127.0.0.1", resolve); });
+    const occupiedPort = blocker.address().port;
+    await writeFile(connectionFile, JSON.stringify({ port: occupiedPort }));
+    await assert.rejects(startLanRemoteServer({ dataDir, bridge, log: () => {} }), { code: "EADDRINUSE" });
+    assert.equal(JSON.parse(await readFile(connectionFile, "utf8")).port, occupiedPort, "failed bind must not overwrite the saved address");
+    await new Promise(resolve => blocker.close(resolve));
+    app = await startLanRemoteServer({ dataDir, bridge, log: () => {} });
+    assert.equal(app.address.port, occupiedPort, "legacy connection.json is reused without new pairing");
+    assert.match(app.url, new RegExp(`^http://.+:${occupiedPort}/$`));
+    // Reconfigure onto a busy port must report an error and keep the previous port alive.
+    await new Promise((resolve, reject) => { secondBlocker.once("error", reject); secondBlocker.listen(0, "127.0.0.1", resolve); });
+    const busyTarget = secondBlocker.address().port;
+    const failedMove = await reconfigureLanRemoteServer({ dataDir, bridge, log: () => {}, port: busyTarget, current: app });
+    assert.ok(failedMove.error, "reconfiguring to a busy port must report an error");
+    assert.equal(failedMove.server?.address.port, occupiedPort, "failed port change must restore the previous listener");
+    app = failedMove.server;
+    await new Promise(resolve => secondBlocker.close(resolve));
+    const moved = await reconfigureLanRemoteServer({ dataDir, bridge, log: () => {}, port: busyTarget, current: app });
+    assert.equal(moved.error, null);
+    assert.equal(moved.server?.address.port, busyTarget, "reconfiguring to a free port must bind and persist it");
+    assert.equal(JSON.parse(await readFile(connectionFile, "utf8")).port, busyTarget);
+    app = moved.server;
+    await app.stop(); app = null;
+    await writeFile(connectionFile, JSON.stringify({ port: "invalid" }));
+    await assert.rejects(startLanRemoteServer({ dataDir, bridge, log: () => {} }), /Saved LAN port/);
+    process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+    app = await startLanRemoteServer({ dataDir, bridge, log: () => {} });
+    assert.ok(app.address.port > 0, "explicit ephemeral port remains available for isolated instances");
+    assert.equal(DEFAULT_LAN_REMOTE_PORT, 18765);
+  } finally {
+    if (app) await app.stop();
+    if (blocker.listening) await new Promise(resolve => blocker.close(resolve));
+    if (secondBlocker.listening) await new Promise(resolve => secondBlocker.close(resolve));
+    await rm(dataDir, { recursive: true, force: true });
+    if (oldHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = oldHost;
+    if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
+  }
+});
+test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { timeout: 60_000 }, async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
   const session = {
     id: "s1",
@@ -45,7 +97,17 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       if (method === "settings.get") return { defaultProviderId: "openai", defaultModelId: "gpt-test" };
       if (method === "session.list") return { sessions };
       if (method === "projects.list") return { projects };
-      if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
+      if (method === "session.getContext") { assert.equal(params.usageOnly, true); return {contextTokens: null}; }
+      if (method === "session.get") {
+        const current = sessions.find((item) => item.id === params.id);
+        if (!current) return {session: null};
+        if (params.summaryOnly) return {session: {...current, messages: []}};
+        const position = params.messageAround ? current.messages.findIndex(message => message.id === params.messageAround) : -1;
+        if (params.messageAround && position < 0) return {session: null};
+        const end = position >= 0 ? position + 1 : params.messageBefore ?? current.messages.length;
+        const start = Math.max(0, end - (params.messageLimit ?? current.messages.length));
+        return {session: {...current, messages: current.messages.slice(start, end), messageCount: current.messages.length, messageStart: start, messageEnd: end, hasMoreBefore: start > 0, hasMoreAfter: end < current.messages.length}};
+      }
       if (method === "session.create") {
         const created = {
           id: `created-${sessions.length}`,
@@ -105,9 +167,26 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
   const oldHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
   const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
   process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
-  process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
-  const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+  delete process.env.ASTERDESK_LAN_REMOTE_PORT;
+  let app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+  const initialPort = app.address.port;
   try {
+    const probeDeviceSession = async (headers = {}, status = 401, expected = { code: "DEVICE_AUTH_REQUIRED" }) => {
+      const response = await fetch(`http://127.0.0.1:${app.address.port}/v1/device-session`, { headers });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("connection"), "close", "auth probe must close keep-alive socket before WebSocket attempts");
+      assert.equal(response.headers.get("set-cookie"), null, "probing must not issue or renew credentials");
+      assert.equal(response.headers.get("access-control-allow-origin"), null);
+      assert.equal(response.headers.get("access-control-allow-credentials"), null);
+      assert.deepEqual(await response.json(), expected, "the probe must not disclose tokens or device identity");
+    };
+    await probeDeviceSession();
+    await probeDeviceSession({ Cookie: "asterdesk_device=forged" });
+    await probeDeviceSession({ Cookie: "asterdesk_device=%E0%A4%A" });
+    const health = await fetch(`http://127.0.0.1:${app.address.port}/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).ok, true);
     const pageResponse = await fetch(`http://127.0.0.1:${app.address.port}/`);
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.text();
@@ -158,7 +237,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /menuOption\(formatModelDisplayName\(model\.label\|\|model\.modelId\)/, "the mobile model menu should use the same display name");
     assert.match(page, /\.message-meta-time\{[^}]*font-variant-numeric:tabular-nums/, "message times should use the quiet desktop metadata treatment");
     assert.match(script, /function scrollRoot\(\)\{return document\.scrollingElement\|\|document\.documentElement\}/, "mobile transcript should scroll the page viewport");
-    assert.match(script, /setDrawer\(false\);scrollToLatest\(\)/, "opening a mobile session should start at its latest message");
+    const selectionStart = script.indexOf("async function selectSession(");
+    const loadStart = script.indexOf("async function loadSelectedSession(", selectionStart);
+    const loadEnd = script.indexOf("function projectLabelFor(", loadStart);
+    assert.ok(selectionStart >= 0 && loadStart > selectionStart && loadEnd > loadStart, "mobile selection and loading functions should be present");
+    assert.match(script.slice(selectionStart, loadStart), /setDrawer\(false\)/, "opening a mobile session should show loading before awaiting the host");
+    const loadSession = script.slice(loadStart, loadEnd);
+    assert.match(loadSession, /syncComposerInset\(\);scrollToLatest\(\)/, "a loaded mobile session should start at its latest message");
+    assert.doesNotMatch(loadSession, /setDrawer\(false\)/, "finishing a load should preserve the page the user is now reading");
     assert.doesNotMatch(script, /chat\.scrollTop=chat\.scrollHeight/, "mobile transcript should not scroll a non-scrollable message element");
     assert.match(
       script,
@@ -181,7 +267,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(page, /\.tool-activity-group\[open\]>summary \.tool-activity-caret\{transform:rotate\(90deg\)\}/, "mobile tool disclosure should show its expanded state");
     assert.match(page, /\.composer-toolbar button,\.composer-toolbar select,\.composer-toolbar \.menu-trigger\{font-size:12px;font-weight:400\}/, "mobile composer controls should use the desktop toolbar type weight");
     assert.match(script, /function isMobileThinkingActive\(message\)/, "mobile thinking rows should share the desktop active-state rule");
-    assert.match(script, /isMobileThinkingActive\(message\)\|\|message\.attachments/, "completed thinking-only messages should disappear in compact mode");
+    assert.match(script, /message\.thinking\?\.trim\(\)\|\|message\.attachments/, "completed thinking-only messages remain available to the shared disclosure");
     assert.doesNotMatch(script, /<span>已思考<\/span>/, "compact mobile history should not retain completed thinking placeholders");
     assert.match(script, /events\/unsubscribe/, "mobile client should release the previous session subscription");
     assert.match(script, /call\('project\/list'\)/, "mobile client should load the project catalog");
@@ -226,8 +312,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /event\?\.type==='compaction_end'\)\{finishCompaction\(envelope,event\)/, "mobile transcript should settle context compaction events");
     assert.match(script, /turnState\.status='正在压缩上下文…'/, "active turns should explain when context is being compacted");
     assert.match(script, /event\?\.reason!=='manual'&&activeTurnId/, "automatic compaction should return to the running turn instead of ending it");
-    assert.match(script, /activeItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching to a session should restore its live compaction state");
-    assert.match(script, /startTimer\(Date\.now\(\),'正在压缩上下文…','compaction'\)/, "manual compaction should show status immediately after acceptance");
+    assert.match(script, /activeCompaction=foregroundItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching restores foreground compaction after background items are filtered out");
+    assert.match(script, /startCompaction\(\{occurredAt:new Date\(\)\.toISOString\(\)\},\{reason:'manual'\}\)/, "manual compaction should show its pending row immediately before the RPC completes");
     const timingApi = new Script(`
       let turnState={active:true,startedAt:1000,endedAt:0,visibleEndedAt:0,status:'',activity:'turn'},activeTurnId='turn',timerHandle;
       const renderTranscript=()=>{},renderComposerControls=()=>{},clearInterval=()=>{};
@@ -237,7 +323,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       turnState.endedAt;
     `).runInNewContext({ Date, Number });
     assert.equal(timingApi, 3000, "finishing after host cleanup must retain the last visible completion time");
-    const metricsSource = mobileSection(script, "function turnProcessMetrics(group)", "let transcriptScrollSignature=");
+    const metricsSource = mobileSection(script, "const countTurnProcessSteps=", "const applyMessageUpdate=") + mobileSection(script, "function turnProcessMetrics(", "let transcriptScrollSignature=");
     const metrics = JSON.parse(new Script(
       `${metricsSource};JSON.stringify(turnProcessMetrics({request:{role:'user',createdAt:'2026-01-01T00:00:00.000Z'},responses:[{role:'assistant',text:'progress',status:'complete',createdAt:'2026-01-01T00:00:01.000Z',responseDurationMs:1000},{role:'tool',createdAt:'2026-01-01T00:00:04.000Z'},{role:'assistant',text:'answer',status:'complete',createdAt:'2026-01-01T00:00:07.000Z',responseDurationMs:1000}]}))`,
     ).runInNewContext());
@@ -326,7 +412,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     // approval modes and single/multiple choice; the client owns RPC routing.
     assert.match(script, /resolve:payload=>resolveInteraction\(item,payload\)/, "shared cards should submit through the client interaction handler");
     assert.doesNotMatch(script, /window\.prompt\(/, "mobile input requests should avoid native prompt dialogs");
-    assert.match(script, /call\('turn\/prioritize'/, "mobile queue controls should prioritize a waiting turn");
+    assert.match(script, /call\('turn\/reorder'/, "mobile queue controls should reorder waiting turns");
+    assert.match(script, /call\('turn\/send-now'/, "mobile queue controls should send a waiting turn immediately through its own operation");
     assert.match(script, /call\('turn\/cancel'/, "mobile queue controls should cancel a waiting turn");
     assert.match(script, /snapshot\.queuedTurns\|\|\[\]/, "mobile client should restore queued turns");
     // Queued state and history button labels are asserted on actual React output.
@@ -341,8 +428,65 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const directCookie = directResponse.headers.get("set-cookie");
     assert.match(directCookie ?? "", /asterdesk_device=/);
     assert.match(await directResponse.text(), /AsterDesk/);
+    assert.match(directResponse.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly; SameSite=Lax/);
+
+    const directDeviceCookie = directCookie.split(";")[0];
+    const probeOrigin = `http://127.0.0.1:${app.address.port}`;
+    const credentialsPath = join(dataDir, "lan-remote", "credentials.json");
+    const credentialState = async () => {
+      const state = JSON.parse(await readFile(credentialsPath, "utf8"));
+      // authenticateToken records last-seen activity, but must not change authorization.
+      return { ...state, devices: state.devices.map(({ lastSeenAt, ...device }) => device) };
+    };
+    const beforeProbes = await credentialState();
+    await probeDeviceSession({ Cookie: directDeviceCookie }, 200, { authenticated: true });
+    await probeDeviceSession({ Cookie: directDeviceCookie, Origin: probeOrigin }, 200, { authenticated: true });
+    await probeDeviceSession({ Cookie: `${directDeviceCookie}forged` });
+    await probeDeviceSession({ Cookie: `asterdesk_device=${encodeURIComponent(directPairing.token)}` });
+    await probeDeviceSession({ Cookie: directDeviceCookie.replace("asterdesk_device=", "other_device=") });
+    await probeDeviceSession({ Authorization: `Bearer ${decodeURIComponent(directDeviceCookie.split("=")[1])}` });
+    for (const origin of ["http://example.invalid", "http://127.0.0.1:1", probeOrigin.replace("http:", "https:"), "null", "not-an-origin"]) {
+      await probeDeviceSession({ Cookie: directDeviceCookie, Origin: origin }, 403, { code: "ORIGIN_NOT_ALLOWED" });
+    }
+    await probeDeviceSession({ Origin: "http://example.invalid" }, 403, { code: "ORIGIN_NOT_ALLOWED" });
+    const preflight = await fetch(`${probeOrigin}/v1/device-session`, {
+      method: "OPTIONS",
+      headers: { Origin: "http://example.invalid", "Access-Control-Request-Method": "GET" },
+    });
+    assert.equal(preflight.status, 404, "the read-only probe must not add a CORS preflight route");
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+    assert.equal(preflight.headers.get("set-cookie"), null);
+    await preflight.text();
+    assert.deepEqual(await credentialState(), beforeProbes, "probing must not mint, rotate, extend, consume, or revoke credentials");
 
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    await probeDeviceSession({ Cookie: directDeviceCookie });
+    const baseUrl = `http://127.0.0.1:${app.address.port}`;
+    const profiles = [
+      ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", "iPhone · Safari"],
+      ["Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36", "Android · Chrome"],
+      ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", "Windows · Edge"],
+    ];
+    const pairedProfiles = await Promise.all(profiles.map(async ([ua, label], index) => {
+      const response = index === 0
+        ? await fetch(`${baseUrl}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { "user-agent": ua } })
+        : await fetch(`${baseUrl}/pair`, { method: "POST", headers: { "content-type": "application/json", "user-agent": ua }, body: JSON.stringify({ token: manualPairing.token, label: "" }) });
+      assert.equal(response.status, 200);
+      await response.text();
+      return { label, cookie: response.headers.get("set-cookie").split(";")[0] };
+    }));
+    assert.equal(new Set(pairedProfiles.map(profile => profile.cookie)).size, 3);
+    for (const profile of pairedProfiles) assert.ok((await app.listDevices()).some(device => device.label === profile.label));
+    const reopened = await fetch(`${baseUrl}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: pairedProfiles[0].cookie } });
+    assert.equal(reopened.headers.get("set-cookie").split(";")[0], pairedProfiles[0].cookie);
+    await reopened.text();
+    assert.equal((await app.listDevices()).length, 3, "reopening an invite must reuse the existing device");
+    const profileSockets = await Promise.all(pairedProfiles.map(async profile => {
+      const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: profile.cookie }, handshakeTimeout: 2000 });
+      await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+      return socket;
+    }));
+    const profilesRevoked = Promise.all(profileSockets.map(socket => new Promise(resolve => socket.once("close", resolve))));
     const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json", Cookie: directCookie.split(";")[0] },
@@ -351,7 +495,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie");
     assert.match(cookie ?? "", /asterdesk_device=/);
-    const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] } });
+    assert.match(cookie ?? "", /Max-Age=34560000; HttpOnly; SameSite=Strict/);
+    const resumed = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.equal(resumed.status, 200);
+    assert.match(resumed.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly/);
+    const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
     const messages = [];
     socket.on("message", (data) => messages.push(JSON.parse(String(data))));
     await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
@@ -429,8 +577,39 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       storedCredentials.devices.find((device) => device.deviceId === firstDevice.deviceId)?.lastSeenAt,
       "last-seen time should survive a process restart",
     );
+    await app.stop();
+    await profilesRevoked;
+    app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+    assert.equal(app.address.port, initialPort, "restart must preserve the origin saved in the phone home-screen icon");
+    assert.equal(JSON.parse(await readFile(join(dataDir, "lan-remote", "connection.json"), "utf8")).port, initialPort);
+    const startupPairing = await app.issuePairing();
+    const restartedPage = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.match(restartedPage.headers.get("set-cookie") ?? "", /Max-Age=34560000; HttpOnly/, "desktop startup must preserve existing device authorization");
+    assert.equal((await app.listDevices()).some(device => device.deviceId === firstDevice.deviceId), true);
+    const resumedSocket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
+    await new Promise((resolve, reject) => { resumedSocket.once("open", resolve); resumedSocket.once("error", reject); });
+    const revokedConnection = new Promise(resolve => resumedSocket.once("close", code => resolve(code)));
 
     const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    assert.equal(await revokedConnection, 1008, "refresh must immediately disconnect an already connected device");
+    await probeDeviceSession({ Cookie: cookie.split(";")[0] });
+    for (const profile of pairedProfiles) {
+      const denied = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: profile.cookie } });
+      assert.equal(denied.status, 401, "refresh must revoke every device and the old invitation");
+      await denied.text();
+    }
+    assert.equal((await app.listDevices()).length, 0);
+    const stalePairing = await fetch(`http://127.0.0.1:${app.address.port}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: startupPairing.token }) });
+    assert.equal(stalePairing.status, 401, "refresh must also invalidate the previous unused pairing code");
+    const rejectedUpgrade = await new Promise((resolve, reject) => {
+      const denied = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] }, handshakeTimeout: 2000 });
+      denied.once("unexpected-response", (_request, response) => { response.resume(); resolve(response.statusCode); denied.terminate(); });
+      denied.once("open", () => { denied.terminate(); reject(new Error("revoked device unexpectedly connected")); });
+      denied.once("error", reject);
+    });
+    assert.equal(rejectedUpgrade, 401, "refresh must reject a new connection with the old device credential");
+    const revokedPage = await fetch(`http://127.0.0.1:${app.address.port}/`, { headers: { Cookie: cookie.split(";")[0] } });
+    assert.equal(revokedPage.headers.get("set-cookie"), null, "refresh must not renew revoked devices");
     const replacementResponse = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json", Cookie: cookie.split(";")[0] },
@@ -449,6 +628,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const activeDevices = await app.listDevices();
     assert.deepEqual(activeDevices.map((device) => device.label), ["renamed phone"]);
     replacementSocket.terminate();
+    assert.equal(await app.revokeDevice(activeDevices[0].deviceId), true);
+    await probeDeviceSession({ Cookie: replacementCookie.split(";")[0] });
   } finally {
     await app.stop();
     await rm(dataDir, { recursive: true, force: true });
@@ -485,4 +666,161 @@ test("desktop starts LAN remote control by default with an explicit opt-out", as
   const source = await readFile(join(here, "..", "electron", "main", "bootstrap", "startup.ts"), "utf8");
   assert.match(source, /process\.env\.ASTERDESK_LAN_REMOTE !== "0"/);
   assert.doesNotMatch(source, /process\.env\.ASTERDESK_LAN_REMOTE === "1"/);
+});
+
+test("LAN rejects an in-flight reusable exchange after revocation", async () => {
+  const { LanCredentialStore } = await import("../electron/main/lan-remote-credentials.ts");
+  const { DeviceTokenAuthenticator, hashToken } = await import("@asterdesk/racp");
+  const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-race-"));
+  try {
+    const store = new LanCredentialStore(dataDir);
+    const auth = new DeviceTokenAuthenticator(store);
+    const invitation = await auth.issuePairingToken(null, { reusable: true });
+    const saveDevice = store.saveDevice.bind(store);
+    store.saveDevice = async (record, pairing) => {
+      await store.revokePairingAuthorizations(new Date().toISOString());
+      return saveDevice(record, pairing);
+    };
+    await assert.rejects(auth.pair(hashToken(invitation.token), "racing phone"), /revoked or expired/);
+    assert.deepEqual(await store.listDevices(), []);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("LAN labels distinguish common browser platforms", async () => {
+  const { lanBrowserLabel } = await import("../electron/main/lan-remote-server.ts");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/17.0 Mobile/15E148 Safari/604.1"), "iPad · Safari");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Version/17.0 Safari/605.1"), "macOS · Safari");
+  assert.equal(lanBrowserLabel("Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0"), "Linux · Firefox");
+  assert.equal(lanBrowserLabel(), "设备 · 浏览器");
+});
+
+test("LAN HTTP SSE+POST stream enforces auth, ownership, RPC roundtrip, and revocation", async () => {
+  const { startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
+  const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
+  const { AgentHost } = await import("@asterdesk/agent-host");
+  const { IPC } = await import("@asterdesk/shared");
+  const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-http-stream-"));
+  const host = new AgentHost({ now: () => "2026-11-27T00:00:00.000Z" });
+  const bridge = createAgentHostBridge({
+    channels: IPC.invoke,
+    getHost: () => host,
+    isSessionBusy: () => false,
+    log: () => undefined,
+    invoke: async () => ({}),
+  });
+  const oldHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
+  process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+  const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+  try {
+    const base = `http://127.0.0.1:${app.address.port}`;
+    const unauth = await fetch(`${base}/v1/racp/stream`);
+    assert.equal(unauth.status, 401);
+
+    const pairing = await app.issuePairing({ pairingLifetimeMs: null, deviceLifetimeMs: null });
+    const pair1 = await fetch(`${base}/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: pairing.token, label: "iPhone 1" }),
+    });
+    assert.equal(pair1.status, 200);
+    const cookie1 = pair1.headers.get("set-cookie").split(";")[0];
+    const device1 = (await pair1.json()).deviceId;
+
+    const pair2 = await fetch(`${base}/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: pairing.token, label: "iPhone 2" }),
+    });
+    assert.equal(pair2.status, 200);
+    const cookie2 = pair2.headers.get("set-cookie").split(";")[0];
+
+    const controller = new AbortController();
+    const streamRes = await fetch(`${base}/v1/racp/stream`, {
+      headers: { Cookie: cookie1 },
+      signal: controller.signal,
+    });
+    assert.equal(streamRes.status, 200);
+    assert.match(streamRes.headers.get("content-type") ?? "", /^text\/event-stream/);
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const events = [];
+    const readUntil = async (predicate) => {
+      const deadline = Date.now() + 5000;
+      while (!predicate(events)) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for SSE event; got ${JSON.stringify(events)}`);
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let split;
+        while ((split = buffer.indexOf("\n\n")) !== -1) {
+          const block = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          let event = "message";
+          const dataLines = [];
+          for (const line of block.split(/\r?\n/)) {
+            if (!line || line.startsWith(":")) continue;
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+          }
+          if (dataLines.length > 0) events.push({ event, data: JSON.parse(dataLines.join("\n")) });
+        }
+      }
+      return events;
+    };
+
+    await readUntil((list) => list.some((e) => e.event === "ready"));
+    const streamId = events.find((e) => e.event === "ready").data.streamId;
+    assert.ok(streamId);
+
+    const crossDevice = await fetch(`${base}/v1/racp/stream/${encodeURIComponent(streamId)}/send`, {
+      method: "POST",
+      headers: { Cookie: cookie2, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "connection/ping", params: {} }),
+    });
+    assert.equal(crossDevice.status, 403);
+
+    const initSend = await fetch(`${base}/v1/racp/stream/${encodeURIComponent(streamId)}/send`, {
+      method: "POST",
+      headers: { Cookie: cookie1, "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "connection/initialize",
+        params: { protocolVersion: "1.0", client: { name: "test-http", version: "1.0" }, bindings: ["RACP-WS"], capabilities: {} },
+      }),
+    });
+    assert.equal(initSend.status, 204);
+    await readUntil((list) => list.some((e) => e.event === "message" && e.data.id === 1));
+    const initReply = events.find((e) => e.event === "message" && e.data.id === 1).data;
+    assert.ok(initReply.result?.server?.name);
+
+    const notifySend = await fetch(`${base}/v1/racp/stream/${encodeURIComponent(streamId)}/send`, {
+      method: "POST",
+      headers: { Cookie: cookie1, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    assert.equal(notifySend.status, 204);
+
+    const pingSend = await fetch(`${base}/v1/racp/stream/${encodeURIComponent(streamId)}/send`, {
+      method: "POST",
+      headers: { Cookie: cookie1, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "connection/ping", params: {} }),
+    });
+    assert.equal(pingSend.status, 204);
+    await readUntil((list) => list.some((e) => e.event === "message" && e.data.id === 2));
+
+    assert.equal(await app.revokeDevice(device1), true);
+    await readUntil((list) => list.some((e) => e.event === "close" && e.data.code === 1008));
+    controller.abort();
+  } finally {
+    await app.stop();
+    await rm(dataDir, { recursive: true, force: true });
+    if (oldHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = oldHost;
+    if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
+  }
 });

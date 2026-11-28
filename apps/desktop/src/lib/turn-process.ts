@@ -1,3 +1,4 @@
+import { countTurnProcessSteps } from "@asterdesk/shared";
 import type { AppSettings, UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
 
@@ -204,32 +205,7 @@ export function visibleProcessSteps(
   responseStarted = false,
   showThinking = false,
 ): number {
-  let count = 0;
-  for (const part of parts) {
-    if (part.kind === "compaction") continue;
-    if (part.kind === "message") {
-      if (part.message.content.trim()) count += 1;
-      continue;
-    }
-    let previousThinking = false;
-    for (const item of part.items) {
-      if (item.kind === "thinking" && !item.message.thinking?.trim()) continue;
-      if (item.kind === "thinking") {
-        // On: one row per thought run, however many adjacent frames the provider
-        // streamed into it. Off: no row, so only the live status line counts — a
-        // settled thought is not shown and must not pad the total.
-        if (showThinking
-          ? !previousThinking
-          : isTransientThinkingVisible(item.message, active, responseStarted)) {
-          count += 1;
-        }
-      } else {
-        count += 1;
-      }
-      previousThinking = item.kind === "thinking";
-    }
-  }
-  return count;
+  return countTurnProcessSteps(parts, active, responseStarted, showThinking, false);
 }
 
 /**
@@ -241,16 +217,12 @@ export function visibleProcessSteps(
  */
 export function turnProcessStepCount(
   parts: readonly AssistantTurnPart[],
-  mode: ThinkingDisplayMode,
+  _mode: ThinkingDisplayMode,
   active: boolean,
   responseStarted = false,
   showThinking = false,
 ): number {
-  const visible = visibleProcessSteps(parts, mode, active, responseStarted, showThinking);
-  if (!responseStarted) return visible;
-  // The fallback is a historical count. Use an active projection so a thought
-  // that ended as the answer began remains counted after the turn settles.
-  return Math.max(visible, visibleProcessSteps(parts, mode, true, false, showThinking));
+  return countTurnProcessSteps(parts, active, responseStarted, showThinking);
 }
 
 export type TurnTiming = { startedAt?: number; endedAt?: number };

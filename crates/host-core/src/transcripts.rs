@@ -331,6 +331,58 @@ pub fn read_tool_call(
     Ok(None)
 }
 
+/// Sequential single-line reader for one bounded page.
+///
+/// A strict history page decides row by row, newest first, how much of the
+/// serialized response budget is left. Opening the transcript once and seeking
+/// to the physical offsets it actually reaches keeps that decision bounded by
+/// the decoded rows instead of the whole window or the containing turn.
+pub struct MessageLineReader {
+    reader: BufReader<File>,
+    line: String,
+}
+
+impl MessageLineReader {
+    /// `None` when the session has no transcript file yet.
+    pub fn open(data_dir: &Path, session_id: &str) -> Result<Option<Self>> {
+        let path = transcript_path(data_dir, session_id)?;
+        match File::open(&path) {
+            Ok(file) => Ok(Some(Self {
+                reader: BufReader::new(file),
+                line: String::new(),
+            })),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).with_context(|| format!("read {}", path.display())),
+        }
+    }
+
+    /// Decode the message line at one physical position. An invalid line is
+    /// skipped like a full read does, so a torn append cannot fail the page.
+    pub fn message_at(
+        &mut self,
+        layout: &TranscriptLayout,
+        position: usize,
+    ) -> Result<Option<MessageRecord>> {
+        let Some(offset) = layout.message_offsets.get(position).copied() else {
+            return Ok(None);
+        };
+        self.reader.seek(SeekFrom::Start(offset))?;
+        self.line.clear();
+        if self.reader.read_line(&mut self.line)? == 0 {
+            return Ok(None);
+        }
+        #[cfg(test)]
+        record_layout_read(self.line.len());
+        match serde_json::from_str(self.line.trim()) {
+            Ok(record) => Ok(Some(record)),
+            Err(error) => {
+                tracing::warn!(%error, position, "skipping invalid message line");
+                Ok(None)
+            }
+        }
+    }
+}
+
 /// Classify a JSONL line by reading its top-level `type` value.
 ///
 /// Deserializing a `LineTag` makes serde walk the entire line -- including a

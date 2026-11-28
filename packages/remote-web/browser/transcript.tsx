@@ -1,27 +1,36 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
+import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
+import { MobileSubagents, SubagentMessagePreview } from "./subagents";
+import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
-import { mobileToolName } from "../src/tool-label";
+import { MessageDetail } from "./message-detail";
+import type { HistoryTurn } from "./history";
 import { flushSync } from "react-dom";
-import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, getToolAction } from "@asterdesk/chat-ui/transcript";
-import type { AskToolQuestion } from "@asterdesk/shared";
+import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ProviderReconnectView, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
+import type { AskToolQuestion, ProviderReconnectState } from "@asterdesk/shared";
+import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
+import { formatToolDuration, getToolAction } from "@asterdesk/chat-ui/transcript";
 import "@asterdesk/chat-ui/messages.css";
 import "@asterdesk/chat-ui/prose.css";
 import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
-type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
-type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string };
+type Message = { id: string; role: string; turnId?: string; displayTruncated?: boolean; text?: string; status?: string; createdAt?: string; parentToolCallId?: string; toolCallId?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
+type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
+type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
+ groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
  loadAttachmentImage?(messageId: string, index: number): Promise<string>;
+ readMessageChunk?(messageId: string, offset: number): Promise<{ text: string; nextOffset?: number }>;
  onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void;
+ retryPending?: boolean; onRetryNow?: () => void;
  toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
 };
 const roots = new Map<HTMLElement, Root>();
@@ -32,23 +41,70 @@ function mount(element: HTMLElement, node: ReactNode) {
 export function clearTranscript(element: HTMLElement) {
  const root = roots.get(element); if (root) { flushSync(() => root.unmount()); roots.delete(element); }
 }
+// The page header and the live turn label consume one clock snapshot.
+let transcriptNow = Date.now();
+const clockListeners = new Set<() => void>();
+export function getTranscriptClock() { return transcriptNow; }
+export function elapsedSeconds(ms: number) { return Math.max(0, Math.ceil(ms / 1000)); }
+export function updateTranscriptClock(now: number) {
+ if (now === transcriptNow) return;
+ transcriptNow = now;
+ flushSync(() => clockListeners.forEach(listener => listener()));
+}
+function subscribeTranscriptClock(listener: () => void) {
+ clockListeners.add(listener);
+ return () => { clockListeners.delete(listener); };
+}
 function Chevron() { return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>; }
 function Clock({ state }: { state: TurnState }) {
- const [now, setNow] = useState(Date.now);
- useEffect(() => { if (!state.active) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.active]);
- return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
+ const now = useSyncExternalStore(subscribeTranscriptClock, getTranscriptClock, getTranscriptClock);
+ return <>用时{elapsed(Math.max(0, (state.active ? now : state.endedAt) - state.startedAt))}</>;
 }
-function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function elapsed(ms: number) { const seconds = elapsedSeconds(ms); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function ProviderWaiting({ since }: { since: number }) {
+ const [now, setNow] = useState(Date.now);
+ useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [since]);
+ return <ProviderReconnectView phase="waiting-model" retryElapsed={false} label={<span className="working-indicator-label">等待模型响应</span>} elapsedLabel={formatToolDuration(Math.max(0, Math.floor((now - since) / 1000)))} />;
+}
+function ProviderReconnect({ state, props }: { state: ProviderReconnectState; props: Props }) {
+ const [now, setNow] = useState(Date.now);
+ useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.since]);
+ return <ProviderReconnectView phase="retrying" label={<span className="working-indicator-label">正在重连 · 第 {state.attempt}/{PROVIDER_RETRY_MAX_RETRIES} 次</span>}
+  elapsedLabel={'已等待 ' + formatToolDuration(Math.max(0, Math.floor((now - state.since) / 1000)))}
+  actions={props.onRetryNow ? <Button variant="secondary" size="sm" disabled={props.retryPending} onClick={props.onRetryNow}>{props.retryPending ? '正在重试…' : '立即重试'}</Button> : null} />;
+}
+function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
+ const [open, setOpen] = useState(false);
+ const detailsId = useId();
+ if (!text.trim()) return null;
+ return <ThinkingRowView open={open} streaming={streaming} detailsId={detailsId}
+  label={streaming ? '正在思考' : '已思考'} toggleLabel={open ? '收起思考内容' : '展开思考内容'}
+  onToggle={() => setOpen(!open)} preview={streaming ? <ThinkingPreview source={latestThinkingPreviewLine(text)} /> : undefined}>
+  <button type="button" className="disclosure-collapse-rail" aria-label="收起思考内容" onClick={() => setOpen(false)} />
+  <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label="思考内容"><RemoteMarkdown text={text} streaming={streaming} /></div>
+ </ThinkingRowView>;
+}
 function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
+ if (message.role === 'compaction') return <div className="transcript-compaction-row" data-compaction-id={message.id} role="status"><span className="transcript-compaction-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4H3v16h5M16 4h5v16h-5M9 9h6M9 14h5" /></svg></span><span className="transcript-compaction-copy transcript-compaction-label">{message.text}</span></div>;
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
  const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
+ const attachments = (message.attachments || []).map((attachment, index) => ({ attachment, index }));
+ const isImage = ({ attachment }: typeof attachments[number]) => attachment.kind === 'image' || !!attachment.mimeType?.startsWith('image/');
+ const images = user ? attachments.filter(isImage) : [];
+ const inlineAttachments = user ? attachments.filter(item => !isImage(item)) : attachments;
+ const renderAttachment = ({ attachment, index }: typeof attachments[number]) => <RemoteAttachment attachment={attachment} messageId={message.id} index={index} load={props.loadAttachmentImage} key={`${attachment.id || index}:${attachment.ref || ""}`} />;
+ if (!message.text?.trim() && !attachments.length && !message.displayTruncated) return null;
  return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
-  showBubble={!!(message.text || message.attachments?.length)}
-  before={['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
+  showBubble={!!(message.text || inlineAttachments.length)}
+  before={<>
+   {['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
+   {images.length ? <MessageImageRow aria-label="消息图片">{images.map(renderAttachment)}</MessageImageRow> : null}
+  </>}
   content={<>
-   {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <RemoteAttachment attachment={a} messageId={message.id} index={i} load={props.loadAttachmentImage} key={`${a.id || i}:${a.ref || ""}`} />)}</div> : null}
-   {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
+   {inlineAttachments.length ? <div className="message-attachments" role="list">{inlineAttachments.map(renderAttachment)}</div> : null}
+   {props.compactMessages ? <SubagentMessagePreview>{user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}</SubagentMessagePreview> : user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
+   {message.displayTruncated ? <MessageDetail messageId={message.id} read={props.readMessageChunk} /> : null}
   </>}
   actions={showMetadata ? <div className="message-actions message-meta">
    {model ? <span className="message-meta-model">{model}</span> : null}
@@ -57,57 +113,88 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
    {sideAsk ? <button type="button" className="message-meta-sideask" aria-label="针对这条回复发起 Side Ask" onClick={() => props.onSideAsk(message.id)}>↗</button> : null}
   </div> : undefined} />;
 }
-function ToolDetails({ message }: { message: Message }) {
+function ToolDetails({ message, props }: { message: Message; props: Props }) {
  const [open, setOpen] = useState(false);
  const stringify = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
- return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={mobileToolName(message.toolName)} detailsId={'tool-' + message.id}
-   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon action={getToolAction(message.toolName)} /></span><span className="tool-row-name">{mobileToolName(message.toolName)}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
-   details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
+ const presentation = mobileToolPresentation(message);
+ // Remote clients do not load third-party favicons from tool results.
+ const iconTool = { toolName: message.toolName, toolArgs: message.toolArgs };
+ return <ToolRowView className={`tool-row status-${presentation.running ? 'running' : message.isError ? 'error' : message.toolStatus || 'success'}${presentation.running ? ' is-tool-running' : ''}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={presentation.label} detailsId={'tool-' + message.id}
+   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon tool={iconTool} /></span><span className="tool-row-name">{presentation.label}</span>{presentation.summary ? <span className="tool-row-summary" title={presentation.summary}>{presentation.summary}</span> : null}<span className="tool-row-caret"><Chevron /></span><span className={`tool-row-status tool-row-state ${presentation.running ? 'is-running' : message.isError ? 'is-error' : 'is-complete'}`} role="status">{presentation.running ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
+   details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}{message.displayTruncated ? <MessageDetail messageId={message.id} read={props.readMessageChunk} /> : null}</> : undefined} />;
 }
-function Tools({ messages, props }: { messages: Message[]; props: Props }) {
+function Activity({ items, liveThought, props, messages, active, live }: { items: MobileActivityItem<Message>[]; liveThought?: Message; props: Props; messages: Message[]; active: boolean; live: boolean }) {
  const [open, setOpen] = useState(props.expandTools);
- const running = messages.some(m => m.toolStatus === 'running' || m.status === 'streaming');
- const actions = [...new Set(messages.map(m => props.toolAction(m.toolName)))];
- return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
-  header={<><span className="tool-activity-icon" aria-hidden>{running ? <span className="tool-spinner" /> : <ToolActionIcon action={getToolAction(messages[0]?.toolName)} size={16} />}</span><SharedChatView kind="activity" label={actions.map(a => props.toolLabel(a, running)).join('、')} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
-  {messages.map(message => <ToolDetails key={message.id} message={message} />)}
+ const delegates = items.filter(item => item.kind === 'tool' && isDelegationStartTool(item.message.toolName));
+ if (delegates.length) {
+  const ordinary = items.filter(item => !delegates.includes(item));
+  return <><MobileSubagents tasks={delegates.map(item => item.message)} messages={messages} active={active}
+   clock={{subscribe:subscribeTranscriptClock,now:getTranscriptClock}} modelLabel={props.modelLabel}
+   renderMessages={(children, childActive) => <Parts messages={children} props={{...props,compactMessages:true}} active={childActive} />} />
+   {ordinary.length ? <Activity items={ordinary} liveThought={liveThought} props={props} messages={messages} active={active} live={live} /> : null}</>;
+ }
+ const tools = items.filter(item => item.kind === 'tool');
+ const showThinking = props.showThinking === true;
+ const preview = liveThought?.thinking ? <ThinkingPreview source={latestThinkingPreviewLine(liveThought.thinking)} /> : null;
+ if (!tools.length) return showThinking ? <>{items.map(item => <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} />)}</>
+  : preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null;
+ const { running, headerTool, label } = mobileToolActivityPresentation(tools.map(item => item.message), live);
+ return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running || preview ? ' active' : ''}${running ? ' is-tool-running' : ''}`} open={open} detailsId={'tools-' + items[0].message.id} onToggle={() => setOpen(!open)}
+  header={<>{preview && !running ? null : <span className="tool-activity-icon" aria-hidden><ToolActionIcon tool={headerTool ? { toolName: headerTool.toolName, toolArgs: headerTool.toolArgs } : undefined} /></span>}{preview && !running ? <span className="tool-activity-label running">{preview}</span> : <SharedChatView kind="activity" label={label} running={running} />}<span className="tool-activity-caret"><Chevron /></span></>}>
+  {items.map(item => item.kind === 'tool' ? <ToolDetails key={item.message.id} message={item.message} props={props} />
+   : showThinking ? <Thinking key={item.message.id} text={item.message.thinking || ''} streaming={item.message === liveThought} /> : null)}
+  {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
  </ActivityGroupView>;
 }
-function Parts({ messages, props }: { messages: Message[]; props: Props }) {
- const nodes: ReactNode[] = [];
- for (let i = 0; i < messages.length;) {
-  const message = messages[i];
-  if (message.role !== 'tool') { nodes.push(<div className="turn-process-step" key={message.id}><MessageView message={message} props={props} showMetadata={message.role === 'user'} /></div>); i++; continue; }
-  const tools: Message[] = []; while (i < messages.length && messages[i].role === 'tool') tools.push(messages[i++]);
-  nodes.push(<div className="turn-process-step" key={message.id}><Tools messages={tools} props={props} /></div>);
- }
- return <>{nodes}</>;
+function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
+ const parts = projectMobileActivityParts(messages, active);
+ return <>{parts.map((part, index) => part.kind === 'activity'
+  ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} live={active && index === parts.length - 1} /></div>
+  : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
  const active = latest && props.turnState.active;
+ const observedSteps = useRef(0);
+ if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
+ const stableSteps = Math.max(group.metrics.steps, observedSteps.current);
  // Only a successfully completed turn can promote its last reply to a conclusion.
- const concluded = !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
+ const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
- if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (!group.responses[i].parentToolCallId && group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ // A later timeline record must stay after the reply it follows.
+ if (finalIndex >= 0 && group.responses.slice(finalIndex + 1).some(message => message.role === 'compaction')) finalIndex = -1;
  const processOpen = active || finalIndex < 0 || open;
  const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
- const parts = group.responses.filter((_, i) => i !== finalIndex);
- const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
+ const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
+  : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
+ const metadata = [...group.responses].reverse().find(m => !m.parentToolCallId && (m.modelId || m.providerId));
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{group.metrics.steps ? <><span className="transcript-meta-separator">·</span>{group.metrics.steps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={group.metrics.steps ? `${group.metrics.steps} 个步骤` : undefined} /></span>;
+ // Match desktop waiting-row ownership: tool activity and streamed replies already
+ // show progress; later visible output also replaces an older waiting snapshot.
+ const tail = projectMobileActivityParts(parts, active).at(-1);
+ const toolActivity = tail?.kind === 'activity' && tail.items.some(item => item.kind === 'tool');
+ const answering = tail?.kind === 'message' && tail.message.role === 'assistant' && tail.message.status === 'streaming' && !!tail.message.text?.trim();
+ const outputAt = tail?.kind === 'activity' && toolActivity ? tail.items.at(-1)?.message.createdAt
+  : tail?.kind === 'message' && tail.message.role === 'assistant' && tail.message.text?.trim() ? tail.message.createdAt : undefined;
+ const waitingReplaced = outputAt && props.turnState.providerWaiting && Date.parse(outputAt) >= props.turnState.providerWaiting.since;
+ const showProviderWaiting = !toolActivity && !answering && !waitingReplaced;
+ const partial = group.history?.partialBefore || group.history?.partialAfter;
+ const historyHint = partial ? <span className="turn-history-hint"> · 部分历史</span> : null;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={!partial && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${partial ? '已加载 ' : ''}${stableSteps} 个步骤` : partial ? '已加载的步骤' : undefined} />{historyHint}</span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!group.metrics.steps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active ? props.turnState.status || '正在工作' : undefined}>
-    {processOpen ? <Parts messages={parts} props={props} /> : null}
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
+    {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>
  </section>;
 }
 export function renderTranscript(element: HTMLElement, props: Props) {
- mount(element, <>{props.hasMoreHistory ? <button type="button" className="history-load" disabled={props.loadingHistory} onClick={props.onHistory}>{props.loadingHistory ? '正在加载…' : '加载更早消息'}</button> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+ updateTranscriptClock(Date.now());
+ mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
 }
 
 const labels: Record<string, string> = {

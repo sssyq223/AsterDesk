@@ -29,6 +29,8 @@ export type PairingRecord = {
   expiresAt?: string;
   roles?: RacpRole[];
   deviceExpiresAt?: string;
+  /** Explicitly reusable invites are retained until expiry or revocation (LAN pairing only). */
+  reusable?: boolean;
   /** Set once exchanged; a second exchange is refused. */
   consumedAt?: string;
 };
@@ -36,7 +38,7 @@ export type PairingRecord = {
 /** Durable credential storage; `pi-host` keeps it under its data directory. */
 export interface DeviceCredentialStore {
   findDeviceByTokenHash(tokenHash: string): Promise<DeviceRecord | null>;
-  saveDevice(record: DeviceRecord): Promise<void>;
+  saveDevice(record: DeviceRecord, reusablePairing?: PairingRecord): Promise<void>;
   touchDevice(deviceId: string, seenAt: string): Promise<void>;
   revokeDevice(deviceId: string, revokedAt: string): Promise<boolean>;
   listDevices(): Promise<DeviceRecord[]>;
@@ -55,7 +57,10 @@ export class MemoryCredentialStore implements DeviceCredentialStore {
     }
     return null;
   }
-  async saveDevice(record: DeviceRecord): Promise<void> {
+  async saveDevice(record: DeviceRecord, reusablePairing?: PairingRecord): Promise<void> {
+    if (reusablePairing && this.pairings.get(reusablePairing.tokenHash) !== reusablePairing) {
+      throw pairingError("PAIRING_FAILED", "the pairing token was revoked");
+    }
     this.devices.set(record.deviceId, record);
   }
   async touchDevice(deviceId: string, seenAt: string): Promise<void> {
@@ -79,8 +84,8 @@ export class MemoryCredentialStore implements DeviceCredentialStore {
   }
   async consumePairing(tokenHash: string, consumedAt: string): Promise<boolean> {
     const pairing = this.pairings.get(tokenHash);
-    if (!pairing || pairing.consumedAt) return false;
-    pairing.consumedAt = consumedAt;
+    if (!pairing || pairing.consumedAt || (pairing.expiresAt !== undefined && Date.parse(pairing.expiresAt) <= Date.parse(consumedAt))) return false;
+    if (!pairing.reusable) pairing.consumedAt = consumedAt;
     return true;
   }
 }
@@ -207,10 +212,10 @@ export class DeviceTokenAuthenticator {
     return null;
   }
 
-  /** Mint a single-use pairing token; the caller hands it over the bootstrap channel. */
+  /** Mint a pairing token; only explicit reusable invitations survive an exchange. */
   async issuePairingToken(
     lifetimeMs: number | null,
-    options: { deviceLifetimeMs?: number | null; roles?: RacpRole[] } = {},
+    options: { deviceLifetimeMs?: number | null; roles?: RacpRole[]; reusable?: boolean } = {},
   ): Promise<{ token: string; expiresAt?: string; deviceExpiresAt?: string }> {
     const token = newPairingToken();
     const expiresAt = lifetimeMs === null ? undefined : new Date(this.now() + lifetimeMs).toISOString();
@@ -222,6 +227,7 @@ export class DeviceTokenAuthenticator {
       tokenHash: hashToken(token),
       ...(expiresAt ? { expiresAt } : {}),
       ...(deviceExpiresAt ? { deviceExpiresAt } : {}),
+      ...(options.reusable ? { reusable: true } : {}),
       roles: options.roles ? [...options.roles] : ["owner"],
     });
     return { token, ...(expiresAt ? { expiresAt } : {}), ...(deviceExpiresAt ? { deviceExpiresAt } : {}) };
@@ -247,7 +253,7 @@ export class DeviceTokenAuthenticator {
       tokenHash: hashToken(token),
       createdAt: consumedAt,
       ...(pairing.deviceExpiresAt ? { expiresAt: pairing.deviceExpiresAt } : {}),
-    });
+    }, pairing.reusable ? pairing : undefined);
     return { deviceId, token };
   }
 }

@@ -3,7 +3,8 @@
  font-family:var(--font-sans);
  --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);--ds-info:var(--muted);
  --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
- --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--text-lg:16px;--leading-normal:1.5;
+ --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--leading-normal:1.5;
+ --ds-raised:var(--surface);--ds-raised-shadow:var(--shadow);--ds-tile-deep:var(--line);--radius-full:999px;
  --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
  --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);
  --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
@@ -11,8 +12,8 @@
     `--chat-reading-leading`), which now declares its own defaults. Do not
     reintroduce a copy here — remote previously had no definition at all, so
     the chain collapsed to `line-height: normal`. */
- --text-base:var(--mobile-message-size,14px);--text-md:14px;--text-sm:13px;--text-xs:12px;--text-xs-plus:12px;--text-2xs:11px;--font-size-base:14px;--font-size-sm:13px;
- --font-sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;--font-mono:ui-monospace,Consolas,monospace;--gray-0:#fff;--leading-relaxed:1.65;--tracking-normal:0;--text-sm-plus:13px;--radius-md-plus:14px;--radius-3xs:3px;--ds-accent-soft:var(--surface-raised);
+ --font-size-base:var(--text-base);--font-size-sm:var(--text-sm);
+ --gray-0:#fff;--leading-relaxed:1.65;--tracking-normal:0;--radius-md-plus:14px;--radius-3xs:3px;--ds-accent-soft:var(--surface-raised);
  --font-weight-normal:400;--font-weight-medium:500;--font-weight-semibold:600;--tracking-wide:.02em;
  --motion-duration-fast:120ms;--motion-duration-normal:180ms;--motion-ease-out:ease-out;
  /* The user bubble is painted exactly the way the desktop paints it: the
@@ -33,7 +34,7 @@
 #chat .turn-group {border:0;padding:0 0 20px}
 #chat .turn-group + .turn-group {padding-top:16px}
 #chat .turn-response {padding:0;margin-top:8px}
-#chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:12px/1.55 ui-monospace,Consolas,monospace}
+#chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:var(--text-sm)/1.55 var(--font-mono)}
 #chat .transcript-runtime-phase:empty {display:none}
 #chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
 #chat .turn-process-label .transcript-meta-separator {margin-inline:.2em}
@@ -48,4 +49,26 @@
 #interactionStack .approval-modes input {width:auto;margin:0 6px 0 0}
 #interactionStack .permission-card-prompt {white-space:pre-wrap;overflow-wrap:anywhere}
 #interactionStack button:disabled {opacity:.5;cursor:not-allowed}
+/* Subagent conversations use the shared message renderer in a separate screen. */
+#chat .mobile-subagent-entry{width:100%;margin:8px 0}
+#chat .mobile-subagent-entry .has-subagents{--ds-tile:var(--surface-raised)}
+#chat .mobile-subagent-screen{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:var(--page);color:var(--text);overflow:hidden;font-family:var(--font-sans);font-size:var(--text-base);line-height:var(--chat-reading-leading,1.75)}
+#chat .mobile-subagent-screen[open]{display:flex;flex-direction:column}
+.mobile-subagent-screen::backdrop{background:var(--page)}
+#chat .mobile-subagent-screen-header{display:flex;align-items:center;gap:12px;flex:none;width:min(100%,620px);margin-inline:auto;padding:calc(10px + env(safe-area-inset-top)) var(--mobile-gutter,12px) 10px;border-bottom:1px solid var(--line)}
+#chat .mobile-subagent-screen-header>div{flex:1;min-width:0}
+#chat .mobile-subagent-screen-header h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-base);line-height:1.5}
+#chat .mobile-subagent-screen-status{font-size:var(--text-xs,12px);color:var(--muted);overflow-wrap:anywhere}
+#chat .mobile-subagent-back{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text)}
+#chat .mobile-subagent-back svg{width:18px;height:18px;transform:rotate(180deg)}
+#chat .mobile-subagent-screen-content{flex:1;min-height:0;width:min(100%,620px);margin-inline:auto;padding:12px var(--mobile-gutter,12px) calc(20px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+#chat .mobile-subagent-switcher{display:flex;gap:6px;overflow-x:auto;padding-bottom:12px}
+#chat .mobile-subagent-switcher button{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted)}
+#chat .mobile-subagent-switcher button[aria-current=page]{background:var(--surface-raised);color:var(--text)}
+#chat .mobile-subagent-message{width:100%;min-width:0}
+#chat .mobile-subagent-message-body{line-height:var(--chat-reading-leading,1.75);max-height:calc(var(--text-base) * var(--chat-reading-leading,1.75) * 4);overflow:hidden}
+#chat .mobile-subagent-message-body.expanded{max-height:none}
+#chat .mobile-subagent-message-body>:first-child{margin-top:0}
+#chat .mobile-subagent-message-toggle{display:block;margin-top:4px;padding:0;border:0;background:transparent;color:inherit;font-size:var(--text-sm);line-height:1.75;text-decoration:underline;text-underline-offset:3px}
+#chat .mobile-subagent-empty{color:var(--muted);font-size:var(--text-sm)}
 @media(prefers-reduced-motion:reduce){#chat *{transition:none!important}}

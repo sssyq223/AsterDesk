@@ -15,7 +15,13 @@ import {
   SquarePlay,
   Wrench,
 } from "lucide-react";
-import type { BrowserToolAction, SessionTaskAction, ToolAction, getProcessToolAction } from "./tool-display.js";
+import {
+  getBrowserToolAction,
+  getBrowserToolFavicon,
+  getProcessToolAction,
+  getSessionTaskAction,
+  getToolAction,
+} from "./tool-display.js";
 
 /**
  * Single source of truth for transcript tool glyphs: the desktop transcript and
@@ -85,24 +91,20 @@ function SiteGlyph({ favicon, size }: { favicon?: string; size: number }) {
   );
 }
 
-export function ToolActionIcon({
-  action,
-  sessionAction,
-  processAction,
-  browserAction,
-  favicon,
-  size = 15,
-}: {
-  action: ToolAction;
-  sessionAction?: SessionTaskAction | null;
-  processAction?: ReturnType<typeof getProcessToolAction>;
-  /** Browser calls are classified as fetch for summaries, but deserve the
-   * browser glyph so the transcript makes the operation source obvious. */
-  browserAction?: BrowserToolAction | null;
-  favicon?: string;
-  size?: number;
-}) {
-  const glyphSize = size ?? 15;
+type ToolIconSource = {
+  toolName?: string;
+  toolArgs?: unknown;
+  toolResult?: unknown;
+};
+
+export function ToolActionIcon({ tool, size = 15 }: { tool?: ToolIconSource; size?: number }) {
+  // Omit the tool for a generic batch glyph; pass it for a concrete operation.
+  const glyphSize = size;
+  if (!tool) return <Wrench size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+  const { toolName, toolArgs, toolResult } = tool;
+  const action = getToolAction(toolName);
+  const processAction = getProcessToolAction(toolName, toolArgs);
+  const sessionAction = getSessionTaskAction(toolName, toolArgs);
   if (processAction === "start") return <SquarePlay size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
   switch (sessionAction) {
     case "wait":
@@ -114,7 +116,8 @@ export function ToolActionIcon({
     case "accept":
       return <ClipboardCheck size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
   }
-  if (browserAction) return <SiteGlyph favicon={favicon} size={glyphSize} />;
+  const browserAction = getBrowserToolAction(toolName, toolArgs);
+  if (browserAction) return <SiteGlyph favicon={getBrowserToolFavicon(toolResult)} size={glyphSize} />;
   if (action === "run") return <TerminalGlyph size={glyphSize} />;
   const Glyph = ACTION_GLYPHS[action] ?? Wrench;
   return <Glyph size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;

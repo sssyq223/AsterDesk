@@ -147,8 +147,12 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
           } });
           assert.ok(html.includes(`width:${width}px`));
           assert.match(html, /class="tool-row-head is-lifecycle"/);
-          assert.ok(html.includes(`<span class="tool-row-summary">${name}</span>`));
-          assert.match(html, /class="tool-row-agent is-count">1 subagent<\/span>/);
+          if (toolName === "TaskList") {
+            assert.ok(html.includes(`1 subagent: ${name}`), html);
+          } else {
+            assert.ok(html.includes(`<span class="tool-row-summary">${name}</span>`));
+            assert.match(html, /class="tool-row-agent is-count">1 subagent<\/span>/);
+          }
           assert.match(html, /class="tool-row-icon is-subagent"/);
           assert.match(html, /class="tool-row-caret"/);
           assert.match(html, /aria-expanded="false" aria-controls=/);

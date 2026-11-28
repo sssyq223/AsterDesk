@@ -42,6 +42,8 @@ test("collapsed result badges are compact without shrinking paths or expanded to
   assert.ok(padding);
   assert.match(padding, /padding:\s*0 4px/);
   const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
-  assert.match(tokens, /--text-sm:\s*calc\(12px \* var\(--font-scale\)\)/);
+  const typography = readFileSync(new URL("../../../packages/chat-ui/src/typography.css", import.meta.url), "utf8");
+  assert.match(typography, /--typography-sm:\s*12px;/);
+  assert.match(tokens, /--text-sm:\s*calc\(var\(--typography-sm\) \* var\(--font-scale\)\)/);
   assert.match(css, /\.thread-content :is\(\.tool-row-content,[\s\S]*?font-size: var\(--text-base\)/);
 });

@@ -3,7 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { SidebarSection, SidebarSectionHeader, SidebarSectionToggle, SidebarSectionBody, SidebarSessionRow, SidebarSessionButton, SidebarSessionContent, SidebarProjectContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import type { SidebarSnapshot, RacpSession } from "@asterdesk/shared";
+import { sessionStateBadge } from "./session-state";
 import "@asterdesk/chat-ui/sidebar.css";
+import "../../chat-ui/src/typography.css";
 import "./sidebar.css";
 
 type Props = {
@@ -26,8 +28,9 @@ function Sidebar({ snapshot, sessions, selected, onSelect, onDelete }: Props) {
   const matching = (id: string) => { const session = byId.get(id); return session && (!query || (session.title || "未命名会话").toLocaleLowerCase().includes(query.toLocaleLowerCase())); };
   const rows = (ids: string[], nested = false) => ids.filter(matching).map(id => {
     const session = byId.get(id)!;
+    const badge = sessionStateBadge(session);
     return <SidebarSessionRow key={id} className={'thread-item' + (selected === id ? ' active' : '')} data-sidebar-session-row={id}
-      status={['running','waiting_approval','waiting_input','error'].includes(session.status) ? <span className={'mobile-session-state ' + session.status} title={session.status === 'running' ? '运行中' : session.status === 'error' ? '执行失败' : '等待确认'} /> : null}
+      status={badge ? <span className={'mobile-session-state ' + badge.kind} title={badge.label} aria-label={badge.label}>{badge.label}</span> : null}
       actions={<button type="button" className="mobile-row-delete" aria-label={'删除会话 ' + (session.title || '未命名会话')} onClick={() => onDelete(id)}>×</button>}>
       <SidebarSessionButton data-session-id={id} onClick={() => onSelect(id)} aria-current={selected === id ? 'page' : undefined}>
         <SidebarSessionContent icon={nested ? <span className="thread-item-icon-placeholder" aria-hidden /> : <Icon/>} title={<ScrollingThreadTitle title={session.title || '未命名会话'}/>} />
@@ -67,7 +70,13 @@ export function renderSidebar(element: HTMLElement, props: Props) {
   flushSync(() => root.render(<Sidebar {...props}/>));
 }
 
-export { renderTranscript, renderInteractions, clearTranscript } from "./transcript";
+export { renderTranscript, renderInteractions, clearTranscript, getTranscriptClock, updateTranscriptClock, elapsedSeconds } from "./transcript";
+export { renderQueuedPrompts } from "./queued-prompts";
+export { renderThinkingSlider, clearThinkingSlider } from "./thinking-slider";
+export { sessionActivityPreview } from "./session-preview";
+export { orderSessions } from "./session-order";
+export { groupHistoryTurns } from "./history";
+export { createPairingScanner } from "./qr-scan";
 /* The mobile client's own script is a template string, so anything it calls at
    runtime must hang off this bundle's global. Re-export the shared classifier
    instead of the client keeping a private 5-bucket heuristic. */

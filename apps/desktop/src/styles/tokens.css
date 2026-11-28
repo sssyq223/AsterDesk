@@ -408,30 +408,28 @@
    * Match MoldPilot's readable CJK-first default while preserving the
    * platform/system fallbacks and the user-selectable font override.
    */
-  --font-sans: "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", system-ui, sans-serif;
+  --font-sans: var(--typography-sans);
   --font-composer: -apple-system, BlinkMacSystemFont, "Segoe UI", var(--font-sans);
-  --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono",
-    monospace;
+  --font-mono: var(--typography-mono);
 
   /* Type ramp (Codex metrics; "-plus" = half-step between named sizes) */
-  --text-3xs: calc(10.5px * var(--font-scale));
-  --text-2xs: calc(11px * var(--font-scale)); /* alias kept: --text-xs */
-  --text-xs: calc(11px * var(--font-scale));
-  --text-xs-plus: calc(11.5px * var(--font-scale));
-  --text-sm: calc(12px * var(--font-scale));
-  --text-sm-plus: calc(12.5px * var(--font-scale));
-  --text-md: calc(13px * var(--font-scale));
-  --text-md-plus: calc(13.5px * var(--font-scale));
-  --text-base: calc(14px * var(--font-scale));
+  --text-3xs: calc(var(--typography-3xs) * var(--font-scale));
+  --text-2xs: calc(var(--typography-2xs) * var(--font-scale)); /* alias kept: --text-xs */
+  --text-xs: calc(var(--typography-xs) * var(--font-scale));
+  --text-xs-plus: calc(var(--typography-xs-plus) * var(--font-scale));
+  --text-sm: calc(var(--typography-sm) * var(--font-scale));
+  --text-sm-plus: calc(var(--typography-sm-plus) * var(--font-scale));
+  --text-md: calc(var(--typography-md) * var(--font-scale));
+  --text-md-plus: calc(var(--typography-md-plus) * var(--font-scale));
+  --text-base: calc(var(--typography-base) * var(--font-scale));
   /* Shared body-scale icon contract for compact chrome/tool controls. */
   --ds-icon-size-body: var(--text-base);
   --ds-icon-gap: 8px;
-  --text-base-plus: calc(15px * var(--font-scale));
-  --text-lg: calc(16px * var(--font-scale));
-  --text-lg-plus: calc(18px * var(--font-scale));
-  --text-xl: calc(20px * var(--font-scale));
-  --text-2xl: calc(28px * var(--font-scale));
+  --text-base-plus: calc(var(--typography-base-plus) * var(--font-scale));
+  --text-lg: calc(var(--typography-lg) * var(--font-scale));
+  --text-lg-plus: calc(var(--typography-lg-plus) * var(--font-scale));
+  --text-xl: calc(var(--typography-xl) * var(--font-scale));
+  --text-2xl: calc(var(--typography-2xl) * var(--font-scale));
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;

@@ -1,7 +1,7 @@
 import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { MessageFrame } from "@asterdesk/chat-ui/transcript";
+import { MessageFrame, MessageImageRow } from "@asterdesk/chat-ui/transcript";
 import {
   memo,
   useRef,
@@ -155,7 +155,7 @@ export const MessageRow = memo(function MessageRow({
       "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,
       "data-message-image-mime": message.attachments?.find(attachment => attachment.kind === "image")?.mimeType }}
     before={isUser && !editing && imageAttachments.length ? (
-      <div className="message-attachments message-user-images" role="list" aria-label={t("chat.messageAttachments")}>
+      <MessageImageRow aria-label={t("chat.messageAttachments")}>
         {imageAttachments.map((attachment, attachmentIndex) => (
           <MessageAttachmentImage
             key={`${message.id}:attachment:${attachmentIndex}`}
@@ -164,7 +164,7 @@ export const MessageRow = memo(function MessageRow({
             galleryId={`message-${message.id}`}
           />
         ))}
-      </div>
+      </MessageImageRow>
     ) : null}
     showBubble={isUser ? Boolean(editing || message.content || fileAttachments.length) : Boolean(displayed)}
     content={editing && editableUserMessage ? (

@@ -52,6 +52,8 @@ export function RemoteDevicesPage() {
   const [relayPairingLifetime, setRelayPairingLifetime] = useState<RelayPairingDuration>("10m");
   const [relayDeviceLifetime, setRelayDeviceLifetime] = useState<RelayDeviceDuration>("30d");
   const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; qr?: string } | null>(null);
+  const [lanPortInput, setLanPortInput] = useState("");
+  const [lanPortBusy, setLanPortBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
@@ -61,6 +63,8 @@ export function RemoteDevicesPage() {
     try {
       const [nextStatus, nextRelayStatus] = await Promise.all([api.lanRemoteStatus(), api.relayRemoteStatus()]);
       setStatus(nextStatus);
+      const nextPort = nextStatus.port ?? nextStatus.configuredPort;
+      if (nextPort !== undefined) setLanPortInput(String(nextPort));
       setRelayStatus(nextRelayStatus);
       setRelayUrl(nextRelayStatus.relayUrl ?? "");
       if (nextRelayStatus.pairing) {
@@ -146,6 +150,32 @@ export function RemoteDevicesPage() {
       setBusy(false);
     }
   }, [deviceLifetime, pairingLifetime, roles]);
+
+  const configureLanPort = useCallback(async () => {
+    const parsed = Number(lanPortInput.trim());
+    if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+      const message = t("settings.devices.lanPortInvalid");
+      setError(message);
+      showToast(message, { variant: "error" });
+      return;
+    }
+    setLanPortBusy(true);
+    setError(null);
+    try {
+      const next = await api.lanRemoteConfigure({ port: parsed });
+      setStatus(next);
+      setLanPortInput(String(next.port ?? next.configuredPort ?? parsed));
+      if (!next.pairing) setPairing(null);
+      showToast(t("settings.devices.lanPortApplied", { port: next.port ?? parsed }), { variant: "success" });
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      showToast(t("settings.devices.lanPortApplyFailed", { error: message }), { variant: "error" });
+      await refresh();
+    } finally {
+      setLanPortBusy(false);
+    }
+  }, [lanPortInput, refresh, showToast, t]);
 
   const revoke = useCallback(async (device: LanRemoteDeviceSummary) => {
     setRemoving(device.deviceId);
@@ -293,7 +323,51 @@ export function RemoteDevicesPage() {
                 <Badge className="settings-devices-status" tone="warning">{t("settings.devices.notRunning")}</Badge>
               )}
             </div>
-            {!status?.running ? <p className="settings-devices-hint">{t("settings.devices.enableHint")}</p> : null}
+            {!status?.running ? (
+              <p className={status?.error ? "settings-devices-error" : "settings-devices-hint"}>
+                {status?.error ? t("settings.devices.lanStartError", { error: status.error }) : t("settings.devices.enableHint")}
+              </p>
+            ) : null}
+            {status?.running && status.url ? (
+              <SettingsRow
+                title={t("settings.devices.lanAddress")}
+                description={
+                  status.addresses.length > 1
+                    ? `${t("settings.devices.lanAddressDesc")} ${t("settings.devices.lanOtherAddresses", { addresses: status.addresses.slice(1).join(", ") })}`
+                    : t("settings.devices.lanAddressDesc")
+                }
+              >
+                <div className="settings-devices-lan-address">
+                  <code>{status.url}</code>
+                  <Button variant="secondary" type="button" onClick={() => void copy(status.url!)}>
+                    {t("chat.copy")}
+                  </Button>
+                </div>
+              </SettingsRow>
+            ) : null}
+            <SettingsRow title={t("settings.devices.lanPort")} description={t("settings.devices.lanPortDesc")}>
+              <div className="settings-devices-port-control">
+                <input
+                  className="field-input settings-devices-port-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={1024}
+                  max={65535}
+                  value={lanPortInput}
+                  placeholder="18765"
+                  aria-label={t("settings.devices.lanPort")}
+                  onChange={(event) => setLanPortInput(event.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={lanPortBusy || !lanPortInput.trim()}
+                  onClick={() => void configureLanPort()}
+                >
+                  {lanPortBusy ? t("settings.devices.applyingLanPort") : t("settings.devices.applyLanPort")}
+                </Button>
+              </div>
+            </SettingsRow>
           </SettingsCard>
 
           <SettingsCard title={t("settings.devices.generateQr")}>

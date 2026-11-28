@@ -35,6 +35,9 @@ import {
   RACP_DEFAULT_LIMITS,
   RACP_DEFAULT_POLICY,
   applyMessageUpdate,
+  providerReconnectState,
+  providerWaitingState,
+  providerOutputClearsReconnect,
   deltaStreamPayloadFits,
   effectiveRemotePermissionMode,
   racpKindForAgentEvent,
@@ -43,6 +46,7 @@ import {
 
 import { ApprovalBroker, type ApprovalPort } from "./approvals.js";
 import { racpError } from "./errors.js";
+import { sessionActivity } from "./session-activity.js";
 import { EventHub, type SubscribeParams, type SubscribeResult, type SubscriptionSink } from "./event-log.js";
 import {
   MemoryQueueStore,
@@ -133,7 +137,10 @@ type TurnRecord = RacpTurn & {
 };
 
 type SessionState = {
+  activity?: RacpSession["activity"];
   contextUsage?: RacpSessionSnapshot["contextUsage"];
+  providerReconnect?: RacpSessionSnapshot["providerReconnect"];
+  providerWaiting?: RacpSessionSnapshot["providerWaiting"];
   id: string;
   revision: number;
   status: RacpSessionStatus;
@@ -144,6 +151,8 @@ type SessionState = {
   closedPlanIds: Set<string>;
   permissionMode: RacpPermissionMode;
   activeTurnId?: string;
+  lastTurnStartedAt?: string;
+  lastTurnStatus?: RacpSession["lastTurnStatus"];
   turns: Map<string, TurnRecord>;
   activeItems: Map<string, RacpItemSummary>;
   pendingInputs: Map<string, { request: RacpInputRequest; original: AskToolRequest }>;
@@ -275,11 +284,36 @@ export class AgentHost {
       agentName: envelope.agentName,
     };
 
+    const previousActivity = this.catalogueActivity(state);
+    if (!envelope.parentToolCallId && (!turnId || !state.activeTurnId || turnId === state.activeTurnId)) {
+      if (event.type === "status") {
+        const running = event.status.isRunning && !!state.activeTurnId;
+        state.providerReconnect = running ? providerReconnectState(event.status.activity) : undefined;
+        state.providerWaiting = running ? providerWaitingState(event.status.activity) ?? undefined : undefined;
+      }
+      else if (event.type === "agent_start" ||
+        (state.providerReconnect && providerOutputClearsReconnect(event, state.providerReconnect.since, envelope.ts))) {
+        state.providerReconnect = undefined;
+      }
+    }
+    if (!envelope.parentToolCallId && (!turnId || !state.activeTurnId || turnId === state.activeTurnId) &&
+      (event.type === "agent_start" || (state.providerWaiting && providerOutputClearsReconnect(event, state.providerWaiting.since, envelope.ts)))) state.providerWaiting = undefined;
+    if (event.type !== "agent_start" || !envelope.parentToolCallId) {
+      state.activity = sessionActivity(state.activity, event,
+        event.type === "message_update" ? state.activeItems.get(event.message.id)?.content as UiMessage | undefined : undefined);
+    }
+    const activity = this.catalogueActivity(state);
+    if (JSON.stringify(previousActivity) !== JSON.stringify(activity)) this.hub.publish({
+      scope: "host", sessionId: state.id, revision: state.revision, kind: "session.activity",
+      payload: { sessionId: state.id, activity: activity ?? null },
+    });
     switch (event.type) {
       case "agent_start": {
         const turn = this.ensureTurn(state, turnId ?? envelope.turnId ?? this.ids.next("turn"));
         turn.status = "running";
         turn.startedAt = turn.startedAt ?? new Date(envelope.ts).toISOString();
+        if (!envelope.parentToolCallId) state.lastTurnStartedAt = turn.startedAt;
+        if (!envelope.parentToolCallId) state.lastTurnStatus = undefined;
         state.activeTurnId = turn.id;
         state.status = "running";
         this.emit(state, mapping.kind, { event }, { ...meta2, turnId: turn.id });
@@ -352,7 +386,13 @@ export class AgentHost {
       case "tool_end":
       case "compaction_end": {
         const item = this.itemFromEvent(event, envelope, turnId, "completed", mapping.itemType!);
-        state.activeItems.delete(item.id);
+        if (event.type === "compaction_end") {
+          for (const [id, active] of state.activeItems) {
+            const content = active.content as { reason?: string; progress?: { id: string } };
+            if (active.itemType === "compaction" && active.turnId === (turnId ?? "") && content.reason === event.reason &&
+                (!event.progress?.id || !content.progress?.id || content.progress.id === event.progress.id)) state.activeItems.delete(id);
+          }
+        } else state.activeItems.delete(item.id);
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId: item.id, event }, meta2);
         // A manual compaction occupies the runtime without a turn; let the
         // queue run once it ends.
@@ -897,16 +937,24 @@ export class AgentHost {
 
   async history(
     principal: Principal,
-    params: { sessionId: string; beforeItemId?: string; limit?: number },
-  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; revision: number }> {
+    params: { sessionId: string; beforeItemId?: string; beforeCursor?: string; limit?: number },
+  ): Promise<Awaited<ReturnType<SessionPort["history"]>> & { revision: number }> {
     this.requireRole(principal, "session/history");
     const state = this.state(params.sessionId);
     const limit = Math.max(1, Math.min(params.limit ?? 100, 200));
     const page = await this.sessions.history(params.sessionId, {
       limit,
       ...(params.beforeItemId ? { beforeItemId: params.beforeItemId } : {}),
+      ...(params.beforeCursor ? { beforeCursor: params.beforeCursor } : {}),
     });
     return { ...page, revision: state.revision };
+  }
+
+  async readMessageChunk(principal: Principal, params: { sessionId: string; messageId: string; offset?: number; limit?: number }): Promise<{ text: string; nextOffset?: number }> {
+    this.requireRole(principal, "session/message/read");
+    await this.requireSession(params.sessionId);
+    if (!this.sessions.readMessageChunk) throw racpError("CAPABILITY_UNAVAILABLE", "message details are unavailable");
+    return this.sessions.readMessageChunk(params.sessionId, params.messageId, params.offset ?? 0, Math.min(params.limit ?? 16_384, 16_384));
   }
 
   async snapshot(sessionId: string, summary?: SessionSummary): Promise<RacpSessionSnapshot> {
@@ -918,12 +966,16 @@ export class AgentHost {
       session: this.toRacpSession(resolved, state),
       ...(activeTurn ? { activeTurn: this.toRacpTurn(state, activeTurn) } : {}),
       queuedTurns: this.queue.list(sessionId).map((record) => this.toRacpTurn(state, this.ensureTurn(state, record.id))),
+      ...(state.providerReconnect ? { providerReconnect: state.providerReconnect } : {}),
+      ...(state.providerWaiting ? { providerWaiting: state.providerWaiting } : {}),
       ...((page.contextUsage || state.contextUsage) ? { contextUsage: { ...page.contextUsage, ...state.contextUsage } } : {}),
       items: page.items,
       activeItems: [...state.activeItems.values()],
       pendingApprovals: this.approvals.list(sessionId),
       pendingInputs: [...state.pendingInputs.values()].map((entry) => entry.request),
       hasMoreHistory: page.hasMore,
+      ...(page.nextCursor ? { historyCursor: page.nextCursor } : {}),
+      ...(page.historyTurns ? { historyTurns: page.historyTurns } : {}),
       cursor: this.hub.stream(sessionId).cursor(),
       revision: state.revision,
       generatedAt: new Date(this.clock.now()).toISOString(),
@@ -1061,7 +1113,11 @@ export class AgentHost {
       state.activeTurnId = undefined;
     }
     state.activeItems.clear();
+    state.providerReconnect = undefined;
+    state.providerWaiting = undefined;
     state.status = "idle";
+    state.lastTurnStatus = outcome.status === "completed" || outcome.status === "failed" ||
+      outcome.status === "canceled" || outcome.status === "interrupted" ? outcome.status : undefined;
     for (const closed of this.approvals.cancelForSession(state.id, state.revision + 1)) {
       this.emit(state, "approval.resolved", closed, outcome.meta);
     }
@@ -1075,9 +1131,14 @@ export class AgentHost {
   }
 
   private notifyQueue(sessionId: string, dispatch?: AgentQueueChangedEvent["dispatch"]): void {
-    if (!this.onQueueChange) return;
+    const state = this.state(sessionId);
+    // Desktop IPC mutations must reach the selected remote session as well.
+    this.emit(state, "session.changed", {
+      sessionId,
+      queuedTurns: this.queuedTurns(sessionId).map(({ queuedInput: _input, ...turn }) => turn),
+    }, {});
     try {
-      this.onQueueChange(sessionId, this.queueEntries(sessionId), dispatch);
+      this.onQueueChange?.(sessionId, this.queueEntries(sessionId), dispatch);
     } catch {
       // A listener failure must not affect the queue.
     }
@@ -1129,6 +1190,8 @@ export class AgentHost {
           if (!isActive(turn.status)) turn.status = "running";
           turn.queuePosition = undefined;
           turn.startedAt = turn.startedAt ?? new Date(this.clock.now()).toISOString();
+          state.lastTurnStartedAt = turn.startedAt;
+          state.lastTurnStatus = undefined;
           state.activeTurnId = turn.id;
           state.status = "running";
           this.renumberQueue(state);
@@ -1353,7 +1416,7 @@ export class AgentHost {
         break;
       case "compaction_start":
         id = `compaction:${turnId ?? envelope.ts}`;
-        content = { reason: event.reason };
+        content = { reason: event.reason, background: event.background === true, progress: event.progress };
         break;
       case "compaction_end":
         id = event.mark?.id ?? `compaction:${turnId ?? envelope.ts}`;
@@ -1397,6 +1460,12 @@ export class AgentHost {
     };
   }
 
+  private catalogueActivity(state: SessionState): RacpSession["activity"] {
+    if (state.providerReconnect) return { kind: "provider", phase: "retrying", ...state.providerReconnect };
+    if (state.providerWaiting) return { kind: "provider", phase: "waiting-model", ...state.providerWaiting };
+    return state.activity;
+  }
+
   private toRacpSession(summary: SessionSummary, state: SessionState): RacpSession {
     return {
       id: summary.id,
@@ -1415,6 +1484,9 @@ export class AgentHost {
       revision: state.revision,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
+      ...(state.lastTurnStartedAt ? { lastTurnStartedAt: state.lastTurnStartedAt } : {}),
+      ...(state.lastTurnStatus ? { lastTurnStatus: state.lastTurnStatus } : {}),
+      ...(this.catalogueActivity(state) ? { activity: this.catalogueActivity(state) } : {}),
     };
   }
 
@@ -1422,9 +1494,11 @@ export class AgentHost {
     const position = turn.status === "queued" ? this.queue.position(state.id, turn.id) : undefined;
     const queued = this.queue.find(turn.id);
     const sessionMessageId = turn.sessionMessageId ?? queued?.sessionMessageId;
+    const idempotencyKey = turn.idempotencyKey ?? queued?.idempotencyKey;
     return {
       id: turn.id,
       sessionId: turn.sessionId,
+      historyTurnId: turn.runtimeTurnId ?? turn.id,
       status: turn.status,
       admission: turn.admission,
       ...(position ? { queuePosition: position } : {}),
@@ -1433,7 +1507,7 @@ export class AgentHost {
         queuedInput: { text: queued.content, attachmentNames: (queued.attachments ?? []).map((attachment) => attachment.name) },
       } : {}),
       effectivePermissionMode: turn.effectivePermissionMode,
-      ...(turn.idempotencyKey ? { idempotencyKey: turn.idempotencyKey } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(turn.startedAt ? { startedAt: turn.startedAt } : {}),
       ...(turn.endedAt ? { endedAt: turn.endedAt } : {}),
       ...(turn.error ? { error: turn.error } : {}),

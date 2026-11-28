@@ -1,6 +1,7 @@
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
 import { IPC } from "@asterdesk/shared";
 import { createRemoteAttachmentPreviews } from "./remote-attachment-previews";
+import { installMobilePerformanceDiagnostics, measureMobileOperation } from "./mobile-performance-diagnostics";
 import type { AppSettings, ModelBinding, PromptEnhancementRequest, PromptEnhancementResponse, RacpModelSummary } from "@asterdesk/shared";
 
 import { readSidebarSnapshot } from "./sidebar-snapshot";
@@ -40,20 +41,34 @@ export async function listRemoteModels(bridge: AgentHostBridge): Promise<RacpMod
 }
 
 export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: string) => Promise<boolean>) {
+  void installMobilePerformanceDiagnostics().catch(() => undefined);
+  const measuredHosts = new WeakMap<HostRpc, HostRpc>();
+  const getHost = (): HostRpc | null => {
+    const host = bridge.getHost();
+    if (!host) return null;
+    const existing = measuredHosts.get(host);
+    if (existing) return existing;
+    const measured: HostRpc = { call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> {
+      return measureMobileOperation(method, () => host.call<T>(method, params), typeof params?.id === "string" ? params.id : undefined);
+    } };
+    measuredHosts.set(host, measured);
+    return measured;
+  };
   return {
     ...createHostOperations({
-      getHost: bridge.getHost as () => HostRpc | null,
+      getHost,
       runtime: {
         isBusy: bridge.isSessionBusy ?? (() => false),
         compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
       },
+      retryNow: (sessionId) => bridge.invoke(IPC.invoke.agentRetryNow, [{ sessionId }]) as Promise<{ requested: boolean }>,
       removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
       revokeDevice,
     }),
     attachmentPreviews: createRemoteAttachmentPreviews({
-      getHost: bridge.getHost as () => HostRpc | null,
-      readImage: input => bridge.invoke(IPC.invoke.fsReadImageDataUrl, [input]) as Promise<{kind: string; dataUrl?: string}>,
-      resize: async dataUrl => {
+      getHost,
+      readImage: input => measureMobileOperation("attachment.read", () => bridge.invoke(IPC.invoke.fsReadImageDataUrl, [input]) as Promise<{kind: string; dataUrl?: string}>),
+      resize: dataUrl => measureMobileOperation("attachment.resize", async () => {
         const { nativeImage } = await import("electron");
         const image = nativeImage.createFromDataURL(dataUrl);
         if (image.isEmpty()) throw new Error("Image could not be decoded");
@@ -65,7 +80,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
           if (preview.length <= 192 * 1024) return preview;
         }
         throw new Error("Image preview exceeds size limit");
-      },
+      }),
     }),
     sidebar: { get: readSidebarSnapshot },
     models: { list: () => listRemoteModels(bridge) },

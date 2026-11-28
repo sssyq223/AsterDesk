@@ -115,7 +115,7 @@ test("sidebar header retains branding and exposes search notifications and colla
 });
 
 test("work panel collapse control is the viewport-fixed shell toggle", () => {
-  assert.match(appSource, /className="app-work-panel-toggle no-drag"/);
+  assert.match(appSource, /"app-work-panel-toggle no-drag"/);
   assert.match(appSource, /collapseWorkPanel\(\)/);
   assert.doesNotMatch(panelSource, /onCollapse/);
   assert.doesNotMatch(panelSource, /work-panel-toolbar-collapse/);

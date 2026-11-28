@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {register} from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import * as sharedQueue from '@asterdesk/chat-ui/transcript';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const queue=await import('../src/lib/queued-prompts.ts');
 const source=readFileSync(new URL('../src/features/chat/composer/ComposerStatus.tsx',import.meta.url),'utf8');
@@ -13,9 +14,18 @@ function fixture(items=[row('a'),row('b'),row('c')]){
  let release;const promise=new Promise(resolve=>release=resolve);
  const react={useRef:value=>{const index=cursor++;return hooks[index]??(hooks[index]={current:value});},useState:initial=>{const index=cursor++;if(!(index in hooks))hooks[index]=initial;return [hooks[index],v=>{hooks[index]=typeof v==='function'?v(hooks[index]):v;}];},useMemo:f=>f(),useEffect:()=>{}};
  const jsx=(type,props,key)=>({type,props,key});const exports={};
- new Function('require','exports',compiled)(id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id.endsWith('/queued-prompts')?queue:{},exports);
+ new Function('require','exports',compiled)(id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id.endsWith('/queued-prompts')?queue:id==='@asterdesk/chat-ui/transcript'?sharedQueue:{},exports);
  const props={t:key=>key,queuedPrompts:items,queuePaused:false,droppedDirectories:[],moveQueuedPrompt:(...args)=>{calls.push(args);return promise;}};
- const walk=node=>!node?[]:Array.isArray(node)?node.flatMap(walk):typeof node==='object'?[node,...walk(node.props?.children)]:[];
+ const walk=node=>{
+  if (!node) return [];
+  if (Array.isArray(node)) return node.flatMap(walk);
+  if (typeof node!=='object') return [];
+  if (node.type===sharedQueue.QueuedPromptList || node.type===sharedQueue.QueuedPromptRow) {
+   const rendered=node.type(node.props);
+   return [{...rendered,key:node.key},...walk(rendered.props.children)];
+  }
+  return [node,...walk(node.props?.children)];
+ };
  const render=()=>{cursor=0;tree=exports.ComposerStatus(props);return tree;};render();
  const all=()=>walk(tree),list=()=>all().find(n=>n.props?.role==='list'),rows=()=>all().filter(n=>n.props?.['data-testid']==='queued-prompt');
  const item=id=>rows().find(n=>n.key===id);

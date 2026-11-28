@@ -80,6 +80,7 @@ const TurnStartParams = Type.Object({
 const HistoryParams = Type.Object({
   sessionId: Type.String({ minLength: 1 }),
   beforeItemId: Type.Optional(Type.String()),
+  beforeCursor: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
   limit: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 const SessionCreateParams = Type.Object({
@@ -241,6 +242,15 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const input = check(HistoryParams, params);
     return context.agentHost.history(context.principal, input);
   });
+  handlers.set("session/message/read", async (context, params) => {
+    const input = check(Type.Object({
+      sessionId: Type.String({ minLength: 1 }),
+      messageId: Type.String({ minLength: 1 }),
+      offset: Type.Optional(Type.Integer({ minimum: 0 })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 16_384 })),
+    }, { additionalProperties: false }), params);
+    return context.agentHost.readMessageChunk(context.principal, input);
+  });
 
   handlers.set("events/subscribe", async (context, params) => {
     const input = check(SubscribeParams, params);
@@ -333,6 +343,10 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     turn: await context.agentHost.prioritizeTurn(context.principal, check(TurnIdParams, params).turnId),
   }));
 
+  handlers.set("turn/send-now", async (context, params) => {
+    const input = check(Type.Object({ turnId: Type.String({ minLength: 1 }), expectedTurnId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])) }, { additionalProperties: false }), params);
+    return { turn: await context.agentHost.sendQueuedNow(context.principal, input.turnId, input.expectedTurnId) };
+  });
   handlers.set("prompt/enhance", async (context, params) => {
     if (!context.operations.prompts) throw new RacpError("CAPABILITY_UNAVAILABLE", "prompt enhancement is not offered by this Host");
     return context.operations.prompts.enhance(check(PromptEnhanceParams, params));
@@ -398,6 +412,12 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   handlers.set("session/compact", async (context, params) => {
     const input = check(SessionIdParams, params);
     return context.operations.sessions.compact(input.sessionId);
+  });
+  handlers.set("session/retry-now", async (context, params) => {
+    const input = check(SessionIdParams, params);
+    const sessions = context.operations.sessions;
+    if (!sessions.retryNow) throw new RacpError("CAPABILITY_UNAVAILABLE", "immediate retry is not offered by this Host");
+    return sessions.retryNow(input.sessionId);
   });
 
   handlers.set("workspace/list", async (context, params) => {

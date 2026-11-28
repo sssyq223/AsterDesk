@@ -1,11 +1,22 @@
+export { ProviderReconnectView } from "./provider-reconnect.js";
 import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
 export { ToolActionIcon } from "./tool-action-icon.js";
+export { QueuedPromptList, QueuedPromptRow, QueuedPromptActionIcon } from "./queued-prompts.js";
 export * from "./tool-display.js";
+export { ThinkingPreview, latestThinkingPreviewLine } from "./thinking-preview.js";
+export { ThinkingRowView } from "./thinking-row.js";
+export * from "./subagent-topology.js";
+export { SubagentTopologyView } from "./subagent-topology-view.js";
+export { isToolRunning, type ToolLifecycle } from "./tool-lifecycle.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
+/** Sent images occupy their own row above the text bubble on every host. */
+export function MessageImageRow({ children, ...props }: ComponentPropsWithRef<"div">) {
+ return <div {...props} className="message-attachments message-user-images" role="list">{children}</div>;
+}
 /** Desktop DOM is authoritative. Slots preserve native rendering/menus without platform imports. */
 export function MessageFrame({ rowProps, bubbleProps, showBubble = true, content, actions, before }: {
  rowProps: DivProps; bubbleProps?: DivProps; showBubble?: boolean; content: ReactNode; actions?: ReactNode; before?: ReactNode;

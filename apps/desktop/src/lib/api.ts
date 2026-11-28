@@ -124,6 +124,7 @@ import type {
   TrustedExtensionUiPrompt,
   TrustedExtensionUiPromptResponse,
   LanRemoteStatus,
+  LanRemoteConfigureRequest,
   LanRemoteIssuePairingRequest,
   LanRemotePairing,
   LanRemoteDeviceSummary,
@@ -711,6 +712,8 @@ export const api = {
   setDataDir: (path: string) =>
     invoke<{ path: string; restartRequired: boolean }>(IPC.invoke.dataDirSet, { path }),
   lanRemoteStatus: () => invoke<LanRemoteStatus>(IPC.invoke.lanRemoteStatus),
+  lanRemoteConfigure: (input: LanRemoteConfigureRequest) =>
+    invoke<LanRemoteStatus>(IPC.invoke.lanRemoteConfigure, input),
   lanRemoteIssuePairing: (input: LanRemoteIssuePairingRequest) =>
     invoke<LanRemotePairing>(IPC.invoke.lanRemoteIssuePairing, input),
   lanRemoteDevices: () =>

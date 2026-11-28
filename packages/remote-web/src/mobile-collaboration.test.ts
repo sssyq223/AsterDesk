@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { groupHistoryTurns } from "../browser/history";
 import { mobileClientHtml } from "./mobile-client";
+import { connectionHarness } from "./test-support/mobile-connection-harness";
 
 // Execute the actual shipped browser functions, with only DOM/transport boundaries replaced.
 const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" }).match(/<script>([\s\S]*)<\/script>/)![1];
@@ -57,7 +59,7 @@ describe("shared mobile collaboration presentation", () => {
   }
 
   it("history and live events retain the same provenance and replay without duplicate messages", () => {
-    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(),hasMoreHistory=false; ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
+    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(),hasMoreHistory=false,queuedTurns=[],activeTurnId=null,beginSubmittedReading=()=>{throw Error('A session callback must not move the reading position')}; ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
     const message = { id: "callback", role: "user", content: JSON.stringify(report), sessionMessage: origin };
     const history = api.normalizeItem({ id: message.id, itemType: "user_message", content: message });
     api.upsertMessage(history);
@@ -71,20 +73,26 @@ describe("shared mobile collaboration presentation", () => {
 
   it("only human queued turns receive reorder/cancel controls", () => {
     const root = new Element();
-    const render = new Function("document", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(documentStub, () => root);
+    let items: { id: string; summary: string; bindDrag(): void; onEdit(): void; onRemove(): void; onSendNow(): void }[] = [];
+    const sidebar = { renderQueuedPrompts: (_root: unknown, props: { items: typeof items }) => { items = props.items; } };
+    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},sendQueuedTurnNow=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
     render([{ id: "c", sessionMessageId: "callback", queuePosition: 1 }]);
-    expect(root.hidden).toBe(true); expect(root.children).toHaveLength(0);
+    expect(root.hidden).toBe(true);
+    expect(items).toHaveLength(0);
     render([{ id: "c", sessionMessageId: "callback" }, { id: "u", queuePosition: 2 }]);
-    expect(root.children).toHaveLength(1); expect(root.querySelectorAll("button")).toHaveLength(3);
-    expect(root.querySelectorAll("button").map(button=>button.textContent)).toEqual(["⠿", "编辑", "取消"]);
-    expect(root.querySelector(".queue-copy")?.textContent).toBe("[附件] 消息");
+    expect(root.hidden).toBe(false);
+    expect(items).toEqual([{ id: "u", summary: "[附件] 消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function), onSendNow: expect.any(Function) }]);
+    expect(typeof items[0].onSendNow).toBe("function");
   });
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
     let props: any;const notices: string[]=[];
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
-      const $=()=>chat,viewportNearBottom=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
+      const historyPaging={error:false},readMobileMessageChunk=()=>{};
+      let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{},syncHeaderState=()=>{};
+      const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
+      ${section("function positionCompactionMessages(", "function recordCompaction(")}
       ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
     render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
   });
@@ -120,21 +128,231 @@ describe("remote confirmation transport", () => {
   });
 });
 
-function selectionHarness(transport: (method: string, params: any) => Promise<any>) {
+function selectionHarness(transport: (method: string, params: any) => Promise<any>, mode: "lan" | "relay" = "lan") {
+  const source = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }).match(/<script>([\s\S]*)<\/script>/)![1];
   const nodes = new Map<string, Element>();
   const query = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   query("#sideAskOverlay").hidden = true;
-  return new Function("document", "$", "transport", `${presentation()};${normalizers};
-    const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+  return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
+    const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+    let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
+    const window={scrollBy:()=>{}},requestAnimationFrame=callback=>callback();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
-    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
-    const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
+    ${section('function recordCompaction(', 'function startCompaction(', source)}
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
-    ${section("async function selectSession(", "function projectLabelFor(")}
-    return {selectSession,live:m=>upsertMessage(normalizeMessage(m)),state:()=>({currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions})};`)(documentStub, query, transport);
+    const call=(method,params)=>rpc(ws,method,params);
+    const trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},clearInterval=()=>{};
+    ${section("function envelopeTime(", "function updateElapsed(", source)}
+    ${section("function positionCompactionMessages(", "function startCompaction(", source)}
+    ${section("const submittedPrompts=", "function updateQueuedTurn(", source)}
+    ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
+    ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
+    ${section("async function selectSession(", "function projectLabelFor(", source)}
+    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
+function deferred<T = any>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe("mobile session entry", () => {
+  for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: restores compaction progress from attach status without an active item`, async () => {
+      const api=selectionHarness(async method=>method==='session/attach'?{
+        session:{id:'s',status:'running'},status:{compactionProgress:{id:'recovered',throughMessageId:'a',phase:'running',attempt:1}},
+        snapshot:{activeTurn:{id:'turn-s',status:'running',startedAt:'2026-09-10T00:00:00Z'},items:[{id:'a',itemType:'message',content:{role:'assistant',content:'before'}}],activeItems:[]}
+      }:{items:[],hasMore:false},mode);
+      await api.selectSession({id:'s'});
+      expect(api.state().turnState).toMatchObject({active:true,activity:'compaction',status:'正在压缩上下文…',startedAt:Date.parse('2026-09-10T00:00:00Z')});
+      expect([...api.state().transcript.values()].filter(row=>row.role==='compaction')).toMatchObject([{id:'compaction-recovered',status:'streaming',throughMessageId:'a'}]);
+    });
+    it(`${mode}: restores foreground compaction and ignores background preparation`, async () => {
+      for (const background of [false, true]) {
+        const api = selectionHarness(async method => method === "session/attach" ? {
+          session: { id: "s", status: "idle" }, snapshot: { activeItems: [{ id: "compacting", itemType: "compaction", status: "streaming", turnId: "", createdAt: "2026-09-10T00:00:00Z", content: { reason: "manual", background, progress: { id: "attempt", throughMessageId: "before" } } }] },
+        } : { subscriptionId: "sub" }, mode);
+        await api.selectSession({ id: "s" });
+        expect(api.state().turnState.active).toBe(!background);
+        if (!background) expect(api.state().turnState).toMatchObject({ status: "正在压缩上下文…", activity: "compaction" });
+        const rows = [...api.state().transcript.values()].filter((message: any) => message.role === "compaction");
+        expect(rows).toHaveLength(background ? 0 : 1);
+        if (!background) expect(rows[0]).toMatchObject({ id: "compaction-attempt", status: "streaming", throughMessageId: "before" });
+      }
+      const done = selectionHarness(async method => method === "session/attach" ? { session: { id: "s", status: "idle" }, snapshot: { activeItems: [] } } : { subscriptionId: "sub" }, mode);
+      await done.selectSession({ id: "s" }); expect(done.state().turnState.active).toBe(false);
+    });
+    it(`${mode}: keeps an active turn running during background compaction`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? {
+        session: { id: "s", status: "running" }, snapshot: { activeTurn: { id: "t", status: "running", startedAt: "2026-09-10T00:00:00Z" }, activeItems: [{ id: "preparing", itemType: "compaction", content: { background: true } }] },
+      } : { subscriptionId: "sub" }, mode);
+      await api.selectSession({ id: "s" });
+      expect(api.state().turnState).toMatchObject({ active: true, status: "正在工作", activity: "turn" });
+    });
+    it(`${mode}: opens immediately and shares repeated clicks while loading`, async () => {
+      const attach = deferred(); let requests = 0;
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") { requests++; return attach.promise; }
+        return { subscriptionId: "sub" };
+      }, mode);
+      const first = api.selectSession({ id: "s", title: "Title" });
+      expect(api.state().view).toBe("chat");
+      expect(api.node("#chat").textContent).toBe("正在加载历史对话…");
+      expect(api.node("#sessionTitle").textContent).toBe("Title");
+      const again = api.selectSession({ id: "s" });
+      expect(requests).toBe(1);
+      api.navigate("settings");
+      attach.resolve({ session: { id: "s" }, snapshot: {} });
+      await Promise.all([first, again]);
+      expect(api.state().view).toBe("settings");
+      expect(api.state().currentSubscription).toBe("sub");
+    });
+    it(`${mode}: background restoration preserves the selected page`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? { snapshot: {} } : { subscriptionId: "sub" }, mode);
+      api.navigate("settings");
+      await api.selectSession({ id: "s" }, null, { openView: false });
+      expect(api.state().view).toBe("settings");
+    });
+    it(`${mode}: disconnect during loading shows the error after invalidating the selection`, async () => {
+      let reject!: (reason: Error) => void;
+      const attach = new Promise((_, fail) => { reject = fail; });
+      const api = selectionHarness(async () => attach, mode);
+      const loading = api.selectSession({ id: "s" });
+      api.disconnect(); reject(new Error("closed")); await loading;
+      expect(api.state().view).toBe("chat");
+      expect(api.node("#chat").textContent).toBe("closed");
+      expect(api.node("#chat").children.at(-1).textContent).toBe("重试");
+    });
+    it(`${mode}: a late subscription from a previous selection is released`, async () => {
+      const subscription = deferred(), started = deferred(); const released: string[] = [];
+      const api = selectionHarness(async (method, params) => {
+        if (method === "session/attach") return { snapshot: {} };
+        if (method === "events/subscribe" && params.sessionId === "old") { started.resolve(null); return subscription.promise; }
+        if (method === "events/unsubscribe") released.push(params.subscriptionId);
+        return { subscriptionId: "new-sub" };
+      }, mode);
+      const old = api.selectSession({ id: "old" }); await started.promise;
+      await api.selectSession({ id: "new" });
+      subscription.resolve({ subscriptionId: "old-sub" }); await old;
+      expect(released).toContain("old-sub");
+      expect(api.state().currentSubscription).toBe("new-sub");
+      expect(api.state().currentSession).toBe("new");
+    });
+    it(`${mode}: pending older history never blocks the snapshot, composer or live updates`, async () => {
+      const older = deferred(), requested = deferred();
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") return { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Snapshot" } }], hasMoreHistory: true } };
+        if (method === "session/history") { requested.resolve(null); return older.promise; }
+        return { subscriptionId: "sub" };
+      }, mode);
+      await api.selectSession({ id: "s" }); const pending=api.loadOlderHistory(); await requested.promise;
+      expect(api.state().currentSubscription).toBe("sub");
+      expect(api.state().transcript.has("a")).toBe(true);
+      expect(api.node("#composer").hidden).toBe(false);
+      expect(api.state().loadingHistory).toBe(true);
+      api.live({ id: "a", role: "assistant", text: "Fresh stream", status: "streaming" });
+      older.resolve({ items: [{ id: "u", itemType: "message", content: { role: "user", content: "Question" } }], hasMore: false });
+      await pending;
+      expect(api.state().transcript.get("u").role).toBe("user");
+      expect(api.state().transcript.get("a").text).toBe("Fresh stream");
+    });
+    it(`${mode}: failed older history keeps the displayed conversation usable`, async () => {
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") return { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Snapshot" } }], hasMoreHistory: true } };
+        if (method === "session/history") throw new Error("offline");
+        return { subscriptionId: "sub" };
+      }, mode);
+      await api.selectSession({ id: "s" });
+      await api.loadOlderHistory();
+      expect(api.node("#composer").hidden).toBe(false);
+      expect(api.state().transcript.has("a")).toBe(true);
+      expect(api.state().currentSubscription).toBe("sub");
+      expect(api.state().hasMoreHistory).toBe(true);
+      expect(api.state().historyLoadError).toBe(true);
+      expect(api.state().toasts).toEqual([]);
+    });
+    it(`${mode}: late older history cannot replace another session`, async () => {
+      const older = deferred(), requested = deferred();
+      const api = selectionHarness(async (method, params) => {
+        if (method === "session/attach") return params.sessionId === "old" ? { snapshot: { items: [{ id: "a", itemType: "message", content: { role: "assistant", content: "Old answer" } }], hasMoreHistory: true } } : { snapshot: { items: [{ id: "new-u", itemType: "message", content: { role: "user", content: "New question" } }] } };
+        if (method === "session/history") { requested.resolve(null); return older.promise; }
+        return { subscriptionId: params.sessionId };
+      }, mode);
+      await api.selectSession({ id: "old" }); const pending=api.loadOlderHistory(); await requested.promise;
+      await api.selectSession({ id: "new" });
+      older.resolve({ items: [{ id: "old-u", itemType: "message", content: { role: "user", content: "Old question" } }], hasMore: false });
+      await pending;
+      expect(api.state().currentSession).toBe("new");
+      expect([...api.state().transcript.keys()]).toEqual(["new-u"]);
+      expect(api.state().loadingHistory).toBe(false);
+    });
+    for (const failedMethod of ["session/attach", "events/subscribe"]) {
+      it(`${mode}: ${failedMethod} failure is visible and can be retried`, async () => {
+        let failed = true, attempts = 0;
+        const api = selectionHarness(async (method) => {
+          if (method === "session/attach") attempts++;
+          if (method === failedMethod && failed) throw new Error("offline");
+          if (method === "session/attach") return { snapshot: { items: [{ id: "a", role: "assistant" }], hasMoreHistory: true } };
+          if (method === "session/history") return { items: [{ id: "u", role: "user" }], hasMore: false };
+          return { subscriptionId: "sub" };
+        }, mode);
+        await api.selectSession({ id: "s" });
+        expect(api.state().view).toBe("chat");
+        expect(api.node("#chat").textContent).toBe("offline");
+        const retry = api.node("#chat").children.at(-1);
+        expect(retry.textContent).toBe("重试");
+        failed = false; retry.onclick();
+        await api.selectSession({ id: "s" });
+        expect(attempts).toBe(2);
+        expect(api.state().currentSubscription).toBe("sub");
+      });
+    }
+  }
+});
+
 describe("snapshot and subscription recovery", () => {
+  it("restores ordinary waiting from attach and clears it on a session switch", async () => {
+    const api = selectionHarness(async (method, params) => method === 'session/attach'
+      ? {session:{id:params.sessionId,status:params.sessionId==='s'?'running':'idle'},snapshot:params.sessionId==='s'?{activeTurn:{id:'t',status:'running',startedAt:'2026-01-01T00:00:00.000Z'},providerWaiting:{since:1000}}: {}}
+      : {subscriptionId:params.sessionId});
+    await api.selectSession({id:'s'});
+    expect(api.state().turnState.providerWaiting).toEqual({since:1000});
+    expect(api.state().turnState.providerReconnect).toBeUndefined();
+    await api.selectSession({id:'other'});
+    expect(api.state().turnState.providerWaiting).toBeUndefined();
+  });
+  it("restores a provider reconnect from the attach snapshot and clears it when switching sessions", async () => {
+    const reconnect = {attempt:2,since:1000};
+    const api = selectionHarness(async (method, params) => method === 'session/attach'
+      ? {session:{id:params.sessionId,status:params.sessionId==='s'?'running':'idle'},snapshot:params.sessionId==='s'?{activeTurn:{id:'t',status:'running',startedAt:'2026-01-01T00:00:00.000Z'},providerReconnect:reconnect}: {}}
+      : {subscriptionId:params.sessionId});
+    await api.selectSession({id:'s'});
+    expect(api.state().turnState.providerReconnect).toEqual(reconnect);
+    expect(api.state().turnState.active).toBe(true);
+    await api.selectSession({id:'other'});
+    expect(api.state().turnState.providerReconnect).toBeUndefined();
+  });
+  it("hydrates the user request together with a turn cut by the snapshot limit", async () => {
+    const requests: any[] = [];
+    const item = (id: string, role: string) => ({ id, itemType: "message", content: { id, role, content: id } });
+    const api = selectionHarness(async (method, params) => {
+      requests.push({ method, params });
+      if (method === "session/attach") return { session: { id: "s" }, snapshot: {
+        items: [item("reply", "assistant")], activeItems: [], hasMoreHistory: true,
+      } };
+      if (method === "session/history") return { items: [item("prior", "assistant"), item("request", "user"), item("commentary", "assistant")], hasMore: false };
+      if (method === "events/subscribe") return { subscriptionId: "sub" };
+      return {};
+    });
+    await api.selectSession({ id: "s" });
+    expect([...api.state().transcript.keys()]).toEqual(["reply"]);
+    expect(requests.some(request => request.method === "session/history")).toBe(false);
+    expect(api.state().currentSubscription).toBe("sub");
+  });
+
   it("keeps events arriving before subscription acknowledgement and restores pending approvals", async () => {
     let api: any;
     api = selectionHarness(async (method, params) => {
@@ -166,16 +384,18 @@ describe("snapshot and subscription recovery", () => {
     expect(api.state().currentSessionMeta.id).toBe("new"); expect(api.state().transcript.size).toBe(0);
   });
 
-  it("a completed connection reattaches the selected conversation instead of only listing sessions", async () => {
-    const restored: string[] = [];
-    const sockets: any[] = [];
-    class Socket { readyState = 0; onopen?: () => Promise<void>; constructor(..._: any[]) { sockets.push(this); } close() {} }
-    const api = new Function("WebSocket", "restore", `let reconnectTimer=null,ws=null,hostSubscription=null,currentSubscription=null,currentSession='s',serverCapabilities={},sessions=[{id:'s'}],pendingInteractions=[];const location={protocol:'http:',host:'localhost'},TRANSPORT_MODE='lan',RACP_SUBPROTOCOL='racp',CLIENT_VERSION='test',pending=new Map();
-      const setStatus=()=>{},$=()=>({hidden:true}),rpc=async()=>({capabilities:{}}),sendSocket=async()=>{},subscribeHost=async()=>{},refresh=async()=>{},setDrawer=()=>{},setView=()=>{},selectSession=async session=>restore(session.id),clearSelectedSession=async()=>{},saveCurrentDraft=()=>{};
-      ${section("async function connect(){", "async function selectSession(")}; return {connect};`)(Socket, (id: string) => restored.push(id));
-    const connected = api.connect(); await sockets[0].onopen(); await connected;
-    expect(restored).toEqual(["s"]);
-  });
+  for (const view of ["chat", "list", "settings"]) {
+    it(`reconnect restores the selected session while preserving ${view}`, async () => {
+      const api = connectionHarness({ view });
+      try {
+        await api.connect();
+        expect(api.snapshots).toHaveLength(1);
+        expect(api.snapshots[0]).toMatchObject({ id: "s", preserve: true });
+        expect(api.view()).toBe(view);
+        expect(api.state().subscriptions).toBe(2);
+      } finally { api.dispose(); }
+    });
+  }
 });
 
 
@@ -185,7 +405,7 @@ describe("steering retains the original execution clock", () => {
     expect(normalize({id:'guide',role:'user',text:'继续',steering:true}).steering).toBe(true);
   });
   it("keeps guides in one turn, but a later independent request starts another", () => {
-    const group = new Function(`${section("function groupTranscriptTurns(", "function turnProcessMetrics(")};return groupTranscriptTurns`)();
+    const group = new Function("AsterDeskSidebar", "historyTurns", `${section("function groupTranscriptTurns(", "function turnProcessMetrics(")};return groupTranscriptTurns`)({ groupHistoryTurns }, new Map());
     const messages=[{id:'request',role:'user'},{id:'progress',role:'assistant'},{id:'guide1',role:'user',steering:true},{id:'reply',role:'assistant'},{id:'guide2',role:'user',steering:true},{id:'final',role:'assistant'},{id:'next',role:'user'}];
     const groups=group(messages);
     expect(groups).toHaveLength(2);expect(groups[0].request.id).toBe('request');
@@ -197,7 +417,7 @@ describe("steering retains the original execution clock", () => {
 
 describe("queued prompt text", () => {
   it("shows complete Host input without loaded transcript, including line breaks and attachments", () => {
-    const copy=new Function(`const transcript=new Map();${section("function queuedTurnCopy(","async function prioritizeQueuedTurn(")};return queuedTurnCopy`)();
+    const copy=new Function(`const transcript=new Map();${section("function queuedTurnCopy(","async function sendQueuedTurnNow(")};return queuedTurnCopy`)();
     const text='第一行\n'+'完整消息'.repeat(100);
     expect(copy({id:'queued',queuedInput:{text,attachmentNames:['说明.txt']}})).toBe(text+'\n附件：说明.txt');
     expect(copy({id:'attachment',queuedInput:{text:'',attachmentNames:['图片.png']}})).toBe('附件：图片.png');
@@ -275,7 +495,8 @@ describe("history and live-cache reconciliation", () => {
   });
   it("does not let an older history request change a newly selected session", async () => {
     let resolve:any;const request=new Promise(done=>resolve=done);
-    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={documentElement:{scrollHeight:100}},renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
+    const dependencies=`let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0};const normalizeMessage=item=>item,storableMessage=()=>true;${section('function applyHistoryTurns(', 'async function loadOlderHistory(')}`;
+    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={documentElement:{scrollHeight:100}},renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${dependencies}${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
     const loading=api.loadOlderHistory();api.switchSession();resolve({items:[{id:'old-message'}],hasMore:false});await loading;
     expect(api.read()).toEqual({ids:['new'],loadingHistory:true,oldestItemId:'cursor'});
   });

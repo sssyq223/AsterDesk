@@ -1,3 +1,5 @@
+@import "./queued-prompts.css";
+
 /*
   User bubble. The wrap constraint lives on the column alone. `max-content`
   (not `fit-content`) sizes to the prompt instead of the available stretch;
@@ -409,6 +411,11 @@
  * the line keeps a single "label · time" phrasing. */
 .run-activity-indicator[data-phase="compacting"] .working-elapsed {
   display: none;
+}
+
+/* The process stack owns the gap before runtime rows on every host. */
+.turn-process-runtime-phase > .working-indicator {
+  margin: 0;
 }
 
 /* Compaction is part of the preceding assistant turn, but it is not a nested
@@ -3001,15 +3008,6 @@
 }
 
 @container subagent-activity (max-width: 520px) {
-  .tool-activity-group.has-subagents .tool-activity-header {
-    flex-wrap: wrap;
-  }
-
-  .subagent-activity-metrics {
-    order: 3;
-    width: calc(100% - 24px);
-    margin-left: 20px;
-  }
 
   .subagent-topology {
     grid-template-columns: minmax(0, 1fr);
@@ -3544,9 +3542,18 @@
   justify-content: center;
 }
 
+/* Tool disclosures keep their collapse hit area without a visible rail.
+   Thinking disclosures retain their own chrome; keyboard focus remains visible. */
+.tool-activity-body > .disclosure-collapse-rail,
+.tool-row:not(.thinking) > .tool-row-body > .disclosure-collapse-rail {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .disclosure-collapse-rail:focus-visible {
   opacity: 1;
-  outline: 2px solid var(--ds-focus);
+  outline: 2px solid var(--ds-text-primary, var(--text));
   outline-offset: 1px;
 }
 

@@ -148,6 +148,74 @@ function build(options: { permissionMode?: SessionSummary["permissionMode"]; que
   return { runtime, sessions, approvals, clock, host, received, sub };
 }
 
+it("anchors catalog recency to the main turn start through tools, retries and completion", () => {
+  const { host, sessions } = build();
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBeUndefined();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  expect(startedAt).toBe("2026-09-10T00:00:01.000Z");
+  host.ingest({ ...envelope("s1", "main", { type: "agent_start" }), ts: Date.parse("2026-09-10T00:00:03.000Z") });
+  host.ingest(envelope("s1", "main", { type: "tool_start", toolCallId: "tool", toolName: "Read", args: { path: "test.ts" } }));
+  host.ingest(envelope("s1", "main", { type: "tool_end", toolCallId: "tool", result: "done" }));
+  host.ingest(envelope("s1", "main", { type: "agent_end", messageIds: [] }));
+  expect(host.describeSession({ ...metadata, updatedAt: "2026-09-10T00:00:09.000Z" }).lastTurnStartedAt).toBe(startedAt);
+  host.ingest({ ...envelope("s1", "next", { type: "agent_start" }), ts: Date.parse("2026-09-10T00:00:10.000Z") });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe("2026-09-10T00:00:10.000Z");
+});
+
+it.each(["completed", "failed", "interrupted", "canceled"] as const)("keeps the latest main turn outcome in catalog and attach (%s)", async (outcome) => {
+  const { host, sessions } = build();
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStatus).toBeUndefined();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  if (outcome === "failed") host.ingest(envelope("s1", "main", { type: "error", error: { code: "FAILED", message: "failed" } }));
+  else if (outcome === "canceled") host.endTurn("s1", "main", "canceled");
+  else host.ingest(envelope("s1", "main", { type: "agent_end", messageIds: [] }), { interrupted: outcome === "interrupted" });
+  expect(host.describeSession(metadata)).toMatchObject({ status: "idle", lastTurnStatus: outcome });
+  expect((await host.attach(owner, { sessionId: "s1" })).session.lastTurnStatus).toBe(outcome);
+  host.ingest(envelope("s1", "next", { type: "agent_start" }));
+  expect(host.describeSession(metadata)).toMatchObject({ status: "running" });
+  expect(host.describeSession(metadata).lastTurnStatus).toBeUndefined();
+});
+
+it("does not advance catalog recency when a queued prompt has not begun", async () => {
+  const { host, sessions, clock } = build();
+  const first = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "first" }, context: { requestId: "first" } });
+  const metadata = sessions.summaries.get("s1")!;
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBeUndefined();
+  host.ingest(envelope("s1", first.turn.id, { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  expect(startedAt).toBeDefined();
+  clock.current += 10_000;
+  await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "queued" }, context: { requestId: "queued" } });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe(startedAt);
+});
+
+it("does not use a child agent start as the session recency anchor", () => {
+  const { host, sessions } = build();
+
+  const metadata = sessions.summaries.get("s1")!;
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  const startedAt = host.describeSession(metadata).lastTurnStartedAt;
+  host.ingest({ ...envelope("s1", "child", { type: "agent_start" }), parentToolCallId: "task", ts: Date.parse("2026-09-10T00:00:20.000Z") });
+  expect(host.describeSession(metadata).lastTurnStartedAt).toBe(startedAt);
+});
+
+it("exposes the runtime history identity for an admitted queue turn", async () => {
+  const { host, runtime } = build();
+  host.ingest(envelope("s1", "previous", { type: "agent_start" }));
+  const admitted = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "start" }, context: { requestId: "history-alias" } });
+  expect(admitted.turn.status).toBe("queued");
+  host.ingest(envelope("s1", "previous", { type: "agent_end", messageIds: [] }));
+  await vi.waitFor(() => expect(runtime.prompts).toHaveLength(1));
+  host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+  const snapshot = await host.snapshot("s1");
+  expect(snapshot.activeTurn?.id).toBe(admitted.turn.id);
+  expect(snapshot.activeTurn?.historyTurnId).toBe("rt_1");
+  expect(snapshot.activeTurn?.id).not.toBe(snapshot.activeTurn?.historyTurnId);
+});
+
 it("gives only the trusted local principal 100 slots without widening RACP limits", async () => {
   const sessions = new FakeSessions();
   sessions.summaries.set("s1", summary("s1"));
@@ -232,6 +300,7 @@ describe("AgentHost ingest", () => {
     host.ingest(envelope("s1", "rt_1", { type: "message_update", message: message("m1", "partial text") }));
     const streaming = await host.snapshot("s1");
     expect(streaming.activeTurn?.status).toBe("running");
+    expect(streaming.activeTurn?.historyTurnId).toBe("rt_1");
     expect(streaming.activeItems).toHaveLength(1);
     expect((streaming.activeItems[0]!.content as UiMessage).content).toBe("partial text");
     expect(streaming.cursor.sequence).toBe(2);
@@ -241,6 +310,35 @@ describe("AgentHost ingest", () => {
     expect(done.activeTurn).toBeUndefined();
     expect(host.getTurn("rt_1").status).toBe("interrupted");
     expect(done.session.status).toBe("idle");
+  });
+
+  it.each([undefined, "rt_1"])("clears completed compaction from reconnect snapshots (turn %s)", async (turnId) => {
+    const { host } = build();
+    if (turnId) host.ingest(envelope("s1", turnId, { type: "agent_start" }));
+    const reason = turnId ? "threshold" : "manual";
+    host.ingest(envelope("s1", turnId, { type: "compaction_start", reason }));
+    expect((await host.snapshot("s1")).activeItems.some(item => item.itemType === "compaction")).toBe(true);
+    host.ingest({ ...envelope("s1", turnId, { type: "compaction_end", reason, ok: true, willRetry: false,
+      mark: { id: "installed-checkpoint", throughMessageId: "last-covered", generation: 1, summaryTokens: 100, summarized: true } }), ts: Date.parse("2026-09-10T00:01:00.000Z") });
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
+  });
+
+  it("clears failed manual compaction without a checkpoint id", async () => {
+    const { host } = build();
+    host.ingest(envelope("s1", undefined, { type: "compaction_start", reason: "manual" }));
+    host.ingest({ ...envelope("s1", undefined, { type: "compaction_end", reason: "manual", ok: false, willRetry: false }), ts: Date.parse("2026-09-10T00:01:00.000Z") });
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
+  });
+
+  it("preserves background metadata and a newer compaction when an older attempt ends", async () => {
+    const { host } = build();
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    const progress = { version: 1, id: "newer", throughMessageId: "covered", phase: "running", attempt: 2 } as const;
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_start", reason: "threshold", background: true, progress }));
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_end", reason: "threshold", ok: false, willRetry: false, progress: { ...progress, id: "older", phase: "failed" } }));
+    expect((await host.snapshot("s1")).activeItems[0]?.content).toMatchObject({ background: true, progress: { id: "newer" } });
+    host.ingest(envelope("s1", "rt_1", { type: "compaction_end", reason: "threshold", ok: false, willRetry: false, progress: { ...progress, phase: "failed" } }));
+    expect((await host.snapshot("s1")).activeItems).toEqual([]);
   });
 
   it("applies delta-only message_update onto the live item snapshot", async () => {
@@ -764,6 +862,37 @@ describe("AgentHost attach and subscribe", () => {
 });
 
 describe("AgentHost queue extras", () => {
+  it("retains a restored queue admission key in reconnect snapshots", async () => {
+    const store = new MemoryQueueStore();
+    await store.push({ id: "restored", sessionId: "s1", content: "saved", principalSubject: "desktop", effectivePermissionMode: "ask", inputHash: "hash", createdAt: 1, idempotencyKey: "mobile-message" });
+    const { host } = build({ queueStore: store });
+    await host.start();
+    const attached = await host.attach(viewer, { sessionId: "s1", includeSnapshot: true });
+    expect(attached.snapshot?.queuedTurns[0]).toMatchObject({ id: "restored", idempotencyKey: "mobile-message", queuedInput: { text: "saved" } });
+  });
+  it("streams complete desktop queue mutations without a renderer listener", async () => {
+    const { host, runtime } = build();
+    let busy = true;
+    (runtime as RuntimePort).isBusy = () => busy;
+    const events: RacpEventEnvelope[] = [];
+    host.subscribe(viewer, { scope: "session", sessionId: "s1" }, { deliver: (event) => events.push(event), close: () => {} });
+    const latestQueue = () => events.filter((event) => event.kind === "session.changed")
+      .map((event) => event.payload as { queuedTurns?: Array<{ id: string; queuedInput?: { text: string } }> })
+      .filter((payload) => payload.queuedTurns).at(-1)?.queuedTurns;
+    const first = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "one" }, context: { requestId: "r1" } });
+    const second = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "two" }, context: { requestId: "r2" } });
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([first.turn.id, second.turn.id]);
+    await host.editQueuedTurn(owner, first.turn.id, "edited");
+    expect(events.filter((event) => event.kind === "turn.queued").at(-1)?.payload).toMatchObject({ turn: { queuedInput: { text: "edited" } } });
+    expect(latestQueue()?.every((turn) => turn.queuedInput === undefined)).toBe(true);
+    await host.reorderTurn(owner, second.turn.id, "up");
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([second.turn.id, first.turn.id]);
+    await host.cancelTurn(owner, first.turn.id);
+    expect(latestQueue()?.map((turn) => turn.id)).toEqual([second.turn.id]);
+    busy = false; host.kick("s1");
+    await vi.waitFor(() => expect(runtime.prompts.map((request) => request.content)).toEqual(["two"]));
+    expect(latestQueue()).toEqual([]);
+  });
   it("prioritizes a queued turn, reports queue changes, and respects runtime busy state", async () => {
     const changes: Array<{ sessionId: string; ids: string[] }> = [];
     const runtime = new FakeRuntime();
@@ -1384,5 +1513,113 @@ describe("collaboration input identity", () => {
     await vi.waitFor(() => expect(runtime.prompts).toHaveLength(2));
     expect(runtime.prompts[1]).toMatchObject({sessionMessageId:"ledger-2",content:"correction"});
     expect(runtime.prompts[1].userMessageId).toBeUndefined();
+  });
+});
+
+
+describe("AgentHost session activity", () => {
+  it("projects bounded live session activity and notifies host subscribers across sessions", async () => {
+    const { host, sessions } = build();
+    sessions.summaries.set("s2", summary("s2"));
+    const events: RacpEventEnvelope[] = [];
+    host.subscribe(viewer, { scope: "host" }, { deliver: event => events.push(event), close: () => {} });
+    host.ingest(envelope("s1", "a", { type: "agent_start" }));
+    host.ingest(envelope("s2", "b", { type: "agent_start" }));
+    host.ingest(envelope("s1", "a", { type: "message_start", message: message("m1", "") }));
+    for (const deltaText of ["正在核对 ", "手机列表"]) host.ingest(envelope("s1", "a", {
+      type: "message_update", stream: "delta", message: message("m1", ""), deltaText,
+    }));
+    expect((await host.snapshot("s1")).session.activity).toEqual({ kind: "assistant", text: "正在核对 手机列表" });
+    expect((await host.snapshot("s2")).session.activity).toBeUndefined();
+    const before = events.length;
+    host.ingest(envelope("s1", "a", { type: "message_update", stream: "delta", message: message("m1", ""), deltaThinking: "private reasoning" }));
+    expect(events).toHaveLength(before);
+    for (let i = 0; i < 6; i++) host.ingest(envelope("s2", "b", {
+      type: "tool_start", toolCallId: "c" + i, toolName: "Read", args: { path: "src/file.ts", token: "SECRET", content: "PRIVATE" },
+    }));
+    host.ingest(envelope("s2", "b", { type: "tool_end", toolCallId: "c5", result: "PRIVATE RESULT", isError: true }));
+    const activity = (await host.snapshot("s2")).session.activity;
+    expect(activity?.kind).toBe("tools");
+    if (activity?.kind !== "tools") throw new Error("expected tools");
+    expect(activity.tools.map(tool => tool.id)).toEqual(["c2", "c3", "c4", "c5"]);
+    expect(activity.tools[3]).toMatchObject({ status: "error", toolArgs: { path: "src/file.ts" } });
+    expect(JSON.stringify(events)).not.toMatch(/SECRET|PRIVATE|private reasoning/);
+    expect(events.filter(event => event.kind === "session.activity").map(event => event.sessionId)).toContain("s2");
+    host.ingest(envelope("s1", "a", { type: "message_end", message: message("m1", "x".repeat(300) + "最新进展", "complete") }));
+    const final = (await host.snapshot("s1")).session.activity;
+    expect(final?.kind === "assistant" && final.text.length).toBe(240);
+    expect(final?.kind === "assistant" && final.text.endsWith("最新进展")).toBe(true);
+    host.ingest(envelope("s1", "next", { type: "agent_start" }));
+    expect((await host.snapshot("s1")).session.activity).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: "session.activity", payload: { sessionId: "s1", activity: null } });
+  });
+});
+
+
+describe("provider reconnect snapshots", () => {
+  const status = (activity?: import('@asterdesk/shared').AgentActivity) => ({sessionId:'s1',isRunning:true,pendingToolConfirmations:0,activity});
+  it("keeps both retry phases for reattach and ignores child or old-turn states", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const retry={phase:'retrying' as const,attempt:1,since:1000};
+    host.ingest(envelope('s1','t',{type:'status',status:status(retry)}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:1,since:1000});
+    host.ingest({...envelope('s1','t',{type:'status',status:status()}),parentToolCallId:'delegate'});
+    host.ingest(envelope('s1','old',{type:'status',status:status()}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:1,since:1000});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',retryAttempt:2,since:2000})}));
+    expect((await host.snapshot('s1')).providerReconnect).toEqual({attempt:2,since:2000});
+    host.ingest(envelope('s1','t',{type:'status',status:status()}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+  });
+  it("clears only on fresh response content and on terminal settlement", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const begin=()=>host.ingest(envelope('s1','t',{type:'status',status:status({phase:'retrying',attempt:1,since:1000})}));
+    begin();host.ingest(envelope('s1','t',{type:'message_start',message:message('m','')}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeDefined();
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaThinking:'resumed'}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+    begin();host.ingest(envelope('s1','t',{type:'agent_end',messageIds:[]}));
+    expect((await host.snapshot('s1')).providerReconnect).toBeUndefined();
+  });
+});
+
+
+describe("ordinary provider waiting snapshots and catalogue", () => {
+  const status = (activity?: import('@asterdesk/shared').AgentActivity) => ({sessionId:'s1',isRunning:true,pendingToolConfirmations:0,activity});
+  it("publishes current waiting/retry activity while retaining the underlying tool preview", async () => {
+    const {host}=build();const events: RacpEventEnvelope[]=[];
+    host.subscribe(viewer,{scope:'host'},{deliver:event=>events.push(event),close:()=>{}});
+    host.ingest(envelope('s1','t',{type:'agent_start'}));
+    host.ingest(envelope('s1','t',{type:'tool_start',toolCallId:'read',toolName:'Read',args:{path:'file.ts'}}));
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',since:1000})}));
+    let snapshot=await host.snapshot('s1');
+    expect(snapshot.providerWaiting).toEqual({since:1000});expect(snapshot.providerReconnect).toBeUndefined();
+    expect(snapshot.session.activity).toEqual({kind:'provider',phase:'waiting-model',since:1000});
+    expect(events.at(-1)).toMatchObject({kind:'session.activity',payload:{activity:{kind:'provider',phase:'waiting-model',since:1000}}});
+    host.ingest({...envelope('s1','t',{type:'status',status:status()}),parentToolCallId:'child'});
+    host.ingest(envelope('s1','old',{type:'status',status:status()}));
+    host.ingest(envelope('s1','t',{type:'message_start',message:message('m','')}));
+    expect((await host.snapshot('s1')).providerWaiting).toEqual({since:1000});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',retryAttempt:2,since:1500})}));
+    snapshot=await host.snapshot('s1');expect(snapshot.providerWaiting).toBeUndefined();
+    expect(snapshot.session.activity).toEqual({kind:'provider',phase:'retrying',attempt:2,since:1500});
+    host.ingest(envelope('s1','t',{type:'status',status:status({phase:'waiting-model',since:1800})}));
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaThinking:'fresh'}));
+    snapshot=await host.snapshot('s1');expect(snapshot.providerWaiting).toBeUndefined();
+    expect(snapshot.session.activity?.kind).toBe('tools');
+    expect(events.at(-1)).toMatchObject({kind:'session.activity',payload:{activity:{kind:'tools'}}});
+  });
+  it("preserves waiting on old output and clears it at settlement without resurrection", async () => {
+    const {host}=build();host.ingest(envelope('s1','t',{type:'agent_start'}));
+    const waiting={phase:'waiting-model' as const,since:Date.parse('2026-09-10T00:00:00.900Z')};
+    const begin=()=>host.ingest(envelope('s1','t',{type:'status',status:status(waiting)}));
+    begin();
+    host.ingest({...envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaText:'old'}),ts:waiting.since-1});
+    expect((await host.snapshot('s1')).providerWaiting).toEqual({since:waiting.since});
+    host.ingest(envelope('s1','t',{type:'message_update',stream:'delta',message:message('m',''),deltaText:'new'}));
+    expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
+    begin();host.ingest(envelope('s1','t',{type:'agent_end',messageIds:[]}));
+    expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
+    begin();expect((await host.snapshot('s1')).providerWaiting).toBeUndefined();
   });
 });

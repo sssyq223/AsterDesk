@@ -226,6 +226,7 @@ type Session = {
   revision: number
   createdAt: string
   updatedAt: string
+  lastTurnStatus?: "completed" | "failed" | "canceled" | "interrupted"
 }
 ```
 
@@ -235,6 +236,15 @@ projection and `awaiting_approval` means a pending contract approval exists
 even though no turn is running. An absolute workspace path MUST NOT be
 included unless the principal has an explicit path-disclosure scope. A
 `workspaceLabel` is display-only.
+
+`lastTurnStatus` is the outcome of the latest known main turn in the current
+Host lifetime. Normal completion, failure, cancellation, and interruption all
+release the session back to `idle`; clients MUST NOT infer successful completion
+from `idle` alone. The optional outcome is included in catalog, attach, and
+snapshot session records, and is cleared when a new main turn starts. Child
+agent events and canceling a queued input do not mark the main turn completed.
+Hosts without a known result (including after restart) omit it. Mobile lists
+show the current active state first, then an explicit outcome badge when idle.
 
 `providerId`, `modelId`, and `thinkingLevel` are non-secret session metadata.
 They let a remote composer render and update the same durable configuration as
@@ -415,6 +425,21 @@ late-attaching client render open requests that were raised before it
 subscribed. A snapshot is valid only together with its `cursor` and
 `revision`.
 
+Every Host queue mutation, including desktop IPC admission, editing, reordering,
+cancellation and dispatch, publishes a durable session-scope `session.changed`
+with `{ sessionId, queuedTurns: Turn[] }`. This ordered metadata array omits
+`queuedInput`; single-turn events and snapshots provide prompt content, which
+the client retains by turn ID. The array replaces queue membership and delivery
+order; an empty array clears it. Host-scope `session.changed` continues to
+invalidate the session catalogue. A queue update must not restore composer text
+or change the active turn. On reconnect, the snapshot supplies the full queue.
+
+The mobile composer associates each pending submission with its session and
+idempotency key. A late response must not update another selection or clear
+subsequent input/attachments. If a lost response temporarily restores a failed
+submission as a draft, a queue event or recovery snapshot confirming that key
+removes only that unchanged restored draft, preserving later user edits.
+
 ### 5.5 Approval and input request
 
 Approval decisions are a superset of the local vocabulary, never a
@@ -591,6 +616,7 @@ session root as working directory and stream through `terminal.output`.
 | `session/rename` | controller | Rename a session |
 | `session/delete` | owner | Delete a session and its transcript on the Host |
 | `session/compact` | controller | Run a manual context checkpoint on the active session |
+| `session/retry-now` | controller | Request immediate retry of the session's pending provider reconnect; accepts `{ sessionId }`, returns `{ requested: boolean }`, and shares the desktop retry path |
 | `model/list` | viewer | List configured, ready models and their non-secret labels, context windows, vision/reasoning flags, supported thinking levels, and default marker |
 | `workspace/list` | viewer | List entries under the session root, bounded, honoring the Host ignore rules |
 | `workspace/read` | viewer | Read one bounded file under the session root; images as data URLs |
@@ -828,10 +854,37 @@ Request:
 }
 ```
 
-The response is `{ items: ItemSummary[], hasMore: boolean, revision: number }`
-ordered oldest to newest. `limit` is capped at 200. Omitting `beforeItemId`
-returns the page that precedes the snapshot's `items`. The same operation
-returns a single complete item when a truncated event points at it.
+The response is `{ items: ItemSummary[], hasMore: boolean, nextCursor?: string,
+historyTurns?: HistoryTurn[], revision: number }`, ordered oldest to newest.
+`limit` is capped at 200 physical records; a page may contain fewer visible
+items because of its serialized byte budget or duplicate records. Omitting
+both `beforeCursor` and `beforeItemId` returns the latest page. Subsequent
+requests SHOULD pass the previous `nextCursor` as `beforeCursor`; that opaque,
+session-bound physical cursor also advances across empty visible pages.
+`beforeItemId` remains available to older clients.
+
+The mobile Host adapter caps a serialized history response at 512 KiB. It does
+not extend a page to complete a turn. `historyTurns` independently carries the
+opening user request and `partialBefore` / `partialAfter` flags, so the viewer
+can group partial turns without fetching their whole prefixes. Request anchors
+are presentation metadata and MUST NOT advance the physical item cursor.
+Whole-turn step/duration statistics are optional on partial turns. The attach
+snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
+
+A message with `displayTruncated` is a display preview. Its canonical transcript
+content is unchanged. Viewer-authorized `session/message/read` accepts
+`{ sessionId, messageId, offset?: number, limit?: number }` and returns
+`{ text: string, nextOffset?: number }`. Text is a segment of display content:
+ordinary messages expose their body only; tool messages expose their result
+(string results are unquoted, structured results use formatted JSON), falling
+back to the body when no result exists. Record metadata such as IDs, reasoning,
+usage and hosted-search replay is excluded. Offsets and limits count Unicode
+scalar values in that display text. The default and maximum segment size is
+16,384 characters. A missing `nextOffset` marks the
+end. Clients replace the visible segment when paging instead of accumulating
+the whole message. The REST mapping is
+`GET /v1/sessions/{sessionId}/messages/{messageId}/content`. This read-only
+operation uses the same session/message scope checks as canonical detail reads.
 
 ### 7.7 `host/list` and `project/list`
 

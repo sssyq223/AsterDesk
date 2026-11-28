@@ -5,12 +5,13 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import * as sharedQueue from "@asterdesk/chat-ui/transcript";
 import * as queuedPrompts from "../src/lib/queued-prompts.ts";
 
 const require = createRequire(import.meta.url);
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const source = read("../src/features/chat/composer/ComposerStatus.tsx");
-const css = read("../src/styles/composer.css");
+const css = read("../../../packages/chat-ui/src/queued-prompts.css");
 const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
@@ -35,6 +36,7 @@ function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
       useRef: (value) => { const index = refIndex++; return refs[index] ??= { current: value }; },
       useEffect: (effect) => effects.push(effect),
     };
+    if (id === "@asterdesk/chat-ui/transcript") return sharedQueue;
     if (id.endsWith("/ui")) return { TooltipButton };
     if (id.endsWith("/icons")) return new Proxy({}, { get: (_target, name) => (props) => React.createElement("svg", { ...props, "data-icon": name }) });
     if (id.endsWith("/queued-prompts")) return queuedPrompts;
@@ -60,6 +62,10 @@ function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
     const walk = (node) => {
       if (Array.isArray(node)) return node.forEach(walk);
       if (!React.isValidElement(node)) return;
+      if (node.type === sharedQueue.QueuedPromptList || node.type === sharedQueue.QueuedPromptRow) {
+        walk(node.type(node.props));
+        return;
+      }
       found.push(node);
       walk(node.props.children);
     };
@@ -80,8 +86,8 @@ test("queue renders one list with a drag handle, three actions and full titles",
   assert.equal((html.match(/role="list"/g) ?? []).length, 1);
   assert.equal((html.match(/role="listitem"/g) ?? []).length, 7);
   assert.equal((html.match(/<button/g) ?? []).length, 28);
-  assert.equal((html.match(/data-icon="IconTrash"/g) ?? []).length, 7);
-  assert.equal((html.match(/data-icon="IconPencil"/g) ?? []).length, 7);
+  assert.equal((html.match(/lucide-trash-2/g) ?? []).length, 7);
+  assert.equal((html.match(/lucide-pencil/g) ?? []).length, 7);
   assert.doesNotMatch(html, /composer-queued-prompt-more|composer-queued-prompt-menu/);
   assert.equal((html.match(/draggable="true"/g) ?? []).length, 7);
   assert.match(html, /title="Long queued message q0 &lt;text&gt;"/);
@@ -162,7 +168,7 @@ test("queue CSS has one owner, compact shadowless rows and bounded scrolling abo
   // whole-row value and the snap contract.
   assert.match(card, /max-height: \d+px/);
   assert.match(card, /overflow-y: auto/);
-  assert.match(card, /background: var\(--ds-bg-elevated-opaque\)/);
+  assert.match(card, /background: var\(--ds-bg-elevated-opaque, var\(--surface\)\)/);
   assert.match(css, /\.composer-queued-prompts::\-webkit-scrollbar\s*\{[^}]*display: none;[^}]*width: 0;[^}]*height: 0;/);
   const row = rules("composer-queued-prompt")[0][1];
   assert.match(row, /flex: 0 0 34px/);
@@ -171,8 +177,8 @@ test("queue CSS has one owner, compact shadowless rows and bounded scrolling abo
   assert.match(row, /background: transparent/);
   const text = rules("composer-queued-prompt-text")[0][1];
   assert.match(text, /min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap/);
-  assert.match(text, /font-size: var\(--text-base\)/);
-  assert.match(text, /line-height: var\(--leading-chat\)/);
+  assert.match(text, /font-size: var\(--text-base, 14px\)/);
+  assert.match(text, /line-height: var\(--leading-chat, 1.5\)/);
   assert.match(rules("composer-queued-prompt-action")[0][1], /flex: 0 0 auto;[\s\S]*width: 28px/);
 });
 

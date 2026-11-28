@@ -102,6 +102,7 @@ function harness(activeSessionId = 'assistant') {
     '../lib/project-branch': { resolveProjectBranch: noop },
     '../lib/recent-projects': { loadRecentProjects: () => [] },
     '../lib/work-panel-tabs': {}, '../lib/plan-mode-state': { isActivePlanExecution: () => false },
+    '../lib/composer-dock-height': { publishComposerDockHeight: noop },
     '../lib/composer-models': { thinkingLevelDisplayName: noop },
     '../lib/session-thinking': { resolveComposerThinkingProvider: noop, providerThinkingLevels: () => [] },
     '../lib/assistant-presentation': { useAssistantPresentation: () => state.activeSessionId === 'assistant' },

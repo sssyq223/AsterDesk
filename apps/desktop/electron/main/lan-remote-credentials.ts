@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { DeviceCredentialStore, DeviceRecord, PairingRecord } from "@asterdesk/racp";
@@ -8,6 +8,8 @@ type IdentityFile = { hostId: string; createdAt: string };
 type CredentialFile = { devices: DeviceRecord[]; pairings: PairingRecord[] };
 
 const FILE_MODE = 0o600;
+const TOUCH_PERSIST_INTERVAL_MS = 60_000;
+const RETRYABLE_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 async function readJson<T>(path: string): Promise<T | null> {
   try {
@@ -20,9 +22,26 @@ async function readJson<T>(path: string): Promise<T | null> {
 
 async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = `${path}.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: FILE_MODE });
-  await rename(temp, path);
+  try {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await rename(temp, path);
+        return;
+      } catch (error) {
+        lastError = error;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (!code || !RETRYABLE_RENAME_CODES.has(code) || attempt === 3) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 15 * 2 ** attempt));
+      }
+    }
+    throw lastError;
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function loadOrCreateLanHostId(dataDir: string): Promise<string> {
@@ -39,6 +58,7 @@ export class LanCredentialStore implements DeviceCredentialStore {
   private readonly path: string;
   private state: CredentialFile | null = null;
   private chain = Promise.resolve();
+  private readonly lastPersistedTouchAt = new Map<string, number>();
 
   constructor(dataDir: string) {
     this.path = join(dataDir, "lan-remote", "credentials.json");
@@ -70,14 +90,35 @@ export class LanCredentialStore implements DeviceCredentialStore {
   async findDeviceByTokenHash(tokenHash: string): Promise<DeviceRecord | null> {
     return (await this.load()).devices.find((device) => device.tokenHash === tokenHash) ?? null;
   }
-  async saveDevice(record: DeviceRecord): Promise<void> {
-    await this.mutate((state) => { state.devices = [...state.devices.filter((device) => device.deviceId !== record.deviceId), record]; });
+  async saveDevice(record: DeviceRecord, reusablePairing?: PairingRecord): Promise<void> {
+    await this.mutate((state) => {
+      if (reusablePairing && !state.pairings.some((pairing) =>
+        pairing.tokenHash === reusablePairing.tokenHash && pairing.reusable && !pairing.consumedAt &&
+        (pairing.expiresAt === undefined || Date.parse(pairing.expiresAt) > Date.now()),
+      )) throw new Error("the pairing token was revoked or expired");
+      state.devices = [...state.devices.filter((device) => device.deviceId !== record.deviceId), record];
+    });
   }
   async touchDevice(deviceId: string, seenAt: string): Promise<void> {
-    await this.mutate((state) => {
-      const device = state.devices.find((candidate) => candidate.deviceId === deviceId);
-      if (device) device.lastSeenAt = seenAt;
-    });
+    const state = await this.load();
+    const device = state.devices.find((candidate) => candidate.deviceId === deviceId);
+    if (!device) return;
+    const hadPersistedTouch = device.lastSeenAt !== undefined;
+    device.lastSeenAt = seenAt;
+    const seenMs = Date.parse(seenAt);
+    const nowMs = Number.isFinite(seenMs) ? seenMs : Date.now();
+    const lastPersisted = this.lastPersistedTouchAt.get(deviceId) ?? 0;
+    if (hadPersistedTouch && nowMs - lastPersisted < TOUCH_PERSIST_INTERVAL_MS) return;
+    this.lastPersistedTouchAt.set(deviceId, nowMs);
+    try {
+      await this.mutate((current) => {
+        const target = current.devices.find((candidate) => candidate.deviceId === deviceId);
+        if (target) target.lastSeenAt = seenAt;
+      });
+    } catch {
+      // Telemetry flush must not break authentication on transient Windows file locks.
+      this.lastPersistedTouchAt.delete(deviceId);
+    }
   }
   async revokeDevice(deviceId: string, revokedAt: string): Promise<boolean> {
     return this.mutate((state) => {
@@ -85,6 +126,12 @@ export class LanCredentialStore implements DeviceCredentialStore {
       if (!device || device.revokedAt) return false;
       device.revokedAt = revokedAt;
       return true;
+    });
+  }
+  async revokePairingAuthorizations(revokedAt: string): Promise<void> {
+    await this.mutate((state) => {
+      state.pairings = [];
+      for (const device of state.devices) if (!device.revokedAt) device.revokedAt = revokedAt;
     });
   }
   async listDevices(): Promise<DeviceRecord[]> { return [...(await this.load()).devices]; }
@@ -109,8 +156,8 @@ export class LanCredentialStore implements DeviceCredentialStore {
   async consumePairing(tokenHash: string, consumedAt: string): Promise<boolean> {
     return this.mutate(function consumePairing(state) {
       const pairing = state.pairings.find((candidate) => candidate.tokenHash === tokenHash);
-      if (!pairing || pairing.consumedAt) return false;
-      pairing.consumedAt = consumedAt;
+      if (!pairing || pairing.consumedAt || (pairing.expiresAt !== undefined && Date.parse(pairing.expiresAt) <= Date.parse(consumedAt))) return false;
+      if (!pairing.reusable) pairing.consumedAt = consumedAt;
       return true;
     });
   }

@@ -6,6 +6,32 @@ import { RacpClient } from "./client.js";
 import { OWNER_TOKEN, harness } from "./test-harness.js";
 import { bindRacpWebSocket, wsClientTransport } from "./ws-binding.js";
 
+it("records connection identity, close code and initialization without the peer close reason", async () => {
+  const h = await harness();
+  const closed: Record<string, unknown>[] = [];
+  const binding = await bindRacpWebSocket({
+    server: h.server, authenticator: h.authenticator, port: 0,
+    log: (_level, message, data) => { if (message === "racp websocket closed") closed.push(data!); },
+  });
+  try {
+    const socket = new WebSocket(`ws://127.0.0.1:${binding.address.port}/v1/racp/ws`, RACP_WS_SUBPROTOCOL, {
+      headers: { Authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("open", () => socket.close(1000, "private-peer-reason"));
+      socket.once("close", () => resolve());
+      socket.once("error", reject);
+    });
+    for (let i = 0; i < 100 && closed.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    expect(closed).toEqual([{
+      connectionId: expect.any(String), code: 1000, initialized: false, durationMs: expect.any(Number),
+    }]);
+    expect(JSON.stringify(closed)).not.toContain("private-peer-reason");
+    expect(JSON.stringify(closed)).not.toContain(OWNER_TOKEN);
+  } finally {
+    await binding.close();
+  }
+});
 describe("RACP-WS over a loopback socket", () => {
   it("authenticates on the upgrade, runs the handshake, and delivers events over ws", async () => {
     const h = await harness();
@@ -53,6 +79,7 @@ describe("RACP-WS over a loopback socket", () => {
           socket.once("error", () => resolve(0));
         });
       expect(await status(`${base}/v1/racp/ws`)).toBe(401);
+      expect(await status(`${base}/v1/racp/ws`, { Cookie: "racp_device=%E0%A4%A" })).toBe(401);
       expect(await status(`${base}/v1/racp/ws?token=${OWNER_TOKEN}`, { Authorization: `Bearer ${OWNER_TOKEN}` })).toBe(401);
       expect(await status(`${base}/other`, { Authorization: `Bearer ${OWNER_TOKEN}` })).toBe(404);
       expect(await status(`${base}/v1/racp/ws`, { Authorization: `Bearer ${OWNER_TOKEN}` })).toBe("open");

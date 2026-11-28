@@ -25,7 +25,7 @@ test('empty reconnect slots yield to resumed content without moving the elapsed 
  q('turn').dataset.phaseEmpty='true';q('phase').dataset.phaseEmpty='true';q('phase').textContent='';
  const after={clock:rect('clock').top,phaseHeight:rect('phase').height,body:rect('body').top,gap:rect('body').top-rect('clock').bottom};
  q('phase').removeAttribute('data-phase-empty');q('phase').textContent='Reconnecting again';q('turn').removeAttribute('data-phase-empty');
- samples.push({theme,active,before,after,retryHeight:rect('phase').height,normalGap:parseFloat(getComputedStyle(q('turn')).gap)});
+ samples.push({theme,active,before,after,retryHeight:rect('phase').height,normalGap:parseFloat(getComputedStyle(q('turn')).gap)+parseFloat(getComputedStyle(q('clock')).marginBottom)});
  }
  q('prefix').removeAttribute('data-phase-empty');q('prefixPhase').removeAttribute('data-phase-empty');
  const prefixBefore=rect('prefix').height,prefixClock=rect('prefixClock').top;

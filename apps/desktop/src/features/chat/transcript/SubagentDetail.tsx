@@ -6,6 +6,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
+import { SubagentTopologyView } from "@asterdesk/chat-ui/transcript";
 import type { UiMessage } from "@asterdesk/shared";
 import { formatToolDuration } from "../../../lib/tool-display";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
@@ -28,7 +29,6 @@ import {
   IconChevronRight,
   IconCircleAlert,
   IconStop,
-  IconTarget,
 } from "../../../components/icons";
 import { CopyButton } from "./shared";
 import {
@@ -276,28 +276,14 @@ export function SubagentTopology({
   onUserInteraction?: () => void;
 }) {
   const { t } = useTranslation();
-  const labelId = useId();
   const summary = summarizeSubagentActivity(items, delegationStatuses);
 
   return (
-    <section className="subagent-topology" aria-labelledby={labelId}>
-      <div className="subagent-topology-root">
-        <span className="subagent-topology-root-icon" aria-hidden>
-          <IconTarget size={16} />
-        </span>
-        <span className="subagent-topology-root-copy">
-          <strong id={labelId}>{t("chat.subagentCoordinator")}</strong>
-          <span>
-            {t("chat.subagentCoordinating", { count: summary.total })}
-          </span>
-        </span>
-      </div>
-      <span className="subagent-topology-connector" aria-hidden />
-      <div
-        className="subagent-topology-agents"
-        role="list"
-        aria-label={t("chat.subagentTopology")}
-      >
+    <SubagentTopologyView
+      coordinator={t("chat.subagentCoordinator")}
+      summary={t("chat.subagentCoordinating", { count: summary.total })}
+      label={t("chat.subagentTopology")}
+    >
         {items.map((item) => (
           <ToolRow
             key={item.message.id}
@@ -309,8 +295,7 @@ export function SubagentTopology({
             {...(delegationTimings ? { delegationTimings } : {})}
           />
         ))}
-      </div>
-    </section>
+    </SubagentTopologyView>
   );
 }
 
