@@ -72,7 +72,11 @@ type CandidatePart =
   | AssistantVisiblePart
   | { kind: "recoverable-error"; id: string; text: string };
 
-export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): AssistantVisiblePart[] {
+export function assistantVisibleParts(
+  parts: readonly AssistantTurnPart[],
+  options?: { active?: boolean },
+): AssistantVisiblePart[] {
+  const active = options?.active === true;
   const seenErrors = new Set<string>();
   const seenReceipts = new Set<string>();
   const seenDecisionIds = new Set<string>();
@@ -118,8 +122,8 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
       }
     }
   }
-  // Drop generic intermediate tool hiccups when the assistant already recovered
-  // later in the same turn with a work dispatch, decision card, or reply.
+  // Drop generic intermediate tool hiccups while the turn is still running or
+  // once the assistant recovers later in the same turn with work, a card, or a reply.
   const visible: AssistantVisiblePart[] = [];
   for (let i = 0; i < candidates.length; i++) {
     const item = candidates[i];
@@ -127,6 +131,7 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
       visible.push(item);
       continue;
     }
+    if (active) continue;
     const recoveredLater = candidates.slice(i + 1).some(
       next => next.kind === "work-link" || next.kind === "decision" || (next.kind === "message" && next.message.role === "assistant"),
     );

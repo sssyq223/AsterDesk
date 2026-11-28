@@ -9,6 +9,27 @@ import { assistantWorkMeta, assistantWorkState, assistantWorkTitle, type Assista
 import "./assistant-work-links.css";
 import { ManualContinuationAction } from "./ManualContinuationAction";
 
+// Bound concurrent historical receipt reads so long assistant transcripts never
+// saturate the Rust Host's general RPC semaphore.
+const MAX_CONCURRENT_CARD_READS = 3;
+let activeCardReads = 0;
+const queuedCardReads: Array<() => void> = [];
+
+function scheduleBoundedRead<T>(run: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeCardReads++;
+      Promise.resolve().then(run).then(resolve, reject).finally(() => {
+        activeCardReads--;
+        const next = queuedCardReads.shift();
+        if (next) next();
+      });
+    };
+    if (activeCardReads < MAX_CONCURRENT_CARD_READS) start();
+    else queuedCardReads.push(start);
+  });
+}
+
 export function AssistantWorkLinks({ links }: { links: AssistantWorkLink[] }) {
   return links.length ? <div className="assistant-work-links">{links.map(link => <WorkLink key={link.messageId} link={link} />)}</div> : null;
 }
@@ -22,19 +43,24 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   useEffect(() => {
     setSummary(undefined); setFailedRead(false);
     let terminal = false;
+    let unavailable = false;
     let returned = false;
     return observeSessionCollaboration({
       sessionId: link.sessionId,
-      read: id => api.getSessionCollaboration(id, link.messageId),
-      isVisible: () => !terminal && document.visibilityState !== "hidden",
+      read: id => scheduleBoundedRead(() => api.getSessionCollaboration(id, link.messageId)),
+      isVisible: () => !terminal && !unavailable && document.visibilityState !== "hidden",
       refreshMs: () => returned ? 30_000 : 4_000,
       onSummary: next => {
-        setSummary(next); setFailedRead(false);
+        setSummary(next); setFailedRead(false); unavailable = false;
         const state = assistantWorkState(next, link.messageId);
         returned = state === "returned";
         terminal = ["paused", "failed", "cancelled", "interrupted"].includes(state);
       },
-      onUnavailable: () => setFailedRead(true),
+      onUnavailable: () => {
+        // Stop polling unavailable/deleted receipts instead of hammering the Host every 4s.
+        unavailable = true;
+        setFailedRead(true);
+      },
     });
   }, [link.messageId, link.sessionId, retryNonce]);
   const state = failedRead ? "unavailable" : summary === undefined ? "loading" : assistantWorkState(summary, link.messageId);
@@ -60,8 +86,10 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const meta = assistantWorkMeta(title, session);
   const owner = useAppStore(state => state.activeSessionId);
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
+  const canRetry = state === "unavailable" && Boolean(session);
+  const showHandback = state === "interrupted" && Boolean(owner);
   return <div>
-    <div className="assistant-work-row">
+    <div className="assistant-work-pill">
       <button type="button" className="assistant-work-link" disabled={opening} aria-label={`${title}${meta ? ` · ${meta}` : ""} · ${label}，打开工作会话`}
         title={`${title}${meta ? ` · ${meta}` : ""} · ${label}`} onClick={() => {
           setOpening(true); setOpenError("");
@@ -73,15 +101,15 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
         {meta && <span className="assistant-work-meta">{meta}</span>}
         <span className="assistant-work-state">{label}</span><ChevronRight size={15} aria-hidden="true" />
       </button>
-      {state === "unavailable" && (
-        <button type="button" className="assistant-work-retry" onClick={() => { setFailedRead(false); setRetryNonce(value => value + 1); }}>
+      {canRetry && (
+        <button type="button" className="assistant-work-inline-action" onClick={() => { setFailedRead(false); setRetryNonce(value => value + 1); }}>
           {t("sessionCollaboration.handbackRetry")}
         </button>
       )}
+      {showHandback && owner && <ManualContinuationAction inline key={`${owner}:${link.messageId}`} request={{
+        expectedSourceSessionId: owner, workerSessionId: link.sessionId, originalMessageId: link.messageId, originalTurnId: originalTurnId ?? null,
+      }} />}
     </div>
     {openError && <span role="alert">{openError}</span>}
-    {state === "interrupted" && owner && <ManualContinuationAction key={`${owner}:${link.messageId}`} request={{
-      expectedSourceSessionId: owner, workerSessionId: link.sessionId, originalMessageId: link.messageId, originalTurnId: originalTurnId ?? null,
-    }} />}
   </div>;
 }

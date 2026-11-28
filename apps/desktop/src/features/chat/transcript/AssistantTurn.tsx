@@ -614,7 +614,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         {assistant ? (
           <>
           <div className="assistant-chat-replies">
-            {assistantVisibleParts(entry.parts).map((part) => part.kind === "error" ? (
+            {assistantVisibleParts(entry.parts, { active: isActive }).map((part) => part.kind === "error" ? (
               <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
             ) : part.kind === "work-link" ? (
               <Fragment key={`work:${part.link.messageId}`}>

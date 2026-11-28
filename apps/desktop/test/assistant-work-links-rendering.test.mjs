@@ -86,27 +86,34 @@ test("paused, retrying, permission wait, loading, failures and unavailable recei
     assert.ok(html.includes("lucide-"+icon),html);
     assert.equal(html.includes("assistant-work-spinner"),spinning,label);
   }
-  const unavailable = h.render(summary("completed"),true);
-  assert.match(unavailable,/状态暂不可用/);
-  assert.match(unavailable,/assistant-work-retry/);
-  assert.match(unavailable,/重试/);
-  assert.doesNotMatch(unavailable,/已反馈/);
+  const unavailableDeleted = h.render(summary("completed"),true,[]);
+  assert.match(unavailableDeleted,/状态暂不可用/);
+  assert.doesNotMatch(unavailableDeleted,/assistant-work-inline-action/);
+  assert.doesNotMatch(unavailableDeleted,/重试/);
+  assert.doesNotMatch(unavailableDeleted,/已反馈/);
+
+  const unavailableLive = h.render(summary("completed"),true,[{id:"worker",projectPath:"D:\\AsterDesk",modelId:"gpt-5.6-sol"}]);
+  assert.match(unavailableLive,/assistant-work-pill/);
+  assert.match(unavailableLive,/assistant-work-inline-action/);
+  assert.match(unavailableLive,/重试/);
 
   const withMeta = h.render(summary("running"),false,[{id:"worker",projectPath:"D:\\AsterDesk",modelId:"gpt-5.6-sol"}]);
   assert.match(withMeta,/assistant-work-meta">AsterDesk · gpt-5\.6-sol</);
 });
 
-test("returned receipts retain slow reconciliation for later pause evidence and exact read scoping", async () => {
+test("returned receipts retain slow reconciliation while unavailable receipts stop polling immediately", async () => {
   const h = await harness();
   h.render(undefined);
   const observer = h.observe();
   assert.equal(observer.sessionId,link.sessionId);
-  observer.read(link.sessionId);
+  await observer.read(link.sessionId);
   assert.deepEqual(h.reads,[[link.sessionId,link.messageId]]);
   assert.equal(observer.refreshMs(),4000);
   observer.onSummary(summary("completed"));
   assert.equal(observer.refreshMs(),30000);
   assert.equal(observer.isVisible(),true);
+  observer.onUnavailable();
+  assert.equal(observer.isVisible(),false);
   observer.onSummary(summary("completed",{taskOutcome:{state:"paused"}}));
   assert.equal(observer.isVisible(),false);
 });

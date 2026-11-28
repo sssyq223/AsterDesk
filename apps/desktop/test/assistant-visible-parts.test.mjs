@@ -29,6 +29,10 @@ test("generic intermediate tool failures are suppressed once the same turn recov
  const unrecovered=assistantVisibleParts([reply("before","我来看一下"),activity(genericError)]);
  assert.deepEqual(unrecovered.map(part=>part.kind),["message","error"]);
  assert.equal(unrecovered[1].text,"刚才那步执行出了点问题，你可以重试一下，或让我换种方式处理。");
+ const midTurn=assistantVisibleParts([reply("before","我来看一下"),activity(genericError)],{active:true});
+ assert.deepEqual(midTurn.map(part=>part.kind),["message"]);
+ const midTurnActionable=assistantVisibleParts([activity(error("x").message)],{active:true});
+ assert.deepEqual(midTurnActionable.map(part=>part.kind),["error"]);
 });
 
 const decision = (id, extra = {}) => ({ id, role: "tool", toolName: "asktool", toolCallId: `call-${id}`, toolStatus: "success", content: "", ...extra });

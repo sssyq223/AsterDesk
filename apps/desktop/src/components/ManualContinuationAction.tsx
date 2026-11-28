@@ -14,7 +14,7 @@ export function continuationReportLabel(report: string, ordinal: number): string
   return `${ordinal}. ${characters.slice(0, 70).join("")}${characters.length > 70 ? "…" : ""}`;
 }
 
-export function ManualContinuationAction({ request }: { request: ManualContinuationRequest }) {
+export function ManualContinuationAction({ request, inline = false }: { request: ManualContinuationRequest; inline?: boolean }) {
   const { t } = useTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<HandbackState>({ open: false, pending: false, failed: false, sent: false, loaded: false, candidates: [] });
@@ -24,7 +24,7 @@ export function ManualContinuationAction({ request }: { request: ManualContinuat
   }), [request.expectedSourceSessionId, request.originalMessageId, request.originalTurnId, request.workerSessionId]);
   useEffect(() => { flow.resume(); return () => flow.dispose(); }, [flow]);
   return <>
-    <button ref={trigger} className="manual-continuation-trigger" type="button" disabled={state.pending} onClick={() => void flow.open()}>{t("sessionCollaboration.handbackOpen")}</button>
+    <button ref={trigger} className={inline ? "assistant-work-inline-action" : "manual-continuation-trigger"} type="button" disabled={state.pending} onClick={() => void flow.open()}>{t("sessionCollaboration.handbackOpen")}</button>
     {state.open && <ContinuationDialog state={state} flow={flow} restoreFocus={() => trigger.current?.focus({ preventScroll: true })} />}
   </>;
 }
