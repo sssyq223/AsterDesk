@@ -202,9 +202,19 @@ export function createCatalogSlice({
 
     receiveNotification: (notification: AppNotification) => {
       ++notificationRevision;
-      const previous = get().notifications.find((item) => item.id === notification.id);
+      const current = get();
+      const previous = current.notifications.find((item) => item.id === notification.id);
+      const viewingActiveSession =
+        current.page === "chat" &&
+        current.activeSessionId === notification.sessionId &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        (typeof document.hasFocus !== "function" || document.hasFocus());
+      const autoAckReport = Boolean(
+        viewingActiveSession && notification.assistantReport && !notification.readAt,
+      );
       const announceReport = notification.assistantReport && !notification.readAt &&
-        !previous && !seenReportIds.has(notification.id);
+        !autoAckReport && !previous && !seenReportIds.has(notification.id);
       if (notification.assistantReport) {
         seenReportIds.add(notification.id);
         // A replay cannot undo an explicit acknowledgement.
@@ -227,6 +237,9 @@ export function createCatalogSlice({
           ),
         };
       });
+      if (autoAckReport) {
+        void get().markNotificationRead(notification.id).catch(() => {});
+      }
       if (announceReport) {
         get().showToast(i18n.t("notifications.assistantReport"), {
           notificationId: notification.id,
@@ -298,9 +311,16 @@ export function createCatalogSlice({
       const reportsAtOpen = get().notifications.filter((item) => item.assistantReport && !item.readAt);
       const source = await api.assistantOpen();
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
-      const identity = await api.assistantSnapshot();
-      if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
-      const reports = unreadAssistantReports(reportsAtOpen, assistantIdentityIds(identity));
+      let reports: AppNotification[] = [];
+      if (reportsAtOpen.length > 0) {
+        if (reportsAtOpen.every((item) => item.sessionId === source.sessionId)) {
+          reports = reportsAtOpen;
+        } else {
+          const identity = await api.assistantSnapshot();
+          if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+          reports = unreadAssistantReports(reportsAtOpen, assistantIdentityIds(identity));
+        }
+      }
       const sessionId = reports[0]?.sessionId ?? source.sessionId;
       await get().selectSession(sessionId, {
         navigationIntent: intent,

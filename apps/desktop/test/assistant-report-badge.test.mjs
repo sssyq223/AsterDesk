@@ -17,13 +17,11 @@ test('accent foreground token exists in both themes', () => {
   assert.match(light, /--ds-accent-foreground:\s*var\(--gray-0\);/);
 });
 
-test('sidebar unread numeral is a compact chip with readable ink', () => {
+test('sidebar unread numeral is a soft, compact info pill with readable ink', () => {
   const badge = /\.sidebar-assistant-entry \.assistant-report-unread\s*\{([^}]+)\}/.exec(sessions)?.[1];
   assert.ok(badge, 'badge rule missing');
-  assert.match(badge, /background:\s*var\(--ds-accent\);/);
-  assert.match(badge, /color:\s*var\(--ds-accent-foreground\);/);
-  // A 16px chip keeps the numeral beside 13px row labels instead of reading as
-  // a large dot, and `line-height: 1` centers the digit in its own box.
+  assert.match(badge, /background:\s*color-mix\(in srgb,\s*var\(--ds-info\) 14%,\s*transparent\);/);
+  assert.match(badge, /color:\s*var\(--ds-info\);/);
   assert.match(badge, /height:\s*16px;/);
   assert.match(badge, /min-width:\s*16px;/);
   assert.match(badge, /line-height:\s*var\(--leading-none\);/);

@@ -832,3 +832,65 @@ fn upgrades_v24_turn_index_without_losing_receipts() {
         .unwrap();
     assert_eq!(version, crate::db::SCHEMA_VERSION);
 }
+
+#[test]
+fn session_communication_agent_mode_error_distinguishes_source_and_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let agent_source = session(&db, "Assistant");
+    let plan_target = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            title: Some("Plan Worker".into()),
+            mode: Some("plan".into()),
+            permission_mode: Some("ask".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let err = send_record(
+        &db,
+        &json!({
+            "sourceSessionId": agent_source,
+            "sourceTurnId": "turn-1",
+            "pluginId": "pi.session-orchestrator",
+            "content": "Continue review",
+            "idempotencyKey": "mode-check-target"
+        }),
+        &plan_target,
+        "task",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("session communication requires Agent mode"),
+        "{err}"
+    );
+    assert!(err.contains("target session is in plan mode"), "{err}");
+    assert!(err.contains("spawn a new Agent session instead"), "{err}");
+
+    let agent_target = session(&db, "Agent Worker");
+    let source_err = send_record(
+        &db,
+        &json!({
+            "sourceSessionId": plan_target,
+            "sourceTurnId": "turn-2",
+            "pluginId": "pi.session-orchestrator",
+            "content": "Dispatch from plan",
+            "idempotencyKey": "mode-check-source"
+        }),
+        &agent_target,
+        "task",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        source_err.contains("session communication requires Agent mode"),
+        "{source_err}"
+    );
+    assert!(
+        source_err.contains("source session is in plan mode"),
+        "{source_err}"
+    );
+}

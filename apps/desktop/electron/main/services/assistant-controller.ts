@@ -42,7 +42,7 @@ const canonical = async (path: string) => { const value = (await realpath(path))
 export function createAssistantController(deps: AssistantControllerDependencies) {
   const now = deps.now ?? Date.now;
   const path = join(deps.dataDir, "assistant", "controller.json");
-  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false;
+  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, restartDepth = 0;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
   async function loadState() {
@@ -310,38 +310,60 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         proposals:(state.proposals ?? []).filter(p=>p.input.sourceSessionId===sessionId && !p.cancelled && !state.registrations.some(r=>r.input.requestId===p.input.requestId)).slice(-10).map(p=>({id:p.input.requestId,title:p.input.title,projectPath:p.input.projectPath,status:"awaiting_user_confirmation"})), notice:"提案须用户确认才登记任务；以真实任务状态为准，不得把提案说成已派工。"};
     }),
     snapshot: () => serial(snapshot),
-    restart: (input: { requestId: string; confirmed: true }) => serial(async () => {
-      if (!input || input.confirmed !== true || !restartId(input.requestId) || Object.keys(input).some(key => !["requestId", "confirmed"].includes(key))) throw Error("重启助理需要明确确认，且不能指定会话或路径");
-      await loadState();
-      const pending = await readIntent();
-      if (pending && !pending.completed && !pending.rejected) {
-        if (pending.requestId !== input.requestId) throw Error("上一次助理重启尚未完成，请重试原请求");
-        return finishRestart(pending);
-      }
-      const prior = pending?.completed && pending.requestId === input.requestId ? pending.receipt : await readOptional(receiptPath(input.requestId));
-      if (prior !== undefined) {
-        if (!validReceipt(prior) || state.restartRequestId !== input.requestId || state.primarySessionId !== prior.sessionId) throw Error("助理重启请求已过期，请刷新后重新确认");
-        return prior as RestartReceipt;
-      }
-      await load();
-      if (state.registrations.some(r => (!r.activated && !r.cancelled) || (r.cancelled && r.grant && !r.revoked))) throw Error("请先在任务与汇报中完成或取消待登记任务，并等待撤销完成，再重启助理");
-      await core.exclusiveRestart(async ledger => {
-        const backup = { requestId: input.requestId, controller: state, ledger };
-        await writeDurable(backupPath(input.requestId), backup);
-        if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
-        await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
+    restart: (input: { requestId: string; confirmed: true }) => {
+      restartDepth++;
+      return serial(async () => {
+        try {
+          if (!input || input.confirmed !== true || !restartId(input.requestId) || Object.keys(input).some(key => !["requestId", "confirmed"].includes(key))) throw Error("重启助理需要明确确认，且不能指定会话或路径");
+          await loadState();
+          const pending = await readIntent();
+          if (pending && !pending.completed && !pending.rejected) {
+            if (pending.requestId !== input.requestId) throw Error("上一次助理重启尚未完成，请重试原请求");
+            return await finishRestart(pending);
+          }
+          const prior = pending?.completed && pending.requestId === input.requestId ? pending.receipt : await readOptional(receiptPath(input.requestId));
+          if (prior !== undefined) {
+            if (!validReceipt(prior) || state.restartRequestId !== input.requestId || state.primarySessionId !== prior.sessionId) throw Error("助理重启请求已过期，请刷新后重新确认");
+            return prior as RestartReceipt;
+          }
+          await load();
+          if (state.registrations.some(r => (!r.activated && !r.cancelled) || (r.cancelled && r.grant && !r.revoked))) throw Error("请先在任务与汇报中完成或取消待登记任务，并等待撤销完成，再重启助理");
+          await core.exclusiveRestart(async ledger => {
+            const backup = { requestId: input.requestId, controller: state, ledger };
+            await writeDurable(backupPath(input.requestId), backup);
+            if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
+            await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
+          });
+          return await finishRestart((await readIntent())!);
+        } finally { restartDepth--; }
       });
-      return finishRestart((await readIntent())!);
-    }),
-    open: (_projectPath?: string) => serial(async () => {
-      await load();
-      const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
-      if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
-      const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "私人助理", mode: "agent", permissionMode: "ask" });
-      if (!session?.id) throw Error("创建助理会话失败");
-      await host().call("session.assistant.register", {sessionId:session.id});
-      const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
-    }),
+    },
+    open: async (_projectPath?: string) => {
+      // Fast-path opening an already-loaded primary assistant so clicking the
+      // sidebar entry never stalls behind a slow background tick/drain, while
+      // still fencing behind any active restart.
+      if (loaded && restartDepth === 0) {
+        const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
+        if (existing) {
+          const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 });
+          if (value.session && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+            await host().call("session.assistant.register", { sessionId: existing.sessionId });
+            if (restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+              return existing;
+            }
+          }
+        }
+      }
+      return serial(async () => {
+        await load();
+        const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
+        if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
+        const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "私人助理", mode: "agent", permissionMode: "ask" });
+        if (!session?.id) throw Error("创建助理会话失败");
+        await host().call("session.assistant.register", {sessionId:session.id});
+        const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
+      });
+    },
     create: (raw: Input) => serial(async () => {
       await load(); const input: Input = { requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), sessionId:raw?.sessionId == null ? null : clean(raw.sessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };
       const proposal = (state.proposals ?? []).find(p => p.input.requestId === input.requestId);

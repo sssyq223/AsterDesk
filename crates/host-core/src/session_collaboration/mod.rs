@@ -146,11 +146,18 @@ fn send_record_with_hops(
             "INVALID_ARGUMENT: cannot send a session message to itself"
         ));
     }
-    if sessions::session_mode(db, source)?.as_deref() != Some("agent")
-        || sessions::session_mode(db, target)?.as_deref() != Some("agent")
-    {
+    let source_mode = sessions::session_mode(db, source)?;
+    if source_mode.as_deref() != Some("agent") {
         return Err(anyhow!(
-            "PERMISSION_DENIED: session communication requires Agent mode"
+            "PERMISSION_DENIED: session communication requires Agent mode (source session is in {} mode)",
+            source_mode.as_deref().unwrap_or("unknown")
+        ));
+    }
+    let target_mode = sessions::session_mode(db, target)?;
+    if target_mode.as_deref() != Some("agent") {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: session communication requires Agent mode (target session is in {} mode; spawn a new Agent session instead)",
+            target_mode.as_deref().unwrap_or("unknown")
         ));
     }
     let permission_ceiling = permissions::effective_mode(db, source)?;

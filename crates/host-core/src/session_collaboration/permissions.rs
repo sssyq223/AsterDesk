@@ -32,9 +32,11 @@ pub(super) fn check_target(db: &Database, session_id: &str, ceiling: &str) -> Re
             "PERMISSION_DENIED: target permission mode exceeds the sending session's authorization"
         ));
     }
-    if sessions::session_mode(db, session_id)?.as_deref() != Some("agent") {
+    let target_mode = sessions::session_mode(db, session_id)?;
+    if target_mode.as_deref() != Some("agent") {
         return Err(anyhow!(
-            "PERMISSION_DENIED: session communication requires Agent mode"
+            "PERMISSION_DENIED: session communication requires Agent mode (target session is in {} mode)",
+            target_mode.as_deref().unwrap_or("unknown")
         ));
     }
     Ok(())

@@ -16,7 +16,7 @@ async function fixture(t, initialLedger) {
  const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identities.has(input.sessionId)};if(method==='session.assistant.register'){identities.add(input.sessionId);return {registered:true}}if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result')return {message:messages.get(input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
  const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
  let controller=createAssistantController(deps);if(initialLedger === undefined)await controller.open(dir);
- return {dir,calls,sessions,messages,receipts,grants,identities,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
+ return {dir,calls,sessions,messages,receipts,grants,identities,collaboration:deps.collaboration,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
 test('assistant is projectless and restores the same identity without a hidden project',async t=>{
  const f=await fixture(t);
@@ -342,4 +342,29 @@ test('real session-launch resolver preserves ordinary and assistant policy with 
  assert.equal((await launch('ordinary')).sidecarParams.assistantCoordinator,false);
  assert.equal((await launch('assistant')).sidecarParams.assistantCoordinator,true);
  await assert.rejects(f.controller.snapshot());
+});
+
+test('open fast-paths an already loaded primary assistant without stalling behind a slow tick', async t => {
+ const f = await fixture(t);
+ let releaseDrain;
+ const drainStarted = new Promise(resolve => {
+  const originalDrain = f.collaboration.drain;
+  f.collaboration.drain = async () => {
+   resolve();
+   await new Promise(done => { releaseDrain = done; });
+   return originalDrain();
+  };
+ });
+ await f.controller.create({ requestId: 'slow-task', sourceSessionId: 'assistant', projectPath: f.dir, title: 'Slow', objective: 'Run', acceptance: 'Done' });
+ await f.controller.tick();
+ await f.controller.tick();
+ const slowTick = f.controller.tick();
+ await drainStarted;
+ const opened = await Promise.race([
+  f.controller.open(),
+  new Promise((_, reject) => setTimeout(() => reject(new Error('open blocked behind slow tick')), 500)),
+ ]);
+ assert.deepEqual(opened, { sessionId: 'assistant' });
+ releaseDrain();
+ await slowTick;
 });

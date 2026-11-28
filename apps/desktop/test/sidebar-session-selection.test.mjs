@@ -483,6 +483,24 @@ test("report delivery dedupes IDs, read updates, replays and inbox refresh witho
   assert.equal(f.toasts.length, 1, "clearing the inbox does not replay popups");
 });
 
+test("report delivery auto-reads and suppresses popup when actively viewing the assistant session", async () => {
+  const f = fixture(["a"]), reads = [];
+  f.set({ page: "chat", activeSessionId: "a" });
+  f.api.markNotificationRead = async id => { reads.push(id); return { ok: true }; };
+  const prevDoc = globalThis.document;
+  globalThis.document = { visibilityState: "visible", hasFocus: () => true };
+  try {
+    assert.equal(f.get().receiveNotification(report("live-viewing")), false);
+    await flush();
+    assert.equal(f.toasts.length, 0);
+    assert.deepEqual(reads, ["live-viewing"]);
+    assert.ok(f.get().notifications[0].readAt);
+    assert.equal(f.get().unreadNotificationCount, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
 test("ordinary session selection never consumes assistant reports, even already selected and running", async () => {
   const f = fixture(["a"]), pending = f.request("a");
   f.set({ activeSessionId: "a", runningSessions: { a: true }, notifications: [report("report"), report("ordinary", "a", { assistantReport: undefined })], unreadNotificationCount: 2 });
