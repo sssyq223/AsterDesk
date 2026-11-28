@@ -47,6 +47,7 @@ export function createCatalogSlice({
   | "openNotification"
   | "openAssistantSession"
   | "acknowledgeSessionOutcome"
+  | "acknowledgeVisibleAssistantReports"
 > {
   // Presentation dedupe only; the existing notification inbox owns durable state.
   const seenReportIds = new Set<string>();
@@ -340,6 +341,24 @@ export function createCatalogSlice({
         (item) => item.sessionId === sessionId && !item.readAt && item.kind !== "memory.pending" && !item.assistantReport,
       );
       for (const item of unread) {
+        await get().markNotificationRead(item.id);
+      }
+    },
+
+    acknowledgeVisibleAssistantReports: async () => {
+      const state = get();
+      if (state.page !== "chat" || !state.activeSessionId) return;
+      if (
+        typeof document === "undefined" ||
+        document.visibilityState !== "visible" ||
+        (typeof document.hasFocus === "function" && !document.hasFocus())
+      ) {
+        return;
+      }
+      const unreadReports = state.notifications.filter(
+        (item) => item.assistantReport && !item.readAt && item.sessionId === state.activeSessionId,
+      );
+      for (const item of unreadReports) {
         await get().markNotificationRead(item.id);
       }
     },

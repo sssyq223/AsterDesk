@@ -501,6 +501,50 @@ test("report delivery auto-reads and suppresses popup when actively viewing the 
   }
 });
 
+test("acknowledgeVisibleAssistantReports clears unread reports on focus only for the active visible assistant session", async () => {
+  const f = fixture(["a"]), reads = [];
+  f.set({ page: "chat", activeSessionId: "a" });
+  f.api.markNotificationRead = async id => { reads.push(id); return { ok: true }; };
+  const prevDoc = globalThis.document;
+  globalThis.document = { visibilityState: "visible", hasFocus: () => false };
+  try {
+    // Arrives while window is unfocused: stays unread and announces once.
+    assert.equal(f.get().receiveNotification(report("unfocused-report")), true);
+    assert.equal(f.get().unreadNotificationCount, 1);
+    await f.get().acknowledgeVisibleAssistantReports();
+    assert.deepEqual(reads, []);
+    // Returning focus to the window while viewing the assistant clears it.
+    globalThis.document = { visibilityState: "visible", hasFocus: () => true };
+    await f.get().acknowledgeVisibleAssistantReports();
+    assert.deepEqual(reads, ["unfocused-report"]);
+    assert.equal(f.get().unreadNotificationCount, 0);
+    // Reports for a different session stay unread when viewing another session.
+    f.set({ activeSessionId: "old" });
+    assert.equal(f.get().receiveNotification(report("other-session-report")), true);
+    await f.get().acknowledgeVisibleAssistantReports();
+    assert.deepEqual(reads, ["unfocused-report"]);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test("duplicate report toasts collapse into a single latest banner instead of stacking", () => {
+  const f = fixture(["a"]);
+  const { createInteractionSlice } = f.load(resolve(src, "stores/slices/interaction-slice.ts"));
+  let seq = 0;
+  let local = { toasts: [] };
+  const slice = createInteractionSlice({
+    get: () => local,
+    set: (next) => { local = { ...local, ...(typeof next === "function" ? next(local) : next) }; },
+    interactionRuntime: { nextToastId: () => `toast-${++seq}`, planResolutionRequests: new Map() },
+    selectSession: async () => {},
+  });
+  slice.showToast("notifications.assistantReport", { notificationId: "r1", duration: 0 });
+  slice.showToast("notifications.assistantReport", { notificationId: "r2", duration: 0 });
+  assert.equal(local.toasts.length, 1);
+  assert.equal(local.toasts[0].notificationId, "r2");
+});
+
 test("ordinary session selection never consumes assistant reports, even already selected and running", async () => {
   const f = fixture(["a"]), pending = f.request("a");
   f.set({ activeSessionId: "a", runningSessions: { a: true }, notifications: [report("report"), report("ordinary", "a", { assistantReport: undefined })], unreadNotificationCount: 2 });

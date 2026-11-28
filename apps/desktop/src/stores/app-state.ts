@@ -364,6 +364,8 @@ export type AppState = {
   openAssistantSession: () => Promise<string | undefined>;
   /** Drop a session's sidebar outcome badge and read its task notifications. */
   acknowledgeSessionOutcome: (sessionId: string) => Promise<void>;
+  /** Mark unread assistant reports as read when the user is actively viewing that session in a focused window. */
+  acknowledgeVisibleAssistantReports: () => Promise<void>;
   restorePendingPlan: (sessionId: string) => Promise<PendingPlanRefreshResult>;
   refreshPlanCheckpoints: () => Promise<void>;
   handleAgentEvent: (envelope: AgentEventEnvelope) => void;

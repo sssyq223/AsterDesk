@@ -209,7 +209,8 @@ export function createInteractionSlice({
       set((state) => {
         const kept = state.toasts.filter(
           (item) => options?.notificationId
-            ? item.notificationId !== options.notificationId
+            ? item.notificationId !== options.notificationId &&
+              !(item.notificationId !== undefined && item.message === message && item.variant === variant)
             : item.notificationId !== undefined || item.message !== message || item.variant !== variant,
         );
         const next = [

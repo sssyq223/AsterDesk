@@ -58,3 +58,24 @@ export function assistantWorkState(summary: SessionCollaborationSummary | undefi
   if (receipt?.status === "completed") return receipt.taskOutcome?.state === "paused" ? "paused" : "returned";
   return receipt?.status ?? "unknown";
 }
+/** True when any worker linked from the assistant transcript or durable task snapshot is actively running. */
+export function hasRunningAssistantWork(
+  messages: UiMessage[] | undefined,
+  runningSessions: Record<string, boolean>,
+  activeTasks?: ReadonlyArray<{ state: string; receipt?: { sessionId?: string } }>,
+): boolean {
+  if (activeTasks?.some((task) => task.state === "dispatching" || task.state === "running" || task.state === "reviewing")) {
+    return true;
+  }
+  if (!messages?.length) return false;
+  let anyRunning = false;
+  for (const id in runningSessions) {
+    if (runningSessions[id]) { anyRunning = true; break; }
+  }
+  if (!anyRunning) return false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const link = assistantWorkLink(messages[i]);
+    if (link && runningSessions[link.sessionId]) return true;
+  }
+  return false;
+}

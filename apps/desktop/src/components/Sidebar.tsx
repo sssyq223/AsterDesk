@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
+import { hasRunningAssistantWork } from "../lib/assistant-work-links";
 import { unreadAssistantReports } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { visibleAfterSessionDeletion } from "../lib/session-deletion";
@@ -293,6 +294,7 @@ export function Sidebar({
   const [assistantOpening, setAssistantOpening] = useState(false);
   const [assistantSessionId, setAssistantSessionId] = useState<string>();
   const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [assistantTaskRunning, setAssistantTaskRunning] = useState(false);
   const assistantReportCount = useMemo(
     () => unreadAssistantReports(notifications, assistantSessionIds).length,
     [notifications, assistantSessionIds],
@@ -307,6 +309,7 @@ export function Sidebar({
         if (!disposed && request === revision) {
           setAssistantSessionId(snapshot.primarySessionId);
           setAssistantSessionIds(assistantIdentityIds(snapshot));
+          setAssistantTaskRunning(hasRunningAssistantWork(undefined, {}, snapshot.tasks));
         }
       } catch { /* Status lookup must not interrupt navigation. */ }
     };
@@ -314,6 +317,16 @@ export function Sidebar({
     const off = api.onAssistantTasksChanged(() => { void refresh(); });
     return () => { disposed = true; off(); };
   }, []);
+  const assistantDelegatedRunning = useAppStore((s) =>
+    assistantSessionId
+      ? hasRunningAssistantWork(
+          s.activeSessionId === assistantSessionId
+            ? s.messages
+            : s.retainedTranscripts[assistantSessionId],
+          s.runningSessions,
+        )
+      : false,
+  );
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
@@ -1092,7 +1105,7 @@ export function Sidebar({
   }, [publishedSidebar, sidebarReady]);
 
   const assistantStatus = assistantSessionId ? sidebarSessionStatus({
-    running: Boolean(runningSessions[assistantSessionId]),
+    running: Boolean(runningSessions[assistantSessionId] || assistantDelegatedRunning || assistantTaskRunning),
     selected: page === "chat" && activeSessionId === assistantSessionId,
     outcome: sessionOutcomes[assistantSessionId],
     hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,

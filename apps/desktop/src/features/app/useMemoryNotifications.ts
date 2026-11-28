@@ -19,7 +19,16 @@ export function useMemoryNotifications(): void {
       catch { /* Reconcile on the next event/focus, without interrupting work. */ }
       finally { loading = false; if (active && queued) { queued = false; void refresh(); } }
     };
-    const onFocus = () => { void refresh(); };
+    const acknowledgeVisible = () => {
+      void useAppStore.getState().acknowledgeVisibleAssistantReports().catch(() => undefined);
+    };
+    const onFocus = () => {
+      acknowledgeVisible();
+      void refresh().then(acknowledgeVisible);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
     const off = api.onAgentEvent(({ event }) => {
       if (event.type !== "tool_end") return;
       // Only memory candidate results cause an immediate refresh. No transcript scan.
@@ -33,7 +42,14 @@ export function useMemoryNotifications(): void {
     void refresh();
     const timer = window.setInterval(onFocus, 30000);
     window.addEventListener("focus", onFocus);
-    return () => { active = false; off(); clearInterval(timer); window.removeEventListener("focus", onFocus); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      off();
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
   useEffect(() => {
     const fresh = notifications.filter((item) => item.kind === "memory.pending" && !item.readAt && !announced.current.has(item.id));

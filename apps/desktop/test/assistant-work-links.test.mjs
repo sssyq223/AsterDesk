@@ -3,7 +3,7 @@ import test from 'node:test';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
-const { assistantWorkLink, assistantWorkLinks, assistantWorkMeta, assistantWorkState, assistantWorkTitle } = await import('../src/lib/assistant-work-links.ts');
+const { assistantWorkLink, assistantWorkLinks, assistantWorkMeta, assistantWorkState, assistantWorkTitle, hasRunningAssistantWork } = await import('../src/lib/assistant-work-links.ts');
 const { readSessionCollaboration } = await import('../electron/main/services/session-collaboration.ts');
 const receipt={accepted:true,action:'send',messageId:'receipt-1',sessionId:'worker',status:'running'};
 const message={role:'tool',toolName:'plugin_pi_session_orchestrator_SessionTask',toolArgs:{action:'send',kind:'task'},toolResult:{content:[{type:'text',text:JSON.stringify(receipt)}],details:receipt,isError:false}};
@@ -172,4 +172,13 @@ test('stale and unrelated summary business hints cannot promote or pause an exac
  // An exact result wins over a conflicting historical summary row.
  summary.result = {messageId:'receipt-1',status:'completed'};
  assert.equal(assistantWorkState(summary,'receipt-1'),'returned');
+});
+
+test('hasRunningAssistantWork detects active delegated SessionTask workers and durable tasks', () => {
+ assert.equal(hasRunningAssistantWork([message], { worker: true }), true);
+ assert.equal(hasRunningAssistantWork([message], { worker: false }), false);
+ assert.equal(hasRunningAssistantWork([message], { unrelated: true }), false);
+ assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'running' }]), true);
+ assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'reviewing' }]), true);
+ assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'completed' }]), false);
 });
