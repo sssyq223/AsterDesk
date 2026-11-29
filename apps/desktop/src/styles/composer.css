@@ -386,7 +386,10 @@
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
-  color: var(--ds-text-secondary);
+  /* `--ds-text-primary`, not `secondary`: on this toolbar the model/thinking chip
+   * and the mode chip both resolve to primary, and a secondary chip beside them
+   * read as disabled rather than as one more control. */
+  color: var(--ds-text-primary);
   font-family: inherit;
   font-size: var(--text-sm);
   line-height: var(--leading-none);
@@ -398,11 +401,13 @@
 }
 
 /* The trigger gets its own fill, so the pointer never rests on invisible chrome
- * while the popover is open. Same reasoning as the compact changes summary. */
+ * while the popover is open. `--composer-control-hover` is the neutral wash the
+ * toolbar's other actions share — `--ds-bg-hover` is a different, stronger token
+ * and made this chip the one control that looked unlike its neighbours. */
 .composer-worktree:hover .composer-worktree-chip,
 .composer-worktree:focus-within .composer-worktree-chip,
 .composer-worktree.is-open .composer-worktree-chip {
-  background: var(--ds-bg-hover);
+  background: var(--composer-control-hover);
   color: var(--ds-text-primary);
 }
 
@@ -414,9 +419,16 @@
   color: var(--ds-error);
 }
 
+/* `line-height: 1` on the chip is what the chip itself needs — a fixed 28px
+ * target with no extra leading — but it clips here: this element carries
+ * `overflow: hidden` for the ellipsis, so a 12px line box crops a glyph box that
+ * needs ~17px, and the descender of `p` disappears. Same failure as the changes
+ * popover's clipped 15.6px line box; the fix is to let this one line hold its
+ * full glyph height rather than to raise the chip. */
 .composer-worktree-name {
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: var(--leading-body);
 }
 
 /* `+N` counts the *other* worktrees this session touched. It carries no unit on
@@ -424,7 +436,9 @@
  * a stronger and different statement from having written into two. */
 .composer-worktree-more {
   flex: none;
-  color: var(--ds-text-faint);
+  /* `muted` rather than `faint`: the count is part of the label, not a caveat,
+   * and `faint` dropped it below everything else on the toolbar. */
+  color: var(--ds-text-muted);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-wide);
@@ -432,12 +446,21 @@
 
 .composer-worktree-caret {
   flex: none;
-  opacity: 0.55;
+  /* Inherits the chip colour instead of dimming itself: the other toolbar
+   * controls keep their chevron at full weight. */
+  opacity: 0.75;
 }
 
 .composer-worktree-popover {
   position: absolute;
   bottom: 100%;
+  /* 8px of real air above the chip. Copying the changes popover's 8px bottom
+   * *padding* does not work here: that padding belongs to a card whose parent
+   * supplies the gap, and under `border-box` it is absorbed by the fixed width
+   * instead of showing up as space, which left the panel touching the chip.
+   * Margin keeps the strip inside the hover target, so the pointer can travel
+   * from chip to panel without the panel closing. */
+  margin-bottom: 8px;
   /* Departure 1: the changes popover centres itself with `left: 50%` because its
    * trigger is a centred pill. This chip sits at the left edge of the toolbar,
    * so centring a 340px panel would push it off screen. Metrics stay identical. */
@@ -446,9 +469,6 @@
   box-sizing: border-box;
   width: 340px;
   max-width: calc(100vw - 48px);
-  /* The 8px bottom gap is padding, not an offset, for the same reason as the
-   * changes popover: an offset leaves a dead strip that closes the panel before
-   * the pointer arrives. */
   padding: 6px 2px 8px 10px;
   border: 1px solid var(--ds-border-default);
   border-radius: var(--radius-md);

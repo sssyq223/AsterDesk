@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import type { SessionWorkspaceEvidence } from "@asterdesk/shared";
 import { api } from "../../../lib/api";
+import { IconBranch } from "../../../components/icons";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
 
 type ComposerWorktreeChipProps = {
@@ -129,7 +130,7 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
         }}
         onClick={() => setOpen((value) => !value)}
       >
-        {missing ? <AlertGlyph /> : <WorktreeGlyph />}
+        {missing ? <AlertGlyph /> : <IconBranch size={13} aria-hidden />}
         <span className="composer-worktree-name">{label}</span>
         {others.length > 0 && <span className="composer-worktree-more">+{others.length}</span>}
         <ChevronGlyph />
@@ -212,17 +213,6 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
 function currentName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
-}
-
-function WorktreeGlyph() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="6" cy="6" r="2.3" />
-      <circle cx="6" cy="18" r="2.3" />
-      <circle cx="18" cy="9" r="2.3" />
-      <path d="M6 8.3v7.4M18 11.3c0 3.1-3 4.1-6 4.3" />
-    </svg>
-  );
 }
 
 function AlertGlyph() {
