@@ -170,7 +170,8 @@ export const ToolRow = memo(function ToolRow({
   // tool call, not a subagent, so the row states the failure in one line instead
   // of presenting an unnamed agent card that never existed.
   const delegateCallFailed =
-    action === "delegate" && variant !== "topology" && status === "error" &&
+    action === "delegate" && !lifecycleKindOf(message) &&
+    variant !== "topology" && status === "error" &&
     !hasDelegationHandle(message);
   // Tool details are always user-opened. Failure stays visible in the row head
   // through its status icon/label without expanding the payload automatically.

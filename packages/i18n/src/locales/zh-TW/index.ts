@@ -233,6 +233,17 @@ export const zhTW = {
     sessionMissing: "該對話已不存在",
   },
   chat: {
+    worktree: {
+      nonProject: "非專案",
+      editing: "正在修改",
+      synced: "已同步",
+      localOnly: "僅本機",
+      files: "{{count}} 個檔案",
+      launchedFrom: "啟動自",
+      noEdits: "本對話尚未修改檔案",
+      alsoTouched: "本對話也修改過 · {{count}}",
+      nonProjectStart: "從專案外啟動",
+    },
     expandMessage: "展開",
     collapseMessage: "收起",
     toolViewedImage: "已檢視圖片",

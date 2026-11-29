@@ -49,7 +49,7 @@ editor.querySelector('.composer-chip-remove')?.click();
 results.txtRemoved=removed===token && exports.readEditorValue(editor)==='' && !expanded;
 const measure=id=>{const e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {width:r.width,height:r.height,font:s.fontFamily,size:s.fontSize,line:s.lineHeight,color:s.color};};
 results.images=['wide','tall'].map(id=>({frame:measure(id),image:measure(id+'-image')}));
-results.themes={};for(const theme of ['dark','light']){document.documentElement.dataset.theme=theme;results.themes[theme]={body:measure('body-text'),tool:measure('tool-code'),diff:measure('diff-text')};}
+results.themes={};for(const theme of ['dark','light']){document.documentElement.dataset.theme=theme;results.themes[theme]={body:measure('body-text'),tool:measure('tool-code'),toolOutput:measure('tool-output'),diff:measure('diff-text')};}const compactToolSample=document.createElement('span');compactToolSample.style.fontSize='var(--text-sm)';document.body.append(compactToolSample);results.compactToolSize=getComputedStyle(compactToolSample).fontSize;compactToolSample.remove();
 (async()=>{
  const dock=document.getElementById('dock'),main=document.getElementById('chat');
  results.widths={};for(const exiting of [false,true]){
@@ -66,7 +66,7 @@ test('real DOM preserves paste selection, image aspect and stable transition lay
   const html=`<!doctype html><html data-theme="dark"><meta charset="utf-8"><style>${css}</style><body>
   <div id="editor" contenteditable="true"></div><button id="other">other</button>
   <div class="thread-content"><div class="message-row assistant"><div class="prose-chat" id="body-text">English body</div></div>
-  <div class="tool-row"><pre class="tool-row-content"><code id="tool-code">English code</code></pre><div class="tool-diff"><div class="diff-line add"><span class="diff-line-text" id="diff-text">Added code</span></div></div></div>
+  <div class="tool-row"><pre class="tool-row-content" id="tool-output"><code id="tool-code">English code</code></pre><div class="tool-diff"><div class="diff-line add"><span class="diff-line-text" id="diff-text">Added code</span></div></div></div>
   <div class="message-attachments"><button class="message-attachment-image" id="wide"><img id="wide-image" style="width:214px;height:21px" alt="wide"></button><button class="message-attachment-image" id="tall"><img id="tall-image" style="width:21px;height:214px" alt="tall"></button></div></div>
   <div style="display:flex;width:900px;height:300px"><div id="chat" style="flex:1;min-width:0">${'Long conversation text '.repeat(1000)}</div><aside id="dock" class="work-panel" style="--work-panel-width:340px"></aside></div>
   <pre id="results"></pre><script>${script.replaceAll('</script','<\\/script')}</script></body></html>`;
@@ -85,8 +85,10 @@ test('real DOM preserves paste selection, image aspect and stable transition lay
    assert.ok(Math.abs(values.at(-1)-values.at(-2))<0.5,'chat width settles after the dock animation');
    assert.ok(Math.abs(values.at(-1)-(direction==='opening'?560:900))<1,'dock reaches its expected final allocation');
   }
-  for(const theme of Object.values(result.themes))for(const key of ['font','size','line','color']){
-   assert.equal(theme.tool[key],theme.body[key],`tool ${key}`);assert.equal(theme.diff[key],theme.body[key],`diff ${key}`);
+  for(const theme of Object.values(result.themes)){
+   for(const key of ['font','size','line','color'])assert.equal(theme.tool[key],theme.toolOutput[key],`tool content ${key} inherits`);
+   assert.equal(theme.toolOutput.font,theme.body.font,'tool output uses the prose font family');assert.equal(theme.toolOutput.size,result.compactToolSize,'tool detail uses the compact text token');
+   for(const key of ['font','size','line','color'])assert.equal(theme.diff[key],theme.body[key],`diff ${key}`);
   }
   console.log(JSON.stringify(result));
  }finally{rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}

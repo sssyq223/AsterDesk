@@ -240,6 +240,17 @@ export const ko = {
     sessionMissing: "해당 세션이 더 이상 존재하지 않습니다",
   },
   chat: {
+    worktree: {
+      nonProject: "프로젝트 외부",
+      editing: "편집 중",
+      synced: "동기화됨",
+      localOnly: "로컬 전용",
+      files: "파일 {{count}}개",
+      launchedFrom: "시작 위치",
+      noEdits: "이 세션에서 아직 편집한 파일이 없습니다",
+      alsoTouched: "추가로 수정한 항목 · {{count}}",
+      nonProjectStart: "프로젝트 외부에서 시작됨",
+    },
     expandMessage: "펼치기",
     collapseMessage: "접기",
     toolViewedImage: "이미지 확인 완료",

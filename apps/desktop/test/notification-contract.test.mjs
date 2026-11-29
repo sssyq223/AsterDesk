@@ -144,7 +144,7 @@ test("native delivery is Main-owned while renderer updates the inbox without re-
   assert.doesNotMatch(handler, /showNativeNotification/);
   const dispatch = entrySource.slice(entrySource.indexOf("function sendToRenderer("));
   assert.ok(dispatch.indexOf("nativeNotifications.show(notice)") >= 0);
-  assert.ok(dispatch.indexOf("nativeNotifications.show(notice)") < dispatch.indexOf("const window = mainWindow"));
+  assert.ok(dispatch.indexOf("nativeNotifications.show(notice)") < dispatch.indexOf("const window = state.mainWindow"));
   assert.match(copySource, /title = labels\.assistantReport/);
   assert.match(copySource, /body = labels\.assistantReportBody/);
 });
