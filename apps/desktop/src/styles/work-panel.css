@@ -1218,6 +1218,27 @@
   flex-direction: column;
 }
 
+/* The markdown viewer is the only file surface that renders prose, and no
+ * ancestor pays a gutter: `.work-panel-body`, `.work-panel-tabpane` and
+ * `.file-viewer-body` are all flush, so paragraphs and code blocks ran into
+ * both edges of the pane. The viewer pays its own inset and caps the measure,
+ * so a maximized panel does not stretch a spec to the full window width. */
+.file-viewer-markdown {
+  max-width: 78ch;
+  margin-inline: auto;
+  padding: 16px 20px 32px;
+}
+
+/* Prose margins would add to the inset and make the first block look
+ * inconsistently indented against the header path above it. */
+.file-viewer-markdown > :first-child {
+  margin-top: 0;
+}
+
+.file-viewer-markdown > :last-child {
+  margin-bottom: 0;
+}
+
 .file-viewer-code {
   margin: 0;
   padding: 10px 12px 20px;
