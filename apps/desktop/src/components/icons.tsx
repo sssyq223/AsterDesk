@@ -42,7 +42,6 @@ import {
   FolderPlus,
   GripVertical,
   Globe2,
-  GitBranch,
   GitFork,
   GitPullRequestArrow,
   Image,
@@ -207,10 +206,36 @@ export const IconNewProject = icon(FolderPlus);
 export const IconGripVertical = icon(GripVertical);
 export const IconFileText = icon(FileText);
 export const IconGlobe = icon(Globe2);
-/** Branch glyph: the two-vertical-rails mark VS Code and GitHub use for a
- * branch. `IconBranch` above is `GitFork` (a three-node T), which reads as a
- * fork/mirror rather than as the current branch. */
-export const IconBranchLine = icon(GitBranch);
+/**
+ * The branch mark VS Code and GitHub use: Octicons' `git-branch`, a *filled*
+ * glyph on a 16-unit grid.
+ *
+ * Lucide's stroked `GitBranch` is not the same drawing — its vertical rail has
+ * no node at the top, so at chip size the left column reads as a line that stops
+ * short and the mark looks half-drawn. It also needs a 1.75 stroke on a 24-unit
+ * grid, which lands at ~1px at 14px. Filled geometry survives small sizes, which
+ * is why this one is hand-written rather than mapped through `icon()`.
+ *
+ * `IconBranch` below is `GitFork` (a three-node T) and stays as it is: the
+ * sidebar and the autocomplete share it and mean something else by it.
+ */
+export function IconBranchLine(props: SVGProps<SVGSVGElement> & { size?: number }) {
+  const { size = 14, style, ...rest } = props;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
+      {...rest}
+      style={withScaledIconStyle(size, style)}
+    >
+      <path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.492 2.492 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Zm-6 0a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Zm8.25-.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z" />
+    </svg>
+  );
+}
 export const IconBranch = icon(GitFork);
 export const IconTerminal = icon(Terminal);
 export const IconSquareTerminal = icon(SquareTerminal);
