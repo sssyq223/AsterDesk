@@ -233,6 +233,17 @@ export const zhCN = {
     sessionMissing: "该会话已不存在",
   },
   chat: {
+    worktree: {
+      nonProject: "非项目",
+      editing: "正在改",
+      synced: "已同步",
+      localOnly: "仅本地",
+      files: "{{count}} 个文件",
+      launchedFrom: "启动自",
+      noEdits: "本会话还没改文件",
+      alsoTouched: "本会话还动过 · {{count}}",
+      nonProjectStart: "非项目启动",
+    },
     expandMessage: "展开",
     collapseMessage: "收起",
     toolViewedImage: "已查看图片",

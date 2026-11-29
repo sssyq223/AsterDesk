@@ -2075,7 +2075,6 @@ impl Utf8Decoder {
     }
 }
 
-
 /// Strips ANSI/VT escape sequences from command output.
 ///
 /// The transcript renders tool output as plain text, so a colour sequence does
