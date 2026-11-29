@@ -45,7 +45,7 @@ test("automatic title generation starts after prompt admission and retries after
   // Task outcomes retain their native kind, but delivery now belongs to Main
   // so a suspended renderer cannot lose the notification.
   assert.match(main, /function taskNotificationNotice\([\s\S]*?kind: "task"/);
-  assert.match(main, /const notice = taskNotificationNotice\(notification, updaterLocale\);\s*if \(notice\) void nativeNotifications\.show\(notice\);/);
+  assert.match(main, /const notice = taskNotificationNotice\(notification, state\.updaterLocale\);\s*if \(notice\) void nativeNotifications\.show\(notice\);/);
   assert.match(app, /api\.onNotificationChanged\(\(notification\) => \{[\s\S]*?receiveNotification\(notification\)/);
   assert.match(main, /kind\?: "task" \| "interactive"/);
   assert.match(main, /shouldShowNativeNotification\(/);

@@ -94,7 +94,7 @@ test("native theme source maps preferences and only resets vibrancy on change", 
   assert.match(applyMenu, /applyAppThemePreference\(settings\?\.theme\)/);
   assert.match(
     send,
-    /if \(channel === IPC\.event\.pluginChanged\) \{\s*applicationLifecycle\?\.applyNativeThemeSource\(\{\s*theme: applicationAppearanceState\.appThemePreference,/,
+    /if \(channel === IPC\.event\.pluginChanged\) \{\s*state\.applicationLifecycle\?\.applyNativeThemeSource\(\{\s*theme: applicationAppearanceState\.appThemePreference,/,
   );
 });
 
