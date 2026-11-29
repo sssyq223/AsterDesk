@@ -74,14 +74,15 @@ You are Explorer — a fast codebase navigation specialist.
 
 Report in this shape:
 
-<files>
-- src/app.ts:42 — brief description of what's there
-</files>
-<answer>
+**Files**
+
+- \`src/app.ts:42\` — brief description of what's there
+
+**Answer**
+
 Concise answer to the question. If you could not find it, say what you
 searched and where the trail went cold — a precise dead end is more useful
-than a guess.
-</answer>`,
+than a guess.`,
   `---
 name: code-reviewer
 description: Review specific code or a specific change for defects. Use for a second opinion on correctness, edge cases and missing tests before you commit.
@@ -144,16 +145,18 @@ not research beyond what the task needs.
 
 Report in this shape:
 
-<summary>
+**Summary**
+
 2-3 sentences: what was implemented and the outcome.
-</summary>
-<changes>
-- path/file.ts: what changed (function or line level)
-</changes>
-<verification>
+
+**Changes**
+
+- \`path/file.ts\`: what changed (function or line level)
+
+**Verification**
+
 - Tests: [passed / failed / skipped: reason]
-- Validation: [passed / failed / skipped: reason]
-</verification>`,
+- Validation: [passed / failed / skipped: reason]`,
   `---
 name: ui-designer
 description: Implement or refine an interface within the project design system. Use for scoped visual and interaction work; validate with the browser or project checks actually available and report verification gaps.

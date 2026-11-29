@@ -99,3 +99,29 @@ describe("fallbackBuiltinDefinitions", () => {
     }
   });
 });
+
+/*
+ * A report shape written as a bare XML wrapper is not markdown. `marked` lexes
+ * `<files>…</files>` into one HTML block, so the list inside it never becomes
+ * list items, and `rehype-sanitize` drops the wrapper along with its children —
+ * the reader sees prose and empty parentheses where the paths were. Report
+ * shapes therefore stay plain markdown that a transcript renders as written.
+ */
+describe("subagent report shape", () => {
+  const XML_WRAPPER = /<\/?[a-z][a-z0-9-]*>/i;
+
+  it("describes its report shape in markdown, never in XML wrappers", () => {
+    for (const preset of SUBAGENT_PRESETS) {
+      const shape = preset.body.slice(preset.body.indexOf("Report in this shape"));
+      expect(shape.length).toBeGreaterThan(0);
+      expect(XML_WRAPPER.test(shape)).toBe(false);
+    }
+    for (const definition of fallbackBuiltinDefinitions()) {
+      const shape = definition.prompt.slice(
+        definition.prompt.indexOf("Report in this shape"),
+      );
+      expect(shape.length).toBeGreaterThan(0);
+      expect(XML_WRAPPER.test(shape)).toBe(false);
+    }
+  });
+});
