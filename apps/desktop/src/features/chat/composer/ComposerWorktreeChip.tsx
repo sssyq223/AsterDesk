@@ -130,9 +130,8 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
         }}
         onClick={() => setOpen((value) => !value)}
       >
-        {/* 15px: the filled 16-unit glyph is legible right down to 12px, but at
-            14px the two small nodes sit on sub-pixel centres and still read
-            slightly soft on a 1x display. */}
+        {/* 15px: the rail's two nodes sit 12 units apart on a 24 grid, so at 15px
+            they are far enough from sub-pixel centres to stay round. */}
         {missing ? <AlertGlyph /> : <IconBranchLine size={15} aria-hidden />}
         <span className="composer-worktree-name">{label}</span>
         {others.length > 0 && <span className="composer-worktree-more">+{others.length}</span>}

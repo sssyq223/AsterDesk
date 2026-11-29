@@ -148,10 +148,6 @@ export function ComposerToolbar({
             </svg>
           </TooltipButton>
         </div>
-        {/* Sits between the attach button and the permission chip because all
-            three answer one question — what came in with this session, where
-            the work is happening, and how far the agent may go. */}
-        <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
         {!assistantSimple ? <AnchoredMenu
           className="composer-permission"
           open={permissionOpen}
@@ -227,6 +223,10 @@ export function ComposerToolbar({
           ))}
           <p className="composer-permission-note">{t("chat.permissionMenu.note")}</p>
         </AnchoredMenu> : null}
+        {/* After the permission chip, not before it: the rail reads as
+            provenance (+), then the two session-scoped switches — how far the
+            agent may go, and where the work is happening. */}
+        <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
       </div>
 
       <div className="composer-right">

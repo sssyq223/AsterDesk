@@ -522,7 +522,11 @@
 }
 
 .composer-worktree-current {
-  padding: 0 12px 8px 2px;
+  /* No bottom padding: the popover already carries 8px there as the hover
+   * bridge down to the trigger, the same reason `.composer-changes-popover`
+   * has it. Keeping both stacked 17px of air under a 6px top edge, which read
+   * as the panel sagging at the bottom. */
+  padding: 0 12px 0 2px;
 }
 
 .composer-worktree-current-name {

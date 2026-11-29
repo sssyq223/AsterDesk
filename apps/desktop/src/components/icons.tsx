@@ -207,14 +207,18 @@ export const IconGripVertical = icon(GripVertical);
 export const IconFileText = icon(FileText);
 export const IconGlobe = icon(Globe2);
 /**
- * The branch mark VS Code and GitHub use: Octicons' `git-branch`, a *filled*
- * glyph on a 16-unit grid.
+ * A branch line: one rail with a node at each end, a third node branching off
+ * the top, and the arc joining them. This is the shape VS Code and GitHub draw.
  *
- * Lucide's stroked `GitBranch` is not the same drawing — its vertical rail has
- * no node at the top, so at chip size the left column reads as a line that stops
- * short and the mark looks half-drawn. It also needs a 1.75 stroke on a 24-unit
- * grid, which lands at ~1px at 14px. Filled geometry survives small sizes, which
- * is why this one is hand-written rather than mapped through `icon()`.
+ * Lucide's `GitBranch` is that shape minus the top node on the rail, which is
+ * why the mark read as a line that stopped short. Adding the node back is the
+ * whole difference — the weight stays lucide's, so this sits at the same ink
+ * level as `IconBranch` instead of turning into three solid discs.
+ *
+ * Octicons' filled `git-branch` has the right topology too, but it is a solid
+ * 16-unit glyph: at chip size the nodes are filled discs with ~1.4px limbs, far
+ * heavier than every other icon in the app. Filled geometry is the right answer
+ * for 16px UI chrome, not for a 15px chip beside 12px text.
  *
  * `IconBranch` below is `GitFork` (a three-node T) and stays as it is: the
  * sidebar and the autocomplete share it and mean something else by it.
@@ -225,14 +229,25 @@ export function IconBranchLine(props: SVGProps<SVGSVGElement> & { size?: number 
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
-      fill="currentColor"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden
       {...rest}
       style={withScaledIconStyle(size, style)}
     >
-      <path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.492 2.492 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Zm-6 0a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Zm8.25-.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z" />
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      {/* Split so the rail starts at the node's edge rather than running through
+          it: a single 3-to-15 line would draw a stroke inside the top circle and
+          darken it. */}
+      <line x1="6" y1="9" x2="6" y2="15" />
+      <path d="M18 9a9 9 0 0 1-9 9" />
     </svg>
   );
 }
