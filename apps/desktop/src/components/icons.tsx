@@ -42,6 +42,7 @@ import {
   FolderPlus,
   GripVertical,
   Globe2,
+  GitBranch,
   GitFork,
   GitPullRequestArrow,
   Image,
@@ -206,6 +207,10 @@ export const IconNewProject = icon(FolderPlus);
 export const IconGripVertical = icon(GripVertical);
 export const IconFileText = icon(FileText);
 export const IconGlobe = icon(Globe2);
+/** Branch glyph: the two-vertical-rails mark VS Code and GitHub use for a
+ * branch. `IconBranch` above is `GitFork` (a three-node T), which reads as a
+ * fork/mirror rather than as the current branch. */
+export const IconBranchLine = icon(GitBranch);
 export const IconBranch = icon(GitFork);
 export const IconTerminal = icon(Terminal);
 export const IconSquareTerminal = icon(SquareTerminal);

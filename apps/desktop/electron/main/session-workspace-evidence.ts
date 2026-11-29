@@ -12,6 +12,7 @@
  * Everything here is derived: the renderer supplies the paths it saw changed,
  * the main process answers with Git metadata. No model output is consulted.
  */
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, normalize, parse, resolve } from "node:path";
 import type {
@@ -104,6 +105,38 @@ function mainCheckoutOf(worktreePath: string): string {
   return worktreePath;
 }
 
+/**
+ * How far a checkout is from its upstream.
+ *
+ * The chip already names the worktree and the branch, so those repeat each
+ * other; the useful extra is whether the work is pushed. `git worktree list`
+ * carries no remote information at all, so this is a second, bounded call and
+ * only for checkouts that actually have an upstream.
+ */
+async function readUpstreamDivergence(
+  worktreePath: string,
+): Promise<{ upstream: string; ahead: number; behind: number } | null> {
+  const git = (args: string[]) =>
+    new Promise<string | null>((resolvePromise) => {
+      execFile(
+        "git",
+        args,
+        { cwd: worktreePath, windowsHide: true, timeout: 4000 },
+        (error, stdout) => resolvePromise(error ? null : stdout.trim()),
+      );
+    });
+
+  const upstream = await git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
+  // A branch with no upstream makes git exit non-zero; that is a normal state
+  // for a fresh local branch, not a failure to report.
+  if (!upstream) return null;
+  const counts = await git(["rev-list", "--left-right", "--count", `HEAD...${upstream}`]);
+  if (!counts) return null;
+  const [ahead, behind] = counts.split(/\s+/).map((value) => Number.parseInt(value, 10));
+  if (!Number.isFinite(ahead) || !Number.isFinite(behind)) return null;
+  return { upstream, ahead, behind };
+}
+
 function classifyStartup(startupPath?: string): SessionWorkspaceEvidence["startupKind"] {
   if (!startupPath) return "unknown";
   if (!existsSync(startupPath)) return "missing";
@@ -185,6 +218,19 @@ export async function collectSessionWorkspaceEvidence(
     group.branch = listing.branch;
     group.detached = listing.detached;
   }
+
+  // `git worktree list` has no remote information, so divergence is a second
+  // call per checkout — done only for worktrees this session actually touched,
+  // and tolerant of a branch without an upstream.
+  await Promise.all(
+    [...groups.values()].map(async (group) => {
+      const divergence = await readUpstreamDivergence(group.path);
+      if (!divergence) return;
+      group.upstream = divergence.upstream;
+      group.ahead = divergence.ahead;
+      group.behind = divergence.behind;
+    }),
+  );
 
   const startupRepoRoot = startupRoot
     ? startupRoot.kind === "worktree"

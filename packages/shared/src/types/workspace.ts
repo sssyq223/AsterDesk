@@ -92,6 +92,12 @@ export type GitProjectWorktree = {
   path: string;
   head: string;
   branch?: string;
+  /** Commits on this branch that its upstream lacks, when an upstream exists. */
+  ahead?: number;
+  /** Commits on the upstream that this branch lacks. */
+  behind?: number;
+  /** Upstream ref name (`origin/main`), present only on a tracking branch. */
+  upstream?: string;
   detached?: boolean;
   bare?: boolean;
   locked?: boolean;
@@ -150,6 +156,12 @@ export type SessionWorktreeEvidence = {
   branch?: string;
   head?: string;
   detached?: boolean;
+  /** Tracking ref (`origin/feat/x`); absent when the branch has no upstream. */
+  upstream?: string;
+  /** Commits this branch has that its upstream lacks. */
+  ahead?: number;
+  /** Commits the upstream has that this branch lacks. */
+  behind?: number;
   /** False once the directory is gone; the chip then shows a stale state. */
   present: boolean;
   files: number;

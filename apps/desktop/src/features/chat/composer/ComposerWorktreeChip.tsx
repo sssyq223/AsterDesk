@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import type { SessionWorkspaceEvidence } from "@asterdesk/shared";
 import { api } from "../../../lib/api";
-import { IconBranch } from "../../../components/icons";
+import { IconBranchLine, IconChevronDown } from "../../../components/icons";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
 
 type ComposerWorktreeChipProps = {
@@ -130,10 +130,10 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
         }}
         onClick={() => setOpen((value) => !value)}
       >
-        {missing ? <AlertGlyph /> : <IconBranch size={13} aria-hidden />}
+        {missing ? <AlertGlyph /> : <IconBranchLine size={13} aria-hidden />}
         <span className="composer-worktree-name">{label}</span>
         {others.length > 0 && <span className="composer-worktree-more">+{others.length}</span>}
-        <ChevronGlyph />
+        <IconChevronDown size={15} aria-hidden className="composer-worktree-caret" />
       </button>
 
       <div className="composer-worktree-popover" id={popoverId} role="group">
@@ -145,10 +145,28 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
             <div className="composer-worktree-current">
               <div className="composer-worktree-current-name">
                 {currentName(current.path)}
-                <span className="composer-worktree-branch">
-                  {current.branch ?? (current.head ? current.head.slice(0, 7) : "")}
-                </span>
+                {/* The worktree name and the branch are usually the same words
+                    (`feat/x` worktree on `feat/x`), so the branch alone added a
+                    repetition. Push state is the part that is not visible
+                    anywhere else, and it disappears until the branch tracks
+                    something. */}
+                {current.upstream ? (
+                  <span className="composer-worktree-track">
+                    {current.ahead ? <span className="is-ahead">{`↑${current.ahead}`}</span> : null}
+                    {current.behind ? <span className="is-behind">{`↓${current.behind}`}</span> : null}
+                    {!current.ahead && !current.behind ? (
+                      <span className="is-synced">{t("chat.worktree.synced", { defaultValue: "已同步" })}</span>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span className="composer-worktree-track is-local">
+                    {t("chat.worktree.localOnly", { defaultValue: "仅本地" })}
+                  </span>
+                )}
               </div>
+              {/* The path is long and constant while you work, so it stays out of
+                  the way until the row is hovered. It is still the fastest way to
+                  tell two same-named worktrees apart. */}
               <span className={`composer-worktree-path${current.present ? "" : " is-broken"}`}>
                 {current.path}
               </span>
@@ -167,7 +185,7 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
             <div className="composer-worktree-current">
               <div className="composer-worktree-current-name">
                 {currentName(startupWorktree)}
-                <span className="composer-worktree-branch">
+                <span className="composer-worktree-track is-local">
                   {evidence.startupBranch ?? (evidence.startupHead ? evidence.startupHead.slice(0, 7) : "")}
                 </span>
               </div>
@@ -221,14 +239,6 @@ function AlertGlyph() {
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7.8v4.6" />
       <circle cx="12" cy="15.9" r=".75" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function ChevronGlyph() {
-  return (
-    <svg className="composer-worktree-caret" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 9l6 6 6-6" />
     </svg>
   );
 }

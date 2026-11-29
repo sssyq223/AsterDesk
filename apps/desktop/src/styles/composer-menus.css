@@ -664,4 +664,24 @@
     padding-inline: 0 !important;
   }
 
+  /* The worktree chip collapses to its glyph here, the way the permission chip
+   * above does. Its label is the longest text on the rail and the only one that
+   * cannot usefully ellipsize: worktrees of one repository share the repo and
+   * branch prefix, so a clipped name identifies nothing. The glyph still says
+   * which repository family, and the popover carries the rest. */
+  .composer-toolbar .composer-worktree-chip .composer-worktree-name,
+  .composer-toolbar .composer-worktree-chip .composer-worktree-more,
+  .composer-toolbar .composer-worktree-chip .composer-worktree-caret {
+    display: none;
+  }
+
+  .composer-toolbar .composer-worktree,
+  .composer-toolbar .composer-worktree-chip {
+    width: 28px;
+    max-width: 28px;
+    flex: 0 0 28px;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0 !important;
+  }
 }

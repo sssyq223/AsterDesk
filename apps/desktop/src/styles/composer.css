@@ -379,9 +379,16 @@
 .composer-worktree-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  /* 4px matches `.composer-model-thinking-chip`, so the chevron sits the same
+   * distance from the text on both chips instead of 2px further out. */
+  gap: 4px;
   height: 28px;
   max-width: 210px;
+  /* The chip is a flex item inside `.composer-worktree`, and without this its
+   * automatic minimum size is the full `nowrap` label. The wrapper can shrink,
+   * so the label spilled past the pill and over the next control instead of
+   * ellipsising. */
+  min-width: 0;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-full);
@@ -521,24 +528,43 @@
   line-height: var(--leading-body);
 }
 
-.composer-worktree-branch {
+.composer-worktree-track {
   margin-left: auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ds-text-faint);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: none;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   letter-spacing: var(--tracking-wide);
+  color: var(--ds-text-faint);
+}
+
+.composer-worktree-track .is-ahead {
+  color: var(--ds-success);
+}
+
+.composer-worktree-track .is-behind {
+  color: var(--ds-text-muted);
+}
+
+.composer-worktree-track .is-synced,
+.composer-worktree-track.is-local {
+  color: var(--ds-text-faint);
 }
 
 /* `--leading-body` (17.4px) rather than anything shorter: this element carries
  * `overflow: hidden` for the ellipsis, and a line box shorter than the glyph
- * content box clips descenders instead of merely tightening the row. */
+ * content box clips descenders instead of merely tightening the row.
+ *
+ * The path is long, constant for the whole task, and repeats what the worktree
+ * name already implies, so it stays collapsed until this row is pointed at. It
+ * still appears for a stale checkout, where it is the only thing that says
+ * which directory went missing. */
 .composer-worktree-path {
   display: block;
-  margin-top: 1px;
+  max-height: 0;
+  margin-top: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -546,6 +572,18 @@
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   line-height: var(--leading-body);
+  opacity: 0;
+  transition:
+    max-height var(--motion-duration-fast) var(--motion-ease-out),
+    margin-top var(--motion-duration-fast) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.composer-worktree-current:hover .composer-worktree-path,
+.composer-worktree-path.is-broken {
+  max-height: 1.6em;
+  margin-top: 1px;
+  opacity: 1;
 }
 
 .composer-worktree-path.is-broken {
