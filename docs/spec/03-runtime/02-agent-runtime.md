@@ -1444,15 +1444,30 @@ have followed them. If the complete chain was absent from that actor's actual
 model request, the runtime returns `INSTRUCTIONS_REVIEW_REQUIRED` with the
 rules and leaves the original operation unexecuted. The model reviews them
 and retries the original arguments through normal tool permission checks.
-Subagents track their own request visibility; a parent's context does not
-count as a delegate review. After compaction, omitted rule evidence must be
-presented again before execution.
+Subagents track their own active target chain and request visibility; target
+resolution in a delegate never replaces the parent's instruction section or
+the initial chain of a later delegate. A parent's context does not count as a
+delegate review. Review evidence is checked against the final outgoing provider
+payload after `before_provider_request` hooks. Receipts must retain their exact
+issued text, acting agent identity, tool name and matching tool-call provenance.
+Stripped, clipped or rewritten evidence cannot authorize mutation; unknown or
+changed message envelopes fail closed. Hooks may still change unrelated request
+options. After compaction, omitted rule evidence must be presented again before
+execution.
 
-Resolution has a two-second deadline. A failed read preflight falls back to
-the base chain without retaining a sibling's rules. A failed mutation or
-recognized shell preflight returns `INSTRUCTION_PREFLIGHT_UNAVAILABLE` and
-executes nothing. Preflight evaluates permission; it never grants it or
-replays the original operation automatically.
+Resolution uses the shared host RPC timeout (`DEFAULT_RPC_TIMEOUT_MS`), including
+any wait for external Read permission. The private
+`project.instructions.resolve` request accepts an optional `requestId`; the
+runtime assigns a unique ID to each actual resolution. TaskStop, runtime abort,
+disposal, host closure or the resolution deadline cancels that exact preflight
+through `project.instructions.cancel({ sessionId, requestId })`, whose result is
+`{ cancelled: boolean }`. Cancellation removes the pending read claim, and a
+late response cannot update the active chain or repopulate the cache. A failed
+read preflight falls back to the base chain without retaining a sibling's rules;
+a cancelled read executes nothing. A failed mutation or recognized shell
+preflight returns `INSTRUCTION_PREFLIGHT_UNAVAILABLE` and executes nothing.
+Preflight evaluates permission; it never grants it or replays the original
+operation automatically.
 
 For Bash and Process starts, automatic target discovery deliberately covers
 only a leading literal absolute `cd`, `Set-Location`, or `git -C` directory.

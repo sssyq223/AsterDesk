@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Context, SimpleStreamOptions, ToolResultMessage } from "@earendil-works/pi-ai";
 
 type Evidence = { owner: string; toolCallId: string; toolName: string; prompt: string; text: string };
 const PARENT = "parent";
@@ -8,7 +8,7 @@ const MAX_PRESERVED_RECEIPT_BYTES = 64 * 1024;
 /** Evidence is issued by preflight, then verified in the actor's actual request. */
 export class InstructionReview {
   private issued = new Map<string, Evidence>();
-  private visible = new Map<string, Set<string>>();
+  private visible = new Map<string, Map<string, Set<string>>>();
 
   issue(text: string, prompt: string, toolCallId: string, toolName: string, owner = PARENT): string {
     const marker = randomUUID();
@@ -41,8 +41,13 @@ export class InstructionReview {
   }
 
   observe(context: Context, owner = PARENT, systemInstructions?: string): void {
-    const visible = new Set<string>();
-    if (systemInstructions && context.systemPrompt?.includes(systemInstructions)) visible.add(systemInstructions);
+    const visible = new Map<string, Set<string>>();
+    const credit = (prompt: string, text: string) => {
+      const sources = visible.get(prompt) ?? new Set<string>();
+      sources.add(text);
+      visible.set(prompt, sources);
+    };
+    if (systemInstructions && context.systemPrompt?.includes(systemInstructions)) credit(systemInstructions, systemInstructions);
     const calls = new Map<string, string>();
     for (const message of context.messages) {
       if (message.role === "assistant") {
@@ -55,7 +60,7 @@ export class InstructionReview {
         for (const block of message.content) {
           if (block.type !== "text") continue;
           const receipt = this.receipt(block.text, message.toolCallId, toolName, owner);
-          if (receipt) visible.add(receipt.prompt);
+          if (receipt) credit(receipt.prompt, receipt.text);
         }
       }
     }
@@ -63,9 +68,53 @@ export class InstructionReview {
     this.visible.set(owner, visible);
   }
 
+  /**
+   * Built-in adapters serialize context before onPayload. Credit only unchanged
+   * message envelopes, with the complete evidence still present after every
+   * callback. Changed/unknown envelopes fail closed instead of guessing role or
+   * tool-call provenance across provider-specific rewrites.
+   */
+  guardRequest(context: Context, options: SimpleStreamOptions, owner = PARENT, systemInstructions?: string): SimpleStreamOptions {
+    this.observe(context, owner, systemInstructions);
+    const candidates = this.visible.get(owner) ?? new Map<string, Set<string>>();
+    this.forgetVisible(owner);
+    return { ...options, onPayload: async (payload, model) => {
+      this.forgetVisible(owner);
+      const before = instructionPayload(payload);
+      const snapshot = before === undefined ? undefined : JSON.stringify(before);
+      const replacement = await options.onPayload?.(payload, model);
+      const final = instructionPayload(replacement === undefined ? payload : replacement);
+      const visible = new Map<string, Set<string>>();
+      if (snapshot !== undefined && snapshot === JSON.stringify(final)) {
+        const strings = payloadStrings(final);
+        for (const [prompt, sources] of candidates) {
+          if ([...sources].some((text) => strings.some((value) => value.includes(text)))) visible.set(prompt, sources);
+        }
+      }
+      this.visible.set(owner, visible);
+      return replacement;
+    } };
+  }
+
   has(prompt: string, owner = PARENT): boolean { return this.visible.get(owner)?.has(prompt) ?? false; }
   forgetVisible(owner = PARENT): void { this.visible.delete(owner); }
   clear(): void { this.issued.clear(); this.visible.clear(); }
+}
+
+const MESSAGE_PAYLOAD_KEYS = ["messages", "input", "instructions", "system", "contents", "systemInstruction", "system_instruction"] as const;
+
+function instructionPayload(payload: unknown): unknown[] | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const record = payload as Record<string, unknown>;
+  if (!MESSAGE_PAYLOAD_KEYS.some((key) => key in record)) return undefined;
+  return MESSAGE_PAYLOAD_KEYS.map((key) => record[key]);
+}
+
+function payloadStrings(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(payloadStrings);
+  if (value && typeof value === "object") return Object.values(value).flatMap(payloadStrings);
+  return [];
 }
 
 /** Bound the wait to the RPC budget and stop locally on a tool/session abort. */

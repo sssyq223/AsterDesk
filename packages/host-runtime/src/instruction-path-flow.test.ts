@@ -12,7 +12,7 @@ type Request = { sessionId: string; toolName: string; toolCallId?: string; args:
 type Result = { decision?: string | null; ok?: boolean; denied?: boolean; errorCode?: string; content?: unknown };
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
-async function fixture(project = false) {
+async function fixture(project = false, worker = "session-worker.mjs") {
   const base = await mkdtemp(join(tmpdir(), "instruction-flow-"));
   cleanups.push(() => rm(base, { recursive: true, force: true }));
   const repo = join(base, "repo");
@@ -23,7 +23,7 @@ async function fixture(project = false) {
   await writeFile(join(repo, "AGENTS.md"), "Primary rules");
   await writeFile(join(sibling, "AGENTS.md"), "Sibling rules");
   const pool = new SessionSidecarPool({ launch: { command: process.execPath,
-    args: [fileURLToPath(new URL("./fixtures/session-worker.mjs", import.meta.url))] }, onStderr() {} });
+    args: [fileURLToPath(new URL(`./fixtures/${worker}`, import.meta.url))] }, onStderr() {} });
   cleanups.push(() => pool.dispose());
   // Only the host boundary is simulated. It owns decisions and the filesystem
   // Read result, including directory errors and the production numbered window.
@@ -51,12 +51,193 @@ async function fixture(project = false) {
       sessionId: "A", request: { method: "project.instructions.resolve", sourceSessionId,
         params: { sessionId: "A", path, ...extra } },
     });
-  return { base, repo, sibling, pool, call, proxy, execute, host, resolver };
+  const cancel = (requestId: unknown, extra: Record<string, unknown> = {}, sourceSessionId = "A") =>
+    pool.call<{ result?: { cancelled: boolean }; error?: unknown }>("test.proxy", {
+      sessionId: "A", request: { method: "project.instructions.cancel", sourceSessionId,
+        params: { sessionId: "A", requestId, ...extra } },
+    });
+  return { base, repo, sibling, pool, call, proxy, cancel, execute, host, resolver };
 }
 const contents = (value: { result?: { entries: Array<{ content: string }> } }) => value.result?.entries.map((entry) => entry.content);
 const inside = (root: string, path: string) => { const tail = relative(root, path); return tail !== ".." && !tail.startsWith(`..${sep}`); };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 describe("session-bound instruction discovery over real stdio", () => {
+  it.each(["target", "root", "external", "scratch"])("rejects a %s junction retarget during the instruction loader await", async (kind) => {
+    const { base, repo, sibling, pool, proxy, resolver, call } = await fixture(kind === "target" || kind === "root");
+    const first = kind === "scratch" ? join(base, "scratch-first") : repo;
+    const second = kind === "scratch" ? join(base, "scratch-second") : sibling;
+    if (kind === "scratch") { await mkdir(first); await mkdir(second); }
+    const link = join(base, "loader-link");
+    await symlink(first, link, process.platform === "win32" ? "junction" : "dir");
+    if (kind === "root") pool.setProjectInstructionRoot("A", link);
+    if (kind === "target") pool.setProjectInstructionRoot("A", base);
+    const started = deferred<void>(), release = deferred<void>();
+    const original = resolver.getMockImplementation()!;
+    resolver.mockImplementation(async (input) => {
+      const result = await original(input);
+      started.resolve();
+      await release.promise;
+      return result;
+    });
+    const response = proxy(join(kind === "root" ? repo : link, "new.ts"));
+    await started.promise;
+    const permissionsAndReads = call.mock.calls.length;
+    await rm(link, { recursive: true });
+    await symlink(second, link, process.platform === "win32" ? "junction" : "dir");
+    release.resolve();
+    expect(await response).toMatchObject({ error: { message: expect.stringContaining("INSTRUCTION_TARGET_CHANGED") } });
+    expect(call.mock.calls).toHaveLength(permissionsAndReads);
+  });
+
+  it.each(["Read", "Glob"])("cancels only the named pending %s approval and ignores a late success", async (toolName) => {
+    const { repo, pool, proxy, cancel, call, execute, resolver } = await fixture();
+    const left = join(repo, "left"), right = join(repo, "right");
+    for (const scope of [left, right]) {
+      await mkdir(scope);
+      await writeFile(join(scope, "AGENTS.md"), `${scope === left ? "Left" : "Right"} rules`);
+    }
+    const firstStarted = deferred<void>(), secondStarted = deferred<void>();
+    const firstApproval = deferred<void>(), secondApproval = deferred<void>();
+    const pendingPath = (scope: string) => toolName === "Read" ? join(scope, "new.ts") : scope;
+    call.mockImplementation(async (method, params) => {
+      if (method === "permissions.evaluate") return { decision: toolName === "Read" || [left, right].includes(params.args.path) ? null : "allow-once" };
+      if (method === "tools.abort") return { ok: true };
+      if (params.toolName === toolName && params.args.path === pendingPath(left)) {
+        firstStarted.resolve(); await firstApproval.promise;
+      }
+      if (params.toolName === toolName && params.args.path === pendingPath(right)) {
+        secondStarted.resolve(); await secondApproval.promise;
+      }
+      return execute(method, params);
+    });
+    const first = proxy(join(left, "new.ts"), { requestId: "request" });
+    const second = proxy(join(right, "new.ts"), { requestId: " request " });
+    await Promise.all([firstStarted.promise, secondStarted.promise]);
+    const firstTool = call.mock.calls.find(([method, params]) => method === "tools.execute" && params.args.path === pendingPath(left))?.[1];
+    const forged = await cancel(" request ", { sessionId: "B" }, "B");
+    const unknown = await cancel("unknown");
+    const cancelled = await cancel("request");
+    const firstResult = await first;
+    // The cancelled Host execution intentionally ignores tools.abort and later
+    // returns success. That reply must never resume discovery or return rules.
+    firstApproval.resolve(); secondApproval.resolve();
+    const secondResult = await second;
+    expect(forged.error).toBeDefined();
+    expect(unknown).toMatchObject({ result: { cancelled: false } });
+    expect(cancelled).toMatchObject({ result: { cancelled: true } });
+    expect(firstResult.error).toBeDefined();
+    expect(contents(secondResult)).toEqual(["Global rules", "Primary rules", "Right rules"]);
+    expect(call.mock.calls.filter(([method]) => method === "tools.abort")).toEqual([
+      ["tools.abort", { sessionId: "A", toolCallId: firstTool?.toolCallId }],
+    ]);
+    expect(call.mock.calls.some(([method, params]) => method === "tools.execute" && params.args.path === join(left, "AGENTS.md"))).toBe(false);
+    expect(resolver).toHaveBeenCalledOnce();
+    expect(await cancel("request")).toMatchObject({ result: { cancelled: false } });
+    expect(await cancel(undefined)).toMatchObject({ error: expect.anything() });
+    // Unmatched cancellations do not leave a tombstone for future resolutions.
+    expect(contents(await proxy(join(repo, "future.ts"), { requestId: "unknown" }))).toEqual(["Global rules", "Primary rules"]);
+    await pool.dispose();
+  });
+
+  it("registers cancellation before an asynchronous assistant-policy lookup", async () => {
+    const { repo, pool, proxy, cancel, resolver, call } = await fixture(true);
+    const started = deferred<void>(), release = deferred<boolean>();
+    pool.setAssistantSessionResolver(async () => { started.resolve(); return release.promise; });
+    const response = proxy(join(repo, "new.ts"), { requestId: "policy-wait" });
+    await started.promise;
+    const cancellation = await cancel("policy-wait");
+    expect((await response).error).toBeDefined();
+    release.resolve(false);
+    expect(cancellation).toMatchObject({ result: { cancelled: true } });
+    expect(resolver).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(await cancel("policy-wait")).toMatchObject({ result: { cancelled: false } });
+    pool.setAssistantSessionResolver(async () => false);
+    expect(contents(await proxy(join(repo, "retry.ts"), { requestId: "policy-wait" }))).toEqual(["Global rules", "Primary rules"]);
+  });
+
+  it("rejects duplicate in-flight ids without replacing the original cancellation owner", async () => {
+    const { repo, proxy, cancel, resolver } = await fixture(true);
+    const started = deferred<void>(), release = deferred<void>();
+    const original = resolver.getMockImplementation()!;
+    resolver.mockImplementationOnce(async (input) => {
+      started.resolve(); await release.promise; return original(input);
+    });
+    const first = proxy(join(repo, "first.ts"), { requestId: "__proto__" });
+    await started.promise;
+    const duplicate = await proxy(join(repo, "second.ts"), { requestId: "__proto__" });
+    const cancellation = await cancel("__proto__");
+    release.resolve();
+    const result = await first;
+    expect(duplicate).toMatchObject({ error: { message: expect.stringContaining("INSTRUCTION_REQUEST_DUPLICATE") } });
+    expect(cancellation).toMatchObject({ result: { cancelled: true } });
+    expect(result.error).toBeDefined();
+  });
+
+  it.each(["rebind", "clear", "dispose"])("cleans up pending instruction ids on session %s", async (action) => {
+    const { repo, pool, proxy, cancel, resolver } = await fixture(true);
+    const started = deferred<void>(), release = deferred<void>();
+    const original = resolver.getMockImplementation()!;
+    resolver.mockImplementationOnce(async (input) => {
+      started.resolve(); await release.promise; return original(input);
+    });
+    const response = proxy(join(repo, "new.ts"), { requestId: "lifecycle" }).catch((error: unknown) => ({ error }));
+    await started.promise;
+    if (action === "rebind") pool.setProjectInstructionRoot("A", repo);
+    else if (action === "clear") pool.clearProjectInstructionRoot("A");
+    else await pool.call("agent.disposeSession", { sessionId: "A" });
+    expect((await response).error).toBeDefined();
+    release.resolve();
+    expect(await cancel("lifecycle")).toMatchObject({ result: { cancelled: false } });
+    pool.setProjectInstructionRoot("A", repo);
+    expect(contents(await proxy(join(repo, "retry.ts"), { requestId: "lifecycle" }))).toEqual(["Global rules", "Primary rules"]);
+  });
+
+  it("preserves assistant denial and releases its request id after policy errors", async () => {
+    const { repo, pool, proxy, resolver, call } = await fixture(true);
+    pool.setAssistantSessionResolver(async () => true);
+    expect(await proxy(join(repo, "new.ts"), { requestId: "policy-denied" })).toMatchObject({ error: { data: { errorCode: "PERMISSION_DENIED" } } });
+    pool.setAssistantSessionResolver(async () => { throw new Error("Policy lookup failed"); });
+    expect(await proxy(join(repo, "new.ts"), { requestId: "policy-denied" })).toMatchObject({ error: { message: "Policy lookup failed" } });
+    expect(resolver).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    pool.setAssistantSessionResolver(async () => false);
+    expect(contents(await proxy(join(repo, "new.ts"), { requestId: "policy-denied" }))).toEqual(["Global rules", "Primary rules"]);
+  });
+
+  it.each(["old", "current"])("lets the worker validate turn-scoped abort %s before host cancellation", async (turnId) => {
+    const { repo, pool, proxy, call, execute } = await fixture(false, "instruction-worker.mjs");
+    await pool.call("agent.prompt", { sessionId: "A", turnId: "current" });
+    const started = deferred<void>(), release = deferred<void>();
+    call.mockImplementation(async (method, params) => {
+      if (method === "permissions.evaluate") return { decision: null };
+      if (method === "tools.abort") return { ok: true };
+      if (params.args.path === join(repo, "new.ts")) { started.resolve(); await release.promise; }
+      return execute(method, params);
+    });
+    const response = proxy(join(repo, "new.ts"), { requestId: "current-preflight" });
+    await started.promise;
+    // A valid worker abort cancels its reverse request before waiting for that
+    // preflight to settle; the Host must keep servicing reverse RPC meanwhile.
+    const aborted = await pool.call("agent.abort", { sessionId: "A", turnId });
+    const aborts = call.mock.calls.filter(([method]) => method === "tools.abort");
+    release.resolve();
+    const result = await response;
+    if (turnId === "old") {
+      expect(aborted).toEqual({ ok: false, aborted: false });
+      expect(aborts).toHaveLength(0);
+      expect(contents(result)).toEqual(["Global rules", "Primary rules"]);
+    } else {
+      expect(aborted).toEqual({ ok: true });
+      expect(aborts).toHaveLength(1);
+      expect(result.error).toBeDefined();
+    }
+  });
   it("loads external rules for a new leaf using authoritative host Reads", async () => {
     const { repo, proxy, call, resolver } = await fixture();
     await mkdir(join(repo, "src"));

@@ -87,7 +87,7 @@ export async function resolveInstructionTarget(
   input: string,
   assertCurrent: () => void = () => {},
   signal?: AbortSignal,
-): Promise<{ projectPath?: string; path: string; externalInstructions?: Instruction[] }> {
+): Promise<{ projectPath?: string; path: string; externalInstructions?: Instruction[]; revalidate: () => Promise<void> }> {
   if (!input.trim() || input.includes("\0") || (!projectPath && !isAbsolute(input))) {
     throw new Error("INSTRUCTION_TARGET_INVALID: an absolute target is required without a project");
   }
@@ -167,7 +167,7 @@ export async function resolveInstructionTarget(
   const path = directory ? join(target, ".asterdesk-instruction-target") : target;
   await assertStable();
   if (bound && within(bound, target)) {
-    return { projectPath: projectPath && bound === resolve(projectPath) ? projectPath : bound, path };
+    return { projectPath: projectPath && bound === resolve(projectPath) ? projectPath : bound, path, revalidate: assertStable };
   }
   if (lexicalBound) {
     if (!(await evaluate(target))) {
@@ -219,7 +219,7 @@ export async function resolveInstructionTarget(
   }
   if (!root) {
     await assertStable();
-    return { path, externalInstructions: [] };
+    return { path, externalInstructions: [], revalidate: assertStable };
   }
 
   const entries: Instruction[] = [];
@@ -244,5 +244,5 @@ export async function resolveInstructionTarget(
   // The regular resolver receives no external root: it supplies global/group
   // defaults only. All external bytes above came through authoritative Read.
   await assertStable(root);
-  return { path, externalInstructions: entries };
+  return { path, externalInstructions: entries, revalidate: () => assertStable(root) };
 }

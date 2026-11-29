@@ -8,12 +8,35 @@ vi.mock("./subagent-model-binding.js", async (original) => {
   const actual = await original<typeof import("./subagent-model-binding.js")>();
   return { ...actual, subagentModelBinding: (...args: Parameters<typeof actual.subagentModelBinding>) => ({
     ...actual.subagentModelBinding(...args),
-    streamFn: ((...streamArgs) => {
+    streamFn: (async (...streamArgs) => {
       if (!transport.stream) throw new Error("The controlled delegate transport was not installed");
+      const [model, context, options] = streamArgs;
+      await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
       return transport.stream(...streamArgs);
     }) satisfies NonNullable<Agent["streamFunction"]>,
   }) };
 });
+
+function installPayloadTransport(models: { streamSimple: NonNullable<Agent["streamFunction"]> }): void {
+  let transport = models.streamSimple;
+  Object.defineProperty(models, "streamSimple", {
+    configurable: true,
+    get: () => (model: Parameters<typeof transport>[0], context: Parameters<typeof transport>[1], options: Parameters<typeof transport>[2]) => {
+      const outer = createAssistantMessageEventStream();
+      void (async () => {
+        try {
+          await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
+          for await (const event of await transport(model, context, { ...options, onPayload: undefined })) outer.push(event);
+        } catch (error) {
+          const message = await response([], "stop").result();
+          outer.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: String(error) } });
+        } finally { outer.end(); }
+      })();
+      return outer;
+    },
+    set: (next: typeof transport) => { transport = next; },
+  });
+}
 
 function response(content: AssistantMessage["content"], stopReason: "stop" | "toolUse") {
   const stream = createAssistantMessageEventStream();
@@ -101,6 +124,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
       subagents: [{ name: "fixer", description: "Inspect the scoped source", tools: ["Read", "Write"], permission: "auto", prompt: "Work independently.", source: "builtin" }],
     });
     const internal = runtime as unknown as { agent: Agent; models: { streamSimple: NonNullable<Agent["streamFunction"]> } };
+    installPayloadTransport(internal.models);
     const delayed = (ready: Promise<void>, content: AssistantMessage["content"]) => {
       const stream = createAssistantMessageEventStream();
       void ready.then(async () => { for await (const event of response(content, "toolUse")) stream.push(event); stream.end(); });
@@ -134,5 +158,92 @@ describe("delegate instruction visibility through the real Task loop", () => {
         expect(internal.agent.state.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "call_0", isError: true }));
       }
     } finally { allowChild(); release(); await runtime.dispose(); transport.stream = undefined; }
+  });
+
+  it("keeps delegate target rules out of the parent's next request and future delegates", async () => {
+    const parentRules = { entries: [{ source: "parent/AGENTS.md", content: "PARENT REPOSITORY RULES" }] };
+    const childRules = { entries: [{ source: "child/AGENTS.md", content: "CHILD REPOSITORY RULES" }] };
+    const contexts: Context[] = [];
+    const parentContexts: Context[] = [];
+    const call = vi.fn(async (method: string, _params: unknown) => method === "project.instructions.resolve" ? childRules : { ok: true, content: "done" });
+    const runtime = new DesktopAgentRuntime({
+      host: { call: call as never }, sessionId: "scope", mode: "agent", thinkingLevel: "off", projectInstructions: parentRules,
+      provider: { id: "fixture", name: "Fixture", baseUrl: "https://fixture.invalid/v1", modelId: "fixture", apiKey: "", authKind: "none", supportsReasoning: false, supportedThinkingLevels: ["off"] },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true }, scratchDir: "/scratch/scope", onEvent() {},
+      subagents: [{ name: "fixer", description: "Inspect source", tools: ["Read", "Bash"], prompt: "Inspect the authorized target.", source: "builtin" }],
+    });
+    const internal = runtime as unknown as { toolCatalog: Map<string, AgentTool>; models: { streamSimple: NonNullable<Agent["streamFunction"]> } };
+    installPayloadTransport(internal.models);
+    transport.stream = (_model, context) => {
+      contexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) });
+      if (contexts.length === 1) return response([{ type: "toolCall", id: "child-read", name: "Read", arguments: { path: "/child/repo/file.ts" } }], "toolUse");
+      if (contexts.length <= 3) return response([{ type: "toolCall", id: "child-shell-" + contexts.length, name: "Bash", arguments: { command: "echo authorized" } }], "toolUse");
+      return response([{ type: "text", text: "Inspection finished." }], "stop");
+    };
+    internal.models.streamSimple = (_model, context) => { parentContexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) }); return response([{ type: "text", text: "Parent continued." }], "stop"); };
+    try {
+      await internal.toolCatalog.get("Task")!.execute("scope-task", { agent: "fixer", task: "Inspect the child repository." });
+      await internal.toolCatalog.get("TaskWait")!.execute("scope-wait", {});
+      await runtime.prompt("Continue in the parent repository.");
+      expect(parentContexts[0].systemPrompt).toContain(parentRules.entries[0].content);
+      expect(parentContexts[0].systemPrompt).not.toContain(childRules.entries[0].content);
+      expect(contexts[2].messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "child-shell-2", isError: true }));
+      const shells = call.mock.calls.filter(([method, params]) => method === "tools.execute" && (params as { toolName?: string }).toolName === "Bash");
+      expect(shells).toHaveLength(1);
+      await internal.toolCatalog.get("Task")!.execute("unrelated-task", { agent: "fixer", task: "Inspect a different target." });
+      await internal.toolCatalog.get("TaskWait")!.execute("unrelated-wait", {});
+      expect(contexts.at(-1)?.systemPrompt).toContain(parentRules.entries[0].content);
+      expect(contexts.at(-1)?.systemPrompt).not.toContain(childRules.entries[0].content);
+    } finally { await runtime.dispose(); transport.stream = undefined; }
+  });
+
+  it("TaskStop cancels only its pending instruction approval and ignores the late response", async () => {
+    const pending = new Map<string, { path: string; resolve: (value: { entries: [] }) => void }>();
+    const cancelled: string[] = [];
+    let bothReady!: () => void;
+    const ready = new Promise<void>((resolve) => { bothReady = resolve; });
+    const call = vi.fn(async (method: string, params: unknown) => {
+      const request = params as { requestId: string; path: string };
+      if (method === "project.instructions.resolve") return new Promise<{ entries: [] }>((resolve) => {
+        pending.set(request.requestId, { path: request.path, resolve });
+        if (call.mock.calls.filter(([method]) => method === "project.instructions.resolve").length === 2) bothReady();
+      });
+      if (method === "project.instructions.cancel") { cancelled.push(request.requestId); return { cancelled: pending.delete(request.requestId) }; }
+      return { ok: true, content: "done" };
+    });
+    const runtime = new DesktopAgentRuntime({
+      host: { call: call as never }, sessionId: "cancel-child", mode: "agent", thinkingLevel: "off",
+      provider: { id: "fixture", name: "Fixture", baseUrl: "https://fixture.invalid/v1", modelId: "fixture", apiKey: "", authKind: "none", supportsReasoning: false, supportedThinkingLevels: ["off"] },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true }, scratchDir: "/scratch/cancel-child", onEvent() {},
+      subagents: [{ name: "fixer", description: "Inspect source", tools: ["Read"], prompt: "Inspect the authorized target.", source: "builtin" }],
+    });
+    const internal = runtime as unknown as { toolCatalog: Map<string, AgentTool>; agent: Agent };
+    transport.stream = (_model, context) => {
+      const user = context.messages.find((message) => message.role === "user");
+      const side = JSON.stringify(user).includes("left") ? "left" : "right";
+      return context.messages.some((message) => message.role === "toolResult")
+        ? response([{ type: "text", text: "Inspection finished." }], "stop")
+        : response([{ type: "toolCall", id: "read-" + side, name: "Read", arguments: { path: "/external/" + side + "/file.ts" } }], "toolUse");
+    };
+    try {
+      const left = await internal.toolCatalog.get("Task")!.execute("start-left", { agent: "fixer", task: "Inspect left." });
+      await internal.toolCatalog.get("Task")!.execute("start-right", { agent: "fixer", task: "Inspect right." });
+      await ready;
+      const requests = call.mock.calls.filter(([method]) => method === "project.instructions.resolve").map(([, params]) => params as { requestId: string; path: string });
+      expect(requests.every((request) => typeof request.requestId === "string" && request.requestId.length > 20)).toBe(true);
+      expect(new Set(requests.map((request) => request.requestId)).size).toBe(2);
+      const leftRequest = requests.find((request) => request.path.includes("/left/"))!;
+      const late = pending.get(leftRequest.requestId)!;
+      await internal.toolCatalog.get("TaskStop")!.execute("stop-left", { delegationIds: [(left.details as { delegationId: string }).delegationId] });
+      expect(cancelled).toEqual([leftRequest.requestId]);
+      expect(pending.size).toBe(1);
+      late.resolve({ entries: [] });
+      pending.values().next().value!.resolve({ entries: [] });
+      await internal.toolCatalog.get("TaskWait")!.execute("wait-right", {});
+      const executed = call.mock.calls.filter(([method]) => method === "tools.execute");
+      expect(executed).toHaveLength(1);
+      expect(executed[0][1]).toMatchObject({ toolCallId: "read-right" });
+      expect(call.mock.calls.filter(([method]) => method === "project.instructions.cancel")).toEqual([["project.instructions.cancel", { sessionId: "cancel-child", requestId: leftRequest.requestId }]]);
+    } finally { for (const request of pending.values()) request.resolve({ entries: [] }); await runtime.dispose(); transport.stream = undefined; }
   });
 });

@@ -1,8 +1,13 @@
 # ADR 0037: Resolve project instructions in Electron main
 
-- Status: Accepted
+- Status: Superseded in part by [Target-path instruction preflight](target-path-instruction-preflight.md)
 - Date: 2026-07-30
 - Related: [Agent runtime](../spec/03-runtime/02-agent-runtime.md)
+
+> The target-path decision supersedes session-root-only discovery, per-directory
+> claims and best-effort mutation fallback below. Host-owned root selection,
+> instruction-file containment, ordering and the content budget remain in force.
+> The current behavior is specified in [Agent runtime §7.3](../spec/03-runtime/02-agent-runtime.md#73-project-instruction-chain).
 
 ## Context
 

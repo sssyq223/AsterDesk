@@ -69,6 +69,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "plans.pending",
   "plans.abort",
   "project.instructions.resolve",
+  "project.instructions.cancel",
   "provider.resolveAuth",
   "network.resolveProxy",
   "provider.resolveSubagentModel",
@@ -162,7 +163,7 @@ export class AgentSidecar {
   // The embedding host registers this binding from the host-owned session
   // record immediately before starting a runtime turn.
   private projectInstructionRoots = new Map<string, { projectPath?: string }>();
-  private instructionRequests = new Map<string, Set<AbortController>>();
+  private instructionRequests = new Map<string, Map<string | symbol, AbortController>>();
   private systemProxyResolver?: (url: string) => Promise<string>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
@@ -219,7 +220,7 @@ export class AgentSidecar {
   private closeTransport(error: Error) {
     if (this.closed) return;
     this.closed = true;
-    for (const requests of this.instructionRequests.values()) for (const request of requests) request.abort();
+    for (const requests of this.instructionRequests.values()) for (const request of requests.values()) request.abort();
     this.instructionRequests.clear();
     this.unsubscribeHost?.();
     this.unsubscribeHost = null;
@@ -335,8 +336,65 @@ export class AgentSidecar {
   }
 
   private cancelInstructionRequests(sessionId: string): void {
-    for (const request of this.instructionRequests.get(sessionId) ?? []) request.abort();
+    for (const request of this.instructionRequests.get(sessionId)?.values() ?? []) request.abort();
     this.instructionRequests.delete(sessionId);
+  }
+
+  private async resolveProjectInstructions(params: Record<string, unknown>, source: unknown): Promise<unknown> {
+    const resolver = this.projectInstructionResolver;
+    const assistantPolicy = this.assistantSessionResolver;
+    if (!resolver) {
+      if (assistantPolicy) await enforceAssistantHostPolicy(assistantPolicy, "project.instructions.resolve", params, source);
+      throw new Error("project instruction resolver unavailable");
+    }
+    const sessionId = String(params.sessionId ?? "");
+    const binding = this.projectInstructionRoots.get(sessionId);
+    if (params.requestId !== undefined && typeof params.requestId !== "string") {
+      throw Object.assign(new Error("Invalid instruction requestId"), { code: -32602 });
+    }
+    // Register before the first await. A cancel frame following resolve must
+    // reach this exact request even while assistant identity lookup is pending.
+    // Anonymous legacy requests cannot collide with a caller-provided string.
+    const key = params.requestId === undefined ? Symbol() : params.requestId;
+    const requests = this.instructionRequests.get(sessionId) ?? new Map<string | symbol, AbortController>();
+    if (requests.has(key)) throw new Error("INSTRUCTION_REQUEST_DUPLICATE");
+    const request = new AbortController();
+    requests.set(key, request);
+    this.instructionRequests.set(sessionId, requests);
+    const host = this.host;
+    const assertCurrent = () => {
+      if (request.signal.aborted || this.closed || this.host !== host || this.projectInstructionRoots.get(sessionId) !== binding) {
+        throw new Error("INSTRUCTION_SESSION_CHANGED");
+      }
+    };
+    const waitForCurrent = async <T>(work: () => Promise<T>): Promise<T> => {
+      assertCurrent();
+      let onAbort!: () => void;
+      const cancelled = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new Error("INSTRUCTION_SESSION_CHANGED"));
+        request.signal.addEventListener("abort", onAbort, { once: true });
+      });
+      try { return await Promise.race([work(), cancelled]); }
+      finally { request.signal.removeEventListener("abort", onAbort); }
+    };
+    try {
+      if (assistantPolicy) {
+        await waitForCurrent(() => enforceAssistantHostPolicy(assistantPolicy, "project.instructions.resolve", params, source));
+      }
+      if (!binding) throw new Error("INSTRUCTION_SESSION_UNBOUND");
+      const { externalInstructions, revalidate, ...target } = await waitForCurrent(() => resolveInstructionTarget(
+        host, sessionId, binding.projectPath, String(params.path ?? ""), assertCurrent, request.signal,
+      ));
+      const base = await waitForCurrent(() => resolver({ sessionId, ...target, sessionProjectPath: binding.projectPath }));
+      // The loader can await arbitrary host work. Recheck the same canonical
+      // identity afterwards without rediscovering rules or acquiring grants.
+      await revalidate();
+      assertCurrent();
+      return externalInstructions === undefined ? base : appendExternalInstructions(base, externalInstructions);
+    } finally {
+      requests.delete(key);
+      if (requests.size === 0 && this.instructionRequests.get(sessionId) === requests) this.instructionRequests.delete(sessionId);
+    }
   }
 
   setSystemProxyResolver(resolve: (url: string) => Promise<string>): void {
@@ -500,6 +558,23 @@ export class AgentSidecar {
             });
           }
         }
+        if (method === "project.instructions.cancel") {
+          if (typeof params.sessionId !== "string" || typeof params.requestId !== "string") {
+            throw Object.assign(new Error("Instruction cancellation requires sessionId and requestId"), { code: -32602 });
+          }
+          // Provenance was checked above. Cleanup must not wait for the same
+          // assistant-policy lookup that the request being cancelled awaits.
+          const request = this.instructionRequests.get(params.sessionId)?.get(params.requestId);
+          const cancelled = !!request && !request.signal.aborted;
+          request?.abort();
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { cancelled } }) + "\n");
+          return;
+        }
+        if (method === "project.instructions.resolve") {
+          const result = await this.resolveProjectInstructions(params, this.sessionId ?? msg.params?.sourceSessionId);
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+          return;
+        }
         if (method === "network.resolveProxy") {
           if (!this.systemProxyResolver) throw new Error("System proxy resolver unavailable");
           if (typeof params.url !== "string" || params.url.length > 8192) throw new Error("Invalid proxy target URL");
@@ -531,46 +606,6 @@ export class AgentSidecar {
             new Error(`${requestedToolName} is unavailable in Plan mode`),
             { code: -32000, data: { errorCode: "TOOL_DISABLED_IN_PLAN" } },
           );
-        }
-        if (method === "project.instructions.resolve") {
-          if (!this.projectInstructionResolver) {
-            throw new Error("project instruction resolver unavailable");
-          }
-          const sessionId = String(params.sessionId ?? "");
-          const binding = this.projectInstructionRoots.get(sessionId);
-          if (!binding) throw new Error("INSTRUCTION_SESSION_UNBOUND");
-          const host = this.host;
-          const request = new AbortController();
-          const requests = this.instructionRequests.get(sessionId) ?? new Set<AbortController>();
-          requests.add(request);
-          this.instructionRequests.set(sessionId, requests);
-          const assertCurrent = () => {
-            if (request.signal.aborted || this.closed || this.host !== host || this.projectInstructionRoots.get(sessionId) !== binding) {
-              throw new Error("INSTRUCTION_SESSION_CHANGED");
-            }
-          };
-          try {
-            const { externalInstructions, ...target } = await resolveInstructionTarget(
-              host, sessionId, binding.projectPath, String(params.path ?? ""), assertCurrent, request.signal,
-            );
-            assertCurrent();
-            const base = await this.projectInstructionResolver({
-              sessionId,
-              ...target,
-              sessionProjectPath: binding.projectPath,
-            });
-            assertCurrent();
-            const result = externalInstructions === undefined ? base : appendExternalInstructions(base, externalInstructions);
-            this.writeToChild(
-              JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
-            );
-          } finally {
-            requests.delete(request);
-            if (requests.size === 0 && this.instructionRequests.get(sessionId) === requests) {
-              this.instructionRequests.delete(sessionId);
-            }
-          }
-          return;
         }
         if (method === "provider.resolveAuth") {
           const result = await this.resolveVendorAuth(params);
@@ -686,8 +721,13 @@ export class AgentSidecar {
   async call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
     if (this.closed) throw new Error("agent sidecar is unavailable");
     if (method === "agent.abort" || method === "agent.disposeSession") {
-      const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
-      if (typeof sessionId === "string") this.cancelInstructionRequests(sessionId);
+      const input = params as { sessionId?: unknown; turnId?: unknown } | null;
+      const turnId = typeof input?.turnId === "string" ? input.turnId : undefined;
+      // Only the worker can validate a turn id. Valid scoped aborts cancel their
+      // own reverse requests; stale aborts must not affect a newer preflight.
+      if (typeof input?.sessionId === "string" && (method === "agent.disposeSession" || !turnId)) {
+        this.cancelInstructionRequests(input.sessionId);
+      }
     }
     const id = randomUUID();
     const timeoutMs = rpcTimeoutMs(method, params);

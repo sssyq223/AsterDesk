@@ -30,7 +30,7 @@ import {
   type AgentMessage,
   type AgentTool,
 } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
   addUsage,
   cumulativeDelta,
@@ -130,6 +130,8 @@ export type SubagentRunOptions = {
   onModelChange?: (provider: RuntimeProviderConfig, thinkingLevel: SubagentThinkingLevel) => void;
   /** Observe the child's own request, never the parent's instruction visibility. */
   onModelContext?: (context: Context) => void;
+  /** Wrap the final payload callback after the session extension hooks. */
+  requestOptions?: (context: Context, options: SimpleStreamOptions, model: Model<Api>) => SimpleStreamOptions;
   /** Fully composed child system prompt (see `composeSubagentSystemPrompt`). */
   systemPrompt: string;
   /** Host-backed tools, built by the session runtime so a delegate's calls
@@ -225,10 +227,10 @@ export class SubagentRun {
   private readonly runAbortController = new AbortController();
 
   private observeModelContext(stream: NonNullable<Agent["streamFunction"]>): NonNullable<Agent["streamFunction"]> {
-    if (!this.opts.onModelContext) return stream;
+    if (!this.opts.onModelContext && !this.opts.requestOptions) return stream;
     return (model, context, options) => {
       this.opts.onModelContext?.(context);
-      return stream(model, context, options);
+      return stream(model, context, this.opts.requestOptions?.(context, options ?? {}, model) ?? options);
     };
   }
 

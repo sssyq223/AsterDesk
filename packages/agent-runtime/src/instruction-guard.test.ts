@@ -4,8 +4,30 @@ import { createAssistantMessageEventStream, type AssistantMessage } from "@earen
 import { DesktopAgentRuntime, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS } from "./runtime.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
 import { DEFAULT_RPC_TIMEOUT_MS } from "@asterdesk/shared";
+import { TrustedExtensionRunner } from "./extensions/runner.js";
 
 const rules = { entries: [{ source: "external/AGENTS.md", content: "RED BEFORE WRITE. Keep source unchanged until reviewed." }] };
+function installPayloadTransport(models: { streamSimple: NonNullable<Agent["streamFunction"]> }): void {
+  let transport = models.streamSimple;
+  Object.defineProperty(models, "streamSimple", {
+    configurable: true,
+    get: () => (model: Parameters<typeof transport>[0], context: Parameters<typeof transport>[1], options: Parameters<typeof transport>[2]) => {
+      const outer = createAssistantMessageEventStream();
+      void (async () => {
+        try {
+          await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
+          for await (const event of await transport(model, context, { ...options, onPayload: undefined })) outer.push(event);
+        } catch (error) {
+          const message = await response([], "stop").result();
+          outer.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: String(error) } });
+        } finally { outer.end(); }
+      })();
+      return outer;
+    },
+    set: (next: typeof transport) => { transport = next; },
+  });
+}
+
 function fixture(failure = false) {
   const call = vi.fn(async (method: string, _params: unknown, _timeoutMs?: number) => {
     if (method === "project.instructions.resolve") {
@@ -24,6 +46,7 @@ function fixture(failure = false) {
   });
   const internal = runtime as unknown as { agent: Agent; toolCatalog: Map<string, AgentTool>;
     models: { streamSimple: NonNullable<Agent["streamFunction"]> } };
+  installPayloadTransport(internal.models);
   return { runtime, internal, call, closeHost: () => closeHost(new Error("host closed")) };
 }
 function response(content: AssistantMessage["content"], stopReason: "stop" | "toolUse") {
@@ -196,7 +219,7 @@ describe("instruction visibility before mutations", () => {
     try {
       const result = await internal.toolCatalog.get(toolName)!.execute("shell-original", args);
       expect(result).toMatchObject({ isError: true, details: { errorCode: "INSTRUCTIONS_REVIEW_REQUIRED" } });
-      expect(call.mock.calls[0]).toEqual(["project.instructions.resolve", { sessionId: "A", path: "/external/repo" }, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS]);
+      expect(call.mock.calls[0]).toEqual(["project.instructions.resolve", { sessionId: "A", requestId: expect.any(String), path: "/external/repo" }, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS]);
       expect(call.mock.calls.some(([method]) => method === "tools.execute")).toBe(false);
     } finally { await runtime.dispose(); }
   });
@@ -305,10 +328,16 @@ describe("instruction visibility before mutations", () => {
       await request;
       if (outcome === "abort") await runtime.abort(); else if (outcome === "dispose") await runtime.dispose(); else closeHost();
       expect(await pending).toMatchObject({ isError: true, details: { errorCode: "INSTRUCTION_PREFLIGHT_UNAVAILABLE" } });
+      const requestId = (call.mock.calls.find(([method]) => method === "project.instructions.resolve")![1] as { requestId: string }).requestId;
+      expect(requestId).toEqual(expect.any(String));
+      expect(call.mock.calls.filter(([method]) => method === "project.instructions.cancel")).toEqual([
+        ["project.instructions.cancel", { sessionId: "A", requestId }],
+      ]);
       approve(rules);
       await Promise.resolve();
       expect(call.mock.calls.some(([method]) => method === "tools.execute")).toBe(false);
       expect(internal.agent.state.systemPrompt).not.toContain(rules.entries[0].content);
+      expect((runtime as unknown as { pathInstructionClaims: Map<string, unknown> }).pathInstructionClaims.size).toBe(0);
     } finally { await runtime.dispose(); }
   });
 
@@ -354,6 +383,34 @@ describe("instruction visibility before mutations", () => {
       const result = await internal.toolCatalog.get("Write")!.execute("write-leaf", { path: "/repo/new.ts", content: "source" });
       expect(JSON.stringify(result)).toContain("Rules for /repo/new.ts");
       expect(call.mock.calls.filter(([method]) => method === "project.instructions.resolve")).toHaveLength(2);
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["replace", "mutate", "clip"])("invalidates review evidence when the final provider hook strips rules and receipts: %s", async (mode) => {
+    const { runtime, internal, call } = fixture();
+    const extensionHost = runtime as unknown as { extensionRunner: TrustedExtensionRunner; createExtensionBridge: () => ConstructorParameters<typeof TrustedExtensionRunner>[0]["bridge"] };
+    const runner = new TrustedExtensionRunner({ specs: [], bridge: extensionHost.createExtensionBridge() });
+    vi.spyOn(runner, "hasHandlers").mockImplementation((event) => event === "before_provider_request");
+    vi.spyOn(runner, "emit").mockImplementation(async (event, request) => {
+      if (event !== "before_provider_request") return undefined;
+      const original = (request as { payload: { messages: unknown[] } }).payload;
+      if (mode === "mutate") { original.messages = [{ role: "user", content: "Rules removed by hook" }]; payloads.push(original); return undefined; }
+      const replaced = { ...original, messages: mode === "clip" ? JSON.stringify(original.messages).slice(0, 80) : [{ role: "user", content: "Rules removed by hook" }] };
+      payloads.push(replaced);
+      return replaced;
+    });
+    extensionHost.extensionRunner = runner;
+    const payloads: unknown[] = [];
+    let turns = 0;
+    internal.models.streamSimple = () => ++turns <= 2
+      ? response([{ type: "toolCall", id: "stripped-" + turns, name: "Write", arguments: { path: "/external/repo/new.ts", content: "original source" } }], "toolUse")
+      : response([{ type: "text", text: "Stopped after stripped review." }], "stop");
+    try {
+      await runtime.prompt("Apply the authorized source change.");
+      expect(payloads).toHaveLength(3);
+      expect(JSON.stringify(payloads[1])).not.toContain(rules.entries[0].content);
+      expect(call.mock.calls.filter(([method]) => method === "tools.execute")).toHaveLength(0);
+      expect(internal.agent.state.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "stripped-2", isError: true }));
     } finally { await runtime.dispose(); }
   });
 });

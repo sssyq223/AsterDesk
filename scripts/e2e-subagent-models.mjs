@@ -233,7 +233,9 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
       );
       assert.match(delegatedSystem, /# Skills/);
       assert.match(delegatedSystem, /fixture\.skills\/release-notes/);
-      assert.match(delegatedSystem, /You may change files/);
+      assert.match(delegatedSystem, /Tool availability is not permission to change files\./);
+      assert.match(delegatedSystem, /Implementation tasks may change only the scoped files/);
+      assert.ok(!delegatedSystem.includes("You may change files"), "inherited tools do not authorize unscoped edits");
       for (const inherited of EXPECTED_INHERITED_PARENT_TOOLS) {
         assert.ok(
           delegatedToolNames.includes(inherited),
@@ -305,7 +307,6 @@ try {
 } finally {
   child.kill();
   await new Promise((resolve) => child.once("exit", resolve));
-  lines.close();
   for (const entry of pending.values()) clearTimeout(entry.timer);
   await new Promise((resolve) => server.close(resolve));
 }

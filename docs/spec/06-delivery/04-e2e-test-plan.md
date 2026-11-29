@@ -46,6 +46,10 @@
 > Scope: MVP acceptance scenarios plus current shipped product increments for AsterDesk
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)
 > Cross-references: [acceptance-criteria](02-acceptance-criteria.md) · [milestones](01-mvp-milestones.md) · [ai-development-workflow](03-ai-development-workflow.md) · [change-checklist](05-change-checklist.md)
+>
+> Workflow authority: [AGENTS.md](https://github.com/sssyq223/AsterDesk/blob/main/AGENTS.md). Its branch, worktree,
+> candidate-validation, landing, and test-authorization rules take precedence
+> over conflicting delivery guidance; product scenarios remain acceptance criteria.
 
 ---
 
@@ -624,15 +628,15 @@
   controls clickable while Settings is open. Invalid/cross-plugin values are
   refused. Every lifecycle transition removes the entry and returns the app to
   General.
-- **Status:** Documented; run after integration into main.
+- **Status:** Documented; run against the task/PR integration candidate.
 
 - Document every user-visible and protocol-visible behavior that MVP must verify.
 - Provide a scenario catalog that maps to acceptance criteria (A–H) and milestones (M1–M6).
 - Serve as the traceability backbone: scenario ID ↔ acceptance criterion ↔ spec.
-- Define the required E2E gate for code-bearing changes on the integrated
-  `main` that precedes the pull request.
-- Keep validation evidence tied to the commit the gate ran on, plus any later
-  commit that changes the landed executable content.
+- Define required task-candidate E2E in the request worktree and PR integration
+  validation before landing into remote `main`.
+- Tie evidence to tested candidate/base revisions, selected suites, results, and
+  environment. Reuse results only for an equivalent executable integration tree.
 
 ## 2. Non-goals
 
@@ -719,20 +723,45 @@ Each scenario is documented in this format:
 
 ---
 
-## E2E Main Integration Validation
+## E2E Candidate Validation
 
-Every code-bearing change must pass the E2E suites relevant to its regression
-surface on the integrated local `main` that carries the change, before the
-request branch is pushed and the pull request is opened. Code-bearing changes
-include Renderer, Electron Main, Preload, Agent Runtime, Rust host-core,
-sessions, transcripts, plans, plugins, MCP, permissions, provider/model
-runtime, persistence, process lifecycle, packaging/runtime startup, and build
-or CI behavior that affects application execution. Documentation-only changes
-are exempt when they do not alter executable behavior.
+Every code-bearing change requires E2E suites relevant to its regression
+surface against a task candidate in the request's dedicated worktree, then
+validation of the actual PR integration candidate before remote landing.
+Code-bearing changes include Renderer, Electron Main, Preload, Agent Runtime,
+Rust host-core, sessions, transcripts, plans, plugins, MCP, permissions,
+provider/model runtime, persistence, process lifecycle, packaging/runtime
+startup, and build or CI behavior that affects application execution.
+Documentation-only changes are exempt when they do not alter executable
+behavior; verify their links, paths, commands, and facts.
 
-Run the selected suites from the latest integrated local `main` checkout and
-commit. An E2E run on the request branch is exploratory and does not satisfy
-this gate.
+Create one request branch/worktree from current `origin/main`. After targeted
+static/unit/integration checks, diff review, and a commit only when the user
+asks, incorporate latest applicable `origin/main` into the task candidate.
+Resolve conflicts and run required task-candidate E2E in that same worktree.
+Rebase only private, unshared history; for shared history use a non-destructive
+integration strategy or the PR integration candidate. Never merge the task
+into local `main` to prepare E2E.
+
+When authorized, push the request branch and open/update the PR/MR. Validate
+the actual PR merge ref, merge queue candidate, equivalent synthetic merge
+commit, or another trusted integration candidate from current target `main`
+before landing. A branch named `main` is not a gate: reuse task results only
+when the executable tree against the relevant target is equivalent and the
+suites and environment apply. If `main` advances, previous task evidence alone
+does not prove the new integration candidate.
+
+Only merge remote `main` through required checks and reviews, retaining build,
+typecheck, relevant tests, required E2E, security, data-safety, protocol,
+conflict, and draft gates. Synchronize local `main` after remote landing,
+verify the landed change, then remove only the clean own worktree and merged
+local branch.
+
+`verify:ui:*` starts or attaches to Desktop and requires an explicit user
+request in the current task. UI-shaped changes alone do not authorize it.
+Real providers, paid APIs, production services, and a user's running instance
+also require explicit authorization under `AGENTS.md`; use isolated fixtures
+for validation within the authorized task.
 
 Use the root `package.json` as the source of truth for executable commands.
 The minimum selection is:
@@ -761,31 +790,40 @@ The minimum selection is:
 
 `pnpm test:e2e` is the default cross-system smoke suite for host RPC, IPC,
 agent execution, plugins, persistence integration, and shared runtime
-contracts. A required suite that cannot run because of a missing display,
-platform, credential, hardware resource, or other environment capability must
-be recorded as `NOT RUN` with its reason, alternative validation, and remaining
-risk. The pull request may still be opened with that record so the change can
-be validated in a capable environment, but the gate is not satisfied and
-delivery remains incomplete until the suite passes against the integrated
-`main` that carries the change.
+contracts. If a required suite cannot run because of an environment or
+authorization limitation, record `NOT RUN` with its reason, alternative
+validation, and remaining risk. An authorized push and PR/MR may proceed with
+that record for validation in a capable environment, but the gate remains
+incomplete and landing is blocked until the required suite passes.
 
-Required results must apply to the executable commit the gate ran on, and any
-later commit that changes the landed executable content requires a rerun of
-the affected suites (landing fixes, conflict resolution, or commits added
-during review). Otherwise the recorded result stands. Report each command,
-result, tested commit, and any relevant environment limitation; never claim an
-unexecuted suite passed.
+Record evidence for both validation stages:
+
+```text
+Validation stage: Task candidate | PR integration candidate
+Candidate commit:
+Base main revision:
+E2E suites / commands:
+Result:
+Environment:
+Limitations / alternative validation / remaining risk:
+Executable-tree equivalence evidence, if reusing results:
+```
+
+Results apply to the tested executable state. A later change to the base,
+conflict resolutions, landing fixes, or review commits requires checking
+executable-tree equivalence and rerunning affected suites when that state
+differs, before landing. Never claim an unexecuted suite passed.
 
 ## E2E Failure Policy
 
-A failed required E2E blocks the branch push, the pull request, and declaring
-the integrated delivery complete until the failure is classified as an
+A failed required E2E suite blocks landing. Classify the failure as an
 implementation regression, test regression, environment failure, or known
-flaky infrastructure. Fix the product or test defect and rerun the affected
-suite against the integrated `main`. Do not delete scenarios, weaken
-assertions, or add retries that hide a deterministic failure. When a scenario
-is not automated on the required platform, keep its status documented and
-identify the platform validation still needed.
+flaky infrastructure, fix the cause, and rerun the required suite against the
+applicable task or PR integration candidate. Classification alone does not
+satisfy the gate. Do not delete scenarios, weaken assertions, or add retries
+that hide a deterministic failure. If a required suite is `NOT RUN`, record
+the limitation and leave the gate incomplete. When a scenario is not automated
+on the required platform, retain its status and identify validation still needed.
 
 ## 7. MVP Scenario Catalog
 
@@ -2310,7 +2348,7 @@ identify the platform validation still needed.
   slash-menu layout covered by `pnpm test:e2e:composer-autocomplete` after
   `pnpm build:js` (real React/Chromium and production CSS, deterministic command
   fixtures; no provider required). Full provider/session scenario Draft;
-  branch runs do not replace post-integration E2E
+  task results require executable-tree equivalence to satisfy PR integration validation.
 
 #### E2E-088c: Session worktree chip follows writes, removal and session switches
 
@@ -5769,8 +5807,8 @@ identify the platform validation still needed.
 - **Status detail**: `pnpm test:e2e:theme-surfaces` exercises these ordinary fills,
   focus states, and built-in restoration with real Chromium, production CSS,
   and deterministic DOM fixtures; plugin installation/lifecycle is not covered.
-  Branch runs do not replace post-integration E2E. Other surfaces in this
-  scenario retain manual visual checks.
+  Task results require executable-tree equivalence for PR integration validation.
+  Other surfaces in this scenario retain manual visual checks.
 
 #### E2E-079: User-facing catalog copy in English and Chinese
 
@@ -5905,37 +5943,42 @@ identify the platform validation still needed.
 
 #### E2E-CHAT-runtime-status-keeps-row-position
 
-- **Preconditions**: An active session whose transcript is taller than the
-  conversation viewport, with a completed tool row owning the tail; the pane is
-  built (`pnpm build:js`) and Electron is installed.
+- **Preconditions**: A transcript with enough completed history to overflow the
+  viewport and a new pending request; the pane is built (`pnpm build:js`) and
+  Electron is installed. Fixture display settings are explicit.
 - **Steps**:
-  1. Mount the production `ChatTranscript` with fixed messages, the tail owned
-     by a completed activity group, and the session running.
-  2. Record the content height, scroller scroll height/offset, and the first and
-     last rendered row positions with no runtime activity reported.
-  3. Switch the session's runtime activity to the waiting-for-model phase only;
-     let the layout settle.
-  4. Clear the runtime activity again and let the layout settle.
-  5. Finish the turn (`isRunning` false) and inspect the tail.
+  1. Mount production `ChatTranscript` before runtime admission. Record its
+     request-owned clock, content and scroll geometry, and every message row.
+  2. Admit waiting-for-model, update retry/reconnect labels, clear the phase,
+     then publish the first completed tool output.
+  3. With assistant work owning the tail, report ordinary waiting, retries,
+     reconnect attempts and a subagent wait; clear the phase again.
+  4. Resume assistant text, complete the turn, and inspect the idle transcript.
 - **Expected**:
-  - The waiting row occupies the reserved status lane: the content height,
-    scroll height, scroll offset, and the position of every already-rendered row
-    are unchanged (within 0.01px) while the status appears and after it clears.
-  - The empty lane stays reserved and invisible — no background, border, or
-    shadow — in both the dark and light themes.
-  - The status row keeps its live-region semantics (`role="status"`,
-    `aria-live="polite"`), while the empty lane carries no text to announce.
-  - An idle finished transcript renders no status lane at all, so its layout is
-    unchanged.
-- **Specs linked**: `04-ux/08-component-spec.md`
+  - The first assistant work takes phase ownership from the standalone lane
+    without shifting existing history or its request. Ordinary waiting is
+    suppressed by concrete tool output; reconnect and subagent waits appear
+    once, after the work, within the assistant's whole-turn process.
+  - Updating a visible waiting/retry phase preserves content height, scroll
+    height/offset and every already-rendered row within 0.01px. Clock, work and
+    phase nodes remain mounted. Clearing restores the corresponding clock-only
+    geometry; an empty phase reserves no additional row.
+  - Pre-stream timing has no background, border or shadow in either theme.
+    Active phases retain `role="status"` and `aria-live="polite"`; cleared
+    phases carry no indicator or text to announce.
+  - Resumed output remains readable and mounted through completion. An idle
+    finished transcript retains no active phase, clock or standalone lane.
+  - Changed fixture settings, runtime state and theme are restored afterward.
+- **Specs linked**: `04-ux/08-component-spec.md`,
+  `adr/turn-process-and-thinking-display.md`
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`active-turn-surface.test.mjs`) and automated
   React/Chromium geometry regression via `pnpm test:e2e:transcript`
-  (`scripts/e2e/transcript-render.tsx`, no provider credentials; requires an
-  installed Electron and a graphical session, or Xvfb on Linux). The scenario
-  fails by 40.125px of content height and 40px of row movement when the reserved
-  lane is removed (issue #323).
+  (`scripts/e2e/transcript-render.tsx`, no provider credentials; requires
+  installed Electron and a graphical session, or Xvfb on Linux). Covers
+  request admission, first-work handoff, retry/reconnect updates, subagent
+  waiting, clearing, resumed text and completion against production components.
 
 #### E2E-STREAM-long-turn-keeps-realtime
 
@@ -6129,6 +6172,14 @@ identify the platform validation still needed.
   6. Start Bash/Process with a leading literal absolute `cd`, `Set-Location`,
      or `git -C`. For dynamic scripts, later directory changes, and extra
      targets, Read an authorized absolute target in each directory first.
+  7. Resolve a different repository in a child; verify the parent retains its
+     own instruction chain. Strip a rule receipt and its prompt copy in a final
+     provider-request hook, then attempt the mutation from that response.
+  8. While discovery awaits a synthetic Read or Glob approval, stop that
+     child. Repeat with identical request IDs in different sessions, a late
+     resolver success, and a stale turn abort.
+  9. Swap a target junction while instruction loading awaits, and attempt an
+     Edit move with each Rust-supported Unicode whitespace delimiter.
 - **Expected**: Global rules retain their order. The host confirms target
   roots only after permission allows discovery, handles new-file ancestors
   and regular `.git` worktree markers, and never follows an instruction link
@@ -6138,6 +6189,14 @@ identify the platform validation still needed.
   their actor sees the rules. Review does not grant permission or replay any
   original operation. Scratch without a repository stays global-only.
   Arbitrary shell code is explicitly outside automatic target inference.
+  Child discovery never replaces parent prompt state. Only the final outgoing
+  provider payload can establish that actor's complete review evidence; a hook
+  that removes rules and their receipt cannot authorize the response's mutation.
+  Cancellation settles only the exact host preflight, clears pending synthetic
+  approvals, and never caches a late result; stale turn aborts leave the current
+  turn intact. Canonical identity is checked again after instruction loading.
+  Edit move discovery uses the execution parser's whitespace semantics and
+  reviews both source and destination without changing the original arguments.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`,
   `adr/target-path-instruction-preflight.md`
 - **Acceptance**: C (chat/stream), D (workspace), F (session isolation)
@@ -8230,7 +8289,7 @@ identify the platform validation still needed.
 - **Status**: All 20 local HTTP scenarios passed against the installed patch;
   the existing 20 login/session regressions also passed. This is a pre-merge
   transport and orchestration integration test, not live OAuth, visual UI or
-  Host persistence validation. Post-integration main E2E is NOT RUN.
+  Host persistence validation. Required candidate E2E is NOT RUN.
 
 #### E2E-151: Multiple vendor accounts stay isolated through login, use, and removal
 
@@ -8627,7 +8686,7 @@ identify the platform validation still needed.
 - **Status**: Helper/copy regressions passed. The branch Electron/React scenario
   passed in English and Simplified Chinese: six scenario groups, four creates
   and eight updates through the stubbed API. Host persistence, live OAuth/model
-  calls and visual layout were not exercised. Post-integration main E2E is NOT RUN.
+  calls and visual layout were not exercised. Required candidate E2E is NOT RUN.
 
 #### E2E-PROVIDER-copy-config-without-credentials: Copy configuration into an independent provider
 
@@ -11636,8 +11695,9 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (conversation & stream), F (persistence), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`session-transcript.test.mjs` D324 case,
-  `session-switch-performance.test.mjs`); full desktop journey Draft (do
-  not run E2E locally unless explicitly requested)
+  `session-switch-performance.test.mjs`); full desktop journey Draft.
+  Required candidate validation follows the policy above; `verify:ui:*`
+  requires an explicit request in the current task.
 
 #### E2E-184: Completed AI replies survive closing and reopening the app
 
@@ -14075,8 +14135,8 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   preview entry/exit, DOM action behavior, header border-box exclusion, row/spacer
   drag ownership, and all-platform/fullscreen CSS fixtures in both sidebar
   states). DOM clicks and CDP input are not native hit-test proof; native pointer,
-  window-drag and visual checks remain required on each platform. Branch runs
-  are exploratory and do not satisfy the integrated-main gate.
+  window-drag and visual checks remain required on each platform. Task results
+  require executable-tree equivalence for PR integration validation.
 
 #### E2E-LAYOUT-sidebar-project-group-fold
 
@@ -14239,8 +14299,8 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
 - **Milestone**: M5
 - **Status**: Draft. Existing regression suites cover surrounding behavior;
-  the rendered steering journey has not been run
-  (do not run E2E locally unless explicitly requested).
+  the rendered steering journey has not been run. Required candidate validation
+  follows the policy above; `verify:ui:*` requires an explicit current-task request.
 
 #### E2E-SESSION-content-search-and-message-navigation
 
@@ -14536,7 +14596,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Compact and queue push/list reject before host access. Opaque host-turn queue
   remove/prioritize remain Desktop-only because native paths create no entries.
 - **Specs:** runtime §12; storage §12; security §12; ADR 0254.
-- **Status:** Documented; run after integration into main.
+- **Status:** Documented; run against the task/PR integration candidate.
 
 ### E2E-SESSION-native-pi-external-change-fails-closed
 
@@ -14554,7 +14614,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Uncooperative Pi clients can still race the OS append; no shared-lock guarantee
   is claimed.
 - **Specs:** runtime §12; storage §12; security §12; ADR 0254.
-- **Status:** Documented; run after integration into main.
+- **Status:** Documented; run against the task/PR integration candidate.
 
 ### E2E-SESSION-native-pi-incompatible-session-is-read-only
 
@@ -14565,7 +14625,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   disabled, no migration/repair/fallback occurs, and source bytes and mtimes are
   unchanged.
 - **Specs:** IPC native routing; runtime §12; storage §12; security §12.
-- **Status:** Documented; run after integration into main.
+- **Status:** Documented; run against the task/PR integration candidate.
 
 
 ### E2E-SUBAGENT-ordered-model-fallback-preserves-work
@@ -14605,7 +14665,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   ordered failure diagnostics, and the successful child report. Completed-tool
   preservation and independent retry budgets use real-transport runtime tests.
   The configuration-editor journey passed under WSL; task-transcript reload
-  acceptance remains outstanding. Required post-integration suites: `test:e2e`,
+  acceptance remains outstanding. Required candidate suites: `test:e2e`,
   `test:e2e:subagents`, `test:e2e:subagent-models`.
 
 #### E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list: A plugin-declared provider is a Host-owned, read-only row

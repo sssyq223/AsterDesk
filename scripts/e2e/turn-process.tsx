@@ -4,7 +4,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { en } from "@asterdesk/i18n";
 import type { AppSettings, UiMessage } from "@asterdesk/shared";
-import { AssistantTurn } from "../../apps/desktop/src/features/chat/transcript/AssistantTurn";
+import { TranscriptEntryView } from "../../apps/desktop/src/features/chat/transcript/AssistantTurn";
 import { ThinkingDisplayModeRow } from "../../apps/desktop/src/components/settings/ThinkingDisplayModeRow";
 import { buildTranscriptEntries } from "../../apps/desktop/src/lib/assistant-turns";
 import { TranscriptSearchContext } from "../../apps/desktop/src/lib/transcript-search-context";
@@ -44,16 +44,22 @@ export async function turnProcessProbe() {
     theme: "light",
     enterToSend: true,
     onboardingDismissed: true,
+    thinkingDisplayMode: "detailed",
+    showThinking: false,
   };
-  flushSync(() => useAppStore.setState({ settings }));
   const errors: unknown[] = [];
   const root = createRoot(container, {
     onUncaughtError: (error) => errors.push(error),
   });
   const notes: string[] = [];
   const check = (value: unknown, name: string) => {
-    assert(value, name);
+    assert(value, `${name} (${notes.length} checks passed)`);
     notes.push(name);
+  };
+  const setSettings = (patch: Partial<AppSettings>) => {
+    flushSync(() => useAppStore.setState({
+      settings: { ...useAppStore.getState().settings!, ...patch },
+    }));
   };
   const render = (
     messages: UiMessage[],
@@ -61,15 +67,16 @@ export async function turnProcessProbe() {
     search: TranscriptSearchTarget | null = null,
     key = "turn",
   ) => {
-    const entry = buildTranscriptEntries(messages).entries.find(
-      (item) => item.kind === "assistant-turn",
-    );
-    assert(entry?.kind === "assistant-turn", "missing turn");
+    const { entries } = buildTranscriptEntries(messages);
+    assert(entries.some((entry) => entry.kind === "assistant-turn"), "missing turn");
     flushSync(() =>
       root.render(
         <I18nextProvider i18n={i18n}>
           <TranscriptSearchContext.Provider value={search}>
-            <AssistantTurn key={key} entry={entry} isActive={active} />
+            {entries.map((entry, index) => (
+              <TranscriptEntryView key={`${key}:${index}`} entry={entry}
+                isActive={active} isRunning={active} />
+            ))}
           </TranscriptSearchContext.Provider>
         </I18nextProvider>,
       ),
@@ -79,11 +86,41 @@ export async function turnProcessProbe() {
   const header = () =>
     container.querySelector<HTMLButtonElement>(".turn-process > button");
   const process = () => container.querySelector<HTMLElement>(".turn-process-body");
-  const visible = (element: Element | null) =>
-    Boolean(element?.getBoundingClientRect().height);
+  const row = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+  const visible = (element: Element | null) => Boolean(element &&
+    !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    element.getBoundingClientRect().height);
+  const answerVisible = (id: string, text: string) =>
+    visible(row(id)) && row(id)?.textContent?.includes(text) &&
+    !row(id)?.closest(".turn-process");
+  const stepCount = (count: number) =>
+    header()?.textContent?.includes(i18n.t("chat.processingSteps", { count }));
   const click = (element: HTMLElement | null) => {
-    assert(element, "missing click target");
+    assert(element, `missing click target (${notes.length} checks passed)`);
+    assert(!(element instanceof HTMLButtonElement && element.disabled),
+      `disabled click target: ${element.className} (${notes.length} checks passed)`);
     flushSync(() => element.click());
+    assert(!errors.length, `React error: ${errors.map(String).join("; ")}`);
+  };
+  const waitForSettingsSave = async () => {
+    const deadline = performance.now() + 2000;
+    while (container.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled !== false) {
+      assert(performance.now() < deadline, "settings visibility save did not finish");
+      assert(!errors.length, `React error: ${errors.map(String).join("; ")}`);
+      // Yield to React's queued commit, checking the observable busy state
+      // instead of assuming an awaited callback has already repainted.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    }
+  };
+  // ActivityDetails deliberately does not mount tool rows until their own
+  // group's first expansion, even after the outer process is opened.
+  const expandToolGroups = () => {
+    for (const button of container.querySelectorAll<HTMLButtonElement>(
+      ".tool-activity-group > .tool-activity-header",
+    )) {
+      if (button.getAttribute("aria-expanded") === "false") click(button);
+    }
   };
   const intro = message("intro", "assistant", "Inspecting the files", {
     thinking: "reasoning detail",
@@ -95,7 +132,9 @@ export async function turnProcessProbe() {
     toolStatus: "success",
     toolArgs: { path: "src/example.ts" },
   });
-  const progress = message("progress", "assistant", "Found the problem");
+  const progress = message("progress", "assistant", "Found the problem", {
+    status: "complete",
+  });
   const edit = message("edit", "tool", "edit output", {
     toolName: "Edit",
     toolCallId: "edit-call",
@@ -108,250 +147,228 @@ export async function turnProcessProbe() {
     responseDurationMs: 1000,
   });
   const messages = [intro, read, progress, edit, answer];
+  const streaming: UiMessage = { ...answer, status: "streaming" };
+  const failedRead: UiMessage = { ...read, toolStatus: "error", isError: true };
   try {
-    render(messages);
-    check(
-      container.querySelectorAll(".turn-process").length === 0,
-      "detailed does not wrap a process",
-    );
-    check(
-      visible(container.querySelector('[data-message-id="answer"]')),
-      "final answer stays visible",
-    );
-    check(
-      visible(container.querySelector('[data-message-id="progress"]')),
-      "detailed keeps intermediate progress visible",
-    );
-    check(
-      container.querySelectorAll(".tool-row").length === 3,
-      "detailed shows thinking and both tools in place",
-    );
+    flushSync(() => useAppStore.setState({ settings }));
+    for (const mode of ["detailed", "compact"] as const) {
+      setSettings({ thinkingDisplayMode: mode, showThinking: false });
+      const key = `${mode}-group`;
+      render(messages, false, null, key);
+      check(container.querySelectorAll(".turn-process").length === 1,
+        `${mode}: one whole-turn process`);
+      check(header()?.getAttribute("aria-expanded") === "false" &&
+        !visible(row("intro")) && !visible(row("progress")),
+        `${mode}: completed process starts collapsed`);
+      check(answerVisible("answer", answer.content), `${mode}: final answer stays outside disclosure`);
+      check(stepCount(4), `${mode}: counts both tools and both progress messages without hidden reasoning`);
+      click(header());
+      check(header()?.getAttribute("aria-expanded") === "true" && visible(row("progress")),
+        `${mode}: expanding reveals intermediate progress`);
+      check(container.querySelectorAll(".tool-activity-group").length === 2 &&
+        !row("read") && !row("edit"), `${mode}: tool groups stay lazy until expanded`);
+      expandToolGroups();
+      check(visible(row("read")) && visible(row("edit")) &&
+        process()?.querySelectorAll(".tool-row").length === 2,
+        `${mode}: nested disclosures expose both real tool rows`);
+      check(!container.querySelector(".thinking") && !container.textContent?.includes(intro.thinking!),
+        `${mode}: showThinking off omits settled reasoning`);
 
-    const streaming = message("stream", "assistant", "Live text", {
-      status: "streaming",
-    });
-    render([streaming], true, null, "stream");
-    check(
-      !header() && visible(container.querySelector('[data-message-id="stream"]')),
-      "streamed answer is never delayed behind disclosure",
-    );
-    render([streaming, read], true, null, "stream");
-    check(
-      !header() && visible(container.querySelector('[data-message-id="stream"]')),
-      "detailed keeps streamed text visible after later tools",
-    );
-    render([intro, read, { ...answer, status: "aborted" }], false, null, "aborted");
-    check(
-      visible(container.querySelector('[data-message-id="answer"]')),
-      "stopped partial answer remains visible",
-    );
-    render(
-      [
-        intro,
-        read,
-        message("failure", "assistant", "", {
-          error: { code: "INTERNAL", message: "Connection failed", retryable: true },
-        }),
-      ],
-      false,
-      null,
-      "error",
-    );
-    check(
-      visible(container.querySelector('[data-message-id="failure"]')),
-      "failure remains visible",
-    );
+      render([...messages.slice(0, -1), streaming], true, null, key);
+      render([...messages.slice(0, -1), { ...streaming, content: "The fix is ready. More details." }],
+        true, null, key);
+      check(visible(row("progress")) && visible(row("read")) &&
+        answerVisible("answer", "More details."), `${mode}: manual open survives streaming deltas`);
+      render(messages, false, null, key);
+      check(header()?.getAttribute("aria-expanded") === "true" && visible(row("read")),
+        `${mode}: manual open and nested choices survive settlement`);
+      click(header());
+      render([...messages.slice(0, -1), streaming], true, null, key);
+      render(messages, false, null, key);
+      check(header()?.getAttribute("aria-expanded") === "false" &&
+        !visible(row("progress")) && !visible(row("read")),
+        `${mode}: manual close survives streaming and settlement`);
+      check(answerVisible("answer", answer.content), `${mode}: closing process never hides the answer`);
 
-    flushSync(() =>
-      useAppStore.setState({
-        settings: { ...settings, thinkingDisplayMode: "compact" },
-      }),
-    );
-    render(messages, false, null, "compact-group");
-    check(
-      container.querySelectorAll(".turn-process").length === 1,
-      "one process per turn",
-    );
-    check(
-      header()?.getAttribute("aria-expanded") === "false" && !visible(process()),
-      "compact completed process starts collapsed",
-    );
-    check(
-      header()?.textContent?.includes("4 steps"),
-      "process counts tools and progress once",
-    );
+      // Live process rows are exposed automatically by AssistantTurn. The
+      // outer header is a disabled clock while running, not a live toggle.
+      render(messages.slice(0, -1), true, null, `${mode}-live`);
+      check(visible(row("intro")) && visible(row("progress")) &&
+        Array.from(container.querySelectorAll(".tool-activity-group > button")).every(visible) &&
+        container.querySelectorAll(".tool-activity-group").length === 2,
+        `${mode}: unclaimed live work appears automatically`);
+      expandToolGroups();
+      check(visible(row("read")) && visible(row("edit")), `${mode}: live tool details remain accessible`);
+      // A fresh unclaimed turn tests automatic settlement separately from the
+      // reader-owned disclosures exercised above.
+      render([...messages.slice(0, -1), streaming], true, null, `${mode}-settle`);
+      check(answerVisible("answer", answer.content), `${mode}: live answer streams outside the process`);
+      render(messages, false, null, `${mode}-settle`);
+      check(header()?.getAttribute("aria-expanded") === "false" && !visible(row("progress")),
+        `${mode}: unclaimed process collapses on a completed answer`);
+
+      render([intro, read, { ...answer, status: "aborted" }], false, null, `${mode}-aborted`);
+      check(answerVisible("answer", answer.content), `${mode}: stopped partial answer stays accessible`);
+      check(visible(row("intro")), `${mode}: stopping before a conclusion retains unfinished progress`);
+      render([intro, read, message("failure", "assistant", "", {
+        status: "error",
+        error: { code: "INTERNAL", message: "Connection failed", retryable: true },
+      })], false, null, `${mode}-failure`);
+      check(answerVisible("failure", "Connection failed"), `${mode}: assistant error card stays accessible`);
+      check(visible(row("intro")), `${mode}: assistant failure preserves unfinished progress`);
+      render([intro, failedRead], true, null, `${mode}-tool-error`);
+      expandToolGroups();
+      check(visible(row("read")) && row("read")?.classList.contains("status-error"),
+        `${mode}: active failed invocation remains accessible with error presentation`);
+      render([intro, failedRead, answer], false, null, `${mode}-recovered`);
+      check(header()?.getAttribute("aria-expanded") === "false" &&
+        answerVisible("answer", answer.content), `${mode}: completed answer settles a recovered tool failure`);
+    }
+
+    render(messages, false, null, "search");
+    check(!visible(row("progress")) && !row("read"), "search starts with folded progress and unmounted tools");
+    render(messages, false,
+      { sessionId: "s", messageId: "progress", query: "problem", requestId: 1 }, "search");
+    check(header()?.getAttribute("aria-expanded") === "true" && visible(row("progress")),
+      "search reveals hidden intermediate progress");
+    render(messages, false, null, "search");
+    check(header()?.getAttribute("aria-expanded") === "true", "clearing search retains its disclosure choice");
     click(header());
-    check(
-      visible(container.querySelector('[data-message-id="progress"]')),
-      "expanding reveals intermediate progress",
-    );
-    check(
-      process()?.querySelectorAll(".tool-row").length === 2,
-      "compact expanding retains both tools without thinking",
-    );
-    render(messages, true, null, "compact-group");
-    render(messages, false, null, "compact-group");
-    check(
-      header()?.getAttribute("aria-expanded") === "true",
-      "manual disclosure survives active-to-complete transition",
-    );
+    render(messages, false,
+      { sessionId: "s", messageId: "read", query: "read output", requestId: 2 }, "search");
+    check(header()?.getAttribute("aria-expanded") === "true" && visible(row("read")) &&
+      row("read")?.closest(".tool-activity-group")?.querySelector("button")?.getAttribute("aria-expanded") === "true",
+      "new search opens the outer process and lazy group containing the target tool");
+    click(row("read")?.querySelector(".tool-row-header") ?? null);
+    check(visible(row("read")?.querySelector(".tool-row-body") ?? null) &&
+      row("read")?.textContent?.includes("read output"), "revealed tool still exposes its result through its own disclosure");
 
-    render([intro, read], true, null, "live");
-    check(
-      header()?.getAttribute("aria-expanded") === "false",
-      "compact live process stays collapsed without a tool failure",
-    );
-    render(
-      messages,
-      false,
-      { sessionId: "s", messageId: "progress", query: "problem", requestId: 1 },
-      "search",
-    );
-    check(
-      visible(container.querySelector('[data-message-id="progress"]')),
-      "search reveals folded progress",
-    );
+    setSettings({ thinkingDisplayMode: "detailed", showThinking: false });
+    render(messages, false, null, "visibility");
+    click(header());
+    expandToolGroups();
+    setSettings({ showThinking: true });
+    check(stepCount(5) && process()?.querySelectorAll(".tool-row").length === 3 &&
+      visible(container.querySelector(".thinking")),
+      "showThinking on adds one reasoning row and step to mounted history");
+    click(container.querySelector(".thinking > button"));
+    check(visible(container.querySelector(".thinking-prose")) &&
+      container.querySelector(".thinking-prose")?.textContent?.includes(intro.thinking!) &&
+      Boolean(container.querySelector(".thinking-prose")?.closest(".turn-process")),
+      "reasoning expands inside the whole-turn process");
+    setSettings({ thinkingDisplayMode: "compact" });
+    check(visible(container.querySelector(".thinking-prose")) && stepCount(5) &&
+      container.querySelectorAll(".turn-process").length === 1,
+      "legacy compact selection preserves enabled reasoning and grouping");
+    setSettings({ showThinking: false });
+    check(!container.querySelector(".thinking") && !container.textContent?.includes(intro.thinking!) &&
+      visible(row("read")) && visible(row("edit")) && visible(row("progress")) && stepCount(4),
+      "showThinking off updates mounted history while retaining tools and progress");
+    setSettings({ thinkingDisplayMode: "detailed" });
+    check(!container.querySelector(".thinking") && stepCount(4),
+      "legacy detailed selection does not enable reasoning");
+    setSettings({ showThinking: true });
+    click(container.querySelector(".thinking > button"));
+    check(container.querySelector(".thinking-prose")?.textContent?.includes("reasoning detail") &&
+      messages[0].thinking === "reasoning detail", "re-enabling thinking restores unchanged stored reasoning");
 
-    const liveThought = message("live-thought", "assistant", "", {
+    const thought = message("thought", "assistant", "", {
       thinking: "Reasoning before the answer",
       status: "streaming",
     });
-    const processLabel = () =>
-      container.querySelector(".tool-activity-label")?.textContent;
-    render([liveThought], true, null, "thinking-transition");
-    check(
-      processLabel()?.startsWith(i18n.t("chat.thinkingFor", { time: "" })),
-      "active reasoning uses the thinking label",
-    );
-    render(
-      [{ ...liveThought, content: "Answer has started" }],
-      true,
-      null,
-      "thinking-transition",
-    );
-    check(
-      !header() &&
-        visible(container.querySelector('[data-message-id="live-thought"]')),
-      "answer streaming ends the thinking label even when reasoning is retained",
-    );
-    render(
-      [
-        liveThought,
-        message("separate-answer", "assistant", "Answer text", {
-          status: "streaming",
-        }),
-      ],
-      true,
-      null,
-      "thinking-transition",
-    );
-    check(
-      processLabel()?.startsWith(i18n.t("chat.processingFor", { time: "" })),
-      "a later answer takes precedence over an earlier streaming thought",
-    );
+    for (const mode of ["detailed", "compact"] as const) {
+      setSettings({ thinkingDisplayMode: mode, showThinking: false });
+      const key = `${mode}-thinking-transition`;
+      render([thought], true, null, key);
+      check(visible(container.querySelector(".tool-activity-thinking-inline")) &&
+        container.textContent?.includes(thought.thinking!) && !container.querySelector(".thinking") && stepCount(1),
+        `${mode}: live reasoning has a transient ticker with showThinking off`);
+      render([{ ...thought, content: "Answer has started" }], true, null, key);
+      check(!container.querySelector(".tool-activity-thinking-inline") &&
+        answerVisible("thought", "Answer has started") && stepCount(1),
+        `${mode}: first answer delta ends the ticker and retains the observed step count`);
+      render([{ ...thought, thinking: undefined, content: "Answer has started. More text." }], true, null, key);
+      check(answerVisible("thought", "More text.") && stepCount(1),
+        `${mode}: provider replacing reasoning with answer text keeps the live clock count`);
+      render([thought, message("separate-answer", "assistant", "Separate answer", { status: "streaming" })],
+        true, null, key);
+      check(!container.querySelector(".tool-activity-thinking-inline") &&
+        answerVisible("separate-answer", "Separate answer"),
+        `${mode}: a later answer suppresses stale streaming reasoning`);
+      render([{ ...thought, status: "complete" }], false, null, `${mode}-settled-thinking`);
+      check(!process() && header()?.disabled && !container.querySelector(".thinking") &&
+        !container.textContent?.includes(thought.thinking!),
+        `${mode}: settled hidden reasoning leaves no empty disclosure body`);
+      render([message("plain", "assistant", "Plain answer", { status: "complete" })],
+        false, null, `${mode}-plain`);
+      check(!header() && answerVisible("plain", "Plain answer"), `${mode}: plain completed answer needs no process`);
+      const provisional = message("provisional", "assistant", "Inspecting now", { status: "streaming" });
+      render([provisional], true, null, `${mode}-provisional`);
+      check(answerVisible("provisional", "Inspecting now"), `${mode}: initial streamed text is immediately readable`);
+      render([provisional, read], true, null, `${mode}-provisional`);
+      check(visible(row("provisional")) && Boolean(row("provisional")?.closest(".turn-process")),
+        `${mode}: later tools move provisional text into the visible process`);
+    }
+    setSettings({ showThinking: true });
+    render([thought], true, null, "visible-live-thinking");
+    check(visible(container.querySelector(".thinking-prose")) &&
+      container.querySelector(".thinking > button")?.getAttribute("aria-expanded") === "true",
+      "enabled live reasoning opens its own row automatically");
+    click(container.querySelector(".thinking > button"));
+    render([{ ...thought, thinking: "Reasoning before the answer, continued" }],
+      true, null, "visible-live-thinking");
+    check(!container.querySelector(".thinking-prose") &&
+      container.querySelector(".thinking > button")?.getAttribute("aria-expanded") === "false",
+      "manually closed reasoning row stays closed across live deltas");
+    click(container.querySelector(".thinking > button"));
+    render([{ ...thought, content: "Visible answer", status: "complete" }], false, null, "visible-live-thinking");
+    check(header()?.getAttribute("aria-expanded") === "false" && answerVisible("thought", "Visible answer"),
+      "settled answer stays accessible while its unclaimed outer process collapses");
+    click(header());
+    check(visible(container.querySelector(".thinking-prose")) &&
+      container.querySelector(".thinking > button")?.getAttribute("aria-expanded") === "true",
+      "reopening the settled process retains the manual reasoning expansion");
 
-    render([streaming, read], true, null, "stream-compact");
-    check(
-      process()?.querySelector('[data-message-id="stream"]'),
-      "later tool moves provisional text into process",
-    );
-
-    render(
-      [intro, { ...read, toolStatus: "error", isError: true }, answer],
-      true,
-      null,
-      "tool-error",
-    );
-    check(
-      header()?.getAttribute("aria-expanded") === "true" && visible(process()),
-      "an active tool failure opens an unclaimed process",
-    );
-
-    let saved: Partial<AppSettings> | undefined;
-    flushSync(() =>
-      root.render(
-        <I18nextProvider i18n={i18n}>
-          <ThinkingDisplayModeRow
-            settings={settings}
-            saveSettings={async (patch) => {
-              saved = patch;
-              useAppStore.setState({ settings: { ...settings, ...patch } });
-            }}
-          />
-        </I18nextProvider>,
-      ),
-    );
+    const saved: Partial<AppSettings>[] = [];
+    const SettingsControl = () => {
+      const current = useAppStore((state) => state.settings!);
+      return <ThinkingDisplayModeRow settings={current} saveSettings={async (patch) => {
+        saved.push(patch);
+        useAppStore.setState({ settings: { ...useAppStore.getState().settings!, ...patch } });
+      }} />;
+    };
+    const renderSettings = (key: string) => flushSync(() => root.render(
+      <I18nextProvider i18n={i18n}><SettingsControl key={key} /></I18nextProvider>,
+    ));
+    setSettings({ thinkingDisplayMode: "detailed", showThinking: true });
+    renderSettings("settings");
     click(container.querySelector('button[aria-haspopup="listbox"]'));
-    click(
-      Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-        (item) => item.textContent === "Compact",
-      ) ?? null,
-    );
-    check(
-      saved?.thinkingDisplayMode === "compact",
-      "settings control saves compact mode",
-    );
-
-    render(
-      [intro, { ...read, toolStatus: "error", isError: true }, answer],
-      true,
-      null,
-      "compact-error",
-    );
-    check(
-      header()?.getAttribute("aria-expanded") === "true" && visible(process()),
-      "compact mode reveals an active tool failure",
-    );
-
-    const thought = message("thought", "assistant", "", {
-      thinking: "hidden thinking words",
-      status: "streaming",
-    });
-    render([thought], true, null, "compact");
-    check(
-      Boolean(header()) && !container.textContent?.includes("hidden thinking words"),
-      "compact live thinking has status without reasoning text",
-    );
+    click(Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent === i18n.t("settings.thinkingDisplayCompact"),
+    ) ?? null);
+    check(saved.length === 1 && saved[0].thinkingDisplayMode === "compact" &&
+      useAppStore.getState().settings?.thinkingDisplayMode === "compact" &&
+      useAppStore.getState().settings?.showThinking === true,
+      "settings control saves compact without changing showThinking");
+    renderSettings("settings-remount");
+    check(container.querySelector('button[aria-haspopup="listbox"]')?.textContent?.includes(
+      i18n.t("settings.thinkingDisplayCompact")), "saved compact selection survives settings control remount");
+    click(container.querySelector('[role="switch"]'));
+    await waitForSettingsSave();
+    check(saved.length === 2 && saved[1].showThinking === false &&
+      container.querySelector('[role="switch"]')?.getAttribute("aria-checked") === "false" &&
+      useAppStore.getState().settings?.thinkingDisplayMode === "compact",
+      "settings visibility switch saves independently of compact selection");
+    click(container.querySelector('[role="switch"]'));
+    await waitForSettingsSave();
+    render(messages, false, null, "saved-settings");
     click(header());
-    check(
-      visible(container.querySelector(".thinking-compact")),
-      "compact live thinking remains indicator-only when expanded",
-    );
-    render([{ ...thought, status: "complete" }], false, null, "compact");
-    check(
-      !header() && !container.querySelector(".thinking"),
-      "completed compact thinking leaves no empty process or thought block",
-    );
-    render([{ ...thought, content: "Started answer" }], true, null, "compact");
-    check(
-      !container.querySelector(".thinking") &&
-        visible(container.querySelector('[data-message-id="thought"]')),
-      "compact thinking ends as soon as answer text starts",
-    );
-    render(messages, false, null, "compact-tools");
-    check(
-      header()?.getAttribute("aria-expanded") === "false" && !visible(process()),
-      "compact completed process starts collapsed",
-    );
-    click(header());
-    check(
-      !container.querySelector(".thinking") &&
-        process()?.querySelectorAll(".tool-row").length === 2,
-      "compact keeps tools and progress accessible",
-    );
-    flushSync(() =>
-      useAppStore.setState({
-        settings: { ...settings, thinkingDisplayMode: "detailed" },
-      }),
-    );
-    check(
-      Boolean(container.querySelector(".thinking")),
-      "mode changes update mounted history",
-    );
-    check(
-      messages[0].thinking === "reasoning detail",
-      "presentation never deletes reasoning data",
-    );
+    expandToolGroups();
+    check(saved.length === 3 && saved[2].showThinking === true && stepCount(5) &&
+      visible(container.querySelector(".thinking")) && visible(row("read")) &&
+      useAppStore.getState().settings?.thinkingDisplayMode === "compact" &&
+      intro.thinking === "reasoning detail", "saved independent preferences apply to transcript history without data loss");
+    check(!errors.length, "probe completes without React errors");
     return { ok: true, checks: notes };
   } finally {
     flushSync(() => root.unmount());

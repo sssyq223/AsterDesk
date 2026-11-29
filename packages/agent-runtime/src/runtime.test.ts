@@ -1172,6 +1172,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     ).toHaveLength(1);
     expect(host.call.mock.calls[0][1]).toEqual({
       sessionId: "session-1",
+      requestId: expect.any(String),
       path: "packages/api/handler.ts",
       projectPath: "/workspace/project",
     });
@@ -1221,6 +1222,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         })
         .mockResolvedValueOnce({ ok: true, content: "A contents" })
         .mockRejectedValueOnce(new Error("parent host proxy timeout"))
+        .mockResolvedValueOnce({ cancelled: true })
         .mockResolvedValueOnce({ ok: true, content: "B contents" }),
     };
     const runtime = createRuntime({
@@ -1240,10 +1242,14 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(host.call.mock.calls[2]).toEqual([
       "project.instructions.resolve",
-      { sessionId: "session-1", path: "packages/b/file.ts" },
+      { sessionId: "session-1", requestId: expect.any(String), path: "packages/b/file.ts" },
       PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
     ]);
-    expect(host.call.mock.calls[3][0]).toBe("tools.execute");
+    expect(host.call.mock.calls[3]).toEqual([
+      "project.instructions.cancel",
+      { sessionId: "session-1", requestId: host.call.mock.calls[2][1].requestId },
+    ]);
+    expect(host.call.mock.calls[4][0]).toBe("tools.execute");
     expect((runtime as any).agent.state.systemPrompt).toContain("Use root rules.");
     expect((runtime as any).agent.state.systemPrompt).not.toContain("Use A rules.");
 

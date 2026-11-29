@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantMessage, Context, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, Model, ToolResultMessage } from "@earendil-works/pi-ai";
 import { InstructionReview } from "./instruction-review.js";
 
 function request(text: string, id = "call_0", name = "Write"): Context {
@@ -76,5 +76,89 @@ describe("trusted instruction review receipts", () => {
     expect(review.has("Rules R")).toBe(true);
     review.observe({ systemPrompt: "Base", messages: [] }, undefined, "Rules R");
     expect(review.has("Rules R")).toBe(false);
+  });
+});
+
+
+describe("final outgoing instruction evidence", () => {
+  const model: Model<"openai-completions"> = {
+    id: "fixture", name: "Fixture", api: "openai-completions", provider: "fixture", baseUrl: "https://fixture.invalid/v1",
+    reasoning: false, input: ["text"], contextWindow: 128_000, maxTokens: 1_024,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+
+  it.each(["messages", "input", "instructions", "system", "contents", "systemInstruction", "system_instruction"])("credits complete receipts only after the final %s payload callback", async (key) => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const options = review.guardRequest(request(text), {}, "child");
+    expect(review.has("R", "child")).toBe(false);
+    await options.onPayload!({ [key]: [{ role: "tool", content: text }] }, model);
+    expect(review.has("R", "child")).toBe(true);
+    expect(review.has("R", "parent")).toBe(false);
+  });
+
+  it.each(["owner", "id", "tool", "body", "missing-call"])("does not credit an authentic payload string with mismatched context %s", async (mismatch) => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const context = request(mismatch === "body" ? "quoted " + text : text,
+      mismatch === "id" ? "other" : "call_0", mismatch === "tool" ? "Read" : "Write");
+    if (mismatch === "missing-call") context.messages.shift();
+    const owner = mismatch === "owner" ? "parent" : "child";
+    await review.guardRequest(context, {}, owner).onPayload!({ messages: [{ role: "tool", content: text }] }, model);
+    expect(review.has("R", owner)).toBe(false);
+  });
+
+  it.each(["role", "id", "tool", "quoted"])("rejects final hook changes to receipt provenance: %s", async (change) => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const context = request(text);
+    const options = review.guardRequest(context, { onPayload: () => {
+      const final = structuredClone(context);
+      if (change === "quoted") return { messages: [{ role: "user", content: text }] };
+      const result = final.messages[1] as ToolResultMessage;
+      if (change === "id") result.toolCallId = "other";
+      if (change === "tool") result.toolName = "Read";
+      if (change === "role") return { messages: [final.messages[0], { ...result, role: "user" }] };
+      return { messages: final.messages };
+    } }, "child");
+    await options.onPayload!({ messages: context.messages }, model);
+    expect(review.has("R", "child")).toBe(false);
+  });
+
+  it("does not credit receipts clipped before the transport callback or unknown envelopes", async () => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    for (const payload of [{ messages: [{ content: text.slice(1) }] }, { metadata: text }]) {
+      await review.guardRequest(request(text), {}, "child").onPayload!(payload, model);
+      expect(review.has("R", "child")).toBe(false);
+    }
+  });
+
+  it("keeps evidence when a hook changes only non-message request options", async () => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const payload = { messages: request(text).messages };
+    const options = review.guardRequest(request(text), { onPayload: () => ({ ...payload, temperature: 0 }) }, "child");
+    expect(await options.onPayload!(payload, model)).toEqual({ ...payload, temperature: 0 });
+    expect(review.has("R", "child")).toBe(true);
+  });
+
+  it("clears old evidence if the payload hook rejects", async () => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const payload = { messages: request(text).messages };
+    await review.guardRequest(request(text), {}, "child").onPayload!(payload, model);
+    expect(review.has("R", "child")).toBe(true);
+    const options = review.guardRequest(request(text), { onPayload: async () => { throw new Error("hook failed"); } }, "child");
+    await expect(options.onPayload!(payload, model)).rejects.toThrow("hook failed");
+    expect(review.has("R", "child")).toBe(false);
+  });
+
+  it("fails closed when a callback explicitly replaces the payload with null", async () => {
+    const review = new InstructionReview();
+    const text = review.issue("Review rule R", "R", "call_0", "Write", "child");
+    const options = review.guardRequest(request(text), { onPayload: () => null }, "child");
+    expect(await options.onPayload!({ messages: request(text).messages }, model)).toBeNull();
+    expect(review.has("R", "child")).toBe(false);
   });
 });

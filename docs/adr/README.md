@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| target-path-instruction-preflight | [Target-path instruction preflight](target-path-instruction-preflight.md) | Accepted (supersedes parts of ADR 0037 / 0044) |
 | browser-bounded-automation | [Bounded browser interactions and target-local device metrics](browser-bounded-automation.md) | Accepted for implementation |
 | subagent-model-fallback | [Ordered subagent model fallback](subagent-model-fallback.md) | Accepted for implementation |
 | subagent-model-opt-in | [Separate Subagent Model Opt-In from Definition Pins](subagent-model-opt-in.md) | Accepted for implementation |
@@ -59,14 +60,14 @@ Each ADR includes:
 | 0034 | Merge the command palette into global search | Accepted |
 | 0035 | Surface the OS locale through the preload bridge | Accepted |
 | 0036 | Split Settings into AI and Shortcuts destinations | Accepted |
-| 0037 | Resolve project instructions in Electron main | Accepted |
+| 0037 | Resolve project instructions in Electron main | Superseded in part by [target-path instruction preflight](target-path-instruction-preflight.md) |
 | 0038 | Bridge plugin-declared MCP servers in Electron main | Accepted |
 | 0039 | Activate plugin skills and ship plugin authoring as a first-party devkit | Accepted (skill delivery revised by D174) |
 | 0040 | Resident plugin services and the inter-plugin message bus | Accepted |
 | 0041 | Bound host runtime resources and decouple message persistence | Accepted |
 | 0042 | Message-scoped inline review cards | Superseded by 0043 |
 | 0043 | Message-owned review snapshots and guarded rollback | Accepted |
-| 0044 | Session-bound project instruction preflight | Accepted |
+| 0044 | Session-bound project instruction preflight | Superseded in part by [target-path instruction preflight](target-path-instruction-preflight.md) |
 | 0045 | Bash tool inherits the user's login-shell PATH | Accepted |
 | 0046 | Categorized process log files | Accepted |
 | 0047 | Context usage inspector with exact and estimated token sources | Accepted |

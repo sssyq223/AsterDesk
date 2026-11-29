@@ -1,10 +1,16 @@
 # ADR 0044: Session-bound project instruction preflight
 
-- Status: Accepted
+- Status: Superseded in part by [Target-path instruction preflight](target-path-instruction-preflight.md)
 - Date: 2026-08-02
 - Related: [ADR 0037](0037-project-instruction-chain.md) ·
   [Agent runtime](../spec/03-runtime/02-agent-runtime.md) ·
   [Logging](../spec/03-runtime/09-logging-and-observability.md)
+
+> The target-path decision retains trusted session bindings, caller-root rejection
+> and separate preflight timing. It replaces directory claims with exact-target
+> read claims and per-mutation resolution, adds host-authorized external roots,
+> and requires the acting model to receive new rules before mutation execution.
+> Mutation resolution failures no longer use the best-effort fallback below.
 
 ## Context
 

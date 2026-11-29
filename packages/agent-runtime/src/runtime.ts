@@ -197,6 +197,7 @@ import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.
 import type { ProjectInstructions } from "./project-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
 import { InstructionReview, waitForInstructionResolution } from "./instruction-review.js";
+import { createInstructionResolution, type InstructionResolution } from "./instruction-resolution.js";
 import { instructionFileTargets } from "./instruction-file-targets.js";
 import { instructionShellTarget, SHELL_INSTRUCTION_TARGET_GUIDANCE } from "./instruction-shell-target.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
@@ -2080,13 +2081,14 @@ export class DesktopAgentRuntime {
   private commandShell: CommandShellOption;
   private baseProjectInstructions?: ProjectInstructions;
   private projectInstructions?: ProjectInstructions;
+  private delegateProjectInstructions = new Map<string, ProjectInstructions | undefined>();
   private instructionReview = new InstructionReview();
   private instructionWaits = new Set<AbortController>();
   private projectMemory?: string;
   /** Per-prompt read claims are exact-target scoped; mutations always revalidate. */
   private pathInstructionClaims = new Map<
     string,
-    Promise<PathInstructionResolution>
+    InstructionResolution<PathInstructionResolution>
   >();
   /* Timing anchors (D137). `requestStartedAt` marks the moment the agent is
    * free to issue the next provider request — turn start, or the last tool
@@ -2400,7 +2402,6 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
-        this.instructionReview.observe(context, undefined, projectInstructionsPrompt(this.projectInstructions));
         // Retries of this transport keep its context generation, even if a
         // checkpoint is installed while the response is in flight.
         this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
@@ -2472,7 +2473,9 @@ export class DesktopAgentRuntime {
             this.provider.headers,
           ),
         );
-        const hookedOptions = this.withExtensionProviderHooks(requestOptions, m);
+        const hookedOptions = this.instructionReview.guardRequest(
+          context, this.withExtensionProviderHooks(requestOptions, m), undefined, projectInstructionsPrompt(this.projectInstructions),
+        );
         try {
           this.lastCompactionRequest = captureCompactionRequest(
             this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
@@ -5189,6 +5192,7 @@ export class DesktopAgentRuntime {
         const ownedCatalog = this.subagentToolCatalog(definition, researchOnly, chain.delegateSessionId);
         const ownedTools = declaredToolNames.map((name) => ownedCatalog.get(name)).filter((tool): tool is AgentTool => tool !== undefined);
         const delegateInstructions = projectInstructionsPrompt(this.projectInstructions);
+        this.delegateProjectInstructions.set(chain.delegateSessionId, this.projectInstructions);
         const scopedTools = this.scopeDelegateTools(ownedTools, definition, researchOnly, chain.delegateSessionId).map((tool) =>
           tool.name === "Bash"
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
@@ -5229,7 +5233,9 @@ export class DesktopAgentRuntime {
           // A host failure inside a delegate reaches its tool-error channel
           // through the same bookkeeping the parent uses.
           resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context, chain.delegateSessionId),
-          onModelContext: (context) => this.instructionReview.observe(context, chain.delegateSessionId, delegateInstructions),
+          requestOptions: (context, options, model) => this.instructionReview.guardRequest(
+            context, this.withExtensionProviderHooks(options, model), chain.delegateSessionId, delegateInstructions,
+          ),
           signal: abortSignal,
           // A resumed run replays its chain before this turn's `task` (ADR 0276).
           ...(initialMessages ? { initialMessages } : {}),
@@ -5354,6 +5360,7 @@ export class DesktopAgentRuntime {
     for (const key of this.terminatingToolCalls) if (key.startsWith(ownerPrefix)) this.terminatingToolCalls.delete(key);
     for (const key of this.pathInstructionClaims.keys()) if (key.startsWith(ownerPrefix)) this.pathInstructionClaims.delete(key);
     this.instructionReview.forgetVisible(record.delegateSessionId);
+    this.delegateProjectInstructions.delete(record.delegateSessionId);
     this.publishDelegationSettlement(record);
     record.resolveCompletion();
     this.refreshDelegationWait();
@@ -6370,35 +6377,37 @@ export class DesktopAgentRuntime {
     if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(toolName) && !shellStart) return undefined;
     const shellPath = shellStart ? instructionShellTarget(params.command as string, this.commandShell.dialect) : undefined;
     const path = shellStart ? shellPath : isRecord(params) && typeof params.path === "string" ? params.path : undefined;
-    if (!path?.trim()) return shellStart ? this.reviewPathInstructions(this.projectInstructions, instructionOwner) : undefined;
+    const activeInstructions = instructionOwner ? this.delegateProjectInstructions.get(instructionOwner) : this.projectInstructions;
+    if (!path?.trim()) return shellStart ? this.reviewPathInstructions(activeInstructions, instructionOwner) : undefined;
 
     const key = `${instructionOwner ?? "parent"}\u0000${this.projectPath ?? ""}\u0000${path}`;
     const cacheable = !PATH_MUTATING_TOOLS.has(toolName) && !shellStart;
     let resolution = cacheable ? this.pathInstructionClaims.get(key) : undefined;
+    if (signal?.aborted || this.disposed) return {
+      errorCode: "INSTRUCTION_PREFLIGHT_UNAVAILABLE",
+      text: "Instruction preflight was cancelled; this operation was not executed. Execution permissions are unchanged.",
+    };
     if (!resolution) {
-      resolution = this.host
-        .call<ProjectInstructions | undefined>(
+      resolution = createInstructionResolution<PathInstructionResolution>(
+        (requestId) => this.host.call<ProjectInstructions | undefined>(
           "project.instructions.resolve",
           {
             sessionId: this.sessionId,
+            requestId,
             path,
             ...(this.projectPath ? { projectPath: this.projectPath } : {}),
           },
           PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
-        )
-        .then((instructions) => {
+        ).then((instructions) => {
           if (instructions !== undefined && (!isRecord(instructions) || !Array.isArray(instructions.entries) ||
               instructions.entries.some((entry: unknown) => !isRecord(entry) || typeof entry.source !== "string" || typeof entry.content !== "string"))) {
             throw new Error("Invalid instruction resolution");
           }
           return { instructions, fallback: false };
-        })
-        .catch(() => ({
-          // Path-scoped rules are best-effort. Do not carry a sibling path's
-          // rules into this tool call when the resolver or host is unavailable.
-          instructions: undefined,
-          fallback: true,
-        }));
+        }),
+        (requestId) => this.host.call("project.instructions.cancel", { sessionId: this.sessionId, requestId }),
+        () => ({ instructions: undefined, fallback: true }),
+      );
       if (cacheable) this.pathInstructionClaims.set(key, resolution);
     }
     const wait = new AbortController();
@@ -6406,9 +6415,10 @@ export class DesktopAgentRuntime {
     const cancellation = signal ? AbortSignal.any([signal, wait.signal]) : wait.signal;
     let resolved: PathInstructionResolution;
     try {
-      resolved = await waitForInstructionResolution(resolution, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, cancellation);
+      resolved = await waitForInstructionResolution(resolution.pending, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, cancellation);
       if (cancellation.aborted || this.disposed) throw new Error("Instruction preflight cancelled");
     } catch {
+      resolution.cancel();
       if (this.pathInstructionClaims.get(key) === resolution) this.pathInstructionClaims.delete(key);
       return {
         errorCode: "INSTRUCTION_PREFLIGHT_UNAVAILABLE",
@@ -6421,7 +6431,8 @@ export class DesktopAgentRuntime {
     // complete chain so sibling-directory rules never leak into one another
     // and edits to an existing instruction file take effect immediately.
     const instructions = resolved.fallback ? this.baseProjectInstructions : resolved.instructions;
-    this.applyProjectInstructions(instructions);
+    if (instructionOwner) this.delegateProjectInstructions.set(instructionOwner, instructions);
+    else this.applyProjectInstructions(instructions);
     if (!PATH_MUTATING_TOOLS.has(toolName) && !shellStart) return undefined;
     if (resolved.fallback) {
       return {
@@ -10364,6 +10375,7 @@ export class DesktopAgentRuntime {
     this.terminatingToolCalls.clear();
     this.delegateToolCalls.clear();
     this.instructionReview.clear();
+    this.delegateProjectInstructions.clear();
     for (const wait of this.instructionWaits) wait.abort();
     this.instructionWaits.clear();
     this.appendedDelegationRowIds.clear();

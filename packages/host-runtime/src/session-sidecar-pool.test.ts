@@ -113,6 +113,41 @@ describe("session process isolation over real stdio", () => {
     expect(notifications.size).toBe(0);
   });
 
+  it("scopes identical instruction ids to their worker and preserves anonymous legacy requests", async () => {
+    const { pool, snapshot, calls } = fixture();
+    const waiting = new Map<string, () => void>();
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => { ready = resolve; });
+    pool.setProjectInstructionRoot("A", "bound-root");
+    pool.setProjectInstructionRoot("B", "bound-root");
+    pool.setProjectInstructionResolver(async ({ sessionId, path }) => {
+      const key = path.endsWith("legacy") ? "legacy" : sessionId;
+      await new Promise<void>((resolve) => {
+        waiting.set(key, resolve);
+        if (waiting.size === 3) ready();
+      });
+      return { entries: [{ source: "fixture", content: key }] };
+    });
+    await snapshot("A"); await snapshot("B");
+    const request = (sessionId: string, method: string, params: Record<string, unknown>) =>
+      pool.call<{ result?: unknown; error?: unknown }>("test.proxy", {
+        sessionId, request: { method, sourceSessionId: sessionId, params: { sessionId, ...params } },
+      });
+    const first = request("A", "project.instructions.resolve", { path: "first", requestId: "shared" });
+    const sibling = request("B", "project.instructions.resolve", { path: "second", requestId: "shared" });
+    const legacy = request("A", "project.instructions.resolve", { path: "legacy" });
+    await started;
+    expect(await request("A", "project.instructions.cancel", { sessionId: "B", requestId: "shared" }))
+      .toMatchObject({ error: { data: { errorCode: "PERMISSION_DENIED" } } });
+    expect(await request("A", "project.instructions.cancel", {})).toMatchObject({ error: { code: -32602 } });
+    expect(await request("A", "project.instructions.cancel", { requestId: "shared" })).toMatchObject({ result: { cancelled: true } });
+    expect((await first).error).toBeDefined();
+    for (const release of waiting.values()) release();
+    expect(await sibling).toMatchObject({ result: { entries: [{ content: "B" }] } });
+    expect(await legacy).toMatchObject({ result: { entries: [{ content: "legacy" }] } });
+    expect(calls).not.toHaveBeenCalled();
+  });
+
   it("does not spawn for status/cancel polling, and native sessions get separate discovery indexes", async () => {
     const { pool, snapshot, notifications } = fixture();
     await pool.call("agent.getStatus", { sessionId: "absent" });

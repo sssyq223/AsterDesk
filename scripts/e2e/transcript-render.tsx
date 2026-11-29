@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { en } from "@asterdesk/i18n";
-import type { AgentActivity, UiMessage } from "@asterdesk/shared";
+import type { AgentActivity, AppSettings, UiMessage } from "@asterdesk/shared";
 import { AssistantTurn } from "../../apps/desktop/src/features/chat/transcript/AssistantTurn";
 import { ChatTranscript } from "../../apps/desktop/src/features/chat/transcript/ChatTranscript";
 import { buildTranscriptEntries } from "../../apps/desktop/src/lib/assistant-turns";
@@ -24,6 +24,14 @@ function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 
+const fixtureSettings: AppSettings = {
+  defaultMode: "agent",
+  theme: "dark",
+  enterToSend: true,
+  onboardingDismissed: true,
+  thinkingDisplayMode: "detailed",
+  showThinking: false,
+};
 const createdAt = "2026-09-13T00:00:00.000Z";
 const message = (
   id: string,
@@ -34,6 +42,7 @@ const message = (
 
 /** Real React DOM + production transcript components; no component/hook mocks. */
 globalThis.transcriptRenderProbe = async () => {
+  const initialSettings = useAppStore.getState().settings;
   const i18n = createInstance();
   await i18n.init({
     lng: "en",
@@ -66,6 +75,7 @@ globalThis.transcriptRenderProbe = async () => {
     );
   };
   try {
+    useAppStore.setState({ settings: fixtureSettings });
     const groups = 100;
     let messages = [message("user", "user", "Inspect the workspace")];
     for (let index = 0; index < groups; index++) {
@@ -83,6 +93,16 @@ globalThis.transcriptRenderProbe = async () => {
       );
     }
     render(messages);
+    const firstGroupHeader = container.querySelector<HTMLButtonElement>(
+      ".tool-activity-group > .tool-activity-header",
+    );
+    assert(firstGroupHeader, "first tool group header missing");
+    flushSync(() => firstGroupHeader.click());
+    assert(firstGroupHeader.getAttribute("aria-expanded") === "true", "first tool group did not expand");
+    assert(
+      container.querySelector('[data-message-id="tool-0"]')?.textContent?.includes("step-0"),
+      "original command missing from expanded tool group",
+    );
     globalThis.__activityGroupRenders = [];
     const startedAt = performance.now();
     for (let update = 0; update < 20; update++) {
@@ -236,19 +256,11 @@ globalThis.transcriptRenderProbe = async () => {
   } finally {
     flushSync(() => root.unmount());
     container.remove();
+    useAppStore.setState({ settings: initialSettings });
   }
 };
 
-/**
- * Real `ChatTranscript` in a real viewport: the tail runtime status (issue
- * #323) must come and go without changing the geometry of the transcript that
- * is already on screen. The width scale, the indicator box and the reserved
- * lane all come from the app's built stylesheet, which the runner links into
- * this page. `.thread-wrap` only bounds its scroller inside a flex parent with
- * a real height, and the regression needs a transcript taller than that
- * viewport: pinned follow is what turns a content-height change into rows
- * moving under the user.
- */
+/** Real viewport geometry for pre-stream timing and the assistant-owned tail phase. */
 globalThis.transcriptRuntimeSlotProbe = async () => {
   const i18n = createInstance();
   await i18n.init({
@@ -256,258 +268,269 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
     resources: { en: { translation: en } },
     interpolation: { escapeValue: false },
   });
+  const initialState = useAppStore.getState();
+  const initialTheme = document.documentElement.dataset.theme;
   const host = document.createElement("div");
-  host.setAttribute(
-    "style",
-    "position:absolute;inset:0;display:flex;flex-direction:column;min-height:0",
-  );
+  host.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;min-height:0";
   document.body.append(host);
   const renderErrors: unknown[] = [];
   const root = createRoot(host, {
-    onUncaughtError: (error) => {
-      renderErrors.push(error);
-    },
+    onUncaughtError: (error) => renderErrors.push(error),
   });
   const failures: string[] = [];
-  const check = (passed: boolean, message: string) => {
-    if (!passed) failures.push(message);
+  let checks = 0;
+  const check = (passed: unknown, label: string) => {
+    checks++;
+    if (!passed) failures.push(label);
   };
   const sessionId = "runtime-slot";
-  const messages: UiMessage[] = [message("user", "user", "Inspect the workspace")];
+  const turnId = "runtime-slot-turn";
+  const since = Date.now();
+  // Separate completed turns keep real, overflowing history visible even when
+  // the live turn's process settles and folds.
+  const history: UiMessage[] = [];
   for (let index = 0; index < 8; index++) {
-    messages.push(
+    history.push(
+      message(`user-${index}`, "user", `Inspect workspace step ${index}`),
       message(`tool-${index}`, "tool", "done", {
-        toolName: "Bash",
-        toolCallId: `call-${index}`,
-        toolStatus: "success",
+        toolName: "Bash", toolCallId: `call-${index}`, toolStatus: "success",
         toolArgs: { command: `printf step-${index}` },
         toolResult: { details: { stdout: "done", exitCode: 0 } },
       }),
-    );
-    messages.push(
-      message(`answer-${index}`, "assistant", `Finished step ${index}.`),
+      message(`answer-${index}`, "assistant", `Finished step ${index}.`, { status: "complete" }),
     );
   }
-  // A completed tool row owns the tail, so no status row is shown until the
-  // runtime reports the wait between tool execution and the model response.
-  messages.push(
-    message("tool-tail", "tool", "done", {
-      toolName: "Bash",
-      toolCallId: "call-tail",
-      toolStatus: "success",
-      toolArgs: { command: "printf tail" },
-      toolResult: { details: { stdout: "done", exitCode: 0 } },
-    }),
-  );
-
-  const frame = () =>
-    new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const request = message("user", "user", "Inspect the remaining workspace", {
+    createdAt: new Date(since - 1000).toISOString(),
+  });
+  let messages = [...history, request];
+  let running = true;
+  let admitted = false;
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   const content = () => host.querySelector<HTMLElement>(".thread-content");
   const scroller = () => host.querySelector<HTMLElement>(".thread-scroll");
-  const lane = () =>
-    host.querySelector<HTMLElement>(".transcript-runtime-status");
-  // Bounded first commits, late row heights and the follow scroll all settle
-  // over frames, so every comparison is made against settled geometry only. The
-  // key carries the measured rows and the scroll extent, not just the content
-  // height: two frames can share the height while the rows or the offset are
-  // still moving.
+  const lane = () => host.querySelector<HTMLElement>(".transcript-runtime-status");
+  const phase = () => host.querySelector<HTMLElement>(
+    '.transcript-runtime-status > .transcript-runtime-phase, [data-turn-tail-phase="true"]',
+  );
+  const indicator = () => host.querySelector<HTMLElement>('[data-testid="run-activity-indicator"]');
+  const measure = () => ({
+    contentHeight: content()?.getBoundingClientRect().height ?? null,
+    scrollHeight: scroller()?.scrollHeight ?? null,
+    scrollTop: scroller()?.scrollTop ?? null,
+    rows: [...host.querySelectorAll<HTMLElement>(".message-row")].map((row) => ({
+      id: row.dataset.messageId ?? row.dataset.minimapId ?? row.dataset.rowRole,
+      top: row.getBoundingClientRect().top,
+      bottom: row.getBoundingClientRect().bottom,
+    })),
+  });
+  // Wait for bounded mounting, font metrics, row heights and follow scrolling.
+  // Compare every row so equal total heights cannot conceal internal movement.
   const settle = async () => {
     let previous = "";
     for (let attempt = 0; attempt < 60; attempt++) {
       await frame();
-      const rows = host.querySelectorAll<HTMLElement>(".message-row");
-      const geometry = [
-        content()?.offsetHeight,
-        scroller()?.scrollTop,
-        scroller()?.scrollHeight,
-        rows[0]?.getBoundingClientRect().top,
-        rows[rows.length - 1]?.getBoundingClientRect().bottom,
-      ].join(":");
+      const geometry = JSON.stringify(measure());
       if (geometry === previous) return;
       previous = geometry;
     }
+    check(false, "transcript geometry did not settle within 60 frames");
   };
-  const snapshots: string[] = [];
-  const snapshot = () => {
-    const rows = [...host.querySelectorAll<HTMLElement>(".message-row")];
-    const element = lane();
-    const measured = {
-      contentHeight: content()?.getBoundingClientRect().height ?? null,
-      scrollHeight: scroller()?.scrollHeight ?? null,
-      scrollTop: scroller()?.scrollTop ?? null,
-      firstRowTop: rows[0]?.getBoundingClientRect().top ?? null,
-      lastRowBottom: rows.at(-1)?.getBoundingClientRect().bottom ?? null,
-      laneHeight: element?.getBoundingClientRect().height ?? null,
-      laneChildren: element?.childElementCount ?? null,
-      laneText: element?.textContent ?? null,
-    };
-    snapshots.push(JSON.stringify(measured));
-    return measured;
+  const snapshots: unknown[] = [];
+  const snapshot = (label: string) => {
+    const geometry = measure();
+    snapshots.push({ label, ...geometry,
+      laneHeight: lane()?.getBoundingClientRect().height ?? null,
+      phaseHeight: phase()?.getBoundingClientRect().height ?? null,
+      phaseText: phase()?.textContent ?? null,
+    });
+    return geometry;
   };
-  type Snap = ReturnType<typeof snapshot>;
+  type Snap = ReturnType<typeof measure>;
   const compare = (label: string, state: Snap, baseline: Snap) => {
-    const fields = [
-      "contentHeight",
-      "scrollHeight",
-      "scrollTop",
-      "firstRowTop",
-      "lastRowBottom",
-    ] as const;
-    for (const field of fields) {
+    for (const field of ["contentHeight", "scrollHeight", "scrollTop"] as const) {
       const before = baseline[field];
       const after = state[field];
-      const moved =
-        before === null || after === null ? Number.NaN : after - before;
-      check(
-        Math.abs(moved) <= 0.01,
-        `${label}: ${field} moved by ${moved}px (${after} vs ${before})`,
-      );
+      check(before !== null && after !== null && Math.abs(after - before) <= 0.01,
+        `${label}: ${field} changed (${after} vs ${before})`);
     }
-  };
-  let running = true;
-  const paint = () =>
-    root.render(
-      <I18nextProvider i18n={i18n}>
-        <ChatTranscript
-          sessionId={sessionId}
-          messages={messages}
-          isRunning={running}
-        />
-      </I18nextProvider>,
-    );
-  const update = (activity: AgentActivity | undefined) =>
-    flushSync(() => {
-      useAppStore.setState({
-        agentStatuses: {
-          [sessionId]: {
-            sessionId,
-            isRunning: true,
-            pendingToolConfirmations: 0,
-            activity,
-          },
-        },
-      });
-      paint();
+    check(state.rows.length === baseline.rows.length, `${label}: message row count changed`);
+    baseline.rows.forEach((before, index) => {
+      const after = state.rows[index];
+      check(after && after.id === before.id &&
+        Math.abs(after.top - before.top) <= 0.01 && Math.abs(after.bottom - before.bottom) <= 0.01,
+      `${label}: row ${index} (${before.id}) moved`);
     });
-
+  };
+  const paint = () => root.render(
+    <I18nextProvider i18n={i18n}>
+      <ChatTranscript sessionId={sessionId} messages={messages} isRunning={running} />
+    </I18nextProvider>,
+  );
+  const update = (activity: AgentActivity | undefined, completed = false) => flushSync(() => {
+    useAppStore.setState({
+      agentStatuses: { ...initialState.agentStatuses, [sessionId]: {
+        sessionId, isRunning: running, pendingToolConfirmations: 0,
+        currentTurnId: running && admitted ? turnId : undefined,
+        turnStartedAt: since - 1000, activity,
+      } },
+      latestTurnResults: !completed ? initialState.latestTurnResults : {
+        ...initialState.latestTurnResults,
+        [sessionId]: { turnId, status: "completed", finishedAt: since + 1000 },
+      },
+    });
+    paint();
+  });
+  const checkPhase = (label: string, expectedPhase: AgentActivity["phase"]) => {
+    const element = indicator();
+    check(host.querySelectorAll('[data-testid="run-activity-indicator"]').length === 1,
+      `${label}: expected exactly one active phase`);
+    check(element?.dataset.phase === expectedPhase, `${label}: wrong runtime phase`);
+    check(element?.getAttribute("role") === "status" && element.getAttribute("aria-live") === "polite" &&
+      phase()?.getAttribute("aria-hidden") !== "true", `${label}: phase lost live-region semantics`);
+    check(Boolean(element?.textContent?.trim()) && (phase()?.getBoundingClientRect().height ?? 0) > 0,
+      `${label}: phase has no visible label`);
+  };
+  const checkCleared = (label: string) => {
+    check(!indicator(), `${label}: active indicator remained mounted`);
+    check(!host.querySelector('[data-turn-tail-phase="true"]'), `${label}: assistant tail phase remained mounted`);
+    check(!phase()?.textContent && (phase()?.getBoundingClientRect().height ?? 0) === 0,
+      `${label}: empty phase retained text or reserved a row`);
+  };
   try {
+    useAppStore.setState({ settings: fixtureSettings });
     update(undefined);
-    await settle();
-    // The webfonts are only requested once application text is rendered, so the
-    // baseline is taken after the swap: font metrics decide the row heights.
     await document.fonts.ready;
     await settle();
-    const atRest = snapshot();
-    check(
-      atRest.laneChildren === 0,
-      `the status lane was not empty at rest: ${JSON.stringify(atRest)}`,
-    );
-    check(
-      atRest.laneText === "",
-      "the empty status lane still carried text for a live region to announce",
-    );
-    check(
-      (atRest.laneHeight ?? 0) > 0,
-      "the status lane did not reserve a slot at rest",
-    );
-    // A transcript that never scrolled would hide the shift this scenario is
-    // about, because pinned follow moves the rows only through `scrollTop`.
-    check(
-      atRest.firstRowTop !== null && atRest.lastRowBottom !== null,
-      "the fixture rendered no message row to measure",
-    );
-    check(
-      (atRest.scrollTop ?? 0) > 0,
-      `the fixture transcript is not scrolled to its own bottom: ${JSON.stringify(atRest)}`,
-    );
-
-    // The reserve has to be invisible in either theme: a background, border, or
-    // shadow on an empty row reads as a stray block under the transcript.
+    const pending = snapshot("pre-stream clock only");
+    const clock = lane()?.querySelector(".turn-process-label");
+    check(clock?.textContent?.trim(), "pre-stream lane has no elapsed clock");
+    check(lane()?.getAttribute("role") === "status" && lane()?.getAttribute("aria-live") === "polite",
+      "pre-stream lane lost live-region semantics");
+    checkCleared("pre-stream clock only");
+    check((pending.scrollTop ?? 0) > 0 && pending.rows.length > 8,
+      "fixture does not exercise overflowing, bottom-followed history");
     for (const theme of ["dark", "light"]) {
       document.documentElement.dataset.theme = theme;
       await frame();
       const element = lane();
-      if (!element) {
-        check(false, `${theme}: the status lane is missing`);
-        continue;
-      }
+      assert(element, "pre-stream timing lane missing");
       const style = getComputedStyle(element);
-      check(
-        style.backgroundColor === "rgba(0, 0, 0, 0)",
-        `${theme}: the empty status lane painted a background (${style.backgroundColor})`,
-      );
-      check(
-        style.borderTopWidth === "0px" && style.borderBottomWidth === "0px",
-        `${theme}: the empty status lane drew a border`,
-      );
-      check(
-        style.boxShadow === "none",
-        `${theme}: the empty status lane drew a shadow`,
-      );
-      check(
-        element.getBoundingClientRect().height > 0,
-        `${theme}: the empty status lane lost its reserve`,
-      );
+      check(style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderTopWidth === "0px" &&
+        style.borderBottomWidth === "0px" && style.boxShadow === "none",
+      `${theme}: pre-stream lane paints an unwanted surface`);
     }
     document.documentElement.dataset.theme = "dark";
-
-    update({ phase: "waiting-model", since: Date.now() });
+    // Publish admission after the request's pending clock, as on direct send.
+    admitted = true;
+    update({ phase: "waiting-model", since });
     await settle();
-    const waiting = snapshot();
-    const activityIndicator = host.querySelector(
-      '[data-testid="run-activity-indicator"]',
-    );
-    check(
-      waiting.laneChildren === 1,
-      `the waiting status did not take the reserved slot: ${JSON.stringify(waiting)}`,
-    );
-    check(Boolean(activityIndicator), "the waiting status row is missing");
-    check(
-      activityIndicator?.getAttribute("role") === "status" &&
-        activityIndicator?.getAttribute("aria-live") === "polite",
-      "the waiting status row lost its live-region semantics",
-    );
-    check(
-      (waiting.laneText ?? "").trim().length > 0,
-      "the waiting status row rendered no label",
-    );
-    compare("waiting for the model", waiting, atRest);
-
+    checkPhase("pre-stream waiting", "waiting-model");
+    const waiting = snapshot("pre-stream waiting");
+    const pendingPhase = phase();
+    check(lane()?.querySelector(".turn-process-label") === clock,
+      "waiting remounted the pre-stream clock");
+    update({ phase: "retrying", since, attempt: 1 });
+    await settle();
+    checkPhase("pre-stream retry", "retrying");
+    check(phase() === pendingPhase, "retry remounted the pre-stream phase slot");
+    compare("pre-stream retry", snapshot("pre-stream retry"), waiting);
+    // A coarse idle frame during reconnect retains the clock and request owner.
+    running = false;
+    update({ phase: "waiting-model", since, retryAttempt: 2 });
+    await settle();
+    checkPhase("pre-stream reconnect", "waiting-model");
+    compare("pre-stream reconnect", snapshot("pre-stream reconnect"), waiting);
+    running = true;
     update(undefined);
     await settle();
-    const cleared = snapshot();
-    check(
-      cleared.laneChildren === 0,
-      "clearing the status left the indicator mounted",
-    );
-    check(
-      cleared.laneText === "",
-      "clearing the status left its label behind",
-    );
-    compare("status cleared", cleared, atRest);
+    checkCleared("pre-stream waiting cleared");
+    compare("pre-stream waiting cleared", snapshot("pre-stream cleared"), pending);
 
-    running = false;
-    flushSync(paint);
+    const tailTool = message("tool-tail", "tool", "done", {
+      toolName: "Bash", toolCallId: "call-tail", toolStatus: "success",
+      toolArgs: { command: "printf tail" },
+      toolResult: { details: { stdout: "done", exitCode: 0 } },
+    });
+    update({ phase: "waiting-model", since });
     await settle();
-    check(
-      lane() === null,
-      "an idle transcript still reserved the runtime status lane",
-    );
-    check(
-      renderErrors.length === 0,
-      `React render failed: ${renderErrors.map(String).join("; ")}`,
-    );
+    messages = [...messages, tailTool];
+    update(undefined);
+    await settle();
+    check(!lane() && host.querySelector(".turn-process.active"),
+      "assistant work did not take ownership from the standalone lane");
+    checkCleared("completed tool owns tail");
+    const toolRest = snapshot("completed tool owns tail");
+    // The first real work replaces waiting without moving existing history or
+    // the request. The added assistant row has its own new identity.
+    compare("waiting hands off to first tool", {
+      ...toolRest, rows: toolRest.rows.slice(0, waiting.rows.length),
+    }, waiting);
+    update({ phase: "waiting-model", since });
+    await settle();
+    checkCleared("concrete tool suppresses ordinary waiting");
+    compare("concrete tool suppresses ordinary waiting", snapshot("tool waiting suppressed"), toolRest);
+    update({ phase: "retrying", since, attempt: 1 });
+    await settle();
+    checkPhase("retry outranks completed tool", "retrying");
+    check(!lane() && indicator()?.closest('[data-turn-tail-phase="true"]'),
+      "assistant retry duplicated the standalone lane or lost its tail owner");
+    const retry = snapshot("assistant retry");
+    const tailPhase = phase();
+    const header = host.querySelector(".turn-process.active > button");
+    const toolGroup = host.querySelector(".turn-process.active .tool-activity-group");
+    check(toolGroup && tailPhase &&
+      Boolean(toolGroup.compareDocumentPosition(tailPhase) & Node.DOCUMENT_POSITION_FOLLOWING),
+    "reconnect phase must trail the existing work");
+    for (const activity of [
+      { phase: "retrying", since, attempt: 2 },
+      { phase: "waiting-model", since, retryAttempt: 2 },
+      { phase: "waiting-subagents", since, subagentCount: 1 },
+    ] satisfies AgentActivity[]) {
+      update(activity);
+      await settle();
+      checkPhase(`assistant ${activity.phase}`, activity.phase);
+      check(phase() === tailPhase && host.querySelector(".turn-process.active > button") === header &&
+        host.querySelector(".turn-process.active .tool-activity-group") === toolGroup,
+      `assistant ${activity.phase}: reconnect remounted clock, phase or work`);
+      compare(`assistant ${activity.phase}`, snapshot(`assistant ${activity.phase}`), retry);
+    }
+    update(undefined);
+    await settle();
+    checkCleared("assistant waiting cleared");
+    compare("assistant waiting cleared", snapshot("assistant cleared"), toolRest);
 
-    return {
-      ok: failures.length === 0,
-      snapshots,
-      idleLaneMounted: lane() !== null,
-      failures,
-    };
+    // A resumed answer supersedes even a stale retry payload; completing the
+    // runtime must release the latch and leave no active phase or active clock.
+    messages = [...messages, message("answer-tail", "assistant", "The workspace is ready.", {
+      createdAt: new Date(since + 1000).toISOString(), status: "streaming",
+    })];
+    update({ phase: "waiting-model", since, retryAttempt: 2 });
+    await settle();
+    checkCleared("resumed answer");
+    const answer = host.querySelector('[data-message-id="answer-tail"]');
+    check(answer?.textContent?.includes("The workspace is ready."), "resumed answer is not readable");
+    messages = messages.map((item) => item.id === "answer-tail" ? { ...item, status: "complete" } : item);
+    running = false;
+    update(undefined, true);
+    await settle();
+    snapshot("completed idle");
+    checkCleared("completed idle");
+    check(!lane() && !host.querySelector(".turn-process.active"), "completed idle retains an active phase or clock");
+    check(host.querySelector('[data-message-id="answer-tail"]') === answer,
+      "completion remounted the resumed answer");
+    check(!renderErrors.length, `React render failed: ${renderErrors.map(String).join("; ")}`);
+    return { ok: failures.length === 0, checks, snapshots, idleLaneMounted: lane() !== null, failures };
   } finally {
     flushSync(() => root.unmount());
     host.remove();
-    useAppStore.setState({ agentStatuses: {} });
+    useAppStore.setState({
+      settings: initialState.settings,
+      agentStatuses: initialState.agentStatuses,
+      latestTurnResults: initialState.latestTurnResults,
+    });
+    if (initialTheme === undefined) delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = initialTheme;
   }
 };
 
@@ -602,6 +625,7 @@ globalThis.toolRunLayoutProbe = async () => {
 
 /** A finished tool-heavy response stays mounted when the next prompt takes the tail. */
 globalThis.sendHandoffProbe = async () => {
+  const initialSettings = useAppStore.getState().settings;
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: en } } });
   const host = document.createElement("div");
@@ -620,6 +644,7 @@ globalThis.sendHandoffProbe = async () => {
       messages={messages} isRunning={running} /></I18nextProvider>,
   ));
   try {
+    useAppStore.setState({ settings: fixtureSettings });
     paint(false);
     const answer = host.querySelector('[data-message-id="answer-63"]');
     assert(answer, "completed answer missing from tail");
@@ -632,5 +657,6 @@ globalThis.sendHandoffProbe = async () => {
   } finally {
     flushSync(() => root.unmount());
     host.remove();
+    useAppStore.setState({ settings: initialSettings });
   }
 };

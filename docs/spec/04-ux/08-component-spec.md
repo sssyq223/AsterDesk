@@ -828,14 +828,16 @@ reading surface of the workstation.
   collapses when the draft clears, indicator rows mount or unmount — are
   re-baselined and never cancel follow, so a pinned send stays at the latest
   turn even when the bottom reserve changes mid-turn
-- The tail runtime status owns one reserved lane. The transcript reserves the
-  height of a single `Working…` / planning / run-activity row for the whole
-  running turn, so the status appearing between two tool rows, or clearing when
-  the model answers, cannot change the content height and move the rows the user
-  is already reading. The lane stays reserved, empty, and invisible while a
-  concrete row, a permission card, or the answer owns the tail; after the
-  status clears the slot is still reserved, and an idle transcript renders no
-  lane at all so its layout is unchanged
+- Before assistant work exists, the pending request owns the elapsed clock and
+  runtime phase below its prompt. The first assistant entry transfers ownership
+  to its whole-turn process without moving already-rendered history. Concrete
+  tool output suppresses ordinary model waiting; reconnect and subagent waits
+  remain visible after that work. Retry-label updates retain the mounted clock,
+  work and phase, preserving settled row positions and scroll geometry. An
+  inactive or empty phase reserves no additional row or announcement; clearing
+  it restores the clock-only geometry. A resumed answer replaces the phase,
+  and completion leaves no active clock or runtime lane. This follows
+  [turn-process and thinking display](../../adr/turn-process-and-thinking-display.md).
 - Destination entry uses one short opacity/translate transition. Streaming
   updates occur inside the mounted surface and never replay this transition.
 - A pane bounds its own first commit to the newest entries and mounts the

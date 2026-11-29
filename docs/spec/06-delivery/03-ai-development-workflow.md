@@ -6,9 +6,9 @@
 
 ---
 
-## 1. Core Immutable Rules
+## 1. Core Workflow Rules
 
-The rules below govern every change to the AsterDesk codebase and documentation. R1–R4 restate the five numbered Immutable Rules in `AGENTS.md` (R4 covers both the merge-back and worktree clean-up rules); R5 and R6 restate its GitHub issue and pull request handling sections. They cannot be relaxed by an agent without explicit human override.
+[AGENTS.md](https://github.com/sssyq223/AsterDesk/blob/main/AGENTS.md) is authoritative for AI-agent development workflow. R1–R7 summarize its spec-sync, commit, isolation, intake, and validation requirements; these labels are local to this document, not numbered root-policy rules. Treat conflicting delivery instructions as documentation drift and follow `AGENTS.md`. Domain specs remain authoritative for product behavior and acceptance criteria.
 
 ### R1 — Spec-first / Spec-sync
 
@@ -16,15 +16,16 @@ The rules below govern every change to the AsterDesk codebase and documentation.
 
 - Every code, config, or UX change that alters observable behavior must update the relevant `docs/spec/` document before or alongside the change.
 - Architectural boundary changes (process model, IPC contract, storage ownership, security boundary) also require an ADR — see `docs/adr/README.md`.
-- Pure refactor that preserves behavior and API contracts does not require spec updates, but must still be committed (R2).
+- Pure refactor that preserves behavior and API contracts normally does not require product-spec updates. Commit authorization still follows R2.
 
-### R2 — Commit-per-change
+### R2 — Commit only when requested
 
-> **Every completed logical change must be git committed.**
+> **Commit only when the user asks.**
 
-- No large uncommitted piles of work. Each logical unit of work — a feature, a fix, a spec update, a chore — gets its own commit.
-- Uncommitted work at session end is a violation of this rule.
-- If a change is incomplete, either commit it as a draft with a `WIP:` prefix or roll it back.
+- When committing is authorized, keep each commit small, focused, and coherent.
+- Stage files by explicit path and re-run `git status` to confirm the staged scope.
+- Review the diff before committing and follow §4's message rules.
+- Without commit authorization, report the verified work and leave it in the request worktree. Do not create a WIP commit or discard work merely to end a session.
 
 ### R3 — E2E coverage doc
 
@@ -37,15 +38,14 @@ The rules below govern every change to the AsterDesk codebase and documentation.
 
 ### R4 — Request branch + worktree + merge gate
 
-> **Every development request starts from `main` in a dedicated branch and
-> worktree. A user request to commit or push includes completing the task's
-> integration into `main` through the authorized delivery route.**
+> **One development request uses one dedicated branch and worktree created
+> from current `origin/main`. Validate the task candidate there, then validate
+> the PR integration candidate before landing through remote `main` gates.**
 
-- Before editing, preserve any existing uncommitted work, fetch `origin/main`,
-  fast-forward local `main` when its worktree is clean, and create a new request
-  branch and worktree from that up-to-date commit. Existing work in the primary
-  checkout must never be moved, stashed, or overwritten merely to start a new
-  request.
+- Before editing a new request, identify and preserve existing work, fetch
+  `origin/main`, and create the request branch and worktree from that revision.
+  The primary checkout and local `main` are coordination surfaces, not
+  development workspaces. Resume an existing request in its own worktree.
 - Use one short-lived branch per request. Name it
   `<type>/<short-description>`, where `type` matches the conventional change
   type when practical, for example `feat/provider-import` or
@@ -59,40 +59,35 @@ The rules below govern every change to the AsterDesk codebase and documentation.
   environment state into tracked files. Install or generate worktree-local
   state only when isolation or version compatibility requires it.
 - Development commits and direct pushes on `main` are forbidden.
-- A user request to commit, push, or both authorizes and requires integrating
-  this task into local `main`. Do not stop after a task-branch commit or push,
-  or ask for a second merge confirmation. Explicit branch-only or draft-only
-  instructions override this completion target.
-- A commit or local-merge request does not itself authorize remote publishing.
-  If remote delivery has not been authorized, complete the required validation
-  and merge into local `main` without pushing or opening a remote PR/MR.
-- When a push or other remote delivery is authorized, the fixed delivery order
-  applies: merge the request branch into local `main`, run the required E2E
-  gate against that integrated commit (R7), and only then push the request
-  branch, open a PR/MR targeting `main`, pass the required remote checks and
-  reviews, and merge using a permitted strategy. Fetch and safely synchronize
-  local `main` with the landed change. Do not infer permission to push directly
-  to `main`, force-push, or discard unrelated local work.
-- A code-bearing change is pushed for review, opened as a PR/MR, and merged
-  remotely only after the request branch is merged into local `main` and the
-  R7 gate has run against that integrated commit.
-- Both routes retain the required validation, security, and conflict gates.
-  Relevant E2E runs on the integrated local `main` before the request branch is
-  pushed for review, under R7. If a gate, authentication, permissions, or
-  required review prevents integration, report the actual blocker and remaining
-  work; the requested integration is not Done.
-- Worktree cleanup is mandatory and immediate. As soon as the request branch is
-  integrated into `main` — including a local `main` merge when the request is
-  delivered without a remote PR/MR — remove the worktree and delete the merged
-  branch. A merged request must not leave a worktree on disk. Remove only your
-  own worktree and branch, and only after verifying the merge commits are
-  present in `main`.
+- Commit only when the user asks (R2). A commit request does not itself
+  authorize remote publishing. Honor the authorized delivery scope, including
+  explicit branch-only or draft-only limits; do not turn it into a local
+  `main` merge.
+- Run targeted static, unit, and integration checks, review the task diff,
+  and commit when authorized. Refresh the task against latest `origin/main`
+  before candidate validation and resolve conflicts inside the task worktree.
+  Rebase a private, unshared branch; for a shared branch use a non-destructive
+  integration strategy or the PR integration candidate rather than force-push.
+- Run required task-candidate E2E in the task worktree (R7), then use the
+  authorized branch-push and PR/MR route. Validate the actual PR merge ref,
+  merge queue candidate, or equivalent trusted integration candidate built
+  from current target `main` before landing.
+- Merge into remote `main` only through the required checks and reviews.
+  Build, typecheck, relevant tests, required E2E, security, data-safety,
+  protocol-compatibility, conflict, and draft gates remain in force (R6).
+  Report actual blockers and incomplete gates; do not declare landing Done.
+- Never merge the task into local `main` to prepare E2E or use local `main`
+  as a temporary integration branch. The task incorporates latest applicable
+  `origin/main`; the branch name is not a validation gate.
+- After remote merge, safely synchronize local `main`, verify the landed
+  change, then remove your own clean worktree and merged local branch.
+  Preserve unrelated work and never remove another request's worktree.
 - If the user requests a launch after delivery, build and start the app from
   the integrated `main` checkout and its development environment.
 
 ### R5 — Verify linked GitHub issues before work, then reply and close
 
-> **A linked GitHub issue is not a task until the reported problem is shown to exist. After the outcome is conclusive, reply on that issue and close it.**
+> **Verify a linked issue against current code before implementation. Close it only when the conclusion is clear and the task authorizes issue management.**
 
 This rule applies when the user prompt includes a GitHub issue URL or an
 unambiguous issue number for this repository.
@@ -105,23 +100,22 @@ unambiguous issue number for this repository.
   and in scope.
 - Do not start implementation until verification confirms the problem exists.
 - If the problem does not exist (already fixed, invalid, or a
-  misunderstanding): comment with the verification evidence and close the issue
-  when that conclusion is clear. If verification is inconclusive, comment with
-  what was tried and leave the issue open.
-- If the problem exists: follow R4, implement the smallest coherent change,
-  and after the request is merged into local `main`, comment with the
-  resolution and close the issue.
+  misunderstanding), report the verification evidence. If authorized to manage
+  the issue, comment and close only when conclusive; leave it open when
+  verification is inconclusive and report what was checked.
+- If the problem exists: follow R4 and implement the smallest coherent change.
+  Any authorized issue follow-up must describe the actual resolution and
+  delivery state; a local `main` merge is not a prerequisite.
 - Write the GitHub comment in the language of the original issue title and
   body. Code, commits, specs, and other repository documentation stay English.
-- An issue link authorizes commenting on and closing **that** issue only. It
-  does not authorize a git push. Remote publishing remains opt-in per R4 and
-  `AGENTS.md`.
+- Keep issue management and remote publishing within the task's authorization
+  under R4 and `AGENTS.md`.
 - Do not comment on or close unrelated issues. Do not reopen a closed issue
   unless the user explicitly asks.
 
-### R6 — Merge a linked pull request whose principle is sound, then follow up
+### R6 — Review linked pull requests and preserve landing gates
 
-> **A linked GitHub pull request whose direction is sound is merged first. Completeness, style, spec-sync, and polish happen after merge so the contributor's work is not discarded.**
+> **Evaluate a linked pull request's principle and direction first. Preserve sound contributor work and authorship while satisfying every required landing gate.**
 
 This rule applies when the user prompt includes a GitHub pull request URL or
 an unambiguous pull request number for this repository.
@@ -132,50 +126,41 @@ an unambiguous pull request number for this repository.
 - Independently judge whether the **principle** is sound. The change must
   address a real, in-scope problem, and the approach must be compatible with
   the baseline, security boundaries, and architecture (or be a justified
-  spec-backed amendment). Judge the direction, not whether the pull request
-  already satisfies R1–R5 completeness.
+  spec-backed amendment).
 - Do not reimplement the pull request as a replacement, close it for nits, or
   ask the contributor to start over when the principle is sound.
-- If the principle is sound:
-  1. Merge **that** pull request first, preserving the contributor's commits.
-     Use a repository-permitted merge strategy that keeps the contributor as
-     author of the landed work.
-  2. Missing additional test coverage, documentation, naming cleanup,
-     formatting, and other non-blocking polish are follow-up work. Build,
-     typecheck, relevant existing test, required E2E, security, data-safety,
-     protocol-compatibility, and merge-conflict failures remain landing
-     blockers.
-  3. Landing blockers that would break `main` (the change does not compile,
-     fails existing tests for the changed area, or has merge conflicts) may
-     receive the smallest commits **on top of** the author's work so the pull
-     request can land. Do not squash away the author. Do not rewrite the
-     design.
-  4. After the pull request is in `main`, follow R4 for any follow-up
-     improvements from the updated `main`.
-  5. Comment on the pull request in its language: acknowledge the
-     contribution, state what was merged, and list follow-up if any.
+- Preserve the contributor's work and authorship. Make only minimal landing
+  fixes; any commits still require user authorization under R2.
+- Build failure, typecheck failure, relevant test failure, required E2E
+  failure, merge conflicts, data corruption risk, security violations, secret
+  leakage, privilege or sandbox bypass, and unresolved incompatible protocol
+  changes block landing. A sound idea does not override a failing gate.
+- Complete task-candidate and PR integration validation under R7 before an
+  authorized merge into remote `main`. Defer only non-blocking polish;
+  required coverage and acceptance criteria remain gates.
+- After landing, follow R4 for a separate follow-up request from current
+  `origin/main`. Any authorized PR comment uses the pull request's language
+  and records the actual outcome and remaining work.
 - If the principle is not sound, or a harm blocker exists (secrets, sandbox
   or privilege bypass, malicious or clearly destructive changes, out-of-scope
   reversal of a frozen decision, unrelated drive-by payload): do not merge.
-  Comment with the evidence in the pull request's language. Do not silently
-  reimplement the same idea as if the pull request never existed.
-- Do not merge a draft pull request the author has not marked ready, unless
-  the user explicitly asks to merge the draft. Comment with the principle
-  review and wait until it is ready.
-- A pull request link authorizes reviewing, commenting on, and merging
-  **that** pull request when this rule applies. It does not authorize
-  force-pushing the contributor's branch or publishing unrelated branches.
-  Follow-up still follows R4's opt-in remote publishing rule.
+  Report the evidence; do not silently reimplement the same idea as if the
+  pull request never existed.
+- Do not merge a draft pull request unless explicitly authorized or marked
+  ready. Report the principle review and the remaining draft gate.
+- Keep PR actions within the authorized task scope. Do not force-push the
+  contributor's branch or infer permission to publish unrelated branches.
+  Follow-up still follows R4's authorization boundary.
 - Do not comment on or merge unrelated pull requests. An already-merged pull
   request is not reopened; remaining gaps become ordinary follow-up.
 - When both an issue and a pull request are linked, R6 applies to the pull
   request and R5 still applies to the issue after the merged outcome.
 
-### R7 — Code-bearing changes require relevant E2E after main integration
+### R7 — Validate task and PR integration candidates
 
-> **Every code-bearing change must pass relevant E2E on the integrated local
-> `main` before its request branch is pushed, a PR/MR is opened, or a
-> commit-only delivery is declared complete.**
+> **Every code-bearing change requires relevant E2E against the task candidate
+> in its dedicated worktree, then PR integration validation against the actual
+> executable state about to land. Local `main` is never the preparation branch.**
 
 This rule applies to changes that modify executable or runtime-affecting
 content, including `apps/`, `packages/`, `crates/`, runtime scripts, build or
@@ -183,32 +168,33 @@ CI configuration, packaging behavior, protocol behavior, and persisted data.
 Documentation-only changes are exempt when they do not alter executable
 behavior.
 
-E2E execution is mandatory for code-bearing changes, and the gate runs on the
-integrated local `main` commit that carries the change, before the branch push
-and the PR/MR; a route that stops at local `main` runs it before the change is
-declared delivered. Run the selected suites from the latest integrated local
-`main` checkout and commit. An E2E run on the request branch itself is
-exploratory and does not satisfy R7. Select suites using the
-regression-surface guidance in `04-e2e-test-plan.md`; build, typecheck,
-lint, unit tests, integration tests, manual review, and source inspection do
-not replace relevant E2E.
+Prepare the task candidate by incorporating latest applicable `origin/main`
+and resolving conflicts in the request worktree. Run the selected suites
+there, recording the tested candidate commit, base `main` revision, suites,
+results, and environment. Select suites using `04-e2e-test-plan.md`; build,
+typecheck, lint, unit tests, integration tests, manual review, and source
+inspection do not replace relevant E2E.
 
-Required validation is part of the authorized integration workflow and does
-not require a separate user request to run tests.
+Before remote merge, validate the actual PR merge ref, merge queue candidate,
+or equivalent trusted integration candidate produced from current target
+`main`. Reuse task-candidate results only when the executable tree against the
+relevant target `main` is equivalent and the suites and environment apply.
+The branch name `main` is not a gate. A changed base, conflict resolution,
+landing fix, or review commit requires checking equivalence and rerunning the
+affected suites when executable content differs, before landing.
 
-If a required suite cannot run in the current environment, record the suite,
-reason, alternative validation, and remaining risk as `NOT RUN`. The branch
-push and PR/MR may still proceed with that record so the change can be
-validated in a capable environment, but the gate is not satisfied and delivery
-remains incomplete until the suite passes against the integrated `main` that
-carries the change. A failed required suite blocks the push, the PR/MR, and
-declaring the change delivered until the failure is classified and fixed.
+Required validation follows `AGENTS.md`'s authorization boundaries.
+`verify:ui:*` starts or attaches to Desktop and requires the user's explicit
+request in the current task. UI-shaped changes do not authorize it. Real
+providers, paid APIs, production services, and the user's running instance
+also require explicit authorization.
 
-After the PR/MR merges into remote `main`, rerun the affected suites when the
-landed executable content differs from the commit the gate ran on (landing
-fixes, conflict resolution, or commits added during review). Otherwise the
-recorded result stands. Always state the commit the recorded E2E evidence
-applies to.
+If a required suite cannot run, record the suite, reason, alternative
+validation, and remaining risk as `NOT RUN`. Authorized branch push and PR/MR
+creation may proceed with that record to obtain capable-environment validation,
+but the gate stays incomplete and landing is blocked until it passes. A
+failed required suite blocks landing: classify and fix the failure and rerun
+the required suite; do not weaken the gate or claim an unexecuted suite passed.
 
 ### GitHub issue templates
 
@@ -229,79 +215,79 @@ Do not weaken these required fields. Blank issues stay disabled.
 
 ## 2. Development Loop
 
-Every change follows this sequence. Steps may be iterated if the implementation reveals new requirements. If the prompt includes a GitHub issue, complete R5 verification before step 1. If the prompt includes a GitHub pull request, complete the R6 principle review (and merge when sound) before starting a replacement or follow-up implementation.
+Every change follows this sequence within the user's authorized delivery scope. Iterate when implementation reveals new requirements. Verify linked issues under R5 and review linked PRs under R6 before implementation or replacement; a sound PR must still satisfy landing gates.
 
 ```
-0. If a GitHub issue is linked: verify the claim (R5) before any implementation
-0b. If a GitHub pull request is linked: review the principle (R6); merge first when sound; start follow-up only after it is in `main`
-1. Sync main + create a request branch and worktree
-2. Read baseline + relevant specs
-3. Plan change + list impacted specs and necessary validation
-4. Implement
-5. Update specs / ADR / decisions-log if needed
+0. If an issue or PR is linked: complete intake verification / principle review
+1. Fetch origin/main + create one request branch and dedicated worktree
+2. Read AGENTS, baseline + relevant specs
+3. Plan change + list impacted specs, preserved behaviors, and required validation
+4. Implement in the request worktree
+5. Update specs / ADR / decisions-log and BOARD if needed
 6. Update or add e2e scenarios when R3 applies
-7. Run targeted local checks necessary for the change's risk
-8. Commit with conventional message
-9. Update BOARD if milestone-related
-10. Complete the requested local `main` integration and run the relevant E2E
-    gate from that integrated commit (R7); when remote delivery is authorized,
-    push branch + open PR/MR to main only after that gate
-11. Merge the PR/MR into remote `main` through the remote gates when remote
-    delivery is authorized, synchronize local `main`, verify, and clean up
-12. If launch was requested: build and start from integrated main
+7. Run targeted static/unit/integration checks + review the task diff
+8. Commit with conventional subject and body only when the user asks
+9. Refresh the task against latest origin/main; resolve conflicts in its worktree
+10. Run required task-candidate E2E in that worktree; record candidate/base/environment
+11. When authorized: push the request branch + open/update its PR/MR to main
+12. Validate the actual PR integration candidate and satisfy all landing gates
+13. When authorized: merge into remote main through repository gates
+14. Safely synchronize local main, verify landing, then clean the merged own worktree/branch
+15. If launch was requested: build and start from landed main
 ```
 
 ### Step-by-step
 
 | Step | Action | Output |
 |---|---|---|
-| **0. Issue verify** | When a GitHub issue is linked, fetch it and independently verify that the reported problem exists. Stop here (comment, and close only if conclusive) when it does not. | Verified issue, or a comment and close/leave-open decision. |
-| **0b. PR review** | When a GitHub pull request is linked, fetch it and independently judge whether the principle is sound. Merge first when it is; start follow-up only after it is in `main`. Stop (comment, do not rewrite) when it is not. | Merged contributor PR plus follow-up plan, or a comment and no merge. |
-| **1. Branch + worktree** | Preserve existing work, update from `origin/main`, and create a dedicated request branch in a dedicated worktree. Reuse the primary checkout's environment where safe. | Isolated task files on current `main` with a consistent development environment. |
-| **2. Read** | Read `00-baseline.md` and any specs relevant to the change area. | Mental model of constraints. |
-| **3. Plan** | Describe the intended change. List every spec, ADR, and e2e scenario that will need updates, and assess whether local validation is necessary. | Change plan + impact and validation list. |
-| **4. Implement** | Write code, config, or assets. | Changed files. |
-| **5. Spec-sync** | Update specs per the impact list. Add ADR if architectural. Update `decisions-log.md` if an implementation default changes. | Updated docs/spec/\* and/or docs/adr/\*. |
-| **6. E2E doc** | When R3 applies, add or update scenario entries in `04-e2e-test-plan.md` and link to acceptance criteria IDs (A–H). Otherwise, confirm no scenario update is needed. | Updated e2e test plan, or confirmed not applicable. |
-| **7. Validate** | Use change risk and regression scope to select the smallest useful local checks. The relevant E2E gate for a code-bearing change runs on the integrated local `main` after step 10's local integration and before any branch push or PR/MR; a suite that cannot run is recorded as `NOT RUN` and keeps delivery incomplete. | Targeted check and E2E results, or an explicit environment limitation. |
-| **8. Commit** | Git commit with conventional message (see §4). | One or more commits. |
-| **9. BOARD** | If the change completes a milestone deliverable, update `docs/project/BOARD.md`. | Updated board. |
-| **10. Local integrate + gate** | Complete the requested local `main` integration, then run the relevant E2E gate from that integrated commit. When remote publishing is authorized, push the request branch and open a PR/MR targeting `main` only after that gate. | Verified local `main` integration with the E2E gate result, or a recorded `NOT RUN` limitation; reviewable remote change or a local-only delivery route. |
-| **11. Remote merge + cleanup** | For authorized remote delivery, merge the PR/MR into remote `main` through the required gates and synchronize local `main`; rerun the affected suites when the landed executable content differs from the commit the gate ran on. Verify the expected commits and remove the merged worktree and branch. | Requested integration complete, or an explicit blocker / narrower user-requested handoff. |
-| **12. Launch** | When requested, build and start from the integrated `main` checkout and its development environment. | Running app includes the delivered change. |
+| **0. Intake** | Verify linked issue claims (R5) and judge linked PR direction (R6). Preserve sound contributor work and all landing gates. | Evidence and an in-scope implementation or landing decision. |
+| **1. Branch + worktree** | Preserve existing work, fetch `origin/main`, and create a dedicated request branch and worktree from it. Reuse environment resources where safe. | Isolated task files based on current `origin/main`. |
+| **2. Read** | Read root and applicable scoped `AGENTS.md`, `00-baseline.md`, and relevant specs. | Constraints and policy precedence understood. |
+| **3. Plan** | List observable behaviors and preserved invariants, impacted docs, and the lowest test levels that would detect regression. | Impact and validation list. |
+| **4. Implement** | Write code, config, or assets in the task worktree. | Scoped changed files. |
+| **5. Spec-sync** | Update impacted specs, ADRs, and defaults; update `docs/project/BOARD.md` if a milestone deliverable completes. | Synchronized docs and board where applicable. |
+| **6. E2E doc** | When R3 applies, update scenarios in `04-e2e-test-plan.md` and their acceptance-criteria links. | Updated scenarios or confirmed not applicable. |
+| **7. Checks + review** | Run targeted static, unit, and integration checks required by the changed surface; review the task diff. | Recorded results and reviewed scope. |
+| **8. Commit** | Commit only when requested, with explicit staged paths and a conventional subject plus body (§4). | Authorized commits or an uncommitted handoff. |
+| **9. Refresh candidate** | Incorporate latest `origin/main` and resolve conflicts in the task worktree; do not force-push shared history. | Known task candidate and base. |
+| **10. Task E2E** | Run relevant E2E in that task worktree under R7 and record candidate, base, suites, results, and environment. | Candidate evidence or an incomplete `NOT RUN` gate. |
+| **11. Push + PR/MR** | When authorized, push the request branch and open/update its PR/MR targeting `main`. | Reviewable remote change and validation record. |
+| **12. PR integration** | Validate the actual PR merge ref, queue candidate, or equivalent trusted synthetic candidate against current target `main`; check executable-tree equivalence before reusing results. | Required integration results, checks, and reviews. |
+| **13. Remote merge** | When authorized and all gates pass, merge through the repository's permitted route; honor the draft gate. | Landed change or an explicit blocker. |
+| **14. Sync + cleanup** | Safely synchronize local `main`, verify landing, and remove only the clean merged own worktree and local branch. | Synchronized coordination checkout and completed cleanup. |
+| **15. Launch** | Only when requested, build and start from landed `main`. | Running app includes the delivered change. |
 
 ### Local Validation and E2E Execution Policy
 
-- Local validation is risk-based rather than an automatic prerequisite for
-  delivery. Documentation-only changes and low-risk mechanical edits normally
-  require no local tests or checks and proceed to the authorized delivery route
-  under R4. No separate approval or waiver is needed to skip unnecessary checks;
-  the required E2E gate on the integrated local `main` still applies to
-  code-bearing changes.
+- Select validation by behavior risk and regression scope under `AGENTS.md`
+  §12. Documentation-only changes require links, paths, commands, and facts
+  to be verified; no unit tests are required. A full unrelated suite is not
+  the default, but a narrower passing test does not waive an applicable gate.
 - Changes with material regression risk, including security boundaries,
   protocol contracts, data migrations, build configuration, or widely shared
-  behavior, normally require the smallest targeted non-E2E validation that can
-  address that risk. A full local suite is not the default.
-- E2E scenario documentation and E2E execution are separate concerns. R3 still
-  requires scenario updates for user-visible or protocol-visible behavior.
-- Every code-bearing change must run at least one relevant E2E suite on the
-  integrated local `main` before its branch is pushed or a PR/MR is opened,
-  and must run the union of suites required by the affected regression
-  surfaces. The available commands are defined by the root `package.json` and
-  the selection matrix in `04-e2e-test-plan.md`.
-- Development-time iteration remains risk-based: an E2E run on the request
-  branch may be used for debugging, but only a run against the integrated local
-  `main` commit satisfies this policy.
-- If the environment cannot run a required suite, record the suite, reason,
-  alternative validation, and remaining risk as `NOT RUN`. The branch push and
-  PR/MR may proceed with that record, but the gate is not satisfied and
-  delivery remains incomplete until the suite passes against the integrated
-  `main` that carries the change.
-- Required E2E jobs that the hosting platform starts before a remote merge do
-  not replace the local `main` gate. Observe and report their result; after
-  the remote merge, rerun the affected suites when the landed executable
-  content differs from the commit the gate ran on. Otherwise the recorded
-  result stands.
+  behavior, require targeted validation that can address that risk. New or
+  changed features also cover the representative user path.
+- E2E scenario documentation and execution are separate concerns. R3 requires
+  scenario updates for user-visible or protocol-visible behavior.
+- Code-bearing changes run the union of relevant E2E suites on the task
+  candidate after incorporating latest applicable `origin/main`, inside the
+  dedicated worktree. Use root `package.json` and `04-e2e-test-plan.md` for
+  commands and suite selection. Never merge into local `main` for this gate.
+- Before landing, validate the PR integration candidate against current target
+  `main`. Reuse evidence only for an equivalent executable tree with applicable
+  suites and environment; record both candidate and base revisions. A branch
+  name alone proves nothing about equivalence.
+- `verify:ui:*` requires an explicit user request in the current task; UI,
+  icon, style, or main-renderer changes alone do not authorize it. Real
+  providers, paid APIs, production services, and running user instances also
+  retain the explicit-authorization boundary in `AGENTS.md`.
+- Record unavailable required suites as `NOT RUN` with reason, alternative
+  validation, and remaining risk. This leaves the gate incomplete even if an
+  authorized push or PR/MR proceeds for capable-environment validation. Failed
+  required suites block landing until fixed and rerun successfully.
+- Required hosting-platform checks and reviews must pass before remote merge.
+  If later changes alter the executable candidate, rerun affected suites before
+  landing rather than deferring validation until after merge.
 
 ### Marketplace/update diagnosis gate
 
@@ -372,7 +358,7 @@ Format: `type(scope): description`
 ### 4.2 Language
 
 - Commit messages: **English only** (matches baseline language policy).
-- Body: optional; use for non-obvious context.
+- Message requires a subject, blank line, and body. Use 1–3 short paragraphs explaining why, wrapped around 72 columns; single-line commits are rejected.
 
 ### 4.3 One logical change per commit
 
@@ -391,12 +377,12 @@ Format: `type(scope): description`
 
 Before committing, verify:
 
-1. Change is one logical unit (or clearly split).
+1. The user requested a commit; the change is one logical unit (or clearly split).
 2. No secrets or local data in the diff.
 3. Specs updated per §3 matrix.
 4. E2E doc updated if behavior changed.
-5. `git diff --stat` review — nothing unexpected.
-6. Commit message follows conventional format.
+5. Task diff reviewed; files staged by explicit path and `git status` rechecked.
+6. Commit message has a conventional subject, blank line, and explanatory body.
 
 ---
 
@@ -408,8 +394,8 @@ The repository uses a mandatory request-branch and worktree workflow:
   not develop or create development commits on it, or push it directly.
 - **Request branches and worktrees** are mandatory for every development request,
   including docs, chores, and small fixes. Create each branch and worktree from
-  an up-to-date `main`, then remove both immediately after the branch is merged
-  into `main`.
+  current `origin/main`. After remote landing and safe local synchronization,
+  verify the landed change and remove the clean own worktree and merged branch.
 - **Branch names** use `<type>/<short-description>` with a lowercase,
   kebab-case description. Allowed type prefixes mirror §4.1.
 - **No long-lived development branch** exists. Each request gets a new branch;
@@ -419,13 +405,11 @@ The repository uses a mandatory request-branch and worktree workflow:
   local configuration where safe. A request may create isolated local state
   when sharing would be unsafe or incompatible, but that state stays ignored
   and must not leak into commits.
-- **Delivery follows R4's authorization boundary and its fixed order.**
-  Commit-only delivery completes a validated local `main` merge. Authorized
-  push/remote delivery first merges the request branch into local `main` and
-  runs the required E2E gate against that integrated commit (R7), then pushes
-  the request branch and opens the PR/MR, merges it into remote `main` through
-  the PR/MR gates, and synchronizes local `main`. Explicit branch-only or
-  draft-only requests retain their narrower scope.
+- **Delivery follows R4's authorization boundary and fixed order.** Commit
+  only when requested. Incorporate latest applicable `origin/main`, run required
+  task-candidate E2E in the request worktree, then use the authorized push/PR
+  route. Validate the actual PR integration candidate before remote merge;
+  synchronize local `main` only after landing. Honor narrower delivery scopes.
 
 Typical request start (run from the primary checkout; choose a path outside it):
 
@@ -435,15 +419,9 @@ git fetch origin main
 git worktree add -b <type>/<short-description> <worktree-path> origin/main
 ```
 
-If `main` is checked out in a clean primary worktree, `git switch main` plus
-`git fetch origin main` and `git pull --ff-only origin main` should be run
-before `git worktree add`. That fast-forward fails once local `main` carries
-its own integration merge of a delivered request; synchronize with
-`git merge origin/main` in that case, and resolve the divergence before
-starting new work without discarding commits. If the primary worktree is not
-clean or is on another branch, leave it untouched and create the request
-worktree directly from the fetched `origin/main`. Never discard, stash, move,
-or overwrite unrelated work merely to satisfy this sequence.
+Create the task worktree directly from fetched `origin/main`; starting a
+request does not require modifying local `main` or the primary checkout.
+Never discard, stash, move, or overwrite unrelated work to start a request.
 
 Environment reuse is resource-specific. Package-manager stores and language
 toolchains are normally shared automatically. Ignored local configuration or a
@@ -451,72 +429,51 @@ compatible dependency tree may be referenced or linked from the primary
 checkout when a task needs it. Build outputs that can race, mutable runtime
 data, and incompatible dependency trees must remain worktree-local.
 
-Typical authorized GitHub delivery (use the hosting platform's equivalent when
-needed; synchronize and clean up from the clean primary checkout after merge):
+Typical authorized GitHub delivery (use the hosting platform's equivalent
+when needed; each validation comment represents a required gate, not a waiver):
 
 ```bash
-# from the primary checkout: local `main` integration and the R7 E2E gate come first
+# in the request worktree, after targeted checks, diff review, and authorized commit
+git fetch origin main
+# private/unshared branch only; shared branches use R4's non-destructive route
+git rebase origin/main
+# run required task-candidate E2E here; record candidate/base/suites/result/environment
+git push -u origin <type>/<short-description>
+gh pr create --base main --head <type>/<short-description>
+# validate the actual PR merge ref, merge queue, or equivalent integration candidate
+# required integration E2E, checks, reviews, conflict and draft gates must pass
+gh pr checks --watch
+gh pr merge --merge
+
+# only after remote landing, in the clean coordination checkout on local main
 cd <primary-checkout>
 git fetch origin main
 git switch main
-git merge <type>/<short-description>
-# run the required E2E suites for this change from the integrated local `main` (R7)
-git push -u origin <type>/<short-description>
-gh pr create --base main --head <type>/<short-description>
-gh pr checks --watch
-gh pr merge --merge
-git fetch origin main
-git merge origin/main
+git pull --ff-only origin main
 git merge-base --is-ancestor <type>/<short-description> origin/main
 git worktree remove <worktree-path>
 git branch -d <type>/<short-description>
 git worktree prune
-git push origin --delete <type>/<short-description>
 ```
 
-After the remote merge, synchronize local `main` with `git merge origin/main`:
-local `main` normally carries its own integration merge of the request branch
-and is no longer strictly behind `origin/main`. Reset local `main` to
-`origin/main` once the request commits are verified present in remote `main`
-and that local merge is no longer needed; the reset also restores plain
-fast-forward synchronization for later requests.
+Do not force-push to refresh a shared branch. Do not merge a task into local
+`main` to prepare either validation stage. If the target base or executable
+content changes during review or queueing, verify executable-tree equivalence
+and rerun affected suites before landing.
 
-If the primary checkout cannot take the local integration merge, use a
-short-lived worktree for `main` instead of disturbing unrelated work. If the
-PR/MR is abandoned, the local integration merge remains in local `main` until
-it is reset.
+If remote delivery is outside the authorized scope, hand off the task branch
+with actual validation results and remaining work. No local-main integration
+route is substituted. A `NOT RUN` record is an incomplete gate, not a pass.
 
-Request cleanup when the request is integrated by merging into local `main`
-instead of a remote PR/MR (run from the primary checkout):
+After remote landing, synchronize local `main` only when safe. If the primary
+checkout is dirty, on an unrelated branch, or cannot fast-forward, preserve it
+and report the blocker rather than resetting or creating a local task merge.
+Verify landing according to the repository-permitted merge strategy before
+cleanup. Use `git branch -d`, never force deletion of an unmerged branch.
 
-```bash
-git switch main
-git merge <type>/<short-description>
-git merge-base --is-ancestor <type>/<short-description> main
-git worktree remove <worktree-path>
-git branch -d <type>/<short-description>
-git worktree prune
-```
-
-For local-only delivery, `git branch -d` may refuse because the request branch
-still tracks `origin/main`, which does not contain the locally delivered
-commits. Only if the ancestry check above exited successfully and this is your
-own request branch with that inherited upstream, unset its upstream and retry
-normal deletion:
-
-```bash
-git branch --unset-upstream <type>/<short-description>
-git branch -d <type>/<short-description>
-```
-
-Local `main` must contain every task commit. This fallback does not apply to
-a published request branch whose remote `main` integration is still pending.
-
-The worktree must be clean before removal; commit or discard the request's own
-leftover changes first. Use `git branch -d` rather than `-D` so an unmerged
-branch refuses to delete. If `git worktree remove` reports the worktree as dirty
-or locked, resolve that state instead of forcing removal, and never remove
-another request's worktree.
+Remove only your own clean merged worktree and branch. Dirty or locked state
+must be resolved without forcing removal, discarding unrelated work, or
+creating an unauthorized commit. Report any cleanup blocker.
 
 ---
 
@@ -525,33 +482,33 @@ another request's worktree.
 A change is **Done** when all applicable conditions are true, respecting an
 explicit branch-only or draft-only delivery scope:
 
-1. A dedicated request branch and worktree were created from an up-to-date
-   `main`.
+1. A dedicated request branch and worktree were created from current
+   `origin/main`.
 2. Code (or doc) implements the planned change.
 3. All impacted specs are updated.
 4. E2E scenarios are documented (or confirmed not needed per §3).
-5. Necessary targeted local validation passes; for a code-bearing change the
-   relevant E2E gate has run against the integrated local `main` commit before
-   the branch push, the PR/MR, or a commit-only completion, or the environment
-   limitation is recorded as `NOT RUN` and delivery remains incomplete until
-   the suite passes against the integrated `main` that carries the change;
-   automatically triggered remote gates also pass.
-6. Change is committed with a conventional message.
+5. Applicable targeted checks pass. Code-bearing changes have required
+   task-candidate E2E from the request worktree with candidate/base/environment
+   recorded. Before landing, the actual PR integration candidate passes required
+   validation; reused evidence proves executable-tree equivalence. `NOT RUN`
+   leaves a required gate incomplete, and failed required suites block landing.
+   `verify:ui:*` runs only when explicitly requested in the current task.
+6. If the user requested a commit, the reviewed change is committed with a
+   conventional subject, blank line, and body; otherwise no commit is required.
 7. BOARD is updated if a milestone deliverable completed.
-8. No secrets or local data are present in the commit.
-9. Requested commit/push delivery is integrated into local `main` before the
-   request branch is pushed or the PR/MR is opened. When remote delivery was
-   authorized, the PR/MR was reviewed and merged into remote `main`, local
-   `main` includes the landed change, and the affected suites were rerun when
-   the landed executable content differs from the commit the gate ran on.
-10. After integration, the expected commits were verified in `main`, the request
-    worktree was removed, and the merged request branch was deleted.
-11. If a GitHub issue was linked: the claim was verified before implementation;
-    the issue received a comment in its language; and the issue was closed when
-    the outcome was conclusive.
-12. If a GitHub pull request was linked: the principle was reviewed; the pull
-    request was merged first when sound; follow-up landed after merge; the
-    contributor's work was not discarded.
+8. No secrets or local data are present in the diff or commit.
+9. Authorized remote delivery uses the task-branch push and PR/MR route; landing
+   occurs only through required checks and reviews into remote `main`. Narrower
+   requested handoffs state any outstanding integration work. No task is merged
+   into local `main` to prepare E2E.
+10. After remote landing, local `main` is safely synchronized and the landed
+    change verified, then the clean own worktree and merged local branch are
+    removed; any synchronization or cleanup blocker is reported.
+11. If a GitHub issue was linked: its claim was verified; authorized issue
+    follow-up uses its language and closes it only when conclusive.
+12. If a GitHub pull request was linked: its direction was reviewed, sound
+    contributor work and authorship were preserved, and no landing gate or
+    draft restriction was bypassed.
 13. If launch was requested after delivery: the app was built and started from
     the integrated `main` checkout and its development environment.
 
@@ -576,28 +533,29 @@ D164, and D260. GitHub release notes are not a substitute.
 | Practice | Why |
 |---|---|
 | Committing secrets | Security violation |
-| Large uncommitted diffs | Violates R2; loss of granularity |
+| Committing without a user request, including an automatic WIP commit | Violates R2 and `AGENTS.md` commit authorization |
 | Changing behavior without spec update | Violates R1; specs become unreliable |
 | Skipping e2e doc for user-visible changes | Violates R3; traceability gap |
-| Declaring a code-bearing change complete without successful relevant E2E after integration into local or remote `main` | Violates R7 and leaves cross-process behavior unverified |
+| Landing a code-bearing change without required task-candidate and PR integration validation | Violates R7; `NOT RUN` or failed required suites do not satisfy the gate |
 | Treating the full local test/check suite as an automatic pre-push requirement | Ignores risk-based validation and delays delivery without evidence of need |
 | Developing or creating development commits on `main`, or pushing it directly | Violates R4; bypasses isolation and review gates |
 | Developing a new request in the primary checkout or another request's worktree | Violates R4; mixes task files and local state |
 | Reusing a request branch for unrelated work | Mixes request scope and weakens traceability |
-| Stopping at a task-branch commit or push when the user requested commit/push delivery | Violates R4 unless the user explicitly limited delivery to a branch or draft |
+| Merging a task into local `main` to prepare E2E or using it as a temporary integration branch | Violates R4 and `AGENTS.md` isolation and delivery order |
 | Leaving a merged request worktree on disk | Violates R4; stale worktrees accumulate and invite cross-request contamination |
 | Modifying baseline frozen decisions without ADR + version bump | Baseline is frozen; changes need formal process |
 | Committing generated artifacts that CI should rebuild | Repo bloat, merge conflicts |
 | Mixing multiple logical changes in one commit without clear message | Loss of history granularity |
 | Implementing a linked GitHub issue without verifying the problem exists | Violates R5; wastes work on invalid or already-fixed claims |
-| Closing a linked GitHub issue without a comment in the issue language | Violates R5; leaves no public record of the outcome |
-| Closing, rewriting, or requesting a restart of a linked pull request whose principle is sound | Violates R6; discards the contributor's work |
-| Blocking merge of a sound linked pull request solely for missing specs, tests, style, or agent-workflow completeness | Violates R6; completeness is follow-up after merge |
-| Merging a linked pull request whose principle is unsound or that introduces a harm blocker | Violates R6; merge-first does not apply to unsafe or wrong-direction changes |
+| Closing a linked issue without a conclusive outcome or task authorization | Violates R5 and the issue-intake policy |
+| Replacing sound contributor work or requesting a restart for minor completeness issues | Violates R6; preserve work and authorship with minimal landing fixes |
+| Merging a sound PR despite failed build, typecheck, relevant tests, required E2E, security, data-safety, protocol, conflict, or draft gates | Violates R6; sound direction does not waive landing gates |
+| Merging a linked pull request whose principle is unsound or that introduces a harm blocker | Violates R6; unsafe or wrong-direction changes must not land |
 | Force-pushing a contributor's branch to land a linked pull request | Violates R6; landing fixes go on top of the author's commits |
 | Tagging a stable app release without updating `packages/shared/src/changelog.ts` for every shipped locale | Violates D164 / D345 / release runbook; in-app What's new is empty for that locale and version |
 | Tagging a stable app release while `README.md` / `README.zh-CN.md` still state an older release line, or bypassing `scripts/check-release-docs.mjs` with `--skip-docs-check` | Violates D260 / release runbook; published documentation advertises a version the release no longer matches |
-| Pushing a request branch or opening a PR/MR before the required E2E has run against the integrated local `main`, or declaring a code-bearing change delivered without that result (except a recorded `NOT RUN` limitation) | Violates R7's fixed order; review would start on an unvalidated commit |
+| Reusing E2E solely because a branch is named `main`, or treating `NOT RUN` as passing | Violates R7; results require executable-tree equivalence and applicable suite/environment evidence |
+| Running `verify:ui:*` without an explicit request in the current task | Violates `AGENTS.md` Desktop-instance authorization |
 
 ---
 
@@ -608,29 +566,31 @@ This workflow spec itself is accepted when:
 - [ ] R1/R2/R3/R4/R5/R6/R7 are stated clearly and cross-linked to relevant specs.
 - [ ] Development loop is documented and referenced by `AGENTS.md`.
 - [ ] Spec update matrix covers all change types in the baseline.
-- [ ] Git commit rules match existing repo commit style (`docs:`, `chore:`).
-- [ ] Every development request is required to use a dedicated branch and
-      worktree created from current `main`.
-- [ ] Request worktrees reuse the primary checkout's environment where safe
-      without committing local environment state.
-- [ ] Commit/push requests complete local `main` integration without another
-      merge confirmation; explicit branch-only or draft-only limits prevail.
-- [ ] Remote publishing requires authorization and uses PR/MR gates before
-      remote `main` integration and local synchronization.
-- [ ] Local `main` integration and the relevant E2E gate precede the request
-      branch push and the pull request.
-- [ ] Worktree removal and branch deletion are required immediately after the
-      request branch is merged into `main`, including local-merge delivery.
-- [ ] Relevant E2E execution is mandatory for code-bearing changes on the
-      integrated local `main` before the PR/MR is opened, without a separate
-      test request; E2E documentation remains mandatory under R3.
-- [ ] Local validation is risk-based; unnecessary checks may be skipped without
-      blocking commit, push, or PR/MR creation.
+- [ ] Commits require a user request, explicit staged paths, and a conventional
+      subject plus explanatory body under `AGENTS.md`.
+- [ ] Every development request uses one dedicated branch and worktree from
+      current `origin/main`; resumed work stays in that request's worktree.
+- [ ] Request worktrees reuse environment resources where safe without
+      committing local state.
+- [ ] Targeted checks, diff review, authorized commit, task refresh, and required
+      task-candidate E2E precede the authorized branch-push and PR/MR route.
+- [ ] PR integration validation covers the actual merge ref, queue, or equivalent
+      trusted synthetic candidate against current target `main` before landing.
+- [ ] Evidence reuse requires an equivalent executable tree with applicable
+      suites and environment; branch names are not gates.
+- [ ] Remote `main` merges retain build, typecheck, test, required E2E, security,
+      data-safety, protocol, conflict, review, and draft gates.
+- [ ] Local `main` is synchronized after remote landing; only then is the clean
+      own merged worktree and branch removed. No local-main E2E preparation merge.
+- [ ] `NOT RUN` records a limitation and incomplete gate; failed required suites
+      block landing. `verify:ui:*` requires an explicit current-task request.
+- [ ] Local validation follows risk and applicable gates; docs-only work verifies
+      links, paths, commands, and facts without requiring unit tests.
 - [ ] Definition of Done is complete and actionable.
 - [ ] Forbidden practices list covers known risk areas.
 - [ ] `AGENTS.md` points to this doc, `04-e2e-test-plan.md`, and `05-change-checklist.md`.
-- [ ] Linked GitHub issues are verified before implementation, then commented
-      on in the issue language and closed when conclusive.
-- [ ] Linked GitHub pull requests whose principle is sound are merged first,
-      then followed up; contributor work is not discarded.
+- [ ] Linked issues are verified before implementation; authorized issue
+      follow-up uses the issue language and closes only when conclusive.
+- [ ] Linked PRs are reviewed for sound direction; contributor work and
+      authorship are preserved and required landing gates remain intact.
 - [ ] All indexes updated (NAV, delivery README, spec README, docs README, BOARD).
