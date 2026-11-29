@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-02-16.2
+Policy-Sync: 2026-11-29.1
 
 Mandatory rules for AI coding agents working in AsterDesk.
 
@@ -279,6 +279,35 @@ the latest `origin/main`.
 A task-candidate E2E result is valid only when its tested commit and
 base revision are known. The PR integration gate then protects against
 `main` changing between local candidate validation and final merge.
+
+### Single-owner landing exception
+
+Steps 10–12 protect a shared `main`. Replace them with a local
+fast-forward landing only when all three hold:
+
+* you hold the only write access to this repository;
+* `main` has no PR-only or required-review branch protection;
+* the task branch already contains latest `origin/main`, and its
+  task-candidate E2E passed on that exact commit.
+
+Substitute route, run from the clean coordination checkout:
+
+```bash
+git -C <primary-checkout> fetch origin
+git -C <primary-checkout> merge --ff-only <task-branch>
+git -C <primary-checkout> push origin main
+```
+
+No PR is opened, so no PR integration candidate exists. The fast-forward
+target must therefore be the exact commit that passed task-candidate
+E2E, and the CI result on `main` after the push belongs in the delivery
+report instead of a PR check list. Every other gate keeps its force:
+never develop on `main`, resolve conflicts only in the task worktree,
+keep the worktree isolation, and report skipped checks as skipped.
+
+The exception ends the moment the repository gains a second
+write-access contributor, a protected `main`, or a release gate that
+requires review; from then on the PR route is mandatory again.
 
 ---
 

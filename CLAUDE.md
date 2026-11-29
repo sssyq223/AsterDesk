@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-02-16.2
+Policy-Sync: 2026-11-29.1
 
 Instructions for Claude Code CLI and Claude Cowork on AsterDesk.
 
@@ -79,6 +79,18 @@ Branch names: `feat/...`, `fix/...`, `docs/...`, `refactor/...`, `chore/...`.
 ```
 
 Do **not** insert `merge task → local main` between refresh and task-candidate E2E. The task branch itself is the local integration candidate after incorporating latest `origin/main`.
+
+### Single-owner landing exception
+
+Steps 10–12 protect a shared `main`. Skip them and land by local fast-forward only when you hold the sole write access, `main` has no PR-only or required-review protection, and the task branch already contains latest `origin/main` with task-candidate E2E passed on that exact commit.
+
+```bash
+git -C <primary-checkout> fetch origin
+git -C <primary-checkout> merge --ff-only <task-branch>
+git -C <primary-checkout> push origin main
+```
+
+Without a PR there is no PR integration candidate, so the fast-forward target must be the commit that passed task-candidate E2E, and the `main` CI result after the push is reported instead of PR checks. Worktree isolation, conflict resolution in the task worktree, and never developing on `main` still apply. The exception ends as soon as a second write-access contributor, protected `main`, or review-required release gate appears.
 
 Record E2E evidence:
 

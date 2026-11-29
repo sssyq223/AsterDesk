@@ -82,6 +82,18 @@
 - After remote merge, safely synchronize local `main`, verify the landed
   change, then remove your own clean worktree and merged local branch.
   Preserve unrelated work and never remove another request's worktree.
+- Single-owner exception: when you hold the sole write access to this
+  repository and `main` has no PR-only or required-review protection, a
+  change may land without a pull request. Run the task-candidate E2E on a
+  task branch that already contains latest `origin/main`, fast-forward
+  `main` from the clean coordination checkout, and push `main`. This
+  replaces steps 11–13 of the development loop, so no PR integration
+  candidate exists: the fast-forwarded commit must be exactly the commit
+  that passed task-candidate E2E, and the CI result on `main` after the
+  push is reported instead of PR checks. Every other landing gate in this
+  rule still applies. Once a second write-access contributor, a protected
+  `main`, or a review-required release gate appears, the PR route is
+  mandatory again.
 - If the user requests a launch after delivery, build and start the app from
   the integrated `main` checkout and its development environment.
 
