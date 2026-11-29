@@ -451,11 +451,17 @@
   letter-spacing: var(--tracking-wide);
 }
 
+.composer-worktree-chip > svg {
+  /* The glyph is a flex item like the label, so it shrank with it: on a narrow
+   * rail the branch mark measured 12.17x13 and the drawing scaled down inside
+   * its own box, which reads as a clipped icon. Icons never compress. */
+  flex: none;
+}
+
 .composer-worktree-caret {
   flex: none;
-  /* Inherits the chip colour instead of dimming itself: the other toolbar
-   * controls keep their chevron at full weight. */
-  opacity: 0.75;
+  /* No opacity. The model chip's chevron is at full weight, and dimming only
+   * this one made the two carets look like different controls. */
 }
 
 .composer-worktree-popover {

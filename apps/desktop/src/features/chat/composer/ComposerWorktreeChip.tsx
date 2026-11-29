@@ -130,7 +130,10 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
         }}
         onClick={() => setOpen((value) => !value)}
       >
-        {missing ? <AlertGlyph /> : <IconBranchLine size={13} aria-hidden />}
+        {/* 14px, the size the sidebar uses for its branch mark. At 13px the
+            narrow strokes and the two small circles read as a smudge rather
+            than as the icon, which is what "not fully drawn" looked like. */}
+        {missing ? <AlertGlyph /> : <IconBranchLine size={14} aria-hidden />}
         <span className="composer-worktree-name">{label}</span>
         {others.length > 0 && <span className="composer-worktree-more">+{others.length}</span>}
         <IconChevronDown size={15} aria-hidden className="composer-worktree-caret" />
