@@ -240,6 +240,17 @@ export const tr = {
     sessionMissing: "Bu oturum artık mevcut değil",
   },
   chat: {
+    worktree: {
+      nonProject: "Proje dışı",
+      editing: "Düzenleniyor",
+      synced: "Eşitlendi",
+      localOnly: "Yalnızca yerel",
+      files: "Dosya sayısı: {{count}}",
+      launchedFrom: "Başlangıç konumu",
+      noEdits: "Bu oturumda henüz dosya düzenlenmedi",
+      alsoTouched: "Diğer değiştirilenler · {{count}}",
+      nonProjectStart: "Proje dışında başlatıldı",
+    },
     expandMessage: "Genişlet",
     collapseMessage: "Daralt",
     toolViewedImage: "Görsel görüntülendi",

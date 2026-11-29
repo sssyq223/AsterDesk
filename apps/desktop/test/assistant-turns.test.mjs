@@ -518,43 +518,56 @@ test("delegate runs compare by rows so memoized groups still update", () => {
 });
 
 test("parent tools after a Task fan-out stay out of the delegation card (D319)", () => {
-  const { entries } = buildTranscriptEntries([
-    message("user", "user", "Investigate"),
-    message("think-before", "assistant", "", { thinking: "I will delegate." }),
-    message("task-a", "tool", "running", {
-      toolName: "Task",
-      toolCallId: "task-a",
-    }),
-    message("task-b", "tool", "running", {
-      toolName: "Task",
-      toolCallId: "task-b",
-    }),
-    message("think-after", "assistant", "", {
-      thinking: "I will keep working in parallel.",
-    }),
-    message("read", "tool", "file", {
-      toolName: "Read",
-      toolCallId: "read",
-    }),
-    message("wait", "tool", "done", {
-      toolName: "TaskWait",
-      toolCallId: "wait",
-    }),
-  ]);
+  // A spawning Task has a running status; a settled Task carries the handle
+  // proving it spawned a delegate. Display text alone proves neither.
+  for (const toolStatus of ["running", "success"]) {
+    const { entries } = buildTranscriptEntries([
+      message("user", "user", "Investigate"),
+      message("think-before", "assistant", "", { thinking: "I will delegate." }),
+      message("task-a", "tool", toolStatus === "running" ? "running" : "done", {
+        toolName: "Task",
+        toolCallId: "task-a",
+        toolStatus,
+        ...(toolStatus === "success" ? {
+          toolResult: { details: { delegationId: "delegation-task-a", status: "completed" } },
+        } : {}),
+      }),
+      message("task-b", "tool", toolStatus === "running" ? "running" : "done", {
+        toolName: "Task",
+        toolCallId: "task-b",
+        toolStatus,
+        ...(toolStatus === "success" ? {
+          toolResult: { details: { delegationId: "delegation-task-b", status: "completed" } },
+        } : {}),
+      }),
+      message("think-after", "assistant", "", {
+        thinking: "I will keep working in parallel.",
+      }),
+      message("read", "tool", "file", {
+        toolName: "Read",
+        toolCallId: "read",
+      }),
+      message("wait", "tool", "done", {
+        toolName: "TaskWait",
+        toolCallId: "wait",
+      }),
+    ]);
 
-  const turn = entries[1];
-  assert.equal(turn.kind, "assistant-turn");
-  assert.deepEqual(
-    turn.parts.map((part) => [
-      part.kind,
-      part.items.map((item) => item.message.id),
-    ]),
-    [
-      ["activity", ["think-before"]],
-      ["activity", ["task-a", "task-b"]],
-      ["activity", ["think-after", "read", "wait"]],
-    ],
-  );
+    const turn = entries[1];
+    assert.equal(turn.kind, "assistant-turn");
+    assert.deepEqual(
+      turn.parts.map((part) => [
+        part.kind,
+        part.items.map((item) => item.message.id),
+      ]),
+      [
+        ["activity", ["think-before"]],
+        ["activity", ["task-a", "task-b"]],
+        ["activity", ["think-after", "read", "wait"]],
+      ],
+      toolStatus,
+    );
+  }
 });
 
 test("reuses unchanged activity parts when only the tail thinking token changes", () => {

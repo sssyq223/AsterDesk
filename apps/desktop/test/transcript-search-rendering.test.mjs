@@ -162,6 +162,7 @@ test("rendered Markdown and file chips map source-only hits to their visible own
       toolCallId: "task",
       content: "",
       toolArgs: { task: "Review this" },
+      toolResult: { details: { delegationId: "task", status: "completed" } },
     };
     // Zustand's server snapshot is its initial state. Seed that snapshot only
     // inside this isolated rendering test; production state stays immutable.

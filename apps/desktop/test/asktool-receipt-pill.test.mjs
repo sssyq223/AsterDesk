@@ -49,12 +49,26 @@ test("the receipt pill reuses the dispatch-row geometry instead of the tile defa
 });
 
 test("the dispatch row keeps the same geometry the receipt mirrors", () => {
-  assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*border-radius:\s*24px/);
-  assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*padding:\s*9px 14px/);
-  assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*font-size:\s*14px/);
-  assert.match(workLinkStyle, /\.assistant-work-title \{[^}]*max-width:\s*340px/);
+  const pill = ruleBody(workLinkStyle, ".assistant-work-pill");
+  const link = ruleBody(workLinkStyle, ".assistant-work-link");
+  const title = ruleBody(workLinkStyle, ".assistant-work-title");
 
-  // --radius-2xl must resolve to the dispatch row's literal 24px.
+  // The shared shell now encloses both the link and any continuation action.
+  assert.match(pill, /display:\s*inline-flex/);
+  assert.match(pill, /max-width:\s*100%/);
+  assert.match(pill, /border-radius:\s*24px/);
+  assert.match(pill, /border:\s*1px solid var\(--ds-border-subtle\)/);
+  assert.match(pill, /background:\s*var\(--ds-bg-primary\)/);
+  assert.match(pill, /overflow:\s*hidden/);
+  assert.match(link, /border:\s*0/);
+  assert.match(link, /border-radius:\s*0/);
+  assert.match(link, /gap:\s*9px/);
+  assert.match(link, /padding:\s*9px 14px/);
+  assert.match(link, /font-size:\s*14px/);
+  assert.match(title, /max-width:\s*340px/);
+  assert.match(title, /text-overflow:\s*ellipsis/);
+
+  // --radius-2xl must resolve to the dispatch shell's literal 24px.
   const tokens = readFileSync(
     new URL("../src/styles/tokens.css", import.meta.url),
     "utf8",

@@ -231,6 +231,17 @@ export const es = {
     sessionMissing: "Esa sesión ya no existe",
   },
   "chat": {
+    worktree: {
+      nonProject: "Fuera de un proyecto",
+      editing: "Editando",
+      synced: "Sincronizado",
+      localOnly: "Solo local",
+      files: "Archivos: {{count}}",
+      launchedFrom: "Iniciado desde",
+      noEdits: "No se han editado archivos en esta sesión",
+      alsoTouched: "También modificados · {{count}}",
+      nonProjectStart: "Iniciado fuera de un proyecto",
+    },
     expandMessage: "Expandir",
     collapseMessage: "Contraer",
     toolViewedImage: "Imagen vista",

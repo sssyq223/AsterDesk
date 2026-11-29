@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { Server as NetServer } from "node:net";
 import { createServer } from "node:http";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { VendorOAuth, secretRefForProviderOauth } from "../electron/main/oauth.ts";
 
@@ -12,6 +13,16 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check) {
   const deadline = Date.now() + 10_000;
   while (!check()) { assert.ok(Date.now() < deadline, "OAuth fixture timed out"); await pause(5); }
+}
+
+const ANTHROPIC_CALLBACK_PORT = 53692;
+function remapAnthropicCallbackPort() {
+  const originalListen = NetServer.prototype.listen;
+  const listenMock = mock.method(NetServer.prototype, "listen", function (...args) {
+    if (args[0] === ANTHROPIC_CALLBACK_PORT) args[0] = 0;
+    return originalListen.apply(this, args);
+  });
+  return () => listenMock.mock.restore();
 }
 
 function hostFixture() {
@@ -81,8 +92,10 @@ async function fixture(outcomes, run) {
     host.secrets.set(secretRefForProviderOauth(row.id), JSON.stringify(credential()));
     return row.id;
   };
+  const restoreCallbackPort = remapAnthropicCallbackPort();
   try { await run({ requests, host, oauth, events, signIn, seed }); }
   finally {
+    restoreCallbackPort();
     globalThis.fetch = originalFetch;
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
