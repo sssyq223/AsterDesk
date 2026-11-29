@@ -10,6 +10,7 @@ import { createInstance } from "i18next";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const workLinks = await import("../src/lib/assistant-work-links.ts");
+const workOverview = await import("../src/lib/assistant-work-overview.ts");
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL("../src/components/AssistantWorkLinks.tsx", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: {
@@ -25,24 +26,26 @@ const summary = (status, extra = {}) => ({sessionId:"worker",status,result:{mess
 async function harness(locale = "zh-CN") {
   const i18n = createInstance();
   await i18n.init({lng:locale,resources:{[locale]:{translation:catalogs[locale]}}});
-  let stateValues, index, effect, options, storeSessions = [];
+  let stateValues, index, effect, options, storeSessions = [], storePendingPermissions = {};
   const reads = [];
   const exports = {};
   const modules = {
     react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effect = fn; }},
     "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
     "../lib/assistant-work-links": workLinks,
+    "../lib/assistant-work-overview": workOverview,
     "../lib/api": {api:{getSessionCollaboration: (...args) => { reads.push(args); }}},
-    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:storeSessions,pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
+    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:storeSessions,pendingPermissions:storePendingPermissions,pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
     "../features/sessions/session-collaboration-reader": {observeSessionCollaboration: value => { options = value; return () => {}; }},
     "./ManualContinuationAction": {ManualContinuationAction: ({request}) => React.createElement("span",{"data-handback":request.originalMessageId,"data-original-turn":request.originalTurnId ?? "none"})},
     "./assistant-work-links.css": {},
   };
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
-    render(value, failedRead = false, sessions = []) {
-      stateValues = [value,failedRead,false,"",0]; index = 0;
+    render(value, failedRead = false, sessions = [], pendingPermissions = {}) {
+      stateValues = [value,failedRead,false,"",0,false]; index = 0;
       storeSessions = sessions;
+      storePendingPermissions = pendingPermissions;
       return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
     },
     observe() { effect(); return options; },
@@ -125,4 +128,29 @@ test("only interrupted exact task cards expose explicit manual hand-back with or
   for(const status of ["completed","failed","cancelled","queued","running"]){
     assert.doesNotMatch(h.render(summary(status)),/data-handback/);
   }
+});
+
+test("work pills expose inline stop while active, live permission wait highlight, and follow-up once settled", async () => {
+  const h = await harness();
+  const liveSession = [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "gpt-5.6-sol" }];
+
+  const running = h.render(summary("running"), false, liveSession);
+  assert.match(running, /data-state="running"/);
+  assert.match(running, />停止</);
+  assert.doesNotMatch(running, />补充</);
+
+  const livePermission = h.render(summary("running"), false, liveSession, { worker: [{ id: "perm-1" }] });
+  assert.match(livePermission, /data-state="waiting_permission"/);
+  assert.match(livePermission, /等待授权/);
+  assert.match(livePermission, />停止</);
+
+  const returned = h.render(summary("completed"), false, liveSession);
+  assert.match(returned, /data-state="returned"/);
+  assert.match(returned, />补充</);
+  assert.doesNotMatch(returned, />停止</);
+
+  // Deleted worker sessions never expose stop or follow-up actions.
+  const deletedReturned = h.render(summary("completed"), false, []);
+  assert.doesNotMatch(deletedReturned, />补充</);
+  assert.doesNotMatch(deletedReturned, />停止</);
 });

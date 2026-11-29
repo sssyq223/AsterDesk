@@ -5,34 +5,25 @@ import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
-import { assistantWorkMeta, assistantWorkState, assistantWorkTitle, type AssistantWorkLink } from "../lib/assistant-work-links";
+import {
+  assistantWorkMeta,
+  assistantWorkState,
+  assistantWorkTitle,
+  scheduleBoundedCollaborationRead,
+  type AssistantWorkLink,
+} from "../lib/assistant-work-links";
+import {
+  createAssistantFollowUpPrefill,
+  resolveAssistantWorkLiveState,
+  type AssistantWorkOverviewState,
+} from "../lib/assistant-work-overview";
 import "./assistant-work-links.css";
 import { ManualContinuationAction } from "./ManualContinuationAction";
-
-// Bound concurrent historical receipt reads so long assistant transcripts never
-// saturate the Rust Host's general RPC semaphore.
-const MAX_CONCURRENT_CARD_READS = 3;
-let activeCardReads = 0;
-const queuedCardReads: Array<() => void> = [];
-
-function scheduleBoundedRead<T>(run: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const start = () => {
-      activeCardReads++;
-      Promise.resolve().then(run).then(resolve, reject).finally(() => {
-        activeCardReads--;
-        const next = queuedCardReads.shift();
-        if (next) next();
-      });
-    };
-    if (activeCardReads < MAX_CONCURRENT_CARD_READS) start();
-    else queuedCardReads.push(start);
-  });
-}
 
 export function AssistantWorkLinks({ links }: { links: AssistantWorkLink[] }) {
   return links.length ? <div className="assistant-work-links">{links.map(link => <WorkLink key={link.messageId} link={link} />)}</div> : null;
 }
+
 function WorkLink({ link }: { link: AssistantWorkLink }) {
   const { t } = useTranslation();
   const [summary, setSummary] = useState<SessionCollaborationSummary>();
@@ -40,6 +31,7 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
   const [retryNonce, setRetryNonce] = useState(0);
+  const [stopping, setStopping] = useState(false);
   useEffect(() => {
     setSummary(undefined); setFailedRead(false);
     let terminal = false;
@@ -47,7 +39,7 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
     let returned = false;
     return observeSessionCollaboration({
       sessionId: link.sessionId,
-      read: id => scheduleBoundedRead(() => api.getSessionCollaboration(id, link.messageId)),
+      read: id => scheduleBoundedCollaborationRead(() => api.getSessionCollaboration(id, link.messageId)),
       isVisible: () => !terminal && !unavailable && document.visibilityState !== "hidden",
       refreshMs: () => returned ? 30_000 : 4_000,
       onSummary: next => {
@@ -63,7 +55,17 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
       },
     });
   }, [link.messageId, link.sessionId, retryNonce]);
-  const state = failedRead ? "unavailable" : summary === undefined ? "loading" : assistantWorkState(summary, link.messageId);
+  const session = useAppStore(state => state.sessions.find(item => item.id === link.sessionId));
+  const owner = useAppStore(state => state.activeSessionId);
+  const hasPendingPermission = useAppStore(state => Boolean(state.pendingPermissions?.[link.sessionId]?.length));
+  const state = failedRead
+    ? "unavailable"
+    : summary === undefined
+      ? (hasPendingPermission ? "waiting_permission" : "loading")
+      : resolveAssistantWorkLiveState(
+          assistantWorkState(summary, link.messageId) as AssistantWorkOverviewState,
+          { hasReceipt: true, hasPendingPermission },
+        );
   const active = state === "loading" || state === "queued" || state === "running" || state === "retrying";
   const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
   const label = t({
@@ -81,19 +83,19 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
   const Icon = state === "paused" ? PauseCircle : state === "returned" ? MessageSquare : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
-  const session = useAppStore(state => state.sessions.find(item => item.id === link.sessionId));
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
-  const owner = useAppStore(state => state.activeSessionId);
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
   const canRetry = state === "unavailable" && Boolean(session);
+  const canStop = ["queued", "running", "retrying", "waiting_permission"].includes(state) && Boolean(session);
+  const canFollowUp = ["returned", "paused", "failed", "cancelled"].includes(state) && Boolean(owner) && Boolean(session);
   const showHandback = state === "interrupted" && Boolean(owner);
   return <div>
-    <div className="assistant-work-pill">
+    <div className="assistant-work-pill" data-state={state}>
       <button type="button" className="assistant-work-link" disabled={opening} aria-label={`${title}${meta ? ` · ${meta}` : ""} · ${label}，打开工作会话`}
         title={`${title}${meta ? ` · ${meta}` : ""} · ${label}`} onClick={() => {
           setOpening(true); setOpenError("");
-          void useAppStore.getState().selectSession(link.sessionId).catch(() => setOpenError("无法打开工作会话，请稍后重试"))
+          void useAppStore.getState().selectSession(link.sessionId).catch(() => setOpenError(t("sessionCollaboration.overviewOpenFailed")))
             .finally(() => setOpening(false));
         }}>
         <Icon size={17} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
@@ -101,6 +103,33 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
         {meta && <span className="assistant-work-meta">{meta}</span>}
         <span className="assistant-work-state">{label}</span><ChevronRight size={15} aria-hidden="true" />
       </button>
+      {canStop && (
+        <button type="button" className="assistant-work-inline-action" disabled={stopping}
+          aria-label={t("sessionCollaboration.stopWorkAria", { name: title })}
+          onClick={() => {
+            if (stopping) return;
+            setStopping(true); setOpenError("");
+            void useAppStore.getState().abortSession(link.sessionId)
+              .catch(() => setOpenError(t("sessionCollaboration.overviewStopFailed")))
+              .finally(() => { setStopping(false); setRetryNonce(value => value + 1); });
+          }}>
+          {stopping ? t("sessionCollaboration.stoppingWork") : t("sessionCollaboration.stopWork")}
+        </button>
+      )}
+      {canFollowUp && owner && (
+        <button type="button" className="assistant-work-inline-action"
+          aria-label={t("sessionCollaboration.followUpWorkAria", { name: title })}
+          onClick={() => {
+            useAppStore.setState({
+              composerPrefill: createAssistantFollowUpPrefill(
+                owner,
+                t("sessionCollaboration.followUpDraft", { name: title }),
+              ),
+            });
+          }}>
+          {t("sessionCollaboration.followUpWork")}
+        </button>
+      )}
       {canRetry && (
         <button type="button" className="assistant-work-inline-action" onClick={() => { setFailedRead(false); setRetryNonce(value => value + 1); }}>
           {t("sessionCollaboration.handbackRetry")}
@@ -110,6 +139,6 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
         expectedSourceSessionId: owner, workerSessionId: link.sessionId, originalMessageId: link.messageId, originalTurnId: originalTurnId ?? null,
       }} />}
     </div>
-    {openError && <span role="alert">{openError}</span>}
+    {openError && <span role="alert" className="assistant-work-error">{openError}</span>}
   </div>;
 }

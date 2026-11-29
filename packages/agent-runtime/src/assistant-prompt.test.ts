@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT_COORDINATOR_PROMPT } from "./assistant-prompt.js";
+import {
+  ASSISTANT_COORDINATOR_PROMPT,
+  ASSISTANT_SESSION_TASK_DESCRIPTION,
+} from "./assistant-prompt.js";
 import { ASSISTANT_MEMORY_PROMPT } from "./active-memory.js";
 
 describe("assistant coordinator prompt", () => {
@@ -46,5 +49,14 @@ describe("assistant coordinator prompt", () => {
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
     expect(ASSISTANT_MEMORY_PROMPT).toContain("use AssistantReminder");
     expect(ASSISTANT_MEMORY_PROMPT).not.toContain("use the task/confirmation workflow");
+  });
+
+  it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION.length).toBeLessThan(1200);
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("ALWAYS pass projectPath");
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("delivery=steer");
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("notifyOnCompletion=false");
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION).not.toContain("Task/TaskWait/TaskList/TaskStop");
+    expect(ASSISTANT_SESSION_TASK_DESCRIPTION).not.toContain("Generic requests for a helper");
   });
 });

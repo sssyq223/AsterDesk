@@ -16,6 +16,8 @@ export type ComposerPrefill = ComposerDraftSnapshot & {
   sessionId: string;
   /** Queue edit may finish after the user resumes typing; defer, never replace it. */
   onlyWhenEmpty?: boolean;
+  /** Append onto a non-empty draft instead of replacing text the user already typed. */
+  appendIfNonEmpty?: boolean;
 };
 
 type AbortMessage = {

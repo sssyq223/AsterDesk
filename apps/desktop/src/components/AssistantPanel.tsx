@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AssistantRemindersPanel } from "./AssistantRemindersPanel";
 import { CentralDialog } from "./CentralDialog";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { api } from "../lib/api";
+import { buildAssistantWorkOverview } from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
 import type { AssistantSnapshot, AssistantTaskView, ProjectRecord } from "@asterdesk/shared";
@@ -13,13 +15,20 @@ import { AssistantEnvironmentSettings } from "./AssistantChatIdentity";
 const labels: Record<string,string> = {pending:"待安排",selecting:"查找会话",dispatching:"正在派工",running:"执行中",reviewing:"评审中",retry_wait:"等待重试",needs_confirmation:"需要你确认",paused:"已暂停调度",cancelling:"正在取消",completed:"已完成",cancelled:"已取消"};
 const date = (value?: number) => value ? new Date(value).toLocaleString() : "未设置";
 export function AssistantPanel({onClose}:{onClose:()=>void}) {
+ const { t } = useTranslation();
  const [snapshot,setSnapshot]=useState<AssistantSnapshot>(),[projects,setProjects]=useState<ProjectRecord[]>([]),[project,setProject]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[title,setTitle]=useState(""),[objective,setObjective]=useState(""),[acceptance,setAcceptance]=useState(""),[report,setReport]=useState("");
  const [consent,setConsent]=useState(false);const request=useRef(crypto.randomUUID()),dialog=useRef<HTMLDialogElement>(null),busyRef=useRef(false);
- const selectSession=useAppStore(s=>s.selectSession),setPage=useAppStore(s=>s.setPage);
+ const selectSession=useAppStore(s=>s.selectSession),setPage=useAppStore(s=>s.setPage),abortSession=useAppStore(s=>s.abortSession);
  useBlockingOverlay();
  const activeSessionId=useAppStore(s=>s.activeSessionId);
+ const sessions=useAppStore(s=>s.sessions);
+ const runningSessions=useAppStore(s=>s.runningSessions);
+ const pendingPermissions=useAppStore(s=>s.pendingPermissions);
  const settingsSessionId=snapshot?.sessions.find(s=>s.sessionId===activeSessionId)?.sessionId ?? snapshot?.sessions.at(-1)?.sessionId;
+ const primarySessionId=snapshot?.primarySessionId ?? settingsSessionId;
+ const primaryMessages=useAppStore(s=>primarySessionId?(s.activeSessionId===primarySessionId?s.messages:s.retainedTranscripts[primarySessionId]):undefined);
+ const delegatedWork=useMemo(()=>buildAssistantWorkOverview({messages:primaryMessages,sessions,runningSessions,pendingPermissions,maxItems:8}),[primaryMessages,sessions,runningSessions,pendingPermissions]);
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.show();dialog.current?.focus();let disposed=false,inflight=false;
   const refresh=async()=>{if(inflight||busyRef.current)return;inflight=true;try{const next=await api.assistantSnapshot();if(!disposed)setSnapshot(next)}catch(e){if(!disposed)setError(String(e))}finally{inflight=false}};
   void api.listProjects().then(r=>{if(!disposed){setProjects(r.projects);setProject(r.projects[0]?.path||"")}}).catch(e=>{if(!disposed)setError(String(e))});void refresh();const off=api.onAssistantTasksChanged(()=>void refresh());const timer=setInterval(()=>void refresh(),3000);
@@ -48,6 +57,11 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
     <Button type="submit" variant="primary" disabled={!project||!consent}>保存并安排任务</Button></fieldset>
    </form></details>
    {!!snapshot?.proposals?.length&&<section><h3>待确认的任务提案</h3><p>助理只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(p=><ProposalCard key={p.requestId} proposal={p} projectPath={p.projectPath ?? snapshot.sessions.find(s=>s.sessionId===p.sourceSessionId)?.projectPath} busy={busy} onConfirm={sessionId=>void run(async()=>{const {createdAt,candidates,...input}=p;setSnapshot(await api.assistantCreate({...input,sessionId}))})} onDiscard={()=>void run(async()=>setSnapshot(await api.assistantControl({id:p.requestId,action:"cancel"})))}/>)}</section>}
+   {!!delegatedWork.items.length&&<section aria-labelledby="assistant-delegated-title"><div className="assistant-section-heading"><h3 id="assistant-delegated-title">{t("sessionCollaboration.overviewSectionTitle")}</h3><span className="assistant-count">{delegatedWork.active || delegatedWork.total}</span></div>
+    {delegatedWork.items.map(item=><article key={item.messageId} className="assistant-task" data-state={item.state==="waiting_permission"?"needs_confirmation":item.state}><div className="assistant-task-heading"><strong>{item.title}</strong><span>{t({waiting_permission:"sessionCollaboration.statusPermission",running:"sessionCollaboration.statusRunning",queued:"sessionCollaboration.statusQueued",retrying:"sessionCollaboration.statusRetrying",returned:"sessionCollaboration.statusReturned",paused:"sessionCollaboration.statusPaused",failed:"sessionCollaboration.statusFailed",cancelled:"sessionCollaboration.statusCancelled",interrupted:"sessionCollaboration.statusInterrupted",unknown:"sessionCollaboration.statusReceiptUnknown"}[item.state])}</span></div><small>{[item.projectLabel ?? t("sessionCollaboration.overviewNonProject"), item.modelLabel].filter(Boolean).join(" · ")}</small>
+     <div className="assistant-task-actions">{item.sessionExists&&<Button variant={item.state==="waiting_permission"?"primary":"secondary"} disabled={busy} onClick={()=>void run(()=>navigate(item.sessionId))}>{t("sessionCollaboration.overviewOpenSession")}</Button>}{item.isActive&&item.sessionExists&&<Button disabled={busy} onClick={()=>void run(()=>abortSession(item.sessionId))}>{t("sessionCollaboration.stopWork")}</Button>}</div>
+    </article>)}
+   </section>}
    <section aria-labelledby="assistant-managed-title"><div className="assistant-section-heading"><h3 id="assistant-managed-title">管理中的任务</h3><span className="assistant-count">{snapshot?.tasks.filter(t=>!["completed","cancelled"].includes(t.state)).length||0}</span></div>
     {!snapshot?<p>读取任务记录…</p>:!snapshot.tasks.length&&!snapshot.pending.length?<div className="assistant-empty"><strong>还没有任务</strong><p className="assistant-hint">交办后会优先查找已有上下文会话，再安排执行与评审。</p></div>:null}
     {snapshot?.pending.map(r=><article className="assistant-task" key={r.id}><strong>{r.title}</strong><p>{r.error}</p>{!r.cancelled&&<Button disabled={busy} onClick={()=>void run(async()=>setSnapshot(await api.assistantControl({id:r.id,action:"cancel"})))}>取消登记</Button>}</article>)}

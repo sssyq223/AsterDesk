@@ -97,6 +97,7 @@ type UseComposerDraftOptions = {
     text: string;
     fileReferences: ComposerDraftSnapshot["fileReferences"];
     onlyWhenEmpty?: boolean;
+    appendIfNonEmpty?: boolean;
   } | null;
   clearComposerPrefill: () => void;
   prefill?: ComposerPrefill | null;
@@ -486,16 +487,23 @@ export function useComposerDraft({
     if (!composerPrefill || composerPrefill.sessionId !== activeSessionId) return;
     // A queue edit waits for durable cancellation. Keep its prefill pending if
     // the user typed/attached something during that IO instead of losing either draft.
-    if (composerPrefill.onlyWhenEmpty && (readLiveDraft().trim() || activeFileReferences.length)) return;
-    setValue(composerPrefill.text);
-    setFileReferences((current) => [
-      ...current.filter(
-        (fileReference) => fileReference.sessionId !== composerPrefill.sessionId,
-      ),
-      ...composerPrefill.fileReferences.map((fileReference) =>
-        createFileReferenceFromSnapshot(fileReference, composerPrefill.sessionId),
-      ),
-    ]);
+    const liveDraft = readLiveDraft();
+    if (composerPrefill.onlyWhenEmpty && (liveDraft.trim() || activeFileReferences.length)) return;
+    if (composerPrefill.appendIfNonEmpty && liveDraft.trim()) {
+      setValue(`${liveDraft.trimEnd()}\n${composerPrefill.text}`);
+    } else {
+      setValue(composerPrefill.text);
+    }
+    if (!composerPrefill.appendIfNonEmpty || composerPrefill.fileReferences.length > 0) {
+      setFileReferences((current) => [
+        ...current.filter(
+          (fileReference) => fileReference.sessionId !== composerPrefill.sessionId,
+        ),
+        ...composerPrefill.fileReferences.map((fileReference) =>
+          createFileReferenceFromSnapshot(fileReference, composerPrefill.sessionId),
+        ),
+      ]);
+    }
     clearComposerPrefill();
     requestAnimationFrame(() => {
       const element = ref.current;

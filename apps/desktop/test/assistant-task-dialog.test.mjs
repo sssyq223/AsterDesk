@@ -6,6 +6,7 @@ const source=readFileSync(new URL('../src/components/AssistantChatTasks.tsx',imp
 function harness(){
  const slots=[];let cursor=0;let effects=[];const calls=[];let resolve;
  const pending=new Promise(ok=>resolve=ok);
+ const store={activeSessionId:'assistant',messages:[],retainedTranscripts:{}};
  const view={snapshot:{sessions:[{sessionId:'assistant',projectPath:'D:/repo'}],proposals:[],tasks:[{id:'old',state:'needs_confirmation'}]},busy:false,error:'',mutate:async action=>{view.busy=true;try{view.snapshot=await action();return true}finally{view.busy=false}}};
  const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>slots[i]=v]},useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i]},useEffect(fn,deps){const i=cursor++;if(!slots[i]||deps.some((d,j)=>d!==slots[i][j])){slots[i]=deps;effects.push(fn)}}};
  const jsx=(type,props)=>({type,props});const exports={};
@@ -14,11 +15,13 @@ function harness(){
   if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};
   if(name==='react-dom')return {createPortal:children=>({type:'portal',props:{children}})};
   if(name.endsWith('/api'))return {api:{assistantCreate:args=>{calls.push(args);return pending},assistantControl:args=>{calls.push(args);return pending}}};
+  if(name.endsWith('/assistant-work-links'))return {assistantWorkLink:m=>m?.isDelegation?{messageId:m.id,sessionId:'worker',title:'Delegated'}:undefined};
+  if(name.endsWith('/app-store'))return {useAppStore:selector=>selector(store)};
   if(name.endsWith('/use-assistant-task-snapshot'))return {useAssistantTaskSnapshot:()=>view};
-  return {AssistantPanel:'AssistantPanel',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
+  return {AssistantPanel:'AssistantPanel',AssistantWorkOverview:'AssistantWorkOverview',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
  };
  new Function('require','exports','document',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports,{body:{}});
- return {view,calls,resolve,render(){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant'});effects.forEach(fn=>fn());return tree}};
+ return {view,store,calls,resolve,render(){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant'});effects.forEach(fn=>fn());return tree}};
 }
 function nodes(tree){if(!tree||typeof tree!=='object')return[];if(Array.isArray(tree))return tree.flatMap(nodes);return[tree,...nodes(tree.props?.children)]}
 const find=(tree,type)=>nodes(tree).find(n=>n.type===type);
@@ -49,4 +52,18 @@ test('managed task launcher opens existing management without inserting task car
  let tree=h.render();assert.ok(find(tree,'portal'));assert.equal(dialog(tree),undefined);
  find(tree,'Button').props.onClick();tree=h.render();assert.ok(find(tree,'AssistantPanel'));assert.equal(find(tree,'portal'),undefined);
  find(tree,'AssistantPanel').props.onClose();assert.ok(find(h.render(),'portal'));assert.equal(h.calls.length,0);
+});
+
+test('SessionTask delegations surface AssistantWorkOverview in the floating launcher and open AssistantPanel on request',()=>{
+ const h=harness();
+ h.store.messages=[{id:'m1',isDelegation:true}];
+ let tree=h.render();
+ assert.ok(find(tree,'portal'));
+ const overview=find(tree,'AssistantWorkOverview');
+ assert.ok(overview);
+ assert.equal(overview.props.sessionId,'assistant');
+ overview.props.onOpenPanel();
+ tree=h.render();
+ assert.ok(find(tree,'AssistantPanel'));
+ assert.equal(find(tree,'portal'),undefined);
 });

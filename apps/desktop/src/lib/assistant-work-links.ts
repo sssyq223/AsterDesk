@@ -1,6 +1,30 @@
 import type { UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "./assistant-turns";
 export type AssistantWorkLink = { messageId: string; sessionId: string; title: string; taskTitle?: string };
+
+// Bound concurrent receipt reads across inline cards and the orchestration overview
+// so long assistant transcripts never saturate the Rust Host's general RPC semaphore.
+const MAX_CONCURRENT_COLLABORATION_READS = 3;
+let activeCollaborationReads = 0;
+const queuedCollaborationReads: Array<() => void> = [];
+
+export function scheduleBoundedCollaborationRead<T>(run: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeCollaborationReads++;
+      Promise.resolve()
+        .then(run)
+        .then(resolve, reject)
+        .finally(() => {
+          activeCollaborationReads--;
+          const next = queuedCollaborationReads.shift();
+          if (next) next();
+        });
+    };
+    if (activeCollaborationReads < MAX_CONCURRENT_COLLABORATION_READS) start();
+    else queuedCollaborationReads.push(start);
+  });
+}
 function object(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === "string") { try { return object(JSON.parse(value)); } catch { return; } }
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;

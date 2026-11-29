@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api";
+import { assistantWorkLink } from "../lib/assistant-work-links";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
+import { useAppStore } from "../stores/app-store";
 import { CentralDialog } from "./CentralDialog";
 import { ProposalCard } from "./AssistantProposalCard";
 import { AssistantPanel } from "./AssistantPanel";
+import { AssistantWorkOverview } from "./AssistantWorkOverview";
 import { Button } from "./ui";
 import "./assistant-chat-tasks.css";
 
@@ -52,6 +55,10 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
   const activeTasks = tasks.filter(task => !["completed", "cancelled"].includes(task.state));
+  const hasDelegations = useAppStore(state => {
+    const list = state.activeSessionId === sessionId ? state.messages : state.retainedTranscripts?.[sessionId];
+    return Boolean(list?.some(message => Boolean(assistantWorkLink(message))));
+  });
   const ids = JSON.stringify(proposals.map(p => p.requestId));
   useEffect(() => {
     const current: string[] = JSON.parse(ids);
@@ -65,10 +72,11 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
     try { await mutate(action); } finally { operation.current = false; }
   };
   const unavailable = snapshot?.available === false;
-  if (!proposals.length && !tasks.length && !error && !unavailable) return null;
+  if (!proposals.length && !tasks.length && !hasDelegations && !error && !unavailable) return null;
   return <>
     {managing && <AssistantPanel onClose={() => setManaging(false)} />}
     {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
+      {hasDelegations && <AssistantWorkOverview sessionId={sessionId} onOpenPanel={() => setManaging(true)} />}
       {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认 {proposals.length} · 展开</Button>}
       {!!tasks.length && <Button onClick={() => setManaging(true)} aria-haspopup="dialog">{activeTasks.length ? `后台任务 · ${activeTasks.length}` : "任务与汇报"}</Button>}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}

@@ -12,7 +12,7 @@ import {
 } from "./tool-guidance.js";
 export { commandShellGuidance } from "./tool-guidance.js";
 import { isActiveInProject, normalizeChoiceDetails, type ActivationScope } from "@asterdesk/shared";
-import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
+import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, ASSISTANT_SESSION_TASK_DESCRIPTION, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
@@ -4271,7 +4271,10 @@ export class DesktopAgentRuntime {
       // Plan/Goal modes annotate the description so the model knows which
       // actions it may actually call.
       const baseDescription =
-        def.description || `${def.name} plugin tool`;
+        this.assistantCoordinator &&
+        def.name === "plugin_pi_session_orchestrator_SessionTask"
+          ? ASSISTANT_SESSION_TASK_DESCRIPTION
+          : def.description || `${def.name} plugin tool`;
       const description =
         this.mode !== "agent" &&
         Array.isArray(def.planSafeActions) &&
