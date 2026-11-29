@@ -1,6 +1,6 @@
 # 03. AI 辅助开发工作流程
 
-> **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/03-ai-development-workflow) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
+> **翻译说明：** 本页对应 [英文源规格](/spec/06-delivery/03-ai-development-workflow)。代码、命令、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
 > 范围：致力于 AsterDesk 的人工智能代理和人类合作者
@@ -19,15 +19,16 @@
 
 - 改变可观察行为的每个代码、配置或 UX 更改都必须在更改之前或同时更新相关的 `docs/spec/` 文档。
 - 架构边界变更（进程模型、IPC 合约、存储所有权、安全边界）也需要 ADR — 请参阅 `docs/adr/README.md`。
-- 保留行为和 API 合约的纯重构不需要规范更新，但仍必须提交（R2）。
+- 保留行为和 API 合约的纯重构通常不需要产品规格更新。提交仍按 R2 的授权规则执行。
 
-### R2 — 每次更改提交
+### R2 — 仅在用户要求时提交
 
-> **每个已完成的逻辑更改都必须进行 git 提交。**
+> **仅当用户要求时才提交。**
 
-- 没有大量未提交的工作。每个逻辑工作单元——一个功能、一个修复、一个规范更新、一个杂务——都有自己的提交。
-- 会话结束时未提交的工作违反了此规则。
-- 如果更改不完整，请将其作为带有 `WIP:` 前缀的草稿提交或回滚。
+- 获准提交时，每个提交都应小而聚焦、目的清晰。
+- 按明确路径暂存文件，并重新运行 `git status` 核实暂存范围。
+- 提交前审查差异，并遵守 §4 的提交消息规则。
+- 未获提交授权时，报告已验证的工作并将其留在请求工作树中。不得为了结束会话而创建 WIP 提交或丢弃工作。
 
 ### R3 — E2E 覆盖文档
 
@@ -38,45 +39,22 @@
 - 在 `06-delivery/04-e2e-test-plan.md` 中记录场景——甚至在自动化测试存在之前。
 - 仅内部更改（日志记录格式、内部变量重命名）不需要 e2e 文档更新。
 
-### R4 — 请求分支+工作树+合并门
+### R4 — 请求分支、工作树与集成门禁
 
-> **每个开发请求都必须从 `main` 的专用分支和工作树开始。用户请求提交或推送时，还必须通过获准的交付路径将该任务集成到 `main`。**
+> **每个开发请求都使用从最新 `origin/main` 创建的专用分支和工作树。在任务工作树验证候选版本后，使用获准的 PR/MR 流程，通过远程 `main` 门禁集成。**
 
-- 在编辑之前，保留任何现有的未提交工作，获取 `origin/main`，
-  当工作树干净时快进本地 `main`，并创建一个新请求
-  来自最新提交的分支和工作树。小学现有工作
-  决不能仅仅为了开始新的操作而移动、隐藏或覆盖结账
-  请求。
-- 每个请求使用一个短期分支。命名它
-  `<type>/<short-description>`，其中 `type` 匹配常规更改
-  实用时键入，例如 `feat/provider-import` 或
-  `docs/request-branch-workflow`。
-- 每个请求使用一个专用工作树。不要在
-  主要结账或重用另一个请求的工作树。
-- 在安全的情况下重用主要结帐的开发环境：已安装
-  工具链、包管理器存储、构建缓存和忽略本地
-  环境配置仍然是规范环境。参考或
-  需要时将这些资源链接到请求工作树中；请勿复制
-  环境状态写入跟踪文件。安装或生成worktree-local
-  仅当隔离或版本兼容性需要时才声明。
-- 禁止对 `main` 进行开发提交和直接推送。
-- 用户请求提交、推送或两者时，即授权并要求将本次任务集成到本地
-  `main`。如果用户没有明确要求仅保留分支或草稿，不得停在任务分支提交或推送，
-  也不得再次请求合并确认。
-- 仅请求提交或本地合并，并不自动授权远程发布。未获远程交付授权时，完成必要的
-  验证并合入本地 `main`，不要推送或创建远程 PR/MR。
-- 远程推送获得授权后，推送请求分支，创建面向 `main` 的 PR/MR，通过所需的远程
-  检查和审查，并使用仓库允许的策略合并。随后安全地获取并同步本地 `main`。
-  不得据此推断可以直接推送 `main`、强制推送或丢弃无关本地工作。
-- 两条交付路径都必须保留验证、E2E、安全和冲突门禁。如果门禁、认证、权限或所需
-  审查阻止集成，必须报告实际阻塞原因和剩余工作；该请求尚未完成。
-- 工作树清理是强制性的并且是立即的。一旦请求分支
-  集成到 `main` — 包括请求时的本地 `main` 合并
-  在没有远程 PR/MR 的情况下交付 — 删除工作树并删除合并的
-  分支。合并的请求不得在磁盘上留下工作树。仅删除您的
-  自己的工作树和分支，并且只有在验证合并提交之后
-  存在于 `main` 中。
-- 如果用户在交付后要求启动应用，必须从已集成的 `main` 工作树和开发环境构建并启动。
+- 开始新请求前，识别并保留现有工作，获取 `origin/main`，并从该版本创建请求分支和工作树。主结账和本地 `main` 是协调位置，不是开发工作区；继续已有请求时回到其专属工作树。
+- 每个请求使用一个短期分支，命名为 `<type>/<short-description>`，例如 `feat/provider-import` 或 `docs/request-branch-workflow`。
+- 每个请求使用专用工作树。不得在主结账中实现新请求，也不得重用其他请求的工作树。
+- 在安全的情况下复用主结账的工具链、包管理器存储、构建缓存和被忽略的本地环境配置；不得把环境状态复制到受跟踪文件中。只有隔离或版本兼容性需要时才生成工作树本地状态。
+- 禁止在 `main` 上开发、创建开发提交或直接推送。
+- 仅当用户要求时才提交。提交请求本身不授权远程发布；遵守获准的交付范围，包括明确的仅分支或仅草稿限制，不得改为合并本地 `main`。
+- 运行有针对性的静态、单元和集成检查，审查任务差异，并仅在获准时提交。候选验证前，将任务更新到最新 `origin/main`，并在任务工作树中解决冲突。仅对私有且未共享的分支执行 rebase；共享分支使用非破坏性集成策略或 PR 集成候选，不得 force-push。
+- 在任务工作树中运行必需的 task-candidate E2E（R7），之后按授权推送分支并创建或更新 PR/MR。合入前，针对当前目标 `main` 验证实际 PR merge ref、merge queue candidate 或等效可信集成候选。
+- 仅在必需检查和审查通过后，经仓库门禁合入远程 `main`。构建、类型检查、相关测试、必需 E2E、安全、数据安全、协议兼容、冲突和草稿门禁均有效。报告实际阻塞和未完成门禁；不得宣称已完成合入。
+- 不得为了准备 E2E 将任务合入本地 `main`，也不得将本地 `main` 用作临时集成分支。任务分支纳入最新适用的 `origin/main`；分支名称不是验证门禁。
+- 远程合入后，安全同步本地 `main` 并验证落地变更，然后移除自己的干净工作树和已合并本地分支。保留无关工作，不得移除其他请求的工作树。
+- 若用户要求交付后启动应用，则从已集成的 `main` 结账和开发环境构建并启动。
 
 ### R5 — 先核实链接的 GitHub issue，再回复并关闭
 
@@ -88,48 +66,43 @@
 - 对照当前代码库独立核实该主张。对于缺陷：复现，或给出具体的代码/规范证据。对于功能或改进：确认所请求的行为确实缺失或不完整，且在范围内。
 - 在核实确认问题存在之前，不得开始实现。
 - 若问题不存在（已修复、无效或理解有误）：用核实证据评论；结论明确时关闭 issue。若核实无法定论：评论已尝试的内容并保持 issue 打开。
-- 若问题存在：遵循 R4，实现最小一致的变更，并在请求合并到本地 `main` 之后，用处理结果评论并关闭 issue。
+- 若问题存在：遵循 R4 并实现最小一致的变更。获准的 issue 后续处理须说明实际解决结果和交付状态；本地 `main` 合并不是前置条件。
 - 用原始 issue 标题和正文的语言撰写 GitHub 评论。代码、提交、规范和仓库内其他文档仍使用英文。
 - issue 链接仅授权评论并关闭**该** issue。它不授权 git push。远程发布仍按 R4 和 `AGENTS.md` 选择加入。
 - 不得评论或关闭无关 issue。除非用户明确要求，否则不得重新打开已关闭的 issue。
 
-### R6 — 原则没问题的链接 PR 先合入，再完善
+### R6 — 审查链接的 pull request 并保留落地门禁
 
-> **链接的 GitHub pull request 只要方向正确，就必须先合入。完整性、风格、规格同步和打磨在合入之后进行，以免贡献者的工作被丢掉。**
+> **先评估链接 PR 的原则和方向。保留合理的贡献者工作与署名，同时满足所有必需落地门禁。**
 
 当用户提示包含 GitHub pull request URL，或本仓库中无歧义的 pull request 编号时，适用本规则。
 
-- 在创建替代实现或要求重写之前，先获取 pull request（标题、正文、文件、提交、评论、检查、草稿状态、base/head 以及关联 issue）。
-- 独立判断**原则**是否成立。该变更必须针对真实且在范围内的问题，并且方案与基线、安全边界和架构兼容（或是有规格依据的正当修订）。判断的是方向，而不是该 pull request 是否已经满足 R1–R5 的完整性。
-- 当原则成立时，不得把该 pull request 重写为替代实现、因细枝末节关闭它，或要求贡献者从头再来。
-- 若原则成立：
-  1. 先合入**该** pull request，并保留贡献者的提交。使用仓库允许的、能让贡献者作为合入工作作者的合并策略。
-  2. 额外测试覆盖、文档、命名清理、格式化和其他非阻塞打磨可以作为后续工作。构建、类型检查、相关既有测试、必需的 E2E、安全、数据安全、协议兼容性和合并冲突失败仍然是落地阻塞项。
-  3. 会破坏 `main` 的落地阻塞（无法编译、使改动区域的现有测试失败、或存在合并冲突）可以在作者工作**之上**追加最小提交以便合入。不得 squash 掉作者。不得改写设计。
-  4. 该 pull request 进入 `main` 之后，按 R4 从更新后的 `main` 做任何后续完善。
-  5. 用该 pull request 的原文语言评论：肯定贡献、说明已合入的内容，并列后续工作（如有）。
-- 若原则不成立，或存在危害阻塞（密钥、沙箱或权限绕过、恶意或明显破坏性改动、超出范围地推翻冻结决策、无关的顺便改动）：不得合入。用该 pull request 的原文语言评论证据。不得在假装该 pull request 从未存在的情况下悄悄重做同一想法。
-- 不得合入作者尚未标为 ready 的草稿 pull request，除非用户明确要求合入该草稿。评论原则审查结果并等到它 ready。
-- pull request 链接在本规则适用时，授权审查、评论并合入**该** pull request。它不授权对贡献者分支 force-push，也不授权发布无关分支。后续工作仍遵循 R4 的远程发布选择加入规则。
-- 不得评论或合入无关 pull request。已合入的 pull request 不再重新打开；剩余缺口转为普通后续工作。
-- 当同时链接了 issue 和 pull request 时，R6 适用于该 pull request；R5 在合入结果之后仍适用于该 issue。
+- 创建替代实现或要求重写前，先获取 PR（标题、正文、文件、提交、评论、检查、草稿状态、base/head 和关联 issue）。
+- 独立判断其原则是否合理：须解决真实且在范围内的问题，方案须符合基线、安全边界和架构，或属于有规格依据的修订。
+- 原则合理时，不得将 PR 重写为替代实现、因小问题关闭，或要求贡献者重来。
+- 保留贡献者的工作和署名；只做最小落地修复。任何提交仍须按 R2 获得用户授权。
+- 构建、类型检查、相关测试、必需 E2E、合并冲突、数据损坏风险、安全违规、密钥泄露、权限或沙箱绕过及未解决的不兼容协议变更都会阻止落地。合理的方向不能豁免失败门禁。
+- 获准合入远程 `main` 前，按 R7 完成 task-candidate 和 PR integration 验证。仅将非阻塞润色推迟；必需覆盖和验收标准仍是门禁。
+- 落地后，如需后续完善，按 R4 从最新 `origin/main` 创建独立请求。获准的 PR 评论使用其原文语言，并记录实际结果及剩余工作。
+- 原则不合理或存在危害阻塞时不得合入；报告证据，不得假装 PR 不存在而悄悄重做。
+- 除非用户明确授权或 PR 已标为 ready，否则不得合入草稿 PR；报告原则审查结果和仍未满足的草稿门禁。
+- PR 操作须留在获准范围内。不得对贡献者分支 force-push，也不得据此推断可发布无关分支；后续工作仍遵循 R4 授权边界。
+- 不得评论或合入无关 PR；已合入 PR 不重新打开，剩余缺口转为普通后续工作。
+- 同时链接 issue 与 PR 时，R6 适用于该 PR，R5 仍适用于其落地后的 issue 处理。
 
-### R7 — 原则成立的代码 pull request 必须通过相关 E2E
+### R7 — 验证任务候选与 PR 集成候选
 
-> **代码 pull request 未成功通过相关 E2E 验证时不得合入。**
+> **每个含代码的变更都须在专用任务工作树中针对 task candidate 运行相关 E2E，再针对即将落地的实际可执行状态进行 PR 集成验证。不得使用本地 `main` 作为准备分支。**
 
-此规则适用于修改可执行或影响运行时的内容，包括 `apps/`、`packages/`、
-`crates/`、运行时脚本、构建或 CI 配置、打包行为、协议行为和持久化数据。
-如果文档更改不影响可执行行为，则仅文档更改可豁免。
+此规则适用于修改可执行或影响运行时的内容，包括 `apps/`、`packages/`、`crates/`、运行时脚本、构建或 CI 配置、打包行为、协议行为和持久化数据。不改变可执行行为的纯文档更改可豁免。
 
-代码 pull request 必须执行 E2E。根据 `04-e2e-test-plan.md` 中的回归面选择套件；
-构建、类型检查、lint、单元测试、集成测试、人工审查和源码检查都不能替代相关 E2E。
+准备 task candidate 时，在请求工作树纳入最新适用的 `origin/main` 并解决冲突，然后运行所选套件，记录测试候选提交、基线 `main` 版本、套件、结果和环境。根据 `04-e2e-test-plan.md` 选择套件；构建、类型检查、lint、单元测试、集成测试、人工审查和源码检查均不能替代相关 E2E。
 
-代码变更集成到本地 `main` 时也适用同一门禁。必要的验证和 E2E 属于获准集成流程的一部分，
-无需再次请求单独的测试授权。
+远程合入前，验证当前目标 `main` 生成的实际 PR merge ref、merge queue candidate 或等效可信集成候选。仅当针对相关目标 `main` 的可执行树等价且套件和环境适用时，才能复用 task-candidate 结果。若基线改变、发生冲突解决、落地修复或审查提交，须检查等价性；可执行内容不同时，在落地前重跑受影响套件。
 
-如果当前环境无法运行必需套件，必须记录原因并保持分支未合入、PR/MR 为 Draft / Not Ready。
-在具备条件且可信的环境中通过该套件之前，任何交付路径都不得合入。必需 E2E 失败是落地阻塞项。
+必需验证遵守 `AGENTS.md` 的授权边界。`verify:ui:*` 会启动或连接 Desktop，只有当前任务中用户明确请求时才能运行。仅有 UI 形态的改动不构成授权；真实 provider、付费 API、生产服务和用户运行中的实例也须明确授权。
+
+若必需套件无法运行，记录套件、原因、替代验证和剩余风险，并标记为 `NOT RUN`。获准推送分支及创建 PR/MR 可继续，以便在具备条件的环境中验证；但门禁仍未完成，全部必需套件通过前不得合入。必需套件失败也阻止合入；须分类并修复失败后重跑，不得削弱门禁或声称未执行的套件已通过。
 
 ### GitHub issue 模板
 
@@ -148,21 +121,22 @@
 每一个变化都遵循这个顺序。如果实施过程中出现新的需求，则可以重复步骤。如果提示包含 GitHub issue，必须在步骤 1 之前完成 R5 核实。如果提示包含 GitHub pull request，必须在开始替代实现或后续完善之前完成 R6 原则审查（原则成立时先合入）。
 
 ```
-0. If a GitHub issue is linked: verify the claim (R5) before any implementation
-0b. If a GitHub pull request is linked: review the principle (R6); merge first when sound; start follow-up only after it is in `main`
-1. Sync main + create a request branch and worktree
-2. Read baseline + relevant specs
-3. Plan change + list impacted specs and necessary validation
-4. Implement
-5. Update specs / ADR / decisions-log if needed
-6. Update or add e2e scenarios when R3 applies
-7. Run targeted local checks necessary for the change's risk and the relevant
-   E2E suites required for code-bearing main integration
-8. Commit with conventional message
-9. Update BOARD if milestone-related
-10. If remote delivery is authorized: push branch + open PR/MR to main
-11. Complete requested main integration after applicable gates; verify and clean up
-12. If launch was requested: build and start from integrated main
+0. Verify linked issue claims (R5) and review linked PR direction (R6)
+1. Fetch origin/main + create one request branch and dedicated worktree
+2. Read AGENTS, baseline + relevant specs
+3. Plan change + list impacted specs, preserved behavior, and validation
+4. Implement in the request worktree
+5. Update specs / ADR / decisions-log and BOARD if needed
+6. Update or add E2E scenarios when R3 applies
+7. Run targeted checks + review the task diff
+8. Commit only when the user asks
+9. Refresh against latest origin/main; resolve conflicts in the task worktree
+10. Run task-candidate E2E there; record candidate/base/environment
+11. When authorized: push branch + open/update PR/MR to main
+12. Validate the actual PR integration candidate and all landing gates
+13. When authorized: merge remote main through repository gates
+14. Safely synchronize local main, verify landing, then clean up own worktree/branch
+15. If launch was requested: build and start from landed main
 ```
 
 ### 一步一步
@@ -177,12 +151,14 @@
 | **4.实施** | 编写代码、配置或资产。 | 更改了文件。 |
 | **5.规格同步** | 根据影响列表更新规格。如果是建筑，请添加 ADR。如果实现默认值发生更改，请更新 `decisions-log.md`。 | 更新了 docs/spec/\* and/or docs/adr/\*。 |
 | **6。 E2E 文档** | 当 R3 应用时，添加或更新 `04-e2e-test-plan.md` 中的场景条目并链接到验收标准 ID (A–H)。否则，确认不需要场景更新。 | 更新了 e2e 测试计划，或确认不适用。 |
-| **7.验证** | 使用变更风险和回归范围选择最小的有用本地检查。每个代码变更的本地或远程 `main` 集成都必须在可合入前运行相关 E2E；无法运行的必需套件必须记录为未运行并阻止合入。 | 有针对性的检查和 E2E 结果，或明确的环境限制。 |
-| **8.提交** | 使用常规消息进行 Git 提交（请参阅第 4 节）。 | 一项或多项提交。 |
-| **9.董事会** | 如果更改完成了里程碑交付，请更新 `docs/project/BOARD.md`。 | 更新了董事会。 |
-| **10.远程交付** | 仅在获得远程发布授权时，推送请求分支并创建面向 `main` 的 PR/MR。 | 可审查的远程变更，列出了受影响的规格和验证；或明确的本地交付路径。 |
-| **11.集成** | 完成 R4 要求的集成，满足验证和适用的远程门禁；确认本地 `main`（远程交付时还包括远程 `main`）包含预期提交，并清理工作树和分支。 | 请求已完成集成，或记录明确的阻塞原因/用户限定的交付范围。 |
-| **12.启动** | 用户要求时，从已集成的 `main` 工作树和开发环境构建并启动。 | 运行中的应用包含已交付的变更。 |
+| **7.检查与审查** | 根据变更风险运行所需的有针对性静态、单元和集成检查，并审查任务差异。 | 已记录的检查结果和已审查的范围。 |
+| **8.提交** | 仅在用户要求时提交，显式暂存文件并使用常规主题和正文（见第 4 节）。 | 经授权的提交，或未提交的交接。 |
+| **9.更新候选版本** | 在任务工作树中纳入最新 `origin/main` 并解决冲突；不得对共享历史 force-push。 | 已知的任务候选版本和基线。 |
+| **10.任务 E2E** | 按 R7 在任务工作树中运行相关 E2E，并记录候选版本、基线、套件、结果和环境。 | 候选验证证据，或未完成的 `NOT RUN` 门禁。 |
+| **11.推送与 PR/MR** | 仅在获准时推送请求分支并创建或更新目标为 `main` 的 PR/MR。 | 可审查的远程变更及验证记录。 |
+| **12.集成验证** | 针对当前目标 `main` 验证实际 PR merge ref、队列候选或等效可信合成候选；复用结果前确认可执行树等价。 | 必需的集成结果、检查和审查。 |
+| **13.远程合入** | 获准且所有门禁通过时，经仓库允许的流程合入；遵守草稿门禁。 | 已落地的变更或明确的阻塞。 |
+| **14.同步与清理** | 安全同步本地 `main`、验证落地，并仅移除自己的干净已合并工作树和分支。 | 同步后的协调结账和已完成清理。 |
 
 ### 本地验证和 E2E 执行策略
 
@@ -290,28 +266,16 @@
 
 ## 5. 分支模型
 
-存储库使用强制请求分支和工作树工作流程：
+本仓库要求每个请求使用独立请求分支和工作树：
 
-- **`main`** 始终可部署，并且是受保护的集成目标。做
-  不开发、提交或直接推动它。
-- **请求分支和工作树**对于每个新请求都是强制性的，
-  包括文档、杂务和小修复。创建每个分支和工作树
-  最新的 `main`，然后在合并分支后立即删除两者
-  进入 `main`。
-- **分支名称** 使用 `<type>/<short-description>` 和小写字母，
-  烤肉串案例描述。允许的类型前缀镜像§4.1。
-- **不存在长期的开发分支**。每个请求都会得到一个新的分支；
-  旧的请求分支不得重复用于不相关的工作。
-- **主结账拥有默认开发环境。** 请求
-  工作树重用其工具链、包管理器存储、缓存并忽略
-  安全的本地配置。请求可能会创建隔离的本地状态
-  当共享不安全或不兼容时，但该状态仍被忽略
-并且不得泄漏到提交中。
-- **交付遵循 R4 的授权边界。** 仅提交的交付完成经过验证的本地 `main` 合并；获得
-  远程交付授权时，完成进入远程 `main` 的 PR/MR 合并并同步本地 `main`。明确要求仅
-  分支或草稿时，以较窄的范围为准。
+- **`main`** 始终可部署，并且是受保护的集成目标。不得在其上开发、创建开发提交或直接推送。
+- **请求分支和工作树**适用于每个开发请求，包括文档、杂务和小修复。每个分支和工作树都从当前 `origin/main` 创建；远程落地并安全同步本地后，验证落地变更，再移除自己的干净工作树和已合并分支。
+- **分支名称**使用小写 kebab-case 的 `<type>/<short-description>`；允许的类型前缀见 §4.1。
+- **不得使用长期开发分支。** 每个请求使用新分支；不得将旧请求分支用于无关工作。
+- **主结账拥有默认开发环境。** 请求工作树在安全时复用其工具链、包管理器存储、缓存和被忽略的本地配置。若共享不安全或不兼容，可建立隔离的本地状态，但必须保持忽略且不得进入提交。
+- **交付遵循 R4 的授权边界和固定顺序。** 仅在用户要求时提交。纳入最新适用的 `origin/main` 后，在请求工作树运行必需的 task-candidate E2E，再按授权推送并创建 PR/MR。远程合入前验证实际 PR 集成候选；仅在落地后同步本地 `main`。遵守更窄的交付范围。
 
-典型请求开始（从主结帐运行；选择其外部的路径）：
+典型请求开始（从主结账运行；路径选在其外部）：
 
 ```bash
 git status --short
@@ -319,65 +283,43 @@ git fetch origin main
 git worktree add -b <type>/<short-description> <worktree-path> origin/main
 ```
 
-如果在干净的主工作树中签出 `main`，则 `git switch main` 加上
-`git pull --ff-only origin main` 应在 `git worktree add` 之前运行。如果
-主工作树不干净或者位于另一个分支上，保持其不变并且
-直接从获取的 `origin/main` 创建请求工作树。从来没有
-仅仅为了满足这一点而丢弃、隐藏、移动或覆盖不相关的工作
-序列。
+直接从已获取的 `origin/main` 创建任务工作树；开始请求不需要修改本地 `main` 或主结账。开始请求时不得丢弃、stash、移动或覆盖无关工作。
 
-环境重用是特定于资源的。包管理器存储和语言
-工具链通常会自动共享。忽略本地配置或
-兼容的依赖树可以从主引用或链接
-当任务需要时结账。构建可以竞争、可变运行时的输出
-数据和不兼容的依赖树必须保持工作树本地。
+环境复用因资源而异。包管理器存储和语言工具链通常自动共享。任务需要时，可引用或链接主结账中的被忽略本地配置或兼容依赖树。可能产生竞争的构建输出、可变运行时数据及不兼容依赖树必须留在各自工作树中。
 
-典型的已授权 GitHub 交付（需要时使用托管平台的等效平台；合并后从干净的主结账同步
-并清理）：
+典型的已授权 GitHub 交付（必要时使用托管平台等效流程；每条验证说明都是必需门禁，不是豁免）：
 
 ```bash
+# 在请求工作树中，完成针对性检查、差异审查及获准提交后
+git fetch origin main
+# 仅适用于私有且未共享的分支；共享分支遵循 R4 的非破坏性流程
+git rebase origin/main
+# 在此运行必需的 task-candidate E2E，并记录候选版本/基线/套件/结果/环境
 git push -u origin <type>/<short-description>
 gh pr create --base main --head <type>/<short-description>
+# 验证实际 PR merge ref、merge queue 或等效集成候选
+# 必需的集成 E2E、检查、审查、冲突和草稿门禁均须通过
 gh pr checks --watch
 gh pr merge --merge
+
+# 仅在远程落地后，在干净的本地 main 协调结账中执行
 cd <primary-checkout>
+git fetch origin main
 git switch main
 git pull --ff-only origin main
-git merge-base --is-ancestor <type>/<short-description> main
-git worktree remove <worktree-path>
-git branch -d <type>/<short-description>
-git worktree prune
-git push origin --delete <type>/<short-description>
-```
-
-通过合并到本地 `main` 来集成请求时进行请求清理
-而不是远程 PR/MR（从主结帐运行）：
-
-```bash
-git switch main
-git merge <type>/<short-description>
-git merge-base --is-ancestor <type>/<short-description> main
+git merge-base --is-ancestor <type>/<short-description> origin/main
 git worktree remove <worktree-path>
 git branch -d <type>/<short-description>
 git worktree prune
 ```
 
-本地交付时，如果请求分支仍跟踪不包含本地提交的 `origin/main`，`git branch -d` 可能
-会拒绝删除。仅当上面的 ancestry 检查成功且该分支确实属于本次请求时，才解除上游后
-再次执行普通删除：
+不得 force-push 以刷新共享分支，也不得为了准备任一验证阶段将任务合入本地 `main`。审查或排队期间若目标基线或可执行内容改变，须确认可执行树等价，并在落地前重跑受影响套件。
 
-```bash
-git branch --unset-upstream <type>/<short-description>
-git branch -d <type>/<short-description>
-```
+远程交付不在授权范围时，交接任务分支及实际验证结果和剩余工作；不得以本地 `main` 集成替代。`NOT RUN` 表示门禁未完成，不是通过。
 
-本地 `main` 必须包含每个任务提交；已发布但尚未合入远程 `main` 的请求分支不适用此回退。
+远程落地后，仅在安全时同步本地 `main`。若主结账有未提交更改、位于无关分支或无法快进，应保留现状并报告阻塞，不得重置或创建本地任务合并。按照仓库允许的合并策略核实落地后再清理。使用 `git branch -d`，不得强制删除未合并分支。
 
-拆卸前工作树必须清洁；提交或丢弃请求自己的
-首先进行剩余的更改。使用 `git branch -d` 而不是 `-D` 因此未合并
-分支拒绝删除。如果 `git worktree remove` 报告工作树为脏
-或锁定，解决该状态而不是强制删除，并且永远不要删除
-另一个请求的工作树。
+只移除自己的干净已合并工作树和分支。脏或锁定状态必须在不强制移除、不丢弃无关工作且不创建未获准提交的情况下解决；报告任何清理阻塞。
 
 ---
 
@@ -437,6 +379,7 @@ D164 与 D260。 GitHub 发行说明并不能替代。
 | 仅因缺失规格、测试、风格或智能体工作流完整性而阻止合入原则成立的链接 pull request | 违反 R6；完整性是合入后的后续工作 |
 | 合入原则不成立或引入危害阻塞的链接 pull request | 违反 R6；先合入不适用于不安全或方向错误的改动 |
 | 为落地链接 pull request 而对贡献者分支 force-push | 违反 R6；落地修复加在作者提交之上 |
+| 未经当前任务明确请求而运行 `verify:ui:*` | 违反 `AGENTS.md` 关于 Desktop 实例的授权要求 |
 | 在不为每个已发货语言更新 `packages/shared/src/changelog.ts` 的情况下标记稳定的应用程序版本 | 违反 D164/D345/发布操作手册；该语言版本的应用内新增功能为空 |
 | 在 `README.md` / `README.zh-CN.md` 仍声明旧版本线时标记稳定版本，或用 `--skip-docs-check` 绕过 `scripts/check-release-docs.mjs` | 违反 D260/发布操作手册；已发布文档宣传的版本与实际发布不符 |
 | 在必需的 E2E 于已集成的本地 `main` 上运行之前推送请求分支或创建 PR/MR，或在缺少该结果（已记录的 `NOT RUN` 限制除外）的情况下宣告含代码变更已交付 | 违反 R7 的固定顺序；审查将从未经验证的提交开始 |

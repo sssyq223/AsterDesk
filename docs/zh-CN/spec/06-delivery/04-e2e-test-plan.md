@@ -12,7 +12,7 @@
   使用运行态样式；混合批次仍显示无关工具。
 
 
-> **翻译说明：** 本页是与 [英文源规格](/spec/06-delivery/04-e2e-test-plan) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
+> **翻译说明：** 本页对应 [英文源规格](/spec/06-delivery/04-e2e-test-plan)。代码、命令、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
 > 范围：MVP 接受场景加上 AsterDesk 当前发货的产品增量
@@ -152,35 +152,53 @@ unit/integration 测试；代码 pull request 使用有选择且高价值的 E2E
 
 ---
 
-## E2E PR 合入门
+## E2E 候选版本验证
 
-每个代码 pull request 都必须在合入前通过与其回归面相关的 E2E。代码变更包括渲染器、Electron Main、Preload、Agent Runtime、Rust host-core、会话、转录、计划、插件、MCP、权限、供应商/模型运行时、持久化、进程生命周期、打包/启动，以及影响应用执行的构建或 CI 行为。仅文档更改在不影响可执行行为时可豁免。
+每个含代码的变更都必须在请求专用工作树中，针对 task candidate 运行与其回归面相关的 E2E；随后在远程落地前验证实际 PR integration candidate。含代码的变更包括 Renderer、Electron Main、Preload、Agent Runtime、Rust host-core、会话、转录、计划、插件、MCP、权限、provider/model runtime、持久化、进程生命周期、打包/运行时启动，以及影响应用执行的构建或 CI 行为。不改变可执行行为的纯文档更改可豁免；须核对其链接、路径、命令和事实。
 
-根目录 `package.json` 是可执行命令的事实来源。最低选择如下：
+从当前 `origin/main` 创建一个请求分支和工作树。完成有针对性的静态/单元/集成检查、差异审查，并仅在用户要求时提交后，将最新适用的 `origin/main` 纳入任务候选版本。在同一工作树解决冲突并运行必需的 task-candidate E2E。只对私有且未共享的历史执行 rebase；共享历史使用非破坏性集成策略或 PR 集成候选。不得为了 E2E 将任务合入本地 `main`。
 
-- 跨域运行时、host 或 IPC：`pnpm test:e2e`。
+获准后推送请求分支并创建或更新 PR/MR。远程合入前，针对当前目标 `main` 验证实际 PR merge ref、merge queue candidate、等效合成 merge commit 或其他可信集成候选。仅当针对相关目标 `main` 的可执行树等价且套件和环境适用时，才能复用任务候选结果。分支名称为 `main` 并不构成门禁；若 `main` 前进，旧任务验证本身不能证明新的集成候选。
+
+只能在必需检查和审查通过后通过门禁合入远程 `main`，并保留构建、类型检查、相关测试、必需 E2E、安全、数据安全、协议、冲突和草稿门禁。远程落地后同步本地 `main` 并验证变更，然后只移除自己的干净工作树和已合并本地分支。
+
+`verify:ui:*` 会启动或连接 Desktop，只有当前任务中用户明确请求时才能运行。仅有 UI 形态的改动不构成授权。真实 provider、付费 API、生产服务和用户正在运行的实例也须按 `AGENTS.md` 明确授权；在获准任务范围内使用隔离 fixture 验证。
+
+使用根目录 `package.json` 作为可执行命令的事实来源。最低套件选择如下：
+
+- 跨域 runtime、host 或 IPC：`pnpm test:e2e`。
 - Electron 启动、preload 或窗口生命周期：`pnpm test:e2e` 和 `pnpm test:e2e:boot`。
-- 会话列表刷新或模型能力查询：`pnpm test:e2e` 和 `pnpm test:e2e:boot`，
-  包括合成大列表的响应性检查。
-- 设置/输入框/插件搜索的主题表面：先运行 `pnpm build:js`，再运行
-  `pnpm test:e2e:theme-surfaces`。
+- 会话列表刷新或模型能力查询：`pnpm test:e2e` 和 `pnpm test:e2e:boot`，包括合成大列表响应性检查。
+- 设置/输入框/插件搜索主题表面：先运行 `pnpm build:js`，再运行 `pnpm test:e2e:theme-surfaces`。
 - 输入框剪贴板表示与文本插入：`pnpm test:e2e:composer-paste`。
-- 输入框斜杠菜单名称/描述布局：先运行 `pnpm build:js`，再运行
-  `pnpm test:e2e:composer-autocomplete`。
-- 聊天记录渲染边界和跨活动段委派显示：`pnpm test:e2e:transcript`。
+- 输入框斜杠菜单名称/描述布局：先运行 `pnpm build:js`，再运行 `pnpm test:e2e:composer-autocomplete`。
+- 转录渲染边界和跨部分委派显示：`pnpm test:e2e:transcript`。
 - Plan host/runtime：`pnpm test:e2e` 和 `pnpm test:e2e:plan`。
 - Plan UI：`pnpm test:e2e:plan` 和 `pnpm test:e2e:plan-ui`。
-- host/sidecar 监督、崩溃恢复或重启：`pnpm test:e2e` 和 `pnpm test:e2e:supervision`。
+- Host 监督、崩溃恢复或重启：`pnpm test:e2e` 和 `pnpm test:e2e:supervision`。
 - 子代理生命周期：`pnpm test:e2e` 和 `pnpm test:e2e:subagents`。
-- 导入扩展依赖安装或 registry 边界改动：`pnpm test:e2e:plugin-import-deps`。
-- 受信任扩展或插件扩展改动：`pnpm test:e2e:trusted-extensions`。
-- 会话通信 / Session Orchestrator：`pnpm test:e2e:collaboration`。
+- 导入扩展依赖安装或 registry 边界变更：`pnpm test:e2e:plugin-import-deps`。
+- 受信任扩展或插件扩展变更：`pnpm test:e2e:trusted-extensions`。
+- 会话协作 / Session Orchestrator：`pnpm test:e2e:collaboration`。
 - 完成通知静默或静默回合契约（D193 / D446）：`pnpm test:e2e:session-completion`。
-- 同时涉及多个面的改动使用适用套件的并集。
+- 横跨多个面的变更使用适用套件的并集。
 
-`pnpm test:e2e` 是 host RPC、IPC、Agent 执行、插件、持久化集成和共享运行时合约的默认跨系统烟雾测试。由于显示、平台、凭据、硬件或其他环境能力缺失而无法运行的必需套件，必须记录为 `NOT RUN`，并说明原因、替代验证和剩余风险。在具备条件且可信的环境中通过前，该 pull request 不具备合入条件。
+`pnpm test:e2e` 是 host RPC、IPC、Agent 执行、插件、持久化集成及共享运行时合约的默认跨系统 smoke suite。若因环境或授权限制无法运行必需套件，记录为 `NOT RUN`，并注明原因、替代验证和剩余风险。获准推送及创建 PR/MR 可带此记录继续，以便在具备条件的环境中验证；但门禁仍未完成，必需套件通过前不得合入。
 
-必需结果必须对应准备合入的可执行提交。E2E 通过后如果可执行代码发生变化，必须重新运行受影响套件。报告命令、结果、测试提交以及相关环境限制；不得声称未运行的套件已通过。
+记录两个验证阶段的证据：
+
+```text
+Validation stage: Task candidate | PR integration candidate
+Candidate commit:
+Base main revision:
+E2E suites / commands:
+Result:
+Environment:
+Limitations / alternative validation / remaining risk:
+Executable-tree equivalence evidence, if reusing results:
+```
+
+结果仅适用于已测试的可执行状态。之后若基线、冲突解决、落地修复或审查提交发生改变，须检查可执行树等价；若状态不同，须在合入前重跑受影响套件。不得声称未运行的套件已通过。
 
 ## E2E 失败策略
 
@@ -3459,6 +3477,25 @@ IPC 请求无法关闭。
   `runtime.test.ts`);满
   provider/UI 旅程草案
 
+
+#### E2E-AGENTS-003：无项目会话审查目标仓库规则
+
+- **先决条件**：暂存会话具有可信的无项目绑定。外部仓库和同级 Git 工作树具有不同的根及嵌套指令文件。主机可以允许或拒绝外部 Read。
+- **步骤**：
+  1. 从暂存会话将目标设为外部仓库下的新绝对文件，包含尚不存在的目录。
+  2. 直接尝试 Write，检查返回的指令，然后在后续模型请求中使用未更改的参数重试。
+  3. 将目标改为同级工作树并重复；再在一个模型工具批次中指定两个目标，验证两条完整规则链都已审查。
+  4. 执行 compact、修改一条指令，然后尝试其他变更。再在未收到父级新规则的子代理中重复。
+  5. 分别测试拒绝访问、未绑定或伪造会话、解析期间改变的会话绑定，以及指向已确认根目录之外的规则 junction。
+  6. 以字面绝对 `cd`、`Set-Location` 或 `git -C` 开头启动 Bash/Process。对于动态脚本、后续目录切换和额外目标，先读取每个目录中获准的绝对目标。
+  7. 在子代理中解析另一个仓库，验证父级规则链不变。通过最终 provider-request hook 移除规则及其 prompt 副本后，再尝试变更。
+  8. 在规则发现等待合成 Read 或 Glob 授权时停止子代理；再测试不同会话中相同的请求 ID、迟到的解析成功和过期回合中止。
+  9. 在规则加载等待期间替换目标 junction，并使用 Rust 支持的每种 Unicode 空白分隔符尝试 Edit 移动。
+- **预期**：全局规则顺序保持不变。只有授权发现后主机才确认目标根；能处理新文件的祖先目录和常规 `.git` worktree 标记，且不会跟随已确认根目录之外的指令链接。错误会话或解析期间改变的绑定无法获得规则链；无项目与已清除会话仍有区别。首次变更及已识别的 shell 启动必须等到执行者看到规则后才可执行。审查不授予权限，也不重放原操作。无仓库的暂存环境仅使用全局规则；任意 shell 代码不进行自动目标推断。子代理发现不会替换父级 prompt 状态；最终发出的 provider payload 必须证明执行者已完整审查规则，hook 移除规则和回执时不得授权变更。取消只结束对应的主机预检、清除待处理的合成授权，不缓存迟到结果；过期回合中止不影响当前回合。规则加载后再次检查规范身份。Edit 移动发现遵循执行解析器的空白语义，审查源和目标且不修改原始参数。
+- **链接规格**：`03-runtime/02-agent-runtime.md`、`adr/target-path-instruction-preflight.md`
+- **验收**：C（聊天/流）、D（工作区）、F（会话隔离）
+- **状态**：`instruction-guard.test.ts` 覆盖运行时循环及精简场景；`instruction-path-flow.test.ts` 覆盖 host stdio、外部路径、拒绝和 junction；`session-sidecar-pool.test.ts` 覆盖池生命周期。完整 provider/UI 旅程为草案。
+
 #### E2E-AGENTS-002：全局设置和项目菜单管理指令文件
 
 - **先决条件**：AsterDesk 正在运行；可以打开一个项目。
@@ -5172,6 +5209,7 @@ IPC 请求无法关闭。
 | E — 工具与权限（展开详情保持阅读位置） | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | E — 工具与权限（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
 | F — 持久化（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
+| M6+（目录窗口来源） | E2E-MODEL-catalog-window-correction-reaches-saved-bindings |
 | 品质（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
 | G / 品质 — Wallpaper Engine | E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme |
 
@@ -7824,11 +7862,6 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 
 ### MCP 市场场景(`pnpm test:e2e:mcp-market`,协议级无头)
 
-| ID | 场景 | 验证 |
-|---|---|---|
-| E2E-MCP-MARKET-NET-BOUNDARY | URL guard 拒绝凭据、回环、私网、special-use IPv4、v4-mapped、ULA、site-local 和 link-local 及尾点绕过形态；Main 固定已检查的公网地址并逐跳复核 HTTPS 重定向 | 确定性 guard 断言；DNS pin 与响应上限 source-contract 覆盖 |
-| E2E-MCP-MARKET-SEMANTICS | Registry 记录映射为安装模板时保留包版本、named/positional runtime/package 参数与 required/optional 环境变量语义 | 确定性映射断言 |
-| E2E-MCP-MARKET-INSTALL | 内置目录条目经 `resolveCatalogEntry` 解析并通过宿主 `mcp.upsert` RPC 安装；记录落盘 `~/.agents/servers/` | 真实宿主二进制，隔离临时 HOME |
 
 
 #### E2E-SKILL-MARKET-NET-BOUNDARY：技能源公网 HTTPS 策略拒绝私网与回环
@@ -8129,4 +8162,10 @@ the latest destination. These assertions measure work counts, not device FPS.
   also has `apps/desktop/test/traffic-light-reserve.test.mjs` contract coverage.
 - **Status:** Automated for the executing native platform; run on macOS/Linux
   runners for native qualification. Optional screenshots are written only to
+
+| ID | 场景 | 验证 |
+|---|---|---|
+| E2E-MCP-MARKET-NET-BOUNDARY | URL guard 拒绝凭据、回环、私网、special-use IPv4、v4-mapped、ULA、site-local 和 link-local 及尾点绕过形态；Main 固定已检查的公网地址并逐跳复核 HTTPS 重定向 | 确定性 guard 断言；DNS pin 与响应上限 source-contract 覆盖 |
+| E2E-MCP-MARKET-SEMANTICS | Registry 记录映射为安装模板时保留包版本、named/positional runtime/package 参数与 required/optional 环境变量语义 | 确定性映射断言 |
+| E2E-MCP-MARKET-INSTALL | 内置目录条目经 `resolveCatalogEntry` 解析并通过宿主 `mcp.upsert` RPC 安装；记录落盘 `~/.agents/servers/` | 真实宿主二进制，隔离临时 HOME |
   `ASTERDESK_CHROME_ARTIFACT_DIR`.
