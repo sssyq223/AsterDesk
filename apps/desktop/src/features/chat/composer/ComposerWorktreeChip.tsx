@@ -259,10 +259,16 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
               {t("chat.worktree.alsoTouched", { count: others.length, defaultValue: "本会话还动过 · {{count}}" })}
             </span>
             <ul className="composer-worktree-list">
+              {/* No leading dot: the row already sits under "本会话还动过", and a
+                  bullet in its own 26px track pushed the name a whole column away
+                  from the left edge for no information. Only a broken tree keeps a
+                  glyph, because that state is not visible anywhere else. */}
               {others.map((entry) => (
                 <li className="composer-worktree-row" key={entry.path}>
-                  <span className="composer-worktree-mark">{entry.present ? "○" : <AlertGlyph />}</span>
-                  <span className={"composer-worktree-row-name" + (entry.present ? "" : " is-broken")}>{currentName(entry.path)}</span>
+                  <span className={"composer-worktree-row-name" + (entry.present ? "" : " is-broken")}>
+                    {entry.present ? null : <AlertGlyph />}
+                    <span className="composer-worktree-row-label">{currentName(entry.path)}</span>
+                  </span>
                   <span className="diff-count-add">{`+${entry.additions}`}</span>
                   <span className="diff-count-del">{`−${entry.deletions}`}</span>
                 </li>

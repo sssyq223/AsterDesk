@@ -2839,6 +2839,12 @@ including new file paths whose parent directories do not exist yet.
   popover with a warning glyph, prefer a still-present checkout as current,
   and mark the current entry missing when no observed checkout remains present.
   Missing entries do not display an old upstream synchronization claim.
+- A touched-checkout row in the second block leads with the worktree name, not a
+  leading bullet: the block heading already separates the row from the current
+  checkout, and a mark column reserved 26px of blank gutter in front of every
+  name. A missing checkout keeps its warning glyph inline with the name so that
+  state stays visible. Both diff counts on the row use the same capsule as the
+  current checkout's counts.
 - Pending session selection hides outgoing evidence. Late responses cannot
   replace another session's display. Ownership is neither a process-global
   path cache nor an authorization grant; no persistence schema changes.

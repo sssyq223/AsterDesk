@@ -610,11 +610,12 @@
   font-size: var(--text-xs-plus);
 }
 
-/* Same shared-track grid as the changes popover: one track set for the list, so
- * the add column lands on one x across rows with and without the separator. */
+/* Three tracks, not four: the row has no mark column any more (see the note in
+ * ComposerWorktreeChip). One track set for the list keeps the add column on one
+ * x across rows with and without a broken glyph. */
 .composer-worktree-list {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) max-content max-content;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
   column-gap: 8px;
   /* Stated here, not inherited: `1lh` resolves against this element's own font
    * size, and inheriting 16px turned the five-row cap into six rows. */
@@ -653,35 +654,32 @@
   padding: 0;
 }
 
-.composer-worktree-mark {
-  grid-column: 1;
-  min-width: 26px;
-  color: var(--ds-text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
-}
-
 .composer-worktree-row-name {
-  grid-column: 2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  grid-column: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
   color: var(--ds-text-primary);
   font-size: var(--text-sm);
 }
 
-.composer-worktree-row > .diff-count-add {
-  grid-column: 3;
-  justify-self: end;
+/* The glyph sits in the flow of the name, so a broken tree keeps its warn mark
+ * where the dot used to be instead of reserving a column for every row. */
+.composer-worktree-row-name.is-broken {
+  color: var(--ds-error);
 }
 
-.composer-worktree-row > .diff-count-del {
-  grid-column: 4;
-  justify-self: end;
+.composer-worktree-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* Same capsule as the current tree's counts in `.composer-worktree-meta`; the
+ * bare coloured numbers made the two blocks read as different components. */
+.composer-worktree-row > .diff-count-add,
+.composer-worktree-row > .diff-count-del,
 .composer-worktree-meta > .diff-count-add,
 .composer-worktree-meta > .diff-count-del {
   display: inline-block;
@@ -692,6 +690,20 @@
   line-height: var(--leading-body);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-wide);
+}
+
+.composer-worktree-row > .diff-count-add {
+  grid-column: 2;
+  justify-self: end;
+  background: var(--ds-diff-add-bg);
+  color: var(--ds-success);
+}
+
+.composer-worktree-row > .diff-count-del {
+  grid-column: 3;
+  justify-self: end;
+  background: var(--ds-diff-del-bg);
+  color: var(--ds-error);
 }
 
 .composer-worktree-meta > .diff-count-add {
