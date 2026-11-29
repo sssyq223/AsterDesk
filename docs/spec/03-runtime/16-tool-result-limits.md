@@ -27,7 +27,8 @@ copy could never be fuller than the excerpt it exists to back.
 | Read / Glob / Grep result (`BUDGET_SEARCH`) | 128 KB, 4000 lines | bound the window + `notice` naming the next step |
 | Bash stdout (`BUDGET_SHELL`) | 96 KB, 4000 lines, head | truncate + marker + spill |
 | Bash stderr (`BUDGET_SHELL_ERR`) | 96 KB, 4000 lines, **tail** | truncate + marker + spill |
-| any single line (`MAX_LINE_CHARS`) | 16,384 chars | clip, count it in `notice` |
+| any single line (`MAX_LINE_CHARS`) | 16,384 chars | clip to a preview, count it in `notice` |
+| clipped line preview (`CLIPPED_LINE_PREVIEW_CHARS`) | 2,000 chars + `[line cut: N chars / M bytes]` | the head of a line that was cut anyway |
 | Read window | 2000 lines default (max 4000), `offset`/`limit`; `totalLines` always reported | paginate; `truncated` only when this window was cut |
 | Grep matches (`headLimit`) | 200 default | stop with `truncated: true` |
 | Glob entries (`limit`) | 100 default, 1000 max | stop with `truncated: true` |
@@ -43,6 +44,16 @@ A clipped line is not a displayed line. `Read` excludes every line it cut at
 minified or generated line must be narrowed into view before it can be edited.
 Clipping therefore bounds context *and* blocks blind edits on the part that was
 cut, instead of only the first.
+
+A line that had to be cut shows only its first `CLIPPED_LINE_PREVIEW_CHARS`
+characters plus a `[line cut: N chars / M bytes]` marker, not the whole line cap.
+Keeping 16,384 characters of each clipped line is what filled a single 128KB
+`Read`: five over-long lines in a 25-line window of a session transcript were
+82KB of the result, for text that identifies a record and nothing a caller can
+use, and the escaping inside a nested JSON record makes each of those characters
+cost more than a character of ordinary source. The preview identifies the line,
+the marker states what is missing, and the `notice` names the cheaper route:
+Grep that line, or project the fields with a script.
 
 Limits are host-enforced. Tool descriptions in `builtin_tool_defs()` carry the
 numbers and the scoping parameters verbatim: a tool that looks incapable of the
@@ -160,7 +171,8 @@ matches. The sidecar emits `filesWithMatches`; host-core also normalizes the
 common `files_with_matches` and `files-with-matches` provider spellings.
 
 `notice` is model-facing prose, not a stable contract: it names the next offset,
-the budget that stopped the scan, or how many lines were clipped. It does not
+the budget that stopped the scan, how many lines were clipped, and that a clipped
+line carries only its preview. It does not
 tell the model to Grep after a successful paged Read. `truncated` and the
 counts are the stable signals. The UI truncated chip follows `truncated`.
 
@@ -190,6 +202,8 @@ counts are the stable signals. The UI truncated chip follows `truncated`.
 - [x] Grep stops at `headLimit` with `truncated: true`
 - [x] Grep and Read clip lines at 16,384 chars, and a clipped line is excluded
   from the `Edit` provenance set
+- [x] a clipped line shows only its 2,000-char preview plus its own size, so a
+  window of giant transcript records stays far below the 128KB budget
 - [x] Read paginates a multi-megabyte file instead of refusing it, reports the
   next offset, and does not set `truncated` when the requested window was filled
 - [x] Read refuses binary content with `TOOL_BINARY_CONTENT`

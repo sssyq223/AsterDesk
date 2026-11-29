@@ -39,6 +39,7 @@ pub struct ReadWindow {
     pub seen_lines: BTreeSet<u32>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn format_read_window(
     display_path: &str,
     file: &NormalizedFile,
@@ -46,6 +47,7 @@ pub fn format_read_window(
     offset: usize,
     limit: usize,
     max_line_chars: usize,
+    clipped_preview_chars: usize,
     max_bytes: usize,
 ) -> ReadWindow {
     let lines = split_lines(&file.text);
@@ -62,8 +64,19 @@ pub fn format_read_window(
     let mut idx = start;
     while idx < total && kept.len() < limit {
         let line_no = idx + 1;
-        let (text, clipped) = clip_chars(&lines[idx], max_line_chars);
-        let rendered = format!("{line_no}:{text}");
+        let line = &lines[idx];
+        // Chars <= bytes, so a line under the cap in bytes is under it in
+        // characters too: the common case stays a single length check.
+        let clipped = line.len() > max_line_chars && line.chars().nth(max_line_chars).is_some();
+        let rendered = if clipped {
+            let preview = clip_chars(line, clipped_preview_chars.min(max_line_chars)).0;
+            format!(
+                "{line_no}:{preview}{}",
+                clipped_marker(line.chars().count(), line.len())
+            )
+        } else {
+            format!("{line_no}:{line}")
+        };
         let size = rendered.len() + usize::from(!kept.is_empty());
         if bytes + size > max_bytes {
             budget_capped = true;
@@ -91,6 +104,14 @@ pub fn format_read_window(
         has_more,
         seen_lines: seen,
     }
+}
+
+/// Inline replacement for the tail of a clipped line.
+///
+/// The preview already identifies the line; the marker only has to say how much
+/// was left out, so a caller knows the rest exists and where to aim next.
+fn clipped_marker(chars: usize, bytes: usize) -> String {
+    format!("… [line cut: {chars} chars / {bytes} bytes]")
 }
 
 fn clip_chars(text: &str, max_chars: usize) -> (String, bool) {

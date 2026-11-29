@@ -523,6 +523,18 @@ pub const SPILL_MAX_BYTES: usize = 512 * 1024;
 /// intact. The byte budget still bounds how many such lines a result can hold.
 pub const MAX_LINE_CHARS: usize = 16_384;
 
+/// How much of a line that was clipped at `MAX_LINE_CHARS` is still shown.
+///
+/// A line past that cap is machine output — a minified bundle, a sourcemap, a
+/// JSONL transcript record — whose head identifies it and whose tail is never
+/// read. Paying 16,384 characters for each of them is how one 25-line `Read` of
+/// a session transcript filled 128KB: five clipped lines were 82KB of the
+/// window, and the escaping inside a nested JSON record then cost more tokens
+/// per character than ordinary source. The preview stays short and each clipped
+/// line reports its own size, so the caller can decide to Grep it or project the
+/// fields it needs with a script instead of buying the rest.
+pub const CLIPPED_LINE_PREVIEW_CHARS: usize = 2_000;
+
 /// Read window when the caller does not ask for one.
 const DEFAULT_READ_LINES: usize = 2000;
 
@@ -1268,6 +1280,7 @@ fn tool_read(
         offset,
         limit,
         MAX_LINE_CHARS,
+        CLIPPED_LINE_PREVIEW_CHARS,
         BUDGET_SEARCH.max_bytes,
     );
     hashline::record_read(
@@ -1300,7 +1313,9 @@ fn tool_read(
     }
     if window.clipped_lines > 0 {
         notes.push(format!(
-            "{} line(s) longer than {MAX_LINE_CHARS} characters were cut",
+            "{} line(s) longer than {MAX_LINE_CHARS} characters were cut to their first \
+             {CLIPPED_LINE_PREVIEW_CHARS} characters; Grep such a line, or project its \
+             fields with a script",
             window.clipped_lines
         ));
     }
@@ -2840,15 +2855,17 @@ pub fn builtin_tool_defs() -> Value {
             "description": format!(
                 "Read a window of an existing regular text file inside the workspace or the session scratch directory. \
                  Read never accepts a directory; activate and use Glob when a directory must be listed or the file name is uncertain. \
-                 Returns at most {} lines ({}KB) starting at `offset`; lines longer than {} characters are cut. \
+                 Returns at most {} lines ({}KB) starting at `offset`; a line longer than {} characters is cut to its first {} characters and marked `[line cut: ...]`. \
                  `content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. \
                  `totalLines` is always reported so you know the file scale upfront. \
                  `truncated` is true only when this window was cut short (budget or a clipped line), not merely because the file continues. \
+                 One line is one record in `.jsonl`/transcript/log files, so a session log costs far more context than its line count suggests: Grep it, or project the fields you need with a script. \
                  For files beyond the default window, Grep to locate the target, then Read the range with offset/limit. \
                  Prefer this over `cat`/`sed`/`head` in Bash.",
                 DEFAULT_READ_LINES,
                 BUDGET_SEARCH.max_bytes / 1024,
-                MAX_LINE_CHARS
+                MAX_LINE_CHARS,
+                CLIPPED_LINE_PREVIEW_CHARS
             ),
             "risk": "low",
             "parameters": {
@@ -3350,13 +3367,70 @@ mod tests {
         let content = result.content["content"].as_str().unwrap();
         let plain = plain_read(content);
         let first_line = plain.lines().next().unwrap();
-        assert_eq!(first_line.chars().count(), MAX_LINE_CHARS);
+        assert!(
+            first_line.starts_with(&"a".repeat(CLIPPED_LINE_PREVIEW_CHARS)),
+            "keeps the head as the preview: {first_line:?}"
+        );
+        assert!(
+            first_line.ends_with(&format!(
+                "[line cut: {} chars / {} bytes]",
+                MAX_LINE_CHARS * 3,
+                MAX_LINE_CHARS * 3
+            )),
+            "the cut line reports its own size: {first_line:?}"
+        );
         assert!(plain.ends_with("\nshort"), "later lines survive: {plain:?}");
         assert!(result.content["notice"]
             .as_str()
             .unwrap()
             .contains(&format!("longer than {MAX_LINE_CHARS} characters")));
         assert_eq!(result.content["truncated"].as_bool(), Some(true));
+    }
+
+    /// A session transcript is one record per line, and a record nests escaped
+    /// JSON. Clipping each giant line at the full 16KB line cap made five of them
+    /// fill the whole 128KB window before one ordinary line got through.
+    #[tokio::test]
+    async fn read_bounds_a_transcript_of_giant_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut body = String::new();
+        for seq in 0..5 {
+            body.push_str(&format!(
+                "{{\"type\":\"message\",\"seq\":{seq},\"content\":\"{}\"}}\n",
+                "x".repeat(200_000)
+            ));
+        }
+        for seq in 0..20 {
+            body.push_str(&format!("{{\"type\":\"note\",\"seq\":{seq}}}\n"));
+        }
+        std::fs::write(dir.path().join("session.jsonl"), &body).unwrap();
+
+        let result = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "session.jsonl", "limit": 25 }),
+            5_000,
+        )
+        .await;
+        assert!(result.ok, "read failed: {:?}", result.content);
+        assert_eq!(result.content["lineCount"].as_u64(), Some(25));
+        assert_eq!(result.content["truncated"].as_bool(), Some(true));
+        let payload = result.content["content"].as_str().unwrap();
+        assert!(
+            payload.len() < 32 * 1024,
+            "five clipped records must not buy the window: {} bytes",
+            payload.len()
+        );
+        let notice = result.content["notice"].as_str().unwrap();
+        assert!(
+            notice.contains("5 line(s) longer than"),
+            "notice counts the clipped records: {notice:?}"
+        );
+        assert!(
+            notice.contains("project its fields with a script"),
+            "notice names the cheaper route: {notice:?}"
+        );
     }
 
     #[tokio::test]
