@@ -8,8 +8,9 @@ describe("assistant management tool policy", () => {
     expect(assistantToolAllowed("AssistantReminder")).toBe(true);
     expect(assistantToolAllowed("AssistantReminder ")).toBe(false);
     expect(assistantToolAllowed("plugin_pi_session_orchestrator_SessionTask")).toBe(true);
+    expect(assistantToolAllowed("Read")).toBe(true);
     for (const name of ["plugin_pi_session_orchestrator_SessionTask ", "plugin_pi_session_orchestrator_Exec", "plugin_evil_SessionTask"]) expect(assistantToolAllowed(name)).toBe(false);
-    for (const name of ["Bash", "Read", "Write", "Edit", "PatchEdit", "ToolSearch", "Skill", "SessionTask", "AssistantStatus ", "assistantstatus", "AssistantDispatch", "plugin_pi_browser_Browser", "mcp_execute", ""]) {
+    for (const name of ["Bash", "Read ", "read", "Glob", "Grep", "Write", "Edit", "PatchEdit", "ToolSearch", "Skill", "SessionTask", "AssistantStatus ", "assistantstatus", "AssistantDispatch", "plugin_pi_browser_Browser", "mcp_execute", ""]) {
       expect(assistantToolAllowed(name)).toBe(false);
     }
   });

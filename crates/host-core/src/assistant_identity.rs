@@ -99,10 +99,14 @@ pub fn require_executor(db: &Database, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Admit the existing collaboration plugin to the normal tool authorization path.
-/// This is not an authorization grant: plugin dispatch and permissions run next.
+/// Admit the existing collaboration plugin and bounded read-only file reading
+/// to the normal tool authorization path. This is not an authorization grant:
+/// external-path prompts, sensitive-path denylists, and plugin permissions still run.
 pub fn require_tool(db: &Database, id: &str, tool_name: &str) -> Result<()> {
-    if tool_name == "plugin_pi_session_orchestrator_SessionTask" {
+    if matches!(
+        tool_name,
+        "plugin_pi_session_orchestrator_SessionTask" | "Read"
+    ) {
         return Ok(());
     }
     require_executor(db, id)
@@ -315,6 +319,39 @@ mod tests {
         .unwrap();
         import_legacy(db.conn(), dir.path()).unwrap();
         assert_roles(&db);
+    }
+
+    #[test]
+    fn assistant_require_tool_allows_collaboration_and_read_only() {
+        let dir = dir();
+        let db = Database::open_in_dir(dir.path()).unwrap();
+        let assistant =
+            crate::sessions::create_session(&db, Some("Assistant".into()), None, None, None, None)
+                .unwrap()
+                .id;
+        register(&db, &assistant).unwrap();
+        assert!(require_tool(
+            &db,
+            &assistant,
+            "plugin_pi_session_orchestrator_SessionTask"
+        )
+        .is_ok());
+        assert!(require_tool(&db, &assistant, "Read").is_ok());
+        for denied in [
+            "Write",
+            "Edit",
+            "Bash",
+            "Glob",
+            "Grep",
+            "Process",
+            "BrowserPreview",
+            "plugin_other_tool",
+        ] {
+            assert!(
+                require_tool(&db, &assistant, denied).is_err(),
+                "{denied} must remain denied for assistant sessions"
+            );
+        }
     }
 
     #[test]

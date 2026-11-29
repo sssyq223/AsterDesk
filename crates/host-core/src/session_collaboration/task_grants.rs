@@ -14,6 +14,45 @@ use uuid::Uuid;
 #[path = "task_grants/worktree.rs"]
 mod worktree;
 
+pub(super) fn same_registered_repository(
+    requested: &std::path::Path,
+    registered: &std::path::Path,
+) -> bool {
+    worktree::same_registered_repository(requested, registered)
+}
+
+/// Canonicalize and authorize a model- or adapter-supplied workspace path against
+/// Host-registered projects and their verified Git worktrees.
+pub(super) fn validate_registered_project_path(db: &Database, path: &str) -> Result<String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err(anyhow!(
+            "INVALID_ARGUMENT: projectPath must be 1..=4096 bytes"
+        ));
+    }
+    if !std::path::Path::new(trimmed).is_absolute() {
+        return Err(anyhow!(
+            "INVALID_ARGUMENT: projectPath must be an absolute path"
+        ));
+    }
+    let resolved = std::fs::canonicalize(trimmed).map_err(|_| {
+        anyhow!("PERMISSION_DENIED: task workspace is not a registered project or verified Git worktree")
+    })?;
+    let canonical = canonical_project_path(&resolved.to_string_lossy())
+        .ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
+    if !resolved.is_dir()
+        || !db.list_projects()?.iter().any(|p| {
+            canonical_project_path(&p.path).as_ref() == Some(&canonical)
+                || worktree::same_registered_repository(&resolved, std::path::Path::new(&p.path))
+        })
+    {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: task workspace is not a registered project or verified Git worktree"
+        ));
+    }
+    Ok(canonical)
+}
+
 pub const SCHEMA: &str = include_str!("task_grants.sql");
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,21 +197,7 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
                 "PERMISSION_DENIED: task project override requires trusted assistant authorization"
             ));
         }
-        let resolved = std::fs::canonicalize(path)?;
-        let canonical = canonical_project_path(&resolved.to_string_lossy())
-            .ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
-        if !resolved.is_dir()
-            || !db.list_projects()?.iter().any(|p| {
-                canonical_project_path(&p.path).as_ref() == Some(&canonical)
-                    || worktree::same_registered_repository(
-                        &resolved,
-                        std::path::Path::new(&p.path),
-                    )
-            })
-        {
-            return Err(anyhow!("PERMISSION_DENIED: task workspace is not a registered project or verified Git worktree"));
-        }
-        canonical
+        validate_registered_project_path(db, path)?
     } else {
         source_project
     };

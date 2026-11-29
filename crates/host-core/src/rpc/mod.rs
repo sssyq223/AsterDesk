@@ -6650,8 +6650,10 @@ mod tests {
         assert_eq!(error["ok"], false);
         for tool in [
             "Bash",
-            "Read",
+            "Glob",
+            "Grep",
             "Write",
+            "Edit",
             "PatchEdit",
             "plugin_evil",
             "memory_execute",
@@ -6664,6 +6666,13 @@ mod tests {
                 "{tool}: {error:?}"
             );
         }
+        // Bounded read-only Read is admitted into normal path/permission checks,
+        // never bypassing external-path prompts or sensitive-path denylists.
+        let read_missing = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"read-call","toolName":"Read","args":{},"mode":"agent"}), tx.clone()).await.unwrap();
+        assert_eq!(
+            read_missing["errorCode"], "INVALID_ARGUMENT",
+            "{read_missing}"
+        );
         handle_request(
             state.clone(),
             "session.configure",

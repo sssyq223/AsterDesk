@@ -1,6 +1,8 @@
 use super::*;
 
 mod pause_outcomes;
+#[path = "project_path_tests.rs"]
+mod project_path_tests;
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
 

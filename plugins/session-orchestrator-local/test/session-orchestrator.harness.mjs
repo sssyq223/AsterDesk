@@ -103,6 +103,7 @@ export function makeHarness({ initialSettings, models } = {}) {
           sessions.set(id, {
             sessionId: id, title: input.title || input.task.slice(0, 80), status: "idle",
             modelKey: input.modelKey,
+            ...(input.projectPath ? { projectPath: input.projectPath } : {}),
             createdBySession: { sessionId: parent.sessionId, title: parent.title },
           });
           return admit(id, input.task, input, "task");

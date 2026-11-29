@@ -2884,8 +2884,20 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
     const requestedPluginSkills = config.pluginSkills ?? [];
-    const current = this.pluginTools.map((t) => t.name).sort().join(",");
-    const next = requestedPluginTools.map((t) => t.name).sort().join(",");
+    const pluginToolFingerprint = (tools: PluginToolDef[]) =>
+      JSON.stringify(
+        [...tools]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((t) => ({
+            name: t.name,
+            description: t.description ?? "",
+            parameters: t.parameters ?? null,
+            risk: t.risk ?? null,
+            planSafeActions: t.planSafeActions ?? null,
+          })),
+      );
+    const current = pluginToolFingerprint(this.pluginTools);
+    const next = pluginToolFingerprint(requestedPluginTools);
     const currentThinkingLevels = [
       ...(this.provider.supportedThinkingLevels ?? ["off"]),
     ]

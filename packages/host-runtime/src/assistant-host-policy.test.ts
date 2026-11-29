@@ -28,7 +28,7 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     expect(f.local).not.toHaveBeenCalled();
   });
 
-  it.each(["Bash","Read","Write","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_execute","AssistantCreate"])(
+  it.each(["Bash","Glob","Grep","Write","Edit","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_execute","AssistantCreate"])(
     "rejects %s before either local or Rust execution", async toolName => {
       const f=fixture();
       const result=await f.request("tools.execute",{sessionId:"assistant",toolName,assistantCoordinator:false,mode:"agent"});
@@ -36,6 +36,15 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
       expect(f.call).not.toHaveBeenCalled(); expect(f.local).not.toHaveBeenCalled();
     },
   );
+  it("forwards bounded read-only Read through normal Rust authorization for the assistant's own session", async () => {
+    const f = fixture();
+    const ok = await f.request("tools.execute", { sessionId: "assistant", toolName: "Read", args: { path: "D:/AsterDesk/README.md" }, mode: "agent" });
+    expect(ok.result.ok).toBe(true);
+    expect(f.call).toHaveBeenCalledOnce();
+    expect(f.local).not.toHaveBeenCalled();
+    const forged = await f.request("tools.execute", { sessionId: "worker", toolName: "Read", args: { path: "D:/AsterDesk/README.md" }, mode: "agent" });
+    expect(forged.error.data.errorCode).toBe("PERMISSION_DENIED");
+  });
   it("keeps runtime-local asktool outside the Host execution allowlist", async () => {
     const f = fixture();
     const result = await f.request("tools.execute", { sessionId: "assistant", toolName: "asktool", args: { questions: [] } });

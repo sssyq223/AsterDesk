@@ -83,6 +83,7 @@ function createActions(runtime) {
     if (args.memoryEnabled !== undefined && typeof args.memoryEnabled !== "boolean") throw taskError("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
     const task = text(args.task, "task", 65_536);
     const title = optionalText(args.title, "title", 80);
+    const projectPath = optionalText(args.projectPath, "projectPath", 4096);
     const options = deliveryOptions(args);
     await runtime.ensureOperation(PREFIX + "spawn", { signal: ctx.signal });
     const requested = optionalText(args.model, "model", 512);
@@ -91,6 +92,7 @@ function createActions(runtime) {
       task,
       ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       ...(title ? { title } : {}),
+      ...(projectPath ? { projectPath } : {}),
       ...(selected.model ? { modelKey: selected.model.key } : {}),
       ...options,
       notifyOnCompletion: options.notifyOnCompletion ?? false,
@@ -113,6 +115,7 @@ function createActions(runtime) {
     // vastsa/PI-Desktop). An empty string means the key was not really
     // provided; only a non-empty value conflicts with the session's model.
     if (args.model !== undefined && args.model !== "") throw taskError("INVALID_ARGUMENT", "send reuses the session's existing model; model is only valid for spawn");
+    if (args.projectPath !== undefined && args.projectPath !== "") throw taskError("INVALID_ARGUMENT", "send reuses the session's existing project; projectPath is only valid for spawn");
     if (args.kind !== undefined && !["task", "message"].includes(args.kind)) {
       throw taskError("INVALID_ARGUMENT", "kind must be task or message");
     }

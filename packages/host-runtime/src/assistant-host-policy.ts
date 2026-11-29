@@ -38,7 +38,7 @@ export async function enforceAssistantHostPolicy(
   if (targetId && targetId !== caller) denied("Assistant requests must stay in their own session");
   if (typeof params.id === "string" && readsHistory && params.id !== caller) denied("Assistant history is session scoped");
   if (method === "tools.execute") {
-    if (targetId !== caller || !["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant management tools only");
+    if (targetId !== caller || !["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "Read", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant management tools only");
     return;
   }
   if (!maintenance.has(method)) denied("Assistant management requests only");

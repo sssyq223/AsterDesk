@@ -441,6 +441,10 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           if (data.delivery !== undefined && (spawn || !["queue", "steer"].includes(String(data.delivery)))) {
             fail("INVALID_ARGUMENT", "delivery is queue or steer and is only supported by send");
           }
+          if (!spawn && data.projectPath !== undefined && data.projectPath !== "") {
+            fail("INVALID_ARGUMENT", "projectPath is only supported by spawn");
+          }
+          const projectPath = spawn && data.projectPath !== "" ? text(data, "projectPath", false) : undefined;
           const memoryEnabled = data.memoryEnabled;
           if (memoryEnabled !== undefined && typeof memoryEnabled !== "boolean") fail("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
           const notify = data.notifyOnCompletion;
@@ -453,7 +457,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
             ...(typeof memoryEnabled === "boolean" ? { memoryEnabled } : {}),
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
             ...(typeof notify === "boolean" ? { notifyOnCompletion: notify } : {}),
-            ...(spawn ? { ...model, title: text(data, "title", false) }
+            ...(spawn ? { ...model, title: text(data, "title", false), ...(projectPath ? { projectPath } : {}) }
               : { sessionId: text(data, "sessionId"), kind: messageKind(data.kind) }),
           });
           checkCurrent(host, input.signal);

@@ -2,9 +2,13 @@
 export const ASSISTANT_MANAGEMENT_TOOLS = ["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"] as const;
 // Runtime-local interaction only: answers never grant execution permission.
 const ASSISTANT_INTERACTION_TOOLS = ["asktool"] as const;
+// Bounded read-only document inspection (plans/specs/docs) before delegating;
+// host permissions, external-path prompts, and sensitive-path denylists still apply.
+const ASSISTANT_READONLY_TOOLS = ["Read"] as const;
 export function assistantToolAllowed(name: string): boolean {
   return (ASSISTANT_MANAGEMENT_TOOLS as readonly string[]).includes(name)
-    || (ASSISTANT_INTERACTION_TOOLS as readonly string[]).includes(name);
+    || (ASSISTANT_INTERACTION_TOOLS as readonly string[]).includes(name)
+    || (ASSISTANT_READONLY_TOOLS as readonly string[]).includes(name);
 }
 export function restrictAssistantTools<T extends { name: string }>(tools: T[], coordinator: boolean): T[] {
   return coordinator ? tools.filter(tool => assistantToolAllowed(tool.name)) : tools;
