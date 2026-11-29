@@ -49,7 +49,9 @@ test("the receipt pill reuses the dispatch-row geometry instead of the tile defa
 });
 
 test("the dispatch row keeps the same geometry the receipt mirrors", () => {
-  assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*border-radius:\s*24px/);
+  // The shared outer pill owns the rounded edge; its action stays flush.
+  assert.match(ruleBody(workLinkStyle, ".assistant-work-pill"), /border-radius:\s*24px/);
+  assert.match(ruleBody(workLinkStyle, ".assistant-work-link"), /border-radius:\s*0/);
   assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*padding:\s*9px 14px/);
   assert.match(workLinkStyle, /\.assistant-work-link \{[^}]*font-size:\s*14px/);
   assert.match(workLinkStyle, /\.assistant-work-title \{[^}]*max-width:\s*340px/);

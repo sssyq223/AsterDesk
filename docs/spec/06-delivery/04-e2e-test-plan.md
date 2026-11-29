@@ -2,6 +2,10 @@
 
 ### Event-driven subagent waits and progress queries
 
+- Start three subagents and suspend through `TaskWait` for only two explicit
+  targets. Verify the runtime status lists all three running children, then
+  drops to two when the unselected child completes; the selected wait remains
+  pending until its requested completion condition is met.
 - Start two subagents and suspend through `TaskWait`. Advance fake time without
   resolving either child; verify no parent model request or polling narration
   occurs. Resolve the second child first and verify that completion wakes the
@@ -2307,6 +2311,59 @@ identify the platform validation still needed.
   `pnpm build:js` (real React/Chromium and production CSS, deterministic command
   fixtures; no provider required). Full provider/session scenario Draft;
   branch runs do not replace post-integration E2E
+
+#### E2E-088c: Session worktree chip follows writes, removal and session switches
+
+- **Preconditions**: Isolated temporary Git repository with a main checkout and
+  two linked worktrees, plus an empty non-Git scratch directory. No live profile,
+  provider or network connection is required.
+- **Steps**: 1) Launch from scratch and write a new, previously nonexistent path
+  in linked tree A. 2) Write in B, then revisit the same file in A. 3) Change only
+  that file's additions/deletions. 4) Remove A using `git worktree remove` and
+  complete a write in B. 5) Remove B while A is present, and separately remove
+  both. 6) Reopen the chip after external deletion with unchanged history.
+  7) Switch sessions with identical paths/counts, hold an old request pending,
+  complete destination selection, and release the old response. 8) Write a
+  workspace-relative project file; include duplicate hints, failed writes,
+  relative external paths and scratch output. Open an untouched scratch session.
+  9) Remount the Composer for the same and a different session after removal,
+  then fill the bounded observation cache and revisit an evicted session.
+  10) Clear the same session's complete history after removal, remount, then
+  write beneath the old path after recreating it as a non-Git directory. Repeat
+  with a merely loading/paged empty range. 11) Reject a refresh after initial
+  success, reopen to retry, and separately fail the first query then change an
+  input to retry. 12) Load a nonempty partial page omitting A, remount, remove
+  both worktrees, and restore the page containing A. Repeat with an empty partial
+  page and a startup directory. Finally load complete nonempty history omitting
+  A before revisiting it.
+- **Expected**: Only successful, anchored file evidence reaches Git lookup.
+  File and Windows path aliases deduplicate; counts and latest-write ordering
+  refresh. Prefer a present tree, retain observed removed trees with warning
+  glyphs and no stale sync claim, and preserve each session's own observations
+  across switches and Composer remounts within the bounded renderer cache.
+  Removed metadata is not guessed for
+  another session. Loading/late responses never show outgoing ownership.
+  Empty scratch has no associated repository. No worktree inventory is shown.
+  A confirmed empty-history reset clears retained ownership; partial/loading
+  history does not. Partial pages retain proven roots without displaying writes
+  absent from that page; returning records recover their removed worktree owner.
+  Complete nonempty history prunes roots whose writes were removed. Failed
+  refreshes keep that scope's known chip retryable; an initial failure never
+  fabricates a repository.
+- **Specs linked**: `04-ux/08-component-spec.md` §11.3.1
+- **Acceptance**: C (session UI), D (workspace), Quality
+- **Milestone**: M2 maintenance
+- **Status**: Automated integration and isolated Chromium component coverage in
+  `apps/desktop/test/session-workspace-evidence.test.mjs`. It calls the production
+  collector and Git service against actual temporary repositories, then mounts
+  the production React chip and summary with explicit IPC-response barriers.
+  Git responses used in the browser are captured before and after real removal;
+  API/session-state boundaries are isolated. Chromium is selected with
+  `ASTERDESK_TEST_BROWSER`; temporary repositories, bundle and profile use
+  `PI_SCRATCH_DIR`. Run from `apps/desktop`:
+  `node --import ./test/helpers/test-env.mjs --test test/session-workspace-evidence.test.mjs`.
+  This does not establish packaged Electron/live-session acceptance or recover
+  metadata already absent before first observation; those remain separate.
 
 #### E2E-089: Composer model menu opens upward and switches model
 
@@ -6034,26 +6091,60 @@ identify the platform validation still needed.
      file in that directory.
   4. Edit the root instruction while the session is idle, then submit a
      follow-up task.
-- **Expected**: The initial runtime receives the root chain. Before the file
-  tool executes, the nested instruction is appended after its root source and
-  therefore takes precedence. In one directory, `AGENTS.override.md` wins over
-  `AGENTS.md`; `CLAUDE.md` and `.claude/CLAUDE.md` are fallback names. The idle
-  follow-up uses changed root content rather than reusing the prior runtime.
-  Empty, unreadable, oversized, and out-of-root instruction files do not block
-  the turn; combined UTF-8 content is capped at 32 KiB. If path-specific
-  resolution exceeds its two-second deadline or the host is unavailable, the
-  file tool continues with the base chain and does not retain a sibling
-  directory's rules. Repeated file tools in the same directory during one
-  prompt reuse one path-resolution claim; the next prompt resolves again so
-  changed instruction files are observed. The resolver uses the session-bound
-  project root passed at runtime launch and does not issue a per-file
-  `session.get` RPC.
-- **Specs linked**: `03-runtime/02-agent-runtime.md`
+- **Expected**: The initial runtime receives the root chain. Nested rules
+  follow root rules and override them on conflicts. `AGENTS.override.md` wins
+  within a directory, with the existing fallback names and 32 KiB limit.
+  The first mutation discovering an unseen chain returns
+  `INSTRUCTIONS_REVIEW_REQUIRED` without executing. The next model request
+  includes the rules, and a retry retains its original arguments and normal
+  execution permissions. Reads cache only the same exact target within one
+  prompt; mutations resolve every time. A resolver timeout or unavailable
+  host permits read fallback to the base chain, but blocks mutations with
+  `INSTRUCTION_PREFLIGHT_UNAVAILABLE`. Sibling rules are never retained as a
+  fallback. The idle follow-up observes changed root content without a
+  per-file `session.get` RPC.
+- **Specs linked**: `03-runtime/02-agent-runtime.md`,
+  `adr/target-path-instruction-preflight.md`
 - **Acceptance**: C (chat/stream), F (persistence)
 - **Milestone**: M5
 - **Status**: Partially automated (`project-instructions.test.ts`,
-  `runtime.test.ts`); full
-  provider/UI journey Draft
+  `runtime.test.ts`, `instruction-guard.test.ts`); full provider/UI journey Draft
+
+#### E2E-AGENTS-003: A projectless session reviews the target repository's rules
+
+- **Preconditions**: A scratch session has a trusted projectless binding. An
+  external repository and sibling Git worktree have different root and nested
+  instruction files. External Read access can be allowed or denied by the host.
+- **Steps**:
+  1. From scratch, target a new absolute file beneath the external repository,
+     including a directory which does not yet exist.
+  2. Attempt Write directly, review its returned instructions, then retry the
+     unchanged arguments in a subsequent model request.
+  3. Target the sibling worktree and repeat, including two targets in one model
+     tool batch; verify each complete chain is reviewed.
+  4. Compact, change an instruction, then attempt another mutation. Repeat in
+     a child agent whose request did not receive the parent's newly found rules.
+  5. Repeat with denied access, an unbound/forged session, a changed session
+     binding, and a rule junction pointing outside the confirmed root.
+  6. Start Bash/Process with a leading literal absolute `cd`, `Set-Location`,
+     or `git -C`. For dynamic scripts, later directory changes, and extra
+     targets, Read an authorized absolute target in each directory first.
+- **Expected**: Global rules retain their order. The host confirms target
+  roots only after permission allows discovery, handles new-file ancestors
+  and regular `.git` worktree markers, and never follows an instruction link
+  outside the confirmed root. The wrong session or a binding changed across
+  resolution cannot receive a chain. Projectless and cleared sessions are
+  distinct. First mutations and recognized shell starts cannot execute before
+  their actor sees the rules. Review does not grant permission or replay any
+  original operation. Scratch without a repository stays global-only.
+  Arbitrary shell code is explicitly outside automatic target inference.
+- **Specs linked**: `03-runtime/02-agent-runtime.md`,
+  `adr/target-path-instruction-preflight.md`
+- **Acceptance**: C (chat/stream), D (workspace), F (session isolation)
+- **Status**: Runtime loop and compact scenarios covered by
+  `instruction-guard.test.ts`; host stdio, external path, deny and junction
+  scenarios covered by `instruction-path-flow.test.ts`; pool lifecycle covered
+  by `session-sidecar-pool.test.ts`. Full provider/UI journey Draft.
 
 #### E2E-AGENTS-002: Global settings and project menus manage instruction files
 
@@ -8770,6 +8861,7 @@ identify the platform validation still needed.
 | C — Conversation & stream | E2E-008, E2E-008d, E2E-008e, E2E-008a, E2E-009, E2E-010, E2E-011, E2E-011a, E2E-011b, E2E-011d, E2E-011e, E2E-011g, E2E-031, E2E-040, E2E-047, E2E-048, E2E-048A, E2E-049, E2E-052, E2E-053, E2E-054, E2E-055, E2E-059, E2E-059a, E2E-060c, E2E-060d, E2E-061, E2E-061a, E2E-062, E2E-064, E2E-065, E2E-068, E2E-071, E2E-073, E2E-074, E2E-075, E2E-081, E2E-083, E2E-084, E2E-086, E2E-087, E2E-088, E2E-088b, E2E-089, E2E-090, E2E-COMPOSER-narrow-controls, E2E-094, E2E-095, E2E-096, E2E-097, E2E-098, E2E-099, E2E-102, E2E-102a, E2E-102b, E2E-102c, E2E-102d, E2E-102g, E2E-106, E2E-109, E2E-111, E2E-114, E2E-116, E2E-117, E2E-118, E2E-119, E2E-120, E2E-121, E2E-218, E2E-259, E2E-219, E2E-AGENTS-001, E2E-142, E2E-144, E2E-145, E2E-146, E2E-146a, E2E-147, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-161, E2E-162, E2E-166, E2E-172, E2E-173, E2E-174, E2E-177, E2E-178, E2E-179, E2E-180, E2E-182, E2E-183, E2E-187, E2E-198, E2E-199, E2E-202, E2E-203, E2E-207, E2E-208, E2E-CHAT-content-width-handles, E2E-250, E2E-102i, E2E-PLUGIN-session-orchestrator-real-workers, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-SUBAGENT-resume-a-settled-delegation |
 | D — Workspace | E2E-012, E2E-013, E2E-022B, E2E-024I, E2E-047, E2E-049, E2E-057, E2E-058, E2E-060, E2E-068, E2E-075, E2E-078, E2E-153, E2E-158, E2E-182, E2E-187, E2E-252 |
 | D — Workspace (project ordering) | E2E-253 |
+| C / D / Quality — Session worktree evidence | E2E-088c |
 | E — Tools & permissions | E2E-008a, E2E-014, E2E-015, E2E-016, E2E-017, E2E-018, E2E-019, E2E-024I, E2E-024K, E2E-040, E2E-049, E2E-074, E2E-093, E2E-097, E2E-099, E2E-100, E2E-101, E2E-102, E2E-102d, E2E-102e, E2E-102g, E2E-103, E2E-105, E2E-106, E2E-107, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-119, E2E-121, E2E-122, E2E-142, E2E-145, E2E-147, E2E-155, E2E-158, E2E-166, E2E-181, E2E-PLUGIN-imported-pi-package-skills |
 | F — Persistence | E2E-020, E2E-021, E2E-021a, E2E-036, E2E-037, E2E-038, E2E-040, E2E-042, E2E-047, E2E-048, E2E-051, E2E-054, E2E-056, E2E-061, E2E-062, E2E-064, E2E-066, E2E-068, E2E-071, E2E-072, E2E-073, E2E-082, E2E-084, E2E-096, E2E-098, E2E-102, E2E-102b, E2E-102c, E2E-102d, E2E-102g, E2E-102i, E2E-103, E2E-AGENTS-001, E2E-061a, E2E-073a, E2E-104, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-112, E2E-118, E2E-119, E2E-120, E2E-121, E2E-123, E2E-142, E2E-146, E2E-146a, E2E-148, E2E-151, E2E-158, E2E-160, E2E-168, E2E-171, E2E-177, E2E-178, E2E-183, E2E-186, E2E-005J, E2E-PLUGIN-session-orchestrator-real-workers |
 | F — Persistence (project ordering) | E2E-251 |

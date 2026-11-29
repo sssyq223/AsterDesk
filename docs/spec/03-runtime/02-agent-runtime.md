@@ -161,9 +161,11 @@ across request dispatch (`starting` is a legacy alias),
 `preparing` after a tool batch and before the next request,
 `compacting` during a context checkpoint, `recovering` during a silent-turn
 re-run, `retrying` during a bounded provider backoff, and `waiting-subagents`
-while the parent waits for delegated work (including each running target's
-latest coarse child action). The renderer keeps the phase scoped to the session
-and clears it when assistant or tool activity starts, or when the turn
+while the parent waits for delegated work. Its count and latest child actions
+include all running delegations in the session, even when `TaskWait` explicitly
+waits for a subset; completion still uses only the selected targets. The renderer
+keeps the phase scoped to the session and clears it when assistant or tool
+activity starts, or when the turn
 terminates. This is observability only; it does not add a second agent loop or
 a completion percentage.
 
@@ -1411,39 +1413,59 @@ behavior. User-authored role overrides are not rewritten by preset updates.
 ### 7.3 Project instruction chain
 
 The Electron main process first resolves the global
-`~/.pi/agent/AGENTS.md`, then project instruction files inside the
-session-bound project root when a runtime starts. For each project directory it
-uses at most one non-empty file in this order: `AGENTS.override.md`, `AGENTS.md`,
-`CLAUDE.md`, then `.claude/CLAUDE.md`. Entries are concatenated from project
-root to the target directory, so the closest file appears last and takes
-precedence. The initial chain targets the project root. Before a `Read`,
-`Write`, `Edit`, or `BrowserPreview` call, the sidecar asks Electron main to
-resolve the target path and replaces the active instruction section with that
-path's complete chain before the tool executes. This keeps rules lazy and
-prevents sibling-directory rules from persisting after the agent moves to a
-different file tree.
+`~/.pi/agent/AGENTS.md`, then the session project's initial chain. For each
+directory it uses at most one non-empty file in this order:
+`AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md`, then `.claude/CLAUDE.md`.
+Entries run from the confirmed root to the target directory; the closest file
+appears last and takes precedence. The combined UTF-8 content is capped at
+32 KiB and sources are labelled under `# Project instructions`.
 
-The session-bound project root is passed with the runtime launch metadata and
-registered by Electron main before each prompt or compaction request. The
-sidecar cannot select a different root. During one prompt, path-resolution
-claims are cached by project root and target directory, so repeated file tools
-in the same directory do not perform another IPC request. Claims are discarded
-at the next prompt, allowing edits and newly created instruction files to take
-effect without a stale cross-message cache.
+Electron main registers a trusted session binding before each prompt or
+compaction request. An explicitly projectless binding is distinct from an
+unregistered or cleared session. The worker supplies only a target path; a
+worker-supplied root or another session's identity cannot choose the scan root.
+The embedding host resolves the existing target or its nearest existing
+ancestor to a canonical path. Targets within the bound project use that root.
+For an external target, including one accessed from a non-project session,
+host-core must first allow external Read access. Only then does the host walk
+the canonical target's ancestors for a `.git` directory or regular worktree
+marker and select that repository's root. Scratch and non-repository targets
+receive global instructions only. Instruction links escaping the confirmed
+root are skipped. Project-group metadata remains tied to the session project.
 
-Path-specific resolution is best-effort and has a 2-second deadline. If the
-resolver or its host RPC is unavailable or exceeds that deadline, the file
-tool continues with the runtime's base/root chain rather than waiting for the
-general host RPC timeout. A failed resolution never leaves a previously
-resolved sibling-directory chain active.
+Before path tools (`Read`, `ReadContext`, `Write`, `Edit`, `PatchEdit`, and
+`BrowserPreview`), the runtime resolves the target chain.
+Read claims are cached by exact target for one prompt. Mutations always
+resolve again so new or edited rules take effect. The active instruction
+section is replaced rather than accumulating unrelated sibling chains.
 
-All discovery stays within the session project root. Empty, unreadable, and
-out-of-root files are skipped. The combined UTF-8 content is capped at 32 KiB
-and source paths are labelled under `# Project instructions`.
-The sidecar never reads workspace instructions directly. A changed root chain
-recreates an idle runtime on its next prompt; nested instructions are resolved
-again when a relevant file tool runs. The resolver's timeout and fallback
-are operational safeguards; they do not emit a separate timing log record.
+Discovering rules while executing a mutation is too late for the model to
+have followed them. If the complete chain was absent from that actor's actual
+model request, the runtime returns `INSTRUCTIONS_REVIEW_REQUIRED` with the
+rules and leaves the original operation unexecuted. The model reviews them
+and retries the original arguments through normal tool permission checks.
+Subagents track their own request visibility; a parent's context does not
+count as a delegate review. After compaction, omitted rule evidence must be
+presented again before execution.
+
+Resolution has a two-second deadline. A failed read preflight falls back to
+the base chain without retaining a sibling's rules. A failed mutation or
+recognized shell preflight returns `INSTRUCTION_PREFLIGHT_UNAVAILABLE` and
+executes nothing. Preflight evaluates permission; it never grants it or
+replays the original operation automatically.
+
+For Bash and Process starts, automatic target discovery deliberately covers
+only a leading literal absolute `cd`, `Set-Location`, or `git -C` directory.
+It is not a shell parser. Dynamic paths, scripts, later directory changes,
+and additional targets require an authorized absolute Read in each target
+directory and review of its rules before starting the command. Commands
+without a recognized target can only validate the currently active chain;
+arbitrary shell programs are outside automatic path-discovery coverage.
+
+A changed root chain recreates an idle runtime on its next prompt. Nested
+instructions are resolved again by the rules above. See
+[Target-path instruction preflight](../../adr/target-path-instruction-preflight.md)
+for the trade-offs and compatibility impact.
 
 Settings provides dedicated management for the fixed global path. The Projects
 view project-list menu provides an `AGENTS.md` editor for its corresponding

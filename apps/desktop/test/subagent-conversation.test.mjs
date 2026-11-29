@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { subagentTranscriptEntries, findSubagentConversation } = await import("../src/lib/subagent-transcript.ts");
+const { subagentTranscriptEntries, findSubagentConversation, subagentProcessStepCount } = await import("../src/lib/subagent-transcript.ts");
 const { subagentRunsEqual } = await import("../src/lib/assistant-turns.ts");
 
 const message = (id, role, content, extra = {}) => ({ id, role, content,
@@ -87,4 +87,33 @@ test("completed progress does not suppress a later failure, but a successful ret
     .map(entry => entry.message.id), ["failed"]);
   const recovered = [...items, { kind: "answer", message: child("final", "one", "Verified final conclusion") }];
   assert.equal(project(recovered).some(entry => entry.kind === "assistant-error"), false);
+});
+
+test("step totals follow actual process tools and progress across resumes, excluding reports and duplicate snapshots", () => {
+  const read = message("read", "tool", "contents", { toolName: "Read", parentToolCallId: "one" });
+  const answer = child("answer", "one", "Final report", { thinking: "Reasoning" });
+  const run = { tasks: [task("one", "Inspect")], items: [
+    { kind: "tool", message: read }, { kind: "thinking", message: answer }, { kind: "answer", message: answer },
+  ] };
+  assert.equal(subagentProcessStepCount(run, false, false), 1);
+  assert.equal(subagentProcessStepCount(run, false, true), 2);
+  const resumed = { tasks: [...run.tasks, task("two", "Continue", "del-one")], items: [...run.items,
+    { kind: "answer", message: child("progress", "two", "Checking") },
+    { kind: "tool", message: { ...read, id: "next-read", parentToolCallId: "two" } },
+    { kind: "answer", message: child("final", "two", "Final answer") },
+  ] };
+  assert.equal(subagentProcessStepCount(resumed, false, false), 3);
+  assert.equal(subagentProcessStepCount(resumed, true, true), 4);
+  assert.equal(subagentProcessStepCount({ items: [{ kind: "answer", message: answer }] }, false, false), 0);
+  assert.equal(subagentProcessStepCount({ items: [] }, true, false), 0);
+});
+
+test("step totals count one running tool receipt through settlement and respect live thinking", () => {
+  const thought = child("thinking", "one", "", { thinking: "Check the file", status: "streaming" });
+  const tool = message("read", "tool", "", { toolName: "Read", toolStatus: "running", parentToolCallId: "one" });
+  const makeRun = items => ({ tasks: [task("one", "Inspect")], items });
+  assert.equal(subagentProcessStepCount(makeRun([{ kind: "thinking", message: thought }]), true, false), 1);
+  assert.equal(subagentProcessStepCount(makeRun([{ kind: "thinking", message: { ...thought, status: "complete" } }]), false, false), 0);
+  assert.equal(subagentProcessStepCount(makeRun([{ kind: "tool", message: tool }]), true, false), 1);
+  assert.equal(subagentProcessStepCount(makeRun([{ kind: "tool", message: { ...tool, toolStatus: "success" } }]), false, false), 1);
 });

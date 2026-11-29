@@ -33,7 +33,7 @@ export class SessionSidecarPool {
   private handlers = new Set<SidecarNotificationHandler>();
   private exitHandlers = new Set<(info: SessionSidecarExit) => void>();
   private bindings = new Map<string, (sidecar: AgentSidecar) => void>();
-  private roots = new Map<string, string>();
+  private roots = new Map<string, string | undefined>();
   private auth = new Map<string, ReadonlyArray<{ providerId: string }>>();
   private configuration: Record<string, unknown> = {};
   private host?: SidecarHostLink;
@@ -90,12 +90,13 @@ export class SessionSidecarPool {
   setProjectInstructionRoot(sessionId: string, projectPath?: string): void {
     const id = sessionId.trim();
     if (!id) return;
-    if (projectPath?.trim()) this.roots.set(id, projectPath.trim());
-    else this.roots.delete(id);
+    this.roots.set(id, projectPath?.trim() || undefined);
     this.workers.get(id)?.transport.setProjectInstructionRoot(id, projectPath);
   }
   clearProjectInstructionRoot(sessionId: string): void {
-    this.setProjectInstructionRoot(sessionId);
+    const id = sessionId.trim();
+    this.roots.delete(id);
+    this.workers.get(id)?.transport.clearProjectInstructionRoot(id);
   }
   setVendorAuthBindings(sessionId: string, bindings: ReadonlyArray<{ providerId: string }>): void {
     const id = sessionId.trim();
@@ -130,7 +131,7 @@ export class SessionSidecarPool {
     this.workers.set(key, worker);
     for (const apply of this.bindings.values()) apply(transport);
     if (key !== null) {
-      transport.setProjectInstructionRoot(key, this.roots.get(key));
+      if (this.roots.has(key)) transport.setProjectInstructionRoot(key, this.roots.get(key));
       transport.setVendorAuthBindings(key, this.auth.get(key) ?? []);
     }
     if (this.host) transport.setHost(this.host);

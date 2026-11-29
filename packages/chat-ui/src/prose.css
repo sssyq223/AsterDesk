@@ -177,6 +177,13 @@
   margin-top: 0.75em;
 }
 
+/* Report wrappers are sometimes emitted as standalone HTML. Only a direct
+   child of details is an interactive disclosure; other summaries are prose. */
+.prose-chat summary:not(details > summary) {
+  display: block;
+  list-style: none;
+}
+
 .prose-chat ul,
 .prose-chat ol {
   margin: 0.65em 0;

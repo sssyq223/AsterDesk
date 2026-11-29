@@ -96,6 +96,13 @@ describe("loadProjectInstructions", () => {
     await expect(loadProjectInstructions(root)).resolves.toBeUndefined();
     await expect(loadProjectInstructions(root, "../outside/file.ts")).resolves.toBeUndefined();
   });
+
+  it("surfaces a real instruction read failure instead of treating rules as absent", async () => {
+    root = await mkdtemp(join(tmpdir(), "asterdesk-instructions-"));
+    await mkdir(join(root, "AGENTS.md"));
+    await writeFile(join(root, "CLAUDE.md"), "Do not silently fall back to these rules.");
+    await expect(loadProjectInstructions(root)).rejects.toMatchObject({ code: "EISDIR" });
+  });
 });
 
 describe("loadInstructionChain", () => {
@@ -122,6 +129,14 @@ describe("loadInstructionChain", () => {
     await expect(loadInstructionChain(root, undefined, globalPath)).resolves.toEqual({
       entries: [{ source: "~/.pi/agent/AGENTS.md", content: "a".repeat(32 * 1024) }],
     });
+  });
+
+  it("surfaces global instruction read failures before loading a project chain", async () => {
+    root = await mkdtemp(join(tmpdir(), "asterdesk-instructions-"));
+    const globalPath = join(root, "global-instructions");
+    await mkdir(globalPath);
+    await writeFile(join(root, "AGENTS.md"), "Project rules.");
+    await expect(loadInstructionChain(root, undefined, globalPath)).rejects.toMatchObject({ code: "EISDIR" });
   });
 });
 

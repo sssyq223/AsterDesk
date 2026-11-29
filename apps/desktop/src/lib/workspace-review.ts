@@ -457,6 +457,8 @@ export function summarizeSessionFileChanges(messages: UiMessage[], workspacePath
       file.additions += change.additions; additions += change.additions;
       file.deletions += change.deletions; deletions += change.deletions;
     }
+    // Keep the latest operation order as well as the accumulated file totals.
+    byPath.delete(key);
     byPath.set(key, file);
   }
   return { files: [...byPath.values()], fileCount: byPath.size, additions, deletions, hasTextChanges, countsIncomplete, hasReview };

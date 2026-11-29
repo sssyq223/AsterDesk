@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
+import { subagentProcessStepCount } from "../../../lib/subagent-transcript";
 import { getToolSummaryKey } from "../../../lib/tool-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
@@ -279,6 +280,10 @@ export const ToolRow = memo(function ToolRow({
   const generatedImages = useMemo(() => generatedToolImages(detailMessage), [detailMessage.toolResult]);
   const outcome =
     variant === "topology" ? subagentOutcome(message, delegationStatuses) : null;
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const delegateSteps = useMemo(() => delegate
+    ? subagentProcessStepCount(delegate, outcome === "running", showThinking) : 0,
+  [delegate, outcome, showThinking]);
   // A bare `running` Task row (no delegation result yet) is still being
   // created: the delegate runtime is spawning and no structured snapshot
   // exists. Show it as starting rather than a generic running state.
@@ -465,9 +470,9 @@ export const ToolRow = memo(function ToolRow({
             {summary ? (
               <span className="subagent-topology-node-summary">{summary}</span>
             ) : null}
-            {delegate?.items.length ? (
+            {delegateSteps > 0 ? (
               <span className="subagent-topology-node-steps">
-                {t("chat.processingSteps", { count: delegate.items.length })}
+                {t("chat.processingSteps", { count: delegateSteps })}
               </span>
             ) : null}
           </span>
@@ -722,6 +727,8 @@ export const SubagentRunRows = memo(function SubagentRunRows({
 }) {
   const { t } = useTranslation();
   const headingId = useId();
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const steps = useMemo(() => subagentProcessStepCount(run, isActive, showThinking), [run, isActive, showThinking]);
   if (run.items.length === 0 && !run.tasks?.length) return null;
   const dock = variant === "dock";
   return (
@@ -745,7 +752,7 @@ export const SubagentRunRows = memo(function SubagentRunRows({
               : t("chat.subagentWorkUnnamed")}
         </span>
         <span className="subagent-run-count">
-          {t("chat.processingSteps", { count: run.items.length })}
+          {t("chat.processingSteps", { count: steps })}
         </span>
       </div>
       <SubagentRunFollow

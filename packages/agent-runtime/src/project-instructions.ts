@@ -1,6 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const INSTRUCTION_FILE_NAMES = [
   "AGENTS.override.md",
@@ -25,13 +25,18 @@ export function globalInstructionPath(): string {
 }
 
 function isWithinRoot(root: string, path: string): boolean {
-  return path === root || path.startsWith(`${root}${sep}`);
+  const pathFromRoot = relative(root, path);
+  return !isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`);
 }
 
 function normalizeStablePath(path: string): string {
   return path.replace(/\\/g, "/");
 }
 
+function missingInstruction(error: unknown): boolean {
+  return !!error && typeof error === "object" && "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
 function limitUtf8(content: string, maxBytes: number): string {
   if (Buffer.byteLength(content, "utf8") <= maxBytes) return content;
   let bytes = 0;
@@ -56,14 +61,15 @@ async function readInstruction(
       const file = join(directory, name);
       const canonicalFile = await realpath(file);
       if (!isWithinRoot(canonicalWorkspaceRoot, canonicalFile)) continue;
-      const content = (await readFile(file, "utf8")).trim();
+      const content = (await readFile(canonicalFile, "utf8")).trim();
       if (!content) continue;
       return {
         source: normalizeStablePath(relative(workspaceRoot, file) || name),
         content: limitUtf8(content, remaining),
       };
-    } catch {
-      // Try the next recognized name or the next directory.
+    } catch (error) {
+      if (!missingInstruction(error)) throw error;
+      // Only absent files permit a fallback; unreadable rules must remain visible.
     }
   }
   return undefined;
@@ -124,7 +130,8 @@ export async function loadInstructionChain(
       entries.push({ source: "~/.pi/agent/AGENTS.md", content: limited });
       remaining -= Buffer.byteLength(limited, "utf8");
     }
-  } catch {
+  } catch (error) {
+    if (!missingInstruction(error)) throw error;
     // A missing global file is an expected first-run state.
   }
   const project = await loadProjectInstructions(

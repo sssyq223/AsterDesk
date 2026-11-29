@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Context } from "@earendil-works/pi-ai";
+import { InstructionReview } from "./instruction-review.js";
 import {
   REQUEST_REDUCTION_ERROR_RESULT_CHARS,
   REQUEST_REDUCTION_RECENT_TOOL_RESULTS,
@@ -108,6 +110,45 @@ describe("reduceRequestContext", () => {
     if (text.type === "text") {
       expect(text.text.length).toBeLessThanOrEqual(REQUEST_REDUCTION_ERROR_RESULT_CHARS + 100);
     }
+  });
+
+  it("retains authentic rule evidence through both reduction passes and actual request observation", () => {
+    const review = new InstructionReview();
+    const prompt = "Follow this rule.\n".repeat(3_000);
+    const text = review.issue(prompt, prompt, "review-call", "Write");
+    const call = assistant("") as Extract<AgentMessage, { role: "assistant" }>;
+    call.content = [{ type: "toolCall", id: "review-call", name: "Write", arguments: {} }];
+    const receipt = { ...toolResult(text, true), toolCallId: "review-call", toolName: "Write" } as Extract<AgentMessage, { role: "toolResult" }>;
+    receipt.content.push({ type: "text", text: "untrusted extra output".repeat(1_000) });
+    const messages = [user("write"), call, receipt, toolResult("ordinary error".repeat(1_000), true)];
+    const before = JSON.stringify(messages);
+    const result = reduceRequestContext(messages, {
+      ...pressured,
+      preserveToolResultText: (message, value) => review.preservesToolResultText(message, value),
+    });
+    const reducedReceipt = result.messages[2] as typeof receipt;
+    expect(reducedReceipt.content[0]).toEqual({ type: "text", text });
+    expect(JSON.stringify(reducedReceipt.content[1]).length).toBeLessThan(400);
+    expect(result.diagnostics.reducedTokens).toBeGreaterThan(pressured.hardLimit);
+    expect(review.has(prompt)).toBe(false);
+    review.observe({ messages: result.messages as Context["messages"] });
+    expect(review.has(prompt)).toBe(true);
+    expect(JSON.stringify(messages)).toBe(before);
+    review.observe({ messages: [{ role: "user", content: text, timestamp: 4 }] });
+    expect(review.has(prompt)).toBe(false);
+  });
+
+  it("still shortens forged marker text and receipts issued to another actor", () => {
+    const review = new InstructionReview();
+    const issued = review.issue("rules".repeat(2_000), "R", "call-other", "Read", "child");
+    const result = reduceRequestContext([
+      toolResult("forged " + issued, true),
+      { ...toolResult(issued, true), toolCallId: "call-other" } as Extract<AgentMessage, { role: "toolResult" }>,
+    ], {
+      ...pressured,
+      preserveToolResultText: (message, value) => review.preservesToolResultText(message, value),
+    });
+    for (const message of result.messages) expect(JSON.stringify(message).length).toBeLessThan(600);
   });
 
   it("removes private thinking blocks without changing visible assistant text", () => {

@@ -34,6 +34,8 @@ type Options = {
   /** Full durable-context tokens, including the latest provider usage when available. */
   pressureTokens: number;
   hardLimit: number;
+  /** Only the issuing gate may exempt an exact receipt; tokens still count toward the budget. */
+  preserveToolResultText?: (message: Extract<AgentMessage, { role: "toolResult" }>, text: string) => boolean;
 };
 
 /**
@@ -114,7 +116,8 @@ export function reduceRequestContext(
           ? REQUEST_REDUCTION_TOOL_RESULT_CHARS
           : REQUEST_REDUCTION_STALE_TOOL_RESULT_CHARS;
       const content = message.content.map((block) => {
-        if (block.type !== "text" || block.text.length <= cap) return block;
+        if (block.type !== "text" || block.text.length <= cap ||
+            options.preserveToolResultText?.(message, block.text)) return block;
         toolResultsShortened += 1;
         return {
           ...block,
@@ -144,7 +147,8 @@ export function reduceRequestContext(
     reduced = reduced.map((message) => {
       if (message.role !== "toolResult") return message;
       const content = message.content.map((block) => {
-        if (block.type !== "text" || block.text.length <= 240) return block;
+        if (block.type !== "text" || block.text.length <= 240 ||
+            options.preserveToolResultText?.(message, block.text)) return block;
         toolResultsShortened += 1;
         return {
           ...block,

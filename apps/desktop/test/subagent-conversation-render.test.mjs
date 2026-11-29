@@ -16,6 +16,7 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
   });
   try {
     const { SubagentTranscript } = await server.ssrLoadModule("/src/features/chat/transcript/SubagentTranscript.tsx");
+    const { ToolRow, SubagentRunRows } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
     const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
     const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
     const { subagentTranscriptEntries } = await server.ssrLoadModule("/src/lib/subagent-transcript.ts");
@@ -46,6 +47,23 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
           createElement(SubagentTranscript, { run, isActive }))));
     };
     initial.settings = { ...settings, showThinking: false };
+    const cardMessage = { ...brief, toolName: "Task", toolStatus: "success",
+      toolResult: { details: { delegationId: "delegate", status: "completed" } } };
+    const renderCard = (run, isActive = false) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+      createElement(ToolRow, { message: cardMessage, delegate: run, variant: "topology",
+        delegationStatuses: new Map([["delegate", isActive ? "running" : "completed"]]) })));
+    const renderInline = (run, isActive = false) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+      createElement(SubagentRunRows, { run, isActive, agentName: "explorer" })));
+    const cardCount = (run, isActive = false) => renderCard(run, isActive)
+      .match(/class="subagent-topology-node-steps">([^<]+)/)?.[1];
+    const assertCounts = (run, expected, isActive = false) => {
+      assert.equal(cardCount(run, isActive), expected ? expected + " 个步骤" : undefined);
+      const inline = renderInline(run, isActive);
+      assert.match(inline, new RegExp('class="subagent-run-count">' + expected + " 个步骤"));
+      const detailCounts = [...render(run, isActive).matchAll(/class="chat-process-steps">(\d+) 个步骤/g)];
+      assert.equal(detailCounts.reduce((sum, match) => sum + Number(match[1]), 0), expected);
+    };
+    assertCounts(run, 2);
     const html = render(run);
     assert.match(html, /class="message-row user"/);
     assert.ok(html.indexOf("First brief") < html.indexOf("Verified"));
@@ -66,12 +84,36 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
     const positions = ["First brief", "Verified", "Second brief", "Second answer"].map(text => continued.indexOf(text));
     assert.ok(positions.every((position, index) => position >= 0 && (!index || position > positions[index - 1])));
 
+    const duplicateAnswer = { ...answer, thinking: "Final reasoning" };
+    const duplicateRun = { tasks: [brief], items: [
+      { kind: "tool", message: read }, { kind: "thinking", message: duplicateAnswer },
+      { kind: "answer", message: duplicateAnswer },
+    ] };
+    assertCounts(duplicateRun, 1);
+    assertCounts({ tasks: [brief], items: [{ kind: "answer", message: answer }] }, 0);
+    const progress = { ...answer, id: "progress", content: "Checking the files" };
+    const progressRun = { tasks: [brief], items: [
+      { kind: "answer", message: progress }, { kind: "tool", message: read },
+    ] };
+    assertCounts(progressRun, 2, true);
+    const withConclusion = { ...progressRun, items: [...progressRun.items, { kind: "answer", message: answer }] };
+    assertCounts(withConclusion, 2, true);
+    assertCounts(withConclusion, 2);
+    const nextTask = { ...brief, id: "resume", toolCallId: "resume", toolArgs: { task: "Continue" } };
+    const resumedRun = { tasks: [brief, nextTask], items: [...run.items,
+      { kind: "tool", message: { ...read, id: "resumed-read", parentToolCallId: "resume" } },
+      { kind: "answer", message: { ...answer, id: "resumed-answer", parentToolCallId: "resume" } },
+    ] };
+    assertCounts(resumedRun, 3);
     const thoughtRun = { tasks: [brief], items: [{ kind: "thinking", message: thought }] };
     assert.doesNotMatch(render(thoughtRun), /Check/);
     const live = { ...thoughtRun, items: [{ kind: "thinking", message: { ...thought, status: "streaming" } }] };
     assert.match(render(live, true), /tool-activity-thinking-inline/);
     assert.match(render(live, true), /Check/);
     initial.settings = { ...settings, showThinking: true };
+    assertCounts(run, 3);
+    assertCounts(duplicateRun, 2);
+    assertCounts(resumedRun, 4);
     assert.match(render(thoughtRun, false, true), /tool-row thinking/);
     assert.match(render(thoughtRun, false, true), /aria-expanded="true"/);
     assert.match(render(live, true), /thinking-prose/);

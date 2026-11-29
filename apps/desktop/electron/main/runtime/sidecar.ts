@@ -328,18 +328,18 @@ export function createSidecarRuntime({
 
   const s = new AgentSidecar((text) => logger.child("agent", text));
   wireSidecar(s);
-  s.setProjectInstructionResolver(async ({ projectPath, path }) => {
+  s.setProjectInstructionResolver(async ({ projectPath, sessionProjectPath, path }) => {
     // The root is registered by Electron main from the host-owned session
     // record. The sidecar can provide a target path, never an arbitrary root.
     const instructions = await loadInstructionChain(projectPath, path);
-    if (!projectPath || !runtimeState.host) return instructions;
+    if (!sessionProjectPath || !runtimeState.host) return instructions;
     try {
       const result = await runtimeState.host.call<{
         context?: {
           roots?: Array<{ path?: string }>;
           instructions?: string;
         } | null;
-      }>("project.group.context", { path: projectPath });
+      }>("project.group.context", { path: sessionProjectPath });
       const roots = result.context?.roots ?? [];
       const rootGuide = roots.length > 1
         ? [

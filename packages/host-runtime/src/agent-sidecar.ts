@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { enforceAssistantHostPolicy, type AssistantSessionResolver } from "./assistant-host-policy.js";
 import { DEFAULT_RPC_TIMEOUT_MS, readNdjsonLines, rpcTimeoutMs } from "@asterdesk/shared";
 import type { ProcessExitHandler, StderrHandler } from "./host-process.js";
+import { appendExternalInstructions, resolveInstructionTarget } from "./instruction-target.js";
 
 // stderr lines kept per sidecar so an unexpected exit can be reported with the
 // process's last words instead of a bare "agent sidecar exited".
@@ -27,8 +28,10 @@ export type LocalToolHandler = (input: {
 export type ProjectInstructionResolver = (input: {
   sessionId: string;
   path: string;
-  /** Project root registered by the embedding host for this session. */
+  /** Host-confirmed target root; may be a different repository or worktree. */
   projectPath?: string;
+  /** Original session binding, for session-scoped group metadata only. */
+  sessionProjectPath?: string;
 }) => Promise<unknown>;
 
 /**
@@ -158,7 +161,8 @@ export class AgentSidecar {
   // The sidecar may request a path, but it never chooses the project root.
   // The embedding host registers this binding from the host-owned session
   // record immediately before starting a runtime turn.
-  private projectInstructionRoots = new Map<string, string>();
+  private projectInstructionRoots = new Map<string, { projectPath?: string }>();
+  private instructionRequests = new Map<string, Set<AbortController>>();
   private systemProxyResolver?: (url: string) => Promise<string>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
@@ -215,6 +219,8 @@ export class AgentSidecar {
   private closeTransport(error: Error) {
     if (this.closed) return;
     this.closed = true;
+    for (const requests of this.instructionRequests.values()) for (const request of requests) request.abort();
+    this.instructionRequests.clear();
     this.unsubscribeHost?.();
     this.unsubscribeHost = null;
     this.unsubscribeHostExit?.();
@@ -319,12 +325,18 @@ export class AgentSidecar {
     const id = sessionId.trim();
     if (!id) return;
     const root = projectPath?.trim();
-    if (root) this.projectInstructionRoots.set(id, root);
-    else this.projectInstructionRoots.delete(id);
+    this.cancelInstructionRequests(id);
+    this.projectInstructionRoots.set(id, { projectPath: root || undefined });
   }
 
   clearProjectInstructionRoot(sessionId: string): void {
+    this.cancelInstructionRequests(sessionId.trim());
     this.projectInstructionRoots.delete(sessionId.trim());
+  }
+
+  private cancelInstructionRequests(sessionId: string): void {
+    for (const request of this.instructionRequests.get(sessionId) ?? []) request.abort();
+    this.instructionRequests.delete(sessionId);
   }
 
   setSystemProxyResolver(resolve: (url: string) => Promise<string>): void {
@@ -525,14 +537,39 @@ export class AgentSidecar {
             throw new Error("project instruction resolver unavailable");
           }
           const sessionId = String(params.sessionId ?? "");
-          const result = await this.projectInstructionResolver({
-            sessionId,
-            path: String(params.path ?? ""),
-            projectPath: this.projectInstructionRoots.get(sessionId),
-          });
-          this.writeToChild(
-            JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
-          );
+          const binding = this.projectInstructionRoots.get(sessionId);
+          if (!binding) throw new Error("INSTRUCTION_SESSION_UNBOUND");
+          const host = this.host;
+          const request = new AbortController();
+          const requests = this.instructionRequests.get(sessionId) ?? new Set<AbortController>();
+          requests.add(request);
+          this.instructionRequests.set(sessionId, requests);
+          const assertCurrent = () => {
+            if (request.signal.aborted || this.closed || this.host !== host || this.projectInstructionRoots.get(sessionId) !== binding) {
+              throw new Error("INSTRUCTION_SESSION_CHANGED");
+            }
+          };
+          try {
+            const { externalInstructions, ...target } = await resolveInstructionTarget(
+              host, sessionId, binding.projectPath, String(params.path ?? ""), assertCurrent, request.signal,
+            );
+            assertCurrent();
+            const base = await this.projectInstructionResolver({
+              sessionId,
+              ...target,
+              sessionProjectPath: binding.projectPath,
+            });
+            assertCurrent();
+            const result = externalInstructions === undefined ? base : appendExternalInstructions(base, externalInstructions);
+            this.writeToChild(
+              JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
+            );
+          } finally {
+            requests.delete(request);
+            if (requests.size === 0 && this.instructionRequests.get(sessionId) === requests) {
+              this.instructionRequests.delete(sessionId);
+            }
+          }
           return;
         }
         if (method === "provider.resolveAuth") {
@@ -648,6 +685,10 @@ export class AgentSidecar {
 
   async call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
     if (this.closed) throw new Error("agent sidecar is unavailable");
+    if (method === "agent.abort" || method === "agent.disposeSession") {
+      const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
+      if (typeof sessionId === "string") this.cancelInstructionRequests(sessionId);
+    }
     const id = randomUUID();
     const timeoutMs = rpcTimeoutMs(method, params);
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";

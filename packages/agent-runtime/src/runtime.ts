@@ -64,6 +64,7 @@ import {
 import { generateImages, getImageModel } from "@earendil-works/pi-ai/compat";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
+  DEFAULT_RPC_TIMEOUT_MS,
   ErrorCodes,
   OAUTH_AUTH_KIND,
   PROVIDER_RETRY_DELAY_MS,
@@ -195,6 +196,9 @@ import {
 import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
+import { InstructionReview, waitForInstructionResolution } from "./instruction-review.js";
+import { instructionFileTargets } from "./instruction-file-targets.js";
+import { instructionShellTarget, SHELL_INSTRUCTION_TARGET_GUIDANCE } from "./instruction-shell-target.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
 import {
   pluginSkillsPrompt,
@@ -898,7 +902,7 @@ function stripCompactionFallbackNotice(
   return carried;
 }
 /** Path-scoped rules are best-effort and must not stall a file tool turn. */
-export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = 2_000;
+export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = DEFAULT_RPC_TIMEOUT_MS;
 const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
   "Read",
   "ReadContext",
@@ -1005,11 +1009,6 @@ type PathInstructionResolution = {
   fallback: boolean;
 };
 
-function pathInstructionScope(path: string): string {
-  const normalized = path.replaceAll("\\", "/");
-  const slash = normalized.lastIndexOf("/");
-  return slash >= 0 ? normalized.slice(0, slash) || "/" : ".";
-}
 
 /**
  * Appended for one automatic re-run after a turn that produced nothing the
@@ -2063,7 +2062,7 @@ export class DesktopAgentRuntime {
   private runCancelled = false;
   /**
    * Permission scope of the delegate currently executing one tool call,
-   * keyed by tool call id (ADR 0089). The host reads it on `tools.execute` and
+   * keyed by actor and tool call id (ADR 0089). The host reads it on `tools.execute` and
    * resolves the delegate's permission under it instead of the session mode.
    */
   private delegatePermissionScopes = new Map<string, SubagentPermission>();
@@ -2081,8 +2080,10 @@ export class DesktopAgentRuntime {
   private commandShell: CommandShellOption;
   private baseProjectInstructions?: ProjectInstructions;
   private projectInstructions?: ProjectInstructions;
+  private instructionReview = new InstructionReview();
+  private instructionWaits = new Set<AbortController>();
   private projectMemory?: string;
-  /** Per-prompt claims prevent repeated path-resolution RPCs for one directory. */
+  /** Per-prompt read claims are exact-target scoped; mutations always revalidate. */
   private pathInstructionClaims = new Map<
     string,
     Promise<PathInstructionResolution>
@@ -2302,6 +2303,7 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.host = opts.host;
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
+      for (const wait of this.instructionWaits) wait.abort();
       this.cleanupActiveToolProgress();
     });
     this.streamSink = createStreamCoalescer(opts.onEvent);
@@ -2373,6 +2375,7 @@ export class DesktopAgentRuntime {
           `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
           // Shell dialect and scratch variable are selected by host-core.
           commandShellGuidance(this.commandShell, this.scratchDir),
+          SHELL_INSTRUCTION_TARGET_GUIDANCE,
           fileLocationGuidance(this.scratchDir),
           // Plugin skills (D174): the catalog rides in the base prompt so a
           // path-scoped instruction reload never drops it, and it stays ahead of
@@ -2397,6 +2400,7 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
+        this.instructionReview.observe(context, undefined, projectInstructionsPrompt(this.projectInstructions));
         // Retries of this transport keep its context generation, even if a
         // checkpoint is installed while the response is in flight.
         this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
@@ -2699,9 +2703,10 @@ export class DesktopAgentRuntime {
    */
   private resolveOwnToolOutcome({
     toolCall,
-  }: AfterToolCallContext): AfterToolCallResult | undefined {
-    const terminate = this.terminatingToolCalls.delete(toolCall.id);
-    const failed = this.failedHostToolCalls.delete(toolCall.id);
+  }: AfterToolCallContext, owner?: string): AfterToolCallResult | undefined {
+    const key = owner === undefined ? toolCall.id : owner + "\u0000" + toolCall.id;
+    const terminate = this.terminatingToolCalls.delete(key);
+    const failed = this.failedHostToolCalls.delete(key);
     if (!failed) return terminate ? { terminate: true } : undefined;
     return {
       isError: true,
@@ -3261,6 +3266,7 @@ export class DesktopAgentRuntime {
     behaviorMode: AgentBehaviorMode = this.behaviorMode,
     bashScope: "root" | "delegate" = "root",
     researchOnly = false,
+    instructionOwner?: string,
   ): AgentTool[] {
     // Shared location/workflow rules live in tool-guidance; descriptions keep
     // each tool's purpose and result contract alongside its parameter schema.
@@ -3588,12 +3594,23 @@ export class DesktopAgentRuntime {
         onUpdate,
       ) => {
         if (this.assistantCoordinator && !assistantToolAllowed(toolName)) throw new Error("PERMISSION_DENIED: assistant management tools only");
-        await this.loadPathInstructions(toolName, params);
+        const outcomeKey = instructionOwner === undefined ? toolCallId : instructionOwner + "\u0000" + toolCallId;
+        const preflight = await this.loadPathInstructions(toolName, params, instructionOwner, signal);
+        if (preflight) {
+          this.failedHostToolCalls.add(outcomeKey);
+          return {
+            content: [{ type: "text", text: preflight.prompt
+              ? this.instructionReview.issue(preflight.text, preflight.prompt, toolCallId, toolName, instructionOwner)
+              : preflight.text }],
+            details: { errorCode: preflight.errorCode },
+            isError: true,
+          };
+        }
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
         const hostParams = hostCall.args;
         const isBash = hostToolName === "Bash";
-        const managedBash = isBash && !this.delegateToolCalls.has(toolCallId);
+        const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;
         if (isBash) {
           if (commandAction !== undefined) {
@@ -3737,8 +3754,8 @@ export class DesktopAgentRuntime {
               // A delegate's tool call carries its definition's permission
               // scope (ADR 0089); the host resolves the call under that scope
               // instead of the session mode. Parent calls never carry it.
-              ...(this.delegatePermissionScopes.has(toolCallId)
-                ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
+              ...(this.delegatePermissionScopes.has(outcomeKey)
+                ? { permissionScope: this.delegatePermissionScopes.get(outcomeKey) }
                 : {}),
             });
           if (managedBash) {
@@ -3765,7 +3782,7 @@ export class DesktopAgentRuntime {
           executionFailed = true;
           executionError = error;
         } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
+          this.delegatePermissionScopes.delete(outcomeKey);
           cleanup(true);
         }
         if (abortPromise) await abortPromise;
@@ -3842,7 +3859,7 @@ export class DesktopAgentRuntime {
           }
         }
         if (terminateAfterMutationFailure) {
-          this.terminatingToolCalls.add(toolCallId);
+          this.terminatingToolCalls.add(outcomeKey);
           // The loop stops after this batch, so nothing downstream would
           // explain why. Hold the reason for agent_end to turn into a visible
           // row instead of a turn that just ends.
@@ -3895,7 +3912,7 @@ export class DesktopAgentRuntime {
         } else {
           text = JSON.stringify(rawContent, null, 2);
         }
-        if (!result.ok) this.failedHostToolCalls.add(toolCallId);
+        if (!result.ok) this.failedHostToolCalls.add(outcomeKey);
         return {
           content: [{ type: "text", text }, ...imageBlocks],
           details,
@@ -4516,9 +4533,9 @@ export class DesktopAgentRuntime {
 
   /** Build a delegate catalog using its own safe/fast choreography. This keeps
    * inherited tools aligned even when the parent and child use different modes. */
-  private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan"): Map<string, AgentTool> {
+  private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan", instructionOwner?: string): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly).map((tool) => [
+      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly, instructionOwner).map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),
@@ -4726,7 +4743,7 @@ export class DesktopAgentRuntime {
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
     if (editing) blocks.push(editing);
-    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools));
+    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools), SHELL_INSTRUCTION_TARGET_GUIDANCE);
     if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
       const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
@@ -5056,12 +5073,8 @@ export class DesktopAgentRuntime {
         }
         const researchOnly = this.mode === "plan";
         if (researchOnly) definition = planResearchDefinition(definition);
-        const delegateCatalog = this.subagentToolCatalog(definition, researchOnly);
         const declaredToolNames = this.resolvedSubagentToolNames(definition, researchOnly);
-        const tools = declaredToolNames
-          .map((name) => delegateCatalog.get(name))
-          .filter((tool): tool is AgentTool => tool !== undefined);
-        if (tools.length === 0) {
+        if (declaredToolNames.length === 0) {
           return this.subagentToolError(
             toolCallId,
             `The ${definition.name} subagent declares no tool available in this session.`,
@@ -5172,7 +5185,11 @@ export class DesktopAgentRuntime {
         };
         this.delegations.set(delegationId, record);
         const availableToolNames = new Set(declaredToolNames);
-        const scopedTools = this.scopeDelegateTools(tools, definition, researchOnly).map((tool) =>
+        // Each actor owns a catalog whose closures capture its stable chain identity.
+        const ownedCatalog = this.subagentToolCatalog(definition, researchOnly, chain.delegateSessionId);
+        const ownedTools = declaredToolNames.map((name) => ownedCatalog.get(name)).filter((tool): tool is AgentTool => tool !== undefined);
+        const delegateInstructions = projectInstructionsPrompt(this.projectInstructions);
+        const scopedTools = this.scopeDelegateTools(ownedTools, definition, researchOnly, chain.delegateSessionId).map((tool) =>
           tool.name === "Bash"
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
             : tool,
@@ -5211,7 +5228,8 @@ export class DesktopAgentRuntime {
           },
           // A host failure inside a delegate reaches its tool-error channel
           // through the same bookkeeping the parent uses.
-          resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context),
+          resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context, chain.delegateSessionId),
+          onModelContext: (context) => this.instructionReview.observe(context, chain.delegateSessionId, delegateInstructions),
           signal: abortSignal,
           // A resumed run replays its chain before this turn's `task` (ADR 0276).
           ...(initialMessages ? { initialMessages } : {}),
@@ -5278,12 +5296,13 @@ export class DesktopAgentRuntime {
   }
 
   /** Wrap a delegate's tools so each call carries the definition's permission
-   * scope to host-core (ADR 0089). Keyed by tool call id, so concurrent
-   * delegates with different scopes never cross over. */
+   * scope to host-core (ADR 0089). Actor-qualified keys keep equal provider
+   * call ids from sharing either permissions or instruction visibility. */
   private scopeDelegateTools(
     tools: AgentTool[],
     definition: SubagentDefinition,
     researchOnly = this.mode === "plan",
+    instructionOwner?: string,
   ): AgentTool[] {
     return tools.map((tool) => ({
       ...tool,
@@ -5296,11 +5315,12 @@ export class DesktopAgentRuntime {
         const scope = researchOnly || this.mode !== "agent"
           ? DEFAULT_SUBAGENT_PERMISSION
           : definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
-        if (scope !== DEFAULT_SUBAGENT_PERMISSION) this.delegatePermissionScopes.set(toolCallId, scope);
+        const key = instructionOwner === undefined ? toolCallId : instructionOwner + "\u0000" + toolCallId;
+        if (scope !== DEFAULT_SUBAGENT_PERMISSION) this.delegatePermissionScopes.set(key, scope);
         try {
           return await tool.execute(toolCallId, args, signal, onUpdate);
         } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
+          this.delegatePermissionScopes.delete(key);
         }
       },
     }));
@@ -5328,6 +5348,12 @@ export class DesktopAgentRuntime {
       this.delegateToolCalls.delete(toolCallId);
     }
     record.pendingToolCallIds = undefined;
+    const ownerPrefix = record.delegateSessionId + "\u0000";
+    for (const key of this.delegatePermissionScopes.keys()) if (key.startsWith(ownerPrefix)) this.delegatePermissionScopes.delete(key);
+    for (const key of this.failedHostToolCalls) if (key.startsWith(ownerPrefix)) this.failedHostToolCalls.delete(key);
+    for (const key of this.terminatingToolCalls) if (key.startsWith(ownerPrefix)) this.terminatingToolCalls.delete(key);
+    for (const key of this.pathInstructionClaims.keys()) if (key.startsWith(ownerPrefix)) this.pathInstructionClaims.delete(key);
+    this.instructionReview.forgetVisible(record.delegateSessionId);
     this.publishDelegationSettlement(record);
     record.resolveCompletion();
     this.refreshDelegationWait();
@@ -5551,7 +5577,9 @@ export class DesktopAgentRuntime {
       this.agentActivity?.phase === "waiting-subagents"
         ? this.agentActivity.since
         : Date.now();
-    this.setAgentActivity(waitingSubagentsActivity(targets, since));
+    this.setAgentActivity(
+      waitingSubagentsActivity([...this.delegations.values()], since),
+    );
   }
 
   private refreshDelegationWait(): void {
@@ -5567,7 +5595,7 @@ export class DesktopAgentRuntime {
     if (running.length === 0) return;
     this.setAgentActivity(
       waitingSubagentsActivity(
-        this.delegationWaitTargets,
+        [...this.delegations.values()],
         this.agentActivity.since,
       ),
     );
@@ -6319,17 +6347,34 @@ export class DesktopAgentRuntime {
   private async loadPathInstructions(
     toolName: string,
     params: unknown,
-  ): Promise<void> {
-    if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(toolName)) {
-      return undefined;
+    instructionOwner?: string,
+    signal?: AbortSignal,
+  ): Promise<{ errorCode: string; text: string; prompt?: string } | undefined> {
+    const targets = instructionFileTargets(toolName, params);
+    if (!targets.length) return this.loadSinglePathInstructions(toolName, params, instructionOwner, signal);
+    for (const path of targets) {
+      const result = await this.loadSinglePathInstructions(toolName, { ...(params as Record<string, unknown>), path }, instructionOwner, signal);
+      if (result) return result;
     }
-    const path = isRecord(params) && typeof params.path === "string"
-      ? params.path.trim()
-      : "";
-    if (!path) return undefined;
+    return undefined;
+  }
 
-    const key = `${this.projectPath ?? ""}\u0000${pathInstructionScope(path)}`;
-    let resolution = this.pathInstructionClaims.get(key);
+  private async loadSinglePathInstructions(
+    toolName: string,
+    params: unknown,
+    instructionOwner?: string,
+    signal?: AbortSignal,
+  ): Promise<{ errorCode: string; text: string; prompt?: string } | undefined> {
+    const shellStart = isRecord(params) && typeof params.command === "string" &&
+      ((toolName === "Bash" && params.action === undefined) || (toolName === "Process" && params.action === "start"));
+    if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(toolName) && !shellStart) return undefined;
+    const shellPath = shellStart ? instructionShellTarget(params.command as string, this.commandShell.dialect) : undefined;
+    const path = shellStart ? shellPath : isRecord(params) && typeof params.path === "string" ? params.path : undefined;
+    if (!path?.trim()) return shellStart ? this.reviewPathInstructions(this.projectInstructions, instructionOwner) : undefined;
+
+    const key = `${instructionOwner ?? "parent"}\u0000${this.projectPath ?? ""}\u0000${path}`;
+    const cacheable = !PATH_MUTATING_TOOLS.has(toolName) && !shellStart;
+    let resolution = cacheable ? this.pathInstructionClaims.get(key) : undefined;
     if (!resolution) {
       resolution = this.host
         .call<ProjectInstructions | undefined>(
@@ -6341,22 +6386,65 @@ export class DesktopAgentRuntime {
           },
           PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS,
         )
-        .then((instructions) => ({ instructions, fallback: false }))
+        .then((instructions) => {
+          if (instructions !== undefined && (!isRecord(instructions) || !Array.isArray(instructions.entries) ||
+              instructions.entries.some((entry: unknown) => !isRecord(entry) || typeof entry.source !== "string" || typeof entry.content !== "string"))) {
+            throw new Error("Invalid instruction resolution");
+          }
+          return { instructions, fallback: false };
+        })
         .catch(() => ({
           // Path-scoped rules are best-effort. Do not carry a sibling path's
           // rules into this tool call when the resolver or host is unavailable.
           instructions: undefined,
           fallback: true,
         }));
-      this.pathInstructionClaims.set(key, resolution);
+      if (cacheable) this.pathInstructionClaims.set(key, resolution);
     }
-    const resolved = await resolution;
+    const wait = new AbortController();
+    this.instructionWaits.add(wait);
+    const cancellation = signal ? AbortSignal.any([signal, wait.signal]) : wait.signal;
+    let resolved: PathInstructionResolution;
+    try {
+      resolved = await waitForInstructionResolution(resolution, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, cancellation);
+      if (cancellation.aborted || this.disposed) throw new Error("Instruction preflight cancelled");
+    } catch {
+      if (this.pathInstructionClaims.get(key) === resolution) this.pathInstructionClaims.delete(key);
+      return {
+        errorCode: "INSTRUCTION_PREFLIGHT_UNAVAILABLE",
+        text: "Instruction preflight was cancelled or exceeded its host deadline; this operation was not executed. Retry the original call after restoring host access. Execution permissions are unchanged.",
+      };
+    } finally {
+      this.instructionWaits.delete(wait);
+    }
     // Rules are scoped to the file currently being accessed. Rebuild the
     // complete chain so sibling-directory rules never leak into one another
     // and edits to an existing instruction file take effect immediately.
-    this.applyProjectInstructions(
-      resolved.fallback ? this.baseProjectInstructions : resolved.instructions,
-    );
+    const instructions = resolved.fallback ? this.baseProjectInstructions : resolved.instructions;
+    this.applyProjectInstructions(instructions);
+    if (!PATH_MUTATING_TOOLS.has(toolName) && !shellStart) return undefined;
+    if (resolved.fallback) {
+      return {
+        errorCode: "INSTRUCTION_PREFLIGHT_UNAVAILABLE",
+        text: "Instruction preflight failed; this operation was not executed. Restore the host resolver or obtain host-authorized external Read access, then retry the original call. Tool execution permissions are unchanged.",
+      };
+    }
+    return this.reviewPathInstructions(instructions, instructionOwner);
+  }
+
+  private reviewPathInstructions(
+    instructions: ProjectInstructions | undefined,
+    instructionOwner?: string,
+  ): { errorCode: string; text: string; prompt?: string } | undefined {
+    const prompt = projectInstructionsPrompt(instructions);
+    if (prompt && !this.instructionReview.has(prompt, instructionOwner)) {
+      return {
+        errorCode: "INSTRUCTIONS_REVIEW_REQUIRED",
+        prompt,
+        text: `This operation was not executed. Review the newly discovered instructions below before retrying the original tool call with its original arguments. Execution still requires the normal host permission checks.\n\n${prompt}`,
+      };
+    }
+    return undefined;
   }
 
   private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
@@ -7431,6 +7519,7 @@ export class DesktopAgentRuntime {
     const reduced = reduceRequestContext(messages, {
       pressureTokens: budget.tokens,
       hardLimit: budget.hardLimit,
+      preserveToolResultText: (message, text) => this.instructionReview.preservesToolResultText(message, text),
     });
     const converted = (values: AgentMessage[]) => alignRetainedReasoningIdentity(
       convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
@@ -8103,6 +8192,7 @@ export class DesktopAgentRuntime {
 
     this.compactionPresentation.complete();
     this.activeCompaction = checkpoint;
+    this.instructionReview.forgetVisible();
     // Hold the occupancy the composer was already showing. `awaiting` means the
     // working set was just replaced, so the new ledger is small and the next
     // provider confirmation has not arrived; keeping the durable pre-compaction
@@ -10107,6 +10197,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    for (const wait of this.instructionWaits) wait.abort();
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
     this.resolvePendingAskTools();
@@ -10272,6 +10363,9 @@ export class DesktopAgentRuntime {
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();
     this.delegateToolCalls.clear();
+    this.instructionReview.clear();
+    for (const wait of this.instructionWaits) wait.abort();
+    this.instructionWaits.clear();
     this.appendedDelegationRowIds.clear();
     this.gracefulStopRequested = false;
     this.hostCloseUnsubscribe?.();

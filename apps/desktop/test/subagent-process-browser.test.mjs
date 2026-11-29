@@ -29,6 +29,7 @@ import {flushSync} from ${modulePath(require.resolve('react-dom'))};
 import {createInstance} from ${modulePath(require.resolve('i18next'))};
 import {I18nextProvider} from ${modulePath(require.resolve('react-i18next'))};
 import {SubagentTranscript} from ${modulePath(join(root, 'src/features/chat/transcript/SubagentTranscript.tsx'))};
+import {ToolRow} from ${modulePath(join(root, 'src/features/chat/transcript/ToolRow.tsx'))};
 import {useAppStore} from ${modulePath(join(root, 'src/stores/app-store.ts'))};
 import {api} from ${modulePath(join(root, 'src/lib/api.ts'))};
 import {zhCN} from ${modulePath(join(root, '../../packages/i18n/src/locales/zh-CN/index.ts'))};
@@ -37,6 +38,7 @@ const checks=[],samples=[];
 const check=(ok,message)=>{if(!ok)throw Error(message);checks.push(message)};
 const frame=()=>new Promise(requestAnimationFrame);
 const root=createRoot(document.getElementById('root'));
+const cardRoot=createRoot(document.getElementById('card'));
 const row=(id,role,content,second=0,extra={})=>({id,role,content,status:'complete',
   createdAt:new Date(Date.parse('2026-11-13T00:00:00Z')+second*1000).toISOString(),parentToolCallId:'call',...extra});
 const path='C:/workspace/'+'long-directory-name/'.repeat(18)+'report.md';
@@ -56,13 +58,23 @@ const answer=row('answer','assistant',conclusion,13,{responseDurationMs:2000});
 let run,active;
 const render=(messages,isActive=false,tasks=[brief])=>{
  run={tasks,items:messages.map(message=>({kind:message.role==='tool'?'tool':'answer',message}))};active=isActive;
- flushSync(()=>root.render(<I18nextProvider i18n={i18n}><SubagentTranscript run={run} isActive={active}/></I18nextProvider>));
+ flushSync(()=>{
+  root.render(<I18nextProvider i18n={i18n}><SubagentTranscript run={run} isActive={active}/></I18nextProvider>);
+  const message={...brief,toolName:'Task',toolStatus:'success',toolResult:{details:{delegationId:'delegate',status:active?'running':'completed'}}};
+  cardRoot.render(<I18nextProvider i18n={i18n}><ToolRow message={message} delegate={run} variant="topology"/></I18nextProvider>);
+ });
 };
 const header=()=>document.querySelector('.turn-process > .tool-activity-header');
 const processBody=()=>document.querySelector('.turn-process-body');
 const dock=()=>document.querySelector('.subagent-panel-scroll');
 const visibleText=()=>document.getElementById('root').innerText;
 const toggle=()=>flushSync(()=>header().click());
+const checkCounts=expected=>{
+ const card=document.querySelector('.subagent-topology-node-steps');
+ check(card?.textContent===(expected?expected+' 个步骤':undefined),'card reflects '+expected+' actual process steps');
+ const detail=[...document.querySelectorAll('#root .chat-process-steps')].reduce((sum,element)=>sum+Number(element.textContent.match(/\d+/)?.[0]??0),0);
+ check(detail===expected,'detail process totals match card: '+detail+'/'+expected);
+};
 const rect=e=>e.getBoundingClientRect();
 const i18n=createInstance();
 window.resultPromise=(async()=>{
@@ -101,12 +113,14 @@ window.resultPromise=(async()=>{
  check(briefPreview().textContent===longText,'collapse preserves the complete delegate task');
  render([progress,...tools],true);await frame();await frame();
  check(header().innerText.includes('4 个步骤'),'live aggregate steps include progress and tools');
+ checkCounts(4);
  check(visibleText().includes('中间进展'),'live progress stays visible');
  render([progress,...tools,{...answer,status:'streaming'}],true);await frame();
  check(document.querySelector('[data-message-id="answer"]')?.closest('.turn-process')===null,'streamed answer stays outside process');
  render([progress,...tools,answer]);await frame();await frame();
  check(header().innerText.includes('用时15秒'),'settled clock uses request and response timestamps');
  check(header().innerText.includes('4 个步骤'),'settled steps remain stable');
+ checkCounts(4);
  check(header().getAttribute('aria-expanded')==='false','completion defaults to collapsed');
  check(!visibleText().includes('中间进展'),'completed progress is hidden');
  check([...processBody().querySelectorAll('.tool-activity-group')].every(element=>!element.checkVisibility()),'completed tools are hidden');
@@ -162,6 +176,7 @@ window.resultPromise=(async()=>{
  const resumed={...answer,id:'resumed-answer',parentToolCallId:'resume',createdAt:'2026-11-13T00:01:05Z',content:'继续后的最终结论'};
  render([progress,...tools,answer,resumed],false,[brief,second]);await frame();
  check(document.querySelectorAll('.message-row.user').length===2,'resume preserves both briefs');
+ checkCounts(4);
  check(document.querySelectorAll('[data-message-id="answer"]').length===1&&visibleText().includes('继续后的最终结论'),'resume preserves ordered unique conclusions');
  render([{...progress,status:'aborted',content:'中断前的进展'},...tools]);await frame();
  check(visibleText().includes('中断前的进展'),'interrupted partial stays readable');
@@ -171,6 +186,39 @@ window.resultPromise=(async()=>{
  check(errorCard?.checkVisibility()&&!errorCard.closest('.turn-process'),'failure card stays outside collapsed process');
  flushSync(()=>errorCard.querySelector('.message-error-toggle').click());await frame();
  check(visibleText().includes('模型请求失败'),'raw error remains accessible through its detail toggle');
+ render([progress,...tools,answer]);await frame();await frame();
+ const thought=row('thought','assistant','',1,{thinking:'检查文件',status:'streaming'});
+ run={tasks:[brief],items:[{kind:'thinking',message:thought}]};
+ const renderThought=(message,isActive)=>{
+  flushSync(()=>{
+   root.render(<I18nextProvider i18n={i18n}><SubagentTranscript run={{tasks:[brief],items:[{kind:'thinking',message}]}} isActive={isActive}/></I18nextProvider>);
+   cardRoot.render(<I18nextProvider i18n={i18n}><ToolRow message={{...brief,toolName:'Task',toolStatus:'success',toolResult:{details:{delegationId:'delegate',status:isActive?'running':'completed'}}}} delegate={{tasks:[brief],items:[{kind:'thinking',message}]}} variant="topology"/></I18nextProvider>);
+  });
+ };
+ renderThought(thought,true);await frame();checkCounts(1);
+ renderThought({...thought,status:'complete'},false);await frame();checkCounts(0);
+ render([progress,...tools,answer]);await frame();await frame();checkCounts(4);
+ // Literal HTML from a delegate report reaches the real rehypeRaw/sanitize pipeline.
+ const summaryReport='<summary>\n第一阶段已实施，保持未提交；分支与 HEAD 仍为指定值。根因包括删除后 Git 归属元数据消失、刷新键遗漏计数、项目内写入被过滤，以及文件汇总未更新最近触碰顺序；现按会话隔离保留有界观察记录，支持 Composer 重挂载。\n</summary>\n\n<changes>\n\n- 保留实际变更列表。\n\n</changes>';
+ for(const theme of ['light','dark']){
+  document.documentElement.dataset.theme=theme;
+  render([{...answer,content:summaryReport}]);await frame();await frame();
+  const summary=document.querySelector('[data-message-id="answer"] summary');
+  check(summary?.textContent.includes('第一阶段已实施'),'literal delegate summary survives Markdown sanitization in '+theme);
+  const style=getComputedStyle(summary);
+  check(style.display==='block'&&style.listStyleType==='none','standalone report summary paints no browser marker in '+theme+': '+style.display+'/'+style.listStyleType);
+  check(Math.abs(rect(summary).left-rect(summary.closest('.prose-chat')).left)<1,'report summary aligns with answer prose in '+theme);
+  check(document.querySelector('[data-message-id="answer"] li')!==null,'report change bullets retain list semantics in '+theme);
+  render([{...answer,content:'<details>\n<summary>实际折叠标题</summary>\n\n折叠内容仍可展开。\n\n</details>'}]);await frame();await frame();
+  const details=document.querySelector('[data-message-id="answer"] details');
+  const trigger=details?.querySelector(':scope > summary');
+  check(Boolean(trigger)&&!details.open,'actual details starts collapsed in '+theme);
+  check(getComputedStyle(trigger).display==='list-item','actual details retains native disclosure marker in '+theme);
+  trigger.click();await frame();
+  check(details.open,'actual details opens on summary click in '+theme);
+  trigger.click();await frame();
+  check(!details.open,'actual details closes on summary click in '+theme);
+ }
  render([progress,...tools,answer]);await frame();await frame();
  document.documentElement.dataset.theme='light';
  if(header().getAttribute('aria-expanded')==='true')toggle();
@@ -195,7 +243,7 @@ window.resultPromise=(async()=>{
       <aside class="work-panel" style="--work-panel-width:800px"><div class="work-panel-viewport"><div class="work-panel-main"><div class="work-panel-body">
       <section class="subagent-panel"><div class="subagent-panel-scroll"><div><div class="subagent-detail"><header class="subagent-detail-hero">修复者 · 已完成</header>
       <div class="subagent-run"><div class="subagent-run-follow"><div class="subagent-run-rows is-panel-flow"><div id="root"></div></div></div></div>
-      </div></div></div></section></div></div></div></aside><script>${script.replaceAll('</script', '<\\/script')}</script></html>`);
+      </div></div></div></section></div></div></div></aside><div id="card" class="thread-content"></div><script>${script.replaceAll('</script', '<\\/script')}</script></html>`);
     child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
       '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
     browserClosed = new Promise(resolve => child.once('close', resolve));

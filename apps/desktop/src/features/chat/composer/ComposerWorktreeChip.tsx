@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SessionWorkspaceEvidence } from "@asterdesk/shared";
+import type { SessionTouchedPath, SessionWorkspaceEvidence, SessionWorktreeEvidence } from "@asterdesk/shared";
 import { api } from "../../../lib/api";
+import { useAppStore } from "../../../stores/app-store";
 import { IconBranchLine, IconChevronDown } from "../../../components/icons";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
+
+// Renderer-owned, bounded observations survive the home/docked Composer remount.
+// Keys include the session and launch directory; paths alone are never owners.
+const observedSessions = new Map<string, SessionWorkspaceEvidence>();
+const MAX_OBSERVED_SESSIONS = 32;
 
 type ComposerWorktreeChipProps = {
   /** Loaded history for the session, used to derive where it has been writing. */
@@ -27,29 +33,60 @@ type ComposerWorktreeChipProps = {
  */
 export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktreeChipProps) {
   const { t } = useTranslation();
-  const [evidence, setEvidence] = useState<SessionWorkspaceEvidence | null>(null);
+  const sessionId = useAppStore((state) => state.activeSessionId);
+  const selectingSessionId = useAppStore((state) => state.selectingSessionId);
+  const history = useAppStore((state) => sessionId ? state.sessionHistory[sessionId] : undefined);
+  // No reset generation is published. Only a settled, complete empty range
+  // proves that old file evidence is gone; loading/partial pages do not.
+  const historyIsComplete = !selectingSessionId &&
+    history?.messageStart === 0 && history.hasMoreBefore === false;
+  const historyIsEmpty = historyIsComplete && messages.length === 0;
+  const scope = JSON.stringify([sessionId, workspacePath]);
+  const [resolved, setResolved] = useState<{ scope: string; evidence: SessionWorkspaceEvidence } | null>(null);
+  const evidence = !selectingSessionId && resolved?.scope === scope &&
+    !(historyIsEmpty && resolved.evidence.worktrees.length) ? resolved.evidence : null;
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<number | undefined>(undefined);
   const popoverId = useId();
 
   const request = useMemo(() => {
     const summary = summarizeSessionFileChanges(messages, workspacePath);
-    return summary.files
-      .filter((file) => file.root === "external")
-      .map((file) => ({ path: file.path, additions: file.additions, deletions: file.deletions }));
+    const paths = new Map<string, SessionTouchedPath>();
+    for (const file of summary.files) {
+      let path = file.path;
+      if (!absolutePath(path)) {
+        // Only explicit workspace-relative results have a trustworthy base.
+        if (file.root !== "workspace" || !workspacePath || !absolutePath(workspacePath)) continue;
+        path = normalizedPath(workspacePath + "/" + path);
+        if (!containsPath(workspacePath, path)) continue;
+      }
+      const key = pathKey(path);
+      const previous = paths.get(key);
+      paths.delete(key);
+      paths.set(key, {
+        path,
+        additions: (previous?.additions ?? 0) + file.additions,
+        deletions: (previous?.deletions ?? 0) + file.deletions,
+      });
+    }
+    return [...paths.values()];
   }, [messages, workspacePath]);
 
-  // A stable key keeps the effect from firing on every render: only a change in
-  // the set of written paths can change the answer.
-  const requestKey = useMemo(
-    () => JSON.stringify([workspacePath ?? "", request.map((entry) => entry.path)]),
-    [request, workspacePath],
-  );
+  // Counts can change on the same path. A completed shell operation can also
+  // remove a worktree without changing the file summary; token streaming cannot.
+  const requestKey = JSON.stringify([
+    workspacePath, request,
+    messages.filter((message) => message.role === "tool" && message.toolStatus === "success").map((message) => message.id),
+  ]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!request.length && !workspacePath) {
-      setEvidence(null);
+    if (historyIsEmpty) {
+      observedSessions.delete(scope);
+      setResolved(null);
+    }
+    if (selectingSessionId || (!request.length && !workspacePath)) {
+      setResolved(null);
       return () => {
         cancelled = true;
       };
@@ -57,17 +94,34 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
     void api
       .sessionWorkspaceEvidence({ touched: request, startupPath: workspacePath })
       .then((result) => {
-        if (!cancelled) setEvidence(result);
+        if (cancelled) return;
+        const previous = sessionId ? observedSessions.get(scope) : undefined;
+        const next = retainObservedWorktrees(result, previous, request);
+        if (sessionId) {
+          // A partial projection can hide old writes. Retain their proven roots
+          // for later pages, but render totals only from the current projection.
+          // Complete history authoritatively removes observations no longer used.
+          const currentRoots = new Set(next.worktrees.map((entry) => pathKey(entry.path)));
+          const retained = historyIsComplete ? [] : (previous?.worktrees ?? [])
+            .filter((entry) => !currentRoots.has(pathKey(entry.path)));
+          observedSessions.delete(scope);
+          observedSessions.set(scope, { ...next, worktrees: [...next.worktrees, ...retained] });
+          if (observedSessions.size > MAX_OBSERVED_SESSIONS) {
+            const oldest = observedSessions.keys().next().value;
+            if (oldest !== undefined) observedSessions.delete(oldest);
+          }
+        }
+        setResolved({ scope, evidence: next });
       })
       .catch(() => {
-        if (!cancelled) setEvidence(null);
+        if (!cancelled) setResolved((current) => current?.scope === scope ? current : null);
       });
     return () => {
       cancelled = true;
     };
     // request is captured through requestKey; listing it would refire per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey]);
+  }, [requestKey, scope, selectingSessionId, historyIsComplete, historyIsEmpty, open]);
 
   const current = evidence?.worktrees[0];
   const others = evidence?.worktrees.slice(1) ?? [];
@@ -207,8 +261,8 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
             <ul className="composer-worktree-list">
               {others.map((entry) => (
                 <li className="composer-worktree-row" key={entry.path}>
-                  <span className="composer-worktree-mark">○</span>
-                  <span className="composer-worktree-row-name">{currentName(entry.path)}</span>
+                  <span className="composer-worktree-mark">{entry.present ? "○" : <AlertGlyph />}</span>
+                  <span className={"composer-worktree-row-name" + (entry.present ? "" : " is-broken")}>{currentName(entry.path)}</span>
                   <span className="diff-count-add">{`+${entry.additions}`}</span>
                   <span className="diff-count-del">{`−${entry.deletions}`}</span>
                 </li>
@@ -227,6 +281,70 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
       </div>
     </div>
   );
+}
+
+/** Canonical comparison only; these paths never authorize filesystem access. */
+function normalizedPath(path: string): string {
+  const slashes = path.replace(/\\/g, "/");
+  const prefix = slashes.startsWith("//") ? "//" : slashes.startsWith("/") ? "/" : "";
+  const parts: string[] = [];
+  for (const part of slashes.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return prefix + parts.join("/");
+}
+
+function absolutePath(path: string): boolean {
+  return /^(?:[a-z]:[\\/]|[\\/]{2}|\/)/i.test(path);
+}
+
+function pathKey(path: string): string {
+  const normalized = normalizedPath(path);
+  return /^(?:[a-z]:\/|\/\/)/i.test(normalized) ? normalized.toLowerCase() : normalized;
+}
+
+function containsPath(root: string, path: string): boolean {
+  const base = pathKey(root).replace(/\/$/, "");
+  const candidate = pathKey(path);
+  return candidate === base || candidate.startsWith(base + "/");
+}
+
+function retainObservedWorktrees(
+  fresh: SessionWorkspaceEvidence,
+  previous: SessionWorkspaceEvidence | undefined,
+  touched: SessionTouchedPath[],
+): SessionWorkspaceEvidence {
+  const candidates = [...fresh.worktrees, ...(previous?.worktrees ?? [])]
+    .sort((left, right) => pathKey(right.path).length - pathKey(left.path).length);
+  const groups = new Map<string, SessionWorktreeEvidence & { recency: number }>();
+  for (const [recency, file] of touched.entries()) {
+    const owner = candidates.find((entry) => containsPath(entry.path, file.path));
+    if (!owner) continue;
+    const key = pathKey(owner.path);
+    let group = groups.get(key);
+    if (!group) {
+      const current = fresh.worktrees.find((entry) => pathKey(entry.path) === key);
+      group = { ...owner, present: current?.present ?? false, files: 0, additions: 0, deletions: 0, recency };
+      if (!group.present) {
+        delete group.upstream;
+        delete group.ahead;
+        delete group.behind;
+      }
+      groups.set(key, group);
+    }
+    group.files += 1;
+    group.additions += file.additions;
+    group.deletions += file.deletions;
+    group.recency = recency;
+  }
+  return {
+    ...fresh,
+    worktrees: [...groups.values()]
+      .sort((left, right) => Number(right.present) - Number(left.present) || right.recency - left.recency)
+      .map(({ recency: _recency, ...entry }) => entry),
+  };
 }
 
 /** Last path segment, which is what identifies a worktree at a glance. */

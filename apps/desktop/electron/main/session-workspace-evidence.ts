@@ -43,6 +43,11 @@ function dotGitKind(directory: string): "project" | "worktree" | null {
   return null;
 }
 
+function pathKey(target: string): string {
+  const path = normalize(target);
+  return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
 function isDirectory(target: string): boolean {
   try {
     return statSync(target).isDirectory();
@@ -160,10 +165,19 @@ export async function collectSessionWorkspaceEvidence(
   const startupKind = classifyStartup(options.startupPath);
   const groups = new Map<string, GroupedWorktree>();
 
+  // Each hint is an already-aggregated file total, not another operation.
+  // Keep its latest totals and position without double-counting path aliases.
+  const files = new Map<string, { entry: SessionTouchedPath; index: number }>();
   for (const [index, entry] of touched.entries()) {
+    if (!isAbsolute(entry.path)) continue;
+    const key = pathKey(entry.path);
+    const previous = files.get(key);
+    files.set(key, { entry: { ...entry, path: previous?.entry.path ?? entry.path }, index });
+  }
+  for (const { entry, index } of files.values()) {
     const owner = findWorktreeRoot(entry.path);
     if (!owner) continue;
-    const existing = groups.get(owner.root);
+    const existing = groups.get(pathKey(owner.root));
     if (existing) {
       existing.files += 1;
       existing.additions += entry.additions;
@@ -171,10 +185,10 @@ export async function collectSessionWorkspaceEvidence(
       existing.lastTouchedAt = Math.max(existing.lastTouchedAt, index);
       continue;
     }
-    groups.set(owner.root, {
+    groups.set(pathKey(owner.root), {
       path: owner.root,
       repoRoot: owner.kind === "worktree" ? mainCheckoutOf(owner.root) : owner.root,
-      present: true,
+      present: isDirectory(owner.root),
       files: 1,
       additions: entry.additions,
       deletions: entry.deletions,
@@ -196,13 +210,13 @@ export async function collectSessionWorkspaceEvidence(
   const repoRoots = [...new Set([...groups.values()].map((group) => group.repoRoot))];
   if (startupRoot) {
     const startupRepo = startupRoot.kind === "worktree" ? mainCheckoutOf(startupRoot.root) : startupRoot.root;
-    if (!repoRoots.some((root) => normalize(root) === normalize(startupRepo))) repoRoots.push(startupRepo);
+    if (!repoRoots.some((root) => pathKey(root) === pathKey(startupRepo))) repoRoots.push(startupRepo);
   }
   const listings = new Map<string, GitProjectWorktree[]>();
   await Promise.all(
     repoRoots.map(async (repoRoot) => {
       try {
-        listings.set(repoRoot, await readGitProjectWorktrees(repoRoot));
+        listings.set(pathKey(repoRoot), await readGitProjectWorktrees(repoRoot));
       } catch {
         /* A repository that vanished mid-session simply has no metadata. */
       }
@@ -210,8 +224,8 @@ export async function collectSessionWorkspaceEvidence(
   );
 
   for (const group of groups.values()) {
-    const listing = listings.get(group.repoRoot)?.find(
-      (worktree) => normalize(worktree.path) === normalize(group.path),
+    const listing = listings.get(pathKey(group.repoRoot))?.find(
+      (worktree) => pathKey(worktree.path) === pathKey(group.path),
     );
     if (!listing) continue;
     group.head = listing.head;
@@ -239,8 +253,8 @@ export async function collectSessionWorkspaceEvidence(
     : undefined;
   const startupListing = startupRepoRoot
     ? listings
-        .get(startupRepoRoot)
-        ?.find((worktree) => normalize(worktree.path) === normalize(startupRoot!.root))
+        .get(pathKey(startupRepoRoot))
+        ?.find((worktree) => pathKey(worktree.path) === pathKey(startupRoot!.root))
     : undefined;
 
   return {
@@ -252,6 +266,6 @@ export async function collectSessionWorkspaceEvidence(
     // `lastTouchedAt` is grouping bookkeeping; it does not belong on the wire.
     worktrees: [...groups.values()]
       .sort((left, right) => right.lastTouchedAt - left.lastTouchedAt)
-      .map(({ lastTouchedAt: _recency, ...worktree }) => worktree),
+      .map(({ lastTouchedAt: _recency, ...worktree }) => ({ ...worktree, present: isDirectory(worktree.path) })),
   };
 }

@@ -30,7 +30,7 @@ import {
   type AgentMessage,
   type AgentTool,
 } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import {
   addUsage,
   cumulativeDelta,
@@ -128,6 +128,8 @@ export type SubagentRunOptions = {
   /** Original parent thinking selection, before primary-model clamping. */
   inheritedThinkingLevel?: SubagentThinkingLevel;
   onModelChange?: (provider: RuntimeProviderConfig, thinkingLevel: SubagentThinkingLevel) => void;
+  /** Observe the child's own request, never the parent's instruction visibility. */
+  onModelContext?: (context: Context) => void;
   /** Fully composed child system prompt (see `composeSubagentSystemPrompt`). */
   systemPrompt: string;
   /** Host-backed tools, built by the session runtime so a delegate's calls
@@ -222,6 +224,14 @@ export class SubagentRun {
   };
   private readonly runAbortController = new AbortController();
 
+  private observeModelContext(stream: NonNullable<Agent["streamFunction"]>): NonNullable<Agent["streamFunction"]> {
+    if (!this.opts.onModelContext) return stream;
+    return (model, context, options) => {
+      this.opts.onModelContext?.(context);
+      return stream(model, context, options);
+    };
+  }
+
   constructor(opts: SubagentRunOptions) {
     this.opts = opts;
     this.provider = opts.provider;
@@ -229,7 +239,7 @@ export class SubagentRun {
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);
     const binding = this.modelBinding();
     this.agent = new Agent({
-      streamFn: binding.streamFn,
+      streamFn: this.observeModelContext(binding.streamFn),
       getApiKey: binding.getApiKey,
       convertToLlm,
       afterToolCall: async (context) => this.afterToolCall(context),
@@ -340,7 +350,7 @@ export class SubagentRun {
       const binding = this.modelBinding();
       this.agent.state.model = binding.model;
       this.agent.state.thinkingLevel = binding.agentThinkingLevel;
-      this.agent.streamFunction = binding.streamFn;
+      this.agent.streamFunction = this.observeModelContext(binding.streamFn);
       this.agent.getApiKey = binding.getApiKey;
       this.agent.state.messages = this.agent.state.messages.slice(0, -1);
       this.streamError = undefined;

@@ -1,5 +1,6 @@
 import type { UiMessage } from "@asterdesk/shared";
-import { buildTranscriptEntries, type AssistantActivityItem, type SubagentRun } from "./assistant-turns";
+import { buildTranscriptEntries, type AssistantActivityItem, type AssistantTurnEntry, type SubagentRun } from "./assistant-turns";
+import { projectThinkingVisibility, projectTurnProcess, turnProcessStepCount } from "./turn-process";
 import { delegationIdForMessage } from "./subagent-panel";
 import { isDelegationActivityItem, type DelegationActivityItem } from "./subagent-topology";
 
@@ -46,4 +47,21 @@ export function subagentTranscriptEntries(run: SubagentRun) {
     const { parentToolCallId: _parent, ...projected } = message;
     return projected;
   })).entries;
+}
+
+/** The card and detail count the same process; the final report is an answer. */
+export function projectSubagentTurn(entry: AssistantTurnEntry, isActive: boolean, showThinking: boolean) {
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
+  const process = projectThinkingVisibility(rawProcess, showThinking);
+  const responseStarted = responses.some(part => Boolean(part.message.content.trim()));
+  const stepCount = turnProcessStepCount(process, "compact", isActive, responseStarted, showThinking);
+  return { process, responses, trailingMessages, responseStarted, stepCount };
+}
+
+/** Sum every launch/resume turn from the actual transcript, never row receipts. */
+export function subagentProcessStepCount(run: SubagentRun, isActive: boolean, showThinking: boolean): number {
+  const entries = subagentTranscriptEntries(run);
+  return entries.reduce((total, entry) => entry.kind === "assistant-turn"
+    ? total + projectSubagentTurn(entry, isActive && entry === entries.at(-1), showThinking).stepCount
+    : total, 0);
 }

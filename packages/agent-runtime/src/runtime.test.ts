@@ -783,10 +783,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
   it("terminates a repeated Edit mismatch on the third failed attempt", async () => {
     const host = {
-      call: vi
-        .fn()
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValue({
+      call: vi.fn().mockImplementation(async (method: string) => method === "project.instructions.resolve"
+        ? undefined : {
           ok: false,
           isError: true,
           errorCode: "TOOL_FAILED",
@@ -825,12 +823,13 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
   it("terminates repeated failed shell patch recovery", async () => {
     const host = {
-      call: vi.fn().mockResolvedValue({
-        ok: false,
-        isError: true,
-        errorCode: "TOOL_FAILED",
-        content: { exitCode: 128, stderr: "corrupt patch" },
-      }),
+      call: vi.fn().mockImplementation(async (method: string) => method === "project.instructions.resolve"
+        ? undefined : {
+          ok: false,
+          isError: true,
+          errorCode: "TOOL_FAILED",
+          content: { exitCode: 128, stderr: "corrupt patch" },
+        }),
     };
     const runtime = createRuntime({ host });
     const agent = (runtime as any).agent;
@@ -1149,7 +1148,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("claims one instruction chain per target directory within a prompt", async () => {
+  it("claims one instruction chain per exact read target within a prompt", async () => {
     const host = {
       call: vi
         .fn()
@@ -1164,7 +1163,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     );
 
     await read.execute("tool-a", { path: "packages/api/handler.ts" });
-    await read.execute("tool-b", { path: "packages/api/routes.ts" });
+    await read.execute("tool-b", { path: "packages/api/handler.ts" });
 
     expect(
       host.call.mock.calls.filter(
@@ -1181,7 +1180,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("claims a fallback so one resolver failure cannot stall every sibling read", async () => {
+  it("claims a fallback so one resolver failure cannot stall repeated reads of the same target", async () => {
     const host = {
       call: vi
         .fn()
@@ -1199,7 +1198,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     );
 
     await read.execute("tool-a", { path: "packages/api/handler.ts" });
-    await read.execute("tool-b", { path: "packages/api/routes.ts" });
+    await read.execute("tool-b", { path: "packages/api/handler.ts" });
 
     expect(
       host.call.mock.calls.filter(
@@ -8722,6 +8721,44 @@ describe("DesktopAgentRuntime subagents", () => {
       expect(internal.delegations.get(firstId)?.reportDelivered).toBe(false);
     } finally {
       vi.useRealTimers();
+      subagentRuns.deferred = false;
+      await runtime.dispose();
+    }
+  });
+
+  it("TaskWait activity includes all running delegates when waiting for an explicit subset", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as unknown as {
+      toolCatalog: Map<string, { execute: Function }>;
+      agentActivity?: { phase: string; subagentCount?: number; agents?: Array<{ name: string }> };
+    };
+    subagentRuns.deferred = true;
+    try {
+      const first = await taskTool(runtime).execute("subset-first", { agent: "explorer", task: "first" });
+      const second = await taskTool(runtime).execute("subset-second", { agent: "explorer", task: "second" });
+      await taskTool(runtime).execute("subset-third", { agent: "explorer", task: "third" });
+      const [firstRun, secondRun, thirdRun] = subagentRuns.instances.slice(-3);
+      const firstId = (first.details as { delegationId: string }).delegationId;
+      const secondId = (second.details as { delegationId: string }).delegationId;
+      let settled = false;
+      const waiting = internal.toolCatalog.get("TaskWait")!.execute("subset-wait", {
+        delegationIds: [firstId, secondId], mode: "all",
+      }).then((result: unknown) => { settled = true; return result; });
+      expect(internal.agentActivity).toMatchObject({
+        phase: "waiting-subagents", subagentCount: 3,
+        agents: [{ name: "explorer" }, { name: "explorer" }, { name: "explorer" }],
+      });
+      thirdRun.settled = true;
+      thirdRun.resolve({ agentName: "explorer", status: "completed", report: "third done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(internal.agentActivity?.subagentCount).toBe(2));
+      expect(settled).toBe(false);
+      for (const run of [firstRun, secondRun]) {
+        run.settled = true;
+        run.resolve({ agentName: "explorer", status: "completed", report: "done", turns: 1, toolCalls: 0 });
+      }
+      await waiting;
+      expect(settled).toBe(true);
+    } finally {
       subagentRuns.deferred = false;
       await runtime.dispose();
     }

@@ -2,13 +2,12 @@ import { memo, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } fr
 import type { UiMessage } from "@asterdesk/shared";
 import { useTranslation } from "react-i18next";
 import type { AssistantTurnEntry, SubagentRun } from "../../../lib/assistant-turns";
-import { subagentTranscriptEntries } from "../../../lib/subagent-transcript";
+import { projectSubagentTurn, subagentTranscriptEntries } from "../../../lib/subagent-transcript";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
 import { useAppStore } from "../../../stores/app-store";
 import {
-  isFailedAssistantPart, projectThinkingVisibility,
-  projectTurnProcess, resolveThinkingDisplayMode, turnProcessStepCount,
+  isFailedAssistantPart, resolveThinkingDisplayMode,
 } from "../../../lib/turn-process";
 import { ActivityGroup } from "./ActivityGroup";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
@@ -45,13 +44,8 @@ function ProcessStep({ visible, children }: { visible: boolean; children: () => 
 function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive: boolean }) {
   const thinkingDisplayMode = useAppStore(state => resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode));
   const showThinking = useAppStore(state => state.settings?.showThinking === true);
-  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
-  const process = projectThinkingVisibility(rawProcess, showThinking);
-  const responseStarted = responses.some(part => Boolean(part.message.content.trim()));
-  const count = turnProcessStepCount(process, thinkingDisplayMode, isActive, responseStarted, showThinking);
-  const observed = useRef({ showThinking, count: 0 });
-  if (observed.current.showThinking !== showThinking) observed.current = { showThinking, count: 0 };
-  observed.current.count = Math.max(observed.current.count, count);
+  const { process, responses, trailingMessages, responseStarted, stepCount } =
+    projectSubagentTurn(entry, isActive, showThinking);
   const latestActivity = isActive ? process.findLast(part => part.kind === "activity") : undefined;
   const hasCompletedResponse = responses.some(part => Boolean(part.message.content.trim()) &&
     part.message.status !== "streaming" && !isFailedAssistantPart(part));
@@ -61,7 +55,7 @@ function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive
       <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
         turnKey={`subagent:${entry.id}`} startedAt={entry.startedAt}
         thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
-        showThinking={showThinking} stepCountOverride={observed.current.count}>
+        showThinking={showThinking} stepCountOverride={stepCount}>
         {open => process.map((part, index) => {
           if (part.kind === "compaction") return null;
           const key = part.kind === "message" ? part.message.id : `activity-${part.items[0].message.id}-${index}`;

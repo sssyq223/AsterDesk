@@ -2477,8 +2477,18 @@ in place:
   delegate dependencies and forbids nested `Task`, so the renderer must not
   invent delegate-to-delegate edges or a downstream summary node.
 - Each node shows the definition name, effective model id, short description,
-  explicit outcome, runtime duration and step count. The duration uses the
-  delegation registry's
+  explicit outcome, runtime duration and step count. The card and inline heading
+  sum the same process steps shown in the detail conversation across all
+  launch/resume turns: actual tool calls and intermediate assistant progress,
+  with the same thinking visibility setting. Task briefs, final answers,
+  duplicate reasoning/answer snapshots, and compaction markers do not add
+  extra steps. Counts derive from the current transcript projection so opening
+  the detail later or reloading history shows the same total. Report wrappers
+  such as standalone HTML `<summary>` render as ordinary block prose without
+  a browser-generated marker, keeping the first paragraph aligned with the
+  answer. A `<summary>` directly inside `<details>` retains its native
+  disclosure marker and open/close interaction; actual Markdown lists retain
+  their bullets. The duration uses the delegation registry's
   `startedAt`/`completedAt` timestamps (and ticks live while the node is
   running), not the immediate `Task` tool-call duration, and uses the same
   automatically carried `h`/`m`/`s` format as the processing-group header.
@@ -2803,6 +2813,46 @@ reasoning-level control.
   renderer-owned FIFO list above the shell. Rows show the visible prompt (or
   file-reference names), expose independent Remove and Send now actions, and
   increase the dock height measured by `--composer-dock-height`.
+
+#### 11.3.1 Session worktree chip
+
+The toolbar chip beside permission mode describes successful file operations in
+loaded session history, including workspace-relative project writes and absolute
+external writes. Workspace-relative paths use that session's launch directory;
+relative external paths, failed operations, scratch output and model prose never
+establish repository ownership. Git metadata identifies the owning checkout,
+including new file paths whose parent directories do not exist yet.
+
+- Show the most recently touched present checkout; append `+N` for other touched
+  checkouts. Repeated files count once, accumulate successful operation totals,
+  and update recency when touched again. Duplicate aggregate hints use their
+  latest totals. Do not enumerate unrelated worktrees from the repository.
+- A successful tool completion, changed path/count summary, session change or
+  popover open/close revalidates Git evidence. Token-only transcript updates do
+  not repeatedly query Git.
+- Preserve already-observed ownership for up to 32 recently resolved session /
+  launch-directory scopes in renderer memory, across Composer remounts and after
+  `git worktree remove` deletes both the
+  checkout and its administrative metadata. Keep missing entries in the
+  popover with a warning glyph, prefer a still-present checkout as current,
+  and mark the current entry missing when no observed checkout remains present.
+  Missing entries do not display an old upstream synchronization claim.
+- Pending session selection hides outgoing evidence. Late responses cannot
+  replace another session's display. Ownership is neither a process-global
+  path cache nor an authorization grant; no persistence schema changes.
+- A settled, complete empty history clears that scope's retained ownership.
+  Loading or paged empty ranges do not imply a reset. Without a published
+  history generation, direct replacement by non-empty history cannot reliably
+  be distinguished from paging and is not treated as a reset.
+- A failed refresh preserves the current scope's last valid evidence, keeping
+  the chip available for another hover/open retry. A first failure does not
+  invent evidence; a later relevant input change retries discovery.
+- An untouched Git startup path can show launch metadata without invented
+  changes. Empty scratch sessions never inherit another session's repository.
+  A checkout removed before it was observed cannot be reconstructed from a
+  missing path alone. Renderer reload or bounded-cache eviction drops these
+  in-memory observations; evicted sessions remain unknown until Git can prove
+  ownership again.
 
 ### 11.4 States
 
