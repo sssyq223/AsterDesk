@@ -242,6 +242,17 @@ function Fixture() {
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
   check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize, 'count and running status match changed-file typography');
   check(Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'progress and file changes share two equal columns');
+  const checkFileHoverSurface = () => {
+    const summary = q('.composer-changes-summary');
+    const heading = q('.composer-changes-heading');
+    const pill = heading.getBoundingClientRect();
+    const style = getComputedStyle(heading);
+    check(getComputedStyle(summary).backgroundColor === 'rgba(0, 0, 0, 0)', 'file hover leaves the layout column transparent');
+    check(style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent', 'file hover paints a capsule around the visible content');
+    check(Math.abs(q('.composer-changes-label').getBoundingClientRect().left - pill.left - parseFloat(style.paddingLeft)) < 1 &&
+      Math.abs(pill.right - q('.composer-changes-totals').getBoundingClientRect().right - parseFloat(style.paddingRight)) < 1, 'file hover capsule has no blank width beyond its content insets');
+    check(Math.abs(pill.height - q('.composer-changes-header').getBoundingClientRect().height) < 1, 'file hover capsule keeps the full summary height');
+  };
   const checkSummaryAlignment = () => {
     const trigger = q('.task-progress-trigger').getBoundingClientRect();
     const status = q('.task-progress-status');
@@ -263,6 +274,7 @@ function Fixture() {
     focus(headingElement);
     const panel = popover.getBoundingClientRect();
     const panelStyle = getComputedStyle(popover);
+    checkFileHoverSurface();
     check(panelStyle.visibility === 'visible' && panelStyle.opacity === '1', 'file popover is fully visible before measuring alignment');
     check(Math.abs(panel.right - heading.right) < 2, 'file popover follows the right-aligned summary edge');
     check(panel.bottom <= heading.top + 1, 'file popover opens above the summary');
@@ -294,6 +306,7 @@ function Fixture() {
       check(Math.abs((closedPanel.left + closedPanel.right - button.left - button.right) / 2) < 1, 'file-only popover keeps its horizontal center before opening: '+language+' '+width);
       focus(heading);
       const panel = popover.getBoundingClientRect();
+      checkFileHoverSurface();
       const bounds = row.getBoundingClientRect();
       check(getComputedStyle(popover).visibility === 'visible' && getComputedStyle(popover).opacity === '1', 'file-only popover is fully visible: '+language+' '+width);
       check(Math.abs((panel.left + panel.right - button.left - button.right) / 2) < 1, 'file-only popover is centered above its summary: '+language+' '+width);

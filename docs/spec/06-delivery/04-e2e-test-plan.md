@@ -24,6 +24,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   and Simplified Chinese, before and after opening: the panel stays above the
   capsule within the composer and viewport. With both summaries present, retain
   the changed-file panel's right-edge alignment.
+- Hover or focus the changed-file summary alone and beside progress: the fill
+  hugs its label and counts with balanced content insets and the full summary
+  height. The empty part of the layout column stays transparent. Repeat at
+  wide and narrow widths in English and Simplified Chinese with reduced motion.
 - Use long stage descriptions with short status labels: descriptions use the
   available row width up to the status gap instead of wrapping beside an empty
   status column. At 280px, descriptions wrap without pushing status outside the

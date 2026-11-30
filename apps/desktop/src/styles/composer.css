@@ -87,15 +87,14 @@
 }
 .composer-changes-summary.is-compact .composer-changes-header {
   justify-content: center;
-  /* 4px top against 6px bottom. Equal padding looks top-heavy here because the
-   * Chinese label's glyphs sit high in their line box: measured 4px of air above
-   * the ink and 2px below with 5/5. The 4/6 split evens them to 3/3 without
-   * changing the pill's 27px height, so nothing below it moves. */
-  padding: 4px 12px 6px;
+  padding: 0;
 }
 .composer-changes-summary.is-compact .composer-changes-heading {
   display: inline-flex;
   flex: 0 0 auto;
+  /* Keep the visible capsule content-sized even when its parent owns a column.
+   * The 4/6 vertical split preserves the existing line height and glyph inset. */
+  padding: 4px 12px 6px;
   align-items: baseline;
   gap: 8px;
   /* Label and sibling totals inherit one typography source. */
@@ -216,10 +215,10 @@
   transform: translate(-50%, 0);
   pointer-events: auto;
 }
-/* The hover target itself gets a fill, so the pill reads as pressed while the
- * popover is open instead of leaving the pointer on invisible chrome. */
-.composer-changes-summary.is-compact:hover,
-.composer-changes-summary.is-compact:focus-within {
+/* Paint the content capsule while its hover/focus popover is open. The summary
+ * can own half the row for alignment, so its empty track must stay transparent. */
+.composer-changes-summary.is-compact:hover .composer-changes-heading,
+.composer-changes-summary.is-compact:focus-within .composer-changes-heading {
   background: var(--ds-bg-hover);
   border-radius: var(--radius-md);
 }

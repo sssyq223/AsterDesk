@@ -90,8 +90,10 @@ width for its stage description and count (for example, 2/3); the routine runnin
 label is hidden visually but remains in the accessible name. Either summary is
 centered when it is the only item, with its hover or focus panel centered above
 its trigger. With both summaries present, the progress panel follows the left
-trigger edge and the changed-file panel follows the right summary edge. Both
-summaries use the same base font size, including the progress count and running label. The
+trigger edge and the changed-file panel follows the right summary edge. The
+changed-file hover/focus background hugs its label and counts with the existing
+content insets and full summary height; the layout column stays transparent.
+Both summaries use the same base font size, including the progress count and running label. The
 progress trigger has no chevron. Hover or keyboard focus reveals the stages above
 the input. Escape, an outside click or a session change closes it. Stage labels
 use primary text,
