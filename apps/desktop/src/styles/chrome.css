@@ -1176,7 +1176,7 @@
   gap: 5px;
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: var(--ds-sidebar-row-height);
   padding: 0 10px 0 var(--ds-sidebar-row-inset);
   border-radius: var(--radius-sm);
   color: var(--ds-text-primary);

@@ -93,8 +93,8 @@ test("the settings rail reuses the sidebar's gutter, icon column and ink", () =>
   );
   assert.match(
     rules,
-    /\.settings-nav-item\s*\{[^}]*gap:\s*var\(--ds-sidebar-icon-gap\);[^}]*padding:\s*6px 10px 6px var\(--ds-sidebar-row-inset\);/s,
-    "a settings row must use the shared icon gap and row inset",
+    /\.settings-nav-item\s*\{[^}]*gap:\s*var\(--ds-sidebar-icon-gap\);[^}]*min-height:\s*var\(--ds-sidebar-row-height\);[^}]*padding:\s*0 10px 0 var\(--ds-sidebar-row-inset\);/s,
+    "a settings row must use the shared icon gap, row height and row inset",
   );
   assert.match(
     rules,
@@ -113,6 +113,20 @@ test("the settings rail reuses the sidebar's gutter, icon column and ink", () =>
     rules,
     /\.settings-nav-item\s*\{[^}]*font-weight:\s*var\(--font-weight-medium\);/s,
   );
+  // One row height for the whole rail family. A primary row, the footer entry
+  // and a settings row used to be 34 / 32 / 29.5, so the same hover gesture
+  // painted three different band heights.
+  for (const selector of ["\\.sidebar-primary-action", "\\.footer-settings"]) {
+    const rule = new RegExp(`${selector}\\s*\\{[^}]*height:\\s*var\\(--ds-sidebar-row-height\\);`, "s");
+    assert.match(rules, rule, `${selector} must take the shared row height`);
+  }
+  // The nav row can grow with a wrapped label, so it pins min-height instead.
+  assert.match(
+    rules,
+    /\.settings-nav-item\s*\{[^}]*min-height:\s*var\(--ds-sidebar-row-height\);/s,
+    "a settings row must not paint a shorter band than a sidebar row",
+  );
+  assert.match(rules, /--ds-sidebar-row-height:\s*34px;/);
 });
 
 test("the settings hover fill clears the rail without outshining the selected row", () => {

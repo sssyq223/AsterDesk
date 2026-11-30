@@ -289,6 +289,10 @@
      14 or 15px, because the glyph is fitted to this box instead of setting it. */
   --ds-sidebar-icon-size: 14px;
   --ds-sidebar-icon-gap: 5px;
+  /* Height of a primary sidebar row. `新对话` / `私人助理` were 34px, the footer
+     and the settings rail were 29–32px, so the hover pill in Settings read as a
+     shorter band than the same gesture in the conversation rail. */
+  --ds-sidebar-row-height: 34px;
   --ds-toolbar-height: 46px;
   --ds-titlebar-button-width: 44px;
   /* Square icon-only control. `.icon-btn` takes its width from its label, so an

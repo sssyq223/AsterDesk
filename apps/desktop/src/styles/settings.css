@@ -294,7 +294,11 @@
   align-items: center;
   gap: var(--ds-sidebar-icon-gap);
   border-radius: var(--radius-sm);
-  padding: 6px 10px 6px var(--ds-sidebar-row-inset);
+  /* Same box as a primary sidebar row: fixed height with no vertical padding,
+     so the hover pill is the same band a conversation row paints rather than a
+     shorter one. */
+  min-height: var(--ds-sidebar-row-height);
+  padding: 0 10px 0 var(--ds-sidebar-row-inset);
   color: var(--ds-text-primary);
   font-size: var(--text-base);
   line-height: var(--leading-tight);

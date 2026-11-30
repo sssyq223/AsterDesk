@@ -146,7 +146,9 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--ds-sidebar-icon-gap);
-  height: 32px;
+  /* Same band as a primary sidebar row, so the footer entry and the settings
+     rail rows it leads to are one height. */
+  height: var(--ds-sidebar-row-height);
   padding: 0 10px 0 var(--ds-sidebar-row-inset);
   border-radius: var(--radius-md);
   color: var(--ds-text-primary);
