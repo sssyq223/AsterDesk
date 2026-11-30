@@ -90,6 +90,9 @@
 .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-popover { left: auto; right: 0; max-width: min(calc(100vw - 48px), calc(100cqi - 24px)); transform: translateY(4px); }
 .composer-progress-row > .composer-changes-summary.is-compact:hover .composer-changes-popover,
 .composer-progress-row > .composer-changes-summary.is-compact:focus-within .composer-changes-popover { transform: translateY(0); }
+.composer-progress-row > .composer-changes-summary.is-compact:only-child .composer-changes-popover { left: 50%; right: auto; transform: translate(-50%, 4px); }
+.composer-progress-row > .composer-changes-summary.is-compact:only-child:hover .composer-changes-popover,
+.composer-progress-row > .composer-changes-summary.is-compact:only-child:focus-within .composer-changes-popover { transform: translate(-50%, 0); }
 .composer-progress-row:has(> .composer-changes-summary) .task-progress-popover { left: 0; transform: none; animation-name: task-progress-reveal-start; }
 
 .task-progress-history { box-sizing: border-box; width: fit-content; min-width: 0; max-width: 100%; margin: 10px 0; border: 0; border-radius: var(--radius-md, 12px); background: var(--ds-bg-elevated-opaque, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ds-text-primary, var(--text)) 9%, transparent); color: var(--ds-text-primary); font-size: var(--text-base); }
@@ -115,7 +118,7 @@
 }
 @container composer-stack (max-width: 420px) {
   .composer-progress-row { gap: 8px; padding-inline: 4px; }
-  .composer-progress-row > .composer-changes-summary.is-compact { max-width: calc(50% - 4px); }
+  .composer-progress-row > .composer-changes-summary.is-compact { flex: 0 0 auto; max-width: 100%; }
   .composer-progress-row .composer-changes-heading { gap: 4px; }
   .task-progress-trigger { gap: 4px; padding-inline: 2px; }
   .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }

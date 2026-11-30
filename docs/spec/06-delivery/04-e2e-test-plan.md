@@ -13,6 +13,17 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   Add file changes and verify equal columns, matching computed font sizes for
   labels/count/status, no chevron, and hover/focus disclosure. Running stages
   show four dots, completed stages a circled check. Repeat with reduced motion.
+- At 280px, 360px, and 420px, repeat in English and Simplified Chinese: keep the
+  full changed-file label and addition/deletion counts visible; keep stage text
+  and the exact progress count (such as 2/3), hide the routine running label
+  visually, and retain it in the accessible name. Verify no horizontal overflow,
+  overlapping summaries, or popover misalignment. Above 420px, restore equal
+  columns and the running label.
+- With file changes only, verify the capsule and its hover/focus panel share the
+  composer's horizontal center. Repeat at 920px, 420px, 360px, and 280px in English
+  and Simplified Chinese, before and after opening: the panel stays above the
+  capsule within the composer and viewport. With both summaries present, retain
+  the changed-file panel's right-edge alignment.
 - Use long stage descriptions with short status labels: descriptions use the
   available row width up to the status gap instead of wrapping beside an empty
   status column. At 280px, descriptions wrap without pushing status outside the

@@ -244,7 +244,8 @@ function Fixture() {
   check(Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'progress and file changes share two equal columns');
   const checkSummaryAlignment = () => {
     const trigger = q('.task-progress-trigger').getBoundingClientRect();
-    const contentRight = q('.task-progress-status').getBoundingClientRect().right;
+    const status = q('.task-progress-status');
+    const contentRight = (getComputedStyle(status).display === 'none' ? q('.task-progress-count') : status).getBoundingClientRect().right;
     const triggerPadding = parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingRight);
     check(Math.abs(trigger.right - contentRight - triggerPadding) < 2, 'hover trigger hugs its visible content');
     const heading = q('.composer-changes-heading').getBoundingClientRect();
@@ -276,8 +277,75 @@ function Fixture() {
   const changesOnly = q('.composer-changes-summary').getBoundingClientRect();
   const changesRow = row.getBoundingClientRect();
   check(!q('.task-progress-card') && changesOnly.width < changesRow.width - 100 && Math.abs((changesOnly.left + changesOnly.right) / 2 - (changesRow.left + changesRow.right) / 2) < 1, 'file-change-only capsule hugs its content and is centered');
+  const soloStack = q('.composer-stack');
+  const soloWidth = soloStack.style.width;
+  soloStack.style.transition = 'none';
+  for (const language of ['en','zh-CN']) {
+    await i18n.changeLanguage(language);
+    flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
+    for (const width of [920,420,360,280]) {
+      soloStack.style.width = width+'px';
+      const heading = q('.composer-changes-heading');
+      const popover = q('.composer-changes-popover');
+      heading.tabIndex = -1;
+      popover.style.transition = 'none';
+      const button = heading.getBoundingClientRect();
+      const closedPanel = popover.getBoundingClientRect();
+      check(Math.abs((closedPanel.left + closedPanel.right - button.left - button.right) / 2) < 1, 'file-only popover keeps its horizontal center before opening: '+language+' '+width);
+      focus(heading);
+      const panel = popover.getBoundingClientRect();
+      const bounds = row.getBoundingClientRect();
+      check(getComputedStyle(popover).visibility === 'visible' && getComputedStyle(popover).opacity === '1', 'file-only popover is fully visible: '+language+' '+width);
+      check(Math.abs((panel.left + panel.right - button.left - button.right) / 2) < 1, 'file-only popover is centered above its summary: '+language+' '+width);
+      check(Math.abs((button.left + button.right - bounds.left - bounds.right) / 2) < 1, 'file-only summary stays centered in the composer: '+language+' '+width);
+      check(panel.bottom <= button.top + 1 && panel.left >= bounds.left && panel.right <= bounds.right && panel.left >= 0 && panel.right <= window.innerWidth, 'file-only popover fits above its summary inside the composer and viewport: '+language+' '+width);
+      focus(q('#input'));
+      heading.removeAttribute('tabindex');
+      popover.style.removeProperty('transition');
+    }
+  }
+  soloStack.style.width = soloWidth;
+  await i18n.changeLanguage('en');
+  flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
   update({messages:[receipt(next),userTurn,edit]});
   const stack = q('.composer-stack');
+  stack.style.transition = 'none';
+  const narrowTask = {...next,steps:[
+    {...next.steps[0],status:'completed'},
+    {...next.steps[1],status:'completed'},
+    {id:'verify',label:'Verify the responsive summary layout',status:'in_progress'},
+  ]};
+  update({messages:[receipt(narrowTask),edit]});
+  for (const language of ['en','zh-CN']) {
+    await i18n.changeLanguage(language);
+    flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
+    for (const width of [420,360,280]) {
+      stack.style.width = width+'px';
+      check(Math.abs(stack.getBoundingClientRect().width - width) < 1, 'summary layout uses the settled container width: '+width);
+      const label = q('.composer-changes-label');
+      const totals = q('.composer-changes-totals');
+      const current = q('.task-progress-current');
+      const count = q('.task-progress-count');
+      const trigger = q('.task-progress-trigger');
+      const fileBounds = q('.composer-changes-summary').getBoundingClientRect();
+      const progressBounds = trigger.getBoundingClientRect();
+      check(label.scrollWidth <= label.clientWidth + 1, 'narrow file label is complete: '+language+' '+width);
+      check(totals.scrollWidth <= totals.clientWidth + 1 && totals.textContent === '+73\u22124' &&
+        totals.getBoundingClientRect().left >= label.getBoundingClientRect().right, 'narrow file counts remain complete beside the label: '+language+' '+width);
+      check(count.textContent === '2/3' && count.getBoundingClientRect().width > 0 &&
+        count.getBoundingClientRect().right <= progressBounds.right, 'narrow progress keeps its exact visible count: '+language+' '+width);
+      check(current.getBoundingClientRect().width > 0 && getComputedStyle(q('.task-progress-status')).display === 'none', 'narrow progress keeps stage text and hides routine running status: '+language+' '+width);
+      check(trigger.getAttribute('aria-label').includes(i18n.t('chat.taskProgress.active')), 'narrow progress retains running semantics for assistive technology');
+      check(progressBounds.right <= fileBounds.left && row.scrollWidth <= row.clientWidth + 1, 'narrow summaries stay separate without horizontal overflow: '+language+' '+width);
+      checkSummaryAlignment();
+    }
+  }
+  await i18n.changeLanguage('en');
+  flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
+  stack.style.width = '421px';
+  check(getComputedStyle(q('.task-progress-status')).display !== 'none' &&
+    Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'wider summaries restore equal columns and running status');
+  update({messages:[receipt(next),userTurn,edit]});
   stack.style.width = '280px';
   checkSummaryAlignment();
   const long = {...next,title:'Task '.repeat(35),steps:next.steps.map(step=>({...step,label:'UnbrokenLongContent'.repeat(10)}))};
