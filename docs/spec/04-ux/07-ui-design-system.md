@@ -468,9 +468,9 @@ of a desktop coding tool:
 
 ### 6.3 Elevation / shadows
 
-Dark theme: elevation is expressed via **background surface layering** (bg-secondary → bg-tertiary), not box-shadow.
+Dark theme: ordinary surfaces express elevation through **background surface layering** (bg-secondary → bg-tertiary). Floating panels additionally use the shared popover shadow to separate them from transcript text.
 
-Light theme: minimal shadows only where layering is insufficient.
+Light theme: minimal shadows where layering is insufficient; floating panels use the same near-and-ambient shadow structure with theme-specific opacity.
 
 | Level | Dark | Light | Usage |
 |---|---|---|---|
@@ -478,6 +478,15 @@ Light theme: minimal shadows only where layering is insufficient.
 | `elevation-1` | bg-secondary | bg-secondary + `shadow-sm` | Cards, sidebar |
 | `elevation-2` | bg-tertiary | bg-tertiary + `shadow-md` | Hover, dropdowns |
 | `elevation-3` | bg-tertiary + border-accent | bg-white + `shadow-lg` | Dialogs, overlays |
+
+Task progress, changed-file, model, permission, and context-usage floating panels
+share `--ds-bg-popover`, `--ds-border-popover`, and `--ds-shadow-popover`.
+The background is opaque with a slight tonal separation from the page; the
+shadow combines a near edge with a wider ambient lift in both themes. Preserve
+each panel's geometry, hover bridge, focus behavior, and animation. Ordinary
+transcript cards, terminal task history, and modal dialogs keep their existing
+surface tokens. Shared chat UI consumers without popover tokens fall back to
+the existing elevated surface, border, and dialog shadow.
 
 Sidebar footer: a transparent utility band with no separator. The Settings,
 Plugins and notification icon buttons stay grouped on the left. The

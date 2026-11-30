@@ -6,6 +6,11 @@ Automated coverage: shared snapshot contract tests, runtime checkpoint/restart
 and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
 (the standard desktop test entry for the isolated real-component browser path).
 
+- In light and dark themes, open task progress, changed-file, model, permission,
+  and context-usage panels over dense transcript text. Verify a shared opaque
+  surface, visible edge, and near/ambient shadow separate each from the text.
+  Preserve panel dimensions, placement, hover bridges, keyboard focus, and
+  dismissal. Ordinary transcript cards and terminal task history stay flat.
 - Inspect the first model request in both Safe and Fast Agent profiles: task-start
   guidance and the tool description require creating progress before substantive
   work. Recomposition must not duplicate guidance; Plan/Goal must remove it.

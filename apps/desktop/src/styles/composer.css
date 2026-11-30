@@ -197,10 +197,10 @@
    * and they sit slightly below its centre, so a symmetric 8/8 reads top-heavy.
    * The 8px bottom stays as the hover bridge down to the trigger pill. */
   padding: 6px 2px 8px 10px;
-  border: 1px solid var(--ds-border-default);
+  border: 1px solid var(--ds-border-popover);
   border-radius: var(--radius-md);
-  background: var(--ds-raised);
-  box-shadow: var(--ds-shadow-dialog);
+  background: var(--ds-bg-popover);
+  box-shadow: var(--ds-shadow-popover);
   transform: translate(-50%, 4px);
   opacity: 0;
   visibility: hidden;

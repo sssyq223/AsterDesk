@@ -164,7 +164,15 @@ function Fixture() {
   const queueStyle = getComputedStyle(q('#queue-style-reference'));
   const panelStyle = getComputedStyle(q('.task-progress-popover'));
   check(q('.task-progress-popover').getBoundingClientRect().width === 480, 'hover card is 480 pixels wide on a wide composer');
-  check(panelStyle.borderRadius === queueStyle.borderRadius && panelStyle.backgroundColor === queueStyle.backgroundColor && panelStyle.boxShadow === queueStyle.boxShadow, 'hover card uses the queued-message surface, radius and inset outline');
+  const originalTheme = document.documentElement.getAttribute('data-theme');
+  for (const theme of ['dark', 'light']) {
+    document.documentElement.setAttribute('data-theme', theme);
+    check(panelStyle.borderRadius === queueStyle.borderRadius, theme + ' hover card preserves its radius');
+    check(panelStyle.backgroundColor !== queueStyle.backgroundColor && panelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', theme + ' hover card has an opaque surface distinct from ordinary cards');
+    check(panelStyle.boxShadow !== queueStyle.boxShadow && panelStyle.boxShadow.includes('inset') && panelStyle.boxShadow.split(/,(?![^()]*[)])/).length === 3, theme + ' hover card combines an inset edge with near and ambient shadows');
+  }
+  if (originalTheme === null) document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', originalTheme);
   check(q('.task-progress-count').textContent === '0/2' && q('.task-progress-stages').children.length === 2, 'creation renders stages and exact completed count');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     check(getComputedStyle(q('.task-progress-activity i')).animationName === 'none' && getComputedStyle(q('.task-progress-popover')).animationName === 'none', 'reduced motion disables activity and disclosure animations');

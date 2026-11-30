@@ -59,6 +59,8 @@
   --ds-bg-dock-raised: transparent;
   --ds-bg-elevated: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-bg-elevated-opaque: var(--gray-750);
+  --ds-bg-popover: color-mix(in oklab, var(--ds-bg-elevated-opaque) 97%, var(--ds-text-primary));
+  --ds-border-popover: color-mix(in oklab, var(--ds-text-primary) 16%, transparent);
   --ds-bg-hover: color-mix(in oklab, var(--gray-0) 6%, transparent);
   --ds-bg-active: color-mix(in oklab, var(--gray-0) 10%, transparent);
   /* Codex elevated-primary #212121f5 / color-mix(gray-800 96%, transparent) */
@@ -180,6 +182,8 @@
   --ds-info: var(--gray-300);
   --ds-purple: #c27aff;
   --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
+  /* Near and ambient shadows separate floating content from transcript text. */
+  --ds-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.32), 0 16px 40px rgba(0, 0, 0, 0.5);
   --ds-shadow-settings-card: 0 3px 12px rgba(0, 0, 0, 0.22);
   /* Diff-count pills: tinted capsule behind the +/- numbers. */
   --ds-diff-add-bg: color-mix(in oklab, var(--ds-success) 18%, transparent);
@@ -268,6 +272,8 @@
   --ds-bg-dock-raised: #ffffff;
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
+  --ds-bg-popover: color-mix(in oklab, var(--ds-bg-elevated-opaque) 98%, var(--ds-text-primary));
+  --ds-border-popover: color-mix(in oklab, var(--ds-text-primary) 15%, transparent);
   --ds-bg-hover: #edf2f6;
   --ds-bg-active: #e1e7ed;
   --ds-bg-composer: #ffffff;
@@ -346,6 +352,7 @@
   --ds-info: #4b5d71;
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(52, 73, 94, 0.18);
+  --ds-shadow-popover: 0 2px 8px rgba(52, 73, 94, 0.12), 0 16px 40px rgba(52, 73, 94, 0.22);
   --ds-shadow-settings-card: 0 3px 12px rgba(52, 73, 94, 0.06);
   /* Diff-count pills: tinted capsule behind the +/- numbers. */
   --ds-diff-add-bg: color-mix(in oklab, var(--ds-success) 14%, transparent);
