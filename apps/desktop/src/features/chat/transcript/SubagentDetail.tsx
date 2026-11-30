@@ -2,6 +2,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,7 @@ import {
   type SubagentTiming,
 } from "../../../lib/subagent-topology";
 import type { SubagentRun } from "../../../lib/assistant-turns";
+import { subagentFileChanges } from "../../../lib/subagent-transcript";
 import { useAppStore } from "../../../stores/app-store";
 import {
   IconBot,
@@ -148,6 +150,20 @@ export function SubagentDetail({
   const providerModels = useAppStore((s) => s.providerModels);
   const modelLabel = delegateModelLabel(message, providers, providerModels, t, delegate);
   const outcome = subagentOutcome(message, delegationStatuses);
+  const workspacePath = useAppStore((s) => s.workspace?.path);
+  // The dock answers the same question the card does: what did this delegate
+  // actually write? Live, it stays absent until the first edit; settled, an
+  // empty record set is the answer and is stated as such.
+  const fileChanges = useMemo(() => {
+    if (!delegate) return null;
+    const changes = subagentFileChanges(delegate, workspacePath);
+    return changes.fileCount > 0 || outcome !== "running" ? changes : null;
+  }, [delegate, workspacePath, outcome]);
+  const fileLabel = !fileChanges
+    ? ""
+    : fileChanges.fileCount > 0
+      ? t("chat.composerChanges.files", { fileCount: fileChanges.fileCount })
+      : t("chat.subagentNoFileChanges");
   // A bare `running` Task row (no delegation handle yet) is still being
   // created: the delegate runtime is spawning. Name that phase explicitly
   // instead of a generic running state, and keep the badge class distinct.
@@ -214,6 +230,22 @@ export function SubagentDetail({
                 aria-label={modelLabel}
               >
                 {modelLabel}
+              </span>
+            ) : null}
+            {fileLabel ? (
+              <span className="subagent-detail-files">
+                <span>{fileLabel}</span>
+                {fileChanges?.hasTextChanges ? (
+                  <span className="diff-counts">
+                    <span className="diff-count-add">{`+${fileChanges.additions}`}</span>
+                    <span className="diff-count-del">{`−${fileChanges.deletions}`}</span>
+                  </span>
+                ) : null}
+                {fileChanges?.countsIncomplete ? (
+                  <span className="subagent-detail-files-incomplete">
+                    {t("chat.composerChanges.incomplete")}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </div>

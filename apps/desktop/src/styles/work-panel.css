@@ -669,6 +669,25 @@
   white-space: nowrap;
 }
 
+/* The delegate's own file evidence, one line under the model: what it wrote,
+   not what the session did. Absent while a live delegate has no records yet. */
+.subagent-detail-files {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.subagent-detail-files-incomplete {
+  flex: none;
+  color: var(--ds-text-secondary);
+}
+
 .subagent-detail-summary {
   display: flex;
   flex: 0 0 auto;

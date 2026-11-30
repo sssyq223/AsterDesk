@@ -7078,6 +7078,15 @@ on the required platform, retain its status and identify validation still needed
     count. Expanding a node shows the brief, report exactly once, and
     `status`/`turns`/`toolCalls`. Delegate rows appear only inside that node,
     never in the turn stream or the minimap.
+  - Every node's metrics line names the files that delegate edited and their
+    accumulated `+additions`/`−deletions`, taken from its own built-in `Write`
+    and `Edit` rows — never from Git, a byte count, or the model's prose — and
+    the same line repeats in the dock under the model name (D603). A settled
+    delegate whose rows record no edit reads as "no file changes recorded"; a
+    live one that has not edited anything yet shows no metrics line, so an
+    empty zero is never mistaken for "it changed nothing". An edited file whose
+    line stats the host could not record still counts, and the line adds "some
+    line counts not recorded" rather than passing a floor off as a total.
   - If the parent keeps working after those `Task` calls — thinking, `Read`,
     `Grep`, or a lifecycle row — that work is a separate processing group, not
     rows inside the delegation card (D319). The card's tile, “Subagent working”
@@ -7121,8 +7130,10 @@ on the required platform, retain its status and identify validation still needed
   single report print, memoization, the card gate that admits a lone delegation
   and the count-aware aggregate copy in both locales), plus
   `subagent-topology.test.mjs` (delegate detection, structured outcomes and
-  aggregate counts). Full multi-provider fan-out and rendered topology
-  interaction remain manual.
+  aggregate counts) and `subagent-file-changes.test.mjs` (a delegate's file
+  count and line totals on the node and dock, the settled no-record state, and
+  the silence of a live delegate that has not edited yet). Full multi-provider
+  fan-out and rendered topology interaction remain manual.
 
 #### E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored
 

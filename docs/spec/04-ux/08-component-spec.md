@@ -2298,6 +2298,21 @@ the call's own `agent` argument, and carries the call's short `description`. The
 resolved model id is shown immediately after the delegate name, from the
 structured `Task` result details.
 
+Each node also states what that delegate wrote (D603): the number of files its
+own built-in `Write`/`Edit` rows recorded and the accumulated `+additions /
+−deletions` for them, on one metrics line beside the step count. The evidence is
+the delegate's own rows through the same reduction the composer's changes card
+uses, so a card cannot report a count the session aggregate disagrees with;
+reads, `Bash` and apply-patch rows contribute nothing. A settled delegate with
+no records reads as "no file changes recorded" rather than falling silent — the
+card exists to answer whether the delegate changed code — while a live one that
+has not edited anything yet shows no metrics line at all. When an edited row
+carries no recorded line stats — binary, truncated, or a result without
+`changeStats` — the file still counts, the totals read as a floor, and the line
+says "some line counts not recorded" (reusing the composer's wording). The dock
+repeats the same line under the model name. Presentation only: no IPC, storage,
+host-protocol, or delegation-runtime change.
+
 The lifecycle rows (`TaskWait`/`TaskList`/`TaskStop`) stay compact tool rows —
 they are not topology nodes and must not inflate the subagent counts — but they
 are presented as subagent rows rather than as generic tool calls (D269). A

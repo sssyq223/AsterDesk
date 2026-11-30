@@ -2998,6 +2998,41 @@
   font-size: var(--text-2xs);
 }
 
+/* File evidence and the step count share one line: a card whose delegate
+ * changed files would otherwise grow a second metric row and shift the
+ * transcript under a reading position. */
+.subagent-topology-node-metrics {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.subagent-topology-node-files {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subagent-topology-node-metrics .subagent-topology-node-steps {
+  margin-top: 0;
+}
+
+.subagent-topology-node-metrics-sep {
+  flex: none;
+}
+
+.subagent-topology-node-files-incomplete {
+  flex: none;
+  color: var(--ds-text-secondary);
+}
+
 .subagent-topology-node > .tool-row-body,
 .subagent-topology-node > .subagent-run {
   margin-right: 10px;

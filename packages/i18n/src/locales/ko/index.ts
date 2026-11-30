@@ -690,6 +690,7 @@ export const ko = {
     toolBatchCompleted: "도구 호출 완료",
     processingSteps: "{{count}}단계",
     processingSteps_other: "{{count}}단계",
+    subagentNoFileChanges: "파일 변경 기록 없음",
     collapseDetails: "세부 정보 접기",
     subagentTaskExpand: "더 보기",
     subagentTaskCollapse: "접기",
