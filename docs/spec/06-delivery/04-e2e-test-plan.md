@@ -7079,9 +7079,11 @@ on the required platform, retain its status and identify validation still needed
     `status`/`turns`/`toolCalls`. Delegate rows appear only inside that node,
     never in the turn stream or the minimap.
   - Every node's metrics line names the files that delegate edited and their
-    accumulated `+additions`/`−deletions`, taken from its own built-in `Write`
-    and `Edit` rows — never from Git, a byte count, or the model's prose — and
-    the same line repeats in the dock under the model name (D603). A settled
+    accumulated `+additions`/`−deletions` in tinted capsules, taken from its own
+    built-in `Write` and `Edit` rows — never from Git, a byte count, or the
+    model's prose — right-aligned under the model id while the step count stays
+    left, and the same facts repeat in the dock's summary row just before the
+    status badge (D603). A settled
     delegate whose rows record no edit reads as "no file changes recorded"; a
     live one that has not edited anything yet shows no metrics line, so an
     empty zero is never mistaken for "it changed nothing". An edited file whose

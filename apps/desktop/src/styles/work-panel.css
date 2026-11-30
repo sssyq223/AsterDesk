@@ -688,6 +688,25 @@
   color: var(--ds-text-secondary);
 }
 
+/* Same tinted capsule as the transcript's metrics line and the composer card:
+   the dock must not invent a fourth shape for one write signal. */
+.subagent-detail-files > .diff-counts {
+  flex: none;
+}
+
+.subagent-detail-files > .diff-counts > span {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+}
+
+.subagent-detail-files > .diff-counts > .diff-count-add {
+  background: var(--ds-diff-add-bg);
+}
+
+.subagent-detail-files > .diff-counts > .diff-count-del {
+  background: var(--ds-diff-del-bg);
+}
+
 .subagent-detail-summary {
   display: flex;
   flex: 0 0 auto;

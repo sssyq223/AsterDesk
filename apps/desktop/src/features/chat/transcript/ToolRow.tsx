@@ -487,26 +487,25 @@ export const ToolRow = memo(function ToolRow({
             ) : null}
             {delegateFileLabel || delegateSteps > 0 ? (
               <span className="subagent-topology-node-metrics">
-                {delegateFileLabel ? (
-                  <span className="subagent-topology-node-files">{delegateFileLabel}</span>
-                ) : null}
-                {delegateFiles && delegateFileLabel && delegateFiles.hasTextChanges ? (
-                  <span className="diff-counts">
-                    <span className="diff-count-add">{`+${delegateFiles.additions}`}</span>
-                    <span className="diff-count-del">{`−${delegateFiles.deletions}`}</span>
-                  </span>
-                ) : null}
-                {delegateFiles && delegateFileLabel && delegateFiles.countsIncomplete ? (
-                  <span className="subagent-topology-node-files-incomplete">
-                    {t("chat.composerChanges.incomplete")}
-                  </span>
-                ) : null}
-                {delegateFileLabel && delegateSteps > 0 ? (
-                  <span className="subagent-topology-node-metrics-sep" aria-hidden>·</span>
-                ) : null}
                 {delegateSteps > 0 ? (
                   <span className="subagent-topology-node-steps">
                     {t("chat.processingSteps", { count: delegateSteps })}
+                  </span>
+                ) : null}
+                {delegateFileLabel ? (
+                  <span className="subagent-topology-node-files">
+                    <span className="subagent-topology-node-files-label">{delegateFileLabel}</span>
+                    {delegateFiles?.hasTextChanges ? (
+                      <span className="diff-counts">
+                        <span className="diff-count-add">{`+${delegateFiles.additions}`}</span>
+                        <span className="diff-count-del">{`−${delegateFiles.deletions}`}</span>
+                      </span>
+                    ) : null}
+                    {delegateFiles?.countsIncomplete ? (
+                      <span className="subagent-topology-node-files-incomplete">
+                        {t("chat.composerChanges.incomplete")}
+                      </span>
+                    ) : null}
                   </span>
                 ) : null}
               </span>

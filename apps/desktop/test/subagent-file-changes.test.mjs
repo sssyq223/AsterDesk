@@ -74,15 +74,23 @@ test("a delegation card and its dock state the files a delegate edited", async (
     assert.ok(card.includes("−3"), card);
     // The evidence rides on the card, not on a second metric row.
     assert.match(card, /\d+ 个步骤/);
+    // Steps keep the left column under the description; the file evidence is
+    // right-aligned under the model id, so the two read as columns.
+    const metrics = render(ToolRow, { message: settled, delegate: edits, variant: "topology" });
+    const metricsRow = metrics.slice(metrics.indexOf("subagent-topology-node-metrics"));
     assert.ok(
-      render(ToolRow, { message: settled, delegate: edits, variant: "topology" })
-        .includes("subagent-topology-node-metrics"),
-      "one metrics row holds files and steps",
+      metricsRow.indexOf("subagent-topology-node-steps") <
+        metricsRow.indexOf("subagent-topology-node-files"),
+      "steps sit left of the file evidence",
     );
 
     const dock = text(render(SubagentDetail, { message: settled, delegate: edits }));
     assert.ok(dock.includes("2 个文件已更改"), dock);
     assert.ok(dock.includes("+12") && dock.includes("−3"), dock);
+    // The dock puts the same facts in its summary row, before the status badge.
+    const dockMarkup = render(SubagentDetail, { message: settled, delegate: edits });
+    assert.ok(dockMarkup.indexOf("subagent-detail-files") < dockMarkup.indexOf("subagent-detail-badge"),
+      "file evidence precedes the status badge");
 
     // Reads and reasoning carry no edit evidence: the settled answer is that
     // nothing was recorded, which is what the reader came to find out.

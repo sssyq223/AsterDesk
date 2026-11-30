@@ -6440,10 +6440,12 @@ that was sitting at the bottom — including after the turn had finished.
 ## 2026-11-30 — A delegation card states what its delegate wrote (D603)
 
 - Decision D603 extends D201 / D265 / D369 / ADR 0062 in the renderer: a
-  delegation node gains one metrics line holding the number of files the
-  delegate edited and the accumulated `+additions` / `−deletions` of those
-  files, next to the step count it already shows. The side dock repeats the same
-  line under the model name. Evidence is the delegate's own built-in
+  delegation node gains file evidence — the number of files the delegate edited
+  and the accumulated `+additions` / `−deletions` of those files — as tinted
+  capsules right-aligned under the resolved model id on its existing metrics
+  line, while the step count keeps the left. The side dock puts the same facts in
+  its summary row, immediately before the status badge. Evidence is the
+  delegate's own built-in
   `Write`/`Edit` rows through `summarizeSessionFileChanges` — the same reduction
   the composer's changes card and the completed-turn card use — so the card
   cannot disagree with the session aggregate, and reads, `Bash` and

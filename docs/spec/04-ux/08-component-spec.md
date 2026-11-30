@@ -2300,7 +2300,10 @@ structured `Task` result details.
 
 Each node also states what that delegate wrote (D603): the number of files its
 own built-in `Write`/`Edit` rows recorded and the accumulated `+additions /
-−deletions` for them, on one metrics line beside the step count. The evidence is
+−deletions` for them, drawn as tinted capsules on one metrics line beside the
+step count. The step count stays on the left under the description; the file
+evidence is right-aligned under the resolved model id, so the line reads as two
+columns instead of one run of facts. The evidence is
 the delegate's own rows through the same reduction the composer's changes card
 uses, so a card cannot report a count the session aggregate disagrees with;
 reads, `Bash` and apply-patch rows contribute nothing. A settled delegate with
@@ -2310,7 +2313,8 @@ has not edited anything yet shows no metrics line at all. When an edited row
 carries no recorded line stats — binary, truncated, or a result without
 `changeStats` — the file still counts, the totals read as a floor, and the line
 says "some line counts not recorded" (reusing the composer's wording). The dock
-repeats the same line under the model name. Presentation only: no IPC, storage,
+repeats the same line in its summary row, immediately left of the status badge,
+with the same tinted capsules. Presentation only: no IPC, storage,
 host-protocol, or delegation-runtime change.
 
 The lifecycle rows (`TaskWait`/`TaskList`/`TaskStop`) stay compact tool rows —

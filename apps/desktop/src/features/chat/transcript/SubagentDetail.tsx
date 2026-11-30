@@ -232,22 +232,6 @@ export function SubagentDetail({
                 {modelLabel}
               </span>
             ) : null}
-            {fileLabel ? (
-              <span className="subagent-detail-files">
-                <span>{fileLabel}</span>
-                {fileChanges?.hasTextChanges ? (
-                  <span className="diff-counts">
-                    <span className="diff-count-add">{`+${fileChanges.additions}`}</span>
-                    <span className="diff-count-del">{`−${fileChanges.deletions}`}</span>
-                  </span>
-                ) : null}
-                {fileChanges?.countsIncomplete ? (
-                  <span className="subagent-detail-files-incomplete">
-                    {t("chat.composerChanges.incomplete")}
-                  </span>
-                ) : null}
-              </span>
-            ) : null}
           </div>
         </div>
         <div
@@ -255,6 +239,22 @@ export function SubagentDetail({
           role="list"
           aria-label={t("panel.subagent")}
         >
+          {fileLabel ? (
+            <span className="subagent-detail-files">
+              <span>{fileLabel}</span>
+              {fileChanges?.hasTextChanges ? (
+                <span className="diff-counts">
+                  <span className="diff-count-add">{`+${fileChanges.additions}`}</span>
+                  <span className="diff-count-del">{`−${fileChanges.deletions}`}</span>
+                </span>
+              ) : null}
+              {fileChanges?.countsIncomplete ? (
+                <span className="subagent-detail-files-incomplete">
+                  {t("chat.composerChanges.incomplete")}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           <span
             className={`subagent-detail-badge outcome-${statusClass}`}
             role="listitem"
