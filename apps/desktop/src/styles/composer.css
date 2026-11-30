@@ -1033,7 +1033,7 @@
   gap: 6px;
   border-radius: var(--radius-full);
   padding: 0 8px;
-  color: var(--ds-text-secondary);
+  color: var(--ds-sidebar-icon);
   transition:
     background var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out),

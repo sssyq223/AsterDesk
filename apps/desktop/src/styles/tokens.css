@@ -145,8 +145,9 @@
   --ds-text-faint: color-mix(in oklab, var(--gray-0) 38%, transparent);
   --ds-activity-heading: var(--ds-text-primary);
   --ds-activity-ink: var(--ds-info);
-  /* One readable icon ink for both the conversation rail and Settings rail. */
-  --ds-sidebar-icon: var(--ds-text-secondary);
+  /* One readable icon ink for both the conversation rail and Settings rail.
+     Matches the label ink so a glyph is never lighter than its own text. */
+  --ds-sidebar-icon: var(--ds-text-primary);
   --ds-border-default: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-border-subtle: color-mix(in oklab, var(--gray-0) 5%, transparent);
   --ds-border-strong: color-mix(in oklab, var(--gray-0) 14%, transparent);
@@ -436,7 +437,11 @@
   /* MoldPilot light palette: dark slate headings, readable slate metadata. */
   --ds-activity-heading: #263342;
   --ds-activity-ink: var(--ds-info);
-  --ds-sidebar-icon: var(--ds-text-secondary);
+  /* Sidebar glyphs match the label ink. Rows used to paint their imagery three
+     different tones — #202124 for the footer actions, --ds-text-secondary for a
+     project folder, --ds-text-muted for the section chevrons — so the sidebar
+     read as icons of decreasing importance. One ink for all of them. */
+  --ds-sidebar-icon: var(--ds-text-primary);
   --ds-border-default: #dcdcdc;
   --ds-border-subtle: #e7e7e7;
   --ds-border-strong: #c3c3c3;

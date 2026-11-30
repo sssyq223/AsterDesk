@@ -299,7 +299,7 @@
   border-radius: 0;
   padding: 0;
   background: transparent;
-  color: var(--ds-text-muted);
+  color: var(--ds-sidebar-icon);
   opacity: 0;
   transition:
     opacity var(--motion-duration-fast) var(--motion-ease-out),
@@ -429,8 +429,10 @@
      squash the sections above it or be squashed by them. */
   flex: 0 0 auto;
   overflow: visible;
-  /* 2px below the section label, matching every label-to-content pair. */
-  padding: 2px 2px 0;
+  /* 2px below the section label, matching every label-to-content pair. No
+     horizontal inset: the rows inside own the shared sidebar guide, and 2px here
+     pushed every session row and empty-state line off it. */
+  padding: 2px 2px 0 0;
 }
 
 .sidebar-standalone-sessions {
@@ -439,8 +441,10 @@
 }
 
 .sidebar-session-empty {
-  padding: 5px 8px;
-  color: var(--ds-text-muted);
+  /* Same leading edge and ink as a row label: an empty section is a message in
+     the column, not a second class of text. */
+  padding: 5px 8px 5px var(--ds-sidebar-row-inset);
+  color: var(--ds-text-primary);
   font-family: var(--font-sans);
   font-size: var(--text-base); /* match session titles */
   font-weight: var(--font-weight-normal);

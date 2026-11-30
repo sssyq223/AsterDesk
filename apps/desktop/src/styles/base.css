@@ -259,6 +259,9 @@ input[type="number"]::-webkit-inner-spin-button {
   --ds-text-faint: var(--wallpaper-text-primary);
   --ds-activity-ink: var(--wallpaper-text-primary);
   --ds-activity-heading: var(--wallpaper-text-primary);
+  /* Scenic mode swaps the whole ink scale, so the icon ink has to follow the
+     label ink here too — pointing it at a secondary tone made every sidebar
+     glyph one step lighter than the text beside it. */
   --ds-sidebar-icon: var(--wallpaper-text-primary);
   background: var(--wallpaper-nav-background);
   border-right: 1px solid var(--wallpaper-glass-border);
@@ -274,7 +277,7 @@ input[type="number"]::-webkit-inner-spin-button {
   --ds-placeholder-ink: var(--wallpaper-text-muted);
   --ds-activity-ink: var(--wallpaper-text-secondary);
   --ds-activity-heading: var(--wallpaper-text-primary);
-  --ds-sidebar-icon: var(--wallpaper-text-secondary);
+  --ds-sidebar-icon: var(--wallpaper-text-primary);
   --ds-bg-hover: var(--wallpaper-hover);
   --ds-bg-active: var(--wallpaper-active);
   --ds-border-strong: var(--wallpaper-border-strong);
