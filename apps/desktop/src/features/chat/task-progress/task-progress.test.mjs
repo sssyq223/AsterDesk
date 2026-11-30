@@ -234,6 +234,7 @@ function Fixture() {
   check(!open(), 'pointer leave closes the stage panel');
   update({messages:[receipt({...initial,updatedAt:'2026-11-29T10:00:01Z',reason:'Still inspecting'})]});
   check(!open(), 'timestamp and reason updates keep the disclosure collapsed');
+  check(!q('.task-progress-reason'), 'active progress details omit the freeform reason summary');
 
   for (const gate of [
     {pendingPermissions:{a:[{sessionId:'a'}]}},
@@ -446,6 +447,7 @@ function Fixture() {
   const blocked={...long,status:'blocked',reason:'Needs a dependency',steps:long.steps.map(step=>step.status === 'in_progress' ? {...step,status:'blocked'} : step)};
   update({messages:[receipt(blocked),edit],runningSessions:{a:true},latestTurnResults:{}});
   check(q('.task-progress-card').dataset.progressState === 'blocked' && getComputedStyle(q('.task-progress-status')).display !== 'none', 'narrow status preserves blocked');
+  check(q('.task-progress-reason')?.textContent === blocked.reason, 'blocked reason remains available in the progress details');
   update({messages:[receipt(long),edit]});
   update({pendingAsks:{a:[{sessionId:'a'}]}});
   check(q('.task-progress-card').dataset.progressState === 'awaiting' && getComputedStyle(q('.task-progress-status')).display !== 'none', 'narrow waiting status remains visible');

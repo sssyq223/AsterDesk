@@ -93,7 +93,8 @@ current stage label uses the available progress-trigger width on one line and
 ellipsizes only when needed; the completed/total count (for example, 2/3) stays
 visible. The routine running label is hidden at every width but remains in the
 accessible name; waiting, blocked, stopped, error and interrupted labels remain
-visible. Either summary is centered when it is the only item, with its hover or
+visible. Active snapshots omit the optional freeform reason from the live card;
+blocked reasons and terminal-history reasons remain available. Either summary is centered when it is the only item, with its hover or
 focus panel centered above its trigger. With both summaries present, the progress
 panel follows the left trigger edge and the changed-file panel follows the right
 summary edge. The changed-file hover/focus background hugs its label and counts

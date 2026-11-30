@@ -92,7 +92,7 @@ export function TaskProgressCard({ snapshot, state }: {
       </div>
       <ProgressStages snapshot={snapshot} state={state} />
       <div className="task-progress-footer"><span>{stateLabel}</span><span>{countLabel}</span></div>
-      {snapshot.reason ? <p className="task-progress-reason selectable">{snapshot.reason}</p> : null}
+      {snapshot.status !== "active" && snapshot.reason ? <p className="task-progress-reason selectable">{snapshot.reason}</p> : null}
     </section>
   </div>;
 }
