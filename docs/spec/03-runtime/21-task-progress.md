@@ -87,20 +87,21 @@ cleanup, and disappear after an explicit terminal receipt.
 ## Presentation
 
 The composer centers a content-sized progress trigger when no changed files
-exist, and splits the row into equal progress and changed-file columns when
-both exist at widths above 420px. At 420px and below, the changed-file summary
-keeps its full label and counts while the progress trigger uses the remaining
-width for its stage description and count (for example, 2/3); the routine running
-label is hidden visually but remains in the accessible name. Either summary is
-centered when it is the only item, with its hover or focus panel centered above
-its trigger. With both summaries present, the progress panel follows the left
-trigger edge and the changed-file panel follows the right summary edge. The
-changed-file hover/focus background hugs its label and counts with the existing
-content insets and full summary height; the layout column stays transparent.
-The progress trigger offsets its content upward by 1px within the same height
-to balance visible glyph whitespace above and below the text and icon.
-Both summaries use the same base font size, including the progress count and running label. The
-progress trigger has no chevron. Hover or keyboard focus reveals the stages above
+exist. When both summaries are present, they stay content-sized and are centered
+together with a 4px gap instead of splitting the row into equal columns. The
+current stage label uses the available progress-trigger width on one line and
+ellipsizes only when needed; the completed/total count (for example, 2/3) stays
+visible. The routine running label is hidden at every width but remains in the
+accessible name; waiting, blocked, stopped, error and interrupted labels remain
+visible. Either summary is centered when it is the only item, with its hover or
+focus panel centered above its trigger. With both summaries present, the progress
+panel follows the left trigger edge and the changed-file panel follows the right
+summary edge. The changed-file hover/focus background hugs its label and counts
+with the existing content insets and full summary height; the layout column stays
+transparent. The progress trigger offsets its content upward by 1px within the
+same height to balance visible glyph whitespace above and below the text and
+icon. Both summaries use the same base font size, including the progress count
+and any visible non-routine status. The progress trigger has no chevron. Hover or keyboard focus reveals the stages above
 the input. Escape, an outside click or a session change closes it. Stage labels
 use primary text,
 completed stages use a circled check, and actively running stages use four dots
@@ -111,8 +112,8 @@ during typing.
 Stage status labels reserve only their content width, capped at 35% of the row
 for long translations. Stage descriptions use the remaining width before wrapping;
 short status labels must not leave a reserved empty column.
-Only the routine running label may collapse on narrow screens; waiting, blocked,
-stopped, error and interrupted states remain visible. Successful progress tools
+The routine running label is hidden at every width; waiting, blocked, stopped,
+error and interrupted states remain visible. Successful progress tools
 are filtered before answer/process partitioning, so a terminal receipt after a
 final answer cannot move that answer into collapsed process history.
 

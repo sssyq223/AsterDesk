@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 4px;
   min-width: 0;
   padding: 0 12px 4px;
 }
@@ -12,12 +12,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  width: fit-content;
+  width: auto;
   max-width: 100%;
   min-width: 0;
   min-height: 30px;
   /* Balance the visible glyph inset while preserving the capsule height. */
-  padding: 3px 12px 5px;
+  padding: 3px 4px 5px 12px;
   border: 0;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -30,9 +30,10 @@
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 .task-progress-trigger > svg { flex: none; }
-.task-progress-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-progress-current { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-progress-count { flex: none; font-variant-numeric: tabular-nums; }
 .task-progress-status { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
+.task-progress-status.is-routine { display: none; }
 .task-progress-card[data-progress-state="blocked"] .task-progress-status,
 .task-progress-step.is-blocked > svg { color: var(--ds-warning); }
 .task-progress-card[data-progress-state="error"] .task-progress-status { color: var(--ds-error); }
@@ -79,12 +80,12 @@
 .task-progress-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--ds-border-default); color: var(--ds-text-secondary); font-size: var(--text-xs-plus); }
 .task-progress-reason { margin: 8px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ds-text-secondary); }
 
-/* Split available space only when both summaries are present. */
-.composer-progress-row:has(> .composer-changes-summary) > .task-progress-card { flex: 1 1 0; }
-.composer-progress-row > .composer-changes-summary.is-compact { flex: 1 1 0; max-width: calc(50% - 6px); min-width: 0; margin: 0; }
+/* Keep both summaries content-sized; only the task title shrinks when the row is tight. */
+.composer-progress-row:has(> .composer-changes-summary) > .task-progress-card { flex: 0 1 auto; }
+.composer-progress-row > .composer-changes-summary.is-compact { flex: 0 1 auto; max-width: 100%; min-width: 0; margin: 0; }
 .composer-progress-row > .composer-changes-summary:only-child { flex: 0 1 auto; max-width: 100%; margin-inline: auto; }
 .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-header { min-width: 0; padding-inline: 0; justify-content: flex-end; }
-.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { flex: 0 1 auto; min-width: 0; gap: 6px; padding-inline: 12px; font-size: var(--text-base); }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { flex: 0 1 auto; min-width: 0; gap: 6px; padding-inline: 4px; font-size: var(--text-base); }
 .composer-progress-row .composer-changes-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-progress-row .composer-changes-totals { flex: 0 1 auto; min-width: 0; }
 .composer-progress-row .composer-changes-incomplete { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -118,11 +119,10 @@
   .task-progress-activity i { opacity: .8; }
 }
 @container composer-stack (max-width: 420px) {
-  .composer-progress-row { gap: 8px; padding-inline: 4px; }
+  .composer-progress-row { gap: 4px; padding-inline: 4px; }
   .composer-progress-row > .composer-changes-summary.is-compact { flex: 0 0 auto; max-width: 100%; }
   .composer-progress-row .composer-changes-heading { gap: 4px; }
   .task-progress-trigger { gap: 4px; padding-inline: 2px; }
   .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }
-  .task-progress-status.is-routine { display: none; }
   .task-progress-popover { max-width: min(calc(100vw - 32px), calc(100cqi - 8px)); }
 }

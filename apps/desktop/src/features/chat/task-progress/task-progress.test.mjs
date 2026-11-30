@@ -291,8 +291,12 @@ function Fixture() {
   const row = q('.composer-progress-row');
   check(row.firstElementChild.classList.contains('task-progress-card') && row.lastElementChild.classList.contains('composer-changes-summary'), 'current progress shares one row with the existing changes summary on its right');
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
-  check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize, 'count and running status match changed-file typography');
-  check(Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'progress and file changes share two equal columns');
+  check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).display === 'none', 'count matches changed-file typography while routine status is hidden');
+  check(getComputedStyle(q('.task-progress-trigger')).paddingRight === '4px', 'progress trigger keeps only a minimal right inset beside the changed-file summary');
+  const progressBounds = q('.task-progress-card').getBoundingClientRect();
+  const fileBounds = q('.composer-changes-summary').getBoundingClientRect();
+  check(Math.abs(progressBounds.right + 4 - fileBounds.left) < 2, 'content-sized summaries keep a minimal 4px gap');
+  check(progressBounds.width + fileBounds.width < row.getBoundingClientRect().width - 100, 'summaries do not stretch into equal columns');
   const checkFileHoverSurface = () => {
     const summary = q('.composer-changes-summary');
     const heading = q('.composer-changes-heading');
@@ -414,14 +418,20 @@ function Fixture() {
   await i18n.changeLanguage('en');
   flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
   stack.style.width = '421px';
-  check(getComputedStyle(q('.task-progress-status')).display !== 'none' &&
-    Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'wider summaries restore equal columns and running status');
+  check(getComputedStyle(q('.task-progress-status')).display === 'none' &&
+    Math.abs(q('.task-progress-card').getBoundingClientRect().right + 4 - q('.composer-changes-summary').getBoundingClientRect().left) < 2, 'wider summaries remain content-sized with a minimal gap and no routine label');
   update({messages:[receipt(next),userTurn,edit]});
   stack.style.width = '280px';
   checkSummaryAlignment();
   const long = {...next,title:'Task '.repeat(35),steps:next.steps.map(step=>({...step,label:'UnbrokenLongContent'.repeat(10)}))};
   update({messages:[receipt(long),edit]});
   check(row.scrollWidth <= row.clientWidth + 1, 'narrow row has no horizontal overflow with progress and real change counts');
+  const longTitle = q('.task-progress-current');
+  const longCount = q('.task-progress-count').getBoundingClientRect();
+  const longTrigger = q('.task-progress-trigger').getBoundingClientRect();
+  check(longTitle.scrollWidth > longTitle.clientWidth && getComputedStyle(longTitle).textOverflow === 'ellipsis' &&
+    getComputedStyle(longTitle).whiteSpace === 'nowrap', 'long stage title remains one line and ellipsizes when space runs out');
+  check(longCount.width > 0 && longCount.right <= longTrigger.right, 'ellipsized title leaves the completed count visible');
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'narrow summaries preserve matching font sizes');
   for (const [result, expected] of [
     [{status:'completed',errorCode:'TURN_ABORTED'},'stopped'],
