@@ -400,7 +400,7 @@ test("a compaction checkpoint stays inside its assistant turn at the boundary", 
   assert.equal(entries[1].requestId, "user");
 });
 
-test("compaction rows outside the loaded window wait for their message page", () => {
+test("a checkpoint whose covered message is outside the loaded page stays at its top", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -413,7 +413,10 @@ test("compaction rows outside the loaded window wait for their message page", ()
     ],
   );
 
-  assert.deepEqual(entries.map((entry) => entry.kind), ["message", "compaction", "message", "compaction"]);
+  // cp-3 anchors a message this page never returns. Its checkpoint happened
+  // before the page starts, so the row belongs above the page rather than in
+  // no transcript at all.
+  assert.deepEqual(entries.map((entry) => entry.kind), ["compaction", "message", "compaction", "message", "compaction"]);
 });
 
 test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
@@ -618,7 +621,7 @@ test("reuses unchanged activity parts when only the tail thinking token changes"
 });
 
 
-test("paging ten conversations at a time never prepends unanchored compaction placeholders", () => {
+test("paging ten conversations keeps every checkpoint readable without duplicating one", () => {
   const messages = Array.from({ length: 40 }, (_, i) => [
     message(`page-user-${i}`, "user", `Question ${i}`),
     message(`page-answer-${i}`, "assistant", `Answer ${i}`),
@@ -629,10 +632,14 @@ test("paging ten conversations at a time never prepends unanchored compaction pl
   assert.deepEqual(buildTranscriptEntries([], marks).entries, [], "empty loading window must not render a column of marks");
   for (const first of [30, 20, 10, 0]) {
     const { entries } = buildTranscriptEntries(messages.slice(first * 2), marks);
-    assert.equal(entries[0].kind, "message");
-    assert.equal(entries[0].message.id, `page-user-${first}`);
-    assert.deepEqual(ids(entries), marks.slice(first).map(m => m.id));
-    assert.equal(new Set(ids(entries)).size, 40 - first);
+    // Checkpoints made before the page starts stay above it in checkpoint
+    // order; the ones inside it keep their exact slot. Dropping the former is
+    // what made a compacted session look like it had never compacted.
+    assert.deepEqual(ids(entries), marks.map(m => m.id));
+    assert.equal(new Set(ids(entries)).size, 40);
+    assert.ok(entries.slice(0, first).every(entry => entry.kind === "compaction"));
+    assert.equal(entries[first].kind, "message");
+    assert.equal(entries[first].message.id, `page-user-${first}`);
   }
 });
 

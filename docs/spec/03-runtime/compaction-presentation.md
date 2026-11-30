@@ -30,7 +30,9 @@ The renderer displays the start row immediately, then updates that exact row on
 failure, retry and success. While an assistant turn is running, the row remains
 visible when its duration disclosure is collapsed, alongside streamed text,
 tools and decisions. After the turn settles, the row follows the duration
-disclosure and is hidden when it is collapsed. The row reserves one line at all
+disclosure and is hidden when it is collapsed. A checkpoint the loaded page no
+longer covers stays readable above that page in checkpoint order instead of
+disappearing; loading older pages restores its exact slot. The row reserves one line at all
 widths and truncates text with an accessible full label. Completion enables the
 summary dialog; no second compaction activity row is needed. Pending marks must
 not affect context token counts or completed generation totals. Late

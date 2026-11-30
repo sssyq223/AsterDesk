@@ -608,7 +608,15 @@ function insertCompactionRows(
   const pending = new Map<number, ContextCompactionMark[]>();
   for (const mark of compactions) {
     if (insertedMarkIds.has(mark.id)) continue;
-    const target = compactionInsertIndex(entries, messageOrder, mark);
+    const target = compactionInsertIndex(entries, messageOrder, mark) ??
+      // The loaded page is bounded (ten conversation turns), so a checkpoint
+      // made earlier in the session has no anchor inside it. Dropping those
+      // marks left a long session with no compaction row at all until the page
+      // happened to include the covered message. The page starts after the
+      // checkpoint in that case, so the row belongs at its top; loading older
+      // pages restores the exact slot. A live progress mark keeps the old
+      // behaviour because its anchor is expected to arrive imminently.
+      (mark.phase || entries.length === 0 ? undefined : 0);
     if (target === undefined) continue;
     const bucket = pending.get(target);
     if (bucket) bucket.push(mark);
