@@ -101,3 +101,32 @@ test("no dock surface paints `--ds-bg-app`, which is not a token", () => {
     assert.doesNotMatch(source, /var\(--ds-bg-app\)/, name);
   }
 });
+
+test("both column boundaries carry the same 1px hairline", () => {
+  // D603 allowed one hairline on the sidebar's conversation edge; the dock edge
+  // next to it stayed bare, so the two sides of one seam followed different
+  // rules and the light tone step (#ffffff -> #f4f7fa) had to carry the whole
+  // boundary. Both are overlays, so neither column's animated width gains a
+  // pixel. Dropping either one puts the seam back to a single-sided edge. Both
+  // paint the opaque seam token: the translucent `--ds-border-default` would
+  // composite over the #000000 rail and the #212121 dock into two different
+  // lines, which is exactly the asymmetry this rule removes.
+  const chromeCss = read("../src/styles/chrome.css");
+  const sidebar = chromeCss.match(/\n\.sidebar::after\s*\{[^}]*\}/)?.[0] ?? "";
+  const dock = workPanel.match(/\n\.work-panel::before\s*\{[^}]*\}/)?.[0] ?? "";
+  for (const [name, block] of [
+    ["sidebar::after", sidebar],
+    ["work-panel::before", dock],
+  ]) {
+    assert.match(block, /width:\s*1px/, name);
+    assert.match(block, /background:\s*var\(--ds-border-seam\)/, name);
+    assert.match(block, /pointer-events:\s*none/, name);
+  }
+  assert.match(sidebar, /right:\s*0/);
+  assert.match(dock, /left:\s*0/);
+  // Maximized, the dock abuts the sidebar, which already paints this boundary.
+  assert.match(
+    workPanel,
+    /\.app-shell\.work-panel-maximized \.work-panel::before\s*\{\s*display:\s*none;/,
+  );
+});

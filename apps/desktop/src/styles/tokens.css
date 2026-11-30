@@ -38,14 +38,20 @@
   --ds-dialog-overlay: rgba(0, 0, 0, .3);
   --ds-bg-primary: var(--gray-900);
   /*
-   * The rail sits one step ABOVE the page, not below it: #212121 against the
-   * #181818 pane is the Codex/WorkBuddy relation (their rails are #212121 and
-   * #292929 over #131313 and #1f1f1f). Pointing this at `--ds-bg-under` put the
-   * sidebar at pure #000, i.e. the darkest surface in the app, so the nav read
-   * as a hole in the window and the conversation never looked carried by it.
+   * The rail is the deepest column in both themes: #000000 against this #181818
+   * pane, #ebebeb against #ffffff in the light block. The nav is the window's
+   * edge, so it takes the extreme of the neutral ramp and the conversation sits
+   * one step in from it. 1.183:1 here and 1.19:1 in light are the same step, so
+   * the two themes read as one system instead of two unrelated greys.
+   *
+   * 65b09a358 briefly raised this to gray-800 (#212121) to match Codex and
+   * WorkBuddy, whose rails are lighter than their panes. That put the sidebar
+   * ABOVE the conversation in dark while the light rail sat below its pane, so
+   * the two themes disagreed about which side of the window is the edge. The
+   * light side was already right; this side is the one that moved.
    */
-  --ds-settings-rail-bg: var(--gray-800);
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--gray-800));
+  --ds-settings-rail-bg: var(--ds-bg-under);
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
   /*
    * Optional paint layer for the sidebar surface (gradients / images).
    * `--ds-bg-sidebar` stays a color so color-mix, borders, and macOS glass
@@ -107,6 +113,18 @@
   --ds-border-default: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-border-subtle: color-mix(in oklab, var(--gray-0) 5%, transparent);
   --ds-border-strong: color-mix(in oklab, var(--gray-0) 14%, transparent);
+  /*
+   * Opaque column-seam paint (D603). The translucent `--ds-border-default`
+   * above composites against whatever sits under it, so one rule painted on two
+   * different columns produced two different lines: 8% white over the #000000
+   * rail resolved to #141414 (nearly invisible), over the #212121 dock to
+   * #333333. A seam reads as one line across the window only if both use one
+   * fixed colour, so the two column boundaries share #2e2e2e here and the solid
+   * #dcdcdc in the light block. It still steps off both neighbours (1.55:1 over
+   * the rail, 1.19:1 over the dock) without becoming a stroke the eye reads as
+   * a border.
+   */
+  --ds-border-seam: #2e2e2e;
   /*
     Divider-free surfaces (D297). In-flow structure is carried by three tonal
     layers instead of strokes: the page, a soft tile mixed from the text colour,
@@ -271,18 +289,23 @@
   /* Codex electron-light */
   --ds-bg-primary: #ffffff;
   /*
-   * Deeper than the old #f1f4f7: against #ffffff that was a ~5% step and the
-   * rail edge disappeared entirely at 250px. This keeps the cool paper tint
-   * but makes the dock read as a separate surface.
+   * The light neutral ramp is achromatic. Every grey here used to carry a
+   * 207deg cool cast (#e8edf2 was +10 blue over red, #d5dde6 +17), and at 232px
+   * wide the rail read as blue-grey on a window whose only real colour is the
+   * accent. The dark theme was already achromatic (#212121, #181818, #282828),
+   * as are the reference shells: Antigravity's rail is #151515, WorkBuddy's
+   * light rail #f7f7f7, Codex's light ramp grey pairs. Only lightness varies
+   * now; the step against white is preserved per level so the depth ordering
+   * (page > dock > tile > hover > active > border) is unchanged.
    */
-  --ds-settings-rail-bg: #e8edf2;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #e8edf2);
-  --ds-bg-secondary: #f7f9fb;
-  --ds-bg-tertiary: #eef2f6;
-  --ds-bg-inset: #e9eef3;
-  --ds-bg-under: #f5f7fa;
+  --ds-settings-rail-bg: #ebebeb;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #ebebeb);
+  --ds-bg-secondary: #f7f7f7;
+  --ds-bg-tertiary: #f1f1f1;
+  --ds-bg-inset: #ededed;
+  --ds-bg-under: #f5f5f5;
   /* Quiet paper layers remain light, but no longer dissolve into the page. */
-  --ds-bg-dock: #f4f7fa;
+  --ds-bg-dock: #f4f4f4;
   /*
    * Same rule as the root: the strips take the light dock tone. A literal
    * `#ffffff` here painted the header, the browser chrome strip and the file
@@ -293,13 +316,13 @@
   --ds-bg-dock-raised: var(--ds-bg-dock);
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
-  --ds-bg-hover: #edf2f6;
-  --ds-bg-active: #e1e7ed;
+  --ds-bg-hover: #f1f1f1;
+  --ds-bg-active: #e6e6e6;
   --ds-bg-composer: #ffffff;
-  --ds-sidebar-glass-tint: #e8edf2;
+  --ds-sidebar-glass-tint: #ebebeb;
   --ds-sidebar-glass-sheen-top: #ffffff;
-  --ds-sidebar-glass-sheen-bottom: #f7f9fb;
-  --ds-bg-chip: #eef2f6;
+  --ds-sidebar-glass-sheen-bottom: #f9f9f9;
+  --ds-bg-chip: #f1f1f1;
   --ds-text-primary: #202124;
   --ds-text-secondary: #4b5d71;
   --ds-text-muted: #657386;
@@ -308,12 +331,15 @@
   --ds-activity-heading: #263342;
   --ds-activity-ink: var(--ds-info);
   --ds-sidebar-icon: var(--ds-text-secondary);
-  --ds-border-default: #d5dde6;
-  --ds-border-subtle: #e2e8ef;
-  --ds-border-strong: #b9c4cf;
-  --ds-tile: #f7f9fb;
-  --ds-tile-hover: #edf2f6;
-  --ds-tile-deep: #e1e7ed;
+  --ds-border-default: #dcdcdc;
+  --ds-border-subtle: #e7e7e7;
+  --ds-border-strong: #c3c3c3;
+  /* Same opaque seam as the root block: one fixed colour instead of an alpha
+   * paint that composites to a different tone on each column it borders. */
+  --ds-border-seam: #dcdcdc;
+  --ds-tile: #f9f9f9;
+  --ds-tile-hover: #f1f1f1;
+  --ds-tile-deep: #e6e6e6;
   --ds-raised: #ffffff;
   --ds-raised-shadow: 0 3px 12px rgba(52, 73, 94, 0.08);
   /* Light theme keeps the neutral PI identity but gives actions a stable ink. */
@@ -325,24 +351,24 @@
   --ds-file-link-hover: #1f4f90;
   --ds-focus: var(--ds-accent);
   --ds-settings-field-bg: #ffffff;
-  --ds-settings-nav-active: #e1e7ed;
-  --ds-field-inset-bg: #f3f6f9;
+  --ds-settings-nav-active: #e6e6e6;
+  --ds-field-inset-bg: #f3f3f3;
   /* Issue #341: the light values these fills used to hardcode in overrides. */
   --ds-prose-kbd-fg: #303030;
   --ds-thinking-code-bg: #f0f0f0;
   --ds-mermaid-canvas: #ffffff;
-  --ds-code-head-bg: #f1f4f7;
-  --ds-code-hover-bg: #e8eef4;
+  --ds-code-head-bg: #f1f1f1;
+  --ds-code-hover-bg: #ededed;
   /* D148: light drops the scrim to ~28% ink so white dialogs stay readable. */
   --ds-scrim: color-mix(in oklab, #1a1c1f 28%, transparent);
   --ds-modal-veil: color-mix(in oklab, #1a1c1f 32%, transparent);
-  --ds-tool-row-bg: #f7f9fb;
+  --ds-tool-row-bg: #f7f7f7;
   --ds-send-disabled-bg: #8e8e90; /* gold disabled send chip */
   --ds-send-disabled-fg: #ffffff;
   --ds-placeholder-ink: #4a4c4f;
-  --ds-wallpaper-surface-floor: color-mix(in oklab, #f7f9fb 88%, var(--wallpaper-source-color));
-  --ds-wallpaper-inset-floor: color-mix(in oklab, #e9eef3 90%, var(--wallpaper-source-color));
-  --ds-wallpaper-nav-tint: color-mix(in oklab, #f1f4f7 55%, var(--wallpaper-source-color));
+  --ds-wallpaper-surface-floor: color-mix(in oklab, #f7f7f7 88%, var(--wallpaper-source-color));
+  --ds-wallpaper-inset-floor: color-mix(in oklab, #ededed 90%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint: color-mix(in oklab, #f1f1f1 55%, var(--wallpaper-source-color));
   --ds-wallpaper-composer-tint: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
   --ds-wallpaper-text-primary: #202124;
   --ds-wallpaper-text-secondary: #4b5d71;

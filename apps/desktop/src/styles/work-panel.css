@@ -45,12 +45,11 @@
   height: 100%;
   min-height: 0;
   z-index: 20;
-  /* The dock is a step lighter than the conversation pane, and that tone
-     change is its only edge (D297): no divider against the chat column.
-     `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
+  /* `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
      the whole column (D419). One tone for the whole column is the point: every
      strip inside it aliases this token, and the docked plugin page paints it
-     too, so no inner band can read as a divider (D603). */
+     too, so no inner band can read as a divider (D603). The column's own edge
+     against the conversation is the hairline below. */
   background: var(--ds-bg-dock);
   /* No `overflow: hidden` here: the resize handle sits at `left: -5px`, so
      clipping the panel makes it unreachable and the splitter silently stops
@@ -58,6 +57,41 @@
      `.work-panel-main` instead. */
   animation: work-panel-in var(--motion-duration-normal) var(--motion-ease-out)
     both;
+}
+
+/*
+ * Column edge hairline, the mirror of `.sidebar::after`. D603 first allowed one
+ * hairline on the sidebar's conversation edge; leaving the dock edge bare made
+ * the two sides of the same seam follow different rules, and on light the tone
+ * step alone (#ffffff -> #f4f7fa) is a LOW-frequency edge that reads as nothing
+ * until it is already past. Both in-flow column boundaries now carry the same
+ * 1px `--ds-border-seam` overlay, so "one column, one tone, one hairline at
+ * the seam" is the rule instead of a single exception. The seam token is an
+ * opaque colour, not the translucent `--ds-border-default`: one alpha rule
+ * painted over the #000000 rail and over the #212121 dock composited to two
+ * different lines (#141414 vs #333333), which is the asymmetry this rule is
+ * meant to remove.
+ *
+ * An overlay pseudo-element, not `border-left`, for the same reason as the
+ * sidebar: this column animates `flex-basis`/`width` on entry and exit, and a
+ * border would add a measured pixel on every frame.
+ */
+.work-panel::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  width: 1px;
+  content: "";
+  background: var(--ds-border-seam);
+  pointer-events: none;
+}
+
+/* Maximized, the dock sits directly against the sidebar, which already paints
+   its own hairline on that boundary. Two overlays would double the stroke. */
+.app-shell.work-panel-maximized .work-panel::before {
+  display: none;
 }
 
 .work-panel.is-exit-pending,

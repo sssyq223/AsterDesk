@@ -229,7 +229,7 @@ opacity-only changes, so actions remain legible in dark and light themes.
 
 Light-surface polish (D148):
 
-- Docked work panel is one paper surface: `--ds-bg-dock` (`#f4f7fa` light / `#212121` dark) carries the column, and every strip inside it — header, browser URL row, plugin-page body — resolves to the same tone, because `--ds-bg-dock-raised` now aliases the dock instead of naming a brighter colour. The docked plugin page paints that tone too, so there is no band between the panel edge and the page. Its combined create trigger lives in the header so the tool column stays on content without a divider (D297 removed the remaining edge rules; D603 closed the tone gaps that read as a seam).
+- Docked work panel is one paper surface: `--ds-bg-dock` (`#f4f4f4` light / `#212121` dark) carries the column, and every strip inside it — header, browser URL row, plugin-page body — resolves to the same tone, because `--ds-bg-dock-raised` now aliases the dock instead of naming a brighter colour. The docked plugin page paints that tone too, so there is no band between the panel edge and the page. Its combined create trigger lives in the header so the tool column stays on content without a divider (D297 removed the remaining edge rules; D603 closed the tone gaps that read as a seam).
 - The work-panel header spends one control gap (`--ds-work-panel-control-gap`, 4px) on the whole row: the tab strip to the action group, `+` to maximize, and — through the tokenized 44px safe lane the panel header reserves for the viewport-fixed panel toggle — the action group to that toggle. The three buttons read as one group with no divider between the maximize control and the collapse toggle. Because maximize sits between them, the `+` trigger still keeps more than 24px of visual separation from the toggle hit target on supported window sizes. All three are the shared chrome icon control — 28px square on a transparent seat, hover wash on pointer, dimmed when disabled — so `+`, maximize, and the collapse toggle stay quiet icons instead of filled or raised squares. The toggle's `aria-pressed` state changes glyph and ink only.
 - Shared form fields, browser URL, settings segment tracks, and shortcut keycaps use `--ds-tile` fills with no stroke (D297); focus lifts to white with an accent-tinted ring. An Unbound shortcut uses a localized text state instead of an empty keycap and keeps its recorder and restore controls keyboard-focusable.
 - Settings toggles keep a near-black on-track and force a white knob in light mode.
@@ -573,107 +573,17 @@ shadow-lg:  0 8px 24px rgba(0,0,0,0.12)
 In-flow surfaces draw no strokes (D297). Structure inside a page comes from
 three tonal layers plus spacing, and the border tokens are reserved for
 floating layers where an edge is an elevation cue rather than a partition.
-D603 keeps one exception: the sidebar paints a 1px `--ds-border-default`
-hairline on its conversation edge through `.sidebar::after`, an overlay
-pseudo-element rather than `border-right` so the collapse animation never
-measures an extra pixel. Every other in-flow surface still takes its edge
-from tone.
-
-| Layer | Token | Use |
-|---|---|---|
-| Page | `--ds-bg-primary` | The route or dialog body itself |
-| Tile | `--ds-tile` (3.5% text mix); hover `--ds-tile-hover` (6%); deep `--ds-tile-deep` (8%) | Panels, list rows, cards, form fields, chips, code blocks, empty states |
-| Raised | `--ds-raised` + `--ds-raised-shadow` | The active pill of a segmented control, a disclosed detail block, a recorder keycap |
-| Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (aliases it, for the header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419). They resolve to one tone, so no strip inside the column reads as a divider (D603) |
-| Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#e8edf2`, dark `#212121`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque. Its conversation edge carries the system's single in-flow hairline (D603) |
-| Settings search | `--ds-settings-field-bg` (light `#ffffff`, dark `#212121`) | Search pill on the settings rail |
-| Active settings item | `--ds-settings-nav-active` (light 12% `#1a1c1f` mixed over white; dark 10% `--gray-0` over transparent) | Selected navigation pill |
-| Inset search | `--ds-field-inset-bg`, `--ds-field-inset-focus-bg` (light `#f3f3f3` / white; dark 5% / 7% primary-text mix over transparent) | Plugin search and Agent capability search, including focus |
-| Prose keycap / thinking code | `--ds-prose-kbd-fg` (light `#303030`, dark `--ds-text-secondary`), `--ds-thinking-code-bg` (light `#f0f0f0`, dark 4.5% text mix) | Keycap ink and the thinking-prose code chip |
-| Code-card chrome | `--ds-code-head-bg`, `--ds-code-hover-bg` (light 3.5% / 6% `#1a1c1f` over the plate; dark 4% / 8% white) | The `.code-block` head band and its hover fills. The Shiki syntax plate and its ink are deliberately not tokens — see below |
-| Mermaid canvas | `--ds-mermaid-canvas` (light `#ffffff`, dark 94% `--ds-bg-primary` + 6% text mix) | The diagram body inside `.mermaid-block` |
-| Scrim / veil | `--ds-scrim` (dark ~45% black, light ~28% `#1a1c1f`, D148), `--ds-modal-veil` (dark 78% `--ds-bg-primary`, light ~32% `#1a1c1f`) | The dialog scrim and the plugin permission backdrop |
-| Tool output | `--ds-tool-row-bg` (light 2% `#1a1c1f`, dark `--ds-tile`) | Tool result and error output blocks in the transcript |
-| Disabled send chip | `--ds-send-disabled-bg`, `--ds-send-disabled-fg` (light `#8e8e90` / `#ffffff`; dark 18% text mix / 70% `--gray-900`) | The composer's disabled send button |
-| Composer placeholder | `--ds-placeholder-ink` (light `#4a4c4f`, dark 42% white) | Input and placeholder ink in both composer states |
-
-Main and settings navigation share the same material, not just matching colors.
-The legacy `--ds-settings-rail-bg` remains readable with the shared built-in
-palette and supplies the sidebar color fallback, including theme overrides.
-An explicit `--ds-bg-sidebar` override takes precedence. This preserves legacy
-color reads and inputs without retaining
-an independent settings-only plate or creating a circular alias. On macOS the
-shared tint derives from that color; on other platforms the shared plate is
-opaque. Background imagery uses `--ds-bg-sidebar-image` for both rails.
-
-The dark composer shell consumes `--ds-bg-elevated-primary` directly; light
-continues to use `--ds-bg-composer`. Switch on-state knobs consume
-`--ds-switch-knob-on` in both palettes. These fills keep their built-in paint,
-focus rings, and shadows while allowing a contributed stylesheet to override
-the variables. Theme-specific component rules may retain their existing shadow
-or layout differences, but must not replace a token-driven fill with a literal.
-
-Prose and transcript inks ride `--ds-text-primary`: the light overrides that
-used to hardcode `#1a1c1f` now mix the token, so the whole light ink tier moves
-with the theme (headings 5/6 at 62%, list markers 40%, quote ink 72%, link
-underlines 30% and 80% on hover, the inline-code chip at 6% with full-strength
-ink, thinking prose 58% and its code 68%).
-
-**Convention:** a `:root[data-theme="…"]` rule must not write a literal colour.
-Such a rule out-specifies the base token rule *and* never reads a variable, so it
-silently pins that surface out of every theme's reach — see D419. A
-theme-specific value belongs in the token blocks of `styles/tokens.css`, where
-both palettes define the same `--ds-*` name and the base rule reads it once.
-
-`pnpm lint` runs `scripts/style-surface-tokens.mjs`, which enforces that
-convention mechanically. Rule 1: inside a `:root[data-theme]` rule every colour
-declaration — `color`, `background`/`-color`/`-image`, `text-decoration-color`,
-`-webkit-text-fill-color`, `border` and its colour longhands, `outline`,
-`fill`, `stroke`, `accent-color`, `caret-color`, and `box-shadow` — must resolve
-through a custom property; the token blocks themselves are the place for
-literals, and a component-local custom property holding a literal colour is a
-violation too, because it shadows the root token. Rule 2: the base rules of the
-migrated chrome families — settings rail, search, navigation item, switch thumb,
-capability search, plugin search, composer shell, composer toolbar/chip/
-placeholder/input, plus prose, code-card (`code-block`, head band, language
-rail), Mermaid (block, body, head, title, error, source), scrims, tool rows,
-send button and empty hero — must not paint a literal either.
-
-Its exemptions are enumerated with reasons rather than left silent:
-
-- the `one-dark-pro` / `one-light` Shiki palette (the plate and its ink are
-  authored by the Shiki theme and emitted as inline colours on the highlighted
-  markup, so the pair has to move together — through the Shiki theme, not a CSS
-  token);
-- translucent black- or white-alpha shadow values (`box-shadow`, `text-shadow`,
-  `filter`), which only offset darkness; an opaque shadow colour is still
-  checked;
-- the ⌘K `.search-overlay` veil, which keeps the dark 45% black mix in both
-  palettes and so still departs from D148's lighter light veil. That one is a
-  maintainer decision recorded as a known gap: it is checked by the guard *and*
-  allowed there, so removing the allowance fails `pnpm lint`.
-
-Two boundaries stay open by design. The family rule is a fixed list, not every
-selector in the renderer, so it catches a regression in a migrated surface but
-not a brand-new literal on a selector nobody has reviewed. And the guard is
-static text: it cannot see a cascade conflict between two token-reading rules
-(#339's root cause). Both are why the rendered checks in
-`pnpm test:e2e:theme-surfaces` remain necessary — that probe compares the built
-paint of every migrated surface against values sampled from the pre-change app,
-so a token whose default is not exactly the old literal fails there. Keep the
-light-qualified `.tool-row-content` rule that probe pins: at (0,3,0) it
-out-specifies `.tool-row-content.is-error` and ties with
-`.tool-block.is-plain .tool-row-content`, so dropping it would tint error output
-and give plain tool blocks a fill in light only.
-
-| Context | Treatment |
-|---|---|
-| Row / section separators | Spacing (4–6px gap between tile rows, 12–24px between sections); never a rule |
-| Card / panel outlines | `--ds-tile` fill, no ring, in both themes |
-| Selection (theme, language, level) | Deeper tint or raised pill plus the existing check mark; no selected border |
-| Floating layers (menus, popovers, dialogs, tooltips, toasts, hover cards) | `0 0 0 0.5px border-default` + shadow on the container; no rules inside |
-| Focus rings | accent tint, 2px box-shadow |
-| Control affordances (switch off-ring, resize handles) | Allowed; they are the control, not a partition. The sidebar and work-panel dividers paint a 32px centered grip on direct hover/focus, not a full-height rail; keyboard focus and an in-progress drag use the solid accent |
+D603 keeps one exception: every column seam carries a 1px `--ds-border-seam`
+hairline — `.sidebar::after` on the right of the rail, `.work-panel::before` on
+the left of the dock. They are overlays rather than borders, so neither
+column's collapse/entry animation ever measures an extra pixel. Leaving one
+seam bare made the same boundary follow two rules. The paint is an opaque
+colour (`#2e2e2e` dark, `#dcdcdc` light) rather than an alpha tint, because one
+translucent declaration composites against whatever column sits under it and
+resolves to two different lines on either side of the same seam. The seam is
+the one shell surface that stays neutral: it is a separator between two tones,
+not a fourth tone, and tinting it would make it read as another panel. Every
+other in-flow surface still takes its edge from tone.
 
 ## 7. Iconography
 

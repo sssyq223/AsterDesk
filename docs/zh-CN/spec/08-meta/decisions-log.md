@@ -4583,10 +4583,11 @@ that amendment are retired by ADR 0268; the upstream work-panel lifecycle stays.
 - 既然 Stop 之后没有幸存者，运行时也就不再自行开启无人请求的回合：`wakeParentForUnclaimedReport`、`deliverUnclaimedReports`、`beginWakeTurn`、`endWakeTurn`、`undeliveredDelegations` 与 `pendingDelegationWake` 全部删除，sidecar 的反向 RPC 白名单也不再需要为自建回合保留 `session.beginTurn` / `session.endTurn`。Stop 之前已经结算的报告仍可用 `TaskWait` 按 id 重读；回合结束后不再有报告的自动投递。
 - 某个回合若为了委托而扣住了运行结束帧，现在会在被停止时把这些帧补齐，因此 Stop 真的会在界面上结束该回合，而不是留下一个没人能关掉的计时器。仅运行时：不改 IPC、存储、宿主协议、权限或持久化数据。见 ADR 0166、`03-runtime/02-agent-runtime.md` §5f、`03-runtime/08-error-codes.md`（`AGENT_BUSY`）、`03-runtime/10-session-state-machine.md` §3、`04-ux/08-component-spec.md` §4.3 与 E2E-155。
 
-## 2026-11-30 —— 每一列一个纸面色调；侧栏发丝线是唯一的描边（D603）
+## 2026-11-30 —— 每一列一个纸面色调；每条列缝隙一条发丝线（D603）
 
 - 决策 D603 对 D297 做外壳列上的定向修订：一列从外缘到表头条、标签条、以及它承载的任何页面，只用一个纸面色调，任何内层色带都不能读成分隔线。`--ds-bg-dock-raised` 现在在深浅两套主题里都别名 `--ds-bg-dock`，不再深色取 `transparent`、浅色取字面量 `#ffffff`；把表面抬起来重新是 active 标签的职责，不是条带的。
 - dock 在工作面板里的插件页面就是面板本身，不是窗口：它通过 `:root[data-pi-plugin-panel-shape="view"]` 取 dock 纸面，而同一份文档在独立窗口里打开时仍保持窗口色调。浏览器页同时去掉 URL 行下方的 1px 描边——那是面板内最后一条 in-flow 描边。
-- D297 保留唯一例外，也是设计系统允许的唯一一条 in-flow 描边：侧栏右缘 1px `--ds-border-default` 伪元素。它是覆盖层，不改变盒模型；存在的理由是抬起来的侧栏（深色 `#212121`、浅色 `#e8edf2`）与页面足够接近，窄宽度下仅靠色调差就分辨不出来。其它 in-flow 表面仍靠色调取得边界。
+- D297 保留唯一例外，也是设计系统允许的唯一一条 in-flow 描边：每条列缝隙上 1px `--ds-border-seam` 伪元素。它是覆盖层（`.sidebar::after`、`.work-panel::before`），不改变盒模型，所以列的 `flex-basis`/`width` 动画每帧量到的盒子都一样。存在的理由是导轨只比对话区深一个台阶（深色 `#000000`、浅色 `#ebebeb`），加上比页面高一档的 dock，都贴近页面，窄宽度下、扫一眼时仅靠色调差就分辨不出来。只给一条缝隙加、下一条不加，会让同一条边界跟两套规则，所以这是对称规则而不是单点例外。缝线令牌刻意用不透明色：半透明的 `--ds-border-default` 会与它下方的列复合，同一条声明在纯黑导轨上解析成 `#141414`、在 `#212121` 的 dock 上解析成 `#333333`，等于同一条缝隙两侧画出两条不同的线。其它 in-flow 表面仍靠色调取得边界。
+- 两套主题共用同一条导轨规则：导轨始终是三列里最深的那一列。浅色 `#ebebeb` 对 `#ffffff` 近 1.19:1，深色 `#000000` 对 `#181818` 是 1.183:1，同一个台阶，所以两套主题读起来像同一套体系，而不是两组互不相干的灰。
 - `var(--ds-bg-app)` 这种声明会在计算值阶段失效，用它写的规则等于什么都不画——`.work-panel-body` 就是其中一例，现在和这一列其它部分一样解析为 `--ds-bg-dock`。
 - 仅涉及渲染器与内置插件表面：不改 IPC、存储、宿主协议、权限或持久化数据。见 `04-ux/07-ui-design-system.md` §6.4、`test/work-panel-surface-parity.test.mjs` 与 `test/macos-sidebar-vibrancy.test.mjs`。

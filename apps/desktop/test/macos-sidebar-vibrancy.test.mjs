@@ -134,21 +134,27 @@ test("only macOS sidebar and splash surfaces receive the translucent glass treat
   // Sheen, not a flat tint — this is what keeps the material reading as glass.
   assert.match(macGlassBlock, /var\(--ds-sidebar-glass-sheen-top\)/);
   assert.match(macGlassBlock, /var\(--ds-sidebar-glass-sheen-bottom\)/);
-  // D603 amends D297 on exactly one boundary: the sidebar keeps a single 1px
-  // `--ds-border-default` overlay on its conversation edge, because a #212121
-  // rail over a #181818 pane is a low-frequency step that survives a screenshot
-  // and disappears at a glance, so the nav still read as one panel with the
-  // conversation. It is `.sidebar::after`, not `border-right`, so the collapse
-  // animation's measured width never gains a pixel. Neither the macOS glass
-  // rule nor the base `.sidebar` rule may declare a border, and no other
-  // in-flow surface regains a stroke.
+  // D603 amends D297 on the in-flow column boundaries: each one keeps a single
+  // 1px `--ds-border-seam` overlay, because a #000000 rail over a #181818
+  // pane is a low-frequency step that survives a screenshot and disappears at a
+  // glance, so the nav still read as one panel with the conversation. Both are
+  // overlays (`.sidebar::after`, `.work-panel::before`), not borders, so the
+  // collapse and dock animations never measure an extra pixel. Neither the
+  // macOS glass rule nor the base `.sidebar` rule may declare a border, and no
+  // other in-flow surface regains a stroke.
   assert.doesNotMatch(macGlassBlock, /border-right/);
   const baseSidebarBlock = stylesSource.match(/\n\.sidebar\s*\{[^}]*\}/)?.[0] ?? "";
   assert.doesNotMatch(baseSidebarBlock, /border-right/);
   const sidebarHairline = stylesSource.match(/\n\.sidebar::after\s*\{[^}]*\}/)?.[0] ?? "";
   assert.match(sidebarHairline, /width:\s*1px/);
-  assert.match(sidebarHairline, /background:\s*var\(--ds-border-default\)/);
+  assert.match(sidebarHairline, /background:\s*var\(--ds-border-seam\)/);
   assert.match(sidebarHairline, /pointer-events:\s*none/);
+
+  const workPanelHairline =
+    stylesSource.match(/\n\.work-panel::before\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(workPanelHairline, /width:\s*1px/);
+  assert.match(workPanelHairline, /background:\s*var\(--ds-border-seam\)/);
+  assert.match(workPanelHairline, /pointer-events:\s*none/);
 
   const macAncestorBlock =
     stylesSource.match(

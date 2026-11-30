@@ -213,18 +213,23 @@
 }
 
 /*
- * Dock edge hairline. D297 dropped edge strokes from in-flow surfaces and let
- * the tone step carry the separation, but a #212121 rail over a #181818 pane is
+ * Column edge hairline. D297 dropped edge strokes from in-flow surfaces and let
+ * the tone step carry the separation, but a #000000 rail over a #181818 pane is
  * a LOW-frequency boundary: it survives a screenshot and disappears at a
  * glance, so the nav still read as one panel with the conversation. One
  * hairline on that boundary restores the high-frequency edge the eye actually
  * segments a window with — no border on the pane, no card shell, no layout
- * change. D603 records this as the single exception to D297, which otherwise
- * stands.
+ * change. D603 records this as the exception to D297, which otherwise stands,
+ * and applies it symmetrically: `.work-panel::before` paints the dock's side of
+ * the next seam. A seam treated on one side only made one boundary follow two
+ * rules.
  *
  * Painted as an overlay pseudo-element rather than `border-right`: the dock
  * animates `flex-basis`/`width` to 0 on collapse, and a border would add 1px to
- * the measured box on every frame of that motion.
+ * the measured box on every frame of that motion. The paint is the opaque
+ * `--ds-border-seam`, not the translucent `--ds-border-default`: an alpha rule
+ * composites against whatever column sits under it, so the same declaration
+ * resolved to #141414 on the #000000 rail and #333333 on the #212121 dock.
  */
 .sidebar::after {
   position: absolute;
@@ -233,7 +238,7 @@
   bottom: 0;
   width: 1px;
   content: "";
-  background: var(--ds-border-default);
+  background: var(--ds-border-seam);
   pointer-events: none;
 }
 

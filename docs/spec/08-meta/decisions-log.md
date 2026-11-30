@@ -6439,7 +6439,7 @@ that was sitting at the bottom — including after the turn had finished.
   (`AGENT_BUSY`), `03-runtime/10-session-state-machine.md` §3,
   `04-ux/08-component-spec.md` §4.3, and E2E-155.
 
-## 2026-11-30 — One paper tone per column; the sidebar hairline is the only stroke (D603)
+## 2026-11-30 — One paper tone per column; one hairline per column seam (D603)
 
 - Decision D603 amends D297 for the shell columns. A column keeps exactly one
   paper tone from its outer edge through its header strip, tab strip and any
@@ -6453,11 +6453,27 @@ that was sitting at the bottom — including after the turn had finished.
   also drops the 1px rule under its URL row, the last in-flow stroke inside the
   panel.
 - D297 keeps one exception, and it is the only in-flow stroke the design system
-  allows: a 1px `--ds-border-default` pseudo-element on the sidebar's right
-  edge. It is an overlay, so it changes no box model, and it exists because the
-  raised rail (`#212121` dark, `#e8edf2` light) sits close enough to the page
-  that a tone step alone stops reading at narrow widths. Every other in-flow
-  surface still takes its edge from tone.
+  allows: a 1px `--ds-border-seam` pseudo-element on every column seam. It is
+  an overlay (`.sidebar::after`, `.work-panel::before`), so it changes no box
+  model, and a column's `flex-basis`/`width` animation still measures the same
+  box every frame. It exists because a rail one tone step off the pane
+  (`#000000` dark, `#ebebeb` light) and a dock a step off the page both sit
+  close enough that a tone step alone stops reading at narrow widths and at a
+  glance. One seam treated but the
+  next left bare made the same boundary follow two rules, which is why this is a
+  symmetric rule and not a single exception. The seam token is opaque on
+  purpose: the translucent `--ds-border-default` composites against the column
+  beneath it, so one declaration resolved to #141414 over the #000000 rail and
+  #333333 over the #212121 dock, i.e. two lines on the two sides of one seam.
+  Every other in-flow surface still
+  takes its edge from tone.
+- The rail follows one rule in both themes: it is the deepest of the three
+  columns. Light `#ebebeb` against `#ffffff` is 1.19:1 and dark `#000000`
+  against `#181818` is 1.183:1, the same step, so the two themes read as one
+  system instead of two unrelated greys. The light neutral ramp is achromatic:
+  the previous `#e8edf2` was +10 blue over red where the light dock was +6, so
+  the rail carried twice the cool tint of every other light surface and the
+  window's left third read as blue.
 - A declaration of `var(--ds-bg-app)` loses at computed-value time, so a rule
   using it silently paints nothing. `.work-panel-body` was one of those; it now
   resolves to `--ds-bg-dock` like the rest of the column.

@@ -9,7 +9,7 @@ test("work panel uses a quiet light-theme inset surface", () => {
   // The light inset and its raised strips are tokens, not literals pinned by a
   // `:root[data-theme="light"]` override, so a contributed theme can move them
   // (D418). A literal here would put the dock out of every theme's reach.
-  assert.match(styles, /--ds-bg-dock:\s*#f4f7fa/);
+  assert.match(styles, /--ds-bg-dock:\s*#f4f4f4/);
   // The raised strips follow the dock tone in both themes. A literal #ffffff
   // here put the header, the browser chrome strip and the file viewer header a
   // step BRIGHTER than the column under them, which read as a white bar on a

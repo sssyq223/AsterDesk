@@ -247,8 +247,8 @@ test("offers proportional wallpaper fits and keeps navigation glass scoped", () 
 test("keeps wallpaper content clear while painting interactive surfaces", () => {
   assert.match(baseStyles, /--wallpaper-surface-floor:\s*var\(--ds-wallpaper-surface-floor\);/);
   assert.match(baseStyles, /--wallpaper-nav-tint:\s*var\(--ds-wallpaper-nav-tint\);/);
-  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#f7f9fb 88%[^;]*var\(--wallpaper-source-color\)/);
-  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#f1f4f7 55%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#f7f7f7 88%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#f1f1f1 55%[^;]*var\(--wallpaper-source-color\)/);
   assert.match(baseStyles, /--wallpaper-nav-background:[^;]*var\(--wallpaper-nav-tint\) 72%[^;]*transparent/);
   assert.match(baseStyles, /--wallpaper-solid-surface:\s*var\(--wallpaper-surface-floor\);/);
   assert.match(baseStyles, /\.main-pane\s*\{\s*background:\s*transparent;/s);
