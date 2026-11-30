@@ -4339,7 +4339,11 @@ on the required platform, retain its status and identify validation still needed
   filters. Candidate links select their target. Save/recovery uses the existing
   host revision and permission checks. Pending mutations prevent duplicates and
   close/navigation; failures retain editable content. Narrow layout provides a
-  reader back action. No data is moved or removed by changing categories.
+  reader back action. One header switch beside Close enrolls or removes only
+  this conversation; pausing every enrolled conversation belongs to Settings
+  (General > Memory management), which keeps the enrollment list and reports
+  the paused state back in the dialog. No data is moved or removed by changing
+  categories.
 - **Specs linked**: `04-ux/08-component-spec.md` section 3.11
 - **Status**: Component regression coverage required; interactive Electron
   validation remains a separate explicitly requested check.

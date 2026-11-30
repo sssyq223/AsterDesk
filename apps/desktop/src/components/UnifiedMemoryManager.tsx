@@ -86,7 +86,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     const keydown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !operationInFlight.current) { e.preventDefault(); onClose(); }
       if (e.key !== "Tab") return;
-      const nodes = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]') ?? []).filter((node) => node.getClientRects().length > 0);
+      const nodes = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]') ?? []).filter((node) => node.getClientRects().length > 0);
       const first = nodes[0], last = nodes[nodes.length - 1];
       if (!first) { e.preventDefault(); return; }
       if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current || !dialog.current?.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
@@ -148,12 +148,14 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     // Repeating the same filter still reloads and selects its first result.
     setRevision((n) => n + 1);
   };
-  const saveSettings = async (enabled: boolean, sessionIds: string[]) => {
+  // Send only this dialog's own field. The host keeps the fields it owns, so
+  // enrolling cannot undo a pause or drop another conversation.
+  const saveSettings = async (patch: { sessionEnrollment: { id: string; enrolled: boolean } } | { assistantEnabled: boolean } | { assistantCrossProjectRead: boolean }) => {
     if (operationInFlight.current) return;
     operationInFlight.current = true; setBusy(true); setError("");
     const context = viewContext.current;
     try {
-      await api.memorySettingsSet(settings?.assistant ? { enabled: settings.enabled, sessionIds: settings.sessionIds, assistantEnabled: enabled } : { enabled, sessionIds });
+      await api.memorySettingsSet(patch);
       if (!mounted.current || context !== viewContext.current) return;
       const next = await api.memorySettingsGet(sessionId ?? "");
       if (mounted.current && context === viewContext.current) setSettings(next);
@@ -180,16 +182,21 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   };
   const candidate = selected && "status" in selected;
   const isDeleted = !!selected && "deletedAt" in selected && !!selected.deletedAt;
-  const saveCrossProjectRead = async (checked: boolean) => {
-    if (operationInFlight.current || !settings) return;
-    operationInFlight.current = true; setBusy(true); setError("");
-    const context = viewContext.current;
-    try {
-      await api.memorySettingsSet({ enabled: settings.enabled, sessionIds: settings.sessionIds, assistantEnabled: settings.assistantEnabled, assistantCrossProjectRead: checked });
-      if (!mounted.current || context !== viewContext.current) return;
-      const next = await api.memorySettingsGet(sessionId ?? "");
-      if (mounted.current && context === viewContext.current) setSettings(next);
-    } catch { if (mounted.current && context === viewContext.current) fail(); } finally { operationInFlight.current = false; if (mounted.current) setBusy(false); }
+  const saveCrossProjectRead = (checked: boolean) => saveSettings({ assistantCrossProjectRead: checked });
+  // This dialog owns one conversation. It only enrolls or removes that
+  // conversation; the feature-level switch belongs to Settings and is passed
+  // through unchanged so the dialog never flips state for other sessions.
+  const enrolled = !!settings && !!sessionId && settings.sessionIds.includes(sessionId);
+  // The control answers "is this conversation enrolled", which stays true while the
+  // feature is paused globally; the paused notice explains the missing effect.
+  const switchOn = settings?.assistant ? settings.assistantEnabled !== false : enrolled;
+  const toggleActive = (next: boolean) => {
+    if (!settings) return;
+    if (settings.assistant) { void saveSettings({ assistantEnabled: next }); return; }
+    if (!sessionId) return;
+    // Submit this conversation's membership only; the host merges it into the
+    // stored list so two dialogs cannot overwrite each other.
+    void saveSettings({ sessionEnrollment: { id: sessionId, enrolled: next } });
   };
   const items = (tab === "candidates" ? data.candidates : data.memories).slice(0, PAGE_SIZE);
   const total = tab === "audit" ? (data.entries ?? []).length : tab === "candidates" ? data.candidateTotal : data.total;
@@ -214,17 +221,13 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     <section className="dialog memory-manager-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("memoryManager.title")} onClick={(e) => e.stopPropagation()}>
       <header className="dialog-header">
         <div><h2>{t("memoryManager.title")}</h2><p>{t("memoryManager.description")}</p></div>
-        <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) onClose(); }}>{t("memoryManager.close")}</Button>
-      </header>
-      <section className="memory-manager-settings" aria-label={t("memoryManager.settings")}>
-        <h3>{t("memoryManager.settings")}</h3>
-        <div className="memory-manager-settings-content">
-          <label className="memory-manager-toggle">{settings?.assistant ? t("memoryManager.assistantMemory") : t("memoryManager.activeMemory")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.assistant ? settings.assistantEnabled !== false : settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /></label>
-          <p>{t("memoryManager.pilotHelp")}</p>
-          {liveSession && !settings?.assistant ? <label><input type="checkbox" disabled={busy || !settings} checked={settings?.sessionIds.includes(sessionId!) ?? false} onChange={(e) => void saveSettings(settings?.enabled ?? false, e.target.checked ? [...new Set([...(settings?.sessionIds ?? []), sessionId!])] : (settings?.sessionIds ?? []).filter((id) => id !== sessionId))} />{t("memoryManager.pilotConversation")}</label> : null}
-          {settings?.assistant && <label className="memory-cross-project"><span><input type="checkbox" disabled={busy} checked={!!settings.assistantCrossProjectRead} onChange={(e) => void saveCrossProjectRead(e.target.checked)} />{t("memoryManager.crossProjectRead")}</span><small>{t("memoryManager.crossProjectHelp")}</small></label>}
+        <div className="memory-manager-header-actions" role="group" aria-label={t("memoryManager.settings")}>
+          {settings && (settings.assistant || liveSession) ? <label className="memory-manager-switch" title={settings.assistant ? t("memoryManager.crossProjectHelp") : t("memoryManager.activeMemoryHelp")}><input type="checkbox" role="switch" disabled={busy} checked={switchOn} onChange={(e) => void toggleActive(e.target.checked)} />{settings.assistant ? t("memoryManager.assistantMemory") : t("memoryManager.sessionMemory")}</label> : null}
+          {settings && !settings.assistant && !settings.enabled ? <span className="memory-manager-paused">{enrolled ? t("memoryManager.pausedEnrolled") : t("memoryManager.paused")}</span> : null}
+          {settings?.assistant ? <label className="memory-manager-switch"><input type="checkbox" disabled={busy} checked={!!settings.assistantCrossProjectRead} onChange={(e) => void saveCrossProjectRead(e.target.checked)} />{t("memoryManager.crossProjectRead")}</label> : null}
+          <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) onClose(); }}>{t("memoryManager.close")}</Button>
         </div>
-      </section>
+      </header>
       <div className="memory-manager-toolbar">
         <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>
         <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) setRevision((n) => n + 1); }}>{t("memoryManager.refresh")}</Button>
@@ -262,20 +265,20 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
             {editing || creating ? <fieldset disabled={busy || isDeleted} className="memory-manager-fields">
               <label>{t("memoryManager.titleField")}<Input aria-label={t("memoryManager.titleField")} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
               <label>{t("memoryManager.content")}<Textarea aria-label={t("memoryManager.content")} rows={10} value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} /></label>
-              <details className="memory-manager-details"><summary>{t("memoryManager.details")}</summary><div>
+              <div className="memory-manager-fields-extra">
                 <label>{t("memoryManager.kind")}<select aria-label={t("memoryManager.kind")} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>{["fact", "preference", "decision", "procedure", "constraint"].map((k) => <option key={k} value={k}>{labelKind(k)}</option>)}</select></label>
                 <label>{t("memoryManager.confidence")}<Input type="number" min="0" max="1" step="0.1" value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} /></label>
                 {!candidate ? <label className="memory-manager-check"><input type="checkbox" checked={draft.pinned} onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })} />{t("memoryManager.pin")}</label> : null}
-              </div></details>
+              </div>
             </fieldset> : <div className="memory-manager-reading"><Markdown source={selected?.content ?? ""} /></div>}
-            {!editing && !creating && selected && <details key={selected.id} className="memory-manager-details"><summary>{t("memoryManager.details")}</summary><dl>
-              <dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd>
-              <dt>{t("memoryManager.kind")}</dt><dd>{labelKind(selected.kind)}</dd>
-              <dt>{t("memoryManager.confidence")}</dt><dd>{selected.confidence ?? t("memoryManager.notSpecified")}</dd>
-              <dt>{t("memoryManager.source")}</dt><dd>{selected.source}</dd>
-              <dt>{t("memoryManager.partition")}</dt><dd>{labelPartition(selected.scope, selected.scopeKey)}</dd>
-              {"revision" in selected && <><dt>{t("memoryManager.revision")}</dt><dd>{selected.revision}</dd><dt>{t("memoryManager.pin")}</dt><dd>{selected.pinned ? t("memoryManager.yes") : t("memoryManager.no")}</dd></>}
-            </dl></details>}
+            {!editing && !creating && selected && <dl className="memory-manager-facts">
+              <div><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd></div>
+              <div><dt>{t("memoryManager.kind")}</dt><dd>{labelKind(selected.kind)}</dd></div>
+              <div><dt>{t("memoryManager.confidence")}</dt><dd>{selected.confidence ?? t("memoryManager.notSpecified")}</dd></div>
+              <div><dt>{t("memoryManager.source")}</dt><dd>{selected.source}</dd></div>
+              <div><dt>{t("memoryManager.partition")}</dt><dd>{labelPartition(selected.scope, selected.scopeKey)}</dd></div>
+              {"revision" in selected && <><div><dt>{t("memoryManager.revision")}</dt><dd>{selected.revision}</dd></div><div><dt>{t("memoryManager.pin")}</dt><dd>{selected.pinned ? t("memoryManager.yes") : t("memoryManager.no")}</dd></div></>}
+            </dl>}
             <div className="memory-manager-actions">
               {creating ? <Button disabled={busy} onClick={() => void mutate("save")}>{t("memoryManager.saveCreate")}</Button> : candidate ? <><Button disabled={busy} onClick={() => void mutate("accept")}>{t("memoryManager.confirmSave")}</Button><Button variant="ghost" disabled={busy} onClick={() => void mutate("reject")}>{t("memoryManager.reject")}</Button></> : isDeleted ? <Button disabled={busy} onClick={() => void mutate("restore")}>{t("memoryManager.restore")}</Button> : <>
                 {editing ? <Button disabled={busy} onClick={() => void mutate("update")}>{t("memoryManager.saveUpdate")}</Button> : <Button disabled={busy} onClick={() => { if (!operationInFlight.current) { setEditing(true); setConfirmDelete(false); } }}>{t("memoryManager.edit")}</Button>}

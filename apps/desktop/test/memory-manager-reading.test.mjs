@@ -21,7 +21,7 @@ const empty = () => ({ memories: [], candidates: [], origins: [], sources: [], p
 
 // Render the real manager and run its effects. Only host/store, dialog, input,
 // and Markdown boundaries are replaced; selection and mutation wiring is real.
-function harness({ records = [fixture()], candidates = [], entries = [], intercept, ...initialProps } = {}) {
+function harness({ records = [fixture()], candidates = [], entries = [], intercept, sessions = [], ...initialProps } = {}) {
   const slots = [], effects = [], calls = [];
   let cursor = 0, tree, closed = 0;
   const react = {
@@ -88,16 +88,31 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     }
     throw new Error(`Unexpected host action: ${args.action}`);
   };
+  const settingsState = { enabled: false, sessionIds: [], assistantCrossProjectRead: false, ...(initialProps.settings ?? {}) };
+  delete initialProps.settings;
   const api = {
     async manageMemory(args) {
       calls.push(args);
       const overridden = intercept?.(args, respond);
       return overridden === undefined ? respond(args) : overridden;
     },
-    async memorySettingsGet() { return { enabled: false, sessionIds: [], assistantCrossProjectRead: false }; },
-    async memorySettingsSet(args) { calls.push({ action: 'settings', ...args }); },
+    async memorySettingsGet() { return { ...settingsState, sessionIds: [...settingsState.sessionIds] }; },
+    async memorySettingsSet(args) {
+      // The host merges a partial update and echoes the stored value back.
+      calls.push({ action: 'settings', ...args });
+      if (args.sessionIds) settingsState.sessionIds = [...args.sessionIds];
+      if (args.sessionEnrollment) {
+        const { id, enrolled } = args.sessionEnrollment;
+        const others = settingsState.sessionIds.filter((existing) => existing !== id);
+        settingsState.sessionIds = enrolled && !others.includes(id) ? [id, ...others] : others;
+      }
+      if (typeof args.enabled === 'boolean') settingsState.enabled = args.enabled;
+      if (typeof args.assistantEnabled === 'boolean') settingsState.assistantEnabled = args.assistantEnabled;
+      if (typeof args.assistantCrossProjectRead === 'boolean') settingsState.assistantCrossProjectRead = args.assistantCrossProjectRead;
+      return { ...settingsState, sessionIds: [...settingsState.sessionIds] };
+    },
   };
-  const useAppStore = select => select({ sessions: [] });
+  const useAppStore = select => select({ sessions });
   useAppStore.getState = () => ({ refreshNotifications: async () => {} });
   const jsx = (type, props) => ({ type, props });
   const require = name => {
@@ -378,11 +393,44 @@ test('Tab from the reading heading follows natural order while dialog boundaries
 }));
 
 
-test('settings stay visible without a disclosure control in the reading layout', () => run({}, async h => {
-  const settings = h.nodes().find(node => node.type === 'section' && String(node.props.className).includes('memory-manager-settings'));
-  assert.ok(settings, 'settings section renders');
-  const inside = root => Array.isArray(root) ? root.flatMap(inside) : root && typeof root === 'object' ? [root, ...inside(root.props?.children)] : [];
-  assert.equal(inside(settings.props.children).some(node => node.type === 'details' || node.type === 'summary'), false, `settings children: ${inside(settings.props.children).map(node => node.type).join(',')}`);
-  assert.ok(h.nodes().some(node => node.type === 'h3' && h.text(node) === 'Memory settings'));
-  assert.ok(inside(settings.props.children).some(node => node.type === 'input' && node.props.role === 'switch'));
+test('record metadata stays visible without a disclosure control', () => run({}, async h => {
+  await h.click('Rule one');
+  const facts = h.nodes().find(node => node.type === 'dl' && String(node.props.className).includes('memory-manager-facts'));
+  assert.ok(facts, 'metadata renders as a plain list');
+  assert.equal(h.nodes().some(node => node.type === 'details' || node.type === 'summary'), false);
+  assert.match(h.text(facts), /Source conversation/);
+  await h.click('Edit');
+  assert.equal(h.nodes().some(node => node.type === 'details' || node.type === 'summary'), false);
+  assert.ok(h.nodes().some(node => node.type === 'select' && node.props['aria-label'] === 'Type'), 'type select stays reachable while editing');
+  assert.ok(h.nodes().some(node => ['Input', 'input'].includes(node.type) && node.props.type === 'number'), 'confidence stays reachable while editing');
+}));
+
+test('a paused application switch is reported instead of silently ignored', () => run({ sessionId: 'live-1', sessions: [{ id: 'live-1' }], settings: { enabled: false, sessionIds: ['live-1'] } }, async h => {
+  const switchOf = () => h.nodes().find(node => node.type === 'input' && node.props.role === 'switch');
+  assert.equal(switchOf().props.checked, true, 'the switch reports enrollment, not the paused effect');
+  const notice = h.nodes().find(node => String(node.props?.className).includes('memory-manager-paused'));
+  assert.equal(h.text(notice), 'This conversation is enrolled, but memory is paused in Settings.');
+  switchOf().props.onChange({ target: { checked: false } });
+  await h.flush();
+  assert.deepEqual(h.calls.at(-1), { action: 'settings', sessionEnrollment: { id: 'live-1', enrolled: false } }, 'un-enrolling sends only this conversation');
+}));
+
+test('active memory is one header control beside Close, not a separate settings block', () => run({ sessionId: 'live-1', sessions: [{ id: 'live-1' }], settings: { enabled: true, sessionIds: [] } }, async h => {
+  const walk = root => Array.isArray(root) ? root.flatMap(walk) : root && typeof root === 'object' ? [root, ...walk(root.props?.children)] : [];
+  const group = h.nodes().find(node => node.props?.role === 'group' && String(node.props.className).includes('memory-manager-header-actions'));
+  assert.ok(group, 'settings render inside the dialog header');
+  const inner = walk(group.props.children);
+  assert.equal(inner.filter(node => node.type === 'input' && node.props.role === 'switch').length, 1, 'one switch instead of a switch plus an enrollment checkbox');
+  assert.ok(inner.some(node => node.type === 'label' && h.text(node) === 'Use memory in this conversation'));
+  assert.ok(inner.some(node => ['Button', 'button'].includes(node.type) && h.text(node) === 'Close'));
+  assert.equal(h.nodes().some(node => String(node.props?.className).includes('memory-manager-settings')), false);
+  const switchOf = () => h.nodes().find(node => node.type === 'input' && node.props.role === 'switch');
+  switchOf().props.onChange({ target: { checked: true } });
+  await h.flush();
+  assert.deepEqual(h.calls.at(-1), { action: 'settings', sessionEnrollment: { id: 'live-1', enrolled: true } });
+  assert.equal(switchOf().props.checked, true);
+  switchOf().props.onChange({ target: { checked: false } });
+  await h.flush();
+  assert.deepEqual(h.calls.at(-1), { action: 'settings', sessionEnrollment: { id: 'live-1', enrolled: false } }, 'the dialog never sends the application-wide switch');
+  assert.equal(switchOf().props.checked, false);
 }));

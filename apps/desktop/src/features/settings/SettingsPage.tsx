@@ -45,6 +45,7 @@ import { ThinkingDisplayModeRow } from "../../components/settings/ThinkingDispla
 import { Badge, Button, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { pluginViewIcon } from "../../lib/plugin-view-icons";
+import { MemorySettingsCard } from "./memory-section";
 import {
   isSettingsDestinationHidden,
   SETTINGS_NAV_GROUP_LABELS,
@@ -385,9 +386,7 @@ export function SettingsPage() {
           {tab === "general" && settings && (
             <div className="settings-stack settings-general">
               <SettingsCard title={t("nav.sessionMemory", { defaultValue: "Memory management" })}>
-                <SettingsRow title={t("nav.sessionMemory", { defaultValue: "Memory management" })} description={t("chat.memoryTool.managementDescription")}>
-                  <Button variant="secondary" onClick={() => setMemoryOpen(true)}>{t("nav.sessionMemory", { defaultValue: "Memory management" })}</Button>
-                </SettingsRow>
+                <MemorySettingsCard onOpenManager={() => setMemoryOpen(true)} />
               </SettingsCard>
               <SettingsCard title={t("settings.appearance")}>
                 <ThemeRow settings={settings} saveSettings={saveSettings} />

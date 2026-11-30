@@ -786,17 +786,31 @@ scopes; it does not classify old records by inferred meaning or move data.
   pane. List titles occupy at most two lines. Pagination stays visible outside
   the independently scrolling list, and search applies across the selected scope.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
-  returns to the stored content. Source details and advanced metadata are
-  disclosed on demand. The selected record remains visible after a successful
-  update; stale or conflicting revisions retain the draft and show the error.
+  returns to the stored content. Record metadata (source conversation, type,
+  confidence, source, partition, revision, pin) is a quiet always-visible list
+  under the title: no disclosure control, no collapsible triangle. The kind,
+  confidence, and pin controls of the edit form are equally visible while
+  editing. The selected record remains visible after a successful update;
+  stale or conflicting revisions retain the draft and show the error.
 - Creation preserves the existing scope/source partition requirements. Candidate
   links open the requested candidate; approval, rejection, and already-processed
   notices remain available. Deleted records can be inspected and restored, and
   audit remains reachable from secondary navigation.
-- Memory settings, pilot enrollment, and assistant cross-project read grants
-  remain explicit controls with their existing permission explanations. The
-  settings row is always visible; it uses no collapse or disclosure control. A
-  read grant never changes write or execution authority.
+- Memory settings sit in the dialog header beside the close action; they are
+  not a separate settings block and use no collapse or disclosure control. The
+  switch is scoped to the conversation being managed: it enrolls or removes
+  that one conversation and never changes the application-wide flag or the
+  membership of another conversation. Settings
+  owns the application-wide switch (General › Memory management), which pauses
+  recall for every enrolled conversation while keeping the enrollment list, so
+  resuming restores exactly the same conversations. When the feature is paused,
+  the dialog still reports enrollment and states that memory is paused in
+  Settings instead of silently doing nothing. Pausing keeps the enrollment
+  list, so resuming restores the same conversations. Assistant memory has its
+  own switch and is not paused by the conversation switch; assistant sessions
+  use the same header slot for assistant memory, plus the assistant
+  cross-project read grant. A read grant never changes write or execution
+  authority.
 - On narrow windows, navigation and the list precede the reader; a back action
   returns from the reader to the list. Controls use theme tokens and accessible
   labels. Pending mutations block duplicate submission, close, and navigation.
