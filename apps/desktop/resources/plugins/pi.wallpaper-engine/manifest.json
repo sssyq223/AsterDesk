@@ -21,6 +21,7 @@
     ]
   },
   "permissions": ["ui.panel", "ui.wallpaper", "fs.read"],
+  "enabledByDefault": false,
   "engines": { "piDesktop": ">=0.16.0" },
   "activationEvents": ["onStartup", "onCommand:pi.wallpaper-engine.open"]
 }

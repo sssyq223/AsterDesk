@@ -379,3 +379,19 @@ test("probes the local scene.pkg index and confirms the bundled WebWallGL payloa
   assert.equal(result.hasManifest, true);
   assert.equal(result.webWallGl, true);
 });
+
+test("ships disabled so a wallpaper cannot turn itself on at first launch", () => {
+  // The registry enables a bundled plugin on first registration unless the
+  // manifest says otherwise (`enabled_by_default.unwrap_or(true)`), and this
+  // plugin also declares `onStartup`, so omitting the field meant every install
+  // opened with a wallpaper already rendering. A wallpaper repaints the entire
+  // shell, so it has to be opt-in. A user who already enabled it keeps that
+  // choice — the registry prefers the stored value over this default.
+  const manifest = JSON.parse(
+    require("node:fs").readFileSync(
+      new URL("../resources/plugins/pi.wallpaper-engine/manifest.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.equal(manifest.enabledByDefault, false);
+});
