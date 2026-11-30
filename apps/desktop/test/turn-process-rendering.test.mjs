@@ -216,11 +216,36 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
       < completedWhileRunning.indexOf("Continuing while context compacts"));
 
-    // Once the turn settles the row folds with the duration disclosure.
+    // This anchor has later assistant text, so it stays inside the settled process.
     const foldedCompaction = renderCompaction(compactionTurn([completedMark]), false);
     assert.match(foldedCompaction, foldedRow);
     assert.doesNotMatch(foldedCompaction, visibleRow);
     assert.match(foldedCompaction, /Continuing while context compacts/);
+
+    // A completed terminal anchor uses the real transcript entry renderer and
+    // stays visible after the collapsed process, before the next user message.
+    const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const terminalEntries = buildTranscriptEntries([
+      compactionMessages[0],
+      row("terminal-tool", "tool", "done", { toolName: "Read", toolStatus: "success" }),
+      compactionMessages[1],
+      row("next-compaction-user", "user", "NEXT REQUEST AFTER COMPACTION"),
+    ], [completedMark]).entries;
+    const terminalHtml = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantPresentationContext.Provider, { value: false },
+        terminalEntries.map((entry, index) => h(TranscriptEntryView, {
+          key: index, entry, isRunning: false, isActive: false,
+        })))));
+    assert.match(processHeader(terminalHtml), /aria-expanded="false"/);
+    assert.deepEqual(terminalEntries.map(entry => entry.kind), ["message", "assistant-turn", "compaction", "message"]);
+    const terminalRowIndex = terminalHtml.indexOf('data-compaction-id="compaction-live"');
+    assert.ok(terminalRowIndex > terminalHtml.lastIndexOf("</section>"));
+    assert.ok(terminalRowIndex > terminalHtml.indexOf("STEP WHILE CONTEXT FILLS"));
+    assert.ok(terminalRowIndex < terminalHtml.indexOf("NEXT REQUEST AFTER COMPACTION"));
+    assert.equal((terminalHtml.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    assert.doesNotMatch(terminalHtml, foldedRow);
+    assert.doesNotMatch(rowButton(terminalHtml), /disabled/);
+    assert.match(rowButton(terminalHtml), /上下文自动压缩/);
     for (const answerStarted of [false, true]) {
       const streamingMessages = [...messages.slice(0, -1), row("streaming-final", "assistant",
         answerStarted ? "STREAMING CONCLUSION" : "", { status: "streaming" })];

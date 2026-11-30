@@ -26,13 +26,24 @@ from this display anchor. UI marks carry that actual boundary separately as
 model history. Existing checkpoints without these fields remain readable. A fork
 remaps completed display anchors, but starts with no unfinished operation.
 
-The renderer displays the start row immediately, then updates that exact row on
-failure, retry and success. While an assistant turn is running, the row remains
-visible when its duration disclosure is collapsed, alongside streamed text,
-tools and decisions. After the turn settles, the row follows the duration
-disclosure and is hidden when it is collapsed. A checkpoint the loaded page no
-longer covers stays readable above that page in checkpoint order instead of
-disappearing; loading older pages restores its exact slot. The row reserves one line at all
+The renderer displays the start row immediately, then updates the same logical
+row on failure, retry and success, retaining its compaction ID. Live marks
+(`phase` is running, failed or interrupted) stay inside their assistant turn.
+While the turn is running, these rows remain visible with its duration disclosure
+collapsed, alongside streamed text, tools and decisions; settled turns fold their
+internal rows with that disclosure.
+
+A completed mark (no `phase`) anchored to the last message part or the last
+activity item of the last part is a standalone transcript entry immediately after
+the covered history's assistant turn and before the next user message. It stays
+visible when that turn's duration disclosure is collapsed. If the anchor has later
+parts or activity items in the same turn, the completed row keeps its chronological
+position inside the turn and follows the disclosure. This is display-only: neither
+the durable checkpoint boundary nor the presentation anchor changes. Multiple
+rows retain message order, and rows sharing a boundary retain checkpoint order
+without duplication. A checkpoint the loaded page no longer covers stays readable
+above that page in checkpoint order instead of disappearing; loading older pages
+restores its exact slot. The row reserves one line at all
 widths and truncates text with an accessible full label. Completion enables the
 summary dialog; no second compaction activity row is needed. Pending marks must
 not affect context token counts or completed generation totals. Late

@@ -405,7 +405,7 @@ function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolea
   );
 }
 
-/** Insert a checkpoint after its covered row without splitting the turn. */
+/** Keep internal and live checkpoints in the turn; completed tail rows stand alone. */
 function insertCompactionPart(
   entry: AssistantTurnEntry,
   messageId: string,
@@ -415,10 +415,11 @@ function insertCompactionPart(
     const part = entry.parts[partIndex];
     if (part.kind === "message") {
       if (part.message.id !== messageId) continue;
-      // Keep the checkpoint in the turn even when it follows the terminal
-      // answer. The turn process owns the folded work history; putting this
-      // marker between two transcript entries makes it leak beside the final
-      // conclusion when the process disclosure is collapsed.
+      // A completed tail checkpoint must remain visible beside a collapsed
+      // turn. Let the caller append it as a standalone transcript entry.
+      if (mark.phase === undefined && partIndex === entry.parts.length - 1) {
+        return undefined;
+      }
       const parts = entry.parts.slice();
       parts.splice(partIndex + 1, 0, { kind: "compaction", mark });
       return { ...entry, parts };
@@ -426,6 +427,13 @@ function insertCompactionPart(
     if (part.kind !== "activity") continue;
     const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
     if (itemIndex < 0) continue;
+    if (
+      mark.phase === undefined &&
+      partIndex === entry.parts.length - 1 &&
+      itemIndex === part.items.length - 1
+    ) {
+      return undefined;
+    }
     const beforeItems = part.items.slice(0, itemIndex + 1);
     const afterItems = part.items.slice(itemIndex + 1);
     const replacement: AssistantTurnPart[] = [{

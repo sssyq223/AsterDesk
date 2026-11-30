@@ -16407,9 +16407,17 @@ an explicit isolated investigation, not an always-running product feature.
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
-and success update the same node with unchanged height/position, and stale starts
-do not reopen it. Pair with runtime retry and host persistence/fork/truncation
-tests. This does not assert the absence of unrelated transcript scroll jumps.
+and success at an internal anchor update the same node with unchanged
+height/position, and stale starts do not reopen it. Also verify a completed
+checkpoint anchored to the terminal answer (or last tool item) is a standalone
+row immediately after that turn and before the next user request, visible while
+the duration disclosure is collapsed. An anchor with later parts or activity
+items keeps its internal position; running, failed and interrupted marks keep
+their turn slots. Two checkpoints at distinct or shared boundaries must appear
+once each in message/checkpoint order. Renderer projection and SSR coverage:
+`assistant-turns.test.mjs` and `turn-process-rendering.test.mjs`. Pair with
+runtime retry and host persistence/fork/truncation tests. This does not assert
+the absence of unrelated transcript scroll jumps.
 
 ### Session switching with long message disclosures
 
