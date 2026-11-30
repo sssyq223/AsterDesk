@@ -832,7 +832,7 @@
   align-items: center;
   color: var(--ds-text-primary);
   font-size: var(--text-base); /* align section labels with session titles */
-  font-weight: var(--font-weight-normal);
+  font-weight: var(--font-weight-medium);
   line-height: var(--leading-row);
   letter-spacing: var(--tracking-wide);
   text-transform: uppercase;

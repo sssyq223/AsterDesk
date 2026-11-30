@@ -259,7 +259,10 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 14px 10px 24px;
+  /* 8px matches the conversation sidebar's body inset, so the shared
+     `--ds-sidebar-row-inset` puts the settings rail on the same 18px leading
+     edge as every row on the left. The old 10px made its own guide. */
+  padding: 14px 10px 24px 8px;
 }
 
 .settings-nav-group {
@@ -268,8 +271,11 @@
   gap: 1px;
 }
 
+/* Settings section labels use the same weight as the conversation sidebar's
+ * section labels: group headings carry medium, rows stay normal. The padding
+ * is the only change, so the label shares the row guide. */
 .settings-nav-group-label {
-  padding: 0 10px 6px;
+  padding: 0 10px 6px var(--ds-sidebar-row-inset);
   color: var(--ds-text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-weight-medium);
@@ -286,9 +292,9 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 10px;
+  gap: var(--ds-sidebar-icon-gap);
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
+  padding: 6px 10px 6px var(--ds-sidebar-row-inset);
   color: var(--ds-text-primary);
   font-size: var(--text-base);
   line-height: var(--leading-tight);
@@ -297,7 +303,7 @@
 }
 
 .settings-nav-item:hover {
-  background: var(--ds-bg-hover);
+  background: var(--ds-settings-nav-hover);
   color: var(--ds-text-primary);
 }
 
@@ -308,12 +314,14 @@
 
 .settings-nav-icon {
   display: inline-flex;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
+  /* Same fixed icon column and ink as every conversation-sidebar row, so the
+     two rails read as one system instead of two. */
+  width: var(--ds-sidebar-icon-size);
+  height: var(--ds-sidebar-icon-size);
+  flex: 0 0 var(--ds-sidebar-icon-size);
   align-items: center;
   justify-content: center;
-  color: var(--ds-text-primary);
+  color: var(--ds-sidebar-icon);
 }
 
 .settings-nav-label {

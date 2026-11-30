@@ -169,7 +169,7 @@ const INNER_SURFACES = [
   "--ds-bg-secondary", "--ds-bg-tertiary", "--ds-bg-inset", "--ds-bg-under",
   "--ds-bg-elevated", "--ds-bg-hover", "--ds-bg-active", "--ds-bg-composer",
   "--ds-bg-chip", "--ds-tile", "--ds-tile-hover", "--ds-tile-deep", "--ds-raised",
-  "--ds-settings-nav-active",
+  "--ds-settings-nav-active", "--ds-settings-nav-hover",
 ];
 
 test("secondary surfaces inside a column ride the same seed", () => {
@@ -213,6 +213,16 @@ test("secondary surfaces inside a column ride the same seed", () => {
     "a selected row must be lighter than the sidebar rail it sits on",
   );
   assert.ok(l("--ds-shell-l-inset-light") < l("--ds-shell-l-quiet-light"));
+  // The settings rail is the deepest light column, so its pointer row needs a
+  // rung that clears the plate. Order: rail < nav hover < selected row.
+  assert.ok(
+    l("--ds-shell-l-nav-hover-light") > l("--ds-shell-l-rail-light"),
+    "the settings hover fill must clear the rail it sits on",
+  );
+  assert.ok(
+    l("--ds-shell-l-nav-hover-light") < l("--ds-shell-l-active-light"),
+    "a hovered settings row must stay dimmer than the selected row",
+  );
   assert.ok(l("--ds-shell-l-quiet-light") < l("--ds-shell-l-under-light"));
   assert.ok(l("--ds-shell-l-under-light") < l("--ds-shell-l-surface-light"));
   assert.ok(l("--ds-shell-l-surface-light") < l("--ds-shell-l-tile-light"));

@@ -191,6 +191,14 @@
   /* Settings fields and shared inset searches keep their built-in tones. */
   --ds-settings-field-bg: #212121;
   --ds-settings-nav-active: color-mix(in oklab, var(--gray-0) 10%, transparent);
+  /*
+   * Settings navigation hover. It cannot reuse --ds-bg-hover: that rung sits
+   * one small step off the rail, and the settings rail is the deepest column,
+   * so the wash read as noise rather than as a row you are pointing at. This
+   * sits between the hover rung and the active fill, which keeps the row list
+   * legible as `rail < hover < active`.
+   */
+  --ds-settings-nav-hover: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-field-inset-bg: color-mix(in oklab, var(--ds-text-primary) 5%, transparent);
   --ds-field-inset-focus-bg: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
   /*
@@ -376,6 +384,10 @@
      surface, and it clears the rail by the same kind of step the dark theme
      uses in the opposite direction. */
   --ds-shell-l-active-light: 0.9821;
+  /* The settings rail is the deepest light column, so a pointer row needs its own
+     rung to stay visible: rail 0.9401 < this 0.9660 < active 0.9821. Reusing the
+     shared hover rung put it a hair off the plate. */
+  --ds-shell-l-nav-hover-light: 0.9660;
   --ds-bg-primary: oklch(
    from var(--ds-shell-seed) var(--ds-shell-l-conv-light) var(--ds-shell-chroma) h
   );
@@ -481,6 +493,16 @@
   --ds-settings-field-bg: var(--ds-bg-elevated);
   --ds-settings-nav-active: oklch(
     from var(--ds-shell-seed) var(--ds-shell-l-active-light) var(--ds-shell-chroma) h
+  );
+  /*
+   * Hover sits on the rail, which is the deepest light column, so it needs a
+   * firmer step than --ds-bg-hover (0.958) or the wash disappears into the
+   * plate. 0.966 keeps the order `rail 0.9401 < hover 0.966 < active 0.9821`
+   * with room on both sides, and rides the seed like the active fill so a
+   * coloured shell tints both instead of greying one of them.
+   */
+  --ds-settings-nav-hover: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-nav-hover-light) var(--ds-shell-chroma) h
   );
   --ds-field-inset-bg: #f3f3f3;
   /* Issue #341: the light values these fills used to hardcode in overrides. */

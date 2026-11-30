@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { nextSidebarTransition } from "../src/features/app/useSidebarTransition.ts";
-import { loadStyles } from "./helpers/styles.mjs";
+import { loadStyles, loadStylesSync } from "./helpers/styles.mjs";
 
 const idle = (collapsed = false, presented = true) => ({ collapsed, presented, phase: "idle" });
 
@@ -75,5 +75,58 @@ test("home and settings use the same material without animating the settings pla
   assert.match(
     styles,
     /\.footer-settings\s*\{[^}]*font-size:\s*var\(--text-base\);[^}]*font-weight:\s*var\(--font-weight-normal\);[^}]*line-height:\s*var\(--leading-row\);/s,
+  );
+});
+
+test("the settings rail reuses the sidebar's gutter, icon column and ink", () => {
+  // The two rails are read side by side: same leading edge, same icon column,
+  // same ink, and group headings that carry the same weight as the sidebar's
+  // section labels. Every value here is a shared token — a literal pixel value
+  // in any of these rules is how the two lists drifted apart before.
+  const rules = loadStylesSync().replace(/\/\*[\s\S]*?\*\//g, "");
+  // The scroll body carries the body inset; `.settings-nav` itself is the fixed
+  // column. Anchored so `.settings-shell-full .settings-nav` cannot supply it.
+  assert.match(
+    rules,
+    /\n\.settings-nav-scroll\s*\{[^}]*padding:\s*14px 10px 24px 8px;/s,
+    "the settings nav body must inset 8px so --ds-sidebar-row-inset lands on the guide",
+  );
+  assert.match(
+    rules,
+    /\.settings-nav-item\s*\{[^}]*gap:\s*var\(--ds-sidebar-icon-gap\);[^}]*padding:\s*6px 10px 6px var\(--ds-sidebar-row-inset\);/s,
+    "a settings row must use the shared icon gap and row inset",
+  );
+  assert.match(
+    rules,
+    /\.settings-nav-icon\s*\{[^}]*width:\s*var\(--ds-sidebar-icon-size\);[^}]*color:\s*var\(--ds-sidebar-icon\);/s,
+    "a settings icon must use the shared column width and ink",
+  );
+  // Section headings: same weight on both rails, so neither list reads bolder.
+  assert.match(
+    rules,
+    /\.settings-nav-group-label\s*\{[^}]*font-weight:\s*var\(--font-weight-medium\);/s,
+  );
+  assert.match(rules, /\.sidebar-list-label\s*\{[^}]*font-weight:\s*var\(--font-weight-medium\);/s);
+  // Rows are the heading's opposite: a nav row must never be bolder than the
+  // group it belongs to.
+  assert.doesNotMatch(
+    rules,
+    /\.settings-nav-item\s*\{[^}]*font-weight:\s*var\(--font-weight-medium\);/s,
+  );
+});
+
+test("the settings hover fill clears the rail without outshining the selected row", () => {
+  // The rail is the deepest light column, so --ds-bg-hover sat one hair off the
+  // plate and the pointer row was invisible. The dedicated rung exists for that
+  // reason; sharing the generic hover token again would silently undo it.
+  const rules = loadStylesSync().replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(
+    rules,
+    /\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--ds-settings-nav-hover\);/s,
+  );
+  assert.match(
+    rules,
+    /--ds-settings-nav-hover:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-nav-hover-light\) var\(--ds-shell-chroma\) h\s*\)/,
+    "the light hover fill must ride the seed like the active fill does",
   );
 });
