@@ -37,8 +37,15 @@
 
   --ds-dialog-overlay: rgba(0, 0, 0, .3);
   --ds-bg-primary: var(--gray-900);
-  --ds-settings-rail-bg: var(--ds-bg-under);
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
+  /*
+   * The rail sits one step ABOVE the page, not below it: #212121 against the
+   * #181818 pane is the Codex/WorkBuddy relation (their rails are #212121 and
+   * #292929 over #131313 and #1f1f1f). Pointing this at `--ds-bg-under` put the
+   * sidebar at pure #000, i.e. the darkest surface in the app, so the nav read
+   * as a hole in the window and the conversation never looked carried by it.
+   */
+  --ds-settings-rail-bg: var(--gray-800);
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--gray-800));
   /*
    * Optional paint layer for the sidebar surface (gradients / images).
    * `--ds-bg-sidebar` stays a color so color-mix, borders, and macOS glass
@@ -257,8 +264,13 @@
   color-scheme: light;
   /* Codex electron-light */
   --ds-bg-primary: #ffffff;
-  --ds-settings-rail-bg: #f1f4f7;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #f1f4f7);
+  /*
+   * Deeper than the old #f1f4f7: against #ffffff that was a ~5% step and the
+   * rail edge disappeared entirely at 250px. This keeps the cool paper tint
+   * but makes the dock read as a separate surface.
+   */
+  --ds-settings-rail-bg: #e8edf2;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #e8edf2);
   --ds-bg-secondary: #f7f9fb;
   --ds-bg-tertiary: #eef2f6;
   --ds-bg-inset: #e9eef3;
@@ -271,7 +283,7 @@
   --ds-bg-hover: #edf2f6;
   --ds-bg-active: #e1e7ed;
   --ds-bg-composer: #ffffff;
-  --ds-sidebar-glass-tint: #f1f4f7;
+  --ds-sidebar-glass-tint: #e8edf2;
   --ds-sidebar-glass-sheen-top: #ffffff;
   --ds-sidebar-glass-sheen-bottom: #f7f9fb;
   --ds-bg-chip: #eef2f6;
