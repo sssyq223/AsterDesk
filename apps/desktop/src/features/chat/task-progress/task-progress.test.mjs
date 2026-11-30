@@ -181,7 +181,18 @@ function Fixture() {
   check(open(), 'pointer hover opens the collapsed stage panel');
   const queueStyle = getComputedStyle(q('#queue-style-reference'));
   const panelStyle = getComputedStyle(q('.task-progress-popover'));
-  check(q('.task-progress-popover').getBoundingClientRect().width === 480, 'hover card is 480 pixels wide on a wide composer');
+  const popover = q('.task-progress-popover');
+  check(popover.getBoundingClientRect().width < 480, 'short progress content shrinks the hover card below its maximum width');
+  const progressStack = q('.composer-stack');
+  progressStack.style.width = '760px';
+  const longStages = {...initial,steps:initial.steps.map((step,index)=>({...step,label:index === 0 ? 'Synchronize the project configuration, verify the generated contract, and rerun every affected integration scenario before merging' : step.label}))};
+  update({messages:[receipt(longStages)],runningSessions:{a:true}});
+  const longLabel = q('.task-progress-step-label');
+  const longLabelRange = document.createRange();
+  longLabelRange.selectNodeContents(longLabel);
+  check(popover.getBoundingClientRect().width === 480 && longLabelRange.getClientRects().length > 1, 'long stage text wraps inside the 480-pixel card maximum');
+  progressStack.style.width = '';
+  update({messages:[receipt(initial)],runningSessions:{a:true}});
   const originalTheme = document.documentElement.getAttribute('data-theme');
   for (const theme of ['dark', 'light']) {
     document.documentElement.setAttribute('data-theme', theme);

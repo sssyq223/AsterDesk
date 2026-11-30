@@ -48,8 +48,8 @@
   left: 50%;
   z-index: 41;
   box-sizing: border-box;
-  width: 480px;
-  max-width: min(calc(100vw - 48px), calc(100cqi - 24px));
+  width: max-content;
+  max-width: min(480px, calc(100vw - 48px), calc(100cqi - 24px));
   max-height: min(560px, 65dvh);
   overflow: auto;
   overscroll-behavior: contain;

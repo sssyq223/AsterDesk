@@ -36,10 +36,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   wide and narrow widths in English and Simplified Chinese with reduced motion.
   Verify the progress capsule has balanced visible whitespace above and below
   its label, count, status and icon, without changing its overall height.
-- Use long stage descriptions with short status labels: descriptions use the
-  available row width up to the status gap instead of wrapping beside an empty
-  status column. At 280px, descriptions wrap without pushing status outside the
-  card. Repeat for expanded terminal history, which shares the stage layout.
+- Verify short expanded progress content hugs its width; on a wide composer,
+  long stage text grows the active card only up to 480px, then wraps. Keep the
+  10px gap before status text. At 280px, descriptions wrap without pushing status
+  outside the card. Repeat stage wrapping for expanded terminal history.
 - Settle the task and verify its compact historical summary is inside the turn's
   collapsed process disclosure, not appended after the final answer. Expand the
   process and verify the history opens into a rounded stage card with a separate

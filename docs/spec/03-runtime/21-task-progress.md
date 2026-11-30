@@ -89,11 +89,13 @@ cleanup, and disappear after an explicit terminal receipt.
 The composer centers a content-sized progress trigger when no changed files
 exist. When both summaries are present, they stay content-sized and are centered
 together with a 4px gap instead of splitting the row into equal columns. The
-current stage label uses the available progress-trigger width on one line and
-ellipsizes only when needed; the completed/total count (for example, 2/3) stays
-visible. The routine running label is hidden at every width but remains in the
-accessible name; waiting, blocked, stopped, error and interrupted labels remain
-visible. Active snapshots omit the optional freeform reason from the live card;
+expanded panel sizes to its content up to 480px; long stage labels wrap within
+that maximum and keep clear spacing before the status. The current stage label
+uses the available progress-trigger width on one line and ellipsizes only when
+needed; the completed/total count (for example, 2/3) stays visible. The routine
+running label is hidden at every width but remains in the accessible name;
+waiting, blocked, stopped, error and interrupted labels remain visible. Active
+snapshots omit the optional freeform reason from the live card;
 blocked reasons and terminal-history reasons remain available. Either summary is centered when it is the only item, with its hover or
 focus panel centered above its trigger. With both summaries present, the progress
 panel follows the left trigger edge and the changed-file panel follows the right
