@@ -128,7 +128,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 export function TurnProcess({
   processParts, turnParts, isActive, requestId, turnKey, startedAt,
   thinkingDisplayMode, responseStarted, showThinking = false, stepCountOverride = 0,
-  showHeader = true, runtimePhase, processPhase, children,
+  showHeader = true, hasTaskProgressHistory = false, runtimePhase, processPhase, children,
 }: {
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
@@ -144,6 +144,8 @@ export function TurnProcess({
   stepCountOverride?: number;
   /** Keep the timing header visible even when there are no process steps yet. */
   showHeader?: boolean;
+  /** Terminal task history also makes the process disclosure useful. */
+  hasTaskProgressHistory?: boolean;
   /** Runtime/reconnect status stays in the same turn container as the clock. */
   runtimePhase?: ReactNode;
   /** Transient runtime status belongs to the collapsible process details. */
@@ -174,7 +176,7 @@ export function TurnProcess({
   const count = Math.max(projectedCount, stepCountOverride);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
-  const hasBody = hasSteps || hasPersistentRows || Boolean(processPhase);
+  const hasBody = hasSteps || hasPersistentRows || hasTaskProgressHistory || Boolean(processPhase);
   const processOpen = hasBody && disclosure.open;
   const motion = useProcessDisclosureMotion(processOpen);
   const status = turnProcessStatus(turnParts, isActive, runtime);

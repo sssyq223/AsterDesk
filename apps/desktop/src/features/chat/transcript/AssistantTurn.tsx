@@ -68,7 +68,7 @@ import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
-import { withoutProgressTools } from "../task-progress/model";
+import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -513,6 +513,9 @@ export const AssistantTurn = memo(function AssistantTurn({
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
   const displayParts = withoutProgressTools(entry.parts);
+  const hasTaskProgressHistory = useMemo(() => terminalProgressHistory(entry.parts.flatMap(part =>
+    part.kind === "activity" ? part.items.map(item => item.message) : [],
+  )).length > 0, [entry.parts]);
   const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
@@ -616,6 +619,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             the timing lane or shrink the transcript between snapshots. */}
         {assistant ? (
           <>
+          <TaskProgressHistory parts={entry.parts} />
           <div className="assistant-chat-replies">
             {assistantVisibleParts(displayParts, { active: isActive }).map((part) => part.kind === "error" ? (
               <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
@@ -640,7 +644,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           </div>
             {metaActions}
           </>
-        ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
+        ) : groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current) ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
@@ -648,8 +652,8 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              processPhase={processPhase}>
-              {(open) => process.map((part, index) => {
+              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}>
+              {(open) => <>{process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
                   : part.kind === "compaction"
@@ -688,14 +692,18 @@ export const AssistantTurn = memo(function AssistantTurn({
                     : <FoldedProcessStep key={key} visible={showStep} message={part.kind === "message" ? part.message : undefined}>
                       {() => renderPart(part)}
                     </FoldedProcessStep>;
-              })}
+              })}<div className="turn-process-step" hidden={!open} inert={!open}>
+                <TaskProgressHistory parts={entry.parts} />
+              </div></>}
             </TurnProcess>
             {responses.map(renderPart)}
           </>
         ) : (
-          projectThinkingVisibility(displayParts, showThinking).map(renderPart)
+          <>
+            <TaskProgressHistory parts={entry.parts} />
+            {projectThinkingVisibility(displayParts, showThinking).map(renderPart)}
+          </>
         )}
-        <TaskProgressHistory parts={entry.parts} />
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
             modelId={metaMessage?.modelId}
@@ -706,7 +714,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             actions={metaActions}
           />
         ) : null}
-        {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
+        {!assistant && groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current)
           ? trailingMessages.map(renderPart)
           : null}
         {/* Waiting describes the next output, after all existing turn content.

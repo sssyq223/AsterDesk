@@ -400,6 +400,48 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
     assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
+    const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
+    for (const status of ["completed", "cancelled"]) {
+      const taskSnapshot = {
+        kind: "task_progress", version: 1, taskId: "task-final", title: "Build feature",
+        status, updatedAt: new Date(start + 5000).toISOString(),
+        steps: [{ id: "build", label: "Build", status: status === "completed" ? "completed" : "pending" }],
+        ...(status === "cancelled" ? { reason: "Scope changed" } : {}),
+      };
+      const taskReceipt = (id, snapshot = taskSnapshot) => row(id, "tool", JSON.stringify(snapshot), {
+        toolName: "UpdateProgress", toolStatus: "success",
+        toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }] },
+      });
+      for (const includeRead of [true, false]) {
+        const taskEntry = buildTranscriptEntries([
+          row("task-user", "user", "build feature"),
+          taskReceipt("task-active", { ...taskSnapshot, status: "active", reason: undefined,
+            steps: [{ id: "build", label: "Build", status: "in_progress" }] }),
+          ...(includeRead ? [row("task-read", "tool", "read source", { toolName: "Read", toolStatus: "success" })] : []),
+          row("task-final", "assistant", "PROGRESS_FINAL_ANSWER", { status: "complete" }),
+          taskReceipt("task-completed"), taskReceipt("task-completed-again"),
+        ]).entries.find(entry => entry.kind === "assistant-turn");
+        const renderTask = (open) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+          h(TurnProcessDisclosureContext.Provider, { value: new Map([
+            [taskEntry.requestId ? `request:${taskEntry.requestId}` : `turn:${taskEntry.id}`, { open }],
+          ]) }, h(AssistantTurn, { entry: taskEntry, isActive: false }))));
+        for (const open of [false, true]) {
+          const taskHistoryHtml = renderTask(open);
+          const processHtml = taskHistoryHtml.match(/<section class="turn-process[\s\S]*?<\/section>/)?.[0];
+          assert.ok(processHtml?.includes('class="task-progress-history"'), "terminal progress stays inside the process disclosure");
+          assert.match(processHeader(taskHistoryHtml), new RegExp(`aria-expanded="${open}"`));
+          const historySlot = processHtml.match(/<div class="turn-process-step"([^>]*)><details[^>]*class="task-progress-history"/);
+          assert.ok(historySlot, "task history owns a process slot");
+          if (open) assert.doesNotMatch(historySlot[1], /\bhidden\b|\binert\b/);
+          else assert.match(historySlot[1], /hidden="" inert=""/);
+          assert.equal((taskHistoryHtml.match(/class="task-progress-history"/g) ?? []).length, 1);
+          const answerTail = taskHistoryHtml.slice(taskHistoryHtml.indexOf("</section>") + "</section>".length);
+          assert.match(answerTail, /PROGRESS_FINAL_ANSWER/);
+          assert.doesNotMatch(answerTail, /task-progress-history/);
+          if (status === "cancelled") assert.match(processHtml, /Scope changed/);
+        }
+      }
+    }
   } finally { await server.close(); }
 });
 

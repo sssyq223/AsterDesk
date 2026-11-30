@@ -100,10 +100,11 @@ are filtered before answer/process partitioning, so a terminal receipt after a
 final answer cannot move that answer into collapsed process history.
 
 Successful completion or explicit cancellation removes the composer card.
-Successful tool snapshots remain available as compact, bordered transcript
-summaries using the queued-message border and radius tokens. Expanding a summary
-reveals a framed stage card. Historical snapshots do not inherit today's
-running animation.
+Terminal history remains available inside the turn's collapsed process details,
+not as a separate row after the final answer. The process disclosure remains
+expandable when terminal progress is its only persisted detail. Expanding the
+history summary reveals a framed stage card; historical snapshots do not inherit
+today's running animation.
 
 ## Acceptance
 

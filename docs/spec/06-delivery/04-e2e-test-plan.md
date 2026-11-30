@@ -13,8 +13,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   Add file changes and verify equal columns, matching computed font sizes for
   labels/count/status, no chevron, and hover/focus disclosure. Running stages
   show four dots, completed stages a circled check. Repeat with reduced motion.
-- Settle the task and verify the compact historical summary retains its border
-  and expands into a rounded stage card with a separate header.
+- Settle the task and verify its compact historical summary is inside the turn's
+  collapsed process disclosure, not appended after the final answer. Expand the
+  process and verify the history opens into a rounded stage card with a separate
+  header; a terminal-only process remains expandable.
 - In Agent mode, create a staged task through `UpdateProgress`; verify the current
   stage and completed/total count appear beside the changed-file summary. Hover or
   focus reveals the stage disclosure; Escape and outside click dismiss it.
