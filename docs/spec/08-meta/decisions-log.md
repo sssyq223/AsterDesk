@@ -6481,3 +6481,37 @@ that was sitting at the bottom — including after the turn had finished.
   permission, or persisted-data change. See `04-ux/07-ui-design-system.md` §6.4,
   `test/work-panel-surface-parity.test.mjs`, and
   `test/macos-sidebar-vibrancy.test.mjs`.
+
+---
+
+## 2026-11-30 — The shell columns are one tonal ladder, not three hexes (D604)
+
+- Decision D604 turns the three column tones into a derived rule. A seed colour
+  supplies the hue; each column keeps a fixed OKLCH lightness and reads
+  `oklch(from var(--ds-shell-seed) <L> <chroma> h)`, so pointing the seed at
+  green repaints the shell as that hue's dark / mid / light ladder with the same
+  steps. Three hand-picked hexes per theme could not express "same ladder, other
+  hue" — every hue would have been another hand-tuned trio, and the steps would
+  drift the first time someone matched one of them by eye.
+- The shipped neutral is the seed with zero chroma, and that is what keeps the
+  default byte-identical: at chroma 0 the hue channel is inert, so every rung
+  resolves to exactly the grey it shipped with. Pure OKLCH reconstruction was
+  rejected for the opposite reason — replacing the literals with `oklch(L 0 0)`
+  shifts greys by a byte (#181818 becomes #171717, #ffffff #fefefe), which moves
+  the shipped pixels and breaks every hex-pinned assertion.
+- `color-mix` was rejected after measuring it. Mixing moves lightness as well as
+  hue, so tinting rescales the ladder: a 10% green mix over the `#000000` rail
+  renders `#000100` — still dead black — and jumps rail-to-pane contrast from
+  1.183 to 1.319. The rail cannot be tinted upward from L=0, which is why its
+  lightness floor tracks chroma instead (0 at the neutral default, 0.14 at
+  chroma 0.008), capped below the conversation rung so chroma cannot invert the
+  ladder. The light pane stays achromatic for the mirror-image reason: at L=1 any
+  chroma renders `#fbfffc`, not `#ffffff`.
+- The seam token stays neutral and does not join the ladder. It separates two
+  tones rather than being a fourth one, and a tinted seam reads as another
+  panel instead of a boundary.
+- Relative colour syntax needs Electron 43 (Chromium 136); the pinned version
+  satisfies it. Renderer and stylesheet surfaces only: no IPC, storage,
+  host-protocol, permission, or persisted-data change. See
+  `04-ux/07-ui-design-system.md` §6.5, `test/shell-tonal-ladder.test.mjs`, and
+  `test/work-panel-surface-parity.test.mjs`.

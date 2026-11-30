@@ -585,6 +585,155 @@ the one shell surface that stays neutral: it is a separator between two tones,
 not a fourth tone, and tinting it would make it read as another panel. Every
 other in-flow surface still takes its edge from tone.
 
+### 6.5 Shell tonal ladder (D604)
+
+The three columns are one rule rather than three hand-picked hex values. A seed
+colour supplies the hue; each column keeps a fixed OKLCH lightness, so changing
+the seed repaints the whole shell as that hue's dark / mid / light ladder with
+the same steps. The shipped neutral shell is the seed with no chroma.
+
+```css
+--ds-shell-seed: #808080;   /* any colour: only its hue channel is read */
+--ds-shell-chroma: 0;       /* 0 = the shipped neutral grey shell */
+--ds-shell-l-conv: 0.209;   /* dark: the conversation pane (#181818) */
+--ds-shell-l-dock: 0.2478;  /* dark: the dock column (#212121) */
+
+--ds-bg-primary: oklch(from var(--ds-shell-seed) var(--ds-shell-l-conv) var(--ds-shell-chroma) h);
+```
+
+Light uses its own anchors (`--ds-shell-l-rail-light: 0.9401`,
+`--ds-shell-l-conv-light: 1`, `--ds-shell-l-dock-light: 0.9672`) because the
+light ramp is anchored at white instead of black.
+
+Why the form matters:
+
+- **Zero chroma is what keeps the default byte-identical.** With chroma 0 the
+  hue channel is inert and every rung resolves to the exact grey it shipped
+  with, so a neutral install renders `#000000` / `#181818` / `#212121` (dark)
+  and `#ebebeb` / `#ffffff` / `#f4f4f4` (light) with no drift.
+- **The rail is the one rung whose lightness is a formula.** It sits at L=0 in
+  the neutral shell, where chroma is unrepresentable — `oklch(from <seed> 0
+  0.008 h)` renders `#000000` and silently discards the hue. Its floor
+  therefore tracks chroma (`min(calc(var(--ds-shell-chroma) * 17.5), 0.16)`):
+  exactly 0 at the neutral default, 0.14 at chroma 0.008 so a seeded theme
+  clears the lightness an 8-bit surface needs to show a hue. The `min()` cap
+  keeps the rail below the conversation rung so chroma cannot invert the
+  ladder.
+- **The white endpoint stays achromatic.** The light conversation pane is at
+  L=1, where `oklch(from <seed> 1 0.008 h)` renders `#fbfffc` instead of
+  `#ffffff`; it keeps chroma 0 and stays pure white in every seeded theme.
+- **`color-mix` is not an option.** Mixing moves lightness as well as hue, so
+  tinting rescales the steps: a 10% green mix over the `#000000` rail jumps
+  rail-to-pane contrast from 1.183 to 1.319 instead of preserving the ladder.
+  Relative OKLCH syntax is the only form that holds L while taking the seed's
+  hue.
+
+Lightness, not contrast ratio, is the invariant: the same L pair can land a few
+hundredths of a ratio apart depending on hue. Measured steps stay in band —
+neutral 1.183/1.103 (dark) and 1.192/1.100 (light); seeded green 1.122/1.100
+and 1.188/1.096. The seeded dark rail reads lower because the floor lift is
+what buys its hue.
+
+`apps/desktop/test/shell-tonal-ladder.test.mjs` holds the rule: every column
+must derive from the seed, keep its independent lightness token, inherit `h`
+unmodified, and never use `color-mix`.
+
+| Layer | Token | Use |
+|---|---|---|
+| Page | `--ds-bg-primary` | The route or dialog body itself |
+| Tile | `--ds-tile` (3.5% text mix); hover `--ds-tile-hover` (6%); deep `--ds-tile-deep` (8%) | Panels, list rows, cards, form fields, chips, code blocks, empty states |
+| Raised | `--ds-raised` + `--ds-raised-shadow` | The active pill of a segmented control, a disclosed detail block, a recorder keycap |
+| Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (aliases it, for the header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419). They resolve to one tone, so no strip inside the column reads as a divider; the only stroke is the 1px hairline on the column's left seam (D603) |
+| Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#ebebeb`, dark `#000000`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque. In both themes the rail is the deepest column, one tone step out from the conversation pane. Its conversation edge carries one of the system's two in-flow hairlines (D603) |
+| Settings search | `--ds-settings-field-bg` (light `#ffffff`, dark `#212121`) | Search pill on the settings rail |
+| Active settings item | `--ds-settings-nav-active` (light 12% `#1a1c1f` mixed over white; dark 10% `--gray-0` over transparent) | Selected navigation pill |
+| Inset search | `--ds-field-inset-bg`, `--ds-field-inset-focus-bg` (light `#f3f3f3` / white; dark 5% / 7% primary-text mix over transparent) | Plugin search and Agent capability search, including focus |
+| Prose keycap / thinking code | `--ds-prose-kbd-fg` (light `#303030`, dark `--ds-text-secondary`), `--ds-thinking-code-bg` (light `#f0f0f0`, dark 4.5% text mix) | Keycap ink and the thinking-prose code chip |
+| Code-card chrome | `--ds-code-head-bg`, `--ds-code-hover-bg` (light 3.5% / 6% `#1a1c1f` over the plate; dark 4% / 8% white) | The `.code-block` head band and its hover fills. The Shiki syntax plate and its ink are deliberately not tokens — see below |
+| Mermaid canvas | `--ds-mermaid-canvas` (light `#ffffff`, dark 94% `--ds-bg-primary` + 6% text mix) | The diagram body inside `.mermaid-block` |
+| Scrim / veil | `--ds-scrim` (dark ~45% black, light ~28% `#1a1c1f`, D148), `--ds-modal-veil` (dark 78% `--ds-bg-primary`, light ~32% `#1a1c1f`) | The dialog scrim and the plugin permission backdrop |
+| Tool output | `--ds-tool-row-bg` (light 2% `#1a1c1f`, dark `--ds-tile`) | Tool result and error output blocks in the transcript |
+| Disabled send chip | `--ds-send-disabled-bg`, `--ds-send-disabled-fg` (light `#8e8e90` / `#ffffff`; dark 18% text mix / 70% `--gray-900`) | The composer's disabled send button |
+| Composer placeholder | `--ds-placeholder-ink` (light `#4a4c4f`, dark 42% white) | Input and placeholder ink in both composer states |
+
+Main and settings navigation share the same material, not just matching colors.
+The legacy `--ds-settings-rail-bg` remains readable with the shared built-in
+palette and supplies the sidebar color fallback, including theme overrides.
+An explicit `--ds-bg-sidebar` override takes precedence. This preserves legacy
+color reads and inputs without retaining
+an independent settings-only plate or creating a circular alias. On macOS the
+shared tint derives from that color; on other platforms the shared plate is
+opaque. Background imagery uses `--ds-bg-sidebar-image` for both rails.
+
+The dark composer shell consumes `--ds-bg-elevated-primary` directly; light
+continues to use `--ds-bg-composer`. Switch on-state knobs consume
+`--ds-switch-knob-on` in both palettes. These fills keep their built-in paint,
+focus rings, and shadows while allowing a contributed stylesheet to override
+the variables. Theme-specific component rules may retain their existing shadow
+or layout differences, but must not replace a token-driven fill with a literal.
+
+Prose and transcript inks ride `--ds-text-primary`: the light overrides that
+used to hardcode `#1a1c1f` now mix the token, so the whole light ink tier moves
+with the theme (headings 5/6 at 62%, list markers 40%, quote ink 72%, link
+underlines 30% and 80% on hover, the inline-code chip at 6% with full-strength
+ink, thinking prose 58% and its code 68%).
+
+**Convention:** a `:root[data-theme="…"]` rule must not write a literal colour.
+Such a rule out-specifies the base token rule *and* never reads a variable, so it
+silently pins that surface out of every theme's reach — see D419. A
+theme-specific value belongs in the token blocks of `styles/tokens.css`, where
+both palettes define the same `--ds-*` name and the base rule reads it once.
+
+`pnpm lint` runs `scripts/style-surface-tokens.mjs`, which enforces that
+convention mechanically. Rule 1: inside a `:root[data-theme]` rule every colour
+declaration — `color`, `background`/`-color`/`-image`, `text-decoration-color`,
+`-webkit-text-fill-color`, `border` and its colour longhands, `outline`,
+`fill`, `stroke`, `accent-color`, `caret-color`, and `box-shadow` — must resolve
+through a custom property; the token blocks themselves are the place for
+literals, and a component-local custom property holding a literal colour is a
+violation too, because it shadows the root token. Rule 2: the base rules of the
+migrated chrome families — settings rail, search, navigation item, switch thumb,
+capability search, plugin search, composer shell, composer toolbar/chip/
+placeholder/input, plus prose, code-card (`code-block`, head band, language
+rail), Mermaid (block, body, head, title, error, source), scrims, tool rows,
+send button and empty hero — must not paint a literal either.
+
+Its exemptions are enumerated with reasons rather than left silent:
+
+- the `one-dark-pro` / `one-light` Shiki palette (the plate and its ink are
+  authored by the Shiki theme and emitted as inline colours on the highlighted
+  markup, so the pair has to move together — through the Shiki theme, not a CSS
+  token);
+- translucent black- or white-alpha shadow values (`box-shadow`, `text-shadow`,
+  `filter`), which only offset darkness; an opaque shadow colour is still
+  checked;
+- the ⌘K `.search-overlay` veil, which keeps the dark 45% black mix in both
+  palettes and so still departs from D148's lighter light veil. That one is a
+  maintainer decision recorded as a known gap: it is checked by the guard *and*
+  allowed there, so removing the allowance fails `pnpm lint`.
+
+Two boundaries stay open by design. The family rule is a fixed list, not every
+selector in the renderer, so it catches a regression in a migrated surface but
+not a brand-new literal on a selector nobody has reviewed. And the guard is
+static text: it cannot see a cascade conflict between two token-reading rules
+(#339's root cause). Both are why the rendered checks in
+`pnpm test:e2e:theme-surfaces` remain necessary — that probe compares the built
+paint of every migrated surface against values sampled from the pre-change app,
+so a token whose default is not exactly the old literal fails there. Keep the
+light-qualified `.tool-row-content` rule that probe pins: at (0,3,0) it
+out-specifies `.tool-row-content.is-error` and ties with
+`.tool-block.is-plain .tool-row-content`, so dropping it would tint error output
+and give plain tool blocks a fill in light only.
+
+| Context | Treatment |
+|---|---|
+| Row / section separators | Spacing (4–6px gap between tile rows, 12–24px between sections); never a rule |
+| Card / panel outlines | `--ds-tile` fill, no ring, in both themes |
+| Selection (theme, language, level) | Deeper tint or raised pill plus the existing check mark; no selected border |
+| Floating layers (menus, popovers, dialogs, tooltips, toasts, hover cards) | `0 0 0 0.5px border-default` + shadow on the container; no rules inside |
+| Focus rings | accent tint, 2px box-shadow |
+| Control affordances (switch off-ring, resize handles) | Allowed; they are the control, not a partition. The sidebar and work-panel dividers paint a 32px centered grip on direct hover/focus, not a full-height rail; keyboard focus and an in-progress drag use the solid accent |
+
 ## 7. Iconography
 
 ### 7.1 Icon set

@@ -55,10 +55,18 @@ test("home and settings use the same material without animating the settings pla
   assert.doesNotMatch(styles, /\.settings-shell-full \.settings-nav\s*\{[^}]*background:/);
   assert.match(styles, /\.route-surface,\s*\.settings-content-enter\s*\{[^}]*animation:\s*route-surface-in/);
   assert.doesNotMatch(styles, /\.route-surface,\s*\.settings-shell-full\s*\{/);
+  // The rail aliases one token; the literal fallbacks stay in sync with it so a
+  // theme that only sets `--ds-settings-rail-bg` still gets a painted column.
   assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, var\(--ds-bg-under\)\)/);
   assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #ebebeb\)/);
   assert.match(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-under\)/);
-  assert.match(styles, /--ds-settings-rail-bg:\s*#ebebeb/);
+  // The light rail is the ladder's light anchor (D604), not a hand-picked hex:
+  // seed hue + 0.9401 lightness renders #ebebeb at the neutral default.
+  assert.match(
+    styles,
+    /--ds-settings-rail-bg:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-rail-light\) var\(--ds-shell-chroma\) h\s*\)/,
+  );
+  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #ebebeb\)/);
   assert.doesNotMatch(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-sidebar/);
   assert.match(
     styles,

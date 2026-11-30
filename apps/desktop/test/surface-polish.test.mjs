@@ -9,7 +9,30 @@ test("work panel uses a quiet light-theme inset surface", () => {
   // The light inset and its raised strips are tokens, not literals pinned by a
   // `:root[data-theme="light"]` override, so a contributed theme can move them
   // (D418). A literal here would put the dock out of every theme's reach.
-  assert.match(styles, /--ds-bg-dock:\s*#f4f4f4/);
+  //
+  // D604: the dock is the third rung of the shell ladder rather than a fixed
+  // hex. The light block supplies the anchor (0.9672 -> #f4f4f4 at zero chroma)
+  // and the hue comes from the seed, so switching the seed repaints all three
+  // columns instead of leaving the dock behind.
+  assert.match(
+    styles,
+    /--ds-bg-dock:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-dock-light\) var\(--ds-shell-chroma\) h\s*\)/,
+  );
+  assert.match(styles, /--ds-shell-l-dock-light:\s*0\.9672;/);
+  // The neutral default has to stay byte-identical, and a zero chroma is what
+  // guarantees it: the hue channel goes inert and every rung resolves to the
+  // grey it shipped with. A non-zero default would tint the built-in shell.
+  assert.match(styles, /--ds-shell-chroma:\s*0;/);
+  // The light ramp is achromatic: a 207deg cool cast on every grey is what made
+  // the 232px rail read as blue-grey while the dark theme's greys were neutral.
+  const lightBlock = styles.slice(styles.indexOf(':root[data-theme="light"]'));
+  const cooled = [...lightBlock.matchAll(/--ds-(?:bg|border|tile|settings)[a-z-]*:\s*(#[0-9a-f]{6})/g)]
+    .filter(([, hex]) => {
+      const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      return Math.max(...ch) - Math.min(...ch) > 0;
+    })
+    .map(([, hex]) => hex);
+  assert.deepEqual(cooled, [], `light surfaces must be neutral greys: ${cooled}`);
   // The raised strips follow the dock tone in both themes. A literal #ffffff
   // here put the header, the browser chrome strip and the file viewer header a
   // step BRIGHTER than the column under them, which read as a white bar on a

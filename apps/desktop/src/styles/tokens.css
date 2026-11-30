@@ -36,7 +36,40 @@
   --accent-900: #303030;
 
   --ds-dialog-overlay: rgba(0, 0, 0, .3);
-  --ds-bg-primary: var(--gray-900);
+  /*
+   * Shell tonal ladder (D604). The three columns are one rule, not three
+   * hand-picked hexes: a seed colour supplies the hue and each column keeps a
+   * fixed OKLCH lightness, so the ladder survives a hue change. Point the seed
+   * at green and the shell becomes dark-green / mid-green / light-green with
+   * the same steps; the shipped neutral is simply that seed with no chroma.
+   *
+   * `--ds-shell-chroma: 0` is what makes the default byte-identical. Zero
+   * chroma makes the hue channel inert, so every column still renders exactly
+   * the grey it always shipped (#000000 / #181818 / #212121 below). Relative
+   * colour syntax needs Electron 43 (Chromium 136) or newer; each column reads
+   * `oklch(from <seed> <L> <chroma> h)` and inherits only `h`.
+   *
+   * Lightness, not contrast, is the invariant: the same L pair lands a few
+   * hundredths of a ratio apart depending on hue. 0.209 and 0.2478 are the
+   * exact OKLCH lightness of the greys these columns shipped with, so the
+   * neutral shell reproduces them byte for byte.
+   */
+  --ds-shell-seed: #808080;
+  --ds-shell-chroma: 0;
+  /*
+   * The rail sits at L=0 in the neutral shell, where chroma is unrepresentable:
+   * `oklch(from <seed> 0 0.008 h)` renders #000000 and silently discards the
+   * hue. Tying the floor to chroma keeps the neutral default at exactly 0 while
+   * a seeded theme clears the lightness an 8-bit surface needs to show a hue
+   * (0.008 -> 0.14). `min()` caps the lift below the conversation L so a large
+   * chroma cannot invert the ladder.
+   */
+  --ds-shell-l-rail: min(calc(var(--ds-shell-chroma) * 17.5), 0.16);
+  --ds-shell-l-conv: 0.209;
+  --ds-shell-l-dock: 0.2478;
+  --ds-bg-primary: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-conv) var(--ds-shell-chroma) h
+  );
   /*
    * The rail is the deepest column in both themes: #000000 against this #181818
    * pane, #ebebeb against #ffffff in the light block. The nav is the window's
@@ -62,7 +95,9 @@
   --ds-bg-secondary: var(--gray-800);
   --ds-bg-tertiary: var(--gray-750);
   --ds-bg-inset: var(--gray-1000);
-  --ds-bg-under: #000000;
+  --ds-bg-under: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-rail) var(--ds-shell-chroma) h
+  );
   /*
    * The dock column and its raised header/chrome strips carry their own tokens
    * so a contributed theme can move them: before D419 the light values were
@@ -74,7 +109,9 @@
    * dock painted a brighter strip on top of itself. The lift belongs to the
    * active tab (`.work-panel-tab.active`), not to the strip.
    */
-  --ds-bg-dock: var(--ds-bg-secondary);
+  --ds-bg-dock: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-dock) var(--ds-shell-chroma) h
+  );
   --ds-bg-dock-raised: var(--ds-bg-dock);
   --ds-bg-elevated: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-bg-elevated-opaque: var(--gray-750);
@@ -287,7 +324,21 @@
 :root[data-theme="light"] {
   color-scheme: light;
   /* Codex electron-light */
-  --ds-bg-primary: #ffffff;
+  /*
+   * The same ladder as the root block, with the light anchors. The rail is
+   * still the deepest column (#ebebeb against a #ffffff pane) and the dock sits
+   * between them, so a seed hue reproduces "deep / mid / light" of that tone
+   * instead of three unrelated greys.
+   *
+   * The conversation pane is the white endpoint of the ramp, where no chroma is
+   * representable: `oklch(from <seed> 1 0.008 h)` renders #fbfffc, not #ffffff.
+   * The pane therefore keeps chroma 0 and stays pure white in every seeded
+   * theme; the hue shows on the rail and the dock, which have room for it.
+   */
+  --ds-shell-l-rail-light: 0.9401;
+  --ds-shell-l-conv-light: 1;
+  --ds-shell-l-dock-light: 0.9672;
+  --ds-bg-primary: oklch(from var(--ds-shell-seed) var(--ds-shell-l-conv-light) 0 h);
   /*
    * The light neutral ramp is achromatic. Every grey here used to carry a
    * 207deg cool cast (#e8edf2 was +10 blue over red, #d5dde6 +17), and at 232px
@@ -298,14 +349,18 @@
    * now; the step against white is preserved per level so the depth ordering
    * (page > dock > tile > hover > active > border) is unchanged.
    */
-  --ds-settings-rail-bg: #ebebeb;
+  --ds-settings-rail-bg: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-rail-light) var(--ds-shell-chroma) h
+  );
   --ds-bg-sidebar: var(--ds-settings-rail-bg, #ebebeb);
   --ds-bg-secondary: #f7f7f7;
   --ds-bg-tertiary: #f1f1f1;
   --ds-bg-inset: #ededed;
   --ds-bg-under: #f5f5f5;
   /* Quiet paper layers remain light, but no longer dissolve into the page. */
-  --ds-bg-dock: #f4f4f4;
+  --ds-bg-dock: oklch(
+    from var(--ds-shell-seed) var(--ds-shell-l-dock-light) var(--ds-shell-chroma) h
+  );
   /*
    * Same rule as the root: the strips take the light dock tone. A literal
    * `#ffffff` here painted the header, the browser chrome strip and the file

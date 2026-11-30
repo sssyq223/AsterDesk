@@ -7,7 +7,7 @@ const tokens = read("../src/styles/tokens.css");
 const workPanel = read("../src/styles/work-panel.css");
 const browserPage = read("../resources/plugins/pi.browser/views/browser.html");
 
-/** `--name: #rrggbb;` inside the `:root` / `:root[data-theme="light"]` block. */
+/** `--name: #rrggbb;` inside a selector's block. */
 function tokenHex(source, selector, name) {
   const start = source.indexOf(selector);
   assert.notEqual(start, -1, `missing ${selector}`);
@@ -17,12 +17,41 @@ function tokenHex(source, selector, name) {
   return match[1].toLowerCase();
 }
 
+/** `--name: 0.9672;` inside a selector's block. */
+function tokenNumber(source, selector, name) {
+  const start = source.indexOf(selector);
+  assert.notEqual(start, -1, `missing ${selector}`);
+  const body = source.slice(start + selector.length);
+  const match = body.match(new RegExp(`--${name}:\\s*([0-9.]+);`));
+  assert.ok(match, `missing --${name} in ${selector}`);
+  return Number(match[1]);
+}
+
+/**
+ * OKLCH lightness -> `#rrggbb` for the achromatic shell ladder (D604). The
+ * columns are `oklch(from <seed> <L> <chroma> h)`, so the neutral default is
+ * decided by L alone; this reproduces what the renderer paints at chroma 0
+ * instead of pinning a second copy of the hex the token no longer holds.
+ */
+function neutralHex(L) {
+  // C = 0 collapses Oklab to a single grey axis: linear RGB = L^3 on all three
+  // channels, then the sRGB transfer curve and 8-bit rounding.
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const linear = Math.pow(clamp(L), 3);
+  const encoded =
+    linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+  const channel = Math.round(255 * clamp(encoded)).toString(16).padStart(2, "0");
+  return `#${channel}${channel}${channel}`;
+}
+
 const darkDock = tokenHex(
   tokens,
   ':root,\n:root[data-theme="dark"] {',
   "gray-800",
 );
-const lightDock = tokenHex(tokens, ':root[data-theme="light"] {', "ds-bg-dock");
+const lightDock = neutralHex(
+  tokenNumber(tokens, ':root[data-theme="light"] {', "ds-shell-l-dock-light"),
+);
 
 /** The declared value of `--bg` in the first rule whose selector matches. */
 function declaredBg(selector) {
@@ -91,17 +120,6 @@ test("the dock column and its strips resolve to one tone", () => {
   );
 });
 
-test("no dock surface paints `--ds-bg-app`, which is not a token", () => {
-  // A `var(--ds-bg-app)` declaration loses at computed-value time, so the rule
-  // silently paints nothing. Any such use is a dead surface, not a tone.
-  for (const [name, source] of [
-    ["work-panel.css", workPanel],
-    ["browser.html", browserPage],
-  ]) {
-    assert.doesNotMatch(source, /var\(--ds-bg-app\)/, name);
-  }
-});
-
 test("both column boundaries carry the same 1px hairline", () => {
   // D603 allowed one hairline on the sidebar's conversation edge; the dock edge
   // next to it stayed bare, so the two sides of one seam followed different
@@ -129,4 +147,15 @@ test("both column boundaries carry the same 1px hairline", () => {
     workPanel,
     /\.app-shell\.work-panel-maximized \.work-panel::before\s*\{\s*display:\s*none;/,
   );
+});
+
+test("no dock surface paints `--ds-bg-app`, which is not a token", () => {
+  // A `var(--ds-bg-app)` declaration loses at computed-value time, so the rule
+  // silently paints nothing. Any such use is a dead surface, not a tone.
+  for (const [name, source] of [
+    ["work-panel.css", workPanel],
+    ["browser.html", browserPage],
+  ]) {
+    assert.doesNotMatch(source, /var\(--ds-bg-app\)/, name);
+  }
 });
