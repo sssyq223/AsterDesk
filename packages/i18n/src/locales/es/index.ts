@@ -801,6 +801,7 @@ export const es = {
       userMessageColor: "Mensajes del usuario",
       sessionMessageColor: "Mensajes entre sesiones",
       sidebarColor: "Barra lateral izquierda",
+      shellColor: "Color del armazón",
       default: "Predeterminado",
       blue: "Azul",
       green: "Verde",

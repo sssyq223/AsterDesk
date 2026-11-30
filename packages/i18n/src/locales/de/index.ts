@@ -801,6 +801,7 @@ export const de = {
       userMessageColor: "Benutzernachrichten",
       sessionMessageColor: "Sitzungsübergreifende Nachrichten",
       sidebarColor: "Linke Seitenleiste",
+      shellColor: "Shell-Farbe",
       default: "Standard",
       blue: "Blau",
       green: "Grün",

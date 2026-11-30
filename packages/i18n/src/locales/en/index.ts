@@ -809,6 +809,7 @@ export const en = {
       userMessageColor: "User messages",
       sessionMessageColor: "Cross-session messages",
       sidebarColor: "Left sidebar",
+      shellColor: "Shell colour",
       default: "Default",
       blue: "Blue",
       green: "Green",

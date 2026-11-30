@@ -806,6 +806,7 @@ export const zhCN = {
       userMessageColor: "用户消息",
       sessionMessageColor: "跨会话消息",
       sidebarColor: "左侧边栏",
+      shellColor: "界面色调",
       default: "默认",
       blue: "蓝色",
       green: "绿色",

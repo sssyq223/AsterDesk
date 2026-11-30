@@ -40,7 +40,7 @@ export function resolveAgentAccent(value: string | undefined): { strong: string;
   return DEFAULT_AGENT_ACCENT;
 }
 export const APPEARANCE_TARGETS = [
-  "userMessageColor", "sessionMessageColor", "sidebarColor",
+  "userMessageColor", "sessionMessageColor", "sidebarColor", "shellColor",
 ] as const;
 export type AppearanceTarget = (typeof APPEARANCE_TARGETS)[number];
 /**
@@ -79,8 +79,30 @@ export function contrastText(hex: string): string {
   const light = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
   return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#FFFFFF";
 }
+/**
+ * Strength the user's shell seed is painted at. A fixed, small chroma keeps the
+ * ladder quiet: inheriting the seed's own chroma instead renders a saturated
+ * input (#3BA55D) as a near-black #003100 on the rail, which is not a palette a
+ * user picking "green" would recognise as their choice.
+ */
+const SHELL_SEED_CHROMA = "0.015";
+const SHELL_SEED_CHROMA_VAR = "--ds-shell-chroma";
+/**
+ * An achromatic seed carries no hue, and `oklch(from <grey> <L> <c> h)`
+ * substitutes hue 0 for `h` once the source has no chroma — a grey seed at
+ * chroma 0.015 renders pale red (#f4e7eb), not grey. Neutral seeds therefore
+ * keep chroma 0, which is also what makes the shipped black and white presets
+ * safe to pick as a shell colour.
+ */
+function shellChroma(hex: string): string {
+  const color = normalizeHex(hex);
+  if (!color) return "0";
+  const channels = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+  return Math.max(...channels) - Math.min(...channels) < 6 ? "0" : SHELL_SEED_CHROMA;
+}
 const prefixes: Record<AppearanceTarget, string> = {
   userMessageColor: "user", sessionMessageColor: "session", sidebarColor: "sidebar",
+  shellColor: "shell",
 };
 type AppearanceRoot = {
   dataset: { theme?: string };
@@ -98,6 +120,20 @@ export function applyAppearanceColors(root: AppearanceRoot, settings?: Pick<AppS
   for (const target of APPEARANCE_TARGETS) {
     const color = resolveAppearanceColor(colors?.[target]);
     const prefix = prefixes[target];
+    // The shell seed is not a bg/fg pair: it names the hue the light ladder
+    // derives three tones from, so it writes the seed plus one shared strength
+    // instead of a surface and its ink. Dark has a single tone and `colors` is
+    // already undefined there, so this falls back to the shipped neutral.
+    if (target === "shellColor") {
+      if (color) {
+        root.style.setProperty("--ds-shell-seed", color);
+        root.style.setProperty(SHELL_SEED_CHROMA_VAR, shellChroma(color));
+      } else {
+        root.style.removeProperty("--ds-shell-seed");
+        root.style.removeProperty(SHELL_SEED_CHROMA_VAR);
+      }
+      continue;
+    }
     for (const [suffix, value] of [["bg", color], ["fg", resolveAppearanceForeground(colors?.[target])]] as const) {
       const variable = `--appearance-${prefix}-${suffix}`;
       if (value) root.style.setProperty(variable, value);

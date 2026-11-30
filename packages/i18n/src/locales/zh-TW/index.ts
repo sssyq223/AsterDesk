@@ -805,6 +805,7 @@ export const zhTW = {
       userMessageColor: "使用者訊息",
       sessionMessageColor: "跨對話訊息",
       sidebarColor: "左側邊欄",
+      shellColor: "介面色調",
       default: "預設",
       blue: "藍色",
       green: "綠色",

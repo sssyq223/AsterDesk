@@ -584,6 +584,7 @@ export type RacpAppearance = {
   userMessageColor?: string;
   sessionMessageColor?: string;
   sidebarColor?: string;
+  shellColor?: string;
 };
 
 export type RacpOperationRole = RacpRole | "authenticated";

@@ -338,7 +338,9 @@
   --ds-shell-l-rail-light: 0.9401;
   --ds-shell-l-conv-light: 1;
   --ds-shell-l-dock-light: 0.9672;
-  --ds-bg-primary: oklch(from var(--ds-shell-seed) var(--ds-shell-l-conv-light) 0 h);
+  --ds-bg-primary: oklch(
+   from var(--ds-shell-seed) var(--ds-shell-l-conv-light) var(--ds-shell-chroma) h
+  );
   /*
    * The light neutral ramp is achromatic. Every grey here used to carry a
    * 207deg cool cast (#e8edf2 was +10 blue over red, #d5dde6 +17), and at 232px

@@ -734,6 +734,28 @@ and give plain tool blocks a fill in light only.
 | Focus rings | accent tint, 2px box-shadow |
 | Control affordances (switch off-ring, resize handles) | Allowed; they are the control, not a partition. The sidebar and work-panel dividers paint a 32px centered grip on direct hover/focus, not a full-height rail; keyboard focus and an in-progress drag use the solid accent |
 
+
+### 6.6 User-selected shell seed (D605)
+
+The seed is a setting, not a constant. `shellColor` in the appearance surface
+(a named preset or a six-digit HEX) writes `--ds-shell-seed` plus one fixed
+`--ds-shell-chroma` of 0.015 onto `:root`, so the same ladder repaints as that
+hue's three steps: `#EADADD` renders `#f4e7eb` / `#fffbff` / `#fef0f4`, and
+`#3BA55D` renders `#e4eee6` / `#f8fffa` / `#edf7ef`. Strength is fixed rather
+than read off the seed because a saturated seed's own chroma is far too strong
+for a 232px column — `#3BA55D` at full chroma renders the rail `#003100`.
+
+The property has to be written on the document root. A custom property is
+resolved where it is declared, so `--ds-bg-primary` on `:root` has already
+substituted the seed by the time a descendant inherits it; overriding the seed
+on a child element changes nothing. Clearing the setting removes both
+properties and the `:root` neutral returns, which is why an unseeded install
+still resolves to `#ebebeb` / `#ffffff` / `#f4f4f4`.
+
+Dark keeps a single tone, so the seed is never written there: `colors` is
+already undefined for a dark theme, and the columns fall back to the shipped
+`#000000` / `#181818` / `#212121`. The setting is persisted as `shellColor`
+and mirrored in the RACP appearance payload; a remote client only reads it.
 ## 7. Iconography
 
 ### 7.1 Icon set

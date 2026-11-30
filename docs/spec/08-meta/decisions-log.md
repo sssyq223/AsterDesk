@@ -6515,3 +6515,26 @@ that was sitting at the bottom — including after the turn had finished.
   host-protocol, permission, or persisted-data change. See
   `04-ux/07-ui-design-system.md` §6.5, `test/shell-tonal-ladder.test.mjs`, and
   `test/work-panel-surface-parity.test.mjs`.
+
+## 2026-11-30 — The shell seed is a setting, not a constant (D605)
+
+- D604 left the seed hard-coded, so "same ladder, my colour" still needed a code
+  change. `shellColor` now writes `--ds-shell-seed` plus one fixed
+  `--ds-shell-chroma` of 0.015 onto `:root`: `#EADADD` renders
+  `#f4e7eb` / `#fffbff` / `#fef0f4`, `#3BA55D` renders
+  `#e4eee6` / `#f8fffa` / `#edf7ef`.
+- Strength stays fixed instead of following the seed. A saturated seed's own
+  chroma is far too strong for a 232px column: `#3BA55D` at full chroma paints
+  the rail `#003100`, which is not the green the user picked.
+- Dark keeps one tone and never takes the seed, so nothing about the shipped
+  dark shell moves. Clearing the setting removes both properties and an
+  unseeded install still resolves to `#ebebeb` / `#ffffff` / `#f4f4f4`.
+- The property has to land on the document root. Custom properties resolve where
+  they are declared, so a child element overriding `--ds-shell-seed` does
+  nothing to a ladder declared on `:root` — the inherited value was already
+  substituted.
+- Renderer tokens, appearance settings, and the RACP appearance payload
+  (read-only for remote clients). One optional setting field; no IPC, storage,
+  host-protocol, permission, or persistence-format change. See
+  `04-ux/07-ui-design-system.md` §6.6 and
+  `packages/shared/src/appearance-colors.test.ts`.

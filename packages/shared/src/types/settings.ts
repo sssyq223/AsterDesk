@@ -79,6 +79,14 @@ export type AppSettings = {
   userMessageColor?: string;
   sessionMessageColor?: string;
   sidebarColor?: string;
+  /**
+   * Seed for the light shell's tonal ladder (D604). A named preset or a
+   * six-digit HEX; the rail, conversation pane, and dock keep their fixed
+   * OKLCH lightness and inherit this colour's hue, so one choice repaints all
+   * three columns as that hue's dark / mid / light steps. Absent means the
+   * shipped neutral. Dark has a single tone and ignores this.
+   */
+  shellColor?: string;
   /** UI language; `auto` (and absent) follows the OS locale. */
   language?: "auto" | "en" | "zh-CN" | "zh-TW" | "tr" | "de" | "es" | "fr" | "ko";
   /**

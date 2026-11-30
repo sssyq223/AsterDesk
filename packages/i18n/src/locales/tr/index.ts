@@ -810,6 +810,7 @@ export const tr = {
       userMessageColor: "Kullanıcı mesajları",
       sessionMessageColor: "Oturumlar arası mesajlar",
       sidebarColor: "Sol kenar çubuğu",
+      shellColor: "Kabuk rengi",
       default: "Varsayılan",
       blue: "Mavi",
       green: "Yeşil",
