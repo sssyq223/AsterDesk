@@ -1,5 +1,43 @@
 # 04. E2E Test Plan
 
+### Task progress card and resumption
+
+Automated coverage: shared snapshot contract tests, runtime checkpoint/restart
+and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
+(the standard desktop test entry for the isolated real-component browser path).
+
+- Inspect the first model request in both Safe and Fast Agent profiles: task-start
+  guidance and the tool description require creating progress before substantive
+  work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
+- With no changed files, verify the trigger hugs its content and is centered.
+  Add file changes and verify equal columns, matching computed font sizes for
+  labels/count/status, no chevron, and hover/focus disclosure. Running stages
+  show four dots, completed stages a circled check. Repeat with reduced motion.
+- Settle the task and verify the compact historical summary retains its border
+  and expands into a rounded stage card with a separate header.
+- In Agent mode, create a staged task through `UpdateProgress`; verify the current
+  stage and completed/total count appear beside the changed-file summary. Hover or
+  focus reveals the stage disclosure; Escape and outside click dismiss it.
+- Advance one stage, stop the model, reload the session, then send "continue".
+  Verify the original task ID, stages and count survive; stopped execution does
+  not spin or imply completion. Recovery context instructs the Agent to verify
+  the interrupted operation before repeating a mutation.
+- Compact context while progress is unfinished, then resume; the original
+  snapshot survives even when its tool-result turn is removed from model context.
+- Reject stale IDs, invalid stage arrays and premature completion. Failed,
+  denied, running and child-agent results must not replace successful progress.
+- Complete every stage and settle the task; the composer card disappears and
+  compact history remains expandable. Begin independent work with a new ID.
+- Switch sessions and Plan/Goal modes; cards never leak across sessions, and
+  progress tools cannot bypass mode restrictions or plan approval.
+- Queue a permission, question and Plan approval for the current session; each
+  shows waiting without changing the saved stages. Other sessions and settled
+  approvals do not affect it. Keep exceptional labels visible beside changes at
+  280px width, and preserve the final answer outside collapsed process when a
+  completion receipt follows it.
+- Repeat at a narrow mobile viewport and with keyboard-only navigation.
+
+
 ### Event-driven subagent waits and progress queries
 
 - Start three subagents and suspend through `TaskWait` for only two explicit

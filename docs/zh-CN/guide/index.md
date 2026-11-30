@@ -12,6 +12,7 @@ AsterDesk 是一个本地优先的 AI 编程代理桌面客户端。它让工作
 | 你想了解… | 从这里开始 |
 |---|---|
 | 应用界面长什么样 | [界面截图](/zh-CN/guide/screenshots) |
+| 查看阶段进度并在停止后继续 | [任务进度](/zh-CN/guide/task-progress) |
 | 当前交付了什么 | [产品范围](/zh-CN/spec/01-product/01-product-scope) |
 | 系统如何协作 | [系统架构](/zh-CN/spec/02-architecture/01-architecture) |
 | 协议和存储边界 | [运行时规格](/zh-CN/spec/03-runtime/01-ipc-protocol) |

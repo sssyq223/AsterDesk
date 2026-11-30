@@ -67,6 +67,8 @@ import {
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
+import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
+import { withoutProgressTools } from "../task-progress/model";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -510,7 +512,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
+  const displayParts = withoutProgressTools(entry.parts);
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
@@ -614,7 +617,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         {assistant ? (
           <>
           <div className="assistant-chat-replies">
-            {assistantVisibleParts(entry.parts, { active: isActive }).map((part) => part.kind === "error" ? (
+            {assistantVisibleParts(displayParts, { active: isActive }).map((part) => part.kind === "error" ? (
               <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
             ) : part.kind === "work-link" ? (
               <Fragment key={`work:${part.link.messageId}`}>
@@ -690,8 +693,9 @@ export const AssistantTurn = memo(function AssistantTurn({
             {responses.map(renderPart)}
           </>
         ) : (
-          projectThinkingVisibility(entry.parts, showThinking).map(renderPart)
+          projectThinkingVisibility(displayParts, showThinking).map(renderPart)
         )}
+        <TaskProgressHistory parts={entry.parts} />
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
             modelId={metaMessage?.modelId}

@@ -1,0 +1,114 @@
+# 21. Task Progress
+
+## Purpose and ownership
+
+`UpdateProgress` is an Agent execution aid for work with several meaningful
+stages. It does not grant approval, change operating mode, or replace
+`SubmitPlan`/`SubmitGoal`. The runtime owns updates, shared code owns validation,
+and the renderer derives a card from successful persisted tool messages. No
+new database table, IPC method, or plugin permission is introduced.
+
+The Agent uses the tool at task creation, stage transitions, meaningful blocks,
+and settlement. Trivial answers do not need a card. Routine commands and model
+tokens do not cause stage updates. Stage labels and task titles follow the
+conversation language.
+
+The tool description and Agent system guidance require creation before the first
+substantive investigation or implementation call. Place `UpdateProgress` first
+in that initial tool batch when possible; initially only the first stage is
+`in_progress`. Do not wait for the first completed milestone. Guidance is
+available without saved progress, refreshed idempotently, and removed when the
+tool is unavailable. Simple questions and trivial one-step work remain exempt.
+Terminal receipts remove recovery context while retaining task-start guidance.
+
+## Tool contract
+
+The tool is available to the parent Agent in Safe and Fast profiles. It is
+absent in Plan/Goal and research delegates. Its input is:
+
+```ts
+{
+  taskId?: string;
+  title?: string;
+  steps?: { id: string; label: string;
+    status: "pending" | "in_progress" | "completed" | "blocked" }[];
+  status?: "active" | "blocked" | "completed" | "cancelled";
+  reason?: string;
+  newTask?: boolean;
+}
+```
+
+Creation requires a title and 1-16 stages with unique stable IDs. There can be
+at most one `in_progress` stage. Updates replace the full stage array when
+provided and otherwise preserve it. A blocked stage cannot be presented as an
+active task. A completed task requires every stage to be completed. Blocked and
+cancelled tasks require a reason. Validation failures preserve the last valid
+snapshot. The runtime generates the task ID and timestamp.
+
+An unfinished task keeps its ID across later user turns, retries and explicit
+"continue" requests. An omitted ID reuses that task; a supplied stale ID is
+rejected. `newTask: true` explicitly starts independent work, requiring a reason
+when it replaces unfinished progress. Terminal tasks cannot be reopened using
+their old ID. A later independent task receives a new ID.
+
+Each successful call returns a complete `kind: "task_progress", version: 1`
+snapshot, including `taskId`, `title`, `status`, `steps`, optional `reason`, and
+`updatedAt`. It travels through ordinary tool-result persistence. Assistant
+prose, tool arguments, partial/error/denied results and child-agent rows cannot
+replace the task state. A transcript without valid progress stays unchanged.
+
+## Recovery and runtime state
+
+A normal turn ending, cancellation of model streaming, a transport error or a
+process restart never marks unfinished stages complete or invents task failure.
+The card combines the stored task state with the session's live execution state:
+it can show running, waiting or interrupted without changing stage completion.
+A pending permission, question, or Plan approval for the current session projects
+`awaiting`. Other sessions, empty queues, and settled approvals do not. This
+presentation state neither updates the saved snapshot nor grants approval.
+
+Runtime history import and context compaction preserve the latest valid
+snapshot. Before a later user prompt, unfinished progress is provided as
+structured recovery context. The model must verify the outcome at the
+interruption point before marking a stage completed or repeating a write.
+The snapshot is execution context, not new user authorization.
+
+Checkpoint metadata stores the validated snapshot in `details.taskProgress`,
+including completed/cancelled snapshots, so a restart cannot resurrect an older
+unfinished task. Newer successful receipts supersede this baseline; compaction
+summary prose does not supply progress state. Recovery reminders refresh at safe
+turn/checkpoint boundaries, preserve transient recovery prompts until their
+cleanup, and disappear after an explicit terminal receipt.
+
+## Presentation
+
+The composer centers a content-sized progress trigger when no changed files
+exist, and splits the row into equal progress and changed-file columns when
+both exist. Either summary is centered when it is the only item. Both summaries
+use the same base font size, including the progress count and running label. The
+progress trigger has no chevron. Hover or keyboard focus reveals the stages above
+the input. Escape, an outside click or a session change closes it. Stage labels
+use primary text,
+completed stages use a circled check, and actively running stages use four dots
+with a 1.4-second staggered fade. Paused stages retain static icons. Disclosure
+animations stay above the trigger and respect reduced motion, which also makes
+the activity dots static. The layout remains usable on narrow screens and
+during typing.
+Only the routine running label may collapse on narrow screens; waiting, blocked,
+stopped, error and interrupted states remain visible. Successful progress tools
+are filtered before answer/process partitioning, so a terminal receipt after a
+final answer cannot move that answer into collapsed process history.
+
+Successful completion or explicit cancellation removes the composer card.
+Successful tool snapshots remain available as compact, bordered transcript
+summaries using the queued-message border and radius tokens. Expanding a summary
+reveals a framed stage card. Historical snapshots do not inherit today's
+running animation.
+
+## Acceptance
+
+Cover create/update/stop/reload/continue/complete through real runtime and
+component entry points, mocking only model/host boundaries. Verify invalid
+updates, stale IDs, session isolation, Plan/Goal exclusion, compaction recovery,
+keyboard/outside dismissal, and historical disclosure. See
+[task-progress scenarios](../06-delivery/04-e2e-test-plan.md#task-progress-card-and-resumption).

@@ -2177,6 +2177,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "ViewImage",
       "asktool",
       "Skill",
+      "UpdateProgress",
       "new_context",
       "ToolSearch",
     ]);
@@ -8021,7 +8022,7 @@ describe("DesktopAgentRuntime subagents", () => {
       const child = subagentRuns.calls[0];
       const names = child.tools.map((tool: { name: string }) => tool.name);
       expect(child.systemPrompt).toContain("CUSTOM_CHILD_PERSONA");
-      expect(child.systemPrompt).toContain((runtime as any).behaviorPrompt(effective));
+      expect(child.systemPrompt).toContain(effective === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
       expect(child.systemPrompt).not.toContain("Collaboration:");
       expect(child.systemPrompt).not.toContain("Collaboration tool-call cadence");
       expect(child.systemPrompt).toContain("Plan and Goal remain read-only");

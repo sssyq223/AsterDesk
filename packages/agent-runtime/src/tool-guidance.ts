@@ -1,4 +1,4 @@
-import type { CommandShellOption } from "@asterdesk/shared";
+import type { AgentBehaviorMode, CommandShellOption } from "@asterdesk/shared";
 
 function shellScratchVariable(shell: CommandShellOption): string {
   switch (shell.dialect) {
@@ -75,4 +75,12 @@ export function editingToolGuidance(tools: ReadonlySet<string>): string | undefi
       "For a dedicated worktree outside the advertised workspace, use one guarded deterministic Bash edit under the active permissions, then verify the diff.",
     ] : []),
   ].join(" ");
+}
+
+/** Shared execution strategy, without the parent's user-facing cadence. */
+export function behaviorPrompt(mode: AgentBehaviorMode): string {
+  const boundaries = "Use only the tools actually available and only within the task's scope. This profile never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Keep operations serial per path. Plan and Goal remain read-only contract stages.";
+  return mode === "fast"
+    ? "Fast behavior profile: bound exploration to the relevant symbols, dependencies, and tests; stop searching once there is enough evidence to act. Move directly from locating the relevant code to one coherent implementation. Batch independent reads and searches with a reasonable context budget; this is guidance, not a hard call-count or failure budget. Use ReadContext when available for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit when available for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Broaden verification only for affected dependencies, material risk, or failures; do not repeat a full survey or review without new evidence. Report checks skipped or failures honestly. " + boundaries
+    : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range when available, reread after every successful structural change, and stop after the configured mutation recovery limit. Run relevant verification and report failures or skipped checks honestly. " + boundaries;
 }

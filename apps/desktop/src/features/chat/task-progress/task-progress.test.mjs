@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import test from "node:test";
+import { build } from "vite";
+import { projectTurnProcess } from "../../../lib/turn-process.ts";
+import { applyTaskProgressUpdate, latestTaskProgress } from "@asterdesk/shared";
+import { currentProgressStep, progressStageKey, progressState, terminalProgressHistory, withoutProgressTools } from "./model.ts";
+
+const require = createRequire(import.meta.url);
+const desktop = fileURLToPath(new URL("../../../../", import.meta.url));
+const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
+const initial = () => applyTaskProgressUpdate(null, {
+  title: "Repair ownership", steps: [
+    { id: "inspect", label: "Inspect ownership", status: "in_progress" },
+    { id: "fix", label: "Fix and verify", status: "pending" },
+  ],
+}, { taskId: "task-a", updatedAt: "2026-11-29T10:00:00Z" });
+const receipt = (snapshot, extra = {}) => ({
+  id: snapshot.updatedAt, role: "tool", toolName: "UpdateProgress", toolStatus: "success",
+  createdAt: snapshot.updatedAt, content: JSON.stringify(snapshot),
+  toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }] }, ...extra,
+});
+
+test("creation, stage updates, interruption and continuation use persisted receipts", () => {
+  const first = initial();
+  const updated = applyTaskProgressUpdate(first, { steps: [
+    { ...first.steps[0], status: "completed" }, { ...first.steps[1], status: "in_progress" },
+  ] }, { taskId: "unused", updatedAt: "2026-11-29T10:01:00Z" });
+  const messages = [receipt(first), { id: "continue", role: "user", content: "Continue", createdAt: first.updatedAt }, receipt(updated)];
+  assert.equal(latestTaskProgress(messages).taskId, first.taskId);
+  assert.equal(currentProgressStep(latestTaskProgress(messages)).id, "fix");
+  assert.equal(progressState(updated, false), "interrupted");
+  assert.equal(progressState(updated, false, { status: "completed", errorCode: "TURN_ABORTED" }), "stopped");
+  assert.equal(progressState(updated, false, { status: "failed" }), "error");
+  assert.equal(progressState(updated, true, { status: "failed" }), "active");
+  assert.equal(progressState(updated, false, undefined, true), "readOnly");
+  assert.equal(progressState(updated, false, undefined, false, [{ role: "assistant", status: "aborted" }]), "stopped");
+  assert.equal(progressState(updated, false, undefined, false, [{ role: "assistant", status: "error" }]), "error");
+  assert.equal(latestTaskProgress([...messages, receipt(first, { toolStatus: "error" })]).updatedAt, updated.updatedAt);
+  assert.equal(progressStageKey(first), progressStageKey({ ...first, updatedAt: updated.updatedAt, reason: "Context" }));
+  assert.notEqual(progressStageKey(first), progressStageKey(updated));
+});
+
+test("terminal history folds repeated updates and keeps task identity across turns", () => {
+  const first = initial();
+  const completed = { ...first, status: "completed", steps: first.steps.map(step => ({ ...step, status: "completed" })) };
+  const cancelled = { ...first, taskId: "task-b", status: "cancelled", reason: "User changed scope" };
+  const records = [receipt(first), receipt(completed, { id: "done" }), receipt(completed, { id: "latest" }), receipt(cancelled, { id: "cancelled" })];
+  assert.deepEqual(terminalProgressHistory(records).map(item => item.messageId), ["latest", "cancelled"]);
+  assert.deepEqual(terminalProgressHistory([receipt(first)]), []);
+  assert.equal(progressState(completed, false), "completed");
+  assert.equal(progressState(cancelled, true), "cancelled");
+  const denied = receipt(first, { toolStatus: "denied" });
+  const failed = receipt(first, { toolStatus: "error" });
+  const malformed = receipt(first, { toolResult: { content: [{ type: "text", text: "invalid" }] } });
+  const normal = { role: "tool", id: "read", toolName: "Read", toolStatus: "success" };
+  const parts = [{ kind: "activity", items: [...records, denied, failed, malformed, normal].map(message => ({ kind: "tool", message })) }];
+  assert.deepEqual(withoutProgressTools(parts)[0].items.map(item => item.message), [denied, failed, malformed, normal]);
+  assert.deepEqual(withoutProgressTools([{ kind: "activity", items: [{ kind: "tool", message: receipt(first) }] }]), []);
+});
+
+test("real composer feature: hover, focus, lifecycle, history and mobile layout", {
+  skip: !existsSync(browser), timeout: 90000,
+}, async () => {
+  const directory = mkdtempSync(join(resolve(process.env.PI_SCRATCH_DIR ?? tmpdir()), "task-progress-ui-"));
+  const entry = join(directory, "entry.jsx");
+  const store = join(directory, "store.js");
+  const api = join(directory, "api.js");
+  writeFileSync(store, `import { create } from ${modulePath(require.resolve("zustand"))};
+export const useAppStore = create(() => ({messages:[],activeSessionId:'a',sessions:[{id:'a'},{id:'b'}],
+  runningSessions:{},latestTurnResults:{},pendingPermissions:{},pendingAsks:{},pendingPlans:{},pluginViews:[],workspace:{path:'D:/fixture'},
+  openWorkPanelTabForSession(){},openFileInWorkPanel(){},showToast(){}}));`);
+  writeFileSync(api, "export const api = new Proxy({}, {get(){return () => Promise.reject(Error('Live API forbidden in component test'));}});");
+  writeFileSync(entry, `
+import React, { act } from ${modulePath(require.resolve("react"))};
+import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
+import { flushSync } from ${modulePath(require.resolve("react-dom"))};
+import i18n from ${modulePath(require.resolve("i18next"))};
+import { I18nextProvider } from ${modulePath(require.resolve("react-i18next"))};
+import { en, zhCN } from ${modulePath(join(desktop, "../../packages/i18n/src/index.ts"))};
+import { ComposerProgressRow } from ${modulePath(join(desktop, "src/features/chat/task-progress/ComposerProgressRow.tsx"))};
+import { TaskProgressHistory } from ${modulePath(join(desktop, "src/features/chat/task-progress/TaskProgressHistory.tsx"))};
+import { buildTranscriptEntries } from ${modulePath(join(desktop, "src/lib/assistant-turns.ts"))};
+import { ComposerChangesSummary } from ${modulePath(join(desktop, "src/features/chat/composer/ComposerChangesSummary.tsx"))};
+import { useAppStore } from ${modulePath(store)};
+import ${modulePath(resolve(desktop, "../../packages/chat-ui/src/queued-prompts.css"))};
+import ${modulePath(join(desktop, "src/styles/tokens.css"))};
+import ${modulePath(join(desktop, "src/styles/composer.css"))};
+` + String.raw`
+const checks = [];
+const check = (condition, name) => { if (!condition) throw Error(name); checks.push(name); };
+const q = selector => document.querySelector(selector);
+const initial = {kind:'task_progress',version:1,taskId:'task-a',title:'Repair ownership',status:'active',updatedAt:'2026-11-29T10:00:00Z',steps:[
+  {id:'inspect',label:'Inspect ownership',status:'in_progress'},
+  {id:'fix',label:'Fix and verify',status:'pending'},
+]};
+const receipt = (snapshot, id = snapshot.updatedAt) => ({id,role:'tool',toolName:'UpdateProgress',toolStatus:'success',createdAt:snapshot.updatedAt,
+  content:JSON.stringify(snapshot),toolResult:{content:[{type:'text',text:JSON.stringify(snapshot)}]}});
+const update = partial => flushSync(() => {
+  const current = useAppStore.getState();
+  const running = partial.runningSessions ?? current.runningSessions;
+  useAppStore.setState({...partial,isRunning:!!running[partial.activeSessionId ?? current.activeSessionId]});
+});
+const dispatch = (element, event) => act(() => { element.dispatchEvent(event); });
+const pointer = (element,type,extra={}) => dispatch(element,new PointerEvent(type,{bubbles:true,pointerType:'mouse',...extra}));
+const click = element => flushSync(() => element.click());
+const focus = element => flushSync(() => element.focus());
+const blur = element => flushSync(() => element.blur());
+const escape = () => dispatch(document,new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+const open = () => q('.task-progress-trigger')?.getAttribute('aria-expanded') === 'true';
+function Fixture() {
+  const messages = useAppStore(state=>state.messages);
+  const turns = buildTranscriptEntries(messages).entries.filter(entry=>entry.kind === 'assistant-turn');
+  return <><div className="transcript">{turns.map(entry=><TaskProgressHistory key={entry.id} parts={entry.parts}/>)}</div><div className="composer-stack">
+    <div className="composer-queued-prompts" id="queue-style-reference" aria-hidden="true"/>
+    <ComposerProgressRow changes={<ComposerChangesSummary compact/>}/>
+    <textarea id="input" aria-label="Draft" defaultValue="Keep this draft"/>
+    <button id="approval">Plan approval stays available</button>
+  </div></>;
+}
+(async () => {
+  await i18n.init({lng:'en',fallbackLng:'en',resources:{en:{translation:en},'zh-CN':{translation:zhCN}},initImmediate:false});
+  const app = createRoot(document.getElementById('root'));
+  flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
+  check(getComputedStyle(q('.composer-progress-row')).display === 'none', 'empty progress and changes reserve no row');
+  focus(q('#input'));
+  update({messages:[receipt(initial)],runningSessions:{a:true}});
+  check(!open() && document.activeElement === q('#input'), 'first receipt stays collapsed without stealing draft focus');
+  check(q('.task-progress-trigger').getAttribute('title') === null, 'trigger has no duplicate native tooltip');
+  const root = q('.task-progress-card');
+  pointer(root,'pointerover');
+  check(open(), 'pointer hover opens the collapsed stage panel');
+  const queueStyle = getComputedStyle(q('#queue-style-reference'));
+  const panelStyle = getComputedStyle(q('.task-progress-popover'));
+  check(q('.task-progress-popover').getBoundingClientRect().width === 480, 'hover card is 480 pixels wide on a wide composer');
+  check(panelStyle.borderRadius === queueStyle.borderRadius && panelStyle.backgroundColor === queueStyle.backgroundColor && panelStyle.boxShadow === queueStyle.boxShadow, 'hover card uses the queued-message surface, radius and inset outline');
+  check(q('.task-progress-count').textContent === '0/2' && q('.task-progress-stages').children.length === 2, 'creation renders stages and exact completed count');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(getComputedStyle(q('.task-progress-activity i')).animationName === 'none' && getComputedStyle(q('.task-progress-popover')).animationName === 'none', 'reduced motion disables activity and disclosure animations');
+  }
+  const soloCard = q('.task-progress-card').getBoundingClientRect();
+  const soloRow = q('.composer-progress-row').getBoundingClientRect();
+  check(soloCard.width < soloRow.width - 100 && Math.abs((soloCard.left + soloCard.right) / 2 - (soloRow.left + soloRow.right) / 2) < 1, 'single progress summary hugs its content and is centered');
+  check(parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingLeft) === 12, 'progress icon uses the same left inset as the changed-file capsule');
+  check(q('.task-progress-trigger').querySelectorAll('svg').length === 1, 'summary has no disclosure chevron');
+  check(q('.task-progress-activity').children.length === 4, 'active stage uses the four-dot activity indicator');
+  check(getComputedStyle(q('.task-progress-step-label')).color === getComputedStyle(q('.task-progress-trigger')).color, 'stage labels use the body text color');
+  pointer(root,'pointerout',{relatedTarget:document.body});
+  check(!open(), 'pointer leave closes the stage panel');
+  update({messages:[receipt({...initial,updatedAt:'2026-11-29T10:00:01Z',reason:'Still inspecting'})]});
+  check(!open(), 'timestamp and reason updates keep the disclosure collapsed');
+
+  for (const gate of [
+    {pendingPermissions:{a:[{sessionId:'a'}]}},
+    {pendingAsks:{a:[{sessionId:'a'}]}},
+    {pendingPlans:{a:{sessionId:'a',status:'pending'}}},
+  ]) {
+    update({pendingPermissions:{},pendingAsks:{},pendingPlans:{},...gate});
+    check(q('.task-progress-card').dataset.progressState === 'awaiting', 'active session gate projects waiting status');
+  }
+  update({pendingPermissions:{b:[{sessionId:'b'}]},pendingAsks:{b:[{sessionId:'b'}]},pendingPlans:{b:{sessionId:'b',status:'pending'}}});
+  check(q('.task-progress-card').dataset.progressState === 'active', 'another session gate does not affect progress');
+  update({pendingPermissions:{a:[]},pendingAsks:{a:[]},pendingPlans:{a:{sessionId:'a',status:'approved'}}});
+  check(q('.task-progress-card').dataset.progressState === 'active', 'settled Plan approval does not retain waiting');
+  update({pendingPlans:{}});
+  const next = {...initial,updatedAt:'2026-11-29T10:01:00Z',steps:[{...initial.steps[0],status:'completed'},{...initial.steps[1],status:'in_progress'}]};
+  update({messages:[receipt(initial),receipt(next)]});
+  check(!open() && q('.task-progress-current').textContent === 'Fix and verify', 'meaningful stage update preserves collapsed state and updates the current stage');
+  check(q('.task-progress-popover').hidden && q('.task-progress-popover').inert, 'closed popover is hidden and inert');
+  const inputTop = q('#input').getBoundingClientRect().top;
+  pointer(root,'pointerover');
+  check(open(), 'pointer hover opens the upward stage panel');
+  check(q('.task-progress-popover').getBoundingClientRect().bottom <= q('.task-progress-trigger').getBoundingClientRect().top + 1, 'popover opens above its trigger');
+  check(q('#input').getBoundingClientRect().top === inputTop, 'popover opening does not push the input');
+  pointer(root,'pointerout',{relatedTarget:document.body});
+  check(!open(), 'pointer leave closes the disclosure');
+  pointer(root,'pointerover');
+  click(q('.task-progress-trigger'));
+  pointer(root,'pointerout',{relatedTarget:document.body});
+  blur(q('.task-progress-trigger'));
+  check(!open(), 'click does not pin the disclosure after pointer leave and blur');
+  focus(q('#input'));
+  focus(q('.task-progress-trigger'));
+  check(open(), 'keyboard focus reveals the stage list');
+  check(q('.task-progress-popover').getAttribute('role') === 'region' &&
+    document.getElementById(q('.task-progress-trigger').getAttribute('aria-controls')) === q('.task-progress-popover'), 'disclosure controls its labelled region');
+  focus(q('.task-progress-stages'));
+  escape();
+  check(!open() && document.activeElement === q('.task-progress-trigger'), 'Escape closes details and restores trigger focus');
+  focus(q('#input'));
+  pointer(q('#input'),'pointerdown');
+  check(!open(), 'outside pointer closes details');
+  focus(q('#input'));
+  update({runningSessions:{a:false},latestTurnResults:{a:{status:'completed',turnId:'turn-a',finishedAt:0,errorCode:'TURN_ABORTED'}}});
+  check(q('.task-progress-card').dataset.progressState === 'stopped' && q('.task-progress-current').textContent === 'Fix and verify', 'Stop retains the exact unfinished task stage');
+  update({latestTurnResults:{a:{status:'failed',turnId:'turn-a',finishedAt:0}}});
+  check(q('.task-progress-card').dataset.progressState === 'error', 'runtime error labels saved progress without completing it');
+  update({latestTurnResults:{}});
+  check(q('.task-progress-card').dataset.progressState === 'interrupted', 'restored idle session labels unfinished progress interrupted');
+  focus(q('.task-progress-trigger'));
+  update({messages:[receipt(next),{id:'continue',role:'user',content:'Continue',createdAt:next.updatedAt}],runningSessions:{a:true}});
+  check(q('.task-progress-card') === root && open() && q('.task-progress-card').dataset.progressState === 'active', 'continue restores running on the same focused task without a round reset');
+  const edit = {id:'edit',role:'tool',toolName:'Edit',toolStatus:'success',createdAt:next.updatedAt,content:'',toolResult:{details:{root:'external',path:'D:/fixture/a.ts',changeStats:{version:1,complete:true,additions:73,deletions:4}}}};
+  const userTurn = {id:'continue',role:'user',content:'Continue',createdAt:next.updatedAt};
+  update({messages:[receipt(next),edit]});
+  const row = q('.composer-progress-row');
+  check(row.firstElementChild.classList.contains('task-progress-card') && row.lastElementChild.classList.contains('composer-changes-summary'), 'current progress shares one row with the existing changes summary on its right');
+  check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
+  check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize, 'count and running status match changed-file typography');
+  check(Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'progress and file changes share two equal columns');
+  check(!!q('.task-progress-step.is-completed svg circle'), 'completed stage uses a circled check');
+  update({messages:[userTurn,edit],runningSessions:{a:true}});
+  const changesOnly = q('.composer-changes-summary').getBoundingClientRect();
+  const changesRow = row.getBoundingClientRect();
+  check(!q('.task-progress-card') && changesOnly.width < changesRow.width - 100 && Math.abs((changesOnly.left + changesOnly.right) / 2 - (changesRow.left + changesRow.right) / 2) < 1, 'file-change-only capsule hugs its content and is centered');
+  update({messages:[receipt(next),userTurn,edit]});
+  const stack = q('.composer-stack');
+  stack.style.width = '280px';
+  const long = {...next,title:'Task '.repeat(35),steps:next.steps.map(step=>({...step,label:'UnbrokenLongContent'.repeat(10)}))};
+  update({messages:[receipt(long),edit]});
+  check(row.scrollWidth <= row.clientWidth + 1, 'narrow row has no horizontal overflow with progress and real change counts');
+  check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'narrow summaries preserve matching font sizes');
+  for (const [result, expected] of [
+    [{status:'completed',errorCode:'TURN_ABORTED'},'stopped'],
+    [{status:'failed'},'error'],
+    [undefined,'interrupted'],
+  ]) {
+    update({runningSessions:{a:false},latestTurnResults:result ? {a:result} : {}});
+    const badge=q('.task-progress-status');
+    check(q('.task-progress-card').dataset.progressState === expected && getComputedStyle(badge).display !== 'none', 'narrow status preserves '+expected);
+    check(row.scrollWidth <= row.clientWidth + 1, 'narrow exceptional status fits beside changes: '+expected);
+  }
+  const blocked={...long,status:'blocked',reason:'Needs a dependency',steps:long.steps.map(step=>step.status === 'in_progress' ? {...step,status:'blocked'} : step)};
+  update({messages:[receipt(blocked),edit],runningSessions:{a:true},latestTurnResults:{}});
+  check(q('.task-progress-card').dataset.progressState === 'blocked' && getComputedStyle(q('.task-progress-status')).display !== 'none', 'narrow status preserves blocked');
+  update({messages:[receipt(long),edit]});
+  update({pendingAsks:{a:[{sessionId:'a'}]}});
+  check(q('.task-progress-card').dataset.progressState === 'awaiting' && getComputedStyle(q('.task-progress-status')).display !== 'none', 'narrow waiting status remains visible');
+  check(row.scrollWidth <= row.clientWidth + 1, 'narrow waiting status fits beside changes');
+  update({pendingAsks:{}});
+  check(q('.task-progress-count').getBoundingClientRect().right <= row.getBoundingClientRect().right, 'narrow stage count remains reachable');
+  check(q('.task-progress-popover').scrollWidth <= q('.task-progress-popover').clientWidth + 1, 'long stage labels and titles wrap within the narrow popover');
+  check(q('#input').value === 'Keep this draft' && q('#approval').textContent.includes('Plan approval'), 'progress does not mutate the draft or remove existing approval controls');
+  update({activeSessionId:'b',messages:[receipt(next)],runningSessions:{b:false}});
+  check(!open() && q('.task-progress-card') !== root, 'session switch clears pin and preview even when task IDs match');
+  click(q('.task-progress-trigger'));
+  update({messages:[receipt({...next,taskId:'task-b'})]});
+  check(!open(), 'independent task switch clears disclosure state');
+  update({sessions:[{id:'b',source:'pi-native',capabilities:{canPrompt:false}}]});
+  check(q('.task-progress-card').dataset.progressState === 'readOnly', 'native read-only session preserves an inspectable saved card');
+  update({sessions:[{id:'b'}],selectingSessionId:'other'});
+  check(!q('.task-progress-card'), 'outgoing session progress is hidden while switching owners');
+  update({selectingSessionId:undefined});
+  const completed = {...next,status:'completed',steps:next.steps.map(step=>({...step,status:'completed'}))};
+  update({messages:[receipt(initial),receipt(next),receipt(completed,'done'),receipt(completed,'done-again')]});
+  check(!q('.task-progress-card') && q('.task-progress-history') && document.querySelectorAll('.task-progress-history').length === 1, 'completed snapshot hides the composer and folds repeated receipts into one historical summary');
+  check(getComputedStyle(q('.task-progress-history')).boxShadow === queueStyle.boxShadow, 'completed summary keeps the queued-message outline');
+  click(q('.task-progress-history > summary'));
+  check(q('.task-progress-history').open && q('.task-progress-history .task-progress-stages').children.length === 2, 'historical summary expands to all terminal stages');
+  check(parseFloat(getComputedStyle(q('.task-progress-history')).borderRadius) > 0, 'history retains rounded card styling');
+  check(getComputedStyle(q('.task-progress-history > summary')).borderBottomWidth === '1px', 'expanded history is a framed card with a separate header');
+  const cancelled = {...next,status:'cancelled',reason:'Requested scope changed'};
+  update({messages:[receipt(cancelled)]});
+  check(!q('.task-progress-card') && q('.task-progress-history').textContent.includes('Cancelled') && q('.task-progress-history').textContent.includes(cancelled.reason), 'cancellation hides live progress and retains a truthful historical reason');
+  await i18n.changeLanguage('zh-CN');
+  flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
+  check(q('.task-progress-history').textContent.includes('已取消'), 'Chinese task history uses the shipped translation catalog');
+  update({messages:[receipt(next)],runningSessions:{b:false}});
+  check(q('.task-progress-trigger').getAttribute('aria-label').includes('已中断'), 'Chinese active card includes localized lifecycle and completed count semantics');
+  flushSync(()=>app.unmount());
+  document.getElementById('results').textContent=JSON.stringify({checks});
+})().catch(error=>{document.getElementById('results').textContent=JSON.stringify({error:String(error),checks});});
+`);
+  const bundle = await build({
+    configFile: false, root: desktop, logLevel: "silent", esbuild: { jsx: "automatic" },
+    plugins: [{ name: "isolated-progress-owner", enforce: "pre", resolveId(source) {
+      if (source.endsWith("/stores/app-store")) return store.replaceAll("\\", "/");
+      if (source.endsWith("/lib/api")) return api.replaceAll("\\", "/");
+    } }],
+    resolve: { alias: ["react/jsx-runtime", "react-i18next", "i18next"].map(name => ({
+      find: name, replacement: require.resolve(name).replaceAll("\\", "/"),
+    })) },
+    define: { "process.env.NODE_ENV": JSON.stringify("development") },
+    build: { write: false, minify: false, lib: { entry, name: "ProgressTest", formats: ["iife"] } },
+  });
+  const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
+  const script = output.find(item => item.type === "chunk").code;
+  const css = output.filter(item => item.type === "asset" && item.fileName.endsWith(".css")).map(item => item.source).join("\n");
+  const page = join(directory, "test.html");
+  writeFileSync(join(directory, "bundle.js"), script);
+  writeFileSync(page, `<!doctype html><html><head><meta charset="utf-8"><style>${css}\nbody{margin:0;padding:420px 24px 20px}.composer-stack{width:700px}.transcript{max-width:280px}textarea{width:100%;box-sizing:border-box}</style></head><body><div id="root"></div><pre id="results"></pre><script src="./bundle.js"></script></body></html>`);
+  const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+    `--user-data-dir=${join(directory, "profile")}`, "--virtual-time-budget=8000", "--dump-dom", pathToFileURL(page).href,
+  ], { encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const raw = dom.match(/<pre id="results">([^<]+)<\/pre>/)?.[1];
+  assert.ok(raw, `browser results missing: ${page}`);
+  const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
+  assert.equal(result.error, undefined, `${JSON.stringify(result)}\nArtifact: ${page}`);
+  assert.ok(result.checks.length >= 30, JSON.stringify(result));
+  const reducedDom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--force-prefers-reduced-motion=reduce",
+    `--user-data-dir=${join(directory, "reduced-profile")}`, "--virtual-time-budget=8000", "--dump-dom", pathToFileURL(page).href,
+  ], { encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const reducedRaw = reducedDom.match(/<pre id="results">([^<]+)<\/pre>/)?.[1];
+  assert.ok(reducedRaw, `reduced-motion results missing: ${page}`);
+  const reducedResult = JSON.parse(reducedRaw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
+  assert.equal(reducedResult.error, undefined, `${JSON.stringify(reducedResult)}\nArtifact: ${page}`);
+  console.log(`Progress component user path: ${result.checks.length} assertions passed. Artifact: ${page}`);
+});
+
+test("composer integration retains native gates and filters progress before answer partitioning", () => {
+  const composer = readFileSync(join(desktop, "src/components/Composer.tsx"), "utf8");
+  assert.match(composer, /<ComposerProgressRow changes=\{<ComposerChangesSummary compact \/>\} \/>/);
+  assert.match(composer, /<PlanApprovalBar/);
+  assert.match(composer, /const inputBlocked = approvalPending \|\| pasteBlocksInput \|\| nativeInputBlocked/);
+  const turn = readFileSync(join(desktop, "src/features/chat/transcript/AssistantTurn.tsx"), "utf8");
+  assert.match(turn, /<TaskProgressHistory parts=\{entry.parts\} \/>/);
+  assert.match(turn, /const displayParts = withoutProgressTools\(entry.parts\);/);
+  assert.match(turn, /projectTurnProcess\(\{ \.\.\.entry, parts: displayParts \}\)/);
+});
+
+
+test("completion receipt preserves final answer outside collapsed process", () => {
+  const first = initial();
+  const done = applyTaskProgressUpdate(first, {
+    status: "completed", steps: first.steps.map(step => ({...step, status: "completed"})),
+  }, {taskId: first.taskId, updatedAt: "2026-11-29T10:02:00Z"});
+  const answer = {id: "answer", role: "assistant", content: "Finished and verified.", createdAt: done.updatedAt};
+  const parts = [
+    {kind: "message", message: {...answer, id: "work", content: "Working."}},
+    {kind: "activity", items: [{kind: "tool", message: {...receipt(done), toolName: "Read"}}]},
+    {kind: "message", message: answer},
+    {kind: "activity", items: [{kind: "tool", message: receipt(done)}]},
+  ];
+  assert.equal(projectTurnProcess({parts}).responses.length, 0, "unfiltered receipt would conceal the final answer");
+  const projected = projectTurnProcess({parts: withoutProgressTools(parts)});
+  assert.deepEqual(projected.responses.map(part => part.message.id), ["answer"]);
+  assert.equal(projected.process.some(part => part.kind === "message" && part.message.id === "answer"), false);
+});
