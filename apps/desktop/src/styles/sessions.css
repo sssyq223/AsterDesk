@@ -820,7 +820,9 @@
   min-height: 24px;
   /* The label opens a section, so its own top padding carries the 8px
      section-to-section gap; the list below it supplies the 2px back. */
-  padding: 8px 4px 0;
+  /* The icon column, not a tile edge, sets the inset: section headings and
+     every row derive from the same sidebar guide. */
+  padding: 8px 4px 0 var(--ds-sidebar-row-inset);
   border-radius: var(--radius-sm);
 }
 
@@ -828,9 +830,9 @@
   display: inline-flex;
   min-height: 18px;
   align-items: center;
-  color: var(--ds-text-muted);
+  color: var(--ds-text-primary);
   font-size: var(--text-base); /* align section labels with session titles */
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-normal);
   line-height: var(--leading-row);
   letter-spacing: var(--tracking-wide);
   text-transform: uppercase;
@@ -854,7 +856,7 @@
 .sidebar-section-collapse-toggle > svg {
   flex: 0 0 auto;
   order: 2;
-  color: var(--ds-text-muted);
+  color: var(--ds-sidebar-icon);
   transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -927,7 +929,7 @@
      project heading. Their extra actions may differ, but the label rhythm
      must not move with the section kind. */
   padding-right: 4px;
-  padding-left: 4px;
+  padding-left: var(--ds-sidebar-row-inset);
 }
 
 .sidebar-toolbar-actions {

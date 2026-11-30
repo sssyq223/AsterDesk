@@ -2529,7 +2529,9 @@ export function Sidebar({
               aria-pressed={page === "settings"}
               onClick={() => { closeMenus(false); setPage("settings"); }}
             >
-              <IconSettings size={15} aria-hidden />
+              {/* Same glyph size as every other sidebar row: the icon column is
+                  a fixed width, and a 15px gear would be fitted down to it. */}
+              <IconSettings size={14} aria-hidden />
               <span>{t("nav.settings")}</span>
             </TooltipButton>
             <TooltipButton

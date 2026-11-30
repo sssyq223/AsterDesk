@@ -30,16 +30,17 @@
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 5px;
-  /* Keep the leading icon on the same guide as section labels and project
-     folders; the title then shares one text column across every session row. */
-  padding: 3px 6px 3px 4px;
+  gap: var(--ds-sidebar-icon-gap);
+  /* The inset and the icon column both come from the shared sidebar guide, so a
+     session row, a project folder and a primary action start their label on the
+     same x. */
+  padding: 3px 6px 3px var(--ds-sidebar-row-inset);
   text-align: left;
   color: inherit;
 }
 
 .thread-item-icon {
-  flex: 0 0 auto;
+  flex: 0 0 var(--ds-sidebar-icon-size);
   color: var(--ds-sidebar-icon);
 }
 
@@ -176,6 +177,9 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   padding-top: 2px;
+  /* No horizontal inset of its own: the rows below own the guide so a project
+     header, a session row and the footer cannot drift apart. */
+  padding-left: 0;
 }
 
 /* Projects are part of the main sidebar flow and must show all folder
@@ -211,7 +215,7 @@
   min-height: 28px;
   align-items: center;
   gap: 2px;
-  padding: 0 2px;
+  padding: 0 2px 0 0;
 }
 
 .project-group.is-dragging {
@@ -220,9 +224,6 @@
 
 .sidebar-session-group-title.project-toggle {
   cursor: grab;
-  /* Match project title text to the session title column: the header wrapper
-     contributes 2px, so the button starts with 2px instead of 4px. */
-  padding-left: 2px;
 }
 
 .project-group.is-dragging .sidebar-session-group-title {
@@ -260,13 +261,13 @@
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 5px;
+  gap: var(--ds-sidebar-icon-gap);
   border-radius: var(--radius-sm);
-  padding: 3px 6px;
+  padding: 3px 6px 3px var(--ds-sidebar-row-inset);
   background: transparent;
-  color: inherit;
+  color: var(--ds-text-primary);
   font-size: var(--text-base); /* match session titles */
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-normal);
   line-height: var(--leading-compact);
   text-align: left;
   user-select: none;
@@ -278,7 +279,7 @@
 }
 
 .sidebar-session-group-title svg {
-  flex: 0 0 auto;
+  flex: 0 0 var(--ds-sidebar-icon-size);
   color: var(--ds-sidebar-icon);
 }
 
@@ -333,6 +334,7 @@
      affordance are ordinary rows in that same rhythm. */
   gap: 1px;
   overflow: hidden;
+  padding-left: 0;
 }
 
 /* Nested session rows read as children through the indent alone; the tree

@@ -262,6 +262,24 @@
    * settings drag band starts after the rail so the rail keeps a single
    * surface tone from the window top edge down. */
   --ds-settings-nav-width: 275px;
+  /*
+   * One leading-edge guide for every sidebar row. The row families wrap their
+   * icon in different containers — primary actions, session rows, project
+   * headers, the footer — and each container used to add whatever horizontal
+   * inset it needed, so the icon landed 12px, 14px, 17.75px and 21px from the
+   * sidebar edge and no two rows agreed on where the label started. Every
+   * wrapper now contributes no inset of its own and each row subtracts the same
+   * row inset from the gutter, so the icon column — and the label after it —
+   * starts on one line down the whole sidebar.
+   */
+  --ds-sidebar-gutter: 18px;
+  /* The sidebar body already insets its content by 8px, so a row only needs the
+     remainder. */
+  --ds-sidebar-row-inset: calc(var(--ds-sidebar-gutter) - 8px);
+  /* Fixed icon column: a row keeps the same label start whether its icon is 12,
+     14 or 15px, because the glyph is fitted to this box instead of setting it. */
+  --ds-sidebar-icon-size: 14px;
+  --ds-sidebar-icon-gap: 5px;
   --ds-toolbar-height: 46px;
   --ds-titlebar-button-width: 44px;
   /* Square icon-only control. `.icon-btn` takes its width from its label, so an

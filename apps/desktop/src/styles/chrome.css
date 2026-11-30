@@ -1177,7 +1177,7 @@
   width: 100%;
   min-width: 0;
   height: 34px;
-  padding: 0 10px 0 4px;
+  padding: 0 10px 0 var(--ds-sidebar-row-inset);
   border-radius: var(--radius-sm);
   color: var(--ds-text-primary);
   font-size: var(--text-base);
@@ -1195,7 +1195,10 @@
 }
 
 .sidebar-primary-action > svg {
-  flex: 0 0 auto;
+  flex: 0 0 var(--ds-sidebar-icon-size);
+  /* Every sidebar row paints its glyph with the sidebar icon tone, so a primary
+     action and a project folder never disagree about how dark an icon is. */
+  color: var(--ds-sidebar-icon);
 }
 
 .sidebar-primary-action > span {
