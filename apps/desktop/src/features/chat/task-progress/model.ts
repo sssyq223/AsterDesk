@@ -54,27 +54,26 @@ export function withoutProgressTools(parts: readonly AssistantTurnPart[]): Assis
   });
 }
 
-/** Count accepted top-level updates once per persisted tool receipt. */
-export function taskProgressUpdateCount(parts: readonly AssistantTurnPart[]): number {
-  const receipts = new Set<string>();
-  for (const part of parts) {
-    if (part.kind !== "activity") continue;
-    for (const item of part.items) {
-      if (item.kind === "tool" && isProgressTool(item.message) && latestTaskProgress([item.message])) {
-        receipts.add(item.message.id);
-      }
-    }
-  }
-  return receipts.size;
+/** Project stage completion from each task's latest accepted snapshot. */
+export function taskProgressSnapshots(parts: readonly AssistantTurnPart[]): TaskProgressSnapshot[] {
+  const messages = parts.flatMap(part => part.kind === "activity"
+    ? part.items.flatMap(item => item.kind === "tool" ? [item.message] : [])
+    : []);
+  return latestProgressByTask(messages).map(item => item.snapshot);
 }
 
-/** One terminal summary per task in its owning turn, rather than every update. */
-export function terminalProgressHistory(messages: readonly UiMessage[]) {
+/** Share receipt validation and task identity between headers and history. */
+function latestProgressByTask(messages: readonly UiMessage[]) {
   const latest = new Map<string, { snapshot: TaskProgressSnapshot; messageId: string }>();
   for (const message of messages) {
     if (!isProgressTool(message)) continue;
     const snapshot = latestTaskProgress([message]);
     if (snapshot) latest.set(snapshot.taskId, { snapshot, messageId: message.id });
   }
-  return [...latest.values()].filter(item => isTerminalProgress(item.snapshot));
+  return [...latest.values()];
+}
+
+/** One terminal summary per task in its owning turn, rather than every update. */
+export function terminalProgressHistory(messages: readonly UiMessage[]) {
+  return latestProgressByTask(messages).filter(item => isTerminalProgress(item.snapshot));
 }

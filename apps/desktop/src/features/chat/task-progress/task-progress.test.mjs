@@ -9,7 +9,7 @@ import test from "node:test";
 import { build } from "vite";
 import { projectTurnProcess } from "../../../lib/turn-process.ts";
 import { applyTaskProgressUpdate, latestTaskProgress } from "@asterdesk/shared";
-import { currentProgressStep, progressStageKey, progressState, terminalProgressHistory, taskProgressUpdateCount, withoutProgressTools } from "./model.ts";
+import { currentProgressStep, progressStageKey, progressState, terminalProgressHistory, taskProgressSnapshots, withoutProgressTools } from "./model.ts";
 
 const require = createRequire(import.meta.url);
 const desktop = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -65,7 +65,7 @@ test("terminal history folds repeated updates and keeps task identity across tur
   assert.deepEqual(withoutProgressTools([{ kind: "activity", items: [{ kind: "tool", message: receipt(first) }] }]), []);
 });
 
-test("progress summaries count accepted updates and preserve inspectable failures", () => {
+test("progress summaries use latest task snapshots and preserve inspectable failures", () => {
   const first = initial();
   const completed = { ...first, status: "completed", steps: first.steps.map(step => ({ ...step, status: "completed" })) };
   const start = receipt(first, { id: "start" });
@@ -79,9 +79,13 @@ test("progress summaries count accepted updates and preserve inspectable failure
   const normal = { id: "read", role: "tool", toolName: "Read", toolStatus: "success" };
   const parts = [{ kind: "activity", items: [start, start, done, anotherTask, failed, denied, malformed, pending, child, normal]
     .map(message => ({ kind: "tool", message })) }];
-  assert.equal(taskProgressUpdateCount(parts), 3);
-  assert.equal(taskProgressUpdateCount([]), 0);
-  assert.equal(taskProgressUpdateCount([{ kind: "message", message: done }]), 0);
+  assert.deepEqual(taskProgressSnapshots(parts), [completed, { ...completed, taskId: "task-b" }]);
+  assert.deepEqual(taskProgressSnapshots([]), []);
+  assert.deepEqual(taskProgressSnapshots([{ kind: "message", message: done }]), []);
+  const updates = messages => [{ kind: "activity", items: messages.map(message => ({ kind: "tool", message })) }];
+  assert.deepEqual(taskProgressSnapshots(updates([start, receipt(first, { id: "repeat" })])), [first]);
+  const advanced = { ...first, steps: [{ ...first.steps[0], status: "completed" }, { ...first.steps[1], status: "in_progress" }] };
+  assert.deepEqual(taskProgressSnapshots(updates([start, receipt(advanced), failed, denied, malformed, pending, child])), [advanced]);
   assert.deepEqual(terminalProgressHistory(parts[0].items.map(item => item.message)).map(item => item.messageId), ["done", "other"]);
   assert.deepEqual(withoutProgressTools(parts)[0].items.map(item => item.message.id), ["failed", "denied", "malformed", "child", "read"]);
 });

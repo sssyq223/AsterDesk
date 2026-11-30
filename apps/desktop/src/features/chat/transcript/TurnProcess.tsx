@@ -78,16 +78,17 @@ function derivedTurnStartedAt(
   return candidates.length > 0 ? Math.min(...candidates) : undefined;
 }
 import { useAutomaticDisclosure } from "./shared";
-import { taskProgressUpdateCount } from "../task-progress/model";
+import { taskProgressSnapshots } from "../task-progress/model";
+import type { TaskProgressSnapshot } from "@asterdesk/shared";
 
 /** Only this small label ticks. Markdown, tools and the transcript do not. */
 export const TurnProcessLabel = memo(function TurnProcessLabel({
-  timing, status, count = 0, progressUpdateCount = 0,
+  timing, status, count = 0, taskProgress = [],
 }: {
   timing: TurnTiming;
   status: ReturnType<typeof turnProcessStatus>;
   count?: number;
-  progressUpdateCount?: number;
+  taskProgress?: readonly TaskProgressSnapshot[];
 }) {
   const { t } = useTranslation();
   const active = status === "running";
@@ -103,9 +104,15 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     time: formatElapsedDuration(seconds, t),
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
-  const progressUpdates = progressUpdateCount > 0
-    ? t("chat.taskProgress.updated", { count: progressUpdateCount })
-    : undefined;
+  const progressUpdates = taskProgress.map(snapshot => {
+    const state = t(`chat.taskProgress.${snapshot.status}`);
+    const completed = t("chat.taskProgress.completedCount", {
+      completed: snapshot.steps.filter(step => step.status === "completed").length,
+      total: snapshot.steps.length,
+    });
+    const summary = `${state} · ${completed}`;
+    return taskProgress.length > 1 ? `${snapshot.title}: ${summary}` : summary;
+  }).join(" · ") || undefined;
   const detail = [steps, progressUpdates].filter(Boolean).join(" · ") || undefined;
   const terminalStatus = status === "failed"
     ? t("chat.turnFailed")
@@ -180,7 +187,7 @@ export function TurnProcess({
     part.kind !== "message" || part.message.role !== "user",
   ), thinkingDisplayMode, isActive, responseStarted, showThinking);
   const count = Math.max(projectedCount, stepCountOverride);
-  const progressUpdateCount = taskProgressUpdateCount(turnParts);
+  const taskProgress = taskProgressSnapshots(turnParts);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
   const hasBody = hasSteps || hasPersistentRows || hasTaskProgressHistory || Boolean(processPhase);
@@ -201,7 +208,7 @@ export function TurnProcess({
     hasInlineMessages={processParts.some(part => part.kind === "message" && part.message.role === "user")}
     hasBody={hasBody} detailsId={detailsId}
     onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
-    label={<TurnProcessLabel timing={timing} status={status} count={count} progressUpdateCount={progressUpdateCount} />} caret={<IconChevronRight size={12} />}>
+    label={<TurnProcessLabel timing={timing} status={status} count={count} taskProgress={taskProgress} />} caret={<IconChevronRight size={12} />}>
     <TurnProcessDetailsContext.Provider value={true}>
       {processPhase && processOpen ? <div className="transcript-runtime-phase turn-process-runtime-phase" aria-live="polite">{processPhase}</div> : null}
       {children(processOpen)}

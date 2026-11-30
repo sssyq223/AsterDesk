@@ -38,11 +38,12 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   collapsed process disclosure, not appended after the final answer. Expand the
   process and verify the history opens into a rounded stage card with a separate
   header; a terminal-only process remains expandable. Verify the process header
-  shows one localized "Updated task progress" label with the accepted receipt
-  count, both with ordinary tools and with progress updates alone. Repeated
-  updates increase that count but retain one final card per task; replaying the
-  same receipt does not increase it. Failed, denied, invalid, pending, and child
-  receipts do not count, and failed tool details remain inspectable. Cover both
+  shows the latest task status and completed/total stages, both with ordinary
+  tools and with progress alone. Creation shows zero completed stages; repeated
+  receipts do not increase completion. Advance stages and verify the count
+  follows the latest snapshot. Multiple tasks retain separate titled summaries
+  and one final card per task. Failed, denied, invalid, pending, and child
+  receipts cannot replace the summary; failed details remain inspectable. Cover both
   completed and cancelled tasks; keep the final answer outside the disclosure
   and the active progress card above the composer.
 - In Agent mode, create a staged task through `UpdateProgress`; verify the current

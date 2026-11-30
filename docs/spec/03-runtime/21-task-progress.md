@@ -117,12 +117,13 @@ Terminal history remains available inside the turn's collapsed process details,
 not as a separate row after the final answer. The process disclosure remains
 expandable when terminal progress is its only persisted detail. Expanding the
 history summary reveals a framed stage card; historical snapshots do not inherit
-today's running animation. The process header merges successful top-level
-progress updates into one localized "Updated task progress" label and a receipt
-count. Multiple receipts for a task count as updates while its terminal card is
-shown only once, using the latest snapshot. Replayed receipts with the same
-message ID do not increase the count; pending, invalid, failed, denied, and
-subagent receipts do not count. Failed receipts retain their tool details.
+today's running animation. The process header shows each task's latest accepted
+status and completed/total stage count, including zero completed stages at
+creation. It never displays a tool-call or receipt count. Repeated receipts for
+the same task replace its summary without increasing stage completion; multiple
+tasks keep separate summaries identified by their titles. Pending, invalid,
+failed, denied, and subagent receipts cannot replace accepted snapshots. Failed
+receipts retain their tool details. Terminal cards remain one per task.
 
 ## Acceptance
 
