@@ -794,8 +794,9 @@ scopes; it does not classify old records by inferred meaning or move data.
   notices remain available. Deleted records can be inspected and restored, and
   audit remains reachable from secondary navigation.
 - Memory settings, pilot enrollment, and assistant cross-project read grants
-  remain explicit controls with their existing permission explanations. A read
-  grant never changes write or execution authority.
+  remain explicit controls with their existing permission explanations. The
+  settings row is always visible; it uses no collapse or disclosure control. A
+  read grant never changes write or execution authority.
 - On narrow windows, navigation and the list precede the reader; a back action
   returns from the reader to the list. Controls use theme tokens and accessible
   labels. Pending mutations block duplicate submission, close, and navigation.

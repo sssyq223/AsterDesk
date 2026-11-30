@@ -216,15 +216,15 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
         <div><h2>{t("memoryManager.title")}</h2><p>{t("memoryManager.description")}</p></div>
         <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) onClose(); }}>{t("memoryManager.close")}</Button>
       </header>
-      <details className="memory-manager-settings">
-        <summary>{t("memoryManager.settings")}</summary>
+      <section className="memory-manager-settings" aria-label={t("memoryManager.settings")}>
+        <h3>{t("memoryManager.settings")}</h3>
         <div className="memory-manager-settings-content">
           <label className="memory-manager-toggle">{settings?.assistant ? t("memoryManager.assistantMemory") : t("memoryManager.activeMemory")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.assistant ? settings.assistantEnabled !== false : settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /></label>
           <p>{t("memoryManager.pilotHelp")}</p>
           {liveSession && !settings?.assistant ? <label><input type="checkbox" disabled={busy || !settings} checked={settings?.sessionIds.includes(sessionId!) ?? false} onChange={(e) => void saveSettings(settings?.enabled ?? false, e.target.checked ? [...new Set([...(settings?.sessionIds ?? []), sessionId!])] : (settings?.sessionIds ?? []).filter((id) => id !== sessionId))} />{t("memoryManager.pilotConversation")}</label> : null}
           {settings?.assistant && <label className="memory-cross-project"><span><input type="checkbox" disabled={busy} checked={!!settings.assistantCrossProjectRead} onChange={(e) => void saveCrossProjectRead(e.target.checked)} />{t("memoryManager.crossProjectRead")}</span><small>{t("memoryManager.crossProjectHelp")}</small></label>}
         </div>
-      </details>
+      </section>
       <div className="memory-manager-toolbar">
         <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>
         <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) setRevision((n) => n + 1); }}>{t("memoryManager.refresh")}</Button>

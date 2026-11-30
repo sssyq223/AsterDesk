@@ -376,3 +376,13 @@ test('Tab from the reading heading follows natural order while dialog boundaries
   assert.equal(press(element('outside')), true);
   assert.equal(focused, 'first');
 }));
+
+
+test('settings stay visible without a disclosure control in the reading layout', () => run({}, async h => {
+  const settings = h.nodes().find(node => node.type === 'section' && String(node.props.className).includes('memory-manager-settings'));
+  assert.ok(settings, 'settings section renders');
+  const inside = root => Array.isArray(root) ? root.flatMap(inside) : root && typeof root === 'object' ? [root, ...inside(root.props?.children)] : [];
+  assert.equal(inside(settings.props.children).some(node => node.type === 'details' || node.type === 'summary'), false, `settings children: ${inside(settings.props.children).map(node => node.type).join(',')}`);
+  assert.ok(h.nodes().some(node => node.type === 'h3' && h.text(node) === 'Memory settings'));
+  assert.ok(inside(settings.props.children).some(node => node.type === 'input' && node.props.role === 'switch'));
+}));

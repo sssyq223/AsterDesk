@@ -18,9 +18,9 @@
 .memory-manager-dialog h2 { margin: 0; font-size: 20px; }
 .memory-manager-dialog .dialog-header p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
 .memory-manager-dialog p, .memory-manager-dialog small, .memory-manager-meta { color: var(--ds-text-secondary); }
-.memory-manager-settings { margin: 0 24px; font-size: 12px; }
-.memory-manager-dialog summary { width: fit-content; max-width: 100%; cursor: pointer; padding: 6px 0; color: var(--ds-text-secondary); }
-.memory-manager-settings-content { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; max-height: 160px; overflow: auto; padding: 8px 0 12px; }
+.memory-manager-settings { display: grid; gap: 6px; margin: 0 24px; padding: 14px 0 2px; font-size: 12px; }
+.memory-manager-dialog .memory-manager-settings h3 { margin: 0; color: var(--ds-text-secondary); font: inherit; font-weight: 600; }
+.memory-manager-settings-content { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 0 0 12px; }
 .memory-manager-settings-content p { flex-basis: 100%; margin: 0; line-height: 1.5; }
 .memory-manager-settings-content label, .memory-manager-filters label, .memory-manager-check { display: flex; align-items: center; gap: 6px; }
 .memory-manager-settings-content input, .memory-manager-filters input[type="checkbox"] { flex: 0 0 auto; }
