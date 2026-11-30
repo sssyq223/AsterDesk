@@ -252,6 +252,7 @@ export const de = {
     processAction: {"start": "Hintergrundprozess gestartet", "status": "Prozessstatus abgefragt", "logs": "Prozessprotokolle gelesen", "stop": "Prozessstopp angefordert", "list": "Hintergrundprozesse aufgelistet"},
     processActionRunning: {"start": "Hintergrundprozess wird gestartet", "status": "Prozessstatus wird abgefragt", "logs": "Prozessprotokolle werden gelesen", "stop": "Prozess wird gestoppt", "list": "Hintergrundprozesse werden aufgelistet"},
     taskProgress: {
+      updated: "Aufgabenfortschritt aktualisiert ×{{count}}",
       label: "Aufgabenfortschritt",
       stages: "Aufgabenschritte",
       count: "{{completed}}/{{total}}",

@@ -28,6 +28,8 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   hugs its label and counts with balanced content insets and the full summary
   height. The empty part of the layout column stays transparent. Repeat at
   wide and narrow widths in English and Simplified Chinese with reduced motion.
+  Verify the progress capsule has balanced visible whitespace above and below
+  its label, count, status and icon, without changing its overall height.
 - Use long stage descriptions with short status labels: descriptions use the
   available row width up to the status gap instead of wrapping beside an empty
   status column. At 280px, descriptions wrap without pushing status outside the
@@ -35,7 +37,14 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
 - Settle the task and verify its compact historical summary is inside the turn's
   collapsed process disclosure, not appended after the final answer. Expand the
   process and verify the history opens into a rounded stage card with a separate
-  header; a terminal-only process remains expandable.
+  header; a terminal-only process remains expandable. Verify the process header
+  shows one localized "Updated task progress" label with the accepted receipt
+  count, both with ordinary tools and with progress updates alone. Repeated
+  updates increase that count but retain one final card per task; replaying the
+  same receipt does not increase it. Failed, denied, invalid, pending, and child
+  receipts do not count, and failed tool details remain inspectable. Cover both
+  completed and cancelled tasks; keep the final answer outside the disclosure
+  and the active progress card above the composer.
 - In Agent mode, create a staged task through `UpdateProgress`; verify the current
   stage and completed/total count appear beside the changed-file summary. Hover or
   focus reveals the stage disclosure; Escape and outside click dismiss it.

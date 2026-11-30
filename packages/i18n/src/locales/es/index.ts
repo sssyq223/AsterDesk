@@ -252,6 +252,7 @@ export const es = {
     processAction: {"start": "Proceso en segundo plano iniciado", "status": "Estado del proceso consultado", "logs": "Registros del proceso leídos", "stop": "Detención del proceso solicitada", "list": "Procesos en segundo plano listados"},
     processActionRunning: {"start": "Iniciando proceso en segundo plano", "status": "Consultando estado del proceso", "logs": "Leyendo registros del proceso", "stop": "Deteniendo proceso", "list": "Listando procesos en segundo plano"},
     taskProgress: {
+      updated: "Progreso de la tarea actualizado ×{{count}}",
       label: "Progreso de la tarea",
       stages: "Etapas de la tarea",
       count: "{{completed}}/{{total}}",

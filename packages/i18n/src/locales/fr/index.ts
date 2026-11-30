@@ -252,6 +252,7 @@ export const fr = {
     processAction: {"start": "Processus en arrière-plan démarré", "status": "État du processus consulté", "logs": "Journaux du processus lus", "stop": "Arrêt du processus demandé", "list": "Processus en arrière-plan listés"},
     processActionRunning: {"start": "Démarrage du processus en arrière-plan", "status": "Consultation de l’état du processus", "logs": "Lecture des journaux du processus", "stop": "Arrêt du processus", "list": "Liste des processus en arrière-plan"},
     taskProgress: {
+      updated: "Progression de la tâche mise à jour ×{{count}}",
       label: "Progression de la tâche",
       stages: "Étapes de la tâche",
       count: "{{completed}}/{{total}}",

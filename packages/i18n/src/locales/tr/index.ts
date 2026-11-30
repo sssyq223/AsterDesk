@@ -261,6 +261,7 @@ export const tr = {
     processAction: {"start": "Arka plan işlemi başlatıldı", "status": "İşlem durumu sorgulandı", "logs": "İşlem günlükleri okundu", "stop": "İşlemi durdurma istendi", "list": "Arka plan işlemleri listelendi"},
     processActionRunning: {"start": "Arka plan işlemi başlatılıyor", "status": "İşlem durumu sorgulanıyor", "logs": "İşlem günlükleri okunuyor", "stop": "İşlem durduruluyor", "list": "Arka plan işlemleri listeleniyor"},
     taskProgress: {
+      updated: "Görev ilerlemesi güncellendi ×{{count}}",
       label: "Görev ilerlemesi",
       stages: "Görev aşamaları",
       count: "{{completed}}/{{total}}",

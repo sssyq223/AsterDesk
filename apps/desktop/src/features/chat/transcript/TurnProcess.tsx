@@ -78,14 +78,16 @@ function derivedTurnStartedAt(
   return candidates.length > 0 ? Math.min(...candidates) : undefined;
 }
 import { useAutomaticDisclosure } from "./shared";
+import { taskProgressUpdateCount } from "../task-progress/model";
 
 /** Only this small label ticks. Markdown, tools and the transcript do not. */
 export const TurnProcessLabel = memo(function TurnProcessLabel({
-  timing, status, count = 0,
+  timing, status, count = 0, progressUpdateCount = 0,
 }: {
   timing: TurnTiming;
   status: ReturnType<typeof turnProcessStatus>;
   count?: number;
+  progressUpdateCount?: number;
 }) {
   const { t } = useTranslation();
   const active = status === "running";
@@ -101,6 +103,10 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     time: formatElapsedDuration(seconds, t),
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
+  const progressUpdates = progressUpdateCount > 0
+    ? t("chat.taskProgress.updated", { count: progressUpdateCount })
+    : undefined;
+  const detail = [steps, progressUpdates].filter(Boolean).join(" · ") || undefined;
   const terminalStatus = status === "failed"
     ? t("chat.turnFailed")
     : status === "stopped"
@@ -115,10 +121,10 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   // rather than replacing it with a second generic failure label. A turn
   // without terminal timing keeps the explicit status for older/history rows.
   const segments = status === "failed" && elapsed
-    ? [elapsed, steps].filter((value): value is string => Boolean(value))
+    ? [elapsed, detail].filter((value): value is string => Boolean(value))
     : terminalStatus
-      ? [terminalStatus]
-      : [elapsed, steps].filter((value): value is string => Boolean(value));
+      ? [terminalStatus, progressUpdates].filter((value): value is string => Boolean(value))
+      : [elapsed, detail].filter((value): value is string => Boolean(value));
   return <span className="tool-activity-label turn-process-label">
     <SharedChatView kind="summary" elapsed={segments[0]} steps={segments[1]} />
   </span>;
@@ -174,6 +180,7 @@ export function TurnProcess({
     part.kind !== "message" || part.message.role !== "user",
   ), thinkingDisplayMode, isActive, responseStarted, showThinking);
   const count = Math.max(projectedCount, stepCountOverride);
+  const progressUpdateCount = taskProgressUpdateCount(turnParts);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
   const hasBody = hasSteps || hasPersistentRows || hasTaskProgressHistory || Boolean(processPhase);
@@ -194,7 +201,7 @@ export function TurnProcess({
     hasInlineMessages={processParts.some(part => part.kind === "message" && part.message.role === "user")}
     hasBody={hasBody} detailsId={detailsId}
     onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
-    label={<TurnProcessLabel timing={timing} status={status} count={count} />} caret={<IconChevronRight size={12} />}>
+    label={<TurnProcessLabel timing={timing} status={status} count={count} progressUpdateCount={progressUpdateCount} />} caret={<IconChevronRight size={12} />}>
     <TurnProcessDetailsContext.Provider value={true}>
       {processPhase && processOpen ? <div className="transcript-runtime-phase turn-process-runtime-phase" aria-live="polite">{processPhase}</div> : null}
       {children(processOpen)}

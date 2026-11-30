@@ -249,6 +249,7 @@ export const zhCN = {
     toolViewedImage: "已查看图片",
     toolViewingImage: "正在查看图片",
     taskProgress: {
+      updated: "已更新任务进度 ×{{count}}",
       label: "任务进度",
       stages: "任务阶段",
       count: "{{completed}}/{{total}}",

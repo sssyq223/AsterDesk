@@ -93,6 +93,8 @@ its trigger. With both summaries present, the progress panel follows the left
 trigger edge and the changed-file panel follows the right summary edge. The
 changed-file hover/focus background hugs its label and counts with the existing
 content insets and full summary height; the layout column stays transparent.
+The progress trigger offsets its content upward by 1px within the same height
+to balance visible glyph whitespace above and below the text and icon.
 Both summaries use the same base font size, including the progress count and running label. The
 progress trigger has no chevron. Hover or keyboard focus reveals the stages above
 the input. Escape, an outside click or a session change closes it. Stage labels
@@ -115,7 +117,12 @@ Terminal history remains available inside the turn's collapsed process details,
 not as a separate row after the final answer. The process disclosure remains
 expandable when terminal progress is its only persisted detail. Expanding the
 history summary reveals a framed stage card; historical snapshots do not inherit
-today's running animation.
+today's running animation. The process header merges successful top-level
+progress updates into one localized "Updated task progress" label and a receipt
+count. Multiple receipts for a task count as updates while its terminal card is
+shown only once, using the latest snapshot. Replayed receipts with the same
+message ID do not increase the count; pending, invalid, failed, denied, and
+subagent receipts do not count. Failed receipts retain their tool details.
 
 ## Acceptance
 

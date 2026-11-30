@@ -430,6 +430,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
           const processHtml = taskHistoryHtml.match(/<section class="turn-process[\s\S]*?<\/section>/)?.[0];
           assert.ok(processHtml?.includes('class="task-progress-history"'), "terminal progress stays inside the process disclosure");
           assert.match(processHeader(taskHistoryHtml), new RegExp(`aria-expanded="${open}"`));
+          assert.match(processHeader(taskHistoryHtml), /已更新任务进度 ×3/);
+          assert.equal((processHeader(taskHistoryHtml).match(/已更新任务进度/g) ?? []).length, 1);
           const historySlot = processHtml.match(/<div class="turn-process-step"([^>]*)><details[^>]*class="task-progress-history"/);
           assert.ok(historySlot, "task history owns a process slot");
           if (open) assert.doesNotMatch(historySlot[1], /\bhidden\b|\binert\b/);

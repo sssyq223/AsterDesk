@@ -54,6 +54,20 @@ export function withoutProgressTools(parts: readonly AssistantTurnPart[]): Assis
   });
 }
 
+/** Count accepted top-level updates once per persisted tool receipt. */
+export function taskProgressUpdateCount(parts: readonly AssistantTurnPart[]): number {
+  const receipts = new Set<string>();
+  for (const part of parts) {
+    if (part.kind !== "activity") continue;
+    for (const item of part.items) {
+      if (item.kind === "tool" && isProgressTool(item.message) && latestTaskProgress([item.message])) {
+        receipts.add(item.message.id);
+      }
+    }
+  }
+  return receipts.size;
+}
+
 /** One terminal summary per task in its owning turn, rather than every update. */
 export function terminalProgressHistory(messages: readonly UiMessage[]) {
   const latest = new Map<string, { snapshot: TaskProgressSnapshot; messageId: string }>();

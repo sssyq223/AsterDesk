@@ -254,6 +254,7 @@ export const en = {
     toolViewedImage: "Viewed image",
     toolViewingImage: "Viewing image",
     taskProgress: {
+      updated: "Updated task progress ×{{count}}",
       label: "Task progress",
       stages: "Task stages",
       count: "{{completed}}/{{total}}",

@@ -9,7 +9,7 @@ import test from "node:test";
 import { build } from "vite";
 import { projectTurnProcess } from "../../../lib/turn-process.ts";
 import { applyTaskProgressUpdate, latestTaskProgress } from "@asterdesk/shared";
-import { currentProgressStep, progressStageKey, progressState, terminalProgressHistory, withoutProgressTools } from "./model.ts";
+import { currentProgressStep, progressStageKey, progressState, terminalProgressHistory, taskProgressUpdateCount, withoutProgressTools } from "./model.ts";
 
 const require = createRequire(import.meta.url);
 const desktop = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -63,6 +63,27 @@ test("terminal history folds repeated updates and keeps task identity across tur
   const parts = [{ kind: "activity", items: [...records, denied, failed, malformed, normal].map(message => ({ kind: "tool", message })) }];
   assert.deepEqual(withoutProgressTools(parts)[0].items.map(item => item.message), [denied, failed, malformed, normal]);
   assert.deepEqual(withoutProgressTools([{ kind: "activity", items: [{ kind: "tool", message: receipt(first) }] }]), []);
+});
+
+test("progress summaries count accepted updates and preserve inspectable failures", () => {
+  const first = initial();
+  const completed = { ...first, status: "completed", steps: first.steps.map(step => ({ ...step, status: "completed" })) };
+  const start = receipt(first, { id: "start" });
+  const done = receipt(completed, { id: "done" });
+  const anotherTask = receipt({ ...completed, taskId: "task-b" }, { id: "other" });
+  const failed = receipt(first, { id: "failed", toolStatus: "error", isError: true });
+  const denied = receipt(first, { id: "denied", toolStatus: "denied" });
+  const malformed = receipt(first, { id: "malformed", toolResult: { content: [{ type: "text", text: "invalid" }] } });
+  const pending = receipt(first, { id: "pending", toolStatus: "running", toolResult: undefined });
+  const child = receipt(completed, { id: "child", parentToolCallId: "subagent" });
+  const normal = { id: "read", role: "tool", toolName: "Read", toolStatus: "success" };
+  const parts = [{ kind: "activity", items: [start, start, done, anotherTask, failed, denied, malformed, pending, child, normal]
+    .map(message => ({ kind: "tool", message })) }];
+  assert.equal(taskProgressUpdateCount(parts), 3);
+  assert.equal(taskProgressUpdateCount([]), 0);
+  assert.equal(taskProgressUpdateCount([{ kind: "message", message: done }]), 0);
+  assert.deepEqual(terminalProgressHistory(parts[0].items.map(item => item.message)).map(item => item.messageId), ["done", "other"]);
+  assert.deepEqual(withoutProgressTools(parts)[0].items.map(item => item.message.id), ["failed", "denied", "malformed", "child", "read"]);
 });
 
 test("real composer feature: hover, focus, lifecycle, history and mobile layout", {
@@ -255,6 +276,13 @@ function Fixture() {
   };
   const checkSummaryAlignment = () => {
     const trigger = q('.task-progress-trigger').getBoundingClientRect();
+    const triggerStyle = getComputedStyle(q('.task-progress-trigger'));
+    const topInset = parseFloat(triggerStyle.paddingTop);
+    const bottomInset = parseFloat(triggerStyle.paddingBottom);
+    check(topInset + bottomInset === 8 && bottomInset - topInset === 2, 'progress capsule balances glyph whitespace without changing its height');
+    const text = q('.task-progress-current').getBoundingClientRect();
+    const icon = q('.task-progress-trigger > svg').getBoundingClientRect();
+    check(Math.abs((icon.top + icon.bottom - text.top - text.bottom) / 2) < 1, 'progress icon and label share the same vertical center');
     const status = q('.task-progress-status');
     const contentRight = (getComputedStyle(status).display === 'none' ? q('.task-progress-count') : status).getBoundingClientRect().right;
     const triggerPadding = parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingRight);

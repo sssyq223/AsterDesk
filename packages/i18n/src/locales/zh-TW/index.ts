@@ -254,6 +254,7 @@ export const zhTW = {
     processAction: {"start": "已啟動背景程序", "status": "已查詢背景程序", "logs": "已讀取程序日誌", "stop": "已請求停止背景程序", "list": "已列出背景程序"},
     processActionRunning: {"start": "正在啟動背景程序", "status": "正在查詢背景程序", "logs": "正在讀取程序日誌", "stop": "正在停止背景程序", "list": "正在列出背景程序"},
     taskProgress: {
+      updated: "已更新工作進度 ×{{count}}",
       label: "工作進度",
       stages: "工作階段",
       count: "{{completed}}/{{total}}",

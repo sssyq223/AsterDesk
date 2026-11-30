@@ -261,6 +261,7 @@ export const ko = {
     processAction: {"start": "백그라운드 프로세스 시작됨", "status": "프로세스 상태 조회됨", "logs": "프로세스 로그 읽음", "stop": "프로세스 중지 요청됨", "list": "백그라운드 프로세스 목록 조회됨"},
     processActionRunning: {"start": "백그라운드 프로세스 시작 중", "status": "프로세스 상태 조회 중", "logs": "프로세스 로그 읽는 중", "stop": "프로세스 중지 중", "list": "백그라운드 프로세스 목록 조회 중"},
     taskProgress: {
+      updated: "작업 진행 상황 업데이트 ×{{count}}",
       label: "작업 진행 상황",
       stages: "작업 단계",
       count: "{{completed}}/{{total}}",
