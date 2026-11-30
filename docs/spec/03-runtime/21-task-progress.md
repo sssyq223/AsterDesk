@@ -94,6 +94,9 @@ with a 1.4-second staggered fade. Paused stages retain static icons. Disclosure
 animations stay above the trigger and respect reduced motion, which also makes
 the activity dots static. The layout remains usable on narrow screens and
 during typing.
+Stage status labels reserve only their content width, capped at 35% of the row
+for long translations. Stage descriptions use the remaining width before wrapping;
+short status labels must not leave a reserved empty column.
 Only the routine running label may collapse on narrow screens; waiting, blocked,
 stopped, error and interrupted states remain visible. Successful progress tools
 are filtered before answer/process partitioning, so a terminal receipt after a

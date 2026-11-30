@@ -151,6 +151,34 @@ function Fixture() {
   check(q('.task-progress-trigger').querySelectorAll('svg').length === 1, 'summary has no disclosure chevron');
   check(q('.task-progress-activity').children.length === 4, 'active stage uses the four-dot activity indicator');
   check(getComputedStyle(q('.task-progress-step-label')).color === getComputedStyle(q('.task-progress-trigger')).color, 'stage labels use the body text color');
+  const roomyStage = {...initial,steps:initial.steps.map(step=>({...step,label:'定位条目编辑为何不绑定（data/uid 错配）'}))};
+  update({messages:[receipt(roomyStage)]});
+  const checkStageSpace = () => {
+    for (const step of q('.task-progress-stages').children) {
+      const label = step.querySelector('.task-progress-step-label').getBoundingClientRect();
+      const state = step.querySelector('.task-progress-step-state');
+      const bounds = state.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(state);
+      check(bounds.width <= text.getBoundingClientRect().width + 1, 'stage status only reserves its content width');
+      check(Math.abs(bounds.left - label.right - 10) < 1, 'stage label uses the remaining space up to the status gap');
+      check(step.scrollWidth <= step.clientWidth + 1, 'stage text and status stay within the card');
+    }
+  };
+  checkStageSpace();
+  const stageText = document.createRange();
+  stageText.selectNodeContents(q('.task-progress-step-label'));
+  check(stageText.getClientRects().length === 1, 'a stage that fits beside its status does not wrap early');
+  const stageStack = q('.composer-stack');
+  stageStack.style.transition = 'none';
+  stageStack.style.width = '280px';
+  check(Math.abs(stageStack.getBoundingClientRect().width - 280) < 1, 'stage layout is measured at the settled narrow width');
+  checkStageSpace();
+  check(stageText.getClientRects().length > 1, 'long stage text still wraps in a narrow card');
+  stageStack.style.removeProperty('width');
+  void stageStack.offsetWidth;
+  stageStack.style.removeProperty('transition');
+  update({messages:[receipt(initial)]});
   pointer(root,'pointerout',{relatedTarget:document.body});
   check(!open(), 'pointer leave closes the stage panel');
   update({messages:[receipt({...initial,updatedAt:'2026-11-29T10:00:01Z',reason:'Still inspecting'})]});
@@ -214,6 +242,35 @@ function Fixture() {
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
   check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize, 'count and running status match changed-file typography');
   check(Math.abs(q('.task-progress-card').getBoundingClientRect().width - q('.composer-changes-summary').getBoundingClientRect().width) < 2, 'progress and file changes share two equal columns');
+  const checkSummaryAlignment = () => {
+    const trigger = q('.task-progress-trigger').getBoundingClientRect();
+    const contentRight = q('.task-progress-status').getBoundingClientRect().right;
+    const triggerPadding = parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingRight);
+    check(Math.abs(trigger.right - contentRight - triggerPadding) < 2, 'hover trigger hugs its visible content');
+    const heading = q('.composer-changes-heading').getBoundingClientRect();
+    const changes = q('.composer-changes-summary').getBoundingClientRect();
+    check(Math.abs(heading.right - changes.right) < 2, 'file summary aligns to the right edge of its column');
+    const bounds = row.getBoundingClientRect();
+    check(Math.abs(trigger.left - bounds.left - (bounds.right - heading.right)) < 2, 'summary hit areas have matching outer insets');
+    check(Math.abs(triggerPadding - parseFloat(getComputedStyle(q('.composer-changes-heading')).paddingRight)) < 1, 'summary content has matching inner insets');
+    const popover = q('.composer-changes-popover');
+    const headingElement = q('.composer-changes-heading');
+    // Exercise native :focus-within without changing production tab order.
+    headingElement.tabIndex = -1;
+    // Measure the fully expanded state, not the first frame of its transition.
+    popover.style.transition = 'none';
+    focus(headingElement);
+    const panel = popover.getBoundingClientRect();
+    const panelStyle = getComputedStyle(popover);
+    check(panelStyle.visibility === 'visible' && panelStyle.opacity === '1', 'file popover is fully visible before measuring alignment');
+    check(Math.abs(panel.right - heading.right) < 2, 'file popover follows the right-aligned summary edge');
+    check(panel.bottom <= heading.top + 1, 'file popover opens above the summary');
+    check(panel.left >= 0 && panel.right <= window.innerWidth, 'file popover stays inside the viewport');
+    focus(q('#input'));
+    headingElement.removeAttribute('tabindex');
+    popover.style.removeProperty('transition');
+  };
+  checkSummaryAlignment();
   check(!!q('.task-progress-step.is-completed svg circle'), 'completed stage uses a circled check');
   update({messages:[userTurn,edit],runningSessions:{a:true}});
   const changesOnly = q('.composer-changes-summary').getBoundingClientRect();
@@ -222,6 +279,7 @@ function Fixture() {
   update({messages:[receipt(next),userTurn,edit]});
   const stack = q('.composer-stack');
   stack.style.width = '280px';
+  checkSummaryAlignment();
   const long = {...next,title:'Task '.repeat(35),steps:next.steps.map(step=>({...step,label:'UnbrokenLongContent'.repeat(10)}))};
   update({messages:[receipt(long),edit]});
   check(row.scrollWidth <= row.clientWidth + 1, 'narrow row has no horizontal overflow with progress and real change counts');

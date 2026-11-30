@@ -12,7 +12,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   min-height: 30px;
   padding: 4px 12px;
@@ -67,7 +68,7 @@
 .task-progress-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 4px 0; color: var(--ds-text-primary); }
 .task-progress-step > svg { flex: none; margin-top: 2px; color: var(--ds-text-secondary); }
 .task-progress-step-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.task-progress-step-state { flex: 0 1 35%; font-size: var(--text-xs-plus); text-align: end; overflow-wrap: anywhere; color: var(--ds-text-secondary); }
+.task-progress-step-state { flex: 0 0 auto; max-width: 35%; font-size: var(--text-xs-plus); text-align: end; overflow-wrap: anywhere; color: var(--ds-text-secondary); }
 .task-progress-step.is-in_progress .task-progress-step-label { font-weight: var(--font-weight-medium); }
 .task-progress-activity { display: grid; flex: none; grid-template-columns: repeat(2, 4px); gap: 2px; place-content: center; width: 18px; height: 22px; color: var(--ds-text-primary); }
 .task-progress-activity i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: task-progress-dot 1.4s ease-in-out infinite; }
@@ -81,14 +82,14 @@
 .composer-progress-row:has(> .composer-changes-summary) > .task-progress-card { flex: 1 1 0; }
 .composer-progress-row > .composer-changes-summary.is-compact { flex: 1 1 0; max-width: calc(50% - 6px); min-width: 0; margin: 0; }
 .composer-progress-row > .composer-changes-summary:only-child { flex: 0 1 auto; max-width: 100%; margin-inline: auto; }
-.composer-progress-row .composer-changes-header { min-width: 0; padding-inline: 0; }
-.composer-progress-row .composer-changes-heading { flex: 1; min-width: 0; gap: 6px; font-size: var(--text-base); }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-header { min-width: 0; padding-inline: 0; justify-content: flex-end; }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { flex: 0 1 auto; min-width: 0; gap: 6px; padding-inline: 12px; font-size: var(--text-base); }
 .composer-progress-row .composer-changes-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-progress-row .composer-changes-totals { flex: 0 1 auto; min-width: 0; }
 .composer-progress-row .composer-changes-incomplete { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-progress-row .composer-changes-popover { left: auto; right: 0; max-width: min(calc(100vw - 48px), calc(100cqi - 24px)); transform: none; }
-.composer-progress-row .composer-changes-summary:hover .composer-changes-popover,
-.composer-progress-row .composer-changes-summary:focus-within .composer-changes-popover { transform: none; }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-popover { left: auto; right: 0; max-width: min(calc(100vw - 48px), calc(100cqi - 24px)); transform: translateY(4px); }
+.composer-progress-row > .composer-changes-summary.is-compact:hover .composer-changes-popover,
+.composer-progress-row > .composer-changes-summary.is-compact:focus-within .composer-changes-popover { transform: translateY(0); }
 .composer-progress-row:has(> .composer-changes-summary) .task-progress-popover { left: 0; transform: none; animation-name: task-progress-reveal-start; }
 
 .task-progress-history { box-sizing: border-box; width: fit-content; min-width: 0; max-width: 100%; margin: 10px 0; border: 0; border-radius: var(--radius-md, 12px); background: var(--ds-bg-elevated-opaque, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ds-text-primary, var(--text)) 9%, transparent); color: var(--ds-text-primary); font-size: var(--text-base); }
@@ -117,6 +118,7 @@
   .composer-progress-row > .composer-changes-summary.is-compact { max-width: calc(50% - 4px); }
   .composer-progress-row .composer-changes-heading { gap: 4px; }
   .task-progress-trigger { gap: 4px; padding-inline: 2px; }
+  .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }
   .task-progress-status.is-routine { display: none; }
   .task-progress-popover { max-width: min(calc(100vw - 32px), calc(100cqi - 8px)); }
 }

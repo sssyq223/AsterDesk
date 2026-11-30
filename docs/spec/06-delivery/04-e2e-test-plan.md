@@ -13,6 +13,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   Add file changes and verify equal columns, matching computed font sizes for
   labels/count/status, no chevron, and hover/focus disclosure. Running stages
   show four dots, completed stages a circled check. Repeat with reduced motion.
+- Use long stage descriptions with short status labels: descriptions use the
+  available row width up to the status gap instead of wrapping beside an empty
+  status column. At 280px, descriptions wrap without pushing status outside the
+  card. Repeat for expanded terminal history, which shares the stage layout.
 - Settle the task and verify its compact historical summary is inside the turn's
   collapsed process disclosure, not appended after the final answer. Expand the
   process and verify the history opens into a rounded stage card with a separate
