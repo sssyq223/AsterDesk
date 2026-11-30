@@ -776,6 +776,32 @@ account, subscription, or collaboration backend.
 
 ---
 
+### 3.11 Unified memory manager
+
+The unified manager keeps the host-owned global, project, daily, and session
+partitions and assistant isolation unchanged. Category navigation selects existing
+scopes; it does not classify old records by inferred meaning or move data.
+
+- Desktop layout has category navigation, a compact paginated list, and a reading
+  pane. List titles occupy at most two lines. Pagination stays visible outside
+  the independently scrolling list, and search applies across the selected scope.
+- Saved content opens in Markdown reading mode. Editing is explicit; cancelling
+  returns to the stored content. Source details and advanced metadata are
+  disclosed on demand. The selected record remains visible after a successful
+  update; stale or conflicting revisions retain the draft and show the error.
+- Creation preserves the existing scope/source partition requirements. Candidate
+  links open the requested candidate; approval, rejection, and already-processed
+  notices remain available. Deleted records can be inspected and restored, and
+  audit remains reachable from secondary navigation.
+- Memory settings, pilot enrollment, and assistant cross-project read grants
+  remain explicit controls with their existing permission explanations. A read
+  grant never changes write or execution authority.
+- On narrow windows, navigation and the list precede the reader; a back action
+  returns from the reader to the list. Controls use theme tokens and accessible
+  labels. Pending mutations block duplicate submission, close, and navigation.
+- This presentation change introduces no quota, retention, automatic cleanup,
+  Markdown file write-back, or persisted-space migration.
+
 ## 4. MainChat
 
 ### 4.1 Purpose

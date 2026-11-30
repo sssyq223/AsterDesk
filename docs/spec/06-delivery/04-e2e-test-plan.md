@@ -4325,6 +4325,25 @@ on the required platform, retain its status and identify validation still needed
   `chat-context-menu-items.test.mjs`, `chat-context-menu-surface.test.mjs`);
   full UI scenario Draft
 
+#### E2E-060a-memory: Unified memory reading and management
+
+- **Preconditions**: A session with saved global/project/daily/session memories,
+  a pending candidate, and a recoverable deleted record; use fixture host data.
+- **Steps**: 1) Open memory management and switch categories. 2) Search for a
+  record and read its Markdown without opening an edit form. 3) Edit, save, and
+  cancel a subsequent edit. 4) Navigate list pages. 5) Open the pending candidate
+  from its notification and accept or reject it. 6) Inspect deleted records,
+  restore one, and inspect audit. 7) Repeat navigation at a narrow window width.
+- **Expected**: Compact list titles wrap at most twice; pagination stays visible;
+  reading and editing are distinct. Search and paging preserve scope and source
+  filters. Candidate links select their target. Save/recovery uses the existing
+  host revision and permission checks. Pending mutations prevent duplicates and
+  close/navigation; failures retain editable content. Narrow layout provides a
+  reader back action. No data is moved or removed by changing categories.
+- **Specs linked**: `04-ux/08-component-spec.md` section 3.11
+- **Status**: Component regression coverage required; interactive Electron
+  validation remains a separate explicitly requested check.
+
 #### E2E-060b: Neutral gray accent across chrome
 
 - **Preconditions**: App running in dark and light themes; plugins page and a

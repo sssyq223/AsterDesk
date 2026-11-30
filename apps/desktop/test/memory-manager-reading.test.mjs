@@ -1,0 +1,378 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import ts from 'typescript';
+const catalogModule = {};
+new Function('exports', ts.transpileModule(readFileSync(new URL('../../../packages/i18n/src/locales/en/index.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(catalogModule);
+const translate = key => key.split('.').reduce((value, part) => value?.[part], catalogModule.en) ?? key;
+
+const fixture = (id = 'one', overrides = {}) => ({
+  id, scope: 'project', scopeKey: 'D:/sample', title: `Rule ${id}`,
+  content: '## Rule\n\nKeep the existing contract.', kind: 'constraint', source: 'user',
+  pinned: false, createdAt: 1, updatedAt: 2, accessedAt: 2, revision: 1, ...overrides,
+});
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+const empty = () => ({ memories: [], candidates: [], origins: [], sources: [], partitions: [], total: 0, candidateTotal: 0 });
+
+// Render the real manager and run its effects. Only host/store, dialog, input,
+// and Markdown boundaries are replaced; selection and mutation wiring is real.
+function harness({ records = [fixture()], candidates = [], entries = [], intercept, ...initialProps } = {}) {
+  const slots = [], effects = [], calls = [];
+  let cursor = 0, tree, closed = 0;
+  const react = {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
+    useEffect(effect, deps) {
+      const index = cursor++, previous = slots[index];
+      if (!previous || !deps || deps.some((value, i) => !Object.is(value, previous.deps?.[i]))) {
+        const next = { deps, cleanup: previous?.cleanup };
+        slots[index] = next;
+        effects.push(() => { next.cleanup?.(); next.cleanup = effect(); });
+      }
+    },
+  };
+  const sourceOrigin = record => ({ entityId: record.id, sessionId: record.sessionId ?? 'source-one', title: 'Source conversation', deleted: false });
+  const baseResult = () => ({ ...empty(), sources: [sourceOrigin(fixture())], partitions: [{ scope: 'project', scopeKey: 'D:/sample' }] });
+  const respond = args => {
+    if (args.action === 'candidate') return { ...baseResult(), candidate: candidates.find(item => item.id === args.id) };
+    if (args.action === 'audit') return { ...baseResult(), entries };
+    if (args.action === 'list') {
+      const match = item => (!args.scope || item.scope === args.scope)
+        && (!args.scopeKey || item.scopeKey === args.scopeKey)
+        && (!args.sourceSessionId || sourceOrigin(item).sessionId === args.sourceSessionId)
+        && (!args.query || `${item.title} ${item.content}`.includes(args.query));
+      const memories = records.filter(item => match(item) && (args.includeDeleted || !item.deletedAt));
+      const pending = candidates.filter(item => item.status === 'pending' && match(item));
+      const offset = args.offset ?? 0;
+      return { ...baseResult(), memories: memories.slice(offset, offset + 50), candidates: pending.slice(offset, offset + 50),
+        origins: [...memories, ...pending].map(sourceOrigin), total: memories.length, candidateTotal: pending.length };
+    }
+    if (args.action === 'reject') {
+      candidates.find(item => item.id === args.id).status = 'rejected';
+      return baseResult();
+    }
+    if (args.action === 'forget') {
+      Object.assign(records.find(item => item.id === args.id), { deletedAt: 3, revision: 2 });
+      return baseResult();
+    }
+    if (args.action === 'restore') {
+      const memory = records.find(item => item.id === args.id);
+      delete memory.deletedAt;
+      memory.revision++;
+      return { ...baseResult(), memory: { ...memory } };
+    }
+    if (args.action === 'update') {
+      const memory = records.find(item => item.id === args.id);
+      assert.equal(args.revision, memory.revision, 'host revision contract');
+      Object.assign(memory, { title: args.title, content: args.content, kind: args.kind, pinned: args.pinned, revision: memory.revision + 1 });
+      return { ...baseResult(), memory: { ...memory } };
+    }
+    if (args.action === 'save' || args.action === 'accept') {
+      if (args.action === 'accept') candidates.find(item => item.id === args.id).status = 'accepted';
+      const memory = fixture('created', { title: args.title, content: args.content, scope: args.scope, scopeKey: args.scopeKey });
+      records.unshift(memory);
+      return { ...baseResult(), memory };
+    }
+    throw new Error(`Unexpected host action: ${args.action}`);
+  };
+  const api = {
+    async manageMemory(args) {
+      calls.push(args);
+      const overridden = intercept?.(args, respond);
+      return overridden === undefined ? respond(args) : overridden;
+    },
+    async memorySettingsGet() { return { enabled: false, sessionIds: [], assistantCrossProjectRead: false }; },
+    async memorySettingsSet(args) { calls.push({ action: 'settings', ...args }); },
+  };
+  const useAppStore = select => select({ sessions: [] });
+  useAppStore.getState = () => ({ refreshNotifications: async () => {} });
+  const jsx = (type, props) => ({ type, props });
+  const require = name => {
+    if (name === 'react') return react;
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
+    if (name === 'react-i18next') return { useTranslation: () => ({ i18n: { language: 'en' }, t: translate }) };
+    if (name.endsWith('/api')) return { api };
+    if (name.endsWith('/blocking-overlay')) return { useBlockingOverlay() {} };
+    if (name.endsWith('/app-store')) return { useAppStore };
+    if (name.endsWith('/CentralDialog')) return { CentralDialog: 'CentralDialog' };
+    if (name.endsWith('/Markdown')) return { Markdown: 'Markdown' };
+    if (name.endsWith('/ui')) return { Button: 'Button', Input: 'Input', Textarea: 'Textarea' };
+    if (name.endsWith('.css')) return {};
+    throw new Error(`Unexpected test import: ${name}`);
+  };
+  const exported = {};
+  const source = readFileSync(fileURLToPath(new URL('../src/components/UnifiedMemoryManager.tsx', import.meta.url)), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function('require', 'exports', code)(require, exported);
+  const before = { document: globalThis.document, HTMLElement: globalThis.HTMLElement };
+  globalThis.HTMLElement = class HTMLElement {};
+  const listeners = new Map();
+  globalThis.document = { activeElement: null, addEventListener(type, handler) { listeners.set(type, handler); }, removeEventListener(type) { listeners.delete(type); } };
+  const props = { ...initialProps, onClose: () => closed++ };
+  function render() { cursor = 0; tree = exported.UnifiedMemoryManager(props); return tree; }
+  async function flush() {
+    // Drain chained host promises and effects without timers or a live desktop.
+    for (let pass = 0; pass < 8; pass++) {
+      render();
+      while (effects.length) effects.shift()();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+  }
+  function walk(root) {
+    if (!root || typeof root !== 'object') return [];
+    if (Array.isArray(root)) return root.flatMap(walk);
+    return [root, ...walk(root.props?.children)];
+  }
+  const nodes = () => walk(tree);
+  function text(root) {
+    if (root == null || typeof root === 'boolean') return '';
+    if (typeof root !== 'object') return String(root);
+    return Array.isArray(root) ? root.map(text).join('') : text(root.props?.children);
+  }
+  function button(label) {
+    const found = nodes().find(node => ['Button', 'button'].includes(node.type)
+      && (text(node) === label || node.props['aria-label'] === label
+        || walk(node.props.children).some(child => child.type === 'strong' && text(child) === label)
+        || (node.props.children?.[0] === label)));
+    assert.ok(found, `Missing button: ${label}`);
+    return found;
+  }
+  async function click(label) {
+    const target = button(label);
+    assert.ok(!target.props.disabled, `Disabled button: ${label}`);
+    target.props.onClick?.({ preventDefault() {}, stopPropagation() {} });
+    await flush();
+  }
+  async function change(label, value) {
+    const field = nodes().find(node => node.props?.['aria-label'] === label);
+    assert.ok(field, `Missing field: ${label}`);
+    field.props.onChange({ target: { value } });
+    await flush();
+  }
+  const reading = () => nodes().find(node => node.type === 'Markdown')?.props.source;
+  const rows = () => nodes().filter(node => String(node.props?.className).split(' ').includes('memory-manager-row'));
+  const close = () => {
+    for (const slot of slots) slot?.cleanup?.();
+    globalThis.document = before.document;
+    globalThis.HTMLElement = before.HTMLElement;
+  };
+  function focusDialog(dialog) { nodes().find(node => node.props.role === 'dialog').props.ref.current = dialog; }
+  function keydown(event) { listeners.get('keydown')?.(event); }
+  return { flush, nodes, text, button, click, change, reading, rows, calls, records, props, close, focusDialog, keydown, get closed() { return closed; } };
+}
+async function run(options, body) {
+  const h = harness(options);
+  try { await h.flush(); await body(h); } finally { h.close(); }
+}
+
+test('opening a library selects the first record in Markdown; explicit editing can be cancelled', () => run({}, async h => {
+  assert.equal(h.reading(), fixture().content);
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  await h.click('Rule one');
+  await h.click('Edit');
+  await h.change('Title', 'Unsaved title');
+  await h.change('Content', 'Unsaved body');
+  await h.click('Cancel');
+  assert.equal(h.reading(), fixture().content);
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  assert.equal(h.calls.some(call => call.action === 'update'), false);
+}));
+
+test('edit/save uses the revision contract and returns to stored Markdown', () => run({}, async h => {
+  await h.click('Rule one');
+  await h.click('Edit');
+  await h.change('Content', '## Updated\n\nMaintained rule.');
+  await h.click('Save');
+  assert.equal(h.calls.find(call => call.action === 'update').revision, 1);
+  assert.equal(h.reading(), '## Updated\n\nMaintained rule.');
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+}));
+
+test('failed update preserves the editable draft and exposes an error', () => run({ intercept: args => {
+  if (args.action === 'update') return Promise.reject(new Error('revision conflict'));
+} }, async h => {
+  await h.click('Rule one');
+  await h.click('Edit');
+  await h.change('Content', 'Retain this draft');
+  await h.click('Save');
+  assert.equal(h.nodes().find(node => node.type === 'Textarea').props.value, 'Retain this draft');
+  assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+}));
+
+test('ten-row pages cross the host response window without skipping records', () => run({ records: Array.from({ length: 61 }, (_, i) => fixture(String(i))) }, async h => {
+  assert.equal(h.rows().length, 10);
+  for (let page = 1; page <= 6; page++) {
+    await h.click('Next');
+    assert.ok(h.text(h.rows()[0]).startsWith(`Rule ${page * 10}`));
+    assert.equal(h.rows().length, page === 6 ? 1 : 10);
+  }
+  assert.ok(h.button('Next').props.disabled);
+  await h.click('Previous');
+  assert.ok(h.text(h.rows()[0]).startsWith('Rule 50'));
+}));
+
+test('scope, partition, source and search survive paging together', () => run({ records: Array.from({ length: 14 }, (_, i) => fixture(String(i))) }, async h => {
+  await h.click('Project memory');
+  await h.change('Partition', 'D:/sample');
+  await h.change('Source conversation', 'source-one');
+  await h.change('Search memories', 'Rule');
+  await h.click('Search');
+  await h.click('Next');
+  const call = h.calls.filter(call => call.action === 'list').at(-1);
+  assert.equal(call.scope, 'project');
+  assert.equal(call.scopeKey, 'D:/sample');
+  assert.equal(call.sourceSessionId, 'source-one');
+  assert.equal(call.query, 'Rule');
+  assert.equal(call.offset, 10);
+}));
+
+test('creation requires a partition, saves in that partition and opens the saved record', () => run({}, async h => {
+  await h.click('Project memory');
+  await h.click('Add memory');
+  assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  await h.change('Partition', 'D:/sample');
+  await h.click('Add memory');
+  await h.change('Title', 'New rule');
+  await h.change('Content', '## New\n\nProject rule.');
+  await h.click('Save');
+  const call = h.calls.find(call => call.action === 'save');
+  assert.equal(call.scope, 'project');
+  assert.equal(call.scopeKey, 'D:/sample');
+  assert.equal(h.reading(), '## New\n\nProject rule.');
+}));
+
+const candidate = (id, overrides = {}) => ({ ...fixture(id), status: 'pending', sessionId: 'source-one', ...overrides });
+for (const action of ['accept', 'reject']) {
+  test(`candidate deep link opens its requested record and supports ${action}`, () => run({
+    candidateId: 'target', candidates: [candidate('first'), candidate('target', { content: 'Requested candidate' })],
+  }, async h => {
+    assert.equal(h.reading(), 'Requested candidate');
+    assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+    await h.click(action === 'accept' ? 'Confirm and save' : 'Reject');
+    assert.equal(h.calls.find(call => call.action === action).id, 'target');
+    if (action === 'accept') assert.equal(h.reading(), 'Requested candidate');
+    else assert.ok(h.text(h.nodes().find(node => node.props.role === 'status')).includes('rejected'));
+  }));
+}
+
+test('an already processed candidate shows the existing notice', () => run({ candidateId: 'done', candidates: [candidate('done', { status: 'accepted' })] }, async h => {
+  assert.ok(h.nodes().some(node => node.props.role === 'status' && h.text(node).includes('already been processed')));
+  assert.equal(h.nodes().some(node => ['Button', 'button'].includes(node.type) && h.text(node) === 'Confirm and save'), false);
+}));
+
+test('delete requires confirmation and deleted records can be restored', () => run({}, async h => {
+  await h.click('Rule one');
+  await h.click('Delete');
+  assert.equal(h.calls.some(call => call.action === 'forget'), false);
+  await h.click('Confirm deletion');
+  const toggle = h.nodes().find(node => node.type === 'label' && h.text(node) === 'Show deleted').props.children[0];
+  toggle.props.onChange({ target: { checked: true } });
+  await h.flush();
+  await h.click('Rule one');
+  assert.equal(h.nodes().some(node => ['Button', 'button'].includes(node.type) && h.text(node) === 'Edit'), false);
+  await h.click('Restore');
+  assert.equal(h.calls.find(call => call.action === 'restore').revision, 2);
+  assert.equal(h.reading(), fixture().content);
+  h.button('Edit');
+}));
+
+test('audit has its own compact pages and back navigation returns to the list state', () => run({ entries: Array.from({ length: 12 }, (_, id) => ({ id, ts: 1, kind: 'memory_updated' })) }, async h => {
+  await h.click('Rule one');
+  assert.ok(h.nodes().some(node => String(node.props.className).includes('memory-manager-detail-open')));
+  await h.click('Back to memories');
+  assert.equal(h.nodes().some(node => String(node.props.className).includes('memory-manager-detail-open')), false);
+  await h.click('Audit');
+  assert.equal(h.nodes().filter(node => node.type === 'article').length, 10);
+  await h.click('Next');
+  assert.equal(h.nodes().filter(node => node.type === 'article').length, 2);
+}));
+
+test('a late initial list response cannot replace a new memory draft', async () => {
+  const response = deferred();
+  await run({ intercept: (args, respond) => args.action === 'list' ? response.promise.then(() => respond(args)) : undefined }, async h => {
+    await h.click('Add memory');
+    await h.change('Title', 'Draft while loading');
+    response.resolve();
+    await h.flush();
+    assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Title').props.value, 'Draft while loading');
+    assert.equal(h.nodes().some(node => ['Button', 'button'].includes(node.type) && h.text(node) === 'Edit'), false);
+  });
+});
+
+
+test('refresh keeps an unsaved create or failed edit draft', async () => {
+  await run({}, async h => {
+    await h.click('Add memory');
+    await h.change('Title', 'New unsaved title');
+    await h.change('Content', 'New unsaved body');
+    await h.click('Refresh');
+    assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Title')?.props.value, 'New unsaved title');
+    assert.equal(h.nodes().find(node => node.type === 'Textarea')?.props.value, 'New unsaved body');
+  });
+  await run({ intercept: args => args.action === 'update' ? Promise.reject(new Error('revision conflict')) : undefined }, async h => {
+    await h.click('Rule one');
+    await h.click('Edit');
+    await h.change('Content', 'Draft after conflict');
+    await h.click('Save');
+    await h.click('Refresh');
+    assert.equal(h.nodes().find(node => node.type === 'Textarea')?.props.value, 'Draft after conflict');
+  });
+});
+
+test('rejecting a candidate never arms actions for an unopened next candidate', () => run({
+  candidateId: 'first', candidates: [candidate('first'), candidate('next')],
+}, async h => {
+  await h.click('Reject');
+  assert.equal(h.nodes().some(node => ['Button', 'button'].includes(node.type) && h.text(node) === 'Reject'), false);
+  assert.equal(h.reading(), undefined);
+  await h.click('Rule next');
+  h.button('Reject');
+}));
+
+test('back cannot hide an active edit; explicit cancel returns to safe list navigation', () => run({}, async h => {
+  await h.click('Rule one');
+  await h.click('Edit');
+  await h.change('Content', 'Keep this open');
+  assert.equal(h.button('Back to memories').props.disabled, true);
+  assert.equal(h.nodes().find(node => node.type === 'Textarea').props.value, 'Keep this open');
+  await h.click('Cancel');
+  await h.click('Back to memories');
+  assert.equal(h.nodes().some(node => String(node.props.className).includes('memory-manager-detail-open')), false);
+}));
+
+
+test('Tab from the reading heading follows natural order while dialog boundaries wrap', () => run({}, async h => {
+  let focused;
+  const element = label => ({ getClientRects: () => [1], focus() { focused = label; } });
+  const first = element('first'), last = element('last'), heading = element('heading');
+  const inside = new Set([first, last, heading]);
+  h.focusDialog({ querySelectorAll: () => [first, last], contains: node => inside.has(node) });
+  function press(active, shiftKey = false) {
+    globalThis.document.activeElement = active;
+    let prevented = false;
+    h.keydown({ key: 'Tab', shiftKey, preventDefault() { prevented = true; } });
+    return prevented;
+  }
+  assert.equal(press(heading), false, 'programmatically focused heading stays in natural tab order');
+  assert.equal(press(last), true);
+  assert.equal(focused, 'first');
+  assert.equal(press(first, true), true);
+  assert.equal(focused, 'last');
+  assert.equal(press(element('outside')), true);
+  assert.equal(focused, 'first');
+}));

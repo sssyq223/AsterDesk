@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  memoryManager: en.memoryManager,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Partenaire de codage IA local",
