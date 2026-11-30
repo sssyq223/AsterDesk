@@ -202,8 +202,16 @@ test("secondary surfaces inside a column ride the same seed", () => {
 
   // The inner ramp has to keep its depth order: a hover fill must never be
   // lighter than the tile it sits on, or the row reads as raised.
+  // The inner ramp keeps its depth order, with one deliberate break: a selected
+  // row is the current item, so it lifts off the rail instead of sinking into
+  // it. The old order put active below inset, which on a light shell made the
+  // selected row the darkest block in the column — a recessed slot rather than
+  // a highlight.
   const l = (name) => Number(light.get(name));
-  assert.ok(l("--ds-shell-l-active-light") < l("--ds-shell-l-inset-light"));
+  assert.ok(
+    l("--ds-shell-l-active-light") > l("--ds-shell-l-rail-light"),
+    "a selected row must be lighter than the sidebar rail it sits on",
+  );
   assert.ok(l("--ds-shell-l-inset-light") < l("--ds-shell-l-quiet-light"));
   assert.ok(l("--ds-shell-l-quiet-light") < l("--ds-shell-l-under-light"));
   assert.ok(l("--ds-shell-l-under-light") < l("--ds-shell-l-surface-light"));

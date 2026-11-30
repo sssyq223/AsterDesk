@@ -369,7 +369,13 @@
   --ds-shell-l-under-light: 0.9702;
   --ds-shell-l-quiet-light: 0.9580;
   --ds-shell-l-inset-light: 0.9462;
-  --ds-shell-l-active-light: 0.9250;
+  /* A selected row lifts off the rail; it does not sink into it. The old 0.9250
+     sat below the rail (0.9401), so on a light shell the selected row read as a
+     recessed grey slot — the highest-contrast thing in the column — instead of
+     the current item. 0.9821 is the plane this app already uses for a raised
+     surface, and it clears the rail by the same kind of step the dark theme
+     uses in the opposite direction. */
+  --ds-shell-l-active-light: 0.9821;
   --ds-bg-primary: oklch(
    from var(--ds-shell-seed) var(--ds-shell-l-conv-light) var(--ds-shell-chroma) h
   );
