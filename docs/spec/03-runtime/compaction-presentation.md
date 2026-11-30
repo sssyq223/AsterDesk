@@ -27,12 +27,15 @@ model history. Existing checkpoints without these fields remain readable. A fork
 remaps completed display anchors, but starts with no unfinished operation.
 
 The renderer displays the start row immediately, then updates that exact row on
-failure, retry and success. It reserves one line at all widths, truncating text
-with an accessible full label. Completion enables the summary dialog. A folded
-turn still shows this row; no second compaction activity row is needed. Pending
-marks must not affect context token counts or completed generation totals.
-Late session/status snapshots cannot reopen a completed row, roll back attempts,
-or move the anchor. Message and compaction projections must paint together.
+failure, retry and success. While an assistant turn is running, the row remains
+visible when its duration disclosure is collapsed, alongside streamed text,
+tools and decisions. After the turn settles, the row follows the duration
+disclosure and is hidden when it is collapsed. The row reserves one line at all
+widths and truncates text with an accessible full label. Completion enables the
+summary dialog; no second compaction activity row is needed. Pending marks must
+not affect context token counts or completed generation totals. Late
+session/status snapshots cannot reopen a completed row, roll back attempts, or
+move the anchor. Message and compaction projections must paint together.
 
 Validation: `node scripts/e2e-compaction-presentation.mjs` uses the real event
 store, transcript tree, scroll hook, CSS and Electron with a fresh temporary
