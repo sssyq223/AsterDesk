@@ -8,7 +8,8 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
 
 - In light and dark themes, open task progress, changed-file, model, permission,
   and context-usage panels over dense transcript text. Verify a shared opaque
-  surface, visible edge, and near/ambient shadow separate each from the text.
+  surface (pure white in light mode), visible edge, and near/ambient shadow
+  separate each from the text.
   Preserve panel dimensions, placement, hover bridges, keyboard focus, and
   dismissal. Ordinary transcript cards and terminal task history stay flat.
 - Inspect the first model request in both Safe and Fast Agent profiles: task-start
@@ -64,6 +65,11 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   denied, running and child-agent results must not replace successful progress.
 - Complete every stage and settle the task; the composer card disappears and
   compact history remains expandable. Begin independent work with a new ID.
+- Start a second, independent task while the first remains unfinished. Verify
+  the replacement tool receipt contains the old task's cancelled snapshot before
+  the new active snapshot; the old task appears in terminal history, the new task
+  remains current, and reload/compaction keep the new ID without resurrecting the
+  replaced task.
 - Switch sessions and Plan/Goal modes; cards never leak across sessions, and
   progress tools cannot bypass mode restrictions or plan approval.
 - Queue a permission, question and Plan approval for the current session; each

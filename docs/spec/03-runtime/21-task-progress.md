@@ -48,14 +48,18 @@ snapshot. The runtime generates the task ID and timestamp.
 An unfinished task keeps its ID across later user turns, retries and explicit
 "continue" requests. An omitted ID reuses that task; a supplied stale ID is
 rejected. `newTask: true` explicitly starts independent work, requiring a reason
-when it replaces unfinished progress. Terminal tasks cannot be reopened using
-their old ID. A later independent task receives a new ID.
+when it replaces unfinished progress. In that case, the successful result
+atomically records the previous task as `cancelled` with that reason, followed
+by the new task snapshot. Terminal tasks cannot be reopened using their old ID;
+a later independent task receives a new ID.
 
 Each successful call returns a complete `kind: "task_progress", version: 1`
 snapshot, including `taskId`, `title`, `status`, `steps`, optional `reason`, and
-`updatedAt`. It travels through ordinary tool-result persistence. Assistant
-prose, tool arguments, partial/error/denied results and child-agent rows cannot
-replace the task state. A transcript without valid progress stays unchanged.
+`updatedAt`. A replacement result contains both validated snapshots as ordered
+text blocks in one ordinary tool result; consumers fold all blocks and use the
+last snapshot as current. Assistant prose, tool arguments, partial/error/denied
+results and child-agent rows cannot replace task state. A transcript without
+valid progress stays unchanged.
 
 ## Recovery and runtime state
 
@@ -117,11 +121,12 @@ Terminal history remains available inside the turn's collapsed process details,
 not as a separate row after the final answer. The process disclosure remains
 expandable when terminal progress is its only persisted detail. Expanding the
 history summary reveals a framed stage card; historical snapshots do not inherit
-today's running animation. The process header shows each task's latest accepted
-status and completed/total stage count, including zero completed stages at
-creation. It never displays a tool-call or receipt count. Repeated receipts for
-the same task replace its summary without increasing stage completion; multiple
-tasks keep separate summaries identified by their titles. Pending, invalid,
+today's running animation. The process header shows each task's latest
+completed/total stage count, including zero completed stages at creation. Task
+status remains in the expanded stage card instead of repeating in the header.
+It never displays a tool-call or receipt count. Repeated receipts for the same
+task replace its summary without increasing stage completion; multiple tasks
+keep separate summaries identified by their titles. Pending, invalid,
 failed, denied, and subagent receipts cannot replace accepted snapshots. Failed
 receipts retain their tool details. Terminal cards remain one per task.
 

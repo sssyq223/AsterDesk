@@ -51,7 +51,7 @@ function transport(agent: Agent, response: (context: Context, index: number) => 
 function snapshot(context: Context, id?: string) {
   const result = [...context.messages].reverse().find(message => message.role === "toolResult" && message.toolName === "UpdateProgress" && !message.isError && (!id || message.toolCallId === id));
   if (!result || result.role !== "toolResult") throw new Error("Missing successful progress result");
-  const block = result.content.find(part => part.type === "text");
+  const block = result.content.filter(part => part.type === "text").at(-1);
   const parsed = parseTaskProgressSnapshot(block?.type === "text" ? block.text : undefined);
   if (!parsed) throw new Error("Invalid progress JSON");
   return parsed;
@@ -166,6 +166,39 @@ describe("runtime-owned task progress", () => {
       expect(requests[2].messages.find(message => message.role === "toolResult" && message.toolCallId === "reopen")).toMatchObject({ isError: true });
       expect(snapshot(requests[3]).taskId).not.toBe(snapshot(requests[1]).taskId);
       expect(latestTaskProgress([...persisted.rows.values()])?.status).toBe("active");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("terminalizes the replaced task and persists the new task in one receipt", async () => {
+    const persisted = persistedRows();
+    const { runtime, agent } = setup({ onEvent: persisted.onEvent });
+    const firstRequests = transport(agent, (_context, index) => index === 0 ? call("create", initial) : text());
+    try {
+      await runtime.prompt("Implement the first multi-step task.");
+      const previous = latestTaskProgress([...persisted.rows.values()]);
+      expect(previous).toMatchObject({ status: "active", title: initial.title });
+
+      const nextRequests = transport(agent, (_context, index) => index === 0
+        ? call("replace", {
+            newTask: true, reason: "User switched to an independent request",
+            title: "Independent request", steps: initial.steps,
+          })
+        : text("The independent request is underway."));
+      await runtime.prompt("Start an unrelated task.");
+
+      const result = nextRequests[1].messages.find(message =>
+        message.role === "toolResult" && message.toolCallId === "replace");
+      expect(result?.role).toBe("toolResult");
+      if (!result || result.role !== "toolResult") throw new Error("Missing replacement receipt");
+      const snapshots = result.content.flatMap(part => part.type === "text"
+        ? [parseTaskProgressSnapshot(part.text)]
+        : []).filter((value): value is TaskProgressSnapshot => value !== null);
+      expect(snapshots).toHaveLength(2);
+      expect(snapshots[0]).toMatchObject({ taskId: previous!.taskId, status: "cancelled", reason: "User switched to an independent request" });
+      expect(snapshots[1]).toMatchObject({ status: "active", title: "Independent request" });
+      expect(snapshots[1].taskId).not.toBe(previous!.taskId);
+      expect(latestTaskProgress([...persisted.rows.values()])).toEqual(snapshots[1]);
+      expect(runtimeTaskProgress([], [...persisted.rows.values()])).toEqual(snapshots[1]);
     } finally { await runtime.dispose(); }
   });
 

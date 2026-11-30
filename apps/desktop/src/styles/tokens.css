@@ -272,7 +272,7 @@
   --ds-bg-dock-raised: #ffffff;
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
-  --ds-bg-popover: color-mix(in oklab, var(--ds-bg-elevated-opaque) 98%, var(--ds-text-primary));
+  --ds-bg-popover: #ffffff;
   --ds-border-popover: color-mix(in oklab, var(--ds-text-primary) 15%, transparent);
   --ds-bg-hover: #edf2f6;
   --ds-bg-active: #e1e7ed;

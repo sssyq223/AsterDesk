@@ -1,4 +1,4 @@
-import { latestTaskProgress, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot, type UiMessage } from "@asterdesk/shared";
+import { latestTaskProgress, parseTaskProgressSnapshots, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot, type UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import type { AgentTurnResult } from "../../../stores/app-state";
 
@@ -66,9 +66,10 @@ export function taskProgressSnapshots(parts: readonly AssistantTurnPart[]): Task
 function latestProgressByTask(messages: readonly UiMessage[]) {
   const latest = new Map<string, { snapshot: TaskProgressSnapshot; messageId: string }>();
   for (const message of messages) {
-    if (!isProgressTool(message)) continue;
-    const snapshot = latestTaskProgress([message]);
-    if (snapshot) latest.set(snapshot.taskId, { snapshot, messageId: message.id });
+    if (!isProgressTool(message) || !latestTaskProgress([message])) continue;
+    for (const snapshot of parseTaskProgressSnapshots(message.toolResult)) {
+      latest.set(snapshot.taskId, { snapshot, messageId: message.id });
+    }
   }
   return [...latest.values()];
 }

@@ -65,6 +65,24 @@ test("terminal history folds repeated updates and keeps task identity across tur
   assert.deepEqual(withoutProgressTools([{ kind: "activity", items: [{ kind: "tool", message: receipt(first) }] }]), []);
 });
 
+test("a replacement receipt preserves the cancelled task in history and the new task as current", () => {
+  const previous = initial();
+  const cancelled = { ...previous, status: "cancelled", reason: "User switched to independent work",
+    updatedAt: "2026-11-29T10:01:00Z" };
+  const next = applyTaskProgressUpdate(previous, {
+    newTask: true, reason: cancelled.reason, title: "Independent request", steps: previous.steps,
+  }, { taskId: "task-b", updatedAt: cancelled.updatedAt });
+  const replacement = receipt(next, { id: "replacement", toolResult: { content: [
+    { type: "text", text: JSON.stringify(cancelled) },
+    { type: "text", text: JSON.stringify(next) },
+  ], details: {} } });
+  const parts = [{ kind: "activity", items: [{ kind: "tool", message: replacement }] }];
+
+  assert.deepEqual(taskProgressSnapshots(parts), [cancelled, next]);
+  assert.deepEqual(terminalProgressHistory([replacement]).map(item => item.snapshot), [cancelled]);
+  assert.equal(latestTaskProgress([replacement]).taskId, next.taskId);
+});
+
 test("progress summaries use latest task snapshots and preserve inspectable failures", () => {
   const first = initial();
   const completed = { ...first, status: "completed", steps: first.steps.map(step => ({ ...step, status: "completed" })) };
@@ -168,7 +186,7 @@ function Fixture() {
   for (const theme of ['dark', 'light']) {
     document.documentElement.setAttribute('data-theme', theme);
     check(panelStyle.borderRadius === queueStyle.borderRadius, theme + ' hover card preserves its radius');
-    check(panelStyle.backgroundColor !== queueStyle.backgroundColor && panelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', theme + ' hover card has an opaque surface distinct from ordinary cards');
+    check(theme === 'light' ? panelStyle.backgroundColor === 'rgb(255, 255, 255)' : panelStyle.backgroundColor !== queueStyle.backgroundColor && panelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', theme + ' hover card uses a pure white light surface or a raised dark surface');
     check(panelStyle.boxShadow !== queueStyle.boxShadow && panelStyle.boxShadow.includes('inset') && panelStyle.boxShadow.split(/,(?![^()]*[)])/).length === 3, theme + ' hover card combines an inset edge with near and ambient shadows');
   }
   if (originalTheme === null) document.documentElement.removeAttribute('data-theme');

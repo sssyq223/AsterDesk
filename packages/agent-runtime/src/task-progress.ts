@@ -3,6 +3,7 @@ import {
   TASK_PROGRESS_TOOL_NAME,
   applyTaskProgressUpdate,
   parseTaskProgressSnapshot,
+  parseTaskProgressSnapshots,
   latestTaskProgress,
   type ContextCompactionRecord,
   type UiMessage,
@@ -40,8 +41,8 @@ export function runtimeTaskProgress(
     if (importedIds.has(entries[index].id)) continue;
     const message = entries[index].message;
     if (message.role !== "toolResult" || message.toolName !== TASK_PROGRESS_TOOL_NAME || message.isError) continue;
-    const text = message.content.filter(part => part.type === "text").map(part => part.text).join("\n");
-    const snapshot = parseTaskProgressSnapshot(text);
+    const snapshots = parseTaskProgressSnapshots({ content: message.content });
+    const snapshot = snapshots.at(-1);
     if (snapshot) return snapshot;
   }
   return latestTaskProgress(history.filter(message => message.toolName === TASK_PROGRESS_TOOL_NAME).map(message => {
@@ -80,10 +81,19 @@ export function buildTaskProgressTool(
     execute: async (_toolCallId, input, signal) => {
       if (!allowed()) throw new Error("UpdateProgress is available only to the root Agent in Agent mode.");
       if (signal?.aborted) throw new Error("UpdateProgress was aborted.");
-      const snapshot = applyTaskProgressUpdate(runtimeTaskProgress(entries(), history(), checkpoint()), input, {
-        taskId: randomUUID(), updatedAt: new Date().toISOString(),
-      });
-      return { content: [{ type: "text", text: JSON.stringify(snapshot) }], details: {} };
+      const previous = runtimeTaskProgress(entries(), history(), checkpoint());
+      const updatedAt = new Date().toISOString();
+      const snapshot = applyTaskProgressUpdate(previous, input, { taskId: randomUUID(), updatedAt });
+      const snapshots = previous && previous.status !== "completed" && previous.status !== "cancelled"
+        && typeof input === "object" && input !== null && "newTask" in input && input.newTask === true
+        ? [
+            applyTaskProgressUpdate(previous, {
+              taskId: previous.taskId, status: "cancelled", reason: snapshot.reason,
+            }, { taskId: previous.taskId, updatedAt }),
+            snapshot,
+          ]
+        : [snapshot];
+      return { content: snapshots.map(item => ({ type: "text" as const, text: JSON.stringify(item) })), details: {} };
     },
   };
 }

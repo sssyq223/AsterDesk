@@ -413,44 +413,44 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }] }, ...extra,
     });
     const progressRows = [row("progress-user", "user", "repair feature")];
-    const assertProgressHeader = (state, completed, total = 3) => {
+    const assertProgressHeader = (completed, total = 3) => {
       const header = processHeader(renderBatch(progressRows, true));
-      assert.ok(header.includes(state + " · 已完成 " + completed + "/" + total + " 个阶段"), header);
+      assert.ok(header.includes("已完成 " + completed + "/" + total + " 个阶段"), header);
       assert.doesNotMatch(header, /已更新任务进度|×\d/);
       assert.equal((header.match(/个阶段/g) ?? []).length, 1);
     };
     progressRows.push(liveReceipt("created"));
-    assertProgressHeader("进行中", 0);
+    assertProgressHeader(0);
     progressRows.push(liveReceipt("same-progress-again"));
-    assertProgressHeader("进行中", 0);
+    assertProgressHeader(0);
     const nextTask = { ...freshTask, updatedAt: new Date(start + 1000).toISOString(),
       steps: freshTask.steps.map((step, index) => ({ ...step, status: index === 0 ? "completed" : index === 1 ? "in_progress" : "pending" })),
     };
     progressRows.push(liveReceipt("advanced", nextTask));
-    assertProgressHeader("进行中", 1);
+    assertProgressHeader(1);
     progressRows.push(liveReceipt("failed-update", freshTask, { toolStatus: "error", isError: true }));
     progressRows.push(liveReceipt("child-update", freshTask, { parentToolCallId: "delegate" }));
-    assertProgressHeader("进行中", 1);
+    assertProgressHeader(1);
     progressRows.push(liveReceipt("blocked-update", { ...nextTask, status: "blocked", reason: "Needs input",
       steps: nextTask.steps.map(step => step.status === "in_progress" ? { ...step, status: "blocked" } : step),
     }));
-    assertProgressHeader("受阻", 1);
+    assertProgressHeader(1);
     progressRows.push(liveReceipt("cancelled-update", { ...nextTask, status: "cancelled", reason: "Scope changed" }));
-    assertProgressHeader("已取消", 1);
+    assertProgressHeader(1);
     const secondTask = { ...freshTask, taskId: "second-task", title: "Second task" };
     const multiple = processHeader(renderBatch([row("multi-user", "user", "two tasks"),
       liveReceipt("first-task", nextTask), liveReceipt("second-task", secondTask),
       liveReceipt("second-task-repeat", secondTask)], true));
-    assert.match(multiple, /Repair feature: 进行中 · 已完成 1\/3 个阶段/);
-    assert.match(multiple, /Second task: 进行中 · 已完成 0\/3 个阶段/);
+    assert.match(multiple, /Repair feature: 已完成 1\/3 个阶段/);
+    assert.match(multiple, /Second task: 已完成 0\/3 个阶段/);
     assert.equal((multiple.match(/个阶段/g) ?? []).length, 2);
     const { en } = await import("../../../packages/i18n/src/locales/en/index.ts");
     i18n.addResourceBundle("en", "translation", en);
     await i18n.changeLanguage("en");
     const englishHeader = processHeader(renderBatch([row("english-user", "user", "repair"),
       liveReceipt("english-start"), liveReceipt("english-repeat")], true));
-    assert.match(englishHeader, /In progress · 0 of 3 stages completed/);
-    assert.doesNotMatch(englishHeader, /Updated task progress|×\d/);
+    assert.match(englishHeader, /0 of 3 stages completed/);
+    assert.doesNotMatch(englishHeader, /In progress|Updated task progress|×\d/);
     await i18n.changeLanguage("zh-CN");
     for (const status of ["completed", "cancelled"]) {
       const taskSnapshot = {
@@ -482,9 +482,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
           assert.ok(processHtml?.includes('class="task-progress-history"'), "terminal progress stays inside the process disclosure");
           assert.match(processHeader(taskHistoryHtml), new RegExp(`aria-expanded="${open}"`));
           const taskHeader = processHeader(taskHistoryHtml);
-          assert.ok(taskHeader.includes((status === "completed" ? "已完成" : "已取消") + " · 已完成 " + (status === "completed" ? 1 : 0) + "/1 个阶段"), taskHeader);
+          assert.ok(taskHeader.includes("已完成 " + (status === "completed" ? 1 : 0) + "/1 个阶段"), taskHeader);
           assert.equal((taskHeader.match(/个阶段/g) ?? []).length, 1);
-          assert.doesNotMatch(taskHeader, /已更新任务进度|×\d/);
+          assert.doesNotMatch(taskHeader, /进行中|已取消|受阻|已更新任务进度|×\d/);
           const historySlot = processHtml.match(/<div class="turn-process-step"([^>]*)><details[^>]*class="task-progress-history"/);
           assert.ok(historySlot, "task history owns a process slot");
           if (open) assert.doesNotMatch(historySlot[1], /\bhidden\b|\binert\b/);

@@ -78,6 +78,20 @@ export function parseTaskProgressSnapshot(value: unknown): TaskProgressSnapshot 
     return null;
   }
 }
+/** Parse every validated progress snapshot in a successful tool result, preserving receipt order. */
+export function parseTaskProgressSnapshots(value: unknown): TaskProgressSnapshot[] {
+  if (!record(value)) {
+    const snapshot = parseTaskProgressSnapshot(value);
+    return snapshot ? [snapshot] : [];
+  }
+  const details = parseTaskProgressSnapshot(value.details);
+  if (details) return [details];
+  const direct = parseTaskProgressSnapshot(value);
+  if (direct) return [direct];
+  if (!Array.isArray(value.content)) return [];
+  return value.content.flatMap((part): TaskProgressSnapshot[] =>
+    record(part) && part.type === "text" ? parseTaskProgressSnapshots(part.text) : []);
+}
 
 /** Fold ordered, successfully persisted tool results; calls and failed/partial results are not state. */
 export function latestTaskProgress(messages: readonly UiMessage[]): TaskProgressSnapshot | null {
@@ -86,18 +100,7 @@ export function latestTaskProgress(messages: readonly UiMessage[]): TaskProgress
     if (message.role !== "tool" || message.toolName !== TASK_PROGRESS_TOOL_NAME
       || message.toolStatus !== "success" || message.isError || message.parentToolCallId
       || message.status === "error" || message.status === "aborted" || message.status === "streaming") continue;
-    const result = message.toolResult;
-    let snapshot = parseTaskProgressSnapshot(result);
-    if (record(result)) {
-      snapshot = parseTaskProgressSnapshot(result.details) ?? snapshot;
-      if (!snapshot && Array.isArray(result.content)) {
-        for (const block of result.content) {
-          if (!record(block) || block.type !== "text") continue;
-          snapshot = parseTaskProgressSnapshot(block.text);
-          if (snapshot) break;
-        }
-      }
-    }
+    const snapshot = parseTaskProgressSnapshots(message.toolResult).at(-1);
     if (snapshot) latest = snapshot;
   }
   return latest;

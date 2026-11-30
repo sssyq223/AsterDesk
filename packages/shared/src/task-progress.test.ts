@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UiMessage } from "./types/messages.js";
-import { applyTaskProgressUpdate, latestTaskProgress, parseTaskProgressSnapshot, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
+import { applyTaskProgressUpdate, latestTaskProgress, parseTaskProgressSnapshot, parseTaskProgressSnapshots, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
 
 const context = { taskId: "task-1", updatedAt: "2026-11-29T08:00:00.000Z" };
 const steps = [
@@ -66,6 +66,28 @@ describe("task progress contract", () => {
     const cancelled = applyTaskProgressUpdate(start(), { status: "cancelled", reason: "User abandoned task" }, context);
     expect(() => applyTaskProgressUpdate(cancelled, { taskId: cancelled.taskId, status: "active" }, context)).toThrow(/finished/);
     expect(applyTaskProgressUpdate(cancelled, { title: "New task", steps }, { ...context, taskId: "task-2" }).taskId).toBe("task-2");
+  });
+  it("folds ordered replacement snapshots and preserves legacy details receipts", () => {
+    const previous = start();
+    const cancelled: TaskProgressSnapshot = {
+      ...previous, status: "cancelled", reason: "User switched to independent work",
+      updatedAt: "2026-11-29T08:01:00.000Z",
+    };
+    const next = applyTaskProgressUpdate(previous, {
+      newTask: true, reason: "User switched to independent work", title: "New request", steps,
+    }, { taskId: "task-2", updatedAt: "2026-11-29T08:01:00.000Z" });
+    const message = result(next, {
+      toolResult: { content: [
+        { type: "text", text: JSON.stringify(cancelled) },
+        { type: "text", text: JSON.stringify(next) },
+      ], details: {} },
+    });
+
+    expect(parseTaskProgressSnapshots(message.toolResult)).toEqual([cancelled, next]);
+    expect(latestTaskProgress([message])).toEqual(next);
+    const legacy = result(next, { toolResult: { details: next } });
+    expect(parseTaskProgressSnapshots(legacy.toolResult)).toEqual([next]);
+    expect(latestTaskProgress([legacy])).toEqual(next);
   });
   it("validates snapshots from disk, including version, timestamps and limits", () => {
     const valid = start();

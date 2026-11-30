@@ -105,13 +105,11 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
   const progressUpdates = taskProgress.map(snapshot => {
-    const state = t(`chat.taskProgress.${snapshot.status}`);
     const completed = t("chat.taskProgress.completedCount", {
       completed: snapshot.steps.filter(step => step.status === "completed").length,
       total: snapshot.steps.length,
     });
-    const summary = `${state} · ${completed}`;
-    return taskProgress.length > 1 ? `${snapshot.title}: ${summary}` : summary;
+    return taskProgress.length > 1 ? `${snapshot.title}: ${completed}` : completed;
   }).join(" · ") || undefined;
   const detail = [steps, progressUpdates].filter(Boolean).join(" · ") || undefined;
   const terminalStatus = status === "failed"

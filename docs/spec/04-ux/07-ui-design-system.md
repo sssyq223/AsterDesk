@@ -481,8 +481,9 @@ Light theme: minimal shadows where layering is insufficient; floating panels use
 
 Task progress, changed-file, model, permission, and context-usage floating panels
 share `--ds-bg-popover`, `--ds-border-popover`, and `--ds-shadow-popover`.
-The background is opaque with a slight tonal separation from the page; the
-shadow combines a near edge with a wider ambient lift in both themes. Preserve
+The background is opaque: pure white (`#ffffff`) in light mode and slightly
+raised in dark mode. The shadow combines a near edge with a wider ambient lift
+in both themes. Preserve
 each panel's geometry, hover bridge, focus behavior, and animation. Ordinary
 transcript cards, terminal task history, and modal dialogs keep their existing
 surface tokens. Shared chat UI consumers without popover tokens fall back to
