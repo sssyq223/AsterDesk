@@ -7349,15 +7349,17 @@ on the required platform, retain its status and identify validation still needed
      between batches.
 - **Expected**:
   - Every description carries its parameters and the real limit numbers.
-  - No single tool result exceeds its budget: 128 KB for Read/Glob/Grep, 96 KB
-    for Bash. Read reports `offset`, `lineCount`, `fileBytes`, and a next-offset
-    `notice`; the second read continues without overlap; `totalLines` is always
-    reported from the first read so the model knows the file scale upfront. A
+  - No single tool result exceeds its budget: 48 KB for Read, 128 KB for
+    Glob/Grep, 96 KB for Bash. Read reports `offset`, `lineCount`, `fileBytes`,
+    `lineBytes`, and a next-offset `notice`; the second read continues without
+    overlap; `totalLines` is always reported from the first read so the model
+    knows the file scale upfront. A
     filled default or requested window reports `truncated: false` even when the
     file continues.
   - No file size is ever refused. Lines from the bundle and the `.map` arrive
     clipped at 16,384 chars and the clip count appears in `notice`, so one line
-    cannot consume the result.
+    cannot consume the result; a record-shaped 2–12KB line is clipped at the
+    window's `lineBytes` share for the same reason.
   - An explicit `path` reaches into the ignored tree; without it the same search
     returns nothing from there. `include`, `outputMode`, and `headLimit` each
     shrink the payload, and results order newest-modified first. When `rg` is

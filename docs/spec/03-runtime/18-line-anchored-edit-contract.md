@@ -129,10 +129,13 @@ A line joins `seen_lines` only when the producer emitted it **in full**:
 - `Read` records every line it returned, **excluding** lines clipped at
   `MAX_LINE_CHARS` (16,384). A clipped line was not displayed; its tail is exactly
   where a blind edit does damage.
-- `Grep` in `content` mode records only its matched lines. `filesWithMatches`
-  and `count` modes record nothing and mint a tag with `seen_lines` empty, which
-  is not the same as `None`: the tag is usable for version checking, and every
-  anchor will be rejected until something displays the lines.
+- `Grep` in `content` mode records only its matched lines, **excluding** any hit
+  whose text was clipped at `MAX_LINE_CHARS` (such a hit carries
+  `clipped: true`): the tail of that line was never displayed, so it is not an
+  edit source. `filesWithMatches` and `count` modes record nothing and mint a tag
+  with `seen_lines` empty, which is not the same as `None`: the tag is usable for
+  version checking, and every anchor will be rejected until something displays
+  the lines.
 - `Write` and a successful `Edit` record the post-write content with **all**
   lines seen: the session authored them.
 
