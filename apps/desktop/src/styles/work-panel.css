@@ -348,9 +348,20 @@
   flex: 0 0 auto;
 }
 
-.work-panel-tab:hover,
+/* Hover is a neutral wash rather than the theme's cool `--ds-bg-hover`: on a
+   paper dock that token is a blue-grey, so every hovered tab became a blue
+   pill. Ink mixed here stays the same relation in both themes. */
+.work-panel-tab:hover {
+  background: color-mix(in oklab, var(--ds-text-primary) 6%, transparent);
+  color: var(--ds-text-primary);
+}
+
+/* The selected tab lifts onto the raised surface (white in light, gray-750 in
+   dark) so the header stays the plate and the tab is the thing resting on it.
+   Filling the active tab with the strip colour inverted that relation and left
+   a grey-blue chip pressed into a white bar. */
 .work-panel-tab.active {
-  background: var(--ds-bg-hover);
+  background: var(--ds-bg-elevated-opaque);
   color: var(--ds-text-primary);
 }
 
@@ -1274,7 +1285,7 @@
 .work-panel-body {
   min-width: 0;
   overflow: hidden;
-  background: var(--ds-bg-app);
+  background: var(--ds-bg-dock);
 }
 
 .work-panel-tabpane:not(.is-hidden) {
@@ -1282,10 +1293,16 @@
   overflow: hidden;
 }
 
-/* Distinguish the AI-connected target from the user-selected browser tab. */
-/* Distinguish the AI-connected target from the user-selected browser tab. */
+/* Distinguish the AI-connected target from the user-selected browser tab.
+   `--ds-text-link` is injected from the appearance accent
+   (`packages/shared/src/appearance-colors.ts`), so the marker follows the
+   user's own colour; its fallback was the literal browser blue `#5186d8`,
+   which is a whole other product's blue if the token is ever unset. Falling
+   back to the theme accent keeps the marker inside the design system (D419).
+   The 2px underline is the only "blue" left on a tab, and it is a horizontal
+   mark under the label, not chrome. */
 .work-panel-tab.is-agent-connected {
-  box-shadow: inset 0 -2px 0 var(--ds-text-link, #5186d8);
+  box-shadow: inset 0 -2px 0 var(--ds-text-link, var(--ds-accent));
 }
 .work-panel-tab-ai {
   flex: 0 0 auto;
@@ -1295,6 +1312,6 @@
   font-size: var(--text-browser-badge);
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-browser-badge);
-  color: var(--ds-text-link, #5186d8);
+  color: var(--ds-text-link, var(--ds-accent));
   background: color-mix(in srgb, currentColor 12%, transparent);
 }

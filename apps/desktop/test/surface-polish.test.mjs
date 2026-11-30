@@ -10,7 +10,12 @@ test("work panel uses a quiet light-theme inset surface", () => {
   // `:root[data-theme="light"]` override, so a contributed theme can move them
   // (D418). A literal here would put the dock out of every theme's reach.
   assert.match(styles, /--ds-bg-dock:\s*#f4f7fa/);
-  assert.match(styles, /--ds-bg-dock-raised:\s*#ffffff/);
+  // The raised strips follow the dock tone in both themes. A literal #ffffff
+  // here put the header, the browser chrome strip and the file viewer header a
+  // step BRIGHTER than the column under them, which read as a white bar on a
+  // grey plate rather than one dock surface.
+  assert.match(styles, /--ds-bg-dock-raised:\s*var\(--ds-bg-dock\)/);
+  assert.doesNotMatch(styles, /--ds-bg-dock-raised:\s*#ffffff/);
   assert.match(styles, /\.work-panel\s*\{[\s\S]*?background:\s*var\(--ds-bg-dock\)/);
   assert.match(
     styles,
@@ -24,6 +29,32 @@ test("work panel uses a quiet light-theme inset surface", () => {
   assert.match(
     styles,
     /\.work-panel-launcher-row:hover\s*\{[\s\S]*?background:\s*var\(--ds-bg-hover\)/,
+  );
+  // The selected tab lifts onto the raised surface; the strip stays the plate.
+  // Filling `.active` with the strip colour inverted the pair and left a
+  // blue-grey chip pressed into the header.
+  assert.match(
+    styles,
+    /\.work-panel-tab\.active\s*\{[\s\S]*?background:\s*var\(--ds-bg-elevated-opaque\)/,
+  );
+  assert.doesNotMatch(
+    styles,
+    /\.work-panel-tab:hover,\n\.work-panel-tab\.active\s*\{/,
+  );
+  // `--ds-text-link` is the appearance accent and defaults to a browser blue.
+  // The marker may keep following it, but an unset token must fall back into
+  // the design system rather than to a hardcoded `#5186d8`.
+  assert.doesNotMatch(styles, /--ds-text-link, #5186d8/);
+  assert.match(
+    styles,
+    /\.work-panel-tab\.is-agent-connected\s*\{[\s\S]*?var\(--ds-text-link, var\(--ds-accent\)\)/,
+  );
+  // `.work-panel-body` painted `var(--ds-bg-app)`, a token no stylesheet and no
+  // runtime injector defines, so the declaration resolved to nothing and the
+  // body surface was a hole that happened to show the dock behind it.
+  assert.match(
+    styles,
+    /\.work-panel-body\s*\{[\s\S]*?background:\s*var\(--ds-bg-dock\)/,
   );
 });
 

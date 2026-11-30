@@ -61,9 +61,15 @@
    * The dock column and its raised header/chrome strips carry their own tokens
    * so a contributed theme can move them: before D419 the light values were
    * literals in work-panel.css, which no theme could reach.
+   *
+   * The raised strips follow `--ds-bg-dock` in both themes. `transparent` here
+   * and a literal `#ffffff` in the light block split the two themes apart: the
+   * dark dock quietly showed its own tone behind the header while the light
+   * dock painted a brighter strip on top of itself. The lift belongs to the
+   * active tab (`.work-panel-tab.active`), not to the strip.
    */
   --ds-bg-dock: var(--ds-bg-secondary);
-  --ds-bg-dock-raised: transparent;
+  --ds-bg-dock-raised: var(--ds-bg-dock);
   --ds-bg-elevated: color-mix(in oklab, var(--gray-800) 96%, transparent);
   --ds-bg-elevated-opaque: var(--gray-750);
   --ds-bg-hover: color-mix(in oklab, var(--gray-0) 6%, transparent);
@@ -277,7 +283,14 @@
   --ds-bg-under: #f5f7fa;
   /* Quiet paper layers remain light, but no longer dissolve into the page. */
   --ds-bg-dock: #f4f7fa;
-  --ds-bg-dock-raised: #ffffff;
+  /*
+   * Same rule as the root: the strips take the light dock tone. A literal
+   * `#ffffff` here painted the header, the browser chrome strip and the file
+   * viewer header a step BRIGHTER than the column under them, so the dock read
+   * as a white bar dropped on a grey plate, and that pure-white edge against
+   * the cool paper tint is what made the whole column look blue.
+   */
+  --ds-bg-dock-raised: var(--ds-bg-dock);
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
   --ds-bg-hover: #edf2f6;
