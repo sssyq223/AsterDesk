@@ -556,7 +556,7 @@
 
 ## 2026-07-28 — 工作面板/设置光表面抛光
 
-- 轻型工作面板使用安静的 `#fafafa` 插入列，带有白色标题带，因此它与白色聊天纸分开，没有厚重的边框。
+- 轻型工作面板使用安静的 `#fafafa` 插入列，带有白色标题带，因此它与白色聊天纸分开，没有厚重的边框。*（停靠列现为 `#f4f7fa`–`#212121`，列内各条都别名到它；见 D603。）*
 - 浏览器 URL、通用字段控件、快捷键键帽、分段轨道和切换旋钮接收浅色主题表面和与设置药丸对齐的对焦环。
 - 文件树、差异标头、调整大小手柄和目标过滤器可通过共享运动令牌轻松悬停填充。
 - 浅色对话稀松布软化至 28% 墨水，因此升高的白色对话保持可读性。
@@ -4133,7 +4133,7 @@ that amendment are retired by ADR 0268; the upstream work-panel lifecycle stays.
 
 - 工作面板列及其内部条目栏的表面色改由 `--ds-bg-dock` 与 `--ds-bg-dock-raised`
   提供。浅色下为 `#fafafa` 与 `#ffffff`；深色下为 `var(--ds-bg-secondary)` 与
-  `transparent`，与改动前基础规则解析出的值完全一致。
+  `transparent`，与改动前基础规则解析出的值完全一致。*（D603 后来把条目栏在两套主题里都别名到 dock 色调，浅色 dock 也改为 `#f4f7fa`；本条固定下来的是标记，不是具体取值。）*
 - `work-panel.css` 里原有 6 处 `:root[data-theme="light"]` 字面量，既抬高特异度压过
   基础规则、又不读变量，导致整列在任何插件主题下都保持宿主底色。这些覆写已删除。
 - 设计系统的表面层级表现在登记了这两个标记，§6.4 也写下了它们要维护的规则：外壳绘制的
@@ -4582,3 +4582,11 @@ that amendment are retired by ADR 0268; the upstream work-panel lifecycle stays.
 - 决策 D602 修订 D352 / ADR 0166，不动 D328 的空闲契约：父级在委托仍在运行时停止调用工具，运行时仍保持持久回合打开，并在同一回合里把报告交回。改变的只是停止路径——用户 Stop 会中止被取消回合正在运行的委托，而不是把它们留到后续回合，与 `TaskStop`、运行时销毁和父级终态错误（D352 / ADR 0189）的行为一致。
 - 既然 Stop 之后没有幸存者，运行时也就不再自行开启无人请求的回合：`wakeParentForUnclaimedReport`、`deliverUnclaimedReports`、`beginWakeTurn`、`endWakeTurn`、`undeliveredDelegations` 与 `pendingDelegationWake` 全部删除，sidecar 的反向 RPC 白名单也不再需要为自建回合保留 `session.beginTurn` / `session.endTurn`。Stop 之前已经结算的报告仍可用 `TaskWait` 按 id 重读；回合结束后不再有报告的自动投递。
 - 某个回合若为了委托而扣住了运行结束帧，现在会在被停止时把这些帧补齐，因此 Stop 真的会在界面上结束该回合，而不是留下一个没人能关掉的计时器。仅运行时：不改 IPC、存储、宿主协议、权限或持久化数据。见 ADR 0166、`03-runtime/02-agent-runtime.md` §5f、`03-runtime/08-error-codes.md`（`AGENT_BUSY`）、`03-runtime/10-session-state-machine.md` §3、`04-ux/08-component-spec.md` §4.3 与 E2E-155。
+
+## 2026-11-30 —— 每一列一个纸面色调；侧栏发丝线是唯一的描边（D603）
+
+- 决策 D603 对 D297 做外壳列上的定向修订：一列从外缘到表头条、标签条、以及它承载的任何页面，只用一个纸面色调，任何内层色带都不能读成分隔线。`--ds-bg-dock-raised` 现在在深浅两套主题里都别名 `--ds-bg-dock`，不再深色取 `transparent`、浅色取字面量 `#ffffff`；把表面抬起来重新是 active 标签的职责，不是条带的。
+- dock 在工作面板里的插件页面就是面板本身，不是窗口：它通过 `:root[data-pi-plugin-panel-shape="view"]` 取 dock 纸面，而同一份文档在独立窗口里打开时仍保持窗口色调。浏览器页同时去掉 URL 行下方的 1px 描边——那是面板内最后一条 in-flow 描边。
+- D297 保留唯一例外，也是设计系统允许的唯一一条 in-flow 描边：侧栏右缘 1px `--ds-border-default` 伪元素。它是覆盖层，不改变盒模型；存在的理由是抬起来的侧栏（深色 `#212121`、浅色 `#e8edf2`）与页面足够接近，窄宽度下仅靠色调差就分辨不出来。其它 in-flow 表面仍靠色调取得边界。
+- `var(--ds-bg-app)` 这种声明会在计算值阶段失效，用它写的规则等于什么都不画——`.work-panel-body` 就是其中一例，现在和这一列其它部分一样解析为 `--ds-bg-dock`。
+- 仅涉及渲染器与内置插件表面：不改 IPC、存储、宿主协议、权限或持久化数据。见 `04-ux/07-ui-design-system.md` §6.4、`test/work-panel-surface-parity.test.mjs` 与 `test/macos-sidebar-vibrancy.test.mjs`。

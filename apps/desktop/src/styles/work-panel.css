@@ -48,7 +48,9 @@
   /* The dock is a step lighter than the conversation pane, and that tone
      change is its only edge (D297): no divider against the chat column.
      `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
-     the whole column (D419). */
+     the whole column (D419). One tone for the whole column is the point: every
+     strip inside it aliases this token, and the docked plugin page paints it
+     too, so no inner band can read as a divider (D603). */
   background: var(--ds-bg-dock);
   /* No `overflow: hidden` here: the resize handle sits at `left: -5px`, so
      clipping the panel makes it unreachable and the splitter silently stops

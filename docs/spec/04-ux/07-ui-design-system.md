@@ -229,7 +229,7 @@ opacity-only changes, so actions remain legible in dark and light themes.
 
 Light-surface polish (D148):
 
-- Docked work panel uses quiet inset paper (`#fafafa`) with a white header band and a combined create trigger in the header so the tool column stays on content without any divider (D297 removed the remaining edge rules).
+- Docked work panel is one paper surface: `--ds-bg-dock` (`#f4f7fa` light / `#212121` dark) carries the column, and every strip inside it — header, browser URL row, plugin-page body — resolves to the same tone, because `--ds-bg-dock-raised` now aliases the dock instead of naming a brighter colour. The docked plugin page paints that tone too, so there is no band between the panel edge and the page. Its combined create trigger lives in the header so the tool column stays on content without a divider (D297 removed the remaining edge rules; D603 closed the tone gaps that read as a seam).
 - The work-panel header spends one control gap (`--ds-work-panel-control-gap`, 4px) on the whole row: the tab strip to the action group, `+` to maximize, and — through the tokenized 44px safe lane the panel header reserves for the viewport-fixed panel toggle — the action group to that toggle. The three buttons read as one group with no divider between the maximize control and the collapse toggle. Because maximize sits between them, the `+` trigger still keeps more than 24px of visual separation from the toggle hit target on supported window sizes. All three are the shared chrome icon control — 28px square on a transparent seat, hover wash on pointer, dimmed when disabled — so `+`, maximize, and the collapse toggle stay quiet icons instead of filled or raised squares. The toggle's `aria-pressed` state changes glyph and ink only.
 - Shared form fields, browser URL, settings segment tracks, and shortcut keycaps use `--ds-tile` fills with no stroke (D297); focus lifts to white with an accent-tinted ring. An Unbound shortcut uses a localized text state instead of an empty keycap and keeps its recorder and restore controls keyboard-focusable.
 - Settings toggles keep a near-black on-track and force a white knob in light mode.
@@ -573,14 +573,19 @@ shadow-lg:  0 8px 24px rgba(0,0,0,0.12)
 In-flow surfaces draw no strokes (D297). Structure inside a page comes from
 three tonal layers plus spacing, and the border tokens are reserved for
 floating layers where an edge is an elevation cue rather than a partition.
+D603 keeps one exception: the sidebar paints a 1px `--ds-border-default`
+hairline on its conversation edge through `.sidebar::after`, an overlay
+pseudo-element rather than `border-right` so the collapse animation never
+measures an extra pixel. Every other in-flow surface still takes its edge
+from tone.
 
 | Layer | Token | Use |
 |---|---|---|
 | Page | `--ds-bg-primary` | The route or dialog body itself |
 | Tile | `--ds-tile` (3.5% text mix); hover `--ds-tile-hover` (6%); deep `--ds-tile-deep` (8%) | Panels, list rows, cards, form fields, chips, code blocks, empty states |
 | Raised | `--ds-raised` + `--ds-raised-shadow` | The active pill of a segmented control, a disclosed detail block, a recorder keycap |
-| Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (its header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419) |
-| Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#f3f3f3`, dark `#000000`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque |
+| Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (aliases it, for the header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419). They resolve to one tone, so no strip inside the column reads as a divider (D603) |
+| Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#e8edf2`, dark `#212121`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque. Its conversation edge carries the system's single in-flow hairline (D603) |
 | Settings search | `--ds-settings-field-bg` (light `#ffffff`, dark `#212121`) | Search pill on the settings rail |
 | Active settings item | `--ds-settings-nav-active` (light 12% `#1a1c1f` mixed over white; dark 10% `--gray-0` over transparent) | Selected navigation pill |
 | Inset search | `--ds-field-inset-bg`, `--ds-field-inset-focus-bg` (light `#f3f3f3` / white; dark 5% / 7% primary-text mix over transparent) | Plugin search and Agent capability search, including focus |

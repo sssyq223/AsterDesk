@@ -27,6 +27,21 @@
         --border: color-mix(in oklab, #1a1c1f 5%, transparent);
         --accent: #1a1c1f;
       }
+      /* Docked in the work panel, this page IS the panel: it takes the dock
+         paper (`--ds-bg-dock`) instead of a window tone, so the column reads as
+         one surface from panel edge to page content. A page painted a few steps
+         off the dock leaves a band that looks like a thick divider between the
+         conversation and the browser. A standalone panel window keeps the
+         window tone above, which is what its native background already is.
+         `test/work-panel-surface-parity.test.mjs` pins both pairs. */
+      :root[data-pi-plugin-panel-shape="view"] {
+        --bg: #212121;
+        --surface: color-mix(in oklab, #ffffff 4%, #212121);
+      }
+      :root[data-base="light"][data-pi-plugin-panel-shape="view"] {
+        --bg: #f4f7fa;
+        --surface: color-mix(in oklab, #1a1c1f 4%, #f4f7fa);
+      }
       * { box-sizing: border-box; }
       html, body {
         height: 100%;
@@ -60,8 +75,10 @@
         gap: 4px;
         min-height: 36px;
         padding: 4px 8px;
-        border-bottom: 1px solid var(--border);
-        background: var(--surface);
+        /* No rule under the URL row (D297, confirmed for this page by D603):
+           the surface itself carries the header, and a 1px line on the panel
+           paper was the last stroke left inside the work panel. */
+        background: var(--bg);
       }
       .icon-btn {
         display: inline-flex;

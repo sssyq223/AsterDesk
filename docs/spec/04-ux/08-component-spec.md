@@ -1040,8 +1040,10 @@ singleton without duplicating it:
 
 ### 5.2.1 Light-theme surface
 
-- Panel body uses quiet inset paper (`#fafafa`); the 46px header band and tool
-  chrome (review toolbar, browser chrome, file viewer header) stay white
+- Panel body, the 46px header band, and tool chrome (review toolbar, browser
+  chrome, file viewer header) all resolve to `--ds-bg-dock`; the header reads as
+  a strip only because the tabs and controls on it are their own surfaces
+  (D603). Nothing inside the column paints a brighter band.
 - The 46px header is a clipped tab strip plus a tight `+` trigger. Tabs keep a
   stable `92px–180px` width and a visible gap, so labels do not shrink into
   each other; only the strip scrolls when there are more tabs than the panel

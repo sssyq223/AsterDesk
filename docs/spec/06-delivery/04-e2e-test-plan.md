@@ -5783,7 +5783,7 @@ on the required platform, retain its status and identify validation still needed
      dock question card with its option row. Apply custom surface variables,
      keyboard-focus both searches, then remove the custom theme.
 - **Expected**:
-  - Work panel body reads as quiet `#fafafa` inset paper with a white header band.
+  - Work panel body and its header band read as one quiet `--ds-bg-dock` column (`#f4f7fa` light / `#212121` dark) with no brighter strip and, when a plugin page is docked, no tone break between the panel edge and that page (D603).
   - Settings fields, browser URL, segment tracks, and shortcut keycaps use light inset fills; focused fields lift with a neutral ring.
   - Toggle on-state keeps a white knob on the near-black track.
   - Hover fills on file-tree/diff/resize ease with shared motion tokens, and the divider matches the sidebar: a 32px centered grip on direct hover/focus, not a full-height hairline; keyboard focus and an in-progress drag use the solid accent.

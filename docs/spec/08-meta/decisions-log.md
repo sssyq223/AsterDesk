@@ -554,7 +554,7 @@ section mirrors only marketplace/catalog items still blocking nothing.
 
 ## 2026-07-28 — Work panel / settings light-surface polish
 
-- Light work panel uses a quiet `#fafafa` inset column with a white header band so it separates from white chat paper without a heavy border.
+- Light work panel uses a quiet `#fafafa` inset column with a white header band so it separates from white chat paper without a heavy border. *(The dock column is now `#f4f7fa`–`#212121` and its strips alias it; see D603.)*
 - Browser URL, generic field controls, shortcut keycaps, segment tracks, and toggle knobs receive light-theme surfaces and focus rings aligned with settings pills.
 - File tree, diff headers, resize handle, and destination filters ease hover fills with shared motion tokens.
 - Light dialog scrim softens to 28% ink so elevated white dialogs stay readable.
@@ -5229,7 +5229,9 @@ Validation contract: E2E-TRAY-bounded-session-navigation.
 - The work-panel column and the bars inside it take their surface from
   `--ds-bg-dock` and `--ds-bg-dock-raised`. In light those are `#fafafa` and
   `#ffffff`; in dark they are `var(--ds-bg-secondary)` and `transparent`, which
-  is exactly what the base rules resolved to before.
+  is exactly what the base rules resolved to before. *(D603 later made the raised
+  strip alias the dock tone in both themes and moved the light dock to
+  `#f4f7fa`; the tokens, not the values, are what this decision fixed.)*
 - Six `:root[data-theme="light"]` literals in `work-panel.css` used to raise
   specificity above the base rule *and* skip the variable, so the whole column
   stayed host-coloured under any contributed theme. Those overrides are gone.
@@ -6436,3 +6438,30 @@ that was sitting at the bottom — including after the turn had finished.
   `03-runtime/02-agent-runtime.md` §5f, `03-runtime/08-error-codes.md`
   (`AGENT_BUSY`), `03-runtime/10-session-state-machine.md` §3,
   `04-ux/08-component-spec.md` §4.3, and E2E-155.
+
+## 2026-11-30 — One paper tone per column; the sidebar hairline is the only stroke (D603)
+
+- Decision D603 amends D297 for the shell columns. A column keeps exactly one
+  paper tone from its outer edge through its header strip, tab strip and any
+  page it hosts, so no inner band can read as a divider. `--ds-bg-dock-raised`
+  now aliases `--ds-bg-dock` in both themes instead of `transparent` in dark
+  and a literal `#ffffff` in light; raising a surface is the active tab's job
+  again, not the strip's.
+- A plugin page docked in the work panel is the panel, not a window: it takes
+  the dock paper through `:root[data-pi-plugin-panel-shape="view"]`, while the
+  same document opened in its own window keeps a window tone. The browser page
+  also drops the 1px rule under its URL row, the last in-flow stroke inside the
+  panel.
+- D297 keeps one exception, and it is the only in-flow stroke the design system
+  allows: a 1px `--ds-border-default` pseudo-element on the sidebar's right
+  edge. It is an overlay, so it changes no box model, and it exists because the
+  raised rail (`#212121` dark, `#e8edf2` light) sits close enough to the page
+  that a tone step alone stops reading at narrow widths. Every other in-flow
+  surface still takes its edge from tone.
+- A declaration of `var(--ds-bg-app)` loses at computed-value time, so a rule
+  using it silently paints nothing. `.work-panel-body` was one of those; it now
+  resolves to `--ds-bg-dock` like the rest of the column.
+- Renderer and bundled-plugin surfaces only: no IPC, storage, host-protocol,
+  permission, or persisted-data change. See `04-ux/07-ui-design-system.md` §6.4,
+  `test/work-panel-surface-parity.test.mjs`, and
+  `test/macos-sidebar-vibrancy.test.mjs`.

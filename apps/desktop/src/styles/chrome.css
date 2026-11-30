@@ -219,7 +219,8 @@
  * glance, so the nav still read as one panel with the conversation. One
  * hairline on that boundary restores the high-frequency edge the eye actually
  * segments a window with — no border on the pane, no card shell, no layout
- * change.
+ * change. D603 records this as the single exception to D297, which otherwise
+ * stands.
  *
  * Painted as an overlay pseudo-element rather than `border-right`: the dock
  * animates `flex-basis`/`width` to 0 on collapse, and a border would add 1px to
