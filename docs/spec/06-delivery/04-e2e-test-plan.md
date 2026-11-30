@@ -2433,27 +2433,27 @@ on the required platform, retain its status and identify validation still needed
 
 - **Preconditions**: Chat route active; a configured model is selected; the
   composer is rendered in both empty-home and thread-docked variants.
-- **Steps**: 1) Set the Composer container to 560px and inspect the combined
-  model × reasoning trigger. 2) Set it to 480px, then 450px. 3) At each width,
-  inspect the mode, permission, context, enhancement, and Send/Stop controls;
-  open the model menu from the narrow trigger; repeat the visual check in the
-  other Composer variant.
-- **Expected**: The toolbar remains one non-wrapping row and does not overflow
-  its container. At 560px the reasoning label and separator yield first; at
-  480px the model label is further capped; at the 450px floor the combined
-  model × reasoning trigger is a 32px icon-only control. The full selection is
-  still available through the trigger's menu, tooltip, and accessible name.
-  Mode and permission labels remain single-line and ellipsized, the context
-  ring and action controls retain usable hit targets, and the single Send/Stop
-  slot remains reachable. Home and thread-docked composers match.
+- **Steps**: 1) Keep the main pane wide (1300px) and set the Composer content
+  band to 980px, 760px, 640px, 560px, 450px, and 320px with a long model and
+  worktree name. 2) Shrink, expand, then unmount and reopen the Composer at
+  the same width. 3) Repeat in empty-home and thread-docked variants, including
+  Stop and enhancing/undo states; inspect all control bounds and labels.
+- **Expected**: The toolbar and both groups stay on one row without overlap
+  or horizontal overflow. The actual `composer-stack` width drives changes,
+  even when the main pane/window remains wide. At 760px and below the model's
+  reasoning label, separator, and chevron yield. At 640px and below permission
+  and worktree labels/counts/carets collapse to 28px icon-only triggers and the
+  groups share one rail. Model name and context percentage remain visible.
+  Expanding restores labels; reopening yields the same layout as resizing.
+  Enhancement/undo and the single Send/Stop slot stay reachable in both variants.
 - **Specs linked**: `04-ux/08-component-spec.md` (§11)
 - **Acceptance**: C (send/UI), Quality
 - **Milestone**: M2
-- **Status**: Automated on task candidate `737435248ebd32e0b2a406f93b7b245784bc4289`
-  (base `cea6e02c`): `pnpm test:e2e:layout` 167/167 including the 450px
-  model-chip assertion; `pnpm test:e2e:composer-autocomplete` and
-  `pnpm test:e2e:composer-paste` passed. Source-covered by
-  `composer-responsive.test.mjs`.
+- **Status**: Current thresholds are source-covered by
+  `composer-responsive.test.mjs`, `composer-narrow-toolbar.test.mjs`, and
+  `composer-label-threshold.test.mjs`; isolated browser resize/remount coverage
+  is in `composer-toolbar-resize-browser.test.mjs`. Full application scenario
+  remains a separate validation gate.
 
 #### E2E-090: Transcript bottom reserve tracks the docked composer height
 
