@@ -33,7 +33,6 @@
 .task-progress-current { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-progress-count { flex: none; font-variant-numeric: tabular-nums; }
 .task-progress-status { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
-.task-progress-status.is-routine { display: none; }
 .task-progress-card[data-progress-state="blocked"] .task-progress-status,
 .task-progress-step.is-blocked > svg { color: var(--ds-warning); }
 .task-progress-card[data-progress-state="error"] .task-progress-status { color: var(--ds-error); }
@@ -118,11 +117,14 @@
   .task-progress-popover, .task-progress-history .task-progress-stages, .task-progress-activity i { animation: none; }
   .task-progress-activity i { opacity: .8; }
 }
-@container composer-stack (max-width: 420px) {
+@container composer-stack (max-width: 480px) {
   .composer-progress-row { gap: 4px; padding-inline: 4px; }
   .composer-progress-row > .composer-changes-summary.is-compact { flex: 0 0 auto; max-width: 100%; }
   .composer-progress-row .composer-changes-heading { gap: 4px; }
   .task-progress-trigger { gap: 4px; padding-inline: 2px; }
   .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }
   .task-progress-popover { max-width: min(calc(100vw - 32px), calc(100cqi - 8px)); }
+}
+@container composer-stack (max-width: 680px) {
+  .task-progress-status.is-routine { display: none; }
 }

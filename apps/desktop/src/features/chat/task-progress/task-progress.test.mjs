@@ -303,7 +303,7 @@ function Fixture() {
   const row = q('.composer-progress-row');
   check(row.firstElementChild.classList.contains('task-progress-card') && row.lastElementChild.classList.contains('composer-changes-summary'), 'current progress shares one row with the existing changes summary on its right');
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
-  check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).display === 'none', 'count matches changed-file typography while routine status is hidden');
+  check(getComputedStyle(q('.task-progress-count')).fontSize === getComputedStyle(q('.composer-changes-label')).fontSize && getComputedStyle(q('.task-progress-status')).display !== 'none', 'count matches changed-file typography while routine status is visible when space allows');
   check(getComputedStyle(q('.task-progress-trigger')).paddingRight === '4px', 'progress trigger keeps only a minimal right inset beside the changed-file summary');
   const progressBounds = q('.task-progress-card').getBoundingClientRect();
   const fileBounds = q('.composer-changes-summary').getBoundingClientRect();
@@ -406,7 +406,7 @@ function Fixture() {
   for (const language of ['en','zh-CN']) {
     await i18n.changeLanguage(language);
     flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
-    for (const width of [420,360,280]) {
+    for (const width of [700,681,680,641,640,420,360,280]) {
       stack.style.width = width+'px';
       check(Math.abs(stack.getBoundingClientRect().width - width) < 1, 'summary layout uses the settled container width: '+width);
       const label = q('.composer-changes-label');
@@ -421,7 +421,7 @@ function Fixture() {
         totals.getBoundingClientRect().left >= label.getBoundingClientRect().right, 'narrow file counts remain complete beside the label: '+language+' '+width);
       check(count.textContent === '2/3' && count.getBoundingClientRect().width > 0 &&
         count.getBoundingClientRect().right <= progressBounds.right, 'narrow progress keeps its exact visible count: '+language+' '+width);
-      check(current.getBoundingClientRect().width > 0 && getComputedStyle(q('.task-progress-status')).display === 'none', 'narrow progress keeps stage text and hides routine running status: '+language+' '+width);
+      check(current.getBoundingClientRect().width > 0 && (getComputedStyle(q('.task-progress-status')).display !== 'none') === (width > 680), 'routine status follows composer width without hiding the stage: '+language+' '+width);
       check(trigger.getAttribute('aria-label').includes(i18n.t('chat.taskProgress.active')), 'narrow progress retains running semantics for assistive technology');
       check(progressBounds.right <= fileBounds.left && row.scrollWidth <= row.clientWidth + 1, 'narrow summaries stay separate without horizontal overflow: '+language+' '+width);
       checkSummaryAlignment();
@@ -429,9 +429,9 @@ function Fixture() {
   }
   await i18n.changeLanguage('en');
   flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
-  stack.style.width = '421px';
-  check(getComputedStyle(q('.task-progress-status')).display === 'none' &&
-    Math.abs(q('.task-progress-card').getBoundingClientRect().right + 4 - q('.composer-changes-summary').getBoundingClientRect().left) < 2, 'wider summaries remain content-sized with a minimal gap and no routine label');
+  stack.style.width = '681px';
+  check(getComputedStyle(q('.task-progress-status')).display !== 'none' &&
+    Math.abs(q('.task-progress-card').getBoundingClientRect().right + 4 - q('.composer-changes-summary').getBoundingClientRect().left) < 2, 'widening restores the routine label while summaries remain content-sized with a minimal gap');
   update({messages:[receipt(next),userTurn,edit]});
   stack.style.width = '280px';
   checkSummaryAlignment();

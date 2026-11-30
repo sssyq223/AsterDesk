@@ -16,15 +16,16 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   guidance and the tool description require creating progress before substantive
   work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
 - With no changed files, verify the trigger hugs its content and is centered.
-  Add file changes and verify equal columns, matching computed font sizes for
-  labels/count/status, no chevron, and hover/focus disclosure. Running stages
-  show four dots, completed stages a circled check. Repeat with reduced motion.
-- At 280px, 360px, and 420px, repeat in English and Simplified Chinese: keep the
-  full changed-file label and addition/deletion counts visible; keep stage text
-  and the exact progress count (such as 2/3), hide the routine running label
-  visually, and retain it in the accessible name. Verify no horizontal overflow,
-  overlapping summaries, or popover misalignment. Above 420px, restore equal
-  columns and the running label.
+  Add file changes and verify both summaries remain content-sized and centered
+  together with a 4px gap, matching computed font sizes for labels/count/status,
+  no chevron, and hover/focus disclosure. Running stages show four dots,
+  completed stages a circled check. Repeat with reduced motion.
+- At 280px, 360px, 420px, 640px, 641px, 680px, 681px, and 700px, repeat in
+  English and Simplified Chinese: keep the full changed-file label and
+  addition/deletion counts visible; keep stage text and the exact progress count
+  (such as 2/3). Hide the routine running label at or below 680px; show it above
+  680px and retain it in the accessible name at every width. Verify no horizontal
+  overflow, overlapping summaries, or popover misalignment.
 - With file changes only, verify the capsule and its hover/focus panel share the
   composer's horizontal center. Repeat at 920px, 420px, 360px, and 280px in English
   and Simplified Chinese, before and after opening: the panel stays above the

@@ -93,8 +93,9 @@ expanded panel sizes to its content up to 480px; long stage labels wrap within
 that maximum and keep clear spacing before the status. The current stage label
 uses the available progress-trigger width on one line and ellipsizes only when
 needed; the completed/total count (for example, 2/3) stays visible. The routine
-running label is hidden at every width but remains in the accessible name;
-waiting, blocked, stopped, error and interrupted labels remain visible. Active
+running label is visible above 680px of composer width and hidden at or below
+680px; it remains in the accessible name at every width. Waiting, blocked, stopped,
+error and interrupted labels remain visible. Active
 snapshots omit the optional freeform reason from the live card;
 blocked reasons and terminal-history reasons remain available. Either summary is centered when it is the only item, with its hover or
 focus panel centered above its trigger. With both summaries present, the progress
@@ -115,8 +116,9 @@ during typing.
 Stage status labels reserve only their content width, capped at 35% of the row
 for long translations. Stage descriptions use the remaining width before wrapping;
 short status labels must not leave a reserved empty column.
-The routine running label is hidden at every width; waiting, blocked, stopped,
-error and interrupted states remain visible. Successful progress tools
+The routine running label is hidden only at or below 680px of composer width;
+waiting, blocked, stopped, error and interrupted states remain visible at every
+width. Successful progress tools
 are filtered before answer/process partitioning, so a terminal receipt after a
 final answer cannot move that answer into collapsed process history.
 
