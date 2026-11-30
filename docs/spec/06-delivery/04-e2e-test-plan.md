@@ -2449,11 +2449,14 @@ on the required platform, retain its status and identify validation still needed
 - **Specs linked**: `04-ux/08-component-spec.md` (§11)
 - **Acceptance**: C (send/UI), Quality
 - **Milestone**: M2
-- **Status**: Current thresholds are source-covered by
-  `composer-responsive.test.mjs`, `composer-narrow-toolbar.test.mjs`, and
-  `composer-label-threshold.test.mjs`; isolated browser resize/remount coverage
-  is in `composer-toolbar-resize-browser.test.mjs`. Full application scenario
-  remains a separate validation gate.
+- **Status**: Task candidate `19377271c` (base `a877ef8af`): `pnpm test:e2e:layout`
+  passes the 450px composer-rail assertion on the reworked thresholds. The same
+  run still reports the four failures this base shows without the change
+  (reopen target landing on 480/445 instead of 460, the panel action gap, the
+  preview header right inset, and a 20px icon-only hit target). Thresholds are
+  source-covered by `composer-responsive.test.mjs`,
+  `composer-narrow-toolbar.test.mjs`, and `composer-label-threshold.test.mjs`;
+  resize/remount coverage is in `composer-toolbar-resize-browser.test.mjs`.
 
 #### E2E-090: Transcript bottom reserve tracks the docked composer height
 
