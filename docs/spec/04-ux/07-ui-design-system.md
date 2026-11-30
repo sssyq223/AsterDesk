@@ -756,6 +756,25 @@ Dark keeps a single tone, so the seed is never written there: `colors` is
 already undefined for a dark theme, and the columns fall back to the shipped
 `#000000` / `#181818` / `#212121`. The setting is persisted as `shellColor`
 and mirrored in the RACP appearance payload; a remote client only reads it.
+
+Secondary surfaces inside a column ride the same seed. A seeded shell that
+kept neutral grey hover rows and tiles read as a tint painted on top of a
+different product, so `--ds-bg-secondary`, `--ds-bg-tertiary`, `--ds-bg-inset`,
+`--ds-bg-under`, `--ds-bg-elevated`, `--ds-bg-hover`, `--ds-bg-active`,
+`--ds-bg-composer`, `--ds-bg-chip`, `--ds-tile`, `--ds-tile-hover`,
+`--ds-tile-deep`, `--ds-raised`, and `--ds-settings-nav-active` derive from the
+same seed. Each keeps its own lightness token (`--ds-shell-l-tile-light` through
+`--ds-shell-l-active-light`), reverse-solved from the grey it shipped with and
+sampled back through the browser, so chroma 0 resolves to that exact byte. The
+inner ramp keeps a strict order — active 0.925 < inset 0.9462 < quiet 0.958 <
+under 0.9702 < surface 0.9759 < tile 0.9821 < conversation pane 1 — because a
+hover fill lighter than the tile it sits on reads as raised.
+
+A translucent black or white overlay would have been the obvious shortcut here
+and is wrong for the same reason the seam is opaque: one `--ds-bg-hover` is
+shared by rows on the conversation pane and rows on the dock, so an alpha value
+composites against two different columns and resolves to two different colours
+from a single declaration.
 ## 7. Iconography
 
 ### 7.1 Icon set

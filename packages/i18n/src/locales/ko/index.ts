@@ -809,7 +809,6 @@ export const ko = {
     appearanceColors: {
       userMessageColor: "사용자 메시지",
       sessionMessageColor: "세션 간 메시지",
-      sidebarColor: "왼쪽 사이드바",
       shellColor: "셸 색상",
       default: "기본값",
       blue: "파란색",

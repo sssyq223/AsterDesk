@@ -78,7 +78,6 @@ export type AppSettings = {
   /** Named palette, default (theme), or a six-digit HEX background. */
   userMessageColor?: string;
   sessionMessageColor?: string;
-  sidebarColor?: string;
   /**
    * Seed for the light shell's tonal ladder (D604). A named preset or a
    * six-digit HEX; the rail, conversation pane, and dock keep their fixed

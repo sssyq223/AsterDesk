@@ -4609,3 +4609,11 @@ that amendment are retired by ADR 0268; the upstream work-panel lifecycle stays.
 - 深色只有一档且从不接受种子，所以出厂的深色外壳完全不动。清空设置会移除两个属性，未启用种子时仍然解析为 `#ebebeb` / `#ffffff` / `#f4f4f4`。
 - 变量必须落在文档根上。自定义属性在声明它的元素上就已解析，子元素覆盖 `--ds-shell-seed` 对 `:root` 上声明的阶梯不起作用——继承到的值早就代入完了。
 - 仅涉及渲染器令牌、外观设置与 RACP 外观载荷（远端客户端只读）。只新增一个可选设置字段；不改 IPC、存储、宿主协议、权限或持久化格式。
+
+## 2026-11-30 — hover、磁贴与浮层也走种子色（D606）
+
+- D604 只给三列上了种子，列内的表面仍是中性灰，于是粉色外壳下 hover 行、选中行、磁贴全是灰的，看上去像把一层色喷在另一个产品上。
+- `--ds-bg-secondary`、`--ds-bg-tertiary`、`--ds-bg-inset`、`--ds-bg-under`、`--ds-bg-elevated`、`--ds-bg-hover`、`--ds-bg-active`、`--ds-bg-composer`、`--ds-bg-chip`、`--ds-tile`、`--ds-tile-hover`、`--ds-tile-deep`、`--ds-raised`、`--ds-settings-nav-active` 现在都从外壳种子派生。每个保留自己的亮度令牌，由原本的灰反算得出并经浏览器回采样验证，所以 chroma 0 时仍还原为那个精确字节。
+- 内部阶梯保持严格顺序（active 0.925 < inset 0.9462 < quiet 0.958 < under 0.9702 < surface 0.9759 < tile 0.9821 < 对话区 1）。比所坐磁贴更亮的 hover 会被读成“抬起”而不是悬停。
+- 半透明叠色被否决，理由和不透明缝线一致：一个 `--ds-bg-hover` 同时服务两列上的行，一条 alpha 声明会合成出两种颜色。
+- 仅改渲染器令牌并新增一个测试；不改 IPC、存储、权限或持久化格式。

@@ -93,7 +93,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
           theme: settings?.theme,
           userMessageColor: settings?.userMessageColor,
           sessionMessageColor: settings?.sessionMessageColor,
-          sidebarColor: settings?.sidebarColor,
+          shellColor: settings?.shellColor,
         };
       },
     },

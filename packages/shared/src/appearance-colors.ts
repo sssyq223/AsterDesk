@@ -40,7 +40,7 @@ export function resolveAgentAccent(value: string | undefined): { strong: string;
   return DEFAULT_AGENT_ACCENT;
 }
 export const APPEARANCE_TARGETS = [
-  "userMessageColor", "sessionMessageColor", "sidebarColor", "shellColor",
+  "userMessageColor", "sessionMessageColor", "shellColor",
 ] as const;
 export type AppearanceTarget = (typeof APPEARANCE_TARGETS)[number];
 /**
@@ -101,8 +101,7 @@ function shellChroma(hex: string): string {
   return Math.max(...channels) - Math.min(...channels) < 6 ? "0" : SHELL_SEED_CHROMA;
 }
 const prefixes: Record<AppearanceTarget, string> = {
-  userMessageColor: "user", sessionMessageColor: "session", sidebarColor: "sidebar",
-  shellColor: "shell",
+  userMessageColor: "user", sessionMessageColor: "session", shellColor: "shell",
 };
 type AppearanceRoot = {
   dataset: { theme?: string };

@@ -163,3 +163,73 @@ test("no column is expressed as a colour mix", () => {
     }
   }
 });
+
+/** Surfaces inside a column that must ride the same seed as the columns. */
+const INNER_SURFACES = [
+  "--ds-bg-secondary", "--ds-bg-tertiary", "--ds-bg-inset", "--ds-bg-under",
+  "--ds-bg-elevated", "--ds-bg-hover", "--ds-bg-active", "--ds-bg-composer",
+  "--ds-bg-chip", "--ds-tile", "--ds-tile-hover", "--ds-tile-deep", "--ds-raised",
+  "--ds-settings-nav-active",
+];
+
+test("secondary surfaces inside a column ride the same seed", () => {
+  // A seeded shell that keeps neutral grey hover rows is the failure this
+  // guards: on a pink plate the selected row, the hover fill and the tile all
+  // stayed grey, so the tint looked painted on top of a different product.
+  // Each surface keeps its own L token, reverse-solved from the grey it shipped
+  // with, so chroma 0 still resolves to that exact byte.
+  for (const token of INNER_SURFACES) {
+    const value = light.get(token);
+    assert.ok(value, `light: missing ${token}`);
+    assert.match(
+      value,
+      /^oklch\(\s*from var\(--ds-shell-seed\) .* h\s*\)$/,
+      `light: ${token} must derive from the shell seed, got "${value}"`,
+    );
+    assert.doesNotMatch(value, /color-mix\(/, `${token} must not use color-mix`);
+  }
+
+  // Elevated panels may reuse another token as long as it is itself seeded.
+  for (const token of ["--ds-bg-elevated-opaque", "--ds-settings-field-bg"]) {
+    const value = light.get(token);
+    assert.ok(value, `light: missing ${token}`);
+    assert.match(
+      value,
+      /^var\(--ds-(bg-elevated|shell-seed)\)/,
+      `light: ${token} must resolve to a seeded surface, got "${value}"`,
+    );
+  }
+
+  // The inner ramp has to keep its depth order: a hover fill must never be
+  // lighter than the tile it sits on, or the row reads as raised.
+  const l = (name) => Number(light.get(name));
+  assert.ok(l("--ds-shell-l-active-light") < l("--ds-shell-l-inset-light"));
+  assert.ok(l("--ds-shell-l-inset-light") < l("--ds-shell-l-quiet-light"));
+  assert.ok(l("--ds-shell-l-quiet-light") < l("--ds-shell-l-under-light"));
+  assert.ok(l("--ds-shell-l-under-light") < l("--ds-shell-l-surface-light"));
+  assert.ok(l("--ds-shell-l-surface-light") < l("--ds-shell-l-tile-light"));
+  assert.ok(l("--ds-shell-l-tile-light") < l("--ds-shell-l-conv-light"));
+});
+
+test("sidebar selection is painted by tone, never by a drawn ring", () => {
+  // The light theme used to add `box-shadow: inset 0 0 0 1px var(--ds-border-strong)`
+  // on the active row and `--ds-border-subtle` on hover. That ring is what went
+  // grey once the shell took a hue, and it made a selected row look like an
+  // input field. It also only existed on session rows, so the assistant entry
+  // had no selection affordance at all.
+  const sidebar = read("../../../packages/chat-ui/src/sidebar.css");
+  const light = sidebar.slice(sidebar.indexOf(':root[data-theme="light"]'));
+  assert.doesNotMatch(
+    light,
+    /box-shadow:\s*inset\s+0\s+0\s+0\s+1px/,
+    "the light theme must not draw a 1px ring around sidebar rows",
+  );
+
+  // Every row that can be selected shares one rule, so the assistant entry and
+  // a session row cannot drift apart again.
+  assert.match(
+    sidebar,
+    /\.sidebar-primary-action\[aria-current="page"\][\s\S]{0,240}?\.thread-item\.active\b[\s\S]{0,120}?background:\s*var\(--ds-bg-active\)/,
+    "assistant and session selection must share the tone rule",
+  );
+});

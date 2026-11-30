@@ -800,7 +800,6 @@ export const fr = {
     appearanceColors: {
       userMessageColor: "Messages utilisateur",
       sessionMessageColor: "Messages intersessions",
-      sidebarColor: "Barre latérale gauche",
       shellColor: "Couleur de la coque",
       default: "Par défaut",
       blue: "Bleu",

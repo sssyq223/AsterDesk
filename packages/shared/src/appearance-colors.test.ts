@@ -51,10 +51,9 @@ describe("appearance colours", () => {
 
   it("writes the desktop variables and lets dark themes own surfaces", () => {
     const light = fakeRoot("light");
-    applyAppearanceColors(light, { userMessageColor: "blue", sessionMessageColor: "green", sidebarColor: "pink" });
+    applyAppearanceColors(light, { userMessageColor: "blue", sessionMessageColor: "green" });
     expect(light.read("--appearance-user-bg")).toBe("#E7F2FF");
     expect(light.read("--appearance-session-bg")).toBe("#DDF3E5");
-    expect(light.read("--appearance-sidebar-bg")).toBe("#FCECF5");
     expect(light.has("data-color-user")).toBe(true);
 
     const dark = fakeRoot("dark");

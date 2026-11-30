@@ -6538,3 +6538,25 @@ that was sitting at the bottom — including after the turn had finished.
   host-protocol, permission, or persistence-format change. See
   `04-ux/07-ui-design-system.md` §6.6 and
   `packages/shared/src/appearance-colors.test.ts`.
+
+## 2026-11-30 — Hover, tiles, and raised panels ride the seed too (D606)
+
+- D604 seeded the three columns but left the surfaces inside them neutral, so a
+  pink shell kept grey hover rows, a grey selected row, and grey tiles. The tint
+  read as painted on top of another product.
+- `--ds-bg-secondary`, `--ds-bg-tertiary`, `--ds-bg-inset`, `--ds-bg-under`,
+  `--ds-bg-elevated`, `--ds-bg-hover`, `--ds-bg-active`, `--ds-bg-composer`,
+  `--ds-bg-chip`, `--ds-tile`, `--ds-tile-hover`, `--ds-tile-deep`,
+  `--ds-raised`, and `--ds-settings-nav-active` now derive from the shell seed.
+  Each keeps its own lightness token, reverse-solved from the grey it shipped
+  with and sampled back through the browser, so chroma 0 still resolves to that
+  exact byte.
+- The inner ramp keeps a strict order (active 0.925 < inset 0.9462 < quiet 0.958
+  < under 0.9702 < surface 0.9759 < tile 0.9821 < pane 1). A hover fill lighter
+  than the tile it sits on reads as raised rather than hovered.
+- A translucent overlay was rejected for the same reason the seam is opaque: one
+  `--ds-bg-hover` is shared by rows on two different columns, so one alpha
+  declaration composites into two colours.
+- Renderer tokens only, plus one test. No IPC, storage, permission, or persisted
+  format change. See `04-ux/07-ui-design-system.md` §6.6 and
+  `test/shell-tonal-ladder.test.mjs`.

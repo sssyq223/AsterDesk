@@ -809,7 +809,6 @@ export const tr = {
     appearanceColors: {
       userMessageColor: "Kullanıcı mesajları",
       sessionMessageColor: "Oturumlar arası mesajlar",
-      sidebarColor: "Sol kenar çubuğu",
       shellColor: "Kabuk rengi",
       default: "Varsayılan",
       blue: "Mavi",

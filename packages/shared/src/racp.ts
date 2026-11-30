@@ -583,7 +583,6 @@ export type RacpAppearance = {
   theme?: string;
   userMessageColor?: string;
   sessionMessageColor?: string;
-  sidebarColor?: string;
   shellColor?: string;
 };
 

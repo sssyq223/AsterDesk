@@ -657,6 +657,18 @@ chroma 对 232px 宽的列来说太重——`#3BA55D` 满 chroma 会把导轨渲
 深色只有一档，因此种子从不写入：深色主题下 `colors` 本就是 undefined，三列回落到出厂的
 `#000000` / `#181818` / `#212121`。该设置以 `shellColor` 持久化，并同步进 RACP 外观载荷；
 远端客户端只读。
+
+列内的次级表面走同一个种子。启用种子后仍保留中性灰的 hover 行和磁贴，看起来就像把一层色喷在另一个产品上面，所以
+`--ds-bg-secondary`、`--ds-bg-tertiary`、`--ds-bg-inset`、`--ds-bg-under`、`--ds-bg-elevated`、
+`--ds-bg-hover`、`--ds-bg-active`、`--ds-bg-composer`、`--ds-bg-chip`、`--ds-tile`、
+`--ds-tile-hover`、`--ds-tile-deep`、`--ds-raised`、`--ds-settings-nav-active` 都从同一个种子派生。
+每个都保留自己的亮度令牌（`--ds-shell-l-tile-light` 到 `--ds-shell-l-active-light`），由原本的灰反算得出、
+再经浏览器回采样验证，因此 chroma 0 时仍还原为那个精确字节。内部阶梯保持严格顺序——
+active 0.925 < inset 0.9462 < quiet 0.958 < under 0.9702 < surface 0.9759 < tile 0.9821 < 对话区 1——
+因为比所坐磁贴更亮的 hover 填充会被读成“抬起”。
+
+半透明黑或白叠色是这里最顺手的偷懒写法，也是错的，理由和不透明缝线一致：一个
+`--ds-bg-hover` 同时服务对话区和工作区的行，alpha 会在两列上分别合成，同一条声明解析出两种颜色。
 ## 7. 图像学
 
 ### 7. 1 图标集

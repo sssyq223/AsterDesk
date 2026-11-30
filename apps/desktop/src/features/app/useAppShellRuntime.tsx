@@ -687,7 +687,7 @@ export function useAppShellRuntime() {
 
   useEffect(() => {
     applyAppearanceColors(document.documentElement, settings);
-  }, [settings?.userMessageColor, settings?.sessionMessageColor, settings?.sidebarColor, settings?.shellColor]);
+  }, [settings?.userMessageColor, settings?.sessionMessageColor, settings?.shellColor]);
 
   // Global UI font: the Settings picker stores a CSS `font-family` stack in
   // `AppSettings.fontFamily`; absent means the built-in token stack.
