@@ -222,28 +222,52 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(foldedCompaction, visibleRow);
     assert.match(foldedCompaction, /Continuing while context compacts/);
 
-    // A completed terminal anchor uses the real transcript entry renderer and
-    // stays visible after the collapsed process, before the next user message.
+    // Completed terminal and user anchors both render in the next request's
+    // process, not between its user message and assistant turn.
     const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const userAnchorMark = contextCompactionMark({
+      id: "compaction-user-anchor", summary: "Summary before the response",
+      throughMessageId: "next-compaction-user", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-user-anchor", throughMessageId: "next-compaction-user" } },
+      createdAt: new Date(start).toISOString(),
+    });
     const terminalEntries = buildTranscriptEntries([
       compactionMessages[0],
       row("terminal-tool", "tool", "done", { toolName: "Read", toolStatus: "success" }),
       compactionMessages[1],
       row("next-compaction-user", "user", "NEXT REQUEST AFTER COMPACTION"),
-    ], [completedMark]).entries;
+      row("next-compaction-answer", "assistant", "NEXT ASSISTANT ANSWER", { status: "complete" }),
+    ], [completedMark, userAnchorMark]).entries;
     const terminalHtml = renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(AssistantPresentationContext.Provider, { value: false },
         terminalEntries.map((entry, index) => h(TranscriptEntryView, {
           key: index, entry, isRunning: false, isActive: false,
         })))));
-    assert.match(processHeader(terminalHtml), /aria-expanded="false"/);
-    assert.deepEqual(terminalEntries.map(entry => entry.kind), ["message", "assistant-turn", "compaction", "message"]);
-    const terminalRowIndex = terminalHtml.indexOf('data-compaction-id="compaction-live"');
-    assert.ok(terminalRowIndex > terminalHtml.lastIndexOf("</section>"));
-    assert.ok(terminalRowIndex > terminalHtml.indexOf("STEP WHILE CONTEXT FILLS"));
-    assert.ok(terminalRowIndex < terminalHtml.indexOf("NEXT REQUEST AFTER COMPACTION"));
-    assert.equal((terminalHtml.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
-    assert.doesNotMatch(terminalHtml, foldedRow);
+    assert.deepEqual(terminalEntries.map(entry => entry.kind), [
+      "message", "assistant-turn", "message", "assistant-turn",
+    ]);
+    assert.deepEqual(terminalEntries[3].parts.slice(0, 2).map(part =>
+      part.kind === "compaction" ? part.mark.id : part.kind), [
+      "compaction-live", "compaction-user-anchor",
+    ]);
+    const processForRows = (id) => {
+      const rowIndex = terminalHtml.indexOf(`data-compaction-id="${id}"`);
+      assert.ok(rowIndex >= 0, `${id} must render once`);
+      const sectionStart = terminalHtml.lastIndexOf('<section class="turn-process', rowIndex);
+      const sectionEnd = terminalHtml.indexOf("</section>", rowIndex) + "</section>".length;
+      const section = terminalHtml.slice(sectionStart, sectionEnd);
+      assert.match(section, /aria-expanded="false"/);
+      assert.match(section, new RegExp(`<div class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="${id}"`));
+      assert.ok(rowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+      assert.equal((terminalHtml.match(new RegExp(`data-compaction-id="${id}"`, "g")) ?? []).length, 1);
+      return rowIndex;
+    };
+    const terminalRowIndex = processForRows("compaction-live");
+    const userRowIndex = processForRows("compaction-user-anchor");
+    assert.ok(terminalHtml.indexOf("NEXT REQUEST AFTER COMPACTION") < terminalRowIndex);
+    assert.ok(terminalRowIndex < userRowIndex);
+    assert.ok(userRowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+    assert.match(terminalHtml, foldedRow);
     assert.doesNotMatch(rowButton(terminalHtml), /disabled/);
     assert.match(rowButton(terminalHtml), /上下文自动压缩/);
     for (const answerStarted of [false, true]) {

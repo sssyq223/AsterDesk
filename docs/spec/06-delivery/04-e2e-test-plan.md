@@ -16408,16 +16408,20 @@ Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
 and success at an internal anchor update the same node with unchanged
-height/position, and stale starts do not reopen it. Also verify a completed
-checkpoint anchored to the terminal answer (or last tool item) is a standalone
-row immediately after that turn and before the next user request, visible while
-the duration disclosure is collapsed. An anchor with later parts or activity
-items keeps its internal position; running, failed and interrupted marks keep
-their turn slots. Two checkpoints at distinct or shared boundaries must appear
-once each in message/checkpoint order. Renderer projection and SSR coverage:
-`assistant-turns.test.mjs` and `turn-process-rendering.test.mjs`. Pair with
-runtime retry and host persistence/fork/truncation tests. This does not assert
-the absence of unrelated transcript scroll jumps.
+height/position, and stale starts do not reopen it. A completed mark anchored to
+a user message followed by an assistant turn, or to the prior turn's terminal
+tail followed by a user message and assistant turn, appears at the start of the
+next assistant process. It belongs to that user-triggered turn and is hidden
+with the collapsed duration disclosure, before the visible answer; no standalone
+row appears between the user message and its assistant turn. If no following
+assistant turn is loaded, the completed row remains standalone after its anchor.
+Anchors in the middle of a turn keep their internal position; running, failed
+and interrupted marks keep their turn slots. Two checkpoints at distinct or
+shared boundaries must appear once each in message/checkpoint order. Renderer
+projection and SSR coverage: `assistant-turns.test.mjs` and
+`turn-process-rendering.test.mjs`. Pair with runtime retry and host
+persistence/fork/truncation tests. This does not assert the absence of unrelated
+transcript scroll jumps.
 
 ### Session switching with long message disclosures
 

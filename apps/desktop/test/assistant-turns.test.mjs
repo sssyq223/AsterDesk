@@ -360,7 +360,8 @@ function mark(id, throughMessageId, overrides = {}) {
   });
 }
 
-test("completed terminal checkpoints stay outside collapsed turns before the next user", () => {
+test("completed terminal checkpoints move to the next assistant turn after the next user", () => {
+  const checkpoint = mark("cp-1", "assistant-1");
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -368,18 +369,32 @@ test("completed terminal checkpoints stay outside collapsed turns before the nex
       message("user-2", "user", "Second"),
       message("assistant-2", "assistant", "Second response"),
     ],
-    [mark("cp-1", "assistant-1")],
+    [checkpoint],
   );
 
-  assert.deepEqual(
-    entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "compaction", "message", "assistant-turn"],
-  );
+  assert.deepEqual(entries.map((entry) => entry.kind), [
+    "message", "assistant-turn", "message", "assistant-turn",
+  ]);
   assert.equal(entries[1].parts.at(-1).message.id, "assistant-1");
-  assert.equal(entries[2].mark.id, "cp-1");
-  assert.equal(entries[3].message.id, "user-2");
-  assert.ok(entries.filter(entry => entry.kind === "assistant-turn")
-    .every(entry => entry.parts.every(part => part.kind !== "compaction")));
+  assert.equal(entries[2].message.id, "user-2");
+  assert.equal(entries[3].parts[0].kind, "compaction");
+  assert.equal(entries[3].parts[0].mark, checkpoint);
+  assert.equal(entries.flatMap(entry => entry.kind === "assistant-turn"
+    ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+    : []).length, 1);
+});
+
+test("completed checkpoints anchored to a user message lead the following assistant process", () => {
+  const checkpoint = mark("user-cp", "user");
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Work"),
+    message("answer", "assistant", "Answer"),
+  ], [checkpoint]);
+
+  assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+  assert.equal(entries[1].parts[0].kind, "compaction");
+  assert.equal(entries[1].parts[0].mark, checkpoint);
+  assert.equal(entries.filter(entry => entry.kind === "compaction").length, 0);
 });
 
 test("a completed checkpoint after a middle tool stays inside its assistant turn", () => {
@@ -459,6 +474,39 @@ test("two completed checkpoints follow message order without duplication across 
   assert.deepEqual(ids, ["middle-cp", "terminal-cp"]);
   assert.equal(new Set(ids).size, 2);
 });
+
+test("completed terminal and user checkpoints share the next turn in checkpoint order", () => {
+  const terminal = mark("terminal-cp", "previous-answer");
+  const user = mark("user-cp", "next-user", { generation: 2 });
+  const { entries } = buildTranscriptEntries([
+    message("previous-user", "user", "First"),
+    message("previous-answer", "assistant", "First response"),
+    message("next-user", "user", "Second"),
+    message("next-answer", "assistant", "Second response"),
+  ], [user, terminal]);
+  assert.deepEqual(entries.map(entry => entry.kind), [
+    "message", "assistant-turn", "message", "assistant-turn",
+  ]);
+  const rows = entries[3].parts.filter(part => part.kind === "compaction");
+  assert.deepEqual(rows.map(part => part.mark.id), ["terminal-cp", "user-cp"]);
+  assert.equal(entries.flatMap(entry => entry.kind === "assistant-turn"
+    ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+    : []).length, 2);
+});
+
+test("a completed user checkpoint stays standalone when no assistant turn follows", () => {
+  const checkpoint = mark("pending-answer-cp", "user");
+  const { entries } = buildTranscriptEntries([
+    message("prior-user", "user", "First"),
+    message("prior-answer", "assistant", "First response"),
+    message("user", "user", "Still preparing"),
+  ], [checkpoint]);
+  assert.deepEqual(entries.map(entry => entry.kind), [
+    "message", "assistant-turn", "message", "compaction",
+  ]);
+  assert.equal(entries[3].mark, checkpoint);
+});
+
 
 test("completed checkpoints sharing a terminal boundary retain checkpoint order exactly once", () => {
   const checkpoints = [mark("cp-1", "final"), mark("cp-2", "final", { generation: 2 })];
