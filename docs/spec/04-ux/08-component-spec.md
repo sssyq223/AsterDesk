@@ -1866,8 +1866,14 @@ Single message render — either user (plaintext) or assistant (markdown streami
   the heading share one muted-label / tabular-value rhythm separated by
   spacing; the popover keeps its floating-layer edge and draws no inner
   section rules (D297). Generation speed is a completed-turn value in tokens
-  per second and is not updated while a response is streaming. The
-  context-window total uses the same effective model window as the agent
+  per second and is not updated while a response is streaming. It divides
+  provider output tokens by the sum of measured model-stream durations in
+  that turn, excluding provider setup waits and intervening tool execution.
+  Each assistant stream starts a fresh timer. Stopped responses with missing
+  or zero provider output use the stored visible-output estimate and show
+  approximate throughput; positive provider output remains authoritative.
+  Historical messages without recorded duration keep the unavailable value.
+  The context-window total uses the same effective model window as the agent
   sidecar: a published models.dev `limit.context` replaces a legacy 128k
   generic binding seed, while a non-default per-model Advanced value remains
   explicit. Unknown models use the provider's generic default window. The

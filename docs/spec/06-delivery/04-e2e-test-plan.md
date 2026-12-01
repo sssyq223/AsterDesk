@@ -4431,8 +4431,18 @@ on the required platform, retain its status and identify validation still needed
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
   Advanced override remains honored. Generation rate remains a completed-turn
-  value and does not update during streaming; Retry
-  re-sends the nearest preceding user prompt and is disabled while a turn is
+  value and does not update during streaming. Verify with an isolated mock
+  provider: wait five seconds before stream start, emit 200 output tokens
+  over two seconds, and confirm 100 tokens/s. Repeat after a tool call and
+  on a subsequent prompt to confirm timers reset and tool/setup waits stay
+  excluded. Stop a partial stream whose usage reports zero output; its
+  stored output estimate must produce visibly approximate throughput.
+  Reopen the session and confirm measured durations survive persistence;
+  historical messages without duration remain unavailable. Runtime coverage:
+  `runtime.test.ts` measures completed/aborted responses through the real
+  agent/provider-stream path with controlled clocks, while
+  `latest-turn-context.test.mjs` checks the inspector's stopped-output fallback.
+  Retry re-sends the nearest preceding user prompt and is disabled while a turn is
   running; the portaled panel stays inside the conversation pane so the work
   panel's native browser or plugin surface can never cover it, narrows with a
   narrow pane instead of crossing that edge, and follows the trigger after
