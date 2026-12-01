@@ -3994,10 +3994,26 @@
 }
 .settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro):has(> .settings-row)
   > .settings-devices-intro {
+  position: relative;
   /* The guide sits above rows that inset themselves by 16px, so it takes the
      same 16px and the whole panel reads on one left edge. */
   padding: 12px 16px;
-  border-bottom: 1px solid var(--ds-border-subtle);
+}
+/* This used to be a border on the guide. A border spans the panel's border box,
+   so this one line ran edge to edge while every row divider is inset by the
+   same 16px the copy is — one line in the card that was both wider and,
+   landing on a different subpixel phase, heavier. It is drawn the way the rows
+   draw theirs instead. */
+.settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro):has(> .settings-row)
+  > .settings-devices-intro::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  bottom: 0;
+  left: 16px;
+  height: 1px;
+  background: var(--ds-border-subtle);
+  pointer-events: none;
 }
 .settings-devices > .settings-card-block:last-child > .settings-panel:has(> .settings-devices-hint) {
   min-height: var(--settings-devices-row-height);
