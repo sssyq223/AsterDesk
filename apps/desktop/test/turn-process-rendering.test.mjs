@@ -591,7 +591,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
         const renderTask = (open) => renderToStaticMarkup(h(I18nextProvider, { i18n },
           h(TurnProcessDisclosureContext.Provider, { value: new Map([
             [taskEntry.requestId ? `request:${taskEntry.requestId}` : `turn:${taskEntry.id}`, { open }],
-          ]) }, h(AssistantTurn, { entry: taskEntry, isActive: false }))));
+          ]) }, h(AssistantTurn, { entry: taskEntry, isActive: false, currentProgressTaskId: taskSnapshot.taskId }))));
         for (const open of [false, true]) {
           const taskHistoryHtml = renderTask(open);
           const processHtml = taskHistoryHtml.match(/<section class="turn-process[\s\S]*?<\/section>/)?.[0];
