@@ -27,7 +27,7 @@ test("Settings navigation matches the sidebar type scale and keeps strong icons"
    * and matching the row's 14px and primary ink left 100 font-weight as the
    * only difference, which read as one flat list.
    */
-  assert.match(settingsGroup, /font-size:\s*var\(--text-2xs\)/);
+  assert.match(settingsGroup, /font-size:\s*var\(--text-sm\)/);
   assert.match(settingsGroup, /color:\s*var\(--ds-text-primary\)/);
   assert.match(settingsGroup, /letter-spacing:\s*var\(--tracking-wide\)/);
   // Ink stays neutral primary: the muted and secondary rungs are blue-tinted and

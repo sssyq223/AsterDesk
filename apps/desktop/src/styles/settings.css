@@ -286,7 +286,7 @@
 .settings-nav-group-label {
   padding: 0 10px 6px var(--ds-sidebar-row-inset);
   /*
-   * A heading is a label for the rows under it, so it recedes: smaller, muted,
+   * A heading is a label for the rows under it, so it recedes: smaller than
    * and tracked. Sharing the row's 14px and primary ink left the only
    * difference at 100 font-weight, which is invisible at a glance and made the
    * rail read as one flat list of eleven peers. The ink stays the neutral
@@ -294,7 +294,7 @@
    * a different colour against the neutral rail.
    */
   color: var(--ds-text-primary);
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-row);
   letter-spacing: var(--tracking-wide);
