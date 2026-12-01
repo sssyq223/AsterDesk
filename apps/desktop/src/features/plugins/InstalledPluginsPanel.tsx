@@ -51,6 +51,8 @@ export function InstalledPluginsPanel({
   reloadPlugin,
   setSettingsPlugin,
   servicesByPlugin,
+  openDetail,
+  selectedId,
 }: PluginsPageModel) {
   const rows = installedGroups.flatMap((group) => group.rows);
 
@@ -109,72 +111,84 @@ export function InstalledPluginsPanel({
                 className={cx(
                   "plugins-card",
                   "plugins-card-owned",
+                  selectedId === plugin.id && "active",
                   !plugin.enabled && "off",
                   broken && "broken",
                   menuOpen && "menu-open",
                 )}
               >
-                <div className="plugins-card-head">
-                  <span className="plugins-card-glyph" aria-hidden>
-                    {broken ? <IconCircleAlert size={16} /> : monogram(plugin.name)}
-                  </span>
-                  <span className="plugins-card-ident">
-                    <span className="plugins-card-title">
-                      <span className="plugins-card-name">{plugin.name}</span>
-                      {/* Provenance sits on the name line the way the market
-                          card puts its verified badge there. */}
-                      {plugin.source === "dev" ? (
-                        <span className="plugins-tag">{t("plugins.tagLocal")}</span>
-                      ) : null}
-                      {plugin.bundled ? (
-                        <span className="plugins-tag">{t("plugins.tagBundled")}</span>
-                      ) : null}
+                <button
+                  type="button"
+                  className="plugins-card-hit"
+                  aria-label={t("plugins.viewDetailsOf", { name: plugin.name })}
+                  onClick={() => void openDetail(plugin.id)}
+                >
+                  <span className="plugins-card-head">
+                    <span className="plugins-card-glyph" aria-hidden>
+                      {broken ? <IconCircleAlert size={16} /> : monogram(plugin.name)}
                     </span>
-                    <span className="plugins-card-meta">
-                      <span className="plugins-row-id">{plugin.id}</span>
-                      <span className="plugins-dot" aria-hidden>
-                        ·
+                    <span className="plugins-card-ident">
+                      <span className="plugins-card-title">
+                        <span className="plugins-card-name">{plugin.name}</span>
+                        {/* Provenance sits on the name line the way the market
+                            card puts its verified badge there. */}
+                        {plugin.source === "dev" ? (
+                          <span className="plugins-tag">{t("plugins.tagLocal")}</span>
+                        ) : null}
+                        {plugin.bundled ? (
+                          <span className="plugins-tag">{t("plugins.tagBundled")}</span>
+                        ) : null}
                       </span>
-                      <span>v{plugin.version}</span>
+                      <span className="plugins-card-meta">
+                        <span className="plugins-row-id">{plugin.id}</span>
+                        <span className="plugins-dot" aria-hidden>
+                          ·
+                        </span>
+                        <span>v{plugin.version}</span>
+                      </span>
                     </span>
                   </span>
-                  {/* The switch is this card's primary control, so it takes the
-                      top-right corner the market card gives its install CTA. */}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={plugin.enabled}
-                    aria-label={t("plugins.viewDetailsOf", { name: plugin.name })}
-                    className={cx(
-                      "settings-toggle",
-                      "plugins-card-switch",
-                      plugin.enabled && "on",
-                      busy && "is-busy",
-                    )}
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        if (plugin.enabled) await api.disablePlugin(plugin.id);
-                        else await api.enablePlugin(plugin.id);
-                        await refreshPlugins();
-                      })
-                    }
-                  >
-                    <span className="settings-toggle-thumb" />
-                  </button>
-                </div>
 
-                {plugin.errorMessage ? (
-                  <p className="plugins-row-error">{plugin.errorMessage}</p>
-                ) : null}
+                  {plugin.errorMessage ? (
+                    <span className="plugins-row-error">{plugin.errorMessage}</span>
+                  ) : null}
 
-                {/* Same reading order as a market card: what it does, then the
-                    permissions it asks for. High-risk grants are the red chips,
-                    so they belong on the tile rather than behind a dialog. */}
-                {plugin.description ? (
-                  <span className="plugins-card-desc">{plugin.description}</span>
-                ) : null}
-                <PermissionChips permissions={plugin.permissions} />
+                  {/* Same reading order as a market card: what it does, then the
+                      permissions it asks for. High-risk grants are the red chips,
+                      so they belong on the tile rather than behind a dialog. */}
+                  {plugin.description ? (
+                    <span className="plugins-card-desc">{plugin.description}</span>
+                  ) : null}
+                  <PermissionChips permissions={plugin.permissions} />
+                </button>
+
+                {/* The switch keeps the top-right corner the market card gives
+                    its CTA, but sits outside the hit target: a button cannot
+                    nest inside a button, so the corner is positioned instead. */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={plugin.enabled}
+                  aria-label={
+                    plugin.enabled ? t("plugins.disable") : t("plugins.enable")
+                  }
+                  className={cx(
+                    "settings-toggle",
+                    "plugins-card-switch",
+                    plugin.enabled && "on",
+                    busy && "is-busy",
+                  )}
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      if (plugin.enabled) await api.disablePlugin(plugin.id);
+                      else await api.enablePlugin(plugin.id);
+                      await refreshPlugins();
+                    })
+                  }
+                >
+                  <span className="settings-toggle-thumb" />
+                </button>
 
                 {/* Scope and actions share the foot so the card keeps its shape;
                     a separate scope row made every tile read half-empty. */}

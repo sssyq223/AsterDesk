@@ -1167,8 +1167,20 @@
   takes the top-right corner the market card gives to its CTA.
 */
 .plugins-card-owned {
+  position: relative;
   gap: 8px;
   padding: 12px;
+}
+
+/* The card supplies the padding the market card puts on its own hit area. */
+.plugins-card-owned > .plugins-card-hit {
+  gap: 8px;
+  padding: 0;
+}
+
+/* Reserve the corner the switch occupies so the name never runs under it. */
+.plugins-card-owned > .plugins-card-hit > .plugins-card-head {
+  padding-right: 40px;
 }
 
 /* The card's own padding already frames the foot, so the shared rule's
@@ -1193,15 +1205,21 @@
   color: var(--ds-text-secondary);
 }
 
+/*
+ * Positioned rather than inline in the head: the head now lives inside the
+ * card's hit target, and a button cannot nest inside a button. The offsets
+ * match the card padding, so the switch still reads as the corner control.
+ */
 .plugins-card-switch {
-  margin-left: auto;
-  align-self: flex-start;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
 }
 
 /* Market cards clamp the description to three lines; an installed card is the
    same shape, so it clamps the same way instead of growing with the text. */
-.plugins-card-owned > .plugins-card-desc {
+.plugins-card-owned .plugins-card-desc {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -1209,7 +1227,7 @@
   margin: 0;
 }
 
-.plugins-card-owned > .plugins-row-error {
+.plugins-card-owned .plugins-row-error {
   margin: 0;
 }
 

@@ -45,8 +45,11 @@ test("each installed card carries its own enable switch", () => {
 
 test("the switch takes the card's top-right corner", () => {
   const rule = css.match(/\.plugins-card-switch\s*\{[^}]*\}/)?.[0] ?? "";
-  assert.match(rule, /margin-left:\s*auto/);
-  assert.match(rule, /align-self:\s*flex-start/);
+  // Positioned, not inline: the head is inside the hit target now, and a
+  // button cannot be nested in another button.
+  assert.match(rule, /position:\s*absolute/);
+  assert.match(rule, /top:\s*12px/);
+  assert.match(rule, /right:\s*12px/);
 });
 
 test("the tile is a container, so hovering must not lift it", () => {
@@ -63,7 +66,7 @@ test("the tile is a container, so hovering must not lift it", () => {
 test("the card shows the description and permission chips inline", () => {
   assert.match(installed, /<PermissionChips permissions=\{plugin\.permissions\} \/>/);
   assert.match(installed, /className="plugins-card-desc"/);
-  const clamp = css.match(/\.plugins-card-owned > \.plugins-card-desc\s*\{[^}]*\}/)?.[0] ?? "";
+  const clamp = css.match(/\.plugins-card-owned \.plugins-card-desc\s*\{[^}]*\}/)?.[0] ?? "";
   assert.match(clamp, /-webkit-line-clamp:\s*3/);
 });
 
@@ -72,6 +75,16 @@ test("the card shows the description and permission chips inline", () => {
  * description and permission chips. A dialog that only echoed those was noise,
  * so it is gone along with the control that opened it.
  */
+/**
+ * The market card opens its sheet on a click, so the installed card has to as
+ * well: an identical tile that ignored every click read as broken.
+ */
+test("the installed tile opens the same detail sheet the market card does", () => {
+  assert.match(installed, /className="plugins-card-hit"/);
+  assert.match(installed, /onClick=\{\(\) => void openDetail\(plugin\.id\)\}/);
+  assert.match(installed, /aria-label=\{t\("plugins\.viewDetailsOf"/);
+});
+
 test("there is no separate details dialog to duplicate the card", () => {
   assert.doesNotMatch(installed, /PluginFactsDialog/);
   assert.doesNotMatch(installed, /setDetail\(/);
