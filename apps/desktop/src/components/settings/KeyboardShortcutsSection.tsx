@@ -174,10 +174,14 @@ export function KeyboardShortcutsSection({ settings, platform, saveSettings }: P
       </div>
       <div className="shortcut-map">
         {groups.map(({ group, shortcuts }) => (
-          <div key={group} className="settings-panel shortcut-group">
-            <div className="shortcut-group-label">
+          <section key={group} className="settings-card-block shortcut-section">
+            {/* The group names the card, so it sits outside it: a label inside the
+                frame had to fight the rows for the same surface, and every other
+                settings page already names its cards from above. */}
+            <h3 className="settings-card-heading">
               {t(`settings.shortcutGroup.${group}`)}
-            </div>
+            </h3>
+            <div className="settings-panel shortcut-group">
             {shortcuts.map((shortcut) => {
               const binding = resolveKeybinding(shortcut, settings.keybindings, platform);
               const customized = Object.prototype.hasOwnProperty.call(
@@ -265,7 +269,8 @@ export function KeyboardShortcutsSection({ settings, platform, saveSettings }: P
                 </div>
               );
             })}
-          </div>
+            </div>
+          </section>
         ))}
       </div>
     </section>

@@ -954,9 +954,9 @@ sklm: {
     shortcutUnbound: "Unbound",
     shortcutDisable: "Disable shortcut for {{action}}",
     shortcutGroup: {
-      navigation: "Navigation",
-      agent: "Agent",
-      window: "Window",
+      navigation: "Navigation shortcuts",
+      agent: "Agent shortcuts",
+      window: "Window shortcuts",
     },
     shortcutAction: {
       toggleAlwaysOnTop: "Toggle always on top",

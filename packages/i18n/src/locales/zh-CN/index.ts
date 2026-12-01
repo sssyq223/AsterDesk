@@ -945,9 +945,9 @@ sklm: {
     shortcutUnbound: "未绑定",
     shortcutDisable: "禁用“{{action}}”快捷键",
     shortcutGroup: {
-      navigation: "导航",
-      agent: "智能体",
-      window: "窗口",
+      navigation: "导航快捷键",
+      agent: "智能体快捷键",
+      window: "窗口快捷键",
     },
     shortcutAction: {
       toggleAlwaysOnTop: "切换窗口置顶",

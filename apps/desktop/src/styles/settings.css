@@ -861,27 +861,22 @@
 .shortcut-map {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  /* Each group is now a titled block with its own bottom margin, the same as a
+     section on any other page, so the map adds no gap of its own. */
+  gap: 0;
   overflow: visible;
+}
+
+/* The last card names itself from above like every other card, so it takes the
+   page's trailing space instead of a block margin. */
+.shortcut-section:last-child {
+  margin-bottom: 0;
 }
 
 .shortcut-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-/*
- * The label names the card it sits in, so it takes heading ink and sentence
- * case. Three uppercase eyebrows in the muted tone were indistinguishable
- * from the rows beneath them.
- */
-.shortcut-group-label {
-  padding: 0;
-  color: var(--ds-text-primary);
-  font-size: var(--text-md-plus);
-  font-weight: var(--font-weight-strong);
-  line-height: var(--leading-tight);
 }
 
 /* No tile of its own: the card behind it is the surface, and a raised row on
@@ -4146,18 +4141,11 @@
      padding is the air around it. A gap plus a line would put two kinds of
      spacing between the same pair of rows. */
   gap: 0 14px;
-  /* No bottom padding: the row already carries its own vertical padding, so
-     the card ends exactly where its last row does — the same way a panel of
-     .settings-row ends. Padding here left a band under the last row that no
-     other card has, and the missing divider above it made that band read as a
-     gap rather than as breathing room. */
-  padding: 12px 16px 0;
-}
-.settings-shortcuts .shortcut-group-label {
-  grid-column: 1 / -1;
-  padding-bottom: 8px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--ds-border-subtle);
+  /* Horizontal only: the rows carry their own vertical padding, so the card
+     ends where its first and last rows do — exactly like a panel of
+     .settings-row. The inset also stops the hairlines at the same 16px every
+     other card uses. */
+  padding: 0 16px;
 }
 .settings-shortcuts .shortcut-row {
   position: relative;
