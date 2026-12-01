@@ -52,6 +52,11 @@ test("plugins page styles use design tokens in both themes", () => {
   assert.match(section, /\.plugins-title-icon\s*\{[^}]*background:\s*var\(--plugins-tile-deep\)/);
   assert.doesNotMatch(section, /\.plugins-title-icon\s*\{[^}]*border:/);
   assert.match(section, /\.plugins-segment\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
+  // Two rows: search plus actions on the first, catalogue tabs on the second.
+  assert.match(section, /\.plugins-toolbar\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(section, /\.plugins-toolbar-row\s*\{[^}]*justify-content:\s*space-between/);
+  // The tab track hugs its content instead of stretching into the card grid.
+  assert.match(section, /\.plugins-segment\s*\{[^}]*width:\s*fit-content/);
   assert.doesNotMatch(section, /\.plugins-segment\s*\{[^}]*(border:|box-shadow:)/);
   assert.match(section, /\.plugins-segment-btn\.active\s*\{[^}]*box-shadow:\s*var\(--plugins-raised-shadow\)/);
   // The count must not step down in size: a smaller font puts the digits on a

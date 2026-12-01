@@ -156,18 +156,53 @@
 }
 
 /* Toolbar: segmented tabs on the left, count + pill search on the right. */
+/*
+ * Two rows: the search field and the page actions share the first one, and the
+ * catalogue tabs take the second. The tabs scope the search, so they belong
+ * under it rather than beside it.
+ */
 .plugins-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 0;
+}
+
+.plugins-toolbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0;
-  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* Same search width as the subagents page, so the two read as one control. */
+.plugins-toolbar-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 340px;
+}
+
+.plugins-toolbar-search > * {
+  width: 100%;
+}
+
+.plugins-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 /* Segmented tabs: a tinted pill track with the active tab raised on it. */
 .plugins-segment {
   display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
   align-items: center;
   gap: 2px;
   padding: 3px;
