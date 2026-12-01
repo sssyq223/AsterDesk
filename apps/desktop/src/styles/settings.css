@@ -498,7 +498,12 @@
 }
 
 .settings-instruction-editor {
-  min-height: 180px;
+  /* The instruction editor is the only thing on this page, so it takes the
+     height the page actually has instead of stopping at a fixed 180px and
+     leaving the rest of the column blank below the card. The cap is generous:
+     it only stops the field from growing without bound on a very tall window,
+     and the user can still resize it. */
+  min-height: clamp(180px, calc(100dvh - 380px), 560px);
   resize: vertical;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
