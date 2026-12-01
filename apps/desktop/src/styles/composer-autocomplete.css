@@ -52,6 +52,28 @@
   gap: 8px;
 }
 
+/* The section label is the heading of the rows under it, so it starts where
+   their content starts — the row's own 10px inset plus the list's 6px — and
+   takes air above and below. Flush against the row box, it read as part of the
+   first command rather than as the name of the group. */
+.composer-autocomplete .composer-model-group-label {
+  /* Aligned to the row's text, not to the row box: the row insets its own
+     content by 10px, so the heading has to inset itself by the same amount or
+     it hangs 10px to the left of the copy it names. */
+  padding: 10px 10px 4px;
+}
+
+/* Icon and label are one mark: a row whose icon is a step lighter than its text
+   reads as half-disabled, and the same rule already governs every other row
+   family in the shell. */
+/* Same mark, one ink: a row whose icon is a step lighter than its text reads as
+   half-disabled. This has to out-specify the shared .composer-ac-icon tone, so
+   it targets the svg the icon wrapper holds. */
+.composer-autocomplete .composer-ac-icon svg,
+.composer-autocomplete .composer-ac-icon {
+  color: var(--ds-text-primary);
+}
+
 .composer-ac-icon {
   display: inline-flex;
   flex: 0 0 auto;
