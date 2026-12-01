@@ -207,7 +207,11 @@
   width: fit-content;
   border-radius: var(--radius-sm);
   padding: 0 8px 0 4px;
-  color: var(--ds-text-secondary);
+  /* Same ink as the nav rows below it. The return control used to sit a step
+     lighter, which read as a disabled row; the icon is stroke-only and
+     inherits currentColor, so the muted tone thinned the chevron as well and
+     the two marks stopped matching the text. */
+  color: var(--ds-text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-row);
