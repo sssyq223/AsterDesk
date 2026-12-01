@@ -701,6 +701,7 @@ export const fr = {
     "toolBatchCompleted": "Outils appelés",
     "processingSteps": "{{count}} étape",
     "processingSteps_other": "{{count}} étapes",
+    "subagentNoFileChanges": "Aucune modification de fichier enregistrée",
     "collapseDetails": "Réduire les détails",
     "subagentTaskExpand": "Afficher plus",
     "subagentTaskCollapse": "Afficher moins",

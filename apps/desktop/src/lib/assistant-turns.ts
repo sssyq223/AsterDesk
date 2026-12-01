@@ -405,7 +405,41 @@ function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolea
   );
 }
 
-/** Insert a checkpoint after its covered row without splitting the turn. */
+
+function terminalCompactionAnchor(entry: AssistantTurnEntry, messageId: string): boolean {
+  const lastPartIndex = entry.parts.length - 1;
+  return entry.parts.some((part, partIndex) => {
+    if (part.kind === "message") {
+      return part.message.id === messageId && partIndex === lastPartIndex;
+    }
+    return part.kind === "activity" && partIndex === lastPartIndex &&
+      part.items.at(-1)?.message.id === messageId;
+  });
+}
+
+function nextAssistantTurnForCompletedMark(
+  entries: readonly TranscriptEntry[],
+  sourceIndex: number,
+  anchorId: string,
+): number | undefined {
+  const source = entries[sourceIndex];
+  if (source.kind === "message" && source.message.role === "user") {
+    return entries[sourceIndex + 1]?.kind === "assistant-turn"
+      ? sourceIndex + 1
+      : undefined;
+  }
+  if (source.kind !== "assistant-turn" || !terminalCompactionAnchor(source, anchorId)) {
+    return undefined;
+  }
+  let targetIndex = sourceIndex + 1;
+  const next = entries[targetIndex];
+  if (next?.kind === "message" && next.message.role === "user") {
+    targetIndex += 1;
+  }
+  return entries[targetIndex]?.kind === "assistant-turn" ? targetIndex : undefined;
+}
+
+/** Keep internal and live checkpoints in the turn; completed tail rows stand alone. */
 function insertCompactionPart(
   entry: AssistantTurnEntry,
   messageId: string,
@@ -415,10 +449,11 @@ function insertCompactionPart(
     const part = entry.parts[partIndex];
     if (part.kind === "message") {
       if (part.message.id !== messageId) continue;
-      // Keep the checkpoint in the turn even when it follows the terminal
-      // answer. The turn process owns the folded work history; putting this
-      // marker between two transcript entries makes it leak beside the final
-      // conclusion when the process disclosure is collapsed.
+      // A completed tail checkpoint must remain visible beside a collapsed
+      // turn. Let the caller append it as a standalone transcript entry.
+      if (mark.phase === undefined && partIndex === entry.parts.length - 1) {
+        return undefined;
+      }
       const parts = entry.parts.slice();
       parts.splice(partIndex + 1, 0, { kind: "compaction", mark });
       return { ...entry, parts };
@@ -426,6 +461,13 @@ function insertCompactionPart(
     if (part.kind !== "activity") continue;
     const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
     if (itemIndex < 0) continue;
+    if (
+      mark.phase === undefined &&
+      partIndex === entry.parts.length - 1 &&
+      itemIndex === part.items.length - 1
+    ) {
+      return undefined;
+    }
     const beforeItems = part.items.slice(0, itemIndex + 1);
     const afterItems = part.items.slice(itemIndex + 1);
     const replacement: AssistantTurnPart[] = [{
@@ -555,10 +597,32 @@ function insertCompactionRows(
       )
       .map((mark) => mark.throughMessageId),
   );
+  const redirectedMarks = new Map<number, ContextCompactionMark[]>();
+  const redirectedMarkIds = new Set<string>();
+  for (const mark of compactions) {
+    if (mark.phase !== undefined) continue;
+    const anchorId = renderedAnchor(mark);
+    const sourceIndex = entries.findIndex((entry) => entryContainsMessage(entry, anchorId));
+    if (sourceIndex < 0) continue;
+    const targetIndex = nextAssistantTurnForCompletedMark(entries, sourceIndex, anchorId);
+    if (targetIndex === undefined) continue;
+    const bucket = redirectedMarks.get(targetIndex);
+    if (bucket) bucket.push(mark);
+    else redirectedMarks.set(targetIndex, [mark]);
+    redirectedMarkIds.add(mark.id);
+  }
+  for (const marks of redirectedMarks.values()) {
+    marks.sort((left, right) =>
+      (messageOrder.get(renderedAnchor(left)) ?? Number.POSITIVE_INFINITY) -
+      (messageOrder.get(renderedAnchor(right)) ?? Number.POSITIVE_INFINITY),
+    );
+  }
+
   const result: TranscriptEntry[] = [];
   const insertedMarkIds = new Set<string>();
   const entryStart: number[] = [];
-  for (const entry of entries) {
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+    const entry = entries[entryIndex];
     entryStart.push(result.length);
     // A bounded transcript can begin after the message that the checkpoint
     // covered. Anchor the row before the first retained message instead of
@@ -574,12 +638,24 @@ function insertCompactionRows(
       }
     }
     const anchoredMarks = compactions.filter((mark) =>
-      entryContainsMessage(entry, renderedAnchor(mark)),
+      !redirectedMarkIds.has(mark.id) && entryContainsMessage(entry, renderedAnchor(mark)),
     );
     let segments: TranscriptEntry[] = [entry];
+    const rowsForTurn = redirectedMarks.get(entryIndex);
+    if (entry.kind === "assistant-turn" && rowsForTurn?.length) {
+      segments = [{
+        ...entry,
+        parts: [
+          ...rowsForTurn.map((mark) => ({ kind: "compaction" as const, mark })),
+          ...entry.parts,
+        ],
+      }];
+      for (const mark of rowsForTurn) insertedMarkIds.add(mark.id);
+    }
     // Insertion is immediately after the anchor; walk backwards so marks
     // sharing a rendered boundary keep their checkpoint order.
     for (const mark of anchoredMarks.reverse()) {
+      if (insertedMarkIds.has(mark.id)) continue;
       const index = segments.findIndex((segment) =>
         entryContainsMessage(segment, renderedAnchor(mark)),
       );
@@ -608,7 +684,15 @@ function insertCompactionRows(
   const pending = new Map<number, ContextCompactionMark[]>();
   for (const mark of compactions) {
     if (insertedMarkIds.has(mark.id)) continue;
-    const target = compactionInsertIndex(entries, messageOrder, mark);
+    const target = compactionInsertIndex(entries, messageOrder, mark) ??
+      // The loaded page is bounded (ten conversation turns), so a checkpoint
+      // made earlier in the session has no anchor inside it. Dropping those
+      // marks left a long session with no compaction row at all until the page
+      // happened to include the covered message. The page starts after the
+      // checkpoint in that case, so the row belongs at its top; loading older
+      // pages restores the exact slot. A live progress mark keeps the old
+      // behaviour because its anchor is expected to arrive imminently.
+      (mark.phase || entries.length === 0 ? undefined : 0);
     if (target === undefined) continue;
     const bucket = pending.get(target);
     if (bucket) bucket.push(mark);

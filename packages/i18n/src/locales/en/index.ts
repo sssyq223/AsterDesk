@@ -709,6 +709,7 @@ export const en = {
     toolBatchCompleted: "Tools called",
     processingSteps: "{{count}} step",
     processingSteps_other: "{{count}} steps",
+    subagentNoFileChanges: "No file changes recorded",
     collapseDetails: "Collapse details",
     subagentTaskExpand: "Show more",
     subagentTaskCollapse: "Show less",

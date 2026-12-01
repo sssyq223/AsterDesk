@@ -710,6 +710,7 @@ export const tr = {
     toolBatchCompleted: "Araçlar çağrıldı",
     processingSteps: "{{count}} adım",
     processingSteps_other: "{{count}} adım",
+    subagentNoFileChanges: "Dosya değişikliği kaydı yok",
     collapseDetails: "Ayrıntıları daralt",
     subagentTaskExpand: "Daha fazla göster",
     subagentTaskCollapse: "Daha az göster",

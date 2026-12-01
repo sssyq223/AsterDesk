@@ -3,6 +3,7 @@ import { buildTranscriptEntries, type AssistantActivityItem, type AssistantTurnE
 import { projectThinkingVisibility, projectTurnProcess, turnProcessStepCount } from "./turn-process";
 import { delegationIdForMessage } from "./subagent-panel";
 import { isDelegationActivityItem, type DelegationActivityItem } from "./subagent-topology";
+import { summarizeSessionFileChanges } from "./workspace-review";
 
 /** Every launch/resume entry opens the same latest conversation and status. */
 export function findSubagentConversation(messages: UiMessage[], delegationId: string) {
@@ -64,4 +65,43 @@ export function subagentProcessStepCount(run: SubagentRun, isActive: boolean, sh
   return entries.reduce((total, entry) => entry.kind === "assistant-turn"
     ? total + projectSubagentTurn(entry, isActive && entry === entries.at(-1), showThinking).stepCount
     : total, 0);
+}
+
+/**
+ * File evidence a delegate produced on its own rows, scoped to one `Task` card.
+ *
+ * A delegate edits through the same built-in tools as the parent, so its tool
+ * rows carry the same `details.changeStats` / `review` records the composer's
+ * changes card aggregates. Reading them here keeps one ruler for both: a card
+ * must never invent a count the session aggregate would disagree with, and a
+ * delegate that has not written anything yet must report no evidence rather
+ * than zero files. Rows are de-duplicated by id for the same reason the
+ * transcript projection does — a snapshot can appear twice in `run.items`.
+ */
+export type SubagentFileChanges = {
+  fileCount: number;
+  additions: number;
+  deletions: number;
+  hasTextChanges: boolean;
+  /** An edited file carried no recorded line stats (binary, truncated, or a
+   * row without `changeStats`): totals are a floor and the surface says so. */
+  countsIncomplete: boolean;
+};
+
+export function subagentFileChanges(run: SubagentRun, workspacePath?: string): SubagentFileChanges {
+  const seen = new Set<string>();
+  const messages: UiMessage[] = [];
+  for (const item of run.items) {
+    if (item.kind !== "tool" || seen.has(item.message.id)) continue;
+    seen.add(item.message.id);
+    messages.push(item.message);
+  }
+  const summary = summarizeSessionFileChanges(messages, workspacePath);
+  return {
+    fileCount: summary.fileCount,
+    additions: summary.additions,
+    deletions: summary.deletions,
+    hasTextChanges: summary.hasTextChanges,
+    countsIncomplete: summary.countsIncomplete,
+  };
 }
