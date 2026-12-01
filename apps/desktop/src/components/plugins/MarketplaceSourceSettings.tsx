@@ -6,23 +6,21 @@ import { useAppStore } from "../../stores/app-store";
 import { Input } from "../ui";
 import { SettingsMenuSelect } from "../settings/SettingsMenuSelect";
 
-type MarketplaceSourceSettingsProps = {
+type MarketplaceSourceProps = {
   settings: AppSettings;
   onSourceRefreshed: (source: string) => void;
 };
 
-export function MarketplaceSourceSettings({
-  settings,
-  onSourceRefreshed,
-}: MarketplaceSourceSettingsProps) {
+/**
+ * Which catalogue the market reads from, and the write that follows a change.
+ *
+ * The picker and the custom-URL row are two halves of one setting, so they
+ * share this rather than each carrying its own copy of the persistence path.
+ */
+function useMarketSource({ settings, onSourceRefreshed }: MarketplaceSourceProps) {
   const { t } = useTranslation();
   const showToast = useAppStore((s) => s.showToast);
   const source: PluginMarketSource = settings.pluginMarketSource ?? "official";
-  const [customUrl, setCustomUrl] = useState(settings.pluginMarketCustomUrl ?? "");
-
-  useEffect(() => {
-    setCustomUrl(settings.pluginMarketCustomUrl ?? "");
-  }, [settings.pluginMarketCustomUrl]);
 
   const applySource = async (patch: Partial<AppSettings>) => {
     try {
@@ -48,6 +46,55 @@ export function MarketplaceSourceSettings({
     }
   };
 
+  return { t, source, applySource };
+}
+
+/**
+ * The source picker. It sits in the page toolbar beside the refresh button:
+ * the two are halves of one decision — refresh pulls from whichever catalogue
+ * this picks — so a heading of its own only pushed the pair apart.
+ */
+export function MarketplaceSourceSelect({ settings, onSourceRefreshed }: MarketplaceSourceProps) {
+  const { t, source, applySource } = useMarketSource({ settings, onSourceRefreshed });
+
+  return (
+    <div className="plugins-market-source">
+      <SettingsMenuSelect
+        label={t("settings.marketProvider")}
+        value={source}
+        onChange={(id) =>
+          void applySource({
+            pluginMarketSource: id as PluginMarketSource,
+          })
+        }
+        options={[
+          { id: "official", label: t("settings.marketProviderOfficial") },
+          { id: "github", label: t("settings.marketProviderGithub") },
+          { id: "mirror", label: t("settings.marketProviderMirror") },
+          { id: "custom", label: t("settings.marketProviderCustom") },
+        ]}
+      />
+    </div>
+  );
+}
+
+/**
+ * The custom catalogue address. Only a custom source has anything left to
+ * configure, so this stays in the panel and renders for that one choice.
+ */
+export function MarketplaceCustomSourceRow({
+  settings,
+  onSourceRefreshed,
+}: MarketplaceSourceProps) {
+  const { t, source, applySource } = useMarketSource({ settings, onSourceRefreshed });
+  const [customUrl, setCustomUrl] = useState(settings.pluginMarketCustomUrl ?? "");
+
+  useEffect(() => {
+    setCustomUrl(settings.pluginMarketCustomUrl ?? "");
+  }, [settings.pluginMarketCustomUrl]);
+
+  if (source !== "custom") return null;
+
   const commitCustomUrl = () => {
     const next = customUrl.trim();
     if (next === (settings.pluginMarketCustomUrl ?? "")) return;
@@ -55,58 +102,26 @@ export function MarketplaceSourceSettings({
   };
 
   return (
-    <section
-      className="plugins-market-settings"
-      aria-labelledby="plugins-market-settings-title"
-    >
-      <div className="plugins-market-settings-head">
+    <div className="plugins-market-settings">
+      <div className="plugins-market-settings-row">
         <div className="plugins-market-settings-copy">
-          <h2 id="plugins-market-settings-title" className="settings-card-heading">
-            {t("settings.marketProviderTitle")}
-          </h2>
+          <div className="settings-row-title">{t("settings.marketCustomUrl")}</div>
+          <div className="settings-row-desc">{t("settings.marketCustomUrlDesc")}</div>
         </div>
         <div className="plugins-market-settings-control">
-          <SettingsMenuSelect
-            label={t("settings.marketProvider")}
-            value={source}
-            onChange={(id) =>
-              void applySource({
-                pluginMarketSource: id as PluginMarketSource,
-              })
-            }
-            options={[
-              { id: "official", label: t("settings.marketProviderOfficial") },
-              { id: "github", label: t("settings.marketProviderGithub") },
-              { id: "mirror", label: t("settings.marketProviderMirror") },
-              { id: "custom", label: t("settings.marketProviderCustom") },
-            ]}
+          <Input
+            type="url"
+            value={customUrl}
+            placeholder={t("settings.marketCustomUrlPlaceholder")}
+            aria-label={t("settings.marketCustomUrl")}
+            onChange={(event) => setCustomUrl(event.target.value)}
+            onBlur={commitCustomUrl}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitCustomUrl();
+            }}
           />
         </div>
       </div>
-
-      {source === "custom" ? (
-        <div className="plugins-market-settings-row">
-          <div className="plugins-market-settings-copy">
-            <div className="settings-row-title">{t("settings.marketCustomUrl")}</div>
-            <div className="settings-row-desc">
-              {t("settings.marketCustomUrlDesc")}
-            </div>
-          </div>
-          <div className="plugins-market-settings-control">
-            <Input
-              type="url"
-              value={customUrl}
-              placeholder={t("settings.marketCustomUrlPlaceholder")}
-              aria-label={t("settings.marketCustomUrl")}
-              onChange={(event) => setCustomUrl(event.target.value)}
-              onBlur={commitCustomUrl}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") commitCustomUrl();
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-    </section>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Button, cx } from "../../components/ui";
 import { IconCheck, IconSearch, IconShield } from "../../components/icons";
-import { MarketplaceSourceSettings } from "../../components/plugins/MarketplaceSourceSettings";
+import { MarketplaceCustomSourceRow } from "../../components/plugins/MarketplaceSourceSettings";
 import { PermissionChips } from "./presentation";
 import {
   formatBytes,
@@ -40,7 +40,7 @@ export function MarketplacePanel({
             className="plugins-panel"
           >
             {settings ? (
-              <MarketplaceSourceSettings
+              <MarketplaceCustomSourceRow
                 settings={settings}
                 onSourceRefreshed={(source) => {
                   setMarketSource(source);

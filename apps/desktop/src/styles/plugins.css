@@ -191,6 +191,14 @@
   width: 100%;
 }
 
+/* The catalogue picker sits beside refresh: refresh pulls from whatever this
+   selects, so the pair reads as one control. */
+.plugins-market-source {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .plugins-toolbar-actions {
   display: flex;
   align-items: center;
@@ -1298,7 +1306,6 @@
   background: var(--plugins-tile);
 }
 
-.plugins-market-settings-head,
 .plugins-market-settings-row {
   display: flex;
   align-items: center;
@@ -1307,17 +1314,9 @@
   padding: 14px 16px;
 }
 
-.plugins-market-settings-row {
-  padding-top: 0;
-}
-
 .plugins-market-settings-copy {
   min-width: 0;
   flex: 1;
-}
-
-.plugins-market-settings-copy .settings-card-heading {
-  margin-bottom: 3px;
 }
 
 .plugins-market-settings-control {
@@ -1335,8 +1334,7 @@
 }
 
 @media (max-width: 720px) {
-  .plugins-market-settings-head,
-  .plugins-market-settings-row {
+    .plugins-market-settings-row {
     align-items: stretch;
     flex-direction: column;
     gap: 10px;

@@ -113,12 +113,19 @@ test("the extensions page uses tabs instead of the removed capability overview",
 });
 
 test("marketplace source settings omit redundant explanatory copy", () => {
-  assert.match(marketSettingsSrc, /marketProviderTitle/);
+  // The picker carries its own accessible name; a visible heading above it only
+  // repeated what the market tab already says.
+  assert.doesNotMatch(marketSettingsSrc, /marketProviderTitle/);
   assert.doesNotMatch(
     marketSettingsSrc,
     /marketProviderDesc|marketProviderMirrorHint|marketActiveSource|plugins-market-settings-active/,
   );
   assert.match(marketSettingsSrc, /marketCustomUrlDesc/);
+  // The picker and the custom address are two halves of one setting, and they
+  // no longer share a panel: the picker moved to the toolbar beside refresh.
+  assert.match(marketSettingsSrc, /export function MarketplaceSourceSelect/);
+  assert.match(marketSettingsSrc, /export function MarketplaceCustomSourceRow/);
+  assert.match(pageSrc, /<MarketplaceSourceSelect/);
 });
 
 test("installed plugin cards keep permission chips on the card", () => {

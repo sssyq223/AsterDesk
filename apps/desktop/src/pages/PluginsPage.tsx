@@ -7,6 +7,7 @@ import { MarketplacePanel } from "../features/plugins/MarketplacePanel";
 import { PluginDetailSheet } from "../features/plugins/PluginDetailSheet";
 import { PluginDialogs } from "../features/plugins/PluginDialogs";
 import { usePluginsPage } from "../features/plugins/usePluginsPage";
+import { MarketplaceSourceSelect } from "../components/plugins/MarketplaceSourceSettings";
 
 export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
   const page = usePluginsPage();
@@ -27,6 +28,8 @@ export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
     setInstalledQuery,
     marketLoading,
     market,
+    settings,
+    setMarketSource,
   } = page;
 
   return (
@@ -65,6 +68,15 @@ export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
               )}
             </div>
             <div className="plugins-toolbar-actions">
+          {tab === "market" && settings ? (
+            <MarketplaceSourceSelect
+              settings={settings}
+              onSourceRefreshed={(source) => {
+                setMarketSource(source);
+                void refreshMarket(query);
+              }}
+            />
+          ) : null}
           {tab === "market" ? (
             <Button
               variant="primary"
