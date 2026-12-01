@@ -2172,9 +2172,6 @@
   position: relative;
   display: flex;
   min-width: 0;
-  /* Taller than a plugin card on purpose: four lines of description plus a
-     grant row needs the room, and the foot stays pinned to the bottom. */
-  min-height: 196px;
   flex-direction: column;
   gap: 10px;
   padding: 16px;
@@ -2253,7 +2250,9 @@
 
 /* Three lines, same as the installed-plugin card, so the tile keeps one shape. */
 .agent-capability-card .agent-capability-description {
-  -webkit-line-clamp: 4;
+  /* More prose than a plugin card: a subagent brief is what the reader is
+     choosing between, so the card earns the extra lines. */
+  -webkit-line-clamp: 5;
   line-height: var(--leading-normal);
 }
 
@@ -4088,9 +4087,6 @@
 }
 /* Cards clamp their own description; the page-level one-line rule below only
    applies to rows, which no longer exist on this page. */
-.agent-capability-card .agent-capability-description {
-  -webkit-line-clamp: 3;
-}
 
 .agent-subagents-page .agent-capability-command,
 .agent-subagents-page .agent-capability-meta {
@@ -4102,9 +4098,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  /* The grant row is a separate block from the prose, not a trailing detail:
-     without the offset it read as a fourth line of the description. */
-  margin-top: 2px;
+  /* Pinned to the bottom of the card body. The block above it absorbs the
+     slack, so the chips never float with a pocket of empty space beneath. */
+  margin-top: auto;
+  padding-top: 2px;
 }
 
 .agent-capability-card .agent-capability-meta code {

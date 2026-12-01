@@ -111,6 +111,21 @@ test("subagents render as cards in a grid", () => {
   assert.match(corner, /right:\s*16px/);
 });
 
+test("a card is as tall as its content and the grant row sits at the bottom", () => {
+  // No floor: a fixed height left a pocket of empty space under the chips on
+  // every card whose prose was shorter than the tallest one in the grid.
+  const card = styles.match(/\.agent-capability-card\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.doesNotMatch(card, /min-height/);
+  const meta =
+    styles.match(/\.agent-capability-card \.agent-capability-meta\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(meta, /margin-top:\s*auto/);
+  // More prose than a plugin card, because a subagent brief is what the reader
+  // is choosing between.
+  const desc =
+    styles.match(/\.agent-capability-card \.agent-capability-description\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(desc, /-webkit-line-clamp:\s*5/);
+});
+
 test("one search field covers the page and every row carries its level", () => {
   for (const source of [skills, mcp, subagents]) {
     assert.match(source, /matchesCapabilitySearch\(/);
