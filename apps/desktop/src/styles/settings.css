@@ -357,6 +357,13 @@
 }
 
 .settings-content {
+  /* Every settings page stacks the same band, so its height is one number
+     here rather than a page-local opinion. A row holds a 32px control and, at
+     most, a title over a one-line description — 38px of copy — and the padding
+     below is chosen so that copy lands exactly on 60px instead of overshooting
+     it. A description that wraps still grows its row: content that does not fit
+     is not something a height token should hide. */
+  --settings-row-height: 60px;
   min-width: 0;
   flex: 1;
   overflow: auto;
@@ -684,7 +691,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 14px 16px;
+  min-height: var(--settings-row-height);
+  padding: 11px 16px;
   /* A row is a band inside its panel, not a card of its own: no radius and no
      background, so the group reads as one object. */
   border-radius: 0;
@@ -3857,7 +3865,7 @@
 .settings-ai > .settings-card-block { margin-bottom: 0; }
 
 .settings-devices {
-  --settings-devices-row-height: 68px;
+  --settings-devices-row-height: var(--settings-row-height);
   --settings-devices-control-height: 32px;
   width: 100%;
   min-width: 0;
@@ -4101,9 +4109,8 @@
   flex-direction: row;
   align-items: center;
   min-width: 0;
-  min-height: 44px;
   gap: 16px;
-  padding: 8px 12px;
+  padding: 11px 16px;
 }
 
 /* Global AI uses several adjacent settings cards; keep the whole stack flat
@@ -4168,9 +4175,8 @@
   flex-direction: row;
   align-items: center;
   min-width: 0;
-  min-height: 44px;
   gap: 16px;
-  padding: 8px 12px;
+  padding: 11px 16px;
 }
 .settings-general .settings-row-copy { flex: 1 1 0%; min-width: 0; }
 .settings-general .settings-row-desc { max-width: none; overflow-wrap: anywhere; }
@@ -4244,9 +4250,8 @@
 }
 .settings-about > .settings-card-block { margin-bottom: 0; }
 .settings-about .settings-row {
-  min-height: 44px;
   gap: 16px;
-  padding: 8px 12px;
+  padding: 11px 16px;
 }
 .settings-about .settings-row-copy { flex: 1 1 0%; min-width: 0; }
 .settings-about .settings-row-desc { max-width: none; overflow-wrap: anywhere; }
