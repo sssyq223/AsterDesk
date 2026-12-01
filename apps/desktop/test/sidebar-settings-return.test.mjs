@@ -88,7 +88,7 @@ test("the settings rail reuses the sidebar's gutter, icon column and ink", () =>
   // column. Anchored so `.settings-shell-full .settings-nav` cannot supply it.
   assert.match(
     rules,
-    /\n\.settings-nav-scroll\s*\{[^}]*padding:\s*14px 10px 24px 8px;/s,
+    /\n\.settings-nav-scroll\s*\{[^}]*padding:\s*14px 12px 24px 8px;/s,
     "the settings nav body must inset 8px so --ds-sidebar-row-inset lands on the guide",
   );
   assert.match(

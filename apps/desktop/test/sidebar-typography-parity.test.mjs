@@ -18,10 +18,21 @@ test("Settings navigation matches the sidebar type scale and keeps strong icons"
   const settingsIcon = rule(settings, ".settings-nav-icon");
 
   assert.match(settingsGroup, /padding:\s*0 10px 6px/);
-  assert.match(settingsGroup, /font-size:\s*var\(--text-base\)/);
-  assert.match(settingsGroup, /font-weight:\s*var\(--font-weight-medium\)/);
   assert.match(settingsGroup, /line-height:\s*var\(--leading-row\)/);
+  assert.match(settingsGroup, /font-weight:\s*var\(--font-weight-medium\)/);
+  /*
+   * Group headings deliberately part ways with the conversation rail's section
+   * headers. Those collapse -- they carry a chevron and are controls, so they
+   * keep row size. A settings heading is a plain label with nothing to click,
+   * and matching the row's 14px and primary ink left 100 font-weight as the
+   * only difference, which read as one flat list.
+   */
+  assert.match(settingsGroup, /font-size:\s*var\(--text-2xs\)/);
   assert.match(settingsGroup, /color:\s*var\(--ds-text-primary\)/);
+  assert.match(settingsGroup, /letter-spacing:\s*var\(--tracking-wide\)/);
+  // Ink stays neutral primary: the muted and secondary rungs are blue-tinted and
+  // read as a different colour on the neutral rail.
+  assert.doesNotMatch(settingsGroup, /--ds-text-(muted|secondary)/);
   assert.match(settingsRow, /gap:\s*var\(--ds-sidebar-icon-gap\)/);
   assert.match(settingsRow, /min-height:\s*var\(--ds-sidebar-row-height\)/);
   assert.match(settingsRow, /padding:\s*0 10px 0 var\(--ds-sidebar-row-inset\)/);

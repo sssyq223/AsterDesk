@@ -265,7 +265,7 @@
   /* 8px matches the conversation sidebar's body inset, so the shared
      `--ds-sidebar-row-inset` puts the settings rail on the same 18px leading
      edge as every row on the left. The old 10px made its own guide. */
-  padding: 14px 10px 24px 8px;
+  padding: 14px 12px 24px 8px;
 }
 
 .settings-nav-group {
@@ -274,18 +274,30 @@
   gap: 1px;
 }
 
+/* The gap above a heading is what groups the rows under it; without it the
+   heading sits as close to the previous group's last row as to its own. */
+.settings-nav-group + .settings-nav-group {
+  margin-top: 6px;
+}
+
 /* Settings section labels use the same weight as the conversation sidebar's
  * section labels: group headings carry medium, rows stay normal. The padding
  * is the only change, so the label shares the row guide. */
 .settings-nav-group-label {
   padding: 0 10px 6px var(--ds-sidebar-row-inset);
-  /* Same ink, size, weight and leading as the conversation sidebar's section
-     label ("Project" / "Sessions"). A group header sits above its rows in both
-     rails, so it must not read at a different weight or tone in one of them. */
+  /*
+   * A heading is a label for the rows under it, so it recedes: smaller, muted,
+   * and tracked. Sharing the row's 14px and primary ink left the only
+   * difference at 100 font-weight, which is invisible at a glance and made the
+   * rail read as one flat list of eleven peers. The ink stays the neutral
+   * primary: the muted and secondary rungs both carry a blue cast that reads as
+   * a different colour against the neutral rail.
+   */
   color: var(--ds-text-primary);
-  font-size: var(--text-base);
+  font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-row);
+  letter-spacing: var(--tracking-wide);
 }
 
 .settings-nav-empty {
