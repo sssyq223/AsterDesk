@@ -3697,10 +3697,26 @@
   width: 100%;
   border-radius: var(--radius-md-plus);
 }
-.settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro) {
+/* This panel holds an intro line and, once the service runs, real settings
+   rows. It must not pad itself in that case: a row already carries its own
+   16px padding, so panel padding on top of it double-insets the row to 32px
+   while the intro above stays at 16px, and the narrower row squeezes its
+   description into a wrapped second line. The intro takes the padding instead,
+   so both sides of the panel start on the same left edge. */
+.settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro):not(:has(> .settings-row)) {
   min-height: var(--settings-devices-row-height);
   justify-content: center;
   padding: 12px 16px;
+}
+.settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro):has(> .settings-row) {
+  padding: 0;
+}
+.settings-devices > .settings-card-block > .settings-panel:has(> .settings-devices-intro):has(> .settings-row)
+  > .settings-devices-intro {
+  /* The guide sits above rows that inset themselves by 16px, so it takes the
+     same 16px and the whole panel reads on one left edge. */
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ds-border-subtle);
 }
 .settings-devices > .settings-card-block:last-child > .settings-panel:has(> .settings-devices-hint) {
   min-height: var(--settings-devices-row-height);
