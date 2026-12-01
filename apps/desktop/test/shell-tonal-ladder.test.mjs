@@ -242,11 +242,17 @@ test("sidebar selection is painted by tone, never by a drawn ring", () => {
     "the light theme must not draw a 1px ring around sidebar rows",
   );
 
-  // Every row that can be selected shares one rule, so the assistant entry and
-  // a session row cannot drift apart again.
+  // A selected session row says so with tone. The assistant entry is absent
+  // from this rule on purpose: it opens one fixed conversation, so a standing
+  // highlight claimed a state the chat column was often not in.
   assert.match(
     sidebar,
-    /\.sidebar-primary-action\[aria-current="page"\][\s\S]{0,240}?\.thread-item\.active\b[\s\S]{0,120}?background:\s*var\(--ds-bg-active\)/,
-    "assistant and session selection must share the tone rule",
+    /\.thread-item\.active\b[\s\S]{0,120}?background:\s*var\(--ds-bg-active\)/,
+    "session selection is painted with the active tone",
+  );
+  assert.doesNotMatch(
+    sidebar,
+    /\.sidebar-primary-action\[aria-current/,
+    "the assistant entry carries no standing selection style",
   );
 });

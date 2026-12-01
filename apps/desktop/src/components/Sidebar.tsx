@@ -1106,7 +1106,7 @@ export function Sidebar({
 
   const assistantStatus = assistantSessionId ? sidebarSessionStatus({
     running: Boolean(runningSessions[assistantSessionId] || assistantDelegatedRunning || assistantTaskRunning),
-    selected: page === "chat" && activeSessionId === assistantSessionId,
+    selected: page === "chat" && Boolean(assistantSessionId) && activeSessionId === assistantSessionId,
     outcome: sessionOutcomes[assistantSessionId],
     hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,
     hasPendingAsk: (pendingAsks[assistantSessionId]?.length ?? 0) > 0,
@@ -2328,7 +2328,7 @@ export function Sidebar({
           <span>{t("nav.newChat")}</span>
         </button>
         <div className="sidebar-assistant-entry">
-          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-current={page === "chat" && activeSessionId === assistantSessionId ? "page" : undefined} aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
             {assistantReportCount > 0 ? <span className="assistant-report-unread" aria-label={t("notifications.assistantReportUnread", { count: assistantReportCount })}>{assistantReportCount > 99 ? "99+" : assistantReportCount}</span> : null}
             {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
           <AssistantMenu operationBusy={assistantOpening}

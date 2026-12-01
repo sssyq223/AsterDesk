@@ -150,10 +150,9 @@
 /* Selection and hover are painted by tone alone. The light theme used to add a
  * 1px inset ring on top of that, which read as a drawn box around the row and
  * went grey the moment the shell took a hue — the fill was already saying
- * "selected" without it. Every sidebar row shares this one rule, so the
- * assistant entry and a session row mark selection the same way. */
-.sidebar-primary-action[aria-current="page"],
-.sidebar-primary-action[aria-current="page"]:hover,
+ * "selected" without it. Session rows mark selection this way; the assistant
+ * entry deliberately does not, because it opens one fixed conversation and a
+ * permanent highlight claimed a state the chat column was not in. */
 .thread-item.active,
 .thread-item.active:hover {
   background: var(--ds-bg-active);
