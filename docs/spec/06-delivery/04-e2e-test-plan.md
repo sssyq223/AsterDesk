@@ -16,10 +16,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   guidance and the tool description require creating progress before substantive
   work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
 - With no changed files, verify the trigger hugs its content and is centered.
-  Add file changes and verify both summaries remain content-sized and centered
-  together with a 4px gap, matching computed font sizes for labels/count/status,
-  no chevron, and hover/focus disclosure. Running stages show four dots,
-  completed stages a circled check. Repeat with reduced motion.
+  Add file changes and verify both summaries remain content-sized and anchor at
+  opposite row edges with a 4px minimum gap, matching the label/count/status font
+  sizes, no chevron, and hover/focus disclosure. Running stages show four dots;
+  completed stages use a circled check. Repeat with reduced motion.
 - At 280px, 360px, 420px, 640px, 641px, 680px, 681px, and 700px, repeat in
   English and Simplified Chinese: keep the full changed-file label and
   addition/deletion counts visible; keep stage text and the exact progress count

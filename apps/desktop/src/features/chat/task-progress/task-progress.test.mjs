@@ -307,7 +307,11 @@ function Fixture() {
   check(getComputedStyle(q('.task-progress-trigger')).paddingRight === '4px', 'progress trigger keeps only a minimal right inset beside the changed-file summary');
   const progressBounds = q('.task-progress-card').getBoundingClientRect();
   const fileBounds = q('.composer-changes-summary').getBoundingClientRect();
-  check(Math.abs(progressBounds.right + 4 - fileBounds.left) < 2, 'content-sized summaries keep a minimal 4px gap');
+  const initialRowBounds = row.getBoundingClientRect();
+  const initialRowStyle = getComputedStyle(row);
+  check(Math.abs(progressBounds.left - initialRowBounds.left - parseFloat(initialRowStyle.paddingLeft)) < 2 &&
+    Math.abs(initialRowBounds.right - fileBounds.right - parseFloat(initialRowStyle.paddingRight)) < 2,
+  'paired summaries align to opposite row edges');
   check(progressBounds.width + fileBounds.width < row.getBoundingClientRect().width - 100, 'summaries do not stretch into equal columns');
   const checkFileHoverSurface = () => {
     const summary = q('.composer-changes-summary');
@@ -337,7 +341,10 @@ function Fixture() {
     const changes = q('.composer-changes-summary').getBoundingClientRect();
     check(Math.abs(heading.right - changes.right) < 2, 'file summary aligns to the right edge of its column');
     const bounds = row.getBoundingClientRect();
-    check(Math.abs(trigger.left - bounds.left - (bounds.right - heading.right)) < 2, 'summary hit areas have matching outer insets');
+    const rowStyle = getComputedStyle(row);
+    check(Math.abs(trigger.left - bounds.left - parseFloat(rowStyle.paddingLeft)) < 2 &&
+      Math.abs(bounds.right - heading.right - parseFloat(rowStyle.paddingRight)) < 2,
+    'paired summary hit areas align to opposite row edges');
     check(Math.abs(triggerPadding - parseFloat(getComputedStyle(q('.composer-changes-heading')).paddingRight)) < 1, 'summary content has matching inner insets');
     const popover = q('.composer-changes-popover');
     const headingElement = q('.composer-changes-heading');
@@ -430,8 +437,10 @@ function Fixture() {
   await i18n.changeLanguage('en');
   flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
   stack.style.width = '681px';
-  check(getComputedStyle(q('.task-progress-status')).display !== 'none' &&
-    Math.abs(q('.task-progress-card').getBoundingClientRect().right + 4 - q('.composer-changes-summary').getBoundingClientRect().left) < 2, 'widening restores the routine label while summaries remain content-sized with a minimal gap');
+  const wideProgressBounds = q('.task-progress-card').getBoundingClientRect();
+  const wideFileBounds = q('.composer-changes-summary').getBoundingClientRect();
+  check(getComputedStyle(q('.task-progress-status')).display !== 'none' && wideFileBounds.left - wideProgressBounds.right >= 4,
+    'widening restores the routine label and keeps the summaries separated');
   update({messages:[receipt(next),userTurn,edit]});
   stack.style.width = '280px';
   checkSummaryAlignment();

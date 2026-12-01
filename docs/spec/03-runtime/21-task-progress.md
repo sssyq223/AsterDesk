@@ -87,10 +87,11 @@ cleanup, and disappear after an explicit terminal receipt.
 ## Presentation
 
 The composer centers a content-sized progress trigger when no changed files
-exist. When both summaries are present, they stay content-sized and are centered
-together with a 4px gap instead of splitting the row into equal columns. The
-expanded panel sizes to its content up to 480px; long stage labels wrap within
-that maximum and keep clear spacing before the status. The current stage label
+exist. When both summaries are present, they remain content-sized and anchor to
+opposite row edges with at least a 4px gap instead of bunching at the center or
+stretching into equal columns. The expanded panel sizes to its content up to
+480px; long stage labels wrap within that maximum and keep clear spacing before
+the status. The current stage label
 uses the available progress-trigger width on one line and ellipsizes only when
 needed; the completed/total count (for example, 2/3) stays visible. The routine
 running label is visible above 680px of composer width and hidden at or below
