@@ -2095,6 +2095,202 @@
   background: var(--ds-tile-hover);
 }
 
+/*
+ * Subagents read as a catalog of cards: the same tile geometry the plugin
+ * market uses, with the glyph and identity on top, a clamped description
+ * beneath, actions along the foot and enablement in the corner. The row list
+ * stays for the pages that are still a list.
+ */
+/*
+ * Two catalogs, one grid: built-in and user-level subagents switch the way the
+ * plugins page switches installed and market. The count sits at the shared tab
+ * font size so the digits share the label's baseline.
+ */
+.agent-capability-levels {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--ds-tile);
+}
+
+.agent-capability-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.agent-capability-level:hover {
+  color: var(--ds-text-primary);
+}
+
+.agent-capability-level.active {
+  background: var(--ds-raised);
+  box-shadow: var(--ds-raised-shadow);
+  color: var(--ds-text-primary);
+}
+
+.agent-capability-level-count {
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-capability-level-path {
+  margin: 0 0 2px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+}
+
+.agent-capability-levels + .agent-capability-cards,
+.agent-capability-level-path + .agent-capability-cards {
+  margin-top: 2px;
+}
+
+.agent-capability-bare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-capability-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  gap: 12px;
+}
+
+.agent-capability-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  /* Taller than a plugin card on purpose: four lines of description plus a
+     grant row needs the room, and the foot stays pinned to the bottom. */
+  min-height: 196px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--ds-tile);
+  /* Same tile language as a plugin card; the tone alone separates it from the
+     page, so a hover only moves within that step (D297). */
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.agent-capability-card:hover,
+.agent-capability-card.menu-open {
+  background: var(--ds-tile-hover);
+}
+
+/* Dim the identity of a disabled card but keep its switch fully legible. */
+.agent-capability-card.is-off .agent-capability-glyph,
+.agent-capability-card.is-off .agent-capability-card-ident {
+  opacity: 0.55;
+}
+
+/* The card is the container; this block is the hit target that opens the
+   editor, so the foot controls and the switch keep their own clicks. */
+.agent-capability-card-hit {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.agent-capability-card-hit:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.agent-capability-card-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  /* Reserve the corner cluster so the name never runs under it. */
+  padding-right: 96px;
+}
+
+.agent-capability-card-ident {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-capability-card-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Card glyphs match the market card: a 34px tile carrying the text's ink. */
+.agent-capability-card .agent-capability-glyph {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+  color: var(--ds-text-primary);
+}
+
+.agent-capability-card .agent-capability-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Three lines, same as the installed-plugin card, so the tile keeps one shape. */
+.agent-capability-card .agent-capability-description {
+  -webkit-line-clamp: 4;
+  line-height: var(--leading-normal);
+}
+
+/*
+ * The card's control cluster: the primary action and the switch read as one
+ * group pinned to the corner, rather than an action stranded in the foot.
+ */
+.agent-capability-card-corner {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-capability-card-corner > .btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+
+.agent-capability-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.agent-capability-card-foot > .btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+
 .agent-capability-menu-wrap {
   position: relative;
   display: inline-flex;
@@ -3890,11 +4086,37 @@
 .agent-subagents-page .agent-capability-row-copy {
   gap: 2px;
 }
+/* Cards clamp their own description; the page-level one-line rule below only
+   applies to rows, which no longer exist on this page. */
+.agent-capability-card .agent-capability-description {
+  -webkit-line-clamp: 3;
+}
+
 .agent-subagents-page .agent-capability-command,
 .agent-subagents-page .agent-capability-meta {
   display: none;
 }
-.agent-subagents-page .agent-capability-description {
+/* A card carries its tool grants as a chip row under the description, the way
+   a plugin card carries its permission chips. Rows keep them hidden. */
+.agent-capability-card .agent-capability-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  /* The grant row is a separate block from the prose, not a trailing detail:
+     without the offset it read as a fourth line of the description. */
+  margin-top: 2px;
+}
+
+.agent-capability-card .agent-capability-meta code {
+  padding: 1px 6px;
+  border-radius: var(--radius-2xs);
+  background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
+  color: var(--ds-text-muted);
+  font-size: var(--text-2xs);
+}
+
+/* Rows still clamp to one line; the card grid sets its own three. */
+.agent-subagents-page .agent-capability-row .agent-capability-description {
   display: -webkit-box;
   margin: 0;
   overflow: hidden;

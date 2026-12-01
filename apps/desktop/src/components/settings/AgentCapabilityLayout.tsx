@@ -310,14 +310,36 @@ export function CapabilityPanel({
   loading,
   refreshing,
   loadingLabel,
+  bare,
   children,
 }: {
   loading: boolean;
   refreshing?: boolean;
   loadingLabel: string;
+  /**
+   * Drop the surrounding panel. A page whose items are already cards does not
+   * need a second card around them: nesting a tile in a tile of the same tone
+   * erased the card edges and made the grid read as one block.
+   */
+  bare?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const body = loading ? <CapabilitySkeleton label={loadingLabel} /> : children;
+  const status =
+    refreshing && !loading ? (
+      <span className="sr-only" role="status" aria-live="polite">
+        {t("settings.capabilityRefreshing")}
+      </span>
+    ) : null;
+  if (bare) {
+    return (
+      <div className="agent-capability-bare" aria-busy={loading || undefined}>
+        {status}
+        {body}
+      </div>
+    );
+  }
   return (
     <div
       className={cx(
@@ -326,13 +348,9 @@ export function CapabilityPanel({
         refreshing && !loading && "is-refreshing",
       )}
     >
-      {refreshing && !loading ? (
-        <span className="sr-only" role="status" aria-live="polite">
-          {t("settings.capabilityRefreshing")}
-        </span>
-      ) : null}
+      {status}
       <div className="agent-capability-list" role="list" aria-busy={loading || undefined}>
-        {loading ? <CapabilitySkeleton label={loadingLabel} /> : children}
+        {body}
       </div>
     </div>
   );
@@ -443,6 +461,105 @@ export function CapabilityRow({
       </div>
       <div className="agent-capability-row-actions">{actions}</div>
     </div>
+  );
+}
+
+/**
+ * Card grid for capability pages that read as a catalog rather than a list. It
+ * is deliberately the same tile the plugin market and the installed-plugin
+ * grid use, so a subagent and a plugin are one object seen twice.
+ */
+export function CapabilityCardGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="agent-capability-cards" role="list">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One capability as a card. The upper block is the hit target that opens the
+ * editor; `actions` and `toggle` stay outside it so each keeps its own click,
+ * the way the installed-plugin card keeps its foot controls out of its hit
+ * target. The switch is positioned into the corner rather than flowing, because
+ * a button cannot be nested inside the hit-target button.
+ */
+export function CapabilityCard({
+  glyph,
+  glyphState,
+  name,
+  badges,
+  command,
+  description,
+  meta,
+  corner,
+  actions,
+  toggle,
+  off,
+  menuOpen,
+  onOpen,
+}: {
+  glyph: ReactNode;
+  /** Tints the glyph for capabilities that carry live state, e.g. MCP handshakes. */
+  glyphState?: string;
+  name: string;
+  badges?: ReactNode;
+  command?: string;
+  description: string;
+  meta?: ReactNode;
+  /** Sits in the corner immediately left of the switch: the card's main action. */
+  corner?: ReactNode;
+  /** Remaining foot actions, right-aligned and outside the card's hit target. */
+  actions?: ReactNode;
+  /** Enablement switch; takes the card's top-right corner. */
+  toggle: ReactNode;
+  off?: boolean;
+  menuOpen?: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <article
+      className={cx(
+        "agent-capability-card",
+        off && "is-off",
+        menuOpen && "menu-open",
+      )}
+      role="listitem"
+    >
+      <button type="button" className="agent-capability-card-hit" onClick={onOpen}>
+        <span className="agent-capability-card-head">
+          <span
+            className={cx("agent-capability-glyph", glyphState && `is-${glyphState}`)}
+            aria-hidden="true"
+          >
+            {glyph}
+          </span>
+          <span className="agent-capability-card-ident">
+            <span className="agent-capability-card-title">
+              <span className="agent-capability-name">{name}</span>
+              {badges}
+            </span>
+            {command ? (
+              <code className="agent-capability-command" title={command}>
+                {command}
+              </code>
+            ) : null}
+          </span>
+        </span>
+        <span className="agent-capability-description" title={description}>
+          {description}
+        </span>
+        {meta ? <span className="agent-capability-meta">{meta}</span> : null}
+      </button>
+      {/* One control cluster in the corner: the primary action reads as the
+          switch's neighbour, and both stay outside the hit target so neither
+          steals the card's own click. */}
+      <span className="agent-capability-card-corner">
+        {corner}
+        {toggle}
+      </span>
+      {actions ? <div className="agent-capability-card-foot">{actions}</div> : null}
+    </article>
   );
 }
 

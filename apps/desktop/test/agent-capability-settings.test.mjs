@@ -61,8 +61,54 @@ test("skills and MCP filter one list by level instead of stacking two sections",
   assert.doesNotMatch(subagents, /AgentProjectPicker|projectPath|CapabilityFilter/);
   assert.doesNotMatch(subagentSettings, /AgentProjectPicker|projectPath|CapabilityFilter/);
   assert.match(subagents, /GLOBAL_SUBAGENTS_PATH = "~\/\.agents\/subagents"/);
-  assert.match(subagents, /t\("settings\.subagentsEmpty"\)/);
+  // Creating a subagent lives in the toolbar only. The page used to end with a
+  // second create block that repeated the same action in a large empty state.
+  assert.doesNotMatch(subagents, /t\("settings\.subagentsEmpty"\)/);
+  assert.match(subagents, /actions=\{[\s\S]*?\{addButton\}/);
   assert.doesNotMatch(subagents, /settings\.subagents\.empty|t\("subagents\.empty"\)/);
+});
+
+/**
+ * A subagent is a card, not a row: the page reads as a catalog like the plugin
+ * market, and the switch takes the corner while actions stay in the foot.
+ */
+/**
+ * Built-in and user-level subagents are two catalogs. They switch through the
+ * segmented control rather than stacking as two sections of one list, and the
+ * cards sit on the page instead of inside a panel that shared their tone.
+ */
+test("the level tabs switch the one visible catalog", () => {
+  assert.match(subagents, /role="tablist"/);
+  assert.match(subagents, /\"subagents-tab-builtin"/);
+  assert.match(subagents, /\"subagents-tab-global"/);
+  assert.match(subagents, /aria-selected=\{level === "builtin"\}/);
+  assert.match(subagents, /<CapabilityPanel[\s\S]*?\n        bare\n/);
+  const tabs = styles.match(/\.agent-capability-levels\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(tabs, /inline-flex/);
+  assert.match(tabs, /width:\s*fit-content/);
+});
+
+test("subagents render as cards in a grid", () => {
+  assert.match(layout, /export function CapabilityCardGrid/);
+  // A later single-declaration rule also names this selector, so pick the block
+  // that actually lays the grid out.
+  const grid =
+    styles.match(/\.agent-capability-cards\s*\{[^}]*display:\s*grid[^}]*\}/)?.[0] ?? "";
+  assert.match(grid, /minmax\(272px, 1fr\)/);
+  assert.match(layout, /export function CapabilityCard/);
+  assert.match(layout, /agent-capability-card-hit/);
+  assert.match(layout, /agent-capability-card-corner/);
+  assert.match(subagents, /<CapabilityCardGrid>/);
+  assert.match(subagents, /<CapabilityCard\n/);
+  assert.doesNotMatch(subagents, /<CapabilityRow\n/);
+  const foot = styles.match(/\.agent-capability-card-foot\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(foot, /justify-content:\s*flex-end/);
+  // The primary action and the switch share one corner cluster; the switch is
+  // no longer a lone absolutely positioned element.
+  const corner = styles.match(/\.agent-capability-card-corner\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(corner, /position:\s*absolute/);
+  assert.match(corner, /top:\s*16px/);
+  assert.match(corner, /right:\s*16px/);
 });
 
 test("one search field covers the page and every row carries its level", () => {
@@ -149,9 +195,9 @@ test("the empty state dresses its own glyph, not the icon in its CTA button", ()
   assert.doesNotMatch(styles, /\.agent-capability-empty svg\s*\{/);
   assert.doesNotMatch(styles, /\.agent-capability-empty > svg\s*\{/);
   // The pages that pass a CTA into the empty state are the ones that regressed.
-  for (const page of [mcp, subagents]) {
-    assert.match(page, /action=\{addButton\}|action=\{[a-zA-Z]*[Bb]utton\}/);
-  }
+  // Subagents no longer have one: creation lives in the toolbar only.
+  assert.match(mcp, /action=\{addButton\}|action=\{[a-zA-Z]*[Bb]utton\}/);
+  assert.doesNotMatch(subagents, /action=\{addButton\}/);
 });
 
 test("toolbar buttons carry their own compact geometry", () => {

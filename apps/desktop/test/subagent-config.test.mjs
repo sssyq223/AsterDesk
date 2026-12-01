@@ -27,12 +27,13 @@ function harness({ owned = [], enabled = true } = {}) {
   const exports = {};
   vm.runInNewContext(compiled, { exports, Error, require: name => { assert.ok(name in modules, name); return modules[name]; } });
   function nodes(type) { cursor = 0; const tree = exports.AgentSubagentsPage({ settings: { allowSubagents: false }, saveSettings: async () => {} }); const found = []; function visit(n) { if (!n || typeof n !== 'object') return; if (n.type === type) found.push(n.props); for (const v of Object.values(n)) if (Array.isArray(v)) v.forEach(visit); else visit(v); } visit(tree); return found; }
-  return { writes, reads, toasts, nodes, row: () => nodes('CapabilityRow')[0], editor: () => nodes('SubagentEditorSheet')[0], setSave: fn => save = fn, setRead: fn => read = fn };
+  return { writes, reads, toasts, nodes, row: () => nodes('CapabilityCard')[0], editor: () => nodes('SubagentEditorSheet')[0], setSave: fn => save = fn, setRead: fn => read = fn };
 }
 test('builtin row has a persistent edit button and opens a same-handle configuration', () => {
   const h = harness(); const row = h.row();
-  assert.equal(row.actions.props.children[0].type, 'CapabilityButton');
-  row.actions.props.children[0].props.onClick();
+  // The card puts its primary action in the corner cluster beside the switch.
+  assert.equal(row.corner.type, 'CapabilityButton');
+  row.corner.props.onClick();
   const e = h.editor();
   assert.equal(e.builtinHandle, 'explorer'); assert.equal(e.draft.name, 'explorer');
   assert.equal(e.draft.body, 'Original prompt'); assert.equal(e.editing, null);

@@ -7,10 +7,10 @@ import { useHostCollection } from "../../hooks/use-host-collection";
 import {
   AgentCapabilityPage,
   CapabilityButton,
+  CapabilityCard,
+  CapabilityCardGrid,
   CapabilityEmpty,
-  CapabilityGroupHeader,
   CapabilityPanel,
-  CapabilityRow,
   CapabilityRowMenu,
   CapabilityToggle,
   CapabilityToolbar,
@@ -295,17 +295,23 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
     [builtins, search, t],
   );
 
+  /**
+   * Built-in and user-level subagents are two catalogs, not two sections of one
+   * list. Switching them the way the plugins page switches installed and market
+   * keeps a single grid on screen instead of one long page.
+   */
+  const [level, setLevel] = useState<"builtin" | "global">("builtin");
+
   const openCreate = () => setEditor({ draft: emptySubagentDraft(), editing: null });
   const searching = Boolean(search.trim());
   const noMatches = searching && visibleOwned.length === 0 && visibleBuiltins.length === 0;
-  const showOwnedGroup = !searching || visibleOwned.length > 0;
 
   const renderBuiltin = (definition: BuiltinSubagentRow) => {
     const handle = definition.name;
     const name = builtinDisplayName(handle, t);
     const busy = busyId === `builtin:${handle}`;
     return (
-      <CapabilityRow
+      <CapabilityCard
         key={`builtin:${handle}`}
         glyph={<IconBot size={16} />}
         name={name}
@@ -325,22 +331,22 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
             </>
           ) : undefined
         }
-        actions={
-          <>
-            <CapabilityButton
-              disabled={busy || busyId !== null}
-              onClick={() => configureBuiltin(definition)}
-            >
-              <IconPencil size={14} />
-              {t("extensions.subagents.edit")}
-            </CapabilityButton>
-            <CapabilityToggle
-              checked={definition.enabled}
-              busy={busy}
-              label={t("settings.toggleCapability", { name })}
-              onChange={() => void toggleBuiltin(definition)}
-            />
-          </>
+        corner={
+          <CapabilityButton
+            disabled={busy || busyId !== null}
+            onClick={() => configureBuiltin(definition)}
+          >
+            <IconPencil size={14} />
+            {t("extensions.subagents.edit")}
+          </CapabilityButton>
+        }
+        toggle={
+          <CapabilityToggle
+            checked={definition.enabled}
+            busy={busy}
+            label={t("settings.toggleCapability", { name })}
+            onChange={() => void toggleBuiltin(definition)}
+          />
         }
       />
     );
@@ -378,7 +384,7 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
       },
     ];
     return (
-      <CapabilityRow
+      <CapabilityCard
         key={subagent.id}
         glyph={<IconBot size={16} />}
         name={name}
@@ -395,15 +401,17 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
             </>
           ) : undefined
         }
+        corner={
+          <CapabilityButton
+            disabled={busy || busyId !== null}
+            onClick={() => void openEdit(subagent)}
+          >
+            <IconPencil size={14} />
+            {t("extensions.subagents.edit")}
+          </CapabilityButton>
+        }
         actions={
           <>
-            <CapabilityButton
-              disabled={busy || busyId !== null}
-              onClick={() => void openEdit(subagent)}
-            >
-              <IconPencil size={14} />
-              {t("extensions.subagents.edit")}
-            </CapabilityButton>
             <CapabilityRowMenu
               label={t("extensions.subagents.rowActions", { name })}
               items={items}
@@ -414,13 +422,15 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
                 if (!open) setArmed(null);
               }}
             />
-            <CapabilityToggle
-              checked={subagent.enabled}
-              busy={busy}
-              label={t("settings.toggleCapability", { name })}
-              onChange={() => void toggle(subagent)}
-            />
           </>
+        }
+        toggle={
+          <CapabilityToggle
+            checked={subagent.enabled}
+            busy={busy}
+            label={t("settings.toggleCapability", { name })}
+            onChange={() => void toggle(subagent)}
+          />
         }
       />
     );
@@ -463,43 +473,57 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
         loading={loading}
         refreshing={refreshing}
         loadingLabel={t("settings.loadingCapabilities")}
+        bare
       >
+        <div
+          className="agent-capability-levels"
+          role="tablist"
+          aria-label={t("settings.globalLevel")}
+        >
+          <button
+            type="button"
+            role="tab"
+            id="subagents-tab-builtin"
+            aria-selected={level === "builtin"}
+            aria-controls="subagents-panel-builtin"
+            className={`agent-capability-level${level === "builtin" ? " active" : ""}`}
+            onClick={() => setLevel("builtin")}
+          >
+            {t("extensions.subagents.sourceBuiltin")}
+            <span className="agent-capability-level-count">{visibleBuiltins.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="subagents-tab-global"
+            aria-selected={level === "global"}
+            aria-controls="subagents-panel-global"
+            className={`agent-capability-level${level === "global" ? " active" : ""}`}
+            onClick={() => setLevel("global")}
+          >
+            {t("settings.globalLevel")}
+            <span className="agent-capability-level-count">{visibleOwned.length}</span>
+          </button>
+        </div>
+
+        {/* The path belongs to the catalog on screen. Built-ins ship inside the
+            app, so only the user level has a directory to name. */}
+        {level === "global" ? (
+          <p className="agent-capability-level-path" title={GLOBAL_SUBAGENTS_PATH}>
+            {GLOBAL_SUBAGENTS_PATH}
+          </p>
+        ) : null}
+
         {noMatches ? (
           <CapabilityEmpty
             message={t("settings.capabilityNoMatches")}
             icon={<IconBot size={18} />}
           />
-        ) : (
-          <>
-            {visibleBuiltins.length > 0 ? (
-              <>
-                <CapabilityGroupHeader
-                  label={t("extensions.subagents.sourceBuiltin")}
-                  count={visibleBuiltins.length}
-                />
-                {visibleBuiltins.map(renderBuiltin)}
-              </>
-            ) : null}
-            {showOwnedGroup ? (
-              <>
-                <CapabilityGroupHeader
-                  label={t("settings.globalLevel")}
-                  path={GLOBAL_SUBAGENTS_PATH}
-                  count={visibleOwned.length}
-                />
-                {visibleOwned.length === 0 ? (
-                  <CapabilityEmpty
-                    message={t("settings.subagentsEmpty")}
-                    icon={<IconBot size={18} />}
-                    action={addButton}
-                  />
-                ) : (
-                  visibleOwned.map(renderRow)
-                )}
-              </>
-            ) : null}
-          </>
-        )}
+        ) : level === "builtin" ? (
+          <CapabilityCardGrid>{visibleBuiltins.map(renderBuiltin)}</CapabilityCardGrid>
+        ) : visibleOwned.length > 0 ? (
+          <CapabilityCardGrid>{visibleOwned.map(renderRow)}</CapabilityCardGrid>
+        ) : null}
       </CapabilityPanel>
 
       {editor ? (
