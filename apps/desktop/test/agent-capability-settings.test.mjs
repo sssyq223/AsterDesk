@@ -534,4 +534,21 @@ test("MCP OAuth subscribe is owned by a ref cleaned up on unmount", () => {
   assert.match(mcp, /pendingOAuthRef\.current\?\.unsubscribe\(\)/);
   assert.match(mcp, /api\.onMcpOAuth\(/);
   assert.match(mcpIpc, /oauth\.start\(server\.id, server\.url, server\)/);
+
+/*
+ * The skills page ends its level header with two buttons while the MCP page
+ * ends it with plain text. The row is one height everywhere and centers what
+ * is in it, so the level label starts at the same offset on both pages and
+ * keeps the same baseline as the path beside it.
+ */
+test("a level header keeps one height whether or not it carries controls", () => {
+  const group = styles.match(/\.agent-capability-group\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(group, /align-items:\s*center/);
+  assert.match(group, /min-height:\s*32px/);
+  assert.doesNotMatch(group, /align-items:\s*flex-start/);
+  // The label must not opt out of the row's centering, or it drifts off the
+  // path's baseline again.
+  const label = styles.match(/\.agent-capability-group-label\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.doesNotMatch(label, /align-self/);
+});
 });

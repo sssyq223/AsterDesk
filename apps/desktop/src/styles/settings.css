@@ -1794,8 +1794,14 @@
 .agent-capability-group {
   display: flex;
   min-width: 0;
+  /* The last item on this line is a control on the skills page but plain text
+     elsewhere, which used to make this row 32px on one page and 17px on the
+     other. The row claims that height everywhere and centers its contents, so
+     the label sits at the same offset on every page and shares a baseline with
+     the path beside it. */
   align-items: center;
   gap: 8px;
+  min-height: 32px;
   padding: 0;
   margin-bottom: 4px;
 }
