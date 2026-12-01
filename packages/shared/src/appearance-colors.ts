@@ -39,10 +39,15 @@ export function resolveAgentAccent(value: string | undefined): { strong: string;
   // A custom colour carries no preset hue, so there is nothing to rotate to.
   return DEFAULT_AGENT_ACCENT;
 }
-export const APPEARANCE_TARGETS = [
-  "userMessageColor", "sessionMessageColor", "shellColor",
-] as const;
+export const APPEARANCE_TARGETS = ["userMessageColor", "shellColor"] as const;
 export type AppearanceTarget = (typeof APPEARANCE_TARGETS)[number];
+/**
+ * Colour slots that only exist for compatibility with an older profile. They
+ * are never written: the surfaces they used to paint now follow their owning
+ * slot, so keeping the field keeps an old profile parseable without letting a
+ * stale value repaint anything.
+ */
+export const APPEARANCE_RETIRED_TARGETS = ["sessionMessageColor"] as const;
 /**
  * A colour the app can paint: a complete six-digit HEX, or nothing. Partial
  * input is rejected rather than guessed at, because a half-typed value would
@@ -101,7 +106,9 @@ function shellChroma(hex: string): string {
   return Math.max(...channels) - Math.min(...channels) < 6 ? "0" : SHELL_SEED_CHROMA;
 }
 const prefixes: Record<AppearanceTarget, string> = {
-  userMessageColor: "user", sessionMessageColor: "session", shellColor: "shell",
+  // Cross-session turns reuse the user palette: they answer a user message, so a
+  // second palette let two settings describe one conversation.
+  userMessageColor: "user", shellColor: "shell",
 };
 type AppearanceRoot = {
   dataset: { theme?: string };

@@ -1961,8 +1961,11 @@
   align-items: flex-end;
 }
 .message-row.session-message .message-bubble {
-  background: var(--appearance-session-bg, var(--ds-bg-sidebar));
-  color: var(--appearance-session-fg, var(--ds-text-primary));
+  /* A cross-session turn answers a user message, so it takes the user palette.
+     It used to read a second `--appearance-session-*` pair from its own
+     Settings row, which let two settings describe one conversation. */
+  background: var(--appearance-user-bg, var(--ds-bg-sidebar));
+  color: var(--appearance-user-fg, var(--ds-text-primary));
 }
 /* Provenance stays beside the timestamp, never above the bubble. */
 .message-row.session-message .message-actions {

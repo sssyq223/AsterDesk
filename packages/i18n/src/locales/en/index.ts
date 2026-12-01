@@ -807,7 +807,6 @@ export const en = {
   settings: {
     appearanceColors: {
       userMessageColor: "User messages",
-      sessionMessageColor: "Cross-session messages",
       shellColor: "Shell colour",
       default: "Default",
       blue: "Blue",

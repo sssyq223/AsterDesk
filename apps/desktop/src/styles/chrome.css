@@ -1084,7 +1084,10 @@
   border: 0;
   border-radius: 0;
   padding: 0;
-  color: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
+  /* Full ink at rest. The old 55% mix made minimize and close read as disabled
+     next to the sidebar toggle in the same row, which is solid — one row of
+     window controls must not carry two inks. Hover and active still darken. */
+  color: var(--ds-text-primary);
   background: transparent;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }

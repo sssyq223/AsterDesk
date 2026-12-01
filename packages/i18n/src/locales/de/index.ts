@@ -799,7 +799,6 @@ export const de = {
   "settings": {
     appearanceColors: {
       userMessageColor: "Benutzernachrichten",
-      sessionMessageColor: "Sitzungsübergreifende Nachrichten",
       shellColor: "Shell-Farbe",
       default: "Standard",
       blue: "Blau",

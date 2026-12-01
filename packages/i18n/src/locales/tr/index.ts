@@ -808,7 +808,6 @@ export const tr = {
   settings: {
     appearanceColors: {
       userMessageColor: "Kullanıcı mesajları",
-      sessionMessageColor: "Oturumlar arası mesajlar",
       shellColor: "Kabuk rengi",
       default: "Varsayılan",
       blue: "Mavi",

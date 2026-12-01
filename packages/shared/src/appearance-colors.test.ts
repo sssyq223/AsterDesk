@@ -51,15 +51,28 @@ describe("appearance colours", () => {
 
   it("writes the desktop variables and lets dark themes own surfaces", () => {
     const light = fakeRoot("light");
-    applyAppearanceColors(light, { userMessageColor: "blue", sessionMessageColor: "green" });
+    applyAppearanceColors(light, { userMessageColor: "blue" });
     expect(light.read("--appearance-user-bg")).toBe("#E7F2FF");
-    expect(light.read("--appearance-session-bg")).toBe("#DDF3E5");
     expect(light.has("data-color-user")).toBe(true);
 
     const dark = fakeRoot("dark");
     applyAppearanceColors(dark, { userMessageColor: "blue" });
     expect(dark.read("--appearance-user-bg")).toBeUndefined();
     expect(dark.has("data-color-user")).toBe(false);
+  });
+
+  it("paints cross-session turns from the user palette instead of a second one", () => {
+    // Cross-session turns answer a user message, so the second colour slot was
+    // retired. A stale value in an older profile must not repaint anything, and
+    // the surface it used to own reads the user pair.
+    const root = fakeRoot("light");
+    applyAppearanceColors(root, {
+      userMessageColor: "blue",
+      sessionMessageColor: "green",
+    } as never);
+    expect(root.read("--appearance-user-bg")).toBe("#E7F2FF");
+    expect(root.read("--appearance-session-bg")).toBeUndefined();
+    expect(root.has("data-color-session")).toBe(false);
   });
 
   it("clears the variables when no colour is chosen", () => {

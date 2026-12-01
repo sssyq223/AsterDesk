@@ -808,7 +808,6 @@ export const ko = {
   settings: {
     appearanceColors: {
       userMessageColor: "사용자 메시지",
-      sessionMessageColor: "세션 간 메시지",
       shellColor: "셸 색상",
       default: "기본값",
       blue: "파란색",

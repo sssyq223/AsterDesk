@@ -799,7 +799,6 @@ export const es = {
   "settings": {
     appearanceColors: {
       userMessageColor: "Mensajes del usuario",
-      sessionMessageColor: "Mensajes entre sesiones",
       shellColor: "Color del armazón",
       default: "Predeterminado",
       blue: "Azul",

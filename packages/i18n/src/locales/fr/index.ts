@@ -799,7 +799,6 @@ export const fr = {
   "settings": {
     appearanceColors: {
       userMessageColor: "Messages utilisateur",
-      sessionMessageColor: "Messages intersessions",
       shellColor: "Couleur de la coque",
       default: "Par défaut",
       blue: "Bleu",

@@ -77,6 +77,14 @@ export type AppSettings = {
   theme: ThemePreference;
   /** Named palette, default (theme), or a six-digit HEX background. */
   userMessageColor?: string;
+  /**
+   * Removed. Kept only so an older profile still parses; the value is ignored
+   * and cross-session bubbles follow `userMessageColor`.
+   *
+   * @deprecated Cross-session turns answer a user message, so giving them their
+   * own palette meant two settings could describe one conversation. The
+   * deprecated write is dropped the next time settings are saved.
+   */
   sessionMessageColor?: string;
   /**
    * Seed for the light shell's tonal ladder (D604). A named preset or a
