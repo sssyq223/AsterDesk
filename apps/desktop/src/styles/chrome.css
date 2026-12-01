@@ -560,7 +560,8 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 0;
+  /* One hover shape across every icon-only control. */
+  border-radius: var(--ds-control-radius);
   padding: 0;
   background: transparent;
   color: var(--ds-text-secondary);
@@ -1075,14 +1076,19 @@
   pointer-events: auto;
   box-sizing: border-box;
   display: inline-flex;
-  height: var(--ds-toolbar-height);
+  /* The hit box keeps the full titlebar band, but the painted wash is inset by
+     the shared control margin and rounded by the shared radius, so a window
+     button reads as the same gesture as the sidebar glyphs rather than as a
+     rectangle bolted to the window edge. */
+  height: calc(var(--ds-toolbar-height) - var(--ds-control-inset) * 2);
   width: var(--ds-titlebar-button-width);
   min-width: var(--ds-titlebar-button-width);
   flex: 0 0 var(--ds-titlebar-button-width);
+  align-self: center;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--ds-control-radius);
   padding: 0;
   /* Full ink at rest. The old 55% mix made minimize and close read as disabled
      next to the sidebar toggle in the same row, which is solid — one row of

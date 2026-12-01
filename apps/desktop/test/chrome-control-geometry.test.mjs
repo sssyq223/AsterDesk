@@ -135,7 +135,10 @@ test("the preview and route-band actions share the chrome control geometry", () 
   assert.match(shared, /width:\s*var\(--ds-work-panel-toggle-size\)/);
   // `flex: 0 0` keeps the control square when a crowded band squeezes it.
   assert.match(shared, /flex:\s*0 0 var\(--ds-work-panel-toggle-size\)/);
-  assert.match(shared, /border-radius:\s*0/);
+  // One hover shape for every icon-only control in the chrome. These buttons
+  // carried a bare 0 radius while the sidebar glyphs beside them were capsules,
+  // so the same hover gesture painted two different shapes.
+  assert.match(shared, /border-radius:\s*var\(--ds-control-radius\)/);
   assert.match(shared, /padding:\s*0/);
 
   // The lane must not state its own size or seat again — that is what made it
@@ -234,11 +237,21 @@ test("the open work-panel toggle retains the transparent chrome seat", () => {
 });
 
 test("titlebar actions fill the band without enlarging internal toolbar controls", () => {
-  for (const selector of ["sideask-panel-toggle", "app-work-panel-toggle", "window-control-btn"]) {
+  for (const selector of ["sideask-panel-toggle", "app-work-panel-toggle"]) {
     const rule = styles.match(new RegExp(`\\.${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
     assert.match(rule, /height:\s*var\(--ds-toolbar-height\);/);
     assert.match(rule, /width:\s*var\(--ds-titlebar-button-width\);/);
   }
+  // The window controls keep the same band but paint an inset rounded key, so
+  // their wash matches the sidebar glyphs instead of filling the whole band.
+  const windowBtn = styles.match(/\.window-control-btn\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(
+    windowBtn,
+    /height:\s*calc\(var\(--ds-toolbar-height\) - var\(--ds-control-inset\) \* 2\);/,
+  );
+  assert.match(windowBtn, /width:\s*var\(--ds-titlebar-button-width\);/);
+  assert.match(windowBtn, /align-self:\s*center;/);
+  assert.match(windowBtn, /border-radius:\s*var\(--ds-control-radius\);/);
   assert.match(sharedChromeControlRule(), /height:\s*var\(--ds-work-panel-toggle-size\);/);
   assert.match(styles, /--ds-titlebar-button-width:\s*44px;/);
   assert.match(styles, /--ds-toolbar-height:\s*46px;/);
@@ -286,6 +299,47 @@ test("window glyphs keep one size per column and one shared stroke weight", asyn
     assert.ok(controls.includes(`api.windowControl("${action}")`));
   }
   assert.match(controls, /if \(platform === "darwin"\) return null/);
+});
+
+/**
+ * One hover shape for every icon-only control.
+ *
+ * The chrome paints a hover wash on four different control families -- the
+ * sidebar header glyphs, the footer bell, the conversation topbar actions and
+ * the native window controls -- and they used to disagree: `--radius-full`
+ * made the glyphs capsules, a bare `0` made the window controls rectangles
+ * flush to the window edge, and the bell answered to `--radius-md`. Same
+ * gesture, three shapes. Every one now reads `--ds-control-radius`, so a future
+ * edit cannot re-introduce a private shape by touching a single stylesheet.
+ */
+test("every icon-only control paints one hover shape", async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+  const tokens = await read("../src/styles/tokens.css");
+  assert.match(tokens, /--ds-control-radius:\s*var\(--radius-xs\);/);
+  assert.match(tokens, /--ds-control-inset:\s*4px;/);
+
+  const family = [
+    ["../src/styles/chrome.css", /\.window-control-btn\s*\{/, "window controls"],
+    ["../src/styles/chrome.css", /\n\.conversation-topbar \.ct-icon-btn,/, "topbar actions"],
+    ["../src/styles/theme-overrides.css", /\.footer-notification\s*\{/, "footer bell"],
+    ["../src/styles/composer.css", /\n\.icon-btn\s*\{/, "composer and header icon buttons"],
+  ];
+  for (const [path, selector, label] of family) {
+    const css = await read(path);
+    const start = css.search(selector);
+    assert.ok(start >= 0, `${label} rule is missing`);
+    const rule = css.slice(start, css.indexOf("}", start));
+    assert.match(
+      rule,
+      /border-radius:\s*var\(--ds-control-radius\);/,
+      `${label} must take the shared control radius`,
+    );
+    assert.doesNotMatch(
+      rule,
+      /border-radius:\s*(0|var\(--radius-full\)|var\(--radius-md\));/,
+      `${label} must not state a private hover shape`,
+    );
+  }
 });
 
 

@@ -286,6 +286,17 @@
   --ds-sidebar-row-height: 34px;
   --ds-toolbar-height: 46px;
   --ds-titlebar-button-width: 44px;
+  /* One hover shape for every icon-only control, whatever its hit box. The
+     sidebar header glyphs, the footer bell, the composer buttons, the
+     conversation topbar buttons and the window controls all paint a hover wash,
+     and before this they disagreed on two axes at once: the glyph controls were
+     `--radius-full` capsules while the window controls were a bare 0 radius,
+     and their wash filled the whole titlebar band instead of a key inside it.
+     `--radius-xs` is the small key the rest of the chrome already uses for a
+     compact control; the window controls inset by the same margin so their wash
+     reads as the same gesture rather than a rectangle on the window edge. */
+  --ds-control-radius: var(--radius-xs);
+  --ds-control-inset: 4px;
   /* Square icon-only control. `.icon-btn` takes its width from its label, so an
      icon-only use pins both axes to this token instead. */
   --ds-control-size: 28px;

@@ -92,7 +92,8 @@
      --ds-sidebar-icon; a header row must not mix two inks. */
   width: var(--ds-control-size);
   height: var(--ds-control-size);
-  border-radius: var(--radius-md);
+  /* One hover shape for every icon-only control in the chrome. */
+  border-radius: var(--ds-control-radius);
   color: var(--ds-sidebar-icon);
   flex: 0 0 auto;
   transition: background var(--motion-duration-fast) var(--motion-ease-out),

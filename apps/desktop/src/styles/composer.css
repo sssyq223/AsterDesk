@@ -1031,7 +1031,9 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: var(--radius-full);
+  /* One hover shape for every icon-only control in the chrome. A capsule read
+     as a different gesture from the rounded keys beside it. */
+  border-radius: var(--ds-control-radius);
   padding: 0 8px;
   color: var(--ds-sidebar-icon);
   transition:
