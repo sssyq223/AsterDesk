@@ -468,4 +468,14 @@ test("native select menus keep readable theme colors across the app on Windows",
     stylesSource,
     /:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light;/s,
   );
+
+/*
+ * Device settings switch between tabs of different heights, so one tab needs a
+ * scrollbar and the next does not. Without a reserved gutter the whole column
+ * steps 6px sideways on every switch and the cards read as two widths.
+ */
+test("the settings column reserves its scrollbar gutter", () => {
+  const content = stylesSource.match(/\n\.settings-content\s*\{[^}]*\}/s)?.[0] ?? "";
+  assert.match(content, /scrollbar-gutter:\s*stable/);
+});
 });

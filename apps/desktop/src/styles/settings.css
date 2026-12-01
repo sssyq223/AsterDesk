@@ -360,6 +360,13 @@
   min-width: 0;
   flex: 1;
   overflow: auto;
+  /*
+   * Reserve the scrollbar's width whether or not this panel needs one. Tabs
+   * differ in height -- the LAN tab scrolls and the public tab does not -- so
+   * without this the whole column shifts 6px sideways on every tab switch and
+   * the cards read as a different width from one tab to the next.
+   */
+  scrollbar-gutter: stable;
   /* webContents has no traffic-light chrome; keep airy top like gold content band */
   padding: calc(var(--ds-toolbar-height) + 8px) 48px 56px 40px;
   background: var(--ds-bg-primary);
