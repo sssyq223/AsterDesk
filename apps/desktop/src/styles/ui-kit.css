@@ -126,11 +126,38 @@
 }
 
 .btn-secondary {
-  background: var(--ds-tile-hover);
+  /* Neutral controls are keys, not wells. This used to take `--ds-tile-hover`
+     as its *resting* fill, which is a pressed token: in light it sits at L .958,
+     below the card's L .9821, so the button read as a recess punched into the
+     card, and its hover stepped up to `--ds-tile-deep` (.9821) -- the wrong way.
+     Dark inverted the same token -- 6% white over the page reads raised there --
+     so one token meant "hole" in one theme and "key" in the other.
+
+     `--ds-raised` means one step off its own surface in both themes (L1 white
+     over the light card, #282828 over the dark page) and already carries the
+     shadow the dropdown triggers and segmented pills use, so every neutral
+     control now shares one appearance. Fields keep `--ds-tile-hover`: an input
+     is a well you type into, a button is a key you press. */
+  background: var(--ds-raised);
+  box-shadow: var(--ds-raised-shadow);
   color: var(--ds-text-primary);
 }
 .btn-secondary:hover:not(:disabled) {
-  background: var(--ds-tile-deep);
+  background: var(--ds-bg-hover);
+  box-shadow: none;
+}
+
+/* Disabled is its own tone, not a washed-out accent. Fading a near-black fill
+   with `opacity: .5` landed on a mid grey that read as a fourth button family;
+   keeping the quiet neutral fill and muting only the ink leaves grey meaning
+   exactly one thing across the kit -- unavailable. Ghost stays transparent and
+   takes the global opacity. */
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  background: var(--ds-tile-hover);
+  box-shadow: none;
+  color: var(--ds-text-muted);
+  opacity: 1;
 }
 
 .btn-ghost {
