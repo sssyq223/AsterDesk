@@ -3915,24 +3915,31 @@
 /* Three facts about one connection, read as a status sentence. The grid of
    label-plus-pill this replaces parked a label and a chip on either end of each
    column, so the row read as a table header over unrelated tags. */
+/* Three facts about one connection, read as a status band above the rows that
+   configure it. An inline row of them packed to the left and left the rest of
+   the card empty; equal columns use the width the card already has.
+   `minmax(0, 1fr)` keeps a long latency or error from pushing a column wide. */
 .settings-devices-relay-diagnostics {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 6px 20px;
+  gap: 16px 20px;
   /* Same 16px inset as the rows below, so the card keeps one left edge. */
-  margin: 0 16px 10px;
-  padding: 0 0 12px;
+  /* A band, not a caption: the text sits centred in its own room instead of
+     hanging under the card's top edge. The bottom padding keeps the hairline the
+     same distance from the text as the top padding is. */
+  margin: 0 16px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--ds-border-subtle);
 }
 
 .settings-devices-relay-diagnostic {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   font-size: var(--text-sm);
-  line-height: var(--leading-row);
+  line-height: var(--leading-normal);
 }
 
 .settings-devices-relay-dot {

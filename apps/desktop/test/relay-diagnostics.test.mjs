@@ -87,7 +87,11 @@ describe("relay controls", () => {
     // the row read as a table header followed by unrelated tags.
     assert.doesNotMatch(strip, /<Badge\b/);
     assert.equal(strip.match(/settings-devices-relay-dot/g)?.length, 3);
-    assert.match(css(), /\.settings-devices-relay-diagnostics\s*\{[^}]*display:\s*flex/s);
+    // Equal columns: an inline row packed to the left and left the card empty.
+    assert.match(
+      css(),
+      /\.settings-devices-relay-diagnostics\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s,
+    );
     // Tone lives on a 6px dot instead of a pill background.
     assert.match(
       css(),
