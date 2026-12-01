@@ -201,9 +201,14 @@
   box-shadow: var(--plugins-raised-shadow);
 }
 
+/*
+ * The count inherits the tab's font size on purpose. A smaller step put the
+ * digits on a different baseline from the CJK label, which pushed their
+ * optical centre ~1.5px low. Hierarchy comes from the muted ink instead.
+ */
 .plugins-segment-count {
   color: var(--ds-text-muted);
-  font-size: var(--text-3xs);
+  font-size: inherit;
   font-variant-numeric: tabular-nums;
 }
 

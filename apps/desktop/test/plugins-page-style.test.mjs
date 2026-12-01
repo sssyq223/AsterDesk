@@ -54,6 +54,13 @@ test("plugins page styles use design tokens in both themes", () => {
   assert.match(section, /\.plugins-segment\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
   assert.doesNotMatch(section, /\.plugins-segment\s*\{[^}]*(border:|box-shadow:)/);
   assert.match(section, /\.plugins-segment-btn\.active\s*\{[^}]*box-shadow:\s*var\(--plugins-raised-shadow\)/);
+  // The count must not step down in size: a smaller font puts the digits on a
+  // different baseline from the CJK label and drops their optical centre.
+  assert.match(section, /\.plugins-segment-count\s*\{[^}]*font-size:\s*inherit/);
+  assert.doesNotMatch(
+    section,
+    /\.plugins-segment-count\s*\{[^}]*font-size:\s*var\(--text-(3xs|2xs|xs)\)/,
+  );
 
   assert.match(section, /\.plugins-title-icon\s*\{[\s\S]*?width:\s*24px[\s\S]*?height:\s*24px/);
   assert.match(section, /\.plugins-title-copy \.page-title\s*\{[\s\S]*?font-size:\s*var\(--text-lg\)[\s\S]*?font-weight:\s*var\(--font-weight-medium-plus\)/);
