@@ -27,7 +27,6 @@ export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
     setInstalledQuery,
     marketLoading,
     market,
-    applyAutoUpdates,
   } = page;
 
   return (
@@ -98,22 +97,6 @@ export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
             </AnchoredMenu>
           </div>
         </div>
-
-        {stats.updates > 0 ? (
-          <div className="plugins-alert" role="status">
-            <span className="plugins-alert-icon" aria-hidden>
-              <IconCloudDown size={15} />
-            </span>
-            <div className="plugins-alert-copy">
-              <span className="plugins-alert-title">
-                {t("plugins.updatesReady", { count: stats.updates })}
-              </span>
-            </div>
-            <Button variant="secondary" size="sm" onClick={() => void applyAutoUpdates()}>
-              {t("plugins.applyAutoUpdates")}
-            </Button>
-          </div>
-        ) : null}
 
         <div className="plugins-toolbar">
           <div className="plugins-segment" role="tablist" aria-label={t("plugins.title")}>

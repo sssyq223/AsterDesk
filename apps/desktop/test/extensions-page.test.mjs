@@ -121,14 +121,20 @@ test("marketplace source settings omit redundant explanatory copy", () => {
   assert.match(marketSettingsSrc, /marketCustomUrlDesc/);
 });
 
-test("installed plugin rows keep secondary detail behind a disclosure", () => {
+test("installed plugin cards keep permission chips on the card", () => {
   assert.match(pageSrc, /function PluginRowDetails/);
   assert.match(pageSrc, /<details className="plugins-row-details">/);
   assert.match(pageSrc, /<ScopeControl[\s\S]*?compact/);
+  // The installed surface is a grid of tiles, and what fits a tile — the
+  // description and the permission chips — renders there.
+  assert.match(pageSrc, /className="plugins-card-grid"/);
+  assert.match(pageSrc, /<PermissionChips permissions=\{plugin\.permissions\} \/>/);
 });
 
 test("extension row actions stay visible and labelled", () => {
-  assert.match(pageSrc, /<TooltipButton[\s\S]*?tooltip=\{t\("plugins\.openPanel"\)\}/);
+  // The panel action lives in the facts dialog, where it carries a text label
+  // instead of a tooltip; the card keeps the menu trigger.
+  assert.match(pageSrc, /\{t\("plugins\.openPanel"\)\}/);
   assert.match(pageSrc, /<TooltipButton[\s\S]*?tooltip=\{t\("plugins\.rowActions", \{ name: plugin\.name \}\)\}/);
   assert.match(styles, /\.ui-tooltip\s*\{[\s\S]*?position:\s*fixed;/);
   const actionBlock = styles.match(/\.ext-row-actions\s*\{[^}]*\}/)?.[0] ?? "";

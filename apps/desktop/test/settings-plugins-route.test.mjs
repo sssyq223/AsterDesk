@@ -244,13 +244,15 @@ test("embedded PluginsPage retains installed/market panels, update and install a
   for (const type of ["InstalledPluginsPanel", "PluginDetailSheet", "PluginDialogs"]) {
     assert.ok(nodes(tree).some((node) => node.type === type));
   }
-  nodes(tree).find((node) => text(node) === "plugins.applyAutoUpdates" && node.props.onClick).props.onClick();
+  // The update banner is gone: the card that owns the update carries the
+  // action, so the page no longer exposes a page-wide update trigger.
+  assert.ok(!nodes(tree).some((node) => text(node) === "plugins.applyAutoUpdates"));
   nodes(tree).find((node) => node.props?.["data-action"] === "installPackage").props.onClick();
   button(tree, "plugins.tabMarket").props.onClick();
   tree = PluginsPage({ embedded: true });
   assert.ok(nodes(tree).some((node) => node.type === "MarketplacePanel"));
   nodes(tree).find((node) => text(node) === "plugins.refreshMarket" && node.props.onClick).props.onClick();
-  assert.deepEqual(calls, ["update", "install", "refresh"]);
+  assert.deepEqual(calls, ["install", "refresh"]);
 });
 
 test("settings search discovers plugins and shell has no independent plugin page/footer entry", () => {

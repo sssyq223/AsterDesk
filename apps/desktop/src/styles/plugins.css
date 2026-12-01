@@ -1155,6 +1155,80 @@
   font-weight: var(--font-weight-medium);
 }
 
+/*
+  An installed plugin is the same tile as a market entry, but it owns its own
+  controls instead of a single install button. The card therefore keeps its
+  padding here rather than on a full-bleed `.plugins-card-hit`, and its switch
+  takes the top-right corner the market card gives to its CTA.
+*/
+.plugins-card-owned {
+  gap: 8px;
+  padding: 12px;
+}
+
+/* The card's own padding already frames the foot, so the shared rule's
+   horizontal padding would double it. */
+.plugins-card-owned > .plugins-card-foot {
+  padding: 0;
+}
+
+/* The tile is a container, not a hit target: hovering must not lift it away
+   from the pointer the way the market card's click affordance does. */
+.plugins-card-owned:hover {
+  transform: none;
+  box-shadow: none;
+  background: var(--plugins-tile-hover);
+}
+
+.plugins-card-owned.menu-open {
+  background: var(--plugins-tile-hover);
+}
+
+.plugins-card-owned.off .plugins-card-name {
+  color: var(--ds-text-secondary);
+}
+
+.plugins-card-switch {
+  margin-left: auto;
+  align-self: flex-start;
+  flex: 0 0 auto;
+}
+
+/* Market cards clamp the description to three lines; an installed card is the
+   same shape, so it clamps the same way instead of growing with the text. */
+.plugins-card-owned > .plugins-card-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+.plugins-card-owned > .plugins-row-error {
+  margin: 0;
+}
+
+/* The scope pill sits in the foot next to the actions, never on its own row. */
+.plugins-card-foot > .scope-control.is-compact,
+.plugins-card-foot > .scope-compact {
+  align-self: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.plugins-card-owned > .plugins-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.plugins-card-owned > .plugins-card-foot > .plugins-row-actions {
+  margin-left: auto;
+}
+
+
 /* Marketplace source: a single tile; the custom-URL row hangs below the head
    with spacing alone marking the step. */
 .plugins-market-settings {
