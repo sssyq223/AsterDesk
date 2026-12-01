@@ -1377,7 +1377,7 @@
   min-width: 132px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-md);
-  background: var(--ds-bg);
+  background: var(--ds-bg-primary);
   padding: 0 10px;
   color: var(--ds-text-secondary);
   font: inherit;
@@ -1416,7 +1416,7 @@
   overflow: hidden;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-md-plus);
-  background: var(--ds-bg);
+  background: var(--ds-bg-primary);
 }
 
 .archived-chat-row {

@@ -262,7 +262,7 @@ export function NotificationCenter({
           }
         }}
       >
-        <IconBell size={15} aria-hidden />
+        <IconBell size={14} aria-hidden />
         {unreadCount > 0 ? (
           <span className="notification-badge" aria-hidden>{unreadCount > 99 ? "99+" : unreadCount}</span>
         ) : null}

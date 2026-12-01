@@ -1,6 +1,8 @@
 import { ipcMain, session, WebContentsView, type BrowserWindow, type WebContents, type WebPreferences } from "electron";
 import { randomUUID } from "node:crypto";
+import { builtinWindowBackground } from "@asterdesk/shared";
 import { IPC } from "@asterdesk/shared/protocol";
+import { state } from "./main-state";
 import type { WorkPanelGuestSnapshot, WorkPanelGuestDescriptor } from "../shared/work-panel-guests";
 
 /** ADR 0303: native fallback is opt-in; policy always remains in main. */
@@ -27,7 +29,14 @@ export class WorkPanelSurface {
     // The owner may close/evict a pending surface before it ever awaits readiness.
     void this.ready.catch(() => {});
     this.native = workPanelGuestBackend === "native" ? new WebContentsView({ webPreferences: preferences }) : null;
-    if (this.native) this.accept(this.native.webContents);
+    if (this.native) {
+      // A fresh view paints white until its document commits, so the dock showed
+      // a white flash against its own tone on every native-backend open. Seed the
+      // view with the resolved window background; the guest still repaints over
+      // it once it loads.
+      this.native.setBackgroundColor(builtinWindowBackground(state.pluginPanelTheme));
+      this.accept(this.native.webContents);
+    }
     else this.timer = setTimeout(() => this.fail(new Error("Work-panel guest attachment timed out")), ATTACH_TIMEOUT_MS);
   }
 

@@ -1176,7 +1176,7 @@
 .sidebar-primary-action {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--ds-sidebar-icon-gap);
   width: 100%;
   min-width: 0;
   height: var(--ds-sidebar-row-height);
@@ -1354,8 +1354,8 @@
 .sidebar-header-actions .notification-trigger > svg,
 .sidebar-header-actions .icon-btn-square > svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: var(--ds-sidebar-icon-size);
+  height: var(--ds-sidebar-icon-size);
   flex: none;
 }
 
@@ -1365,8 +1365,8 @@
 }
 
 .sidebar-header-actions :is(svg, .icon-btn-square > svg, .notification-trigger > svg) {
-  width: var(--ds-icon-size-body);
-  height: var(--ds-icon-size-body);
+  width: var(--ds-sidebar-icon-size);
+  height: var(--ds-sidebar-icon-size);
 }
 
 .window-controls > .window-control-btn > svg {
