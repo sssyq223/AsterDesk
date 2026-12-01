@@ -1543,6 +1543,12 @@
 }
 
 .agent-capability-page {
+  /* The toolbar and the group header both put a button on this page, so the
+     control height belongs to the page, not to the toolbar: it used to live on
+     `.agent-capability-toolbar` alone, where the group header could not read it
+     and `min-height: var(...)` resolved to nothing. */
+  --agent-capability-control-height: 32px;
+
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -1591,8 +1597,6 @@
   rather than derived from each one's padding.
 */
 .agent-capability-toolbar {
-  --agent-capability-control-height: 32px;
-
   display: flex;
   min-width: 0;
   align-items: center;
@@ -1809,16 +1813,25 @@
   gray, so on this strip it read as white-on-white in light mode and *below*
   the strip in dark mode. Mixing against the text color inverts with the theme.
 */
+/*
+  The group strip carries the same buttons as a toolbar, so it carries the same
+  geometry. It used to run a size down (26px, 11.5px type) and with no gap, which
+  left this page's two import buttons fused into one pill: at 26px against a 10px
+  radius they read as pills while every other button on the page read as a key,
+  and the missing gap meant two separate actions had no seam between them.
+  Keep these four numbers equal to `.agent-capability-toolbar-actions > .btn`.
+*/
 .agent-capability-group-action {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  gap: 8px;
 }
 
 .agent-capability-group-action > .btn {
-  min-height: 26px;
-  padding: 4px 12px;
-  font-size: var(--text-xs-plus);
+  min-height: var(--agent-capability-control-height);
+  padding: 5px 11px;
+  font-size: var(--text-sm);
 }
 
 .agent-capability-group-count {
