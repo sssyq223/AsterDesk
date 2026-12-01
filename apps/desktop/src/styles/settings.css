@@ -3727,6 +3727,16 @@
 .settings-devices .settings-device-row {
   min-height: var(--settings-devices-row-height);
 }
+/* The 62ch cap on `.settings-row-desc` is a reading measure for long prose.
+   These rows are not that: each description is one or two clauses beside a
+   control, and at this column width the cap landed at 413px against text that
+   needs 444px, so the sentence broke a word or two before the end while 130px
+   of the row sat unused. The other pages (general, AI, about) drop the cap the
+   same way; without it the copy column is the only limit, and the row still
+   wraps on its own once the pane is narrow. */
+.settings-devices .settings-row-desc {
+  max-width: none;
+}
 .settings-devices .settings-devices-status,
 .settings-devices .settings-segment,
 .settings-devices .settings-row-control .field-select,
