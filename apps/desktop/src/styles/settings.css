@@ -476,8 +476,7 @@
 
   Panels with mixed content (editors, form grids) keep their own tile.
 */
-.settings-panel:has(> .settings-row),
-.settings-panel.shortcut-map {
+.settings-panel:has(> .settings-row) {
   gap: 0;
   padding: 0;
   background: var(--ds-tile);
@@ -692,8 +691,7 @@
    row level (0.9821 tile on a 1.0 page is a 0.018 step), which is why the rows
    carried a border; with one frame per group the same weak step is enough, and
    the frame no longer separates a fourth band from a sixth. */
-:root[data-theme="light"] .settings-panel:has(> .settings-row),
-:root[data-theme="light"] .settings-panel.shortcut-map {
+:root[data-theme="light"] .settings-panel:has(> .settings-row) {
   border: 1px solid var(--ds-border-subtle);
   box-shadow: none;
 }
@@ -828,7 +826,15 @@
   text-align: right;
 }
 
+/*
+ * One card per group. A single panel used to hold every binding, and the rows
+ * inside it shared that panel's own tone, so no boundary showed at all: the
+ * page read as one undifferentiated sheet of label/key pairs.
+ */
 .shortcut-map {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   overflow: visible;
 }
 
@@ -838,28 +844,28 @@
   gap: 6px;
 }
 
-.shortcut-group + .shortcut-group {
-  margin-top: 10px;
-}
-
+/*
+ * The label names the card it sits in, so it takes heading ink and sentence
+ * case. Three uppercase eyebrows in the muted tone were indistinguishable
+ * from the rows beneath them.
+ */
 .shortcut-group-label {
-  padding: 0 4px 2px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
+  padding: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md-plus);
   font-weight: var(--font-weight-strong);
   line-height: var(--leading-tight);
-  text-transform: uppercase;
 }
 
+/* No tile of its own: the card behind it is the surface, and a raised row on
+   a raised card would leave the white keycaps with nothing to sit against. */
 .shortcut-row {
   display: flex;
-  min-height: 52px;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 9px 12px 9px 16px;
-  border-radius: var(--radius-md-plus);
-  background: var(--ds-tile);
+  padding: 4px 0;
 }
 
 .shortcut-row-copy {
@@ -4023,12 +4029,16 @@
 .settings-shortcuts .shortcut-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
-  padding-inline: 8px;
+  gap: 6px 14px;
+  padding: 12px 16px 16px;
 }
-.settings-shortcuts .shortcut-group:first-child { padding-top: 8px; }
-.settings-shortcuts .shortcut-group-label { grid-column: 1 / -1; padding-inline: 0; }
-.settings-shortcuts .shortcut-row { min-width: 0; flex-direction: row; align-items: center; gap: 16px; padding: 10px 16px; }
+.settings-shortcuts .shortcut-group-label {
+  grid-column: 1 / -1;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+.settings-shortcuts .shortcut-row { min-width: 0; flex-direction: row; align-items: center; gap: 16px; padding: 6px 0; }
 .settings-shortcuts .shortcut-row-controls { width: auto; min-width: 0; flex: 0 0 auto; justify-content: flex-end; gap: 10px; }
 .settings-shortcuts .shortcut-recorder { min-width: 100px; padding-inline: 10px; }
 .settings-shortcuts .shortcut-row-copy .settings-row-title, .settings-shortcuts .shortcut-error { overflow-wrap: anywhere; }

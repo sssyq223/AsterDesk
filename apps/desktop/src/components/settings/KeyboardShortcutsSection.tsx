@@ -172,9 +172,9 @@ export function KeyboardShortcutsSection({ settings, platform, saveSettings }: P
           <span>{t("settings.shortcutResetAll")}</span>
         </button>
       </div>
-      <div className="settings-panel shortcut-map">
+      <div className="shortcut-map">
         {groups.map(({ group, shortcuts }) => (
-          <div key={group} className="shortcut-group">
+          <div key={group} className="settings-panel shortcut-group">
             <div className="shortcut-group-label">
               {t(`settings.shortcutGroup.${group}`)}
             </div>

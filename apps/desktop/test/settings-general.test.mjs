@@ -434,7 +434,7 @@ test("settings rail uses short parallel labels and descriptive page titles", () 
 });
 
 test("marketplace source settings live inside the Plugins marketplace surface", () => {
-  assert.match(pluginsPageSource, /<MarketplaceSourceSettings/);
+  assert.match(pluginsPageSource, /<MarketplaceSourceSelect/);
   assert.match(marketplaceSettingsSource, /api\.marketRefresh\(true\)/);
   assert.match(marketplaceSettingsSource, /settings\.marketProvider/);
   assert.match(marketplaceSettingsSource, /<SettingsMenuSelect/);
