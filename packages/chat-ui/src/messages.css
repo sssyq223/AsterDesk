@@ -2584,7 +2584,8 @@
   display: inline-flex;
   flex: none;
   margin-right: 3px;
-  color: var(--ds-text-muted);
+  /* Same ink as `.tool-activity-label` beside it: one row, one ink. */
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 .tool-activity-icon.is-hidden {
@@ -3165,8 +3166,11 @@
   background: transparent;
 }
 
+/* Hover deepens the whole visible label. The name and the summary are one
+   sentence -- "已运行命令" + "、已搜索内容" -- so deepening only the name split a
+   single phrase into two inks, and the glyph would have been a third. */
 .tool-row-head.is-run:has(.tool-row-header:not(:disabled)):hover
-  .tool-row-name {
+  :is(.tool-row-name, .tool-row-summary, .tool-row-icon:not(.is-subagent)) {
   color: var(--ds-text-primary);
 }
 
@@ -3321,7 +3325,11 @@
   display: inline-flex;
   flex: none;
   margin-right: 3px;
-  color: var(--ds-text-muted);
+  /* The glyph is part of the row's text, not a decoration beside it: one row
+     carries one ink. It used to answer to `--ds-text-muted` while the label
+     beside it answered to `--chat-tool-ink`, so in the light theme the outline
+     sat at #657386 against a #4b5d71 label and read as faded. */
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 .tool-row-site-favicon {

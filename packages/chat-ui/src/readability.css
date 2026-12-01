@@ -378,11 +378,12 @@
 }
 
 /* Thinking uses the same transcript ink as ordinary tool rows. The muted token
-   is blue-gray in the light theme, which makes the first thought look faded. */
+   is blue-gray in the light theme, which makes the first thought look faded.
+   The icon is deliberately absent: `.tool-row-icon` now takes the tool ink on
+   its own, so listing it here would only be a second copy that can drift. */
 .thread-content :is(
   .tool-row.thinking > .tool-row-header,
   .tool-row.thinking > .tool-row-header:hover,
-  .tool-row.thinking .tool-row-icon,
   .tool-row.thinking .tool-row-name,
   .tool-activity-thinking-inline,
   .tool-row-thinking-preview,

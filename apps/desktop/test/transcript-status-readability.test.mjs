@@ -410,3 +410,41 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
     assert.match(activitySource, /<ToolRow\s+message=\{item\.message\}\s+onUserInteraction=\{claimDisclosure\}/);
   } finally { await server.close(); }
 });
+
+/**
+ * A tool row's leading glyph is part of its text, so it carries the same ink.
+ *
+ * `.tool-row-icon` used to answer to `--ds-text-muted` while the label beside it
+ * answered to `--chat-tool-ink`, which are two different values in both themes:
+ * the light outline sat at #657386 against a #4b5d71 label, and in dark the
+ * muted token resolved to 52% white against an #afafaf label. The result read
+ * as a washed-out outline next to solid text. `readability.css` had already
+ * patched this for the thinking row alone; the fix belongs in the shared rule.
+ */
+test("a tool row paints its leading glyph and its label in one ink", () => {
+  const toolInk = /color: var\(--chat-tool-ink, var\(--ds-info, var\(--ds-text-primary\)\)\);/;
+  for (const [selector, label] of [
+    [".tool-row-icon", ".tool-row-name"],
+    [".tool-activity-icon", ".tool-activity-label"],
+  ]) {
+    assert.match(rule(selector), toolInk, `${selector} must use the tool ink`);
+    assert.match(rule(label), toolInk, `${label} must use the tool ink`);
+    // The muted token is the bug: it is a different value in both themes.
+    assert.doesNotMatch(rule(selector), /--ds-text-muted/);
+  }
+
+  // Hover deepens the whole visible label -- name, summary and glyph. They read
+  // as one sentence, so a name-only hover would split it into two inks. The
+  // selector wraps across lines in the sheet, so match the source, not a rule
+  // body.
+  assert.match(
+    styles,
+    /\.tool-row-head\.is-run:has\(\.tool-row-header:not\(:disabled\)\):hover\s+\:is\(\.tool-row-name, \.tool-row-summary, \.tool-row-icon:not\(\.is-subagent\)\)\s*\{\s*color: var\(--ds-text-primary\);/,
+  );
+
+  // The subagent accent is a deliberate exception and must survive.
+  assert.match(rule(".tool-row-icon.is-subagent"), /color: var\(--ds-accent\);/);
+
+  // One definition: the thinking row no longer restates the glyph ink.
+  assert.doesNotMatch(readabilityStyles, /\.tool-row\.thinking \.tool-row-icon,/);
+});
