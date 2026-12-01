@@ -59,6 +59,8 @@ export const zhCN = {
     selectedConversation: "所选会话",
     partition: "记忆分区",
     allPartitions: "全部分区",
+    day: "日期",
+    allDays: "全部日期",
     showDeleted: "显示已删除",
     loading: "正在加载…",
     auditCandidateSaved: "候选已保存",

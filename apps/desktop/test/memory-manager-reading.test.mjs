@@ -45,7 +45,7 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     },
   };
   const sourceOrigin = record => ({ entityId: record.id, sessionId: record.sessionId ?? 'source-one', title: 'Source conversation', deleted: false });
-  const baseResult = () => ({ ...empty(), sources: [sourceOrigin(fixture())], partitions: [{ scope: 'project', scopeKey: 'D:/sample' }] });
+  const baseResult = () => ({ ...empty(), sources: [sourceOrigin(fixture())], partitions: [{ scope: 'project', scopeKey: 'D:/sample' }, { scope: 'daily', scopeKey: '["","2026-11-26"]' }, { scope: 'daily', scopeKey: '["","2026-10-13"]' }] });
   const respond = args => {
     if (args.action === 'candidate') return { ...baseResult(), candidate: candidates.find(item => item.id === args.id) };
     if (args.action === 'audit') return { ...baseResult(), entries };
@@ -53,6 +53,7 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
       const match = item => (!args.scope || item.scope === args.scope)
         && (!args.scopeKey || item.scopeKey === args.scopeKey)
         && (!args.sourceSessionId || sourceOrigin(item).sessionId === args.sourceSessionId)
+        && (!args.date || (item.scope === 'daily' && JSON.parse(item.scopeKey)[1] === args.date))
         && (!args.query || `${item.title} ${item.content}`.includes(args.query));
       const memories = records.filter(item => match(item) && (args.includeDeleted || !item.deletedAt));
       const pending = candidates.filter(item => item.status === 'pending' && match(item));
@@ -238,6 +239,31 @@ test('ten-row pages cross the host response window without skipping records', ()
   assert.ok(h.button('Next').props.disabled);
   await h.click('Previous');
   assert.ok(h.text(h.rows()[0]).startsWith('Rule 50'));
+}));
+
+const daily = (id, day, project = '') => fixture(id, { scope: 'daily', scopeKey: JSON.stringify([project, day]), title: `Daily ${id}` });
+
+test('a day filter narrows daily memories and keeps the scope honest', () => run({
+  records: [daily('a', '2026-11-26'), daily('b', '2026-10-13'), fixture('p')],
+}, async h => {
+  await h.change('Day', '2026-11-26');
+  const narrowed = h.calls.filter(call => call.action === 'list').at(-1);
+  assert.equal(narrowed.date, '2026-11-26');
+  // Picking a day is a daily-memory question, so the list heading follows it.
+  assert.equal(narrowed.scope, 'daily');
+  assert.ok(h.rows().every(row => h.text(row).startsWith('Daily a')));
+  await h.change('Day', '');
+  const cleared = h.calls.filter(call => call.action === 'list').at(-1);
+  assert.equal(cleared.date, undefined);
+  assert.equal(h.rows().length, 2);
+}));
+
+test('the source conversation occupies its own metadata row', () => run({ records: [fixture('one')] }, async h => {
+  const facts = h.nodes().find(node => String(node.props?.className).split(' ').includes('memory-manager-facts'));
+  assert.ok(facts);
+  const [first] = facts.props.children;
+  assert.ok(String(first.props.className).includes('memory-manager-fact-wide'));
+  assert.equal(first.props.children[1].props.children, 'Source conversation');
 }));
 
 test('scope, partition, source and search survive paging together', () => run({ records: Array.from({ length: 14 }, (_, i) => fixture(String(i))) }, async h => {

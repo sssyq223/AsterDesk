@@ -787,11 +787,20 @@ scopes; it does not classify old records by inferred meaning or move data.
   the independently scrolling list, and search applies across the selected scope.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,
-  confidence, source, partition, revision, pin) is a quiet always-visible list
-  under the title: no disclosure control, no collapsible triangle. The kind,
+  confidence, source, partition, revision, pin) is a quiet always-visible grid
+  under the title: no disclosure control, no collapsible triangle, no inline
+  separator glyphs. The source conversation keeps a full-width row so a long
+  conversation title never pushes other fields out of alignment. The kind,
   confidence, and pin controls of the edit form are equally visible while
   editing. The selected record remains visible after a successful update;
   stale or conflicting revisions retain the draft and show the error.
+- Daily memories can be filtered by day. The day filter lists the days present
+  in the host-reported daily partitions, narrows the list and the pending
+  candidates to that day, and only matches daily records, so a date never pulls
+  global, project, or session memories into the answer. Choosing a day while all
+  memories are shown selects daily memory; clearing the day restores the
+  unfiltered list. The day filter replaces the partition selector inside daily
+  memory, because a daily partition is already identified by its date.
 - Creation preserves the existing scope/source partition requirements. Candidate
   links open the requested candidate; approval, rejection, and already-processed
   notices remain available. Deleted records can be inspected and restored, and

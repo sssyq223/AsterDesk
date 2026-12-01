@@ -4330,16 +4330,21 @@ on the required platform, retain its status and identify validation still needed
 - **Preconditions**: A session with saved global/project/daily/session memories,
   a pending candidate, and a recoverable deleted record; use fixture host data.
 - **Steps**: 1) Open memory management and switch categories. 2) Search for a
-  record and read its Markdown without opening an edit form. 3) Edit, save, and
-  cancel a subsequent edit. 4) Navigate list pages. 5) Open the pending candidate
-  from its notification and accept or reject it. 6) Inspect deleted records,
-  restore one, and inspect audit. 7) Repeat navigation at a narrow window width.
+  record and read its Markdown without opening an edit form. 3) Select a day in
+  the daily memory filter and confirm only that day's daily records remain, then
+  clear it. 4) Edit, save, and cancel a subsequent edit. 5) Navigate list pages.
+  6) Open the pending candidate from its notification and accept or reject it.
+  7) Inspect deleted records, restore one, and inspect audit. 8) Repeat
+  navigation at a narrow window width.
 - **Expected**: Compact list titles wrap at most twice; pagination stays visible;
-  reading and editing are distinct. Search and paging preserve scope and source
-  filters. Candidate links select their target. Save/recovery uses the existing
-  host revision and permission checks. Pending mutations prevent duplicates and
-  close/navigation; failures retain editable content. Narrow layout provides a
-  reader back action. One header switch beside Close enrolls or removes only
+  reading and editing are distinct. Record metadata renders as a visible grid
+  without separator glyphs, and the source conversation keeps its own full-width
+  row. Search, scope, source, and day filters survive paging. A day filter only
+  matches daily records, and choosing a day while all memories are shown selects
+  daily memory. Candidate links select their target. Save/recovery uses the
+  existing host revision and permission checks. Pending mutations prevent
+  duplicates and close/navigation; failures retain editable content. Narrow
+  layout provides a reader back action. One header switch beside Close enrolls or removes only
   this conversation; pausing every enrolled conversation belongs to Settings
   (General > Memory management), which keeps the enrollment list and reports
   the paused state back in the dialog. No data is moved or removed by changing

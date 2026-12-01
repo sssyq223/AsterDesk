@@ -74,10 +74,10 @@
 .memory-manager-fields input:not([type="checkbox"]), .memory-manager-fields textarea, .memory-manager-fields select { width: 100%; min-width: 0; }
 .memory-manager-fields textarea { min-height: 220px; resize: vertical; line-height: 1.65; }
 .memory-manager-fields .memory-manager-check { flex-direction: row; }
-.memory-manager-facts { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--ds-border-default); font-size: 12px; line-height: 1.6; }
-.memory-manager-facts > div { display: flex; gap: 6px; min-width: 0; }
-.memory-manager-facts > div:not(:last-child)::after { content: "·"; margin: 0 10px; color: var(--ds-text-secondary); }
-.memory-manager-facts dt { color: var(--ds-text-secondary); }
+.memory-manager-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-content: start; gap: 8px 28px; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--ds-border-default); font-size: 12px; line-height: 1.55; }
+.memory-manager-facts > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; min-width: 0; }
+.memory-manager-facts > .memory-manager-fact-wide { grid-column: 1 / -1; }
+.memory-manager-facts dt { white-space: nowrap; font-size: 11px; color: var(--ds-text-secondary); }
 .memory-manager-facts dd { margin: 0; overflow-wrap: anywhere; }
 .memory-manager-fields-extra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 20px; }
 .memory-manager-fields-extra > label { flex: 0 1 170px; }

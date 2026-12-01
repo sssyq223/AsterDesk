@@ -59,6 +59,8 @@ export const zhTW = {
     selectedConversation: "所選對話",
     partition: "記憶分區",
     allPartitions: "全部分區",
+    day: "日期",
+    allDays: "全部日期",
     showDeleted: "顯示已刪除",
     loading: "正在載入…",
     auditCandidateSaved: "候選已儲存",

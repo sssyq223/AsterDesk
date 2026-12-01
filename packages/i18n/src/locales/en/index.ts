@@ -57,6 +57,8 @@ export const en = {
     selectedConversation: "Selected conversation",
     partition: "Partition",
     allPartitions: "All partitions",
+    day: "Day",
+    allDays: "All days",
     showDeleted: "Show deleted",
     loading: "Loading…",
     auditCandidateSaved: "Candidate saved",

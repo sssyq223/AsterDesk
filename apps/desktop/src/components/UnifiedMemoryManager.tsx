@@ -19,6 +19,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   const [scope, setScope] = useState<Scope>("");
   const [source, setSource] = useState(sessionId ?? "");
   const [partition, setPartition] = useState("");
+  const [date, setDate] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [deleted, setDeleted] = useState(false);
@@ -56,11 +57,24 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   const labelScope = (s: string) => ({ daily: t("memoryManager.scopeDaily"), project: t("memoryManager.scopeProject"), session: t("memoryManager.scopeSession"), global: t("memoryManager.scopeGlobal") } as Record<string, string>)[s] ?? t("memoryManager.scopeAll");
   const labelKind = (s: string) => ({ fact: t("memoryManager.kindFact"), preference: t("memoryManager.kindPreference"), decision: t("memoryManager.kindDecision"), procedure: t("memoryManager.kindProcedure"), constraint: t("memoryManager.kindConstraint") } as Record<string, string>)[s] ?? t("memoryManager.kindOther");
   const labelOrigin = (o?: MemoryOrigin | null) => o ? `${o.title || t("memoryManager.untitledConversation")}${o.deleted ? t("memoryManager.deletedConversationSuffix") : ""}` : t("memoryManager.sourceUnavailable");
+  // Daily partitions are keyed by (project, date); the date is the axis a reader
+  // filters on, and several projects can share one day.
+  const labelDay = (key: string) => { try { const parsed = JSON.parse(key); return typeof parsed?.[1] === "string" ? parsed[1] : ""; } catch { return ""; } };
   const labelPartition = (s: string, key: string) => {
     if (s === "global") return labelScope(s);
-    if (s === "daily") { try { const [project, date] = JSON.parse(key); return `${date} · ${project || t("memoryManager.noProject")}`; } catch { return t("memoryManager.dailyPartition"); } }
+    if (s === "daily") { try { const [project, day] = JSON.parse(key); return `${day} · ${project || t("memoryManager.noProject")}`; } catch { return t("memoryManager.dailyPartition"); } }
     if (s === "session") return labelOrigin(data.sources.find((o) => o.sessionId === key));
     return key || t("memoryManager.noProject");
+  };
+  const days = Array.from(new Set(data.partitions.filter((p) => p.scope === "daily").map((p) => labelDay(p.scopeKey)).filter(Boolean))).sort().reverse();
+  const dayFilter = scope === "" || scope === "daily";
+  const partitionsOf = (s: Scope) => data.partitions.filter((p) => p.scope === s && (!date || p.scope !== "daily" || labelDay(p.scopeKey) === date));
+  const pickDay = (value: string) => {
+    setDate(value);
+    if (partition && labelDay(partition) !== value) setPartition("");
+    // A chosen day is a daily-memory question, so it also selects that scope
+    // instead of leaving an "all memories" heading over a daily-only list.
+    if (value && !scope) setScope("daily");
   };
   const choose = (item: Item, o?: MemoryOrigin | null, openDetail = true) => {
     selectionIntent.current++;
@@ -111,7 +125,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     const context = viewContext.current;
     const intent = selectionIntent.current;
     setLoading(true); setError("");
-    void api.manageMemory({ action: tab === "audit" ? "audit" : "list", scope, sourceSessionId: source, ...(partition ? { scopeKey: partition } : {}), query: search, includeDeleted: deleted, offset }).then((result) => {
+    void api.manageMemory({ action: tab === "audit" ? "audit" : "list", scope, sourceSessionId: source, ...(partition ? { scopeKey: partition } : {}), ...(date ? { date } : {}), query: search, includeDeleted: deleted, offset }).then((result) => {
       if (id !== request.current || !mounted.current || context !== viewContext.current) return;
       const next = { ...emptyResult, ...result };
       setData((previous) => tab === "audit" ? { ...previous, entries: result.entries ?? [] } : next);
@@ -124,7 +138,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       }
     }).catch(() => { if (id === request.current && mounted.current && context === viewContext.current) fail(); }).finally(() => { if (id === request.current && mounted.current && context === viewContext.current) setLoading(false); });
     return () => { request.current++; };
-  }, [scope, source, partition, search, deleted, offset, tab, revision, sessionId, candidateId]);
+  }, [scope, source, partition, date, search, deleted, offset, tab, revision, sessionId, candidateId]);
   useEffect(() => {
     deepLinkPending.current = !!candidateId;
     if (!candidateId) return;
@@ -237,7 +251,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       <div className={`memory-manager-body${detailOpen && tab !== "audit" ? " memory-manager-detail-open" : ""}`}>
         <nav className="memory-manager-categories" aria-label={t("memoryManager.categories")}>
           <span className="memory-manager-eyebrow">{t("memoryManager.library")}</span>
-          {(["", "global", "project", "daily", "session"] as Scope[]).map((s) => <button type="button" key={s || "all"} disabled={busy} aria-current={tab === "memories" && scope === s ? "page" : undefined} onClick={() => filter(() => { setTab("memories"); setScope(s); setPartition(""); })}>{s ? labelScope(s) : t("memoryManager.allMemories")}</button>)}
+          {(["", "global", "project", "daily", "session"] as Scope[]).map((s) => <button type="button" key={s || "all"} disabled={busy} aria-current={tab === "memories" && scope === s ? "page" : undefined} onClick={() => filter(() => { setTab("memories"); setScope(s); setPartition(""); if (s !== "" && s !== "daily") setDate(""); })}>{s ? labelScope(s) : t("memoryManager.allMemories")}</button>)}
           <span className="memory-manager-eyebrow">{t("memoryManager.activity")}</span>
           <button type="button" disabled={busy} aria-current={tab === "candidates" ? "page" : undefined} onClick={() => filter(() => setTab("candidates"))}>{t("memoryManager.pending")}<span>{data.candidateTotal}</span></button>
           <button type="button" disabled={busy} aria-current={tab === "audit" ? "page" : undefined} onClick={() => filter(() => setTab("audit"))}>{t("memoryManager.audit")}</button>
@@ -246,7 +260,8 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
           <div className="memory-manager-list-heading"><h3>{tab === "audit" ? t("memoryManager.audit") : tab === "candidates" ? t("memoryManager.pending") : scope ? labelScope(scope) : t("memoryManager.allMemories")}</h3><span>{total}</span></div>
           {tab !== "audit" && <div className="memory-manager-filters">
             <select title={source ? labelOrigin(data.sources.find((item) => item.sessionId === source)) : t("memoryManager.allConversations")} aria-label={t("memoryManager.sourceConversation")} value={source} disabled={busy} onChange={(e) => filter(() => setSource(e.target.value))}><option value="">{t("memoryManager.allConversations")}</option>{source && !data.sources.some((s) => s.sessionId === source) ? <option value={source}>{t("memoryManager.selectedConversation")}</option> : null}{data.sources.map((o) => <option key={o.sessionId} value={o.sessionId}>{labelOrigin(o)}</option>)}</select>
-            {scope && scope !== "global" ? <select aria-label={t("memoryManager.partition")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{t("memoryManager.allPartitions")}</option>{data.partitions.filter((p) => p.scope === scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
+            {scope && scope !== "global" && scope !== "daily" ? <select aria-label={t("memoryManager.partition")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{t("memoryManager.allPartitions")}</option>{partitionsOf(scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
+            {dayFilter && days.length ? <select aria-label={t("memoryManager.day")} value={date} disabled={busy} onChange={(e) => filter(() => pickDay(e.target.value))}><option value="">{t("memoryManager.allDays")}</option>{days.map((day) => <option key={day} value={day}>{day}</option>)}</select> : null}
             <label><input type="checkbox" checked={deleted} disabled={busy} onChange={(e) => filter(() => setDeleted(e.target.checked))} />{t("memoryManager.showDeleted")}</label>
           </div>}
           <div className="memory-manager-list" aria-busy={loading}>
@@ -272,7 +287,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
               </div>
             </fieldset> : <div className="memory-manager-reading"><Markdown source={selected?.content ?? ""} /></div>}
             {!editing && !creating && selected && <dl className="memory-manager-facts">
-              <div><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd></div>
+              <div className="memory-manager-fact-wide"><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd></div>
               <div><dt>{t("memoryManager.kind")}</dt><dd>{labelKind(selected.kind)}</dd></div>
               <div><dt>{t("memoryManager.confidence")}</dt><dd>{selected.confidence ?? t("memoryManager.notSpecified")}</dd></div>
               <div><dt>{t("memoryManager.source")}</dt><dd>{selected.source}</dd></div>
