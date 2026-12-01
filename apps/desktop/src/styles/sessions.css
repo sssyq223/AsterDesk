@@ -668,9 +668,11 @@
   max-width: calc(100vw - 16px);
 }
 
-/* Keep session actions compact without narrowing project or sort menus. */
+/* Session actions are short labels, so this menu is sized by its content. The
+   160px floor here was wider than the widest label and left a band of empty
+   surface to the right of every item, which read as a column of nothing. */
 .sidebar-floating-menu.sidebar-session-menu {
-  min-width: 160px;
+  min-width: 0;
 }
 
 .sidebar-row-menu button,
