@@ -3868,6 +3868,14 @@
   margin-bottom: 0;
 }
 .settings-devices-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; }
+/* The page-level actions share the toolbar's right end, one line, in reading
+   order: test the relay, then issue a code. */
+.settings-devices-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+}
 .settings-devices-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3904,7 +3912,6 @@
 .settings-devices-relay-card > .settings-panel,
 .settings-devices-relay-card > .settings-panel > .settings-row,
 .settings-devices-relay-card .settings-devices-qr-card { width: 100%; margin-inline: 0; }
-.settings-devices-relay-card .settings-panel-actions { padding-inline: 0; }
 .settings-devices-relay-diagnostics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3994,7 +4001,35 @@
   border-radius: var(--radius-xs);
 }
 .settings-devices .settings-panel-actions { padding-top: 8px; }
-.settings-devices-relay-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+/*
+ * Shares the lifetime row with its select: the actions configure the relay the
+ * duration belongs to. One line, always.
+ */
+.settings-devices-relay-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+/* Two actions plus a select outgrow the shared 240px control column, and a
+   clamped column squeezes the select down to its chevron. This row sizes to
+   its content instead. */
+.settings-devices .settings-row:has(.settings-devices-relay-actions) .settings-row-control {
+  max-width: none;
+}
+
+.settings-devices-relay-actions + .settings-menu-select-anchor {
+  flex: 0 0 auto;
+  /* The gap belongs to the action pair, not to the select it ends on. */
+  margin-left: 16px;
+}
+
+.settings-devices-relay-actions > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .settings-devices-error { color: var(--ds-accent); margin-top: 10px; overflow-wrap: anywhere; }
 .settings-devices-qr-card { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; width: 100%; min-width: 0; padding: 18px; border: 1px dashed var(--ds-border-default); border-radius: var(--radius-md-plus); margin-top: 12px; overflow: hidden; }
 .settings-devices-qr { justify-self: center; width: 260px; max-width: 100%; background: #fff; border-radius: var(--radius-xs); image-rendering: pixelated; }
@@ -4004,6 +4039,20 @@
 .settings-devices-url .btn { flex: 0 0 auto; }
 .settings-devices .settings-row:has(.settings-devices-lan-address) .settings-row-control,
 .settings-devices .settings-row:has(.settings-devices-port-control) .settings-row-control { max-width: none; }
+/* A workers.dev address is longer than the shared control column, so this one
+   row takes the leftover width instead of a fixed column. */
+.settings-devices .settings-row:has(.settings-devices-relay-url) .settings-row-control {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 180px;
+  max-width: 420px;
+}
+
+/* The field itself is sized to its value by script; the cap keeps a long
+   address inside the row when the window narrows. */
+.settings-devices-relay-url {
+  max-width: 100%;
+}
 .settings-devices-lan-address,
 .settings-devices-port-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 .settings-devices-lan-address code { color: var(--ds-text-secondary); font-size: var(--text-sm); white-space: nowrap; }

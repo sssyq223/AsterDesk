@@ -6,6 +6,8 @@ import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { Badge, Button, cx } from "../ui";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
+import { SettingsMenuSelect } from "./SettingsMenuSelect";
+import { useFitInputWidth } from "./useFitInputWidth";
 
 type Duration = "10m" | "30m" | "1h" | "1d" | "7d" | "30d" | "never";
 type RelayPairingDuration = "10m" | "30m" | "1h";
@@ -40,6 +42,8 @@ export function RemoteDevicesPage() {
   const [status, setStatus] = useState<LanRemoteStatus | null>(null);
   const [relayStatus, setRelayStatus] = useState<RelayRemoteStatus | null>(null);
   const [relayUrl, setRelayUrl] = useState("");
+  /* The address field hugs its own value instead of a fixed column. */
+  const relayUrlRef = useFitInputWidth(relayUrl);
   const [relayQr, setRelayQr] = useState<string | null>(null);
   const [relayBusy, setRelayBusy] = useState(false);
   const [relayDiagnosing, setRelayDiagnosing] = useState(false);
@@ -300,15 +304,30 @@ export function RemoteDevicesPage() {
             </button>
           ))}
         </div>
-        <Button
-          type="button"
-          disabled={connectionType === "lan" ? !status?.running || busy : relayBusy || relayDiagnosing || !relayStatus?.configured}
-          onClick={() => void (connectionType === "lan" ? issue() : issueRelay())}
-        >
-          {connectionType === "lan"
-            ? (busy ? t("settings.devices.generating") : t("settings.devices.generateQr"))
-            : (relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr"))}
-        </Button>
+        <div className="settings-devices-toolbar-actions">
+          {/* Testing the connection is a page-level action, not a property of
+              the lifetime select it used to sit beside, so it joins the button
+              that issues the code on the same line. */}
+          {connectionType === "relay" ? (
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={relayBusy || relayDiagnosing || !relayStatus?.configured}
+              onClick={() => void diagnoseRelay()}
+            >
+              {relayDiagnosing ? t("settings.devices.relayDiagnosing") : t("settings.devices.relayDiagnose")}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            disabled={connectionType === "lan" ? !status?.running || busy : relayBusy || relayDiagnosing || !relayStatus?.configured}
+            onClick={() => void (connectionType === "lan" ? issue() : issueRelay())}
+          >
+            {connectionType === "lan"
+              ? (busy ? t("settings.devices.generating") : t("settings.devices.generateQr"))
+              : (relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr"))}
+          </Button>
+        </div>
       </div>
       {error ? <p className="settings-devices-error" role="alert">{error}</p> : null}
 
@@ -381,14 +400,20 @@ export function RemoteDevicesPage() {
               </div>
             </SettingsRow>
             <SettingsRow title={t("settings.devices.pairingLifetime")} description={t("settings.devices.pairingLifetimeDesc")}>
-              <select className="field-select" value={pairingLifetime} onChange={(event) => setPairingLifetime(event.target.value as Duration)}>
-                {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-              </select>
+<SettingsMenuSelect
+                value={pairingLifetime}
+                onChange={(id) => setPairingLifetime(id as Duration)}
+                label={t("settings.devices.pairingLifetime")}
+                options={(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => ({ id: value, label: t(`settings.devices.duration${value}`) }))}
+              />
             </SettingsRow>
             <SettingsRow title={t("settings.devices.deviceLifetime")} description={t("settings.devices.deviceLifetimeDesc")}>
-              <select className="field-select" value={deviceLifetime} onChange={(event) => setDeviceLifetime(event.target.value as Duration)}>
-                {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-              </select>
+<SettingsMenuSelect
+                value={deviceLifetime}
+                onChange={(id) => setDeviceLifetime(id as Duration)}
+                label={t("settings.devices.deviceLifetime")}
+                options={(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => ({ id: value, label: t(`settings.devices.duration${value}`) }))}
+              />
             </SettingsRow>
             {pairing ? (
               <div className="settings-devices-qr-card">
@@ -453,7 +478,14 @@ export function RemoteDevicesPage() {
               </p>
             ) : null}
             <SettingsRow title={t("settings.devices.relayUrl")} description={t("settings.devices.relayUrlDesc")}>
-              <input className="field-input" type="url" value={relayUrl} placeholder="https://asterdesk-relay.example.workers.dev" onChange={(event) => setRelayUrl(event.target.value)} />
+              <input
+                ref={relayUrlRef}
+                className="field-input settings-devices-relay-url"
+                type="url"
+                value={relayUrl}
+                placeholder="https://asterdesk-relay.example.workers.dev"
+                onChange={(event) => setRelayUrl(event.target.value)}
+              />
             </SettingsRow>
             <SettingsRow title={t("settings.devices.access")} description={t("settings.devices.accessDesc")}>
               <div className="settings-segment" role="group" aria-label={t("settings.devices.access")}>
@@ -465,26 +497,34 @@ export function RemoteDevicesPage() {
               </div>
             </SettingsRow>
             <SettingsRow title={t("settings.devices.pairingLifetime")} description={t("settings.devices.pairingLifetimeDesc")}>
-              <select className="field-select" value={relayPairingLifetime} onChange={(event) => setRelayPairingLifetime(event.target.value as RelayPairingDuration)}>
-                {(["10m", "30m", "1h"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-              </select>
+<SettingsMenuSelect
+                value={relayPairingLifetime}
+                onChange={(id) => setRelayPairingLifetime(id as RelayPairingDuration)}
+                label={t("settings.devices.pairingLifetime")}
+                options={(["10m", "30m", "1h"] as const).map((value) => ({ id: value, label: t(`settings.devices.duration${value}`) }))}
+              />
             </SettingsRow>
             <SettingsRow title={t("settings.devices.deviceLifetime")} description={t("settings.devices.deviceLifetimeDesc")}>
-              <select className="field-select" value={relayDeviceLifetime} onChange={(event) => setRelayDeviceLifetime(event.target.value as RelayDeviceDuration)}>
-                {(["1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-              </select>
-            </SettingsRow>
-            <div className="settings-panel-actions settings-devices-relay-actions">
-              <Button variant="secondary" type="button" disabled={relayBusy || relayDiagnosing || !relayUrl.trim()} onClick={() => void configureRelay()}>
-                {relayBusy ? t("settings.devices.applyingRelayUrl") : t("settings.devices.applyRelayUrl")}
-              </Button>
-              <Button variant="secondary" type="button" disabled={relayBusy || relayDiagnosing || !relayStatus?.configured} onClick={() => void diagnoseRelay()}>
-                {relayDiagnosing ? t("settings.devices.relayDiagnosing") : t("settings.devices.relayDiagnose")}
-              </Button>
+              {/* The actions belong to the lifetime select they sit beside, not
+                  to the card as a whole: a bare strip underneath read as a
+                  separate control group. */}
+            <div className="settings-devices-relay-actions">
+              {/* Reading order runs from the quiet diagnostic to the action that
+                  changes the relay. */}
               <Button variant="ghost" type="button" disabled={!relayStatus} onClick={() => void copyRelayDiagnostics()}>
                 {t("settings.devices.copyRelayDiagnostics")}
               </Button>
+              <Button variant="secondary" type="button" disabled={relayBusy || relayDiagnosing || !relayUrl.trim()} onClick={() => void configureRelay()}>
+                {relayBusy ? t("settings.devices.applyingRelayUrl") : t("settings.devices.applyRelayUrl")}
+              </Button>
             </div>
+<SettingsMenuSelect
+                value={relayDeviceLifetime}
+                onChange={(id) => setRelayDeviceLifetime(id as RelayDeviceDuration)}
+                label={t("settings.devices.deviceLifetime")}
+                options={(["1d", "7d", "30d", "never"] as const).map((value) => ({ id: value, label: t(`settings.devices.duration${value}`) }))}
+              />
+            </SettingsRow>
             {relayStatus?.pairing && relayQr ? (
               <div className="settings-devices-qr-card">
                 <img className="settings-devices-qr" src={relayQr} alt={t("settings.devices.qrAlt")} />
