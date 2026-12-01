@@ -391,7 +391,7 @@ test("settings nav keeps the LAN layout with a flat searchable index", () => {
   assert.doesNotMatch(stylesSource, /\.settings-nav-group-items\s*\{/);
   assert.match(
     stylesSource,
-    /\.settings-nav-group-label\s*\{[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-tight\);/s,
+    /\.settings-nav-group-label\s*\{[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-row\);/s,
   );
   assert.match(
     stylesSource,

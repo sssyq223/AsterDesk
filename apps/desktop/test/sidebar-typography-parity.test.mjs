@@ -20,7 +20,7 @@ test("Settings navigation matches the sidebar type scale and keeps strong icons"
   assert.match(settingsGroup, /padding:\s*0 10px 6px/);
   assert.match(settingsGroup, /font-size:\s*var\(--text-base\)/);
   assert.match(settingsGroup, /font-weight:\s*var\(--font-weight-medium\)/);
-  assert.match(settingsGroup, /line-height:\s*var\(--leading-tight\)/);
+  assert.match(settingsGroup, /line-height:\s*var\(--leading-row\)/);
   assert.match(settingsGroup, /color:\s*var\(--ds-text-primary\)/);
   assert.match(settingsRow, /gap:\s*var\(--ds-sidebar-icon-gap\)/);
   assert.match(settingsRow, /min-height:\s*var\(--ds-sidebar-row-height\)/);

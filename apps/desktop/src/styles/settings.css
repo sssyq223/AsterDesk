@@ -255,7 +255,10 @@
 .settings-nav-scroll {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  /* Section-to-section cadence, matching the conversation sidebar's 8px group
+     gap. The label then carries its own 6px below, so two groups stand 14px
+     apart in both rails even though the numbers are split differently. */
+  gap: 8px;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -276,10 +279,13 @@
  * is the only change, so the label shares the row guide. */
 .settings-nav-group-label {
   padding: 0 10px 6px var(--ds-sidebar-row-inset);
+  /* Same ink, size, weight and leading as the conversation sidebar's section
+     label ("Project" / "Sessions"). A group header sits above its rows in both
+     rails, so it must not read at a different weight or tone in one of them. */
   color: var(--ds-text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-weight-medium);
-  line-height: var(--leading-tight);
+  line-height: var(--leading-row);
 }
 
 .settings-nav-empty {
@@ -307,12 +313,14 @@
 }
 
 .settings-nav-item:hover {
-  background: var(--ds-settings-nav-hover);
+  /* Same tone as a conversation row: both rails sit on --ds-bg-under, so a
+     separate rung only made the two columns disagree on the same backdrop. */
+  background: var(--ds-bg-hover);
   color: var(--ds-text-primary);
 }
 
 .settings-nav-item.active {
-  background: var(--ds-settings-nav-active);
+  background: var(--ds-bg-active);
   color: var(--ds-text-primary);
 }
 

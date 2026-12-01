@@ -129,18 +129,22 @@ test("the settings rail reuses the sidebar's gutter, icon column and ink", () =>
   assert.match(rules, /--ds-sidebar-row-height:\s*34px;/);
 });
 
-test("the settings hover fill clears the rail without outshining the selected row", () => {
-  // The rail is the deepest light column, so --ds-bg-hover sat one hair off the
-  // plate and the pointer row was invisible. The dedicated rung exists for that
-  // reason; sharing the generic hover token again would silently undo it.
+test("both rails paint hover and selection from the same two tones", () => {
+  // The settings rail and the conversation sidebar sit on the same plate
+  // (--ds-bg-under). A settings-only hover rung made the two columns disagree
+  // about that plate while keeping the ordering the rail needs:
+  // rail 0.9401 < quiet/hover 0.9580 < active 0.9821.
   const rules = loadStylesSync().replace(/\/\*[\s\S]*?\*\//g, "");
   assert.match(
     rules,
-    /\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--ds-settings-nav-hover\);/s,
+    /\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--ds-bg-hover\);/s,
+    "the settings row hover must share the conversation sidebar tone",
   );
   assert.match(
     rules,
-    /--ds-settings-nav-hover:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-nav-hover-light\) var\(--ds-shell-chroma\) h\s*\)/,
-    "the light hover fill must ride the seed like the active fill does",
+    /\.settings-nav-item\.active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/s,
+    "the settings row selection must share the conversation sidebar tone",
   );
+  assert.doesNotMatch(rules, /--ds-settings-nav-(hover|active)/, "no settings-only tone pair");
+  assert.doesNotMatch(rules, /--ds-shell-l-nav-hover-light/, "no settings-only ladder step");
 });

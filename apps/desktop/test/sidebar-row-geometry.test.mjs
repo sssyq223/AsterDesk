@@ -162,22 +162,26 @@ test("the sidebar paints one glyph size, not one per row family", () => {
   assert.match(headerRule, /height: var\(--ds-sidebar-icon-size\)/, "header glyph height");
 });
 
-test("the settings rail reads as the deepest light column, and hover sits between", () => {
-  const rail = Number(rawToken("ds-shell-l-rail-light"));
-  const hover = Number(rawToken("ds-shell-l-nav-hover-light"));
-  const active = Number(rawToken("ds-shell-l-active-light"));
-  // The rail is the darkest of the three light columns, so the shared
-  // `--ds-bg-hover` (0.9580) lands too close to it to read; the settings rail
-  // therefore carries its own step, and the order rail < hover < active holds.
-  assert.ok(rail < hover, `rail ${rail} must be darker than its hover ${hover}`);
-  assert.ok(hover < active, `hover ${hover} must be darker than active ${active}`);
-  assert.ok(hover - rail > 0.02, `hover ${hover} is too close to rail ${rail} to read`);
+test("both rails paint hover and selection from the same two tones", () => {
+  // The settings rail and the conversation sidebar sit on the same backdrop
+  // (`--ds-bg-under`), so a settings-only hover rung made two columns disagree
+  // about the same plate. One pair of tones now governs both.
+  assert.equal(declared(settings, ".settings-nav-item:hover", "background"), "var(--ds-bg-hover)");
+  assert.equal(declared(settings, ".settings-nav-item.active", "background"), "var(--ds-bg-active)");
+  const lightBlock = stripComments(tokens).slice(stripComments(tokens).indexOf(':root[data-theme="light"] {'));
+  const body = lightBlock.slice(0, lightBlock.indexOf("\n}"));
+  assert.doesNotMatch(body, /--ds-settings-nav-(hover|active)/, "no settings-only tone pair");
+  assert.doesNotMatch(stripComments(tokens), /--ds-shell-l-nav-hover-light/, "no settings-only ladder step");
 });
 
-test("the light rail hover resolves through the ladder, not through a shared hover", () => {
+test("the shared hover and selection tones stay ordered on the rail", () => {
   const lightBlock = stripComments(tokens).slice(stripComments(tokens).indexOf(':root[data-theme="light"] {'));
-  const end = lightBlock.indexOf("\n}");
-  const body = lightBlock.slice(0, end);
-  assert.match(body, /--ds-settings-nav-hover:\s*oklch\([\s\S]*?--ds-shell-l-nav-hover-light/, "rail hover is a ladder step");
-  assert.doesNotMatch(body, /--ds-settings-nav-hover:\s*var\(--ds-bg-hover\)/, "rail hover must not reuse the shared hover");
+  const body = lightBlock.slice(0, lightBlock.indexOf("\n}")) || lightBlock;
+  const number = (name) => Number((body.match(new RegExp(`--${name}:\\s*([0-9.]+);`)) || [])[1]);
+  const rail = number("ds-shell-l-rail-light");
+  const hover = number("ds-shell-l-quiet-light");
+  const active = number("ds-shell-l-active-light");
+  assert.ok(rail < hover, `rail ${rail} must be darker than hover ${hover}`);
+  assert.ok(hover < active, `hover ${hover} must be darker than active ${active}`);
 });
+
