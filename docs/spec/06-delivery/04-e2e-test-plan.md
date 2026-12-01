@@ -48,11 +48,12 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   shows the latest task status and completed/total stages, both with ordinary
   tools and with progress alone. Creation shows zero completed stages; repeated
   receipts do not increase completion. Advance stages and verify the count
-  follows the latest snapshot. Multiple tasks retain separate titled summaries
-  and one final card per task. Failed, denied, invalid, pending, and child
-  receipts cannot replace the summary; failed details remain inspectable. Cover both
-  completed and cancelled tasks; keep the final answer outside the disclosure
-  and the active progress card above the composer.
+  follows the latest snapshot. After a newer task starts, earlier terminal cards
+  disappear across assistant turns; only the latest task's terminal card remains
+  when it settles. Failed, denied, invalid, pending, and child receipts cannot
+  replace that summary; failed details remain inspectable. Cover completed and
+  cancelled tasks; keep the final answer outside the disclosure and the active
+  progress card above the composer.
 - In Agent mode, create a staged task through `UpdateProgress`; verify the current
   stage and completed/total count appear beside the changed-file summary. Hover or
   focus reveals the stage disclosure; Escape and outside click dismiss it.
@@ -68,9 +69,9 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   compact history remains expandable. Begin independent work with a new ID.
 - Start a second, independent task while the first remains unfinished. Verify
   the replacement tool receipt contains the old task's cancelled snapshot before
-  the new active snapshot; the old task appears in terminal history, the new task
-  remains current, and reload/compaction keep the new ID without resurrecting the
-  replaced task.
+  the new active snapshot; earlier task cards stay hidden across assistant turns,
+  the new task remains current, and reload/compaction keep its ID without
+  resurrecting the replaced task.
 - Switch sessions and Plan/Goal modes; cards never leak across sessions, and
   progress tools cannot bypass mode restrictions or plan approval.
 - Queue a permission, question and Plan approval for the current session; each

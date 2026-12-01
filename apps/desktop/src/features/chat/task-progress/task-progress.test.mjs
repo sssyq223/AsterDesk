@@ -47,13 +47,15 @@ test("creation, stage updates, interruption and continuation use persisted recei
   assert.notEqual(progressStageKey(first), progressStageKey(updated));
 });
 
-test("terminal history folds repeated updates and keeps task identity across turns", () => {
+test("terminal history shows only the current task and folds repeated updates", () => {
   const first = initial();
   const completed = { ...first, status: "completed", steps: first.steps.map(step => ({ ...step, status: "completed" })) };
   const cancelled = { ...first, taskId: "task-b", status: "cancelled", reason: "User changed scope" };
-  const records = [receipt(first), receipt(completed, { id: "done" }), receipt(completed, { id: "latest" }), receipt(cancelled, { id: "cancelled" })];
-  assert.deepEqual(terminalProgressHistory(records).map(item => item.messageId), ["latest", "cancelled"]);
-  assert.deepEqual(terminalProgressHistory([receipt(first)]), []);
+  const firstTaskRecords = [receipt(first), receipt(completed, { id: "done" }), receipt(completed, { id: "latest" })];
+  const records = [...firstTaskRecords, receipt(cancelled, { id: "cancelled" })];
+  assert.deepEqual(terminalProgressHistory(firstTaskRecords, "task-a").map(item => item.messageId), ["latest"]);
+  assert.deepEqual(terminalProgressHistory(records, "task-b").map(item => item.messageId), ["cancelled"]);
+  assert.deepEqual(terminalProgressHistory([receipt(first)], "task-a"), []);
   assert.equal(progressState(completed, false), "completed");
   assert.equal(progressState(cancelled, true), "cancelled");
   const denied = receipt(first, { toolStatus: "denied" });
@@ -65,7 +67,7 @@ test("terminal history folds repeated updates and keeps task identity across tur
   assert.deepEqual(withoutProgressTools([{ kind: "activity", items: [{ kind: "tool", message: receipt(first) }] }]), []);
 });
 
-test("a replacement receipt preserves the cancelled task in history and the new task as current", () => {
+test("a replacement receipt hides the cancelled task while the new task is current", () => {
   const previous = initial();
   const cancelled = { ...previous, status: "cancelled", reason: "User switched to independent work",
     updatedAt: "2026-11-29T10:01:00Z" };
@@ -79,7 +81,7 @@ test("a replacement receipt preserves the cancelled task in history and the new 
   const parts = [{ kind: "activity", items: [{ kind: "tool", message: replacement }] }];
 
   assert.deepEqual(taskProgressSnapshots(parts), [cancelled, next]);
-  assert.deepEqual(terminalProgressHistory([replacement]).map(item => item.snapshot), [cancelled]);
+  assert.deepEqual(terminalProgressHistory([replacement], next.taskId), []);
   assert.equal(latestTaskProgress([replacement]).taskId, next.taskId);
 });
 
@@ -104,7 +106,7 @@ test("progress summaries use latest task snapshots and preserve inspectable fail
   assert.deepEqual(taskProgressSnapshots(updates([start, receipt(first, { id: "repeat" })])), [first]);
   const advanced = { ...first, steps: [{ ...first.steps[0], status: "completed" }, { ...first.steps[1], status: "in_progress" }] };
   assert.deepEqual(taskProgressSnapshots(updates([start, receipt(advanced), failed, denied, malformed, pending, child])), [advanced]);
-  assert.deepEqual(terminalProgressHistory(parts[0].items.map(item => item.message)).map(item => item.messageId), ["done", "other"]);
+  assert.deepEqual(terminalProgressHistory(parts[0].items.map(item => item.message), "task-b").map(item => item.messageId), ["other"]);
   assert.deepEqual(withoutProgressTools(parts)[0].items.map(item => item.message.id), ["failed", "denied", "malformed", "child", "read"]);
 });
 
@@ -130,6 +132,7 @@ import { en, zhCN } from ${modulePath(join(desktop, "../../packages/i18n/src/ind
 import { ComposerProgressRow } from ${modulePath(join(desktop, "src/features/chat/task-progress/ComposerProgressRow.tsx"))};
 import { TaskProgressHistory } from ${modulePath(join(desktop, "src/features/chat/task-progress/TaskProgressHistory.tsx"))};
 import { buildTranscriptEntries } from ${modulePath(join(desktop, "src/lib/assistant-turns.ts"))};
+import { latestTaskProgress } from ${modulePath(join(desktop, "../../packages/shared/src/task-progress.ts"))};
 import { ComposerChangesSummary } from ${modulePath(join(desktop, "src/features/chat/composer/ComposerChangesSummary.tsx"))};
 import { useAppStore } from ${modulePath(store)};
 import ${modulePath(resolve(desktop, "../../packages/chat-ui/src/queued-prompts.css"))};
@@ -160,7 +163,8 @@ const open = () => q('.task-progress-trigger')?.getAttribute('aria-expanded') ==
 function Fixture() {
   const messages = useAppStore(state=>state.messages);
   const turns = buildTranscriptEntries(messages).entries.filter(entry=>entry.kind === 'assistant-turn');
-  return <><div className="transcript">{turns.map(entry=><TaskProgressHistory key={entry.id} parts={entry.parts}/>)}</div><div className="composer-stack">
+  const currentTaskId = latestTaskProgress(messages)?.taskId;
+  return <><div className="transcript">{turns.map(entry=><TaskProgressHistory key={entry.id} parts={entry.parts} currentTaskId={currentTaskId}/>)}</div><div className="composer-stack">
     <div className="composer-queued-prompts" id="queue-style-reference" aria-hidden="true"/>
     <ComposerProgressRow changes={<ComposerChangesSummary compact/>}/>
     <textarea id="input" aria-label="Draft" defaultValue="Keep this draft"/>
@@ -500,6 +504,9 @@ function Fixture() {
   await i18n.changeLanguage('zh-CN');
   flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
   check(q('.task-progress-history').textContent.includes('已取消'), 'Chinese task history uses the shipped translation catalog');
+  const independent = {...initial,taskId:'task-b',title:'Independent request',updatedAt:'2026-11-29T10:03:00Z'};
+  update({messages:[receipt(cancelled,'old-terminal'),{id:'new-request',role:'user',content:'Start independent work',createdAt:independent.updatedAt},receipt(independent,'new-start')]});
+  check(document.querySelectorAll('.task-progress-history').length === 0, 'starting a new task hides terminal cards from earlier assistant turns');
   update({messages:[receipt(next)],runningSessions:{b:false}});
   check(q('.task-progress-trigger').getAttribute('aria-label').includes('已中断'), 'Chinese active card includes localized lifecycle and completed count semantics');
   flushSync(()=>app.unmount());
@@ -548,9 +555,12 @@ test("composer integration retains native gates and filters progress before answ
   assert.match(composer, /<PlanApprovalBar/);
   assert.match(composer, /const inputBlocked = approvalPending \|\| pasteBlocksInput \|\| nativeInputBlocked/);
   const turn = readFileSync(join(desktop, "src/features/chat/transcript/AssistantTurn.tsx"), "utf8");
-  assert.match(turn, /<TaskProgressHistory parts=\{entry.parts\} \/>/);
+  assert.match(turn, /<TaskProgressHistory parts=\{entry.parts\} currentTaskId=\{currentProgressTaskId\} \/>/);
   assert.match(turn, /const displayParts = withoutProgressTools\(entry.parts\);/);
   assert.match(turn, /projectTurnProcess\(\{ \.\.\.entry, parts: displayParts \}\)/);
+  const transcript = readFileSync(join(desktop, "src/features/chat/transcript/ChatTranscript.tsx"), "utf8");
+  assert.match(transcript, /latestProgressTaskId = useAppStore\(\(state\) => \{/);
+  assert.match(transcript, /state\.retainedTranscripts\[props\.sessionId\]/);
 });
 
 

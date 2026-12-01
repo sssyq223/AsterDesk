@@ -5,11 +5,14 @@ import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { terminalProgressHistory } from "./model";
 import { ProgressStages } from "./TaskProgressCard";
 
-export function TaskProgressHistory({ parts }: { parts: readonly AssistantTurnPart[] }) {
+export function TaskProgressHistory({ parts, currentTaskId }: {
+  parts: readonly AssistantTurnPart[];
+  currentTaskId: string | undefined;
+}) {
   const { t } = useTranslation();
   const history = useMemo(() => terminalProgressHistory(parts.flatMap(part =>
     part.kind === "activity" ? part.items.map(item => item.message) : [],
-  )), [parts]);
+  ), currentTaskId), [parts, currentTaskId]);
   return history.map(({ snapshot, messageId }) => {
     const completed = snapshot.steps.filter(step => step.status === "completed").length;
     return <details key={snapshot.taskId} className="task-progress-history" data-message-id={messageId}>

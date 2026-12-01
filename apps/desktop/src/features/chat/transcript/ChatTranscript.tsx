@@ -5,6 +5,7 @@ import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalD
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
+import { latestTaskProgress } from "@asterdesk/shared";
 import "./assistant-conversation.css";
 import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
@@ -95,12 +96,21 @@ export const ChatTranscript = memo(function ChatTranscript(
   const assistant = useAssistantPresentation(props.sessionId);
   // Presentation only: preserve the original messages for model context and audit.
   const visibleMessages = useMemo(() => assistantVisibleMessages(props.messages, assistant), [assistant, props.messages]);
+  // The transcript may show a historical page; use the complete session projection
+  // so older task cards stay hidden even when the newest receipt is off-page.
+  const latestProgressTaskId = useAppStore((state) => {
+    if (!props.sessionId) return latestTaskProgress(props.messages)?.taskId;
+    const sessionMessages = state.activeSessionId === props.sessionId
+      ? state.messages
+      : state.retainedTranscripts[props.sessionId] ?? props.messages;
+    return latestTaskProgress(sessionMessages)?.taskId;
+  });
   return (
     <AssistantPresentationContext.Provider value={assistant}>
     <ToolDetailSessionContext.Provider value={props.sessionId}>
     <TranscriptMenuProvider>
       <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
-        {assistant ? <TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} />}
+        {assistant ? <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} />}
       </AssistantTimeProvider>
     </TranscriptMenuProvider>
     </ToolDetailSessionContext.Provider>
@@ -111,6 +121,7 @@ export const ChatTranscript = memo(function ChatTranscript(
 function TranscriptBody({
   sessionId,
   messages,
+  currentProgressTaskId,
   historyPageHead,
   hasMoreBefore = false,
   onLoadOlder,
@@ -128,7 +139,7 @@ function TranscriptBody({
   navigationLoading = false,
   sessionLoading = false,
   settleInitial = false,
-}: ChatTranscriptProps) {
+}: ChatTranscriptProps & { currentProgressTaskId: string | undefined }) {
   const assistant = useContext(AssistantPresentationContext);
   const withdrawal = useAssistantWithdrawal(sessionId);
   const { t } = useTranslation();
@@ -419,8 +430,8 @@ function TranscriptBody({
     </div>
   )) : null;
 
-  const historyRows = useSettledTranscriptRows(historyEntries, transcriptRunning);
-  const afterRows = useSettledTranscriptRows(tailAfterEntries, transcriptRunning);
+  const historyRows = useSettledTranscriptRows(historyEntries, transcriptRunning, currentProgressTaskId);
+  const afterRows = useSettledTranscriptRows(tailAfterEntries, transcriptRunning, currentProgressTaskId);
   const terminalTiming = !readingWindow && !transcriptRunning &&
     tailEntry?.kind === "assistant-error" &&
     latestTurnResult?.status === "failed" &&
@@ -523,6 +534,7 @@ function TranscriptBody({
               <TranscriptRow key={`row:${transcriptEntryKey(tailEntry)}`} entry={tailEntry}
                 isRunning={tailEntry.kind === "message" && transcriptRunning}
                 isActive={hasAssistantTail && transcriptRunning}
+                currentProgressTaskId={currentProgressTaskId}
                 runtimePhase={hasAssistantTail && !promptAfterTail && processRuntimePhase ? processRuntimePhase : undefined}
               />
             ) : null,

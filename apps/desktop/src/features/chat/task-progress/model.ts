@@ -74,7 +74,10 @@ function latestProgressByTask(messages: readonly UiMessage[]) {
   return [...latest.values()];
 }
 
-/** One terminal summary per task in its owning turn, rather than every update. */
-export function terminalProgressHistory(messages: readonly UiMessage[]) {
-  return latestProgressByTask(messages).filter(item => isTerminalProgress(item.snapshot));
+/** One terminal summary for the latest task in the session. */
+export function terminalProgressHistory(messages: readonly UiMessage[], currentTaskId: string | undefined) {
+  if (!currentTaskId) return [];
+  return latestProgressByTask(messages).filter(item =>
+    item.snapshot.taskId === currentTaskId && isTerminalProgress(item.snapshot),
+  );
 }
