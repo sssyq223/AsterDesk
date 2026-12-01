@@ -25,9 +25,9 @@
 .memory-manager-paused { margin: 0; max-width: 240px; color: var(--ds-text-secondary); font-size: 11px; line-height: 1.45; }
 .memory-manager-filters label, .memory-manager-check { display: flex; align-items: center; gap: 6px; }
 .memory-manager-filters input[type="checkbox"] { flex: 0 0 auto; }
-.memory-manager-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 24px 16px; border-bottom: 1px solid var(--ds-border-default); }
-.memory-manager-search { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
-.memory-manager-search input { min-width: 0; width: 100%; max-width: 440px; }
+.memory-manager-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 24px 16px; border-bottom: 1px solid var(--ds-border-default); }
+.memory-manager-search { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+.memory-manager-search input { min-width: 0; width: 260px; }
 .memory-manager-search button { flex-shrink: 0; white-space: nowrap; }
 .memory-manager-message { margin: 0; padding: 8px 24px; font-size: 12px; overflow-wrap: anywhere; max-height: 88px; overflow: auto; border-bottom: 1px solid var(--ds-border-default); }
 .memory-manager-message[role="alert"] { border-inline-start: 3px solid var(--ds-text-primary); }
@@ -102,7 +102,7 @@
   .memory-manager-dialog .dialog-header p { font-size: 11px; }
   .memory-manager-toolbar { padding: 8px 14px 12px; flex-wrap: wrap; gap: 6px; }
   .memory-manager-search { flex-basis: 100%; }
-  .memory-manager-search input { max-width: none; }
+  .memory-manager-search input { width: 100%; }
   .memory-manager-message { padding-inline: 14px; }
   .memory-manager-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .memory-manager-categories { flex-direction: row; flex-wrap: wrap; padding: 8px; gap: 4px; overflow: visible; border-inline-end: 0; border-bottom: 1px solid var(--ds-border-default); }
