@@ -403,7 +403,9 @@
 }
 
 .settings-card-heading {
-  margin: 0 0 10px;
+  /* The heading sits closer to the card it names than to the group above it, so
+     the card belongs to its heading rather than floating between two headings. */
+  margin: 0 0 8px;
   color: var(--ds-text-primary);
   font-size: var(--text-md-plus);
   font-weight: var(--font-weight-strong);
@@ -464,19 +466,22 @@
 }
 
 /*
-  Panels that are only a stack of rows dissolve into the page: each row becomes
-  its own tile and the gap between tiles replaces the hairline that used to
-  divide them (same rhythm as the plugins index, D296). Panels with mixed
-  content (editors, form grids) stay one tile.
+  Panels that are only a stack of rows stay one tile: the rows sit flush inside
+  a single frame and a hairline divides them. This used to dissolve every row
+  into its own tile with the gap replacing the divider (D296), which put six
+  bordered boxes under one heading: the eye reads six objects instead of one
+  group, and the borders draw more attention than the heading that names them.
+  The rows still separate -- the hairline is inked at the row's own edge and
+  inset by the panel padding, so it never touches the frame.
+
+  Panels with mixed content (editors, form grids) keep their own tile.
 */
 .settings-panel:has(> .settings-row),
-.settings-panel.shortcut-map,
-.settings-panel.agent-capability-panel,
-.settings-panel.provider-list-panel:has(> .provider-row-list),
-.settings-panel.model-provider-panel:has(> .model-provider-list) {
-  gap: 6px;
-  background: transparent;
-  overflow: visible;
+.settings-panel.shortcut-map {
+  gap: 0;
+  padding: 0;
+  background: var(--ds-tile);
+  overflow: hidden;
 }
 
 .settings-panel-actions {
@@ -651,19 +656,40 @@
 }
 
 .settings-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   padding: 14px 16px;
-  border-radius: var(--radius-md-plus);
-  background: var(--ds-tile);
+  /* A row is a band inside its panel, not a card of its own: no radius and no
+     background, so the group reads as one object. */
+  border-radius: 0;
+  background: transparent;
 }
 
-:root[data-theme="light"] .settings-row {
+/* One hairline between rows, drawn in the row's own box so a stacked list needs
+   no wrapper element. It is inset by the row's horizontal padding, so the rule
+   starts and stops with the text instead of running into the panel frame. */
+.settings-row + .settings-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 16px;
+  height: 1px;
+  background: var(--ds-border-subtle);
+  pointer-events: none;
+}
+
+/* The frame belongs to the panel now, not to each row: one ring around the
+   group instead of one around every band. Tone alone was too weak at the old
+   row level (0.9821 tile on a 1.0 page is a 0.018 step), which is why the rows
+   carried a border; with one frame per group the same weak step is enough, and
+   the frame no longer separates a fourth band from a sixth. */
+:root[data-theme="light"] .settings-panel:has(> .settings-row),
+:root[data-theme="light"] .settings-panel.shortcut-map {
   border: 1px solid var(--ds-border-subtle);
-  /* Stacked rows already have their own border; a shadow on every tile
-     compounds in the 6px gap and leaves a blue-gray seam between cards. */
   box-shadow: none;
 }
 
