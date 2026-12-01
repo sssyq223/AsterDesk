@@ -78,7 +78,9 @@ export function ComposerModelPicker({
           ref={ref}
           type="button"
           className={`icon-btn composer-model-thinking-chip ${open ? "active" : ""}`}
-          tooltip={`${modelLabel} · ${t("chat.reasoningLevel")}: ${thinkingLabel}`}
+          /* No hover hint: the chip already prints the model and the reasoning
+             level, so a tooltip only repeated the text under the pointer.
+             `ariaLabel` still names the control and its current value. */
           ariaLabel={`${t("chat.model")}: ${modelLabel}. ${t("chat.reasoningLevel")}: ${thinkingLabel}`}
           aria-haspopup="menu"
           aria-expanded={open}

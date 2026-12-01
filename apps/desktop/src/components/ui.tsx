@@ -421,7 +421,10 @@ export type TooltipButtonProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "aria-label" | "children" | "title"
 > & {
-  tooltip: string;
+  /** Hover/focus hint. Omit it when the control already spells out its own
+   * value on screen and the hint would only repeat it; `ariaLabel` still names
+   * the control for assistive tech. */
+  tooltip?: string;
   children?: ReactNode;
   ariaLabel?: string;
   tooltipDelayMs?: number;
@@ -431,7 +434,7 @@ export type TooltipButtonProps = Omit<
 };
 
 export function TooltipButton({
-  tooltip: label,
+  tooltip: label = "",
   ariaLabel,
   children,
   className,
@@ -459,7 +462,7 @@ export function TooltipButton({
     <>
       <button
         {...buttonProps}
-        data-ui-tooltip="true"
+        data-ui-tooltip={label ? "true" : undefined}
         ref={(node) => {
           tooltip.anchorRef.current = node;
           setRef(ref, node);
