@@ -2527,7 +2527,8 @@ export function Sidebar({
               type="button"
               className={`footer-settings ${page === "settings" ? "active" : ""}`}
               data-nav="settings"
-              tooltip={t("nav.settings")}
+              /* No tooltip: the row shows its own label, so the bubble only
+                 repeated the word the user was already reading. */
               ariaLabel={t("nav.settings")}
               aria-pressed={page === "settings"}
               onClick={() => { closeMenus(false); setPage("settings"); }}

@@ -41,7 +41,6 @@ export function WindowControls() {
       <TooltipButton
         type="button"
         className="window-control-btn"
-        tooltip={t("window.minimize", "Minimize")}
         ariaLabel={t("window.minimize", "Minimize")}
         onClick={() => void api.windowControl("minimize")}
       >
@@ -50,11 +49,6 @@ export function WindowControls() {
       <TooltipButton
         type="button"
         className="window-control-btn"
-        tooltip={
-          maximized
-            ? t("window.restore", "Restore")
-            : t("window.maximize", "Maximize")
-        }
         ariaLabel={
           maximized
             ? t("window.restore", "Restore")
@@ -75,7 +69,6 @@ export function WindowControls() {
       <TooltipButton
         type="button"
         className="window-control-btn window-control-close"
-        tooltip={t("window.close", "Close")}
         ariaLabel={t("window.close", "Close")}
         onClick={() => void api.windowControl("close")}
       >
