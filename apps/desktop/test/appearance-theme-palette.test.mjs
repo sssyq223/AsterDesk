@@ -31,14 +31,15 @@ test('pastel presets use readable tonal ink and leave black unchanged', () => {
 test('resolved dark themes clear every override without discarding saved choices', () => {
   const vars=new Map(), attrs=new Set();
   const root={dataset:{theme:'light'},style:{setProperty:(k,v)=>vars.set(k,v),removeProperty:k=>vars.delete(k)},toggleAttribute:(k,on)=>on?attrs.add(k):attrs.delete(k)};
-  const settings=Object.freeze({userMessageColor:'blue',sessionMessageColor:'green',sidebarColor:'purple'});
+  const settings=Object.freeze({userMessageColor:'blue',shellColor:'purple'});
   applyAppearanceColors(root,settings);
   const light=new Map(vars);
   assert.equal(vars.get('--appearance-user-bg'),'#E7F2FF');
   assert.equal(vars.get('--appearance-user-fg'),'#274766');
+  assert.equal(vars.get('--ds-shell-seed'),'#EDE5FC');
   root.dataset.theme='dark';
   applyAppearanceColors(root,settings);
-  // A dark theme drops the three saved bubble overrides but not the agent
+  // A dark theme drops the saved overrides but not the agent
   // accent: the browser AI tab and the hand-over frame are status surfaces, and
   // a missing accent there would read as "no agent" rather than "no override".
   assert.deepEqual([...vars.keys()],['--ds-text-link']);
@@ -49,7 +50,9 @@ test('resolved dark themes clear every override without discarding saved choices
   root.dataset.theme='light';
   applyAppearanceColors(root,settings);
   assert.deepEqual(vars,light);
-  assert.equal(attrs.size,3);
+  // Only the message palette carries an attribute; the shell seed is a scale,
+  // not a surface pair.
+  assert.equal(attrs.size,1);
 });
 
 test('system and plugin base theme changes reapply the latest stored choices', () => {

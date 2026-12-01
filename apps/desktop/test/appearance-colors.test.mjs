@@ -22,26 +22,36 @@ test('every preset chooses the more readable black or white foreground', () => {
     assert.ok(ratio>=4.5, color);
   }
 });
-test('three independently scoped colors apply, survive serialization, and reset to theme defaults', () => {
+test('two independently scoped palettes apply and reset to theme defaults', () => {
   const vars = new Map(), attrs = new Set();
   const root = { style: { setProperty: (k,v)=>vars.set(k,v), removeProperty:k=>vars.delete(k) }, toggleAttribute:(k,on)=>on?attrs.add(k):attrs.delete(k) };
-  const settings=JSON.parse(JSON.stringify({userMessageColor:'black', sessionMessageColor:'#3A83F7', sidebarColor:'yellow'}));
+  const settings=JSON.parse(JSON.stringify({userMessageColor:'black', shellColor:'yellow'}));
   applyAppearanceColors(root,settings);
   assert.equal(vars.get('--appearance-user-bg'),'#000000');
-  assert.equal(vars.get('--appearance-session-bg'),'#3A83F7');
-  assert.equal(vars.get('--appearance-sidebar-bg'),'#FCF5DC');
   assert.equal(vars.get('--appearance-user-fg'),'#FFFFFF');
-  applyAppearanceColors(root,{...settings,sessionMessageColor:'default'});
-  assert.equal(vars.has('--appearance-session-bg'),false);
-  assert.equal(attrs.has('data-color-session'),false);
-  assert.equal(vars.get('--appearance-sidebar-bg'),'#FCF5DC');
+  assert.equal(vars.get('--appearance-send-bg'),'#000000');
+  // The shell choice is a hue, not a surface pair: it writes the seed and one
+  // fixed strength, and the light ladder derives the three columns from them.
+  assert.equal(vars.get('--ds-shell-seed'),'#FCF5DC');
+  assert.equal(vars.get('--ds-shell-chroma'),'0.015');
+  assert.equal(attrs.has('data-color-user'),true);
+  assert.equal(attrs.has('data-color-shell'),false,'the shell seed has no attribute of its own');
   applyAppearanceColors(root,{});
   // The agent accent is not user-scoped: it always resolves, so a surface that
   // says "an agent is driving" never falls back to an unrelated colour.
   assert.deepEqual([...vars.keys()],['--ds-text-link']);
   assert.equal(vars.get('--ds-text-link'),'#5186d8');
   assert.equal(attrs.size,0);
-  assert.equal(attrs.size,0);
+});
+test('a retired cross-session palette parses but paints nothing', () => {
+  const vars = new Map(), attrs = new Set();
+  const root = { style: { setProperty: (k,v)=>vars.set(k,v), removeProperty:k=>vars.delete(k) }, toggleAttribute:(k,on)=>on?attrs.add(k):attrs.delete(k) };
+  // An older profile still carries the key. It must not resurrect a second
+  // palette for turns that answer a user message.
+  applyAppearanceColors(root,{userMessageColor:'black', sessionMessageColor:'#3A83F7'});
+  assert.equal(vars.get('--appearance-user-bg'),'#000000');
+  assert.equal([...vars.keys()].some(k=>k.startsWith('--appearance-session')),false);
+  assert.equal(attrs.has('data-color-session'),false);
 });
 test('settings expose independent menus and a HEX text input, never a native palette', () => {
   const source=readFileSync(new URL('../src/components/settings/AppearanceColorRows.tsx',import.meta.url),'utf8');
@@ -49,9 +59,15 @@ test('settings expose independent menus and a HEX text input, never a native pal
   assert.match(source,/role="menuitemradio"/);assert.match(source,/aria-checked/);
   assert.match(source,/while \(queued.current !== null\)/);
   const css=readFileSync(new URL('../src/styles/settings.css',import.meta.url),'utf8');
-  assert.match(css,/:root\[data-color-sidebar\] :is\(\.sidebar, \.sidebar-surface, \.sidebar-rail\)/);
+  // The rows are generated from APPEARANCE_TARGETS, so a per-target rule here
+  // would be a second source of truth for which surfaces follow a colour.
+  assert.doesNotMatch(css,/:root\[data-color-sidebar\]/);
+  assert.doesNotMatch(css,/:root\[data-color-session\]/);
   const messages=readFileSync(new URL('../../../packages/chat-ui/src/messages.css',import.meta.url),'utf8');
-  assert.match(messages,/var\(--appearance-session-bg, var\(--ds-bg-sidebar\)\)/);
+  // Cross-session turns answer a user message, so they read the user palette
+  // rather than a second one that could drift from it.
+  assert.match(messages,/var\(--appearance-user-bg, var\(--ds-bg-sidebar\)\)/);
+  assert.doesNotMatch(messages,/var\(--appearance-session-bg/);
 });
 
 

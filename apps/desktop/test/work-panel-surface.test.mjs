@@ -32,13 +32,13 @@ function fixture(backend = "webview") {
     }); return win;
   }
   const electron = { session, ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
-    WebContentsView: class { constructor({webPreferences}) { this.webContents = contents(webPreferences.partition); } setBounds() {} },
+    WebContentsView: class { constructor({webPreferences}) { this.webContents = contents(webPreferences.partition); this.background = null; } setBounds() {} setBackgroundColor(color) { this.background = color; } },
   };
   const mod = { exports: {} };
   const context = vm.createContext({ module: mod, exports: mod.exports, queueMicrotask,
     process: { env: { ASTERDESK_WORK_PANEL_BACKEND: backend } },
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
-    require: name => name === "electron" ? electron : name === "@asterdesk/shared/protocol" ? { IPC: { invoke: { workPanelGuestsGet: "get" }, event: { workPanelGuestsChanged: "changed" } } } : nativeRequire(name),
+    require: name => name === "electron" ? electron : name === "@asterdesk/shared/protocol" ? { IPC: { invoke: { workPanelGuestsGet: "get" }, event: { workPanelGuestsChanged: "changed" } } } : name === "@asterdesk/shared" ? { builtinWindowBackground: scheme => scheme === "dark" ? "#1f1f1f" : "#ffffff" } : name === "./main-state" ? { state: { pluginPanelTheme: "light" } } : nativeRequire(name),
   });
   new vm.Script(code).runInContext(context);
   const registry = mod.exports.workPanelSurfaces, win = window(); registry.setWindow(win);

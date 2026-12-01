@@ -263,7 +263,7 @@ test("the preview action lane is derived from the control it reserves room for",
   );
 });
 
-test("window glyphs match the sidebar and panel toggle at 15px with shared stroke weight", async () => {
+test("window glyphs keep one size per column and one shared stroke weight", async () => {
   const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
   const controls = await read("../src/components/WindowControls.tsx");
   const sidebar = await read("../src/components/Sidebar.tsx");
@@ -274,8 +274,10 @@ test("window glyphs match the sidebar and panel toggle at 15px with shared strok
   }
   assert.doesNotMatch(controls, /strokeWidth=/);
   assert.match(icons, /strokeWidth=\{1\.75\}/);
+  // The window controls belong to the native titlebar; the sidebar glyphs share
+  // one size with the rows they sit above.
   for (const icon of ["IconSettings", "IconSearch", "IconSidebar"]) {
-    assert.match(sidebar, new RegExp(`<${icon} size=\\{15\\}`));
+    assert.match(sidebar, new RegExp(`<${icon} size=\\{14\\}`));
   }
   for (const icon of ["IconPanel"]) {
     assert.match(shell, new RegExp(`<${icon} size=\\{15\\}`));

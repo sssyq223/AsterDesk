@@ -62,7 +62,7 @@ test("footer contains settings and day/night controls without a version chip", (
   assert.doesNotMatch(sidebarSource, /footer-build/);
   assert.match(sidebarSource, /data-nav="theme-toggle"/);
   assert.doesNotMatch(sidebarSource, /<span>\{t\("settings\.theme"\)\}<\/span>/);
-  assert.match(sidebarSource, /<IconSettings size=\{15\}/);
+  assert.match(sidebarSource, /<IconSettings size=\{14\}/);
   assert.match(sidebarSource, /<span>\{t\("nav\.settings"\)\}<\/span>/);
   assert.doesNotMatch(globalStyles, /\.footer-build\s*\{/);
 });

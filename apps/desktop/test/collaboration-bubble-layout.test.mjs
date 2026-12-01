@@ -17,9 +17,12 @@ test("collaboration and user bubbles share geometry and text rhythm", () => {
     assert.equal(value(".message-row.session-message .message-bubble", prop), a, prop);
   }
 });
-test("collaboration retains distinct colors and source identity", () => {
+test("collaboration shares the user palette and keeps its own source identity", () => {
   assert.equal(value(".message-row.user .message-bubble", "background"), "var(--appearance-user-bg, var(--ds-user-message-bg))");
-  assert.equal(value(".message-row.session-message .message-bubble", "background"), "var(--appearance-session-bg, var(--ds-bg-sidebar))");
+  // A cross-session turn answers a user message, so it reads the user palette
+  // rather than a second one that could drift from it. Its source identity is
+  // carried by the row, not by its colour.
+  assert.equal(value(".message-row.session-message .message-bubble", "background"), "var(--appearance-user-bg, var(--ds-bg-sidebar))");
   const row = readFileSync(new URL("../src/features/chat/transcript/MessageRow.tsx", import.meta.url), "utf8");
   assert.match(row, /isSessionMessage/);
   assert.match(row, /sessionCollaboration.agentMessage/);

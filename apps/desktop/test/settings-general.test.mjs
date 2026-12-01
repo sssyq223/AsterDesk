@@ -395,9 +395,9 @@ test("settings nav keeps the LAN layout with a flat searchable index", () => {
   );
   assert.match(
     stylesSource,
-    /\.settings-nav-item\s*\{[^}]*gap:\s*10px;[^}]*padding:\s*6px 10px;[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-tight\);/s,
+    /\.settings-nav-item\s*\{[^}]*gap:\s*var\(--ds-sidebar-icon-gap\);[^}]*padding:\s*0 10px 0 var\(--ds-sidebar-row-inset\);[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-tight\);/s,
   );
-  assert.match(stylesSource, /\.settings-nav-icon\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*color:\s*var\(--ds-text-primary\);/s);
+  assert.match(stylesSource, /\.settings-nav-icon\s*\{[^}]*width:\s*var\(--ds-sidebar-icon-size\);[^}]*height:\s*var\(--ds-sidebar-icon-size\);[^}]*color:\s*var\(--ds-sidebar-icon\);/s);
   assert.doesNotMatch(stylesSource, /\.settings-nav-group \+ \.settings-nav-group/);
   assert.doesNotMatch(stylesSource, /\.settings-nav-group-label[^}]*border/);
   assert.match(

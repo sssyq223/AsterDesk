@@ -95,7 +95,7 @@ test("top-level disclosure arrows stay after the label and branding keeps a smal
 
 test("top-level sidebar section labels share the same typography and inset", () => {
   assert.match(globalStyles, /\.sidebar-list-label\s*\{[^}]*display:\s*inline-flex;[^}]*min-height:\s*18px;[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-row\);/s);
-  assert.match(globalStyles, /\.sidebar-list-toolbar-secondary\s*\{[^}]*padding-right:\s*4px;[^}]*padding-left:\s*4px;/s);
+  assert.match(globalStyles, /\.sidebar-list-toolbar-secondary\s*\{[^}]*padding-right:\s*4px;[^}]*padding-left:\s*var\(--ds-sidebar-row-inset\);/s);
   assert.match(globalStyles, /\.sidebar-pinned-sessions,[\s\S]*?\.sidebar-standalone-sessions\s*\{[^}]*gap:\s*8px;/s);
 });
 
@@ -451,7 +451,7 @@ test("sidebar rows share one hover surface and workspace context never paints se
     /\.thread-item:hover,\s*\.thread-item.active,\s*\.project-group > \.sidebar-session-group-header:hover\s*\{[^}]*background:\s*var\(--ds-bg-hover\);/,
   );
   assert.match(globalStyles, /\.thread-item.active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/);
-  assert.match(globalStyles, /\.sidebar-session-group-title\s*\{[^}]*background:\s*transparent;[^}]*color:\s*inherit;/);
+  assert.match(globalStyles, /\.sidebar-session-group-title\s*\{[^}]*background:\s*transparent;[^}]*color:\s*var\(--ds-text-primary\);/);
   assert.doesNotMatch(globalStyles, /\.project-group\.active/);
   assert.doesNotMatch(globalStyles, /\.sidebar-session-group-title\.project-toggle:hover/);
   assert.match(sidebarSource, /data-current-workspace=\{entry\.active \? "true" : undefined\}/);

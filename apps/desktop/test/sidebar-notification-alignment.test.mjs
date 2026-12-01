@@ -17,5 +17,5 @@ test('sidebar notification wrapper removes inline baseline space and matches squ
   assert.match(trigger, /padding: 0;/);
   assert.match(kit, /\.icon-btn\.icon-btn-square\s*\{[^}]*height: var\(--ds-control-size\)/);
   assert.match(tokens, /--ds-control-size\s*:/);
-  assert.match(css, /\.sidebar-header-actions \.notification-trigger > svg,\s*\.sidebar-header-actions \.icon-btn-square > svg\s*\{[^}]*display: block;[^}]*width: 15px;[^}]*height: 15px;/);
+  assert.match(css, /\.sidebar-header-actions \.notification-trigger > svg,\s*\.sidebar-header-actions \.icon-btn-square > svg\s*\{[^}]*display: block;[^}]*width: var\(--ds-sidebar-icon-size\);[^}]*height: var\(--ds-sidebar-icon-size\);/);
 });
