@@ -76,9 +76,36 @@ test("top-level sidebar sections expose persistent collapse controls", () => {
   assert.match(sidebarSource, /aria-controls="sidebar-pinned-content"/);
   assert.match(sidebarSource, /aria-controls="sidebar-projects-content"/);
   assert.match(sidebarSource, /aria-controls="sidebar-sessions-content"/);
-  assert.match(sidebarSource, /hidden=\{collapsedSections\.pinned\}/);
-  assert.match(sidebarSource, /hidden=\{collapsedSections\.projects\}/);
-  assert.match(sidebarSource, /hidden=\{collapsedSections\.sessions\}/);
+  // The bodies are clipped rather than switched off, so the shut rows have to
+  // leave the tab order on their own; `inert` replaces what `hidden` provided.
+  assert.match(sidebarSource, /data-collapsed=\{collapsedSections\.pinned \? "true" : undefined\}/);
+  assert.match(sidebarSource, /data-collapsed=\{collapsedSections\.projects \? "true" : undefined\}/);
+  assert.match(sidebarSource, /data-collapsed=\{collapsedSections\.sessions \? "true" : undefined\}/);
+  assert.match(sidebarSource, /inert=\{collapsedSections\.pinned\}/);
+  assert.match(sidebarSource, /inert=\{collapsedSections\.projects\}/);
+  assert.match(sidebarSource, /inert=\{collapsedSections\.sessions\}/);
+  assert.doesNotMatch(sidebarSource, /hidden=\{collapsedSections\./);
+});
+
+test("a collapsed section animates its height instead of snapping shut", () => {
+  assert.match(
+    globalStyles,
+    /\.sidebar-session-groups,\s*\.sidebar-session-group-body\s*\{[^}]*interpolate-size:\s*allow-keywords/s,
+  );
+  assert.match(
+    globalStyles,
+    /\.sidebar-session-groups,\s*\.sidebar-session-group-body\s*\{[^}]*transition:\s*height/s,
+  );
+  // A flex item's automatic minimum size is its content, so the box would
+  // refuse to shrink and the transition would finish in a single frame.
+  assert.match(
+    globalStyles,
+    /\.sidebar-session-groups,\s*\.sidebar-session-group-body\s*\{[^}]*min-height:\s*0/s,
+  );
+  assert.match(
+    globalStyles,
+    /\.sidebar-session-group-body\[data-collapsed="true"\][^}]*\{[^}]*height:\s*0/s,
+  );
 });
 
 test("top-level disclosure arrows stay after the label and branding keeps a small left inset", () => {
@@ -185,14 +212,15 @@ test("sidebar shows retained projects before the bounded standalone session list
   assert.match(sidebarSource, /unpinnedProjectEntries\.length > 0 \? unpinnedProjectEntries\.map\(renderProjectGroup\)/);
   // The session list runs at its natural content height and owns no scroller:
   // the sidebar column scrolls as one surface, so no section can starve or
-  // squash its neighbours.
+  // squash its neighbours. "No nested viewport" is now `clip`: the section
+  // collapses by animating its height, which `visible` would leak past.
   assert.match(
     globalStyles,
-    /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*0 0 auto;[^}]*overflow:\s*visible;/,
+    /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*0 0 auto;[^}]*overflow:\s*clip;/,
   );
   assert.match(
     globalStyles,
-    /\.sidebar-session-groups\.sidebar-project-groups\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/,
+    /\.sidebar-session-groups\.sidebar-project-groups\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-height:\s*none;[^}]*overflow:\s*clip;/,
   );
   assert.doesNotMatch(
     sidebarSource,

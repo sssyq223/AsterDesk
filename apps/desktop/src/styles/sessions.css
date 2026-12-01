@@ -880,6 +880,38 @@
   display: none;
 }
 
+/*
+ * A collapsed section used to switch `display` off outright, so every section
+ * below it jumped by the height of the list in one frame. These bodies are
+ * plain flex columns inside the scrolling sidebar — none of them scrolls on
+ * its own — so the height animates from the `auto` keyword instead of a
+ * measured pixel value. The clip is permanent because it has to hold while the
+ * box grows back, and `inert` keeps the shut rows out of the tab order now
+ * that they are clipped rather than removed from layout.
+ */
+.sidebar-session-groups,
+.sidebar-session-group-body {
+  overflow: clip;
+  /* A flex item's automatic minimum size is its content, and `clip` does not
+     waive it: without this the box refused to shrink and the transition
+     finished in one frame. */
+  min-height: 0;
+  interpolate-size: allow-keywords;
+  transition: height var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.sidebar-session-groups[data-collapsed="true"],
+.sidebar-session-group-body[data-collapsed="true"] {
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-session-groups,
+  .sidebar-session-group-body {
+    transition: none;
+  }
+}
+
 /* CJK has no case and wide tracking splits glyphs unnaturally. */
 :lang(zh-CN) .sidebar-list-label,
 :lang(zh-CN) .dest-section-label,

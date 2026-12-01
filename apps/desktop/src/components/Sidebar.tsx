@@ -2361,7 +2361,8 @@ export function Sidebar({
             <SidebarSectionBody
               id="sidebar-pinned-content"
               className="sidebar-session-group-body pinned"
-              hidden={collapsedSections.pinned}
+              data-collapsed={collapsedSections.pinned ? "true" : undefined}
+              inert={collapsedSections.pinned}
               onScroll={() => closeMenus(false)}
             >
               {renderSessionRows(pinnedSessions, { global: true })}
@@ -2404,7 +2405,8 @@ export function Sidebar({
         <SidebarSectionBody
           id="sidebar-projects-content"
           className={`sidebar-session-groups sidebar-project-groups px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
-          hidden={collapsedSections.projects}
+          data-collapsed={collapsedSections.projects ? "true" : undefined}
+          inert={collapsedSections.projects}
           onScroll={() => {
             if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
           }}
@@ -2497,7 +2499,8 @@ export function Sidebar({
           <SidebarSectionBody
             id="sidebar-sessions-content"
             className="sidebar-session-group-body standalone"
-            hidden={collapsedSections.sessions}
+            data-collapsed={collapsedSections.sessions ? "true" : undefined}
+            inert={collapsedSections.sessions}
             onScroll={() => {
               if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
             }}

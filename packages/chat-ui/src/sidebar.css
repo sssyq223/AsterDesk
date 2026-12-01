@@ -191,7 +191,8 @@
   flex: 0 0 auto;
   min-height: 0;
   max-height: none;
-  overflow: visible;
+  /* Same clip as the standalone list: this body also collapses by height. */
+  overflow: clip;
   overscroll-behavior: auto;
 }
 /* The flex chain inside Projects stops here. A group section keeps its content
@@ -428,7 +429,9 @@
      sidebar column instead of carving out a second scrollbar, so it can never
      squash the sections above it or be squashed by them. */
   flex: 0 0 auto;
-  overflow: visible;
+  /* Clip, not a nested viewport: the section collapses by animating its height,
+     and `visible` left the shut rows painting over the section below. */
+  overflow: clip;
   /* 2px below the section label, matching every label-to-content pair. No
      horizontal inset: the rows inside own the shared sidebar guide, and 2px here
      pushed every session row and empty-state line off it. */
