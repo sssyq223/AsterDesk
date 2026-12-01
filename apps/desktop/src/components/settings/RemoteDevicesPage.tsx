@@ -444,32 +444,29 @@ export function RemoteDevicesPage() {
           )}>
             <div className="settings-devices-relay-diagnostics" aria-label={t("settings.devices.relayDiagnostics")}>
               <div className="settings-devices-relay-diagnostic">
-                <span>{t("settings.devices.relayWorker")}</span>
-                <Badge tone={relayStatus?.diagnostics.workerReachable === true ? "success" : relayStatus?.diagnostics.workerReachable === false ? "error" : "warning"}>
-                  {relayStatus?.diagnostics.workerReachable === true
-                    ? t("settings.devices.relayReachable", { latency: relayStatus.diagnostics.latencyMs ?? "—" })
-                    : relayStatus?.diagnostics.workerReachable === false
-                      ? t("settings.devices.relayUnavailable")
-                      : t("settings.devices.relayUnchecked")}
-                </Badge>
+                <span className="settings-devices-relay-dot" data-tone={relayStatus?.diagnostics.workerReachable === true ? "success" : relayStatus?.diagnostics.workerReachable === false ? "error" : "warning"} aria-hidden />
+                <span className="settings-devices-relay-name">{t("settings.devices.relayWorker")}</span>
+                <span className="settings-devices-relay-value">{relayStatus?.diagnostics.workerReachable === true
+                  ? t("settings.devices.relayReachable", { latency: relayStatus.diagnostics.latencyMs ?? "—" })
+                  : relayStatus?.diagnostics.workerReachable === false
+                  ? t("settings.devices.relayUnavailable")
+                  : t("settings.devices.relayUnchecked")}</span>
               </div>
               <div className="settings-devices-relay-diagnostic">
-                <span>{t("settings.devices.relayDesktop")}</span>
-                <Badge tone={relayStatus?.diagnostics.desktopConnected ? "success" : relayStatus?.diagnostics.reconnecting ? "warning" : "neutral"}>
-                  {relayStatus?.diagnostics.desktopConnected
-                    ? t("settings.devices.connected")
-                    : relayStatus?.diagnostics.reconnecting
-                      ? t("settings.devices.relayReconnecting", { attempt: relayStatus.diagnostics.reconnectAttempt })
-                      : (relayStatus?.devices.length ?? 0) === 0
-                        ? t("settings.devices.relayWaitingForPairing")
-                        : t("settings.devices.offline")}
-                </Badge>
+                <span className="settings-devices-relay-dot" data-tone={relayStatus?.diagnostics.desktopConnected ? "success" : relayStatus?.diagnostics.reconnecting ? "warning" : "neutral"} aria-hidden />
+                <span className="settings-devices-relay-name">{t("settings.devices.relayDesktop")}</span>
+                <span className="settings-devices-relay-value">{relayStatus?.diagnostics.desktopConnected
+                  ? t("settings.devices.connected")
+                  : relayStatus?.diagnostics.reconnecting
+                  ? t("settings.devices.relayReconnecting", { attempt: relayStatus.diagnostics.reconnectAttempt })
+                  : (relayStatus?.devices.length ?? 0) === 0
+                  ? t("settings.devices.relayWaitingForPairing")
+                  : t("settings.devices.offline")}</span>
               </div>
               <div className="settings-devices-relay-diagnostic">
-                <span>{t("settings.devices.relayPhone")}</span>
-                <Badge tone={relayStatus?.diagnostics.mobileConnected ? "success" : "neutral"}>
-                  {relayStatus?.diagnostics.mobileConnected ? t("settings.devices.connected") : t("settings.devices.relayWaitingForPhone")}
-                </Badge>
+                <span className="settings-devices-relay-dot" data-tone={relayStatus?.diagnostics.mobileConnected ? "success" : "neutral"} aria-hidden />
+                <span className="settings-devices-relay-name">{t("settings.devices.relayPhone")}</span>
+                <span className="settings-devices-relay-value">{relayStatus?.diagnostics.mobileConnected ? t("settings.devices.connected") : t("settings.devices.relayWaitingForPhone")}</span>
               </div>
             </div>
             {relayStatus?.diagnostics.lastError && (relayStatus.diagnostics.workerReachable === false || relayStatus.diagnostics.reconnecting) ? (

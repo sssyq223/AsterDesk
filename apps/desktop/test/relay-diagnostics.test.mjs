@@ -77,6 +77,24 @@ describe("relay controls", () => {
     );
   });
 
+  it("reports the three connection facts as one status line, not as tags", () => {
+    const src = page();
+    const strip = src.slice(
+      src.indexOf('className="settings-devices-relay-diagnostics"'),
+      src.indexOf("settings-devices-relay-last-error"),
+    );
+    // Pill per value put a label and a chip at either end of a grid column, so
+    // the row read as a table header followed by unrelated tags.
+    assert.doesNotMatch(strip, /<Badge\b/);
+    assert.equal(strip.match(/settings-devices-relay-dot/g)?.length, 3);
+    assert.match(css(), /\.settings-devices-relay-diagnostics\s*\{[^}]*display:\s*flex/s);
+    // Tone lives on a 6px dot instead of a pill background.
+    assert.match(
+      css(),
+      /\.settings-devices-relay-dot\[data-tone="success"\]\s*\{\s*background:\s*var\(--ds-success\);\s*\}/,
+    );
+  });
+
   it("uses the settings menu select instead of a native one", () => {
     // A native popup draws at the OS level: platform highlight, no menu tokens.
     assert.doesNotMatch(page(), /<select\b/);

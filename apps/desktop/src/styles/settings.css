@@ -3912,29 +3912,51 @@
 .settings-devices-relay-card > .settings-panel,
 .settings-devices-relay-card > .settings-panel > .settings-row,
 .settings-devices-relay-card .settings-devices-qr-card { width: 100%; margin-inline: 0; }
+/* Three facts about one connection, read as a status sentence. The grid of
+   label-plus-pill this replaces parked a label and a chip on either end of each
+   column, so the row read as a table header over unrelated tags. */
 .settings-devices-relay-diagnostics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-  padding: 10px;
-  border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-md-plus);
-  background: var(--ds-bg-inset);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  /* Same 16px inset as the rows below, so the card keeps one left edge. */
+  margin: 0 16px 10px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--ds-border-subtle);
 }
+
 .settings-devices-relay-diagnostic {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-row);
 }
-.settings-devices-relay-diagnostic > span:first-child { color: var(--ds-text-secondary); font-size: var(--text-sm); }
-.settings-devices-relay-diagnostic .badge { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.settings-devices-relay-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-primary) 30%, transparent);
+}
+
+.settings-devices-relay-dot[data-tone="success"] { background: var(--ds-success); }
+.settings-devices-relay-dot[data-tone="warning"] { background: var(--ds-warning); }
+.settings-devices-relay-dot[data-tone="error"] { background: var(--ds-error); }
+
+.settings-devices-relay-name { color: var(--ds-text-secondary); white-space: nowrap; }
+.settings-devices-relay-value {
+  min-width: 0;
+  color: var(--ds-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .settings-devices-relay-last-error { margin: 0; color: var(--ds-accent); font-size: var(--text-sm); overflow-wrap: anywhere; }
-@media (max-width: 900px) {
-  .settings-devices-relay-diagnostics { grid-template-columns: minmax(0, 1fr); }
-}
 .settings-devices-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-devices-intro p, .settings-devices-hint, .settings-devices-error { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices > .settings-card-block > .settings-panel,
