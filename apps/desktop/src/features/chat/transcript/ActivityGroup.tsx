@@ -471,6 +471,11 @@ export const ActivityGroup = memo(function ActivityGroup({
     thinkingIsLive ||
     (!responseStarted && isActive && !thinkingHasAnswerText &&
       !items.some((item) => item.kind === "tool"));
+  // A call can finish before the next one starts and before any answer text:
+  // the turn is still working. The header keeps naming the call that just
+  // finished instead of collapsing to the settled batch summary, which is only
+  // honest once the answer began or the turn ended.
+  const awaitingNextStep = isActive && !responseStarted;
   const searchTarget = useContext(TranscriptSearchContext);
   const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
     ? searchTarget.requestId : undefined;
@@ -597,7 +602,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     <Fingerprint size={15} aria-hidden />
   ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
-  ) : live && liveLatestIcon ? (
+  ) : (live || awaitingNextStep) && liveLatestIcon ? (
     liveLatestIcon
   ) : hasMixedToolActions ? (
     <ToolActionIcon tool={dominantBatchMessage(renderedItems)} />

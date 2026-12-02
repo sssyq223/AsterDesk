@@ -33,6 +33,23 @@ test("a batch of one action still names that action", async () => {
   assert.equal(message.marker, 2);
 });
 
+// A call that just finished still owns the header until the answer text or the
+// next call arrives: the row must not collapse into the batch summary while the
+// turn is demonstrably still working.
+test("the gap between calls keeps the just-finished tool icon", async () => {
+  const source = await read("apps/desktop/src/features/chat/transcript/ActivityGroup.tsx");
+  assert.match(
+    source,
+    /const awaitingNextStep = isActive && !responseStarted;/,
+    "the between-calls window must be derived from turn activity, not from a running tool",
+  );
+  assert.match(
+    source,
+    /\) : \(live \|\| awaitingNextStep\) && liveLatestIcon \? \(/,
+    "the live icon branch must also cover the between-calls window",
+  );
+});
+
 test("the generic wrench is gone from the mixed-batch branch", async () => {
   const source = await read("apps/desktop/src/features/chat/transcript/ActivityGroup.tsx");
   assert.match(
