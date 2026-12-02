@@ -13,10 +13,13 @@
 }
 .memory-manager-dialog *, .memory-manager-dialog *::before, .memory-manager-dialog *::after { box-sizing: border-box; }
 .memory-manager-dialog > :not(.memory-manager-body) { flex: 0 0 auto; }
-.memory-manager-dialog .dialog-header { display: flex; align-items: flex-start; gap: 20px; padding: 22px 24px 14px; margin: 0; }
+.memory-manager-dialog .dialog-header { display: flex; align-items: flex-start; gap: 20px; padding: 14px 24px 10px; margin: 0; }
 .memory-manager-dialog .dialog-header > div { flex: 1; min-width: 0; }
 .memory-manager-dialog h2 { margin: 0; font-size: 20px; }
-.memory-manager-dialog .dialog-header p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
+/* One line: the subtitle explains the scope in a sentence, and letting it wrap
+   to three lines inside the title block is what pushed the header band to 113px
+   for two short rows. It ellipsizes at the dialog's narrow end. */
+.memory-manager-dialog .dialog-header p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-manager-dialog p, .memory-manager-dialog small, .memory-manager-meta { color: var(--ds-text-secondary); }
 .memory-manager-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; padding-top: 2px; font-size: 12px; }
 .memory-manager-switch { display: flex; align-items: center; gap: 8px; max-width: 320px; line-height: 1.4; color: var(--ds-text-secondary); cursor: pointer; }
@@ -25,7 +28,7 @@
 .memory-manager-paused { margin: 0; max-width: 240px; color: var(--ds-text-secondary); font-size: 11px; line-height: 1.45; }
 .memory-manager-filters label, .memory-manager-check { display: flex; align-items: center; gap: 6px; }
 .memory-manager-filters input[type="checkbox"] { flex: 0 0 auto; }
-.memory-manager-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 24px 16px; border-bottom: 1px solid var(--ds-border-default); }
+.memory-manager-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 24px 8px; border-bottom: 1px solid var(--ds-border-default); }
 .memory-manager-search { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
 .memory-manager-search input { min-width: 0; width: 260px; }
 .memory-manager-search button { flex-shrink: 0; white-space: nowrap; }
