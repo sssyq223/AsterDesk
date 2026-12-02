@@ -7,7 +7,7 @@ import { parseGitCloneUrl } from "../lib/git-clone-url";
 import { useAppStore } from "../stores/app-store";
 import { Button, TooltipButton } from "./ui";
 import {
-  IconBranch,
+  IconBranchLine,
   IconClose,
   IconFolder,
   IconMonitor,
@@ -293,7 +293,7 @@ export function ProjectCreateDialog() {
                   disabled={busy}
                   onClick={() => setSource("git")}
                 >
-                  <IconBranch size={15} aria-hidden />
+                  <IconBranchLine size={15} aria-hidden />
                   {t("project.createSourceGit")}
                 </button>
               </div>
@@ -380,7 +380,7 @@ export function ProjectCreateDialog() {
                     {t("project.createRepositoryLabel")}
                   </h3>
                   <span className="project-create-dialog-source" data-project-source="git">
-                    <IconBranch size={15} aria-hidden />
+                    <IconBranchLine size={15} aria-hidden />
                     {t("project.createSourceGit")}
                   </span>
                 </div>
