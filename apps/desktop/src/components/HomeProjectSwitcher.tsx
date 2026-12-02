@@ -14,7 +14,7 @@ import {
 } from "../lib/sidebar-preferences";
 import { useAppStore } from "../stores/app-store";
 import {
-  IconBranch,
+  IconBranchLine,
   IconCheck,
   IconChevronLeft,
   IconFolder,
@@ -232,7 +232,7 @@ export function HomeProjectSwitcher({
             </span>
           </button>
           <label className="home-project-switcher-search">
-            <IconBranch size={13} aria-hidden />
+            <IconBranchLine size={13} aria-hidden />
             <span className="sr-only">{t("project.cloneUrlPlaceholder")}</span>
             <input
               type="text"
@@ -348,7 +348,7 @@ export function HomeProjectSwitcher({
               setView("clone");
             }}
           >
-            <IconBranch size={14} aria-hidden />
+            <IconBranchLine size={14} aria-hidden />
             <span className="home-project-switcher-item-name">
               {t("project.clone")}
             </span>
