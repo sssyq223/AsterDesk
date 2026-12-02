@@ -259,3 +259,20 @@ export function applyRememberedComposerDockHeight(
   if (changed) dispatchLayoutEvent();
   return { measured: false, changed, height };
 }
+
+/**
+ * Read-only view of the last publication, for diagnostics only. It reports what
+ * the composer believes it published, so a recorder can tell "the pane is still
+ * resolving the departing session's reserve" from "the reserve itself moved".
+ */
+export function describeComposerDockHeight(): {
+  revision: number;
+  owner: string;
+  height: number | null;
+} {
+  return {
+    revision: publicationRevision,
+    owner: publishedSessionId ? publishedSessionId.slice(0, 8) : "",
+    height: publishedHeight,
+  };
+}

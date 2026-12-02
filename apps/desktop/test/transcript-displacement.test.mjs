@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../src/lib/transcript-displacement-diagnostics.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-function fixture(send) {
+function fixture(send, dock) {
   let now = 0, frame, resized, mutated;
   const rows = [], listeners = new Map(), intervals = new Map();
   let documentTop = 100;
@@ -18,6 +18,7 @@ function fixture(send) {
   const content = { offsetHeight: 2000, contains: () => true, querySelectorAll: () => [anchor],
     getBoundingClientRect: () => ({ top: -el.scrollTop }) };
   const document = { visibilityState: 'visible', hasFocus: () => true,
+    querySelector: () => dock?.element ?? null,
     addEventListener: (n, f) => listeners.set(n, f), removeEventListener: n => listeners.delete(n) };
   const window = { setInterval: f => { intervals.set(1, f); return 1; }, clearInterval: i => intervals.delete(i),
     addEventListener: (n, f) => listeners.set(n, f), removeEventListener: n => listeners.delete(n) };
@@ -30,8 +31,8 @@ function fixture(send) {
     getComputedStyle: () => ({ paddingBottom: '100px', getPropertyValue: () => '0' }) });
   const stop = exports.observeTranscriptDisplacement(el, content, '12345678-1234-1234-1234-123456789abc',
     () => ({ loading: false, more: false, count: 2, running: true, older: false }),
-    async b => { rows.push(...b.samples); return send?.(b); });
-  return { el, rows, stop, listeners, intervals, document, mutate: () => mutated?.(), resize: () => resized?.(),
+    async b => { rows.push(...b.samples); return send?.(b); }, dock?.read);
+  return { el, rows, stop, listeners, intervals, document, mutate: records => mutated?.(records), resize: () => resized?.(),
     shift: n => { documentTop += n; }, frame: () => frame,
     tick: t => { now = t; const f = frame; frame = null; f?.(); }, flush: async () => { intervals.get(1)?.(); await new Promise(r => setImmediate(r)); } };
 }
@@ -71,6 +72,7 @@ for (const enabled of [false, true]) test(`preload opt-in starts capture synchro
     require: name => {
       if (name === 'react') return { useRef: current => ({ current }), useLayoutEffect: fn => effects.push(fn) };
       if (name === '../lib/api') return { api: { scrollDiagnostics: () => { throw Error('async gate must not delay capture'); } } };
+      if (name === '../lib/composer-dock-height') return { describeComposerDockHeight: () => ({ revision: 0, owner: '', height: null }) };
       if (name === '../lib/transcript-displacement-diagnostics') return { observeTranscriptDisplacement: () => {
         calls.push('capture'); return () => calls.push('stop');
       } };
@@ -115,3 +117,37 @@ test('blocked sink keeps one in-flight batch and a bounded tail with drops', asy
   assert.equal(h.rows.at(-1).event, 'end');
   assert.equal(h.rows.at(-1).geometryReused, true);
  });
+
+test('frame fields separate a painted reserve from a moving one', async () => {
+  const dockElement = { isConnected: true, children: [
+    { getBoundingClientRect: () => ({ height: 46 }) },
+    { getBoundingClientRect: () => ({ height: 38 }) }],
+    getBoundingClientRect: () => ({ height: 84 }) };
+  const publication = { revision: 3, owner: '12345678', height: 135 };
+  const h = fixture(undefined, { element: dockElement, read: () => publication });
+  h.tick(16); await h.flush();
+  const first = h.rows[0];
+  assert.equal(first.dockH, 84, 'the dock is measured, not inferred from the reserve');
+  assert.equal(first.dockRows, '46,38', 'dock rows are reported so an appearing row is attributable');
+  assert.equal(first.dockVar, 135);
+  assert.equal(first.dockRev, 3);
+  assert.equal(first.dockOwner, '12345678');
+  assert.equal(first.dockPub, true, 'this pane session owns the published reserve');
+  assert.equal(first.revealed, true);
+  assert.equal(first.mut, '');
+
+  // A state that survives three paint attempts is reported once, with the
+  // number of frames it survived. "never drawn" and "drawn then moved" cannot
+  // be told apart without it.
+  h.tick(32); h.tick(48); h.shift(10); h.mutate([{ type: 'childList',
+    target: { nodeType: 1, tagName: 'DIV', className: 'composer-progress-row', dataset: {} },
+    addedNodes: [], removedNodes: [] }]); h.tick(64);
+  await h.flush();
+  const moved = h.rows.at(-1);
+  assert.ok(moved.frames >= 2, 'frames counts the paints a state survived');
+  assert.match(moved.mut, /composer-progress-row/);
+
+  publication.owner = '87654321'; h.shift(5); h.tick(80); await h.flush();
+  assert.equal(h.rows.at(-1).dockPub, false, 'another session owning the reserve is visible');
+  h.stop();
+});

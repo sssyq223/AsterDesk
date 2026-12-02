@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { api } from "../lib/api";
+import { describeComposerDockHeight } from "../lib/composer-dock-height";
 import { observeTranscriptDisplacement, type TranscriptDiagnosticState } from "../lib/transcript-displacement-diagnostics";
 
 /** Explicit launch flag; only the visible conversation owns a recorder. */
@@ -19,7 +20,9 @@ export function useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollR
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
+    // The dock reader is read-only state, so the recorder can attribute a
+    // reserve change to a publication instead of to the pane's own layout.
     return observeTranscriptDisplacement(el, content, sessionId, () => latest.current,
-      batch => api.recordScrollDiagnostics(batch));
+      batch => api.recordScrollDiagnostics(batch), describeComposerDockHeight);
   }, [sessionId, paneVisible, scrollRef, contentRef]);
 }
