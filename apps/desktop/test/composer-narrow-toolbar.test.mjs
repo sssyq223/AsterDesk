@@ -27,42 +27,21 @@ test("narrow composer keeps the action rail on one line when attachments add hei
   assert.match(composer, /<ComposerImageAttachments/);
 });
 
-test("only the smallest composer flattens groups for evenly spaced actions", () => {
-  assert.doesNotMatch(narrowBlock(css), /display:\s*contents/);
-  const start = css.indexOf("@container composer-stack (max-width: 640px)");
-  assert.ok(start >= 0);
-  assert.match(css.slice(start),
-    /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ display: contents; \}/);
+test("the compact tiers collapse labels without flattening action groups", () => {
+  const compactStart = css.indexOf("@container composer-stack (max-width: 640px)");
+  const narrowStart = css.indexOf("@container composer-stack (max-width: 400px)");
+  assert.ok(compactStart >= 0 && narrowStart > compactStart);
+  assert.doesNotMatch(css.slice(compactStart, narrowStart), /display:\s*contents/);
+  assert.match(css, /\.composer-toolbar \.composer-right\s*\{\s*margin-left:\s*auto;/);
+  assert.match(narrowBlock(css), /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ flex-wrap: nowrap; gap: 4px; \}/);
 });
 
-test("narrow composer never declares flex on the flattened groups", () => {
-  // `display: contents` removes the box, so `flex` and `justify-content` on the
-  // groups are dead declarations. A stray `flex: 1 1 auto` on the right group is
-  // what left the icons packed on the left while all the free space collected on
-  // the right.
-  const block = narrowBlock(css);
-  assert.doesNotMatch(
-    block,
-    /\.composer-toolbar \.composer-right \{[^}]*flex: 1 1 auto/,
-    ".composer-right must not claim flex space it cannot use",
-  );
-  assert.doesNotMatch(
-    block,
-    /\.composer-toolbar \.composer-right \{[^}]*justify-content:/,
-    ".composer-right is not a flex container once flattened",
-  );
-  assert.doesNotMatch(
-    block,
-    /\.composer-toolbar \.composer-left \{[^}]*flex: 0 0 auto/,
-    ".composer-left must not size a box that does not exist",
-  );
-});
-
-test("the narrow threshold matches between the toolbar files", () => {
-  // Two rule sets drive this toolbar. When their thresholds differ, the widths
-  // between them render a half-flattened rail.
+test("the shared layout threshold remains aligned", () => {
   const menus = css.match(/@container composer-stack \(max-width: (\d+)px\)/g) ?? [];
-  assert.ok(menus.length > 0, "composer-menus.css must define the narrow toolbar");
-  assert.ok(composerCss.includes(menus[0]), "layout thresholds must match");
-  assert.deepEqual(menus, ["@container composer-stack (max-width: 760px)", "@container composer-stack (max-width: 640px)"]);
+  assert.deepEqual(menus, [
+    "@container composer-stack (max-width: 760px)",
+    "@container composer-stack (max-width: 640px)",
+    "@container composer-stack (max-width: 400px)",
+  ]);
+  assert.ok(composerCss.includes(menus[0]), "the base composer layout must use the same 760px tier");
 });

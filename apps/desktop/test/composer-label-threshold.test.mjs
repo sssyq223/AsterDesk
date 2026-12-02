@@ -16,17 +16,24 @@ function block(width) {
   throw new Error("unclosed container");
 }
 
-test("medium composers preserve grouped controls and permission labels", () => {
+test("composer groups stay intact across the compact breakpoints", () => {
   const medium = block(760);
   assert.doesNotMatch(medium, /display: contents/);
-  assert.match(block(640), /display: contents/);
+  assert.doesNotMatch(block(640), /display: contents/);
   assert.doesNotMatch(medium, /composer-permission \.mode-chip > span[\s\S]*display: none/);
+  assert.doesNotMatch(medium, /\.composer-model-thinking-level,\s*\.composer-model-thinking-dot\s*\{[^}]*display: none/);
+  assert.doesNotMatch(medium, /\.composer-model-thinking-chevron\s*\{[^}]*display: none/);
 });
 
-test("narrow composers collapse permission and worktree text while retaining model and context values", () => {
-  const narrow = block(640);
-  assert.match(narrow, /composer-permission \.mode-chip > span[\s\S]*display: none/);
-  assert.match(narrow, /composer-worktree-chip \.composer-worktree-name,[\s\S]*display: none/);
+test("640px drops the worktree trigger while model and reasoning labels stay", () => {
+  const compact = block(640);
+  assert.match(compact, /composer-permission \.mode-chip > span[\s\S]*display: none/);
+  assert.match(compact, /\.composer-toolbar \.composer-worktree \{\s*display: none;/);
+  assert.doesNotMatch(compact, /composer-worktree-chip \.composer-worktree-name/);
+  assert.doesNotMatch(compact, /\.composer-model-thinking-level,\s*\.composer-model-thinking-dot\s*\{[^}]*display: none/);
+  assert.doesNotMatch(compact, /\.composer-model-thinking-chevron\s*\{[^}]*display: none/);
+  const narrow = block(400);
+  assert.match(narrow, /\.composer-toolbar \.composer-model-thinking-level,\s*\.composer-toolbar \.composer-model-thinking-dot,\s*\.composer-toolbar \.composer-model-thinking-chevron\s*\{[^}]*display: none/);
   assert.doesNotMatch(narrow, /context-inspector-ring-value|composer-model-thinking-model/);
   assert.doesNotMatch(css, /@container main-pane/);
 });

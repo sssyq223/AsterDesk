@@ -611,16 +611,7 @@
   }
 
   .composer-toolbar .composer-model-thinking-model {
-    max-width: min(34cqw, 120px);
-  }
-
-  .composer-toolbar .composer-model-thinking-level,
-  .composer-toolbar .composer-model-thinking-dot {
-    display: none;
-  }
-
-  .composer-toolbar .composer-model-thinking-chevron {
-    display: none;
+    max-width: clamp(44px, 15cqw, 90px);
   }
 
   .composer-toolbar .context-inspector-trigger {
@@ -648,13 +639,11 @@
   height: var(--ds-icon-size-body);
 }
 
-/* Collapse the two long secondary labels before they crowd model/actions. */
+/* Collapse secondary controls while preserving the left/right action groups. */
 @container composer-stack (max-width: 640px) {
-  /* Flatten the groups so all controls share the available rail width. */
-  .composer-toolbar .composer-left,
-  .composer-toolbar .composer-right { display: contents; }
-  /* Collapse secondary labels to their icon affordances. Tooltips and aria
-   * labels keep the full descriptions for discoverability. */
+  /* The permission label collapses to its 28px glyph and the worktree trigger
+   * leaves the rail below. Keep the model and reasoning values readable while
+   * there is still room for the short model names users commonly select. */
   .composer-toolbar .composer-permission .mode-chip > span {
     display: none;
   }
@@ -669,24 +658,23 @@
     padding-inline: 0 !important;
   }
 
-  /* The worktree chip collapses to its glyph here, the way the permission chip
-   * above does. Its label is the longest text on the rail and the only one that
-   * cannot usefully ellipsize: worktrees of one repository share the repo and
-   * branch prefix, so a clipped name identifies nothing. The glyph still says
-   * which repository family, and the popover carries the rest. */
-  .composer-toolbar .composer-worktree-chip .composer-worktree-name,
-  .composer-toolbar .composer-worktree-chip .composer-worktree-more,
-  .composer-toolbar .composer-worktree-chip .composer-worktree-caret {
+  /* The worktree trigger leaves the rail entirely here. Its label is the
+   * longest text on the toolbar and the only one that cannot usefully
+   * ellipsize: worktrees of one repository share the repo and branch prefix,
+   * so a clipped name identifies nothing. A bare glyph would still promise
+   * detail the popover has to spell out at a width that cannot show it. */
+  .composer-toolbar .composer-worktree {
     display: none;
   }
+}
 
-  .composer-toolbar .composer-worktree,
-  .composer-toolbar .composer-worktree-chip {
-    width: 28px;
-    max-width: 28px;
-    flex: 0 0 28px;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0 !important;
+/* The actual composer floor is about 402–410px after the pane's side rails.
+ * Keep model and reasoning labels through that normal 450px pane floor; hide
+ * only the secondary reasoning affordance below the supported chat width. */
+@container composer-stack (max-width: 400px) {
+  .composer-toolbar .composer-model-thinking-level,
+  .composer-toolbar .composer-model-thinking-dot,
+  .composer-toolbar .composer-model-thinking-chevron {
+    display: none;
   }
 }
