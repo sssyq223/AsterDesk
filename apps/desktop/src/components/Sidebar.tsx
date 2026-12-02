@@ -75,6 +75,7 @@ import {
   IconArchiveRestore,
   IconArrowUpDown,
   IconBranch,
+  IconChevronLeft,
   IconCheck,
   IconCopy,
   IconCircleAlert,
@@ -2090,7 +2091,9 @@ export function Sidebar({
                 data-action="return-to-sideask-source"
                 onClick={() => void openSideAskSource(sessionMeta[session.id])}
               >
-                <IconBranch size={14} />
+                {/* Navigation, not a branch: the fork glyph two items below in
+                    this menu already owns the branch action. */}
+                <IconChevronLeft size={14} />
                 {t("nav.returnToSideAskSource", { defaultValue: "Return to original reply" })}
               </button>
             ) : null}
