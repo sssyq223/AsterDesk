@@ -3,15 +3,8 @@ import { join } from "node:path";
 
 const EVENTS = new Set(["start", "first-frame", "end", "frame", "scroll", "input", "resize", "mutation", "write-bottom", "load-older", "restore-history", "reveal-pane", "submitted-placement"]);
 const NUMBERS = ["ms", "top", "height", "viewport", "width", "body", "inset", "count"] as const;
-const OPTIONAL_NUMBERS = ["runway", "viewportTop", "contentTop", "anchor", "anchorTop", "anchorDocumentTop", "anchorHeight", "gap", "dropped", "frames", "dockH", "dockVar", "dockRev"] as const;
+const OPTIONAL_NUMBERS = ["runway", "viewportTop", "contentTop", "anchor", "anchorTop", "anchorDocumentTop", "anchorHeight", "gap", "dropped"] as const;
 const FLAGS = ["loading", "more", "running", "older"] as const;
-const OPTIONAL_FLAGS = ["input", "focused", "anchorPresent", "geometryReused", "revealed", "dockPub"] as const;
-/** Bounded labels: a mutation target, dock row heights, and an owning session. */
-const LABELS = {
-  mut: /^[A-Za-z0-9 .#_@[\]|+~\-]{0,180}$/,
-  dockRows: /^[0-9,]{0,40}$/,
-  dockOwner: /^[a-f0-9]{0,8}$/i,
-} as const;
 
 /** Copy only bounded geometry. Never serialize arbitrary renderer objects. */
 export function sanitizeScrollDiagnostics(value: unknown): object | null {
@@ -41,22 +34,16 @@ export function sanitizeScrollDiagnostics(value: unknown): object | null {
       if (typeof number !== "number" || !Number.isFinite(number) || Math.abs(number) > 1e9) return null;
       clean[key] = number;
     }
-    for (const key of OPTIONAL_FLAGS) {
+    for (const key of ["input", "focused", "anchorPresent", "geometryReused"]) {
       if (row[key] === undefined) continue;
       if (typeof row[key] !== "boolean") return null;
       clean[key] = row[key];
-    }
-    for (const [key, pattern] of Object.entries(LABELS)) {
-      const label = row[key];
-      if (label === undefined) continue;
-      if (typeof label !== "string" || !pattern.test(label)) return null;
-      clean[key] = label;
     }
     if (typeof row.messageId === "string" && /^[a-f0-9-]{36}$/i.test(row.messageId)) clean.messageId = row.messageId;
     samples.push(clean);
   }
   const sessionId = typeof input.sessionId === "string" && /^[a-f0-9-]{36}$/i.test(input.sessionId) ? input.sessionId : undefined;
-  return { version: 3, capture: input.capture, sessionId, startedAt: input.startedAt, samples };
+  return { version: 2, capture: input.capture, sessionId, startedAt: input.startedAt, samples };
 }
 
 export function createScrollDiagnosticWriter(dataDir: string) {

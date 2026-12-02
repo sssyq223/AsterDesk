@@ -76,17 +76,3 @@ test('reused end geometry remains distinguishable after sanitization', () => {
  input.samples[0].geometryReused = 'untrusted text';
  assert.equal(sanitizeScrollDiagnostics(input), null);
 });
-
-test('frame attribution fields survive the allowlist and reject unbounded text', () => {
- const input = batch();
- Object.assign(input.samples[0], { frames:3, revealed:true, dockH:84, dockRows:'46,38', dockVar:135,
-  dockRev:3, dockOwner:'12345678', dockPub:true, mut:'div.composer-progress-row +[] -[]' });
- const clean = sanitizeScrollDiagnostics(input).samples[0];
- assert.equal(clean.frames, 3); assert.equal(clean.revealed, true); assert.equal(clean.dockH, 84);
- assert.equal(clean.dockRows, '46,38'); assert.equal(clean.dockVar, 135); assert.equal(clean.dockRev, 3);
- assert.equal(clean.dockOwner, '12345678'); assert.equal(clean.dockPub, true);
- assert.match(clean.mut, /composer-progress-row/);
- for (const bad of [{ mut:'<script>' }, { mut:'a'.repeat(200) }, { dockRows:'1,2,x' },
-  { dockOwner:'../../etc' }, { dockPub:'yes' }, { frames:'3' }])
-  assert.equal(sanitizeScrollDiagnostics({ ...batch(), samples:[{ ...row(), ...bad }] }), null);
-});
