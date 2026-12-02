@@ -317,7 +317,6 @@ declare global {
       channels: typeof IPC;
       platform: NodeJS.Platform;
       workPanelGuestBackend?: "native" | "webview";
-      scrollDiagnosticsEnabled?: boolean;
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */
@@ -1396,8 +1395,6 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
-  scrollDiagnostics: () => invoke<{ enabled: boolean }>(IPC.invoke.scrollDiagnostics),
-  recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),

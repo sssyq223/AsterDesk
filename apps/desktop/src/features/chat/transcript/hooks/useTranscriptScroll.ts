@@ -55,7 +55,6 @@ import { readScrollInputContext } from "../../../../lib/scroll-input";
 import { useDisclosureAnchor } from "../../../../hooks/use-disclosure-anchor";
 import type { TranscriptSearchTarget } from "../../../../lib/transcript-reading";
 import { useTranscriptSearchFocus } from "../../../../hooks/use-transcript-search-focus";
-import { useTranscriptScrollDiagnostics } from "../../../../hooks/use-transcript-scroll-diagnostics";
 
 import { useAppStore } from "../../../../stores/app-store";
 
@@ -239,11 +238,6 @@ export function useTranscriptScroll({
   const dockWaitRef = useRef<(() => void) | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showJump, setShowJump] = useState(false);
-
-  // Register before any scroll layout effects, including cold-entry positioning.
-  useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef,
-    state: { loading: sessionLoading, more: hasMoreBefore, count: messages.length,
-      running: isRunning, older: loadingOlder } });
 
   const previousEntriesRef = useRef<TranscriptEntry[]>([]);
   const previousSessionIdRef = useRef(sessionId);

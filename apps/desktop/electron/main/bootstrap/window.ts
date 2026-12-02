@@ -208,7 +208,6 @@ export async function createWindow({
       additionalArguments: [
         `--asterdesk-locale=${app.getLocale()}`,
         `--asterdesk-work-panel-backend=${workPanelGuestBackend}`,
-        ...(app.commandLine.hasSwitch("scroll-diagnostics") ? ["--asterdesk-scroll-diagnostics"] : []),
       ],
     },
   });
