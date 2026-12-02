@@ -698,7 +698,11 @@
 /* Running labels share the same muted tone and compact metrics as the step count. */
 .tool-activity-label.running,
 .tool-row-name.running {
-  color: var(--ds-text-muted);
+  /* The live row and the finished one are the same row in two states, so they
+     take one ink. `--ds-text-muted` is a blue-grey ramp value, which left the
+     running label reading as graphite blue while the completed summary beside
+     it — already on `--ds-tool-meta-ink` — read neutral. */
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-muted)));
   font-size: var(--text-xs-plus);
   font-weight: var(--font-weight-normal);
 }

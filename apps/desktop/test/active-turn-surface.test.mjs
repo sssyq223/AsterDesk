@@ -101,7 +101,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.doesNotMatch(messagesStyles, /\.shimmer-text\s*\{|animation:\s*shimmer\b/);
   assert.match(
     messagesStyles,
-    /\.tool-activity-label\.running,\s*\.tool-row-name\.running\s*\{[\s\S]*?color:\s*var\(--ds-text-muted\)/,
+    /\.tool-activity-label\.running,\s*\.tool-row-name\.running\s*\{[\s\S]*?color:\s*var\(--chat-tool-meta-ink/,
   );
   assert.doesNotMatch(
     en,
