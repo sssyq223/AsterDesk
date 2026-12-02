@@ -5,12 +5,21 @@ const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const source = read("../src/components/settings/KeyboardShortcutsSection.tsx");
 const css = read("../src/styles/settings.css");
 
+const block = (selector) =>
+  css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([\\s\\S]*?)\\}`))?.[1] ?? "";
+
 test("shortcut rows use two columns under full-width category headings", () => {
   assert.match(source, /className="settings-card-block settings-shortcuts"/);
-  assert.match(css, /\.settings-shortcuts \.shortcut-group \{[\s\S]*?display: grid;[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-  assert.match(css, /\.settings-shortcuts \.shortcut-group \{[\s\S]*?padding: 12px 16px 16px;/);
-  assert.match(css, /\.settings-shortcuts \.shortcut-group-label \{[\s\S]*?grid-column: 1 \/ -1;/);
+  assert.match(source, /className="shortcut-map"/);
+  // The group is the grid, so its two columns are the row layout.
+  const group = block(".settings-shortcuts .shortcut-group");
+  assert.match(group, /display: grid;/);
+  assert.match(group, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  // Horizontal inset only: the rows carry their own vertical padding, so the
+  // card ends where its first and last rows do, like any other settings panel.
+  assert.match(group, /padding: 0 16px;/);
   assert.match(css, /container: shortcut-settings \/ inline-size/);
+  assert.match(css, /@container shortcut-settings \(min-width: 901px\)/);
   assert.match(css, /@container shortcut-settings \(max-width: 900px\)/);
   assert.match(css, /@container shortcut-settings \(max-width: 440px\)/);
 });
@@ -22,22 +31,26 @@ test("shortcut rows use two columns under full-width category headings", () => {
  */
 test("each shortcut group is its own card under a readable heading", () => {
   assert.match(source, /className="settings-panel shortcut-group"/);
-  assert.match(source, /className="shortcut-map"/);
   assert.doesNotMatch(source, /settings-panel shortcut-map/);
   assert.doesNotMatch(css, /\.settings-panel\.shortcut-map/);
   // A row is bare inside the card; a tinted row would hide the card's edge.
-  const row = css.match(/\.shortcut-row \{[^}]*\}/)?.[0] ?? "";
+  const row = block(".shortcut-row");
   assert.doesNotMatch(row, /background:/);
-  // The heading outranks the row labels it names, in ink and in case.
-  const label = css.match(/\.shortcut-group-label \{[^}]*\}/)?.[0] ?? "";
-  assert.match(label, /color: var\(--ds-text-primary\)/);
-  assert.match(label, /font-size: var\(--text-md-plus\)/);
-  assert.doesNotMatch(label, /text-transform: uppercase/);
+  // The heading lives outside the card and outranks the row labels it names, in
+  // ink and in case.
+  const heading = block(".settings-card-heading");
+  assert.match(heading, /color: var\(--ds-text-primary\)/);
+  assert.match(heading, /font-size: var\(--text-md-plus\)/);
+  assert.doesNotMatch(heading, /text-transform: uppercase/);
+  // The page-level reset rides that heading instead of a row of its own, which
+  // only pushed the map down.
+  assert.match(css, /\.shortcut-section-heading \{[^}]*justify-content: space-between;/);
+  assert.match(source, /className="shortcut-section-heading"/);
 });
 
 test("layout does not change binding order, recording, disabling or reset actions", () => {
-  assert.match(source, /shortcuts.map\(\(shortcut\) =>/);
-  assert.match(source, /setRecordingId\(shortcut.id\)/);
+  assert.match(source, /shortcuts\.map\(\(shortcut\) =>/);
+  assert.match(source, /setRecordingId\(shortcut\.id\)/);
   assert.match(source, /storeBinding\(shortcut, null, "disabled"\)/);
   assert.match(source, /storeBinding\(shortcut, null, "default"\)/);
   assert.match(source, /saveSettings\(\{ keybindings: \{\} \}\)/);

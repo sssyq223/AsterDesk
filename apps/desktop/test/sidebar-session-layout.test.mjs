@@ -16,7 +16,9 @@ test("standalone sessions keep natural height within the shared sidebar scroller
   )?.[1] ?? "";
 
   assert.match(body, /flex:\s*0 0 auto/);
-  assert.match(body, /overflow:\s*visible/);
+  // Clip, not visible: the section animates its height when it collapses, and a
+  // visible overflow left the shut rows painting over the section below.
+  assert.match(body, /overflow:\s*clip/);
   assert.doesNotMatch(body, /max-height/);
   assert.match(section, /min-width:\s*0/);
   assert.match(section, /flex:\s*0 0 auto/);
