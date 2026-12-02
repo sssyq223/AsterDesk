@@ -171,6 +171,42 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   }
   return actions;
 }
+/**
+ * Pick the action that speaks for a mixed batch.
+ *
+ * The most common action is the group's centre of gravity, so it leads. When
+ * two actions tie after de-duplication of tools, the one that finished last
+ * wins, because that is where the group actually ended.
+ */
+function dominantBatchMessage(items: readonly ActivityItem[]): ActivityItem["message"] | undefined {
+  const counts = new Map<ToolAction, number>();
+  let lastTool: ActivityItem["message"] | undefined;
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    const action = getToolAction(item.message.toolName);
+    counts.set(action, (counts.get(action) ?? 0) + 1);
+    lastTool = item.message;
+  }
+  if (counts.size === 0) return lastTool;
+  let bestAction: ToolAction | undefined;
+  let bestCount = -1;
+  for (const [action, count] of counts) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestAction = action;
+    }
+  }
+  const tiedOnCount = [...counts.values()].filter((count) => count === bestCount).length > 1;
+  // A batch with no clear majority is named by the tool that finished last.
+  if (tiedOnCount && lastTool) return lastTool;
+  let best: ActivityItem["message"] | undefined;
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    if (getToolAction(item.message.toolName) !== bestAction) continue;
+    best = item.message;
+  }
+  return best ?? lastTool;
+}
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
   // A parent's live turn is not evidence that a completed tool is still running.
   running = running && isToolRunning(message);
@@ -564,7 +600,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : live && liveLatestIcon ? (
     liveLatestIcon
   ) : hasMixedToolActions ? (
-    <ToolActionIcon />
+    <ToolActionIcon tool={dominantBatchMessage(renderedItems)} />
   ) : latestTool ? (
     <ToolActionIcon tool={latestTool.message} />
   ) : lastItem?.kind === "hostedSearch" ? (
