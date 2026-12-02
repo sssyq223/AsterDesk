@@ -988,7 +988,13 @@
 }
 
 .composer-toolbar {
-  --composer-control-hover: color-mix(in oklab, var(--ds-text-primary) 5%, transparent);
+  /* `--ds-bg-hover`, the same token the titlebar's window controls paint. It was
+   * a local `color-mix(primary 5%)`, a neutral black smear with no relationship to
+   * the theme: under a seeded theme (every surface tone is derived from
+   * `--ds-shell-seed`) the window buttons washed in the theme's hue while every
+   * control in this toolbar washed in neutral grey, so one row of hover targets
+   * read as two different surfaces. */
+  --composer-control-hover: var(--ds-bg-hover);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -998,13 +1004,15 @@
   padding: 4px 8px 8px;
 }
 
-/* Toolbar actions share the context control's neutral hover, not the theme
-   accent or the permission label's semantic color. Keep focus rings intact. */
+/* Every toolbar action takes the same wash. `.composer-plus` is not listed: it
+   draws its own disc inside the glyph's viewBox and must not paint a box behind
+   it (see the note below). `.composer-enhance-btn` was the one plain button
+   missing here, so it kept whatever its own rule painted. */
 .composer-toolbar :is(
-  .composer-plus .icon-btn.icon-btn-square,
   .composer-permission .mode-chip,
   .composer-model-thinking-chip,
-  .context-inspector-trigger
+  .context-inspector-trigger,
+  .composer-enhance-btn
 ):not(:disabled):hover {
   background: var(--composer-control-hover) !important;
 }
