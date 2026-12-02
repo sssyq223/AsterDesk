@@ -2199,8 +2199,15 @@
   flex: 1;
 }
 
+/* `--text-base`, not the card's `--text-sm`. This label shares one baseline row
+ * with the `+N / -N` counts, and those are `--text-base`; at 12px the label sat
+ * one size below the numbers beside it while the transcript body behind the card
+ * is 14px too. Same family, same weight, same ink -- the size was the only thing
+ * left that made it read as a different face. The compact variant already sets
+ * its heading to `--text-base`, so this puts both states on one rank. */
 .transcript-completed-changes-label {
   display: block;
+  font-size: var(--text-base);
   font-weight: var(--font-weight-medium);
 }
 
