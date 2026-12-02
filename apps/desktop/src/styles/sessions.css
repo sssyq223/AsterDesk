@@ -416,6 +416,11 @@
      trailing inset: a Chinese "待确认" needs 49px at 1x, this gives it a 6px gap.
      Longer localized labels truncate inside the band instead of crossing it. */
   --thread-item-status-reserve: calc(var(--text-2xs) * 3 + 22px);
+  /* A status dot is not a capsule. The glyph is 12px and sits 4px from the row
+     edge, so it needs 16px plus the same 2px breathing room — reserving the
+     capsule's band here truncated a running, completed or failed title about
+     forty pixels early, leaving an empty gap the user can read as a bug. */
+  --thread-item-dot-reserve: calc(12px + 6px);
 }
 
 .thread-item:has(.thread-item-confirmation) .thread-item-title {
@@ -425,6 +430,11 @@
      `width: max-content` and would otherwise run underneath the capsule.
      Clip the paint box to the same band the layout already reserves. */
   clip-path: inset(0 var(--thread-item-status-reserve) 0 0);
+}
+
+.thread-item:has(.thread-item-status) .thread-item-title {
+  padding-right: var(--thread-item-dot-reserve);
+  clip-path: inset(0 var(--thread-item-dot-reserve) 0 0);
 }
 
 .thread-item-confirmation {
