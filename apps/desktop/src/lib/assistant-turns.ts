@@ -417,17 +417,30 @@ function terminalCompactionAnchor(entry: AssistantTurnEntry, messageId: string):
   });
 }
 
+/**
+ * The turn a checkpoint starts when its anchor is the prompt that opened it.
+ *
+ * A background compaction begins before the turn has produced its first frame,
+ * so the durable tail is the prompt itself, which is a transcript entry of its
+ * own. The row belongs to the turn that prompt starts, not beside the prompt.
+ */
+function turnAfterUserPrompt(
+  entries: readonly TranscriptEntry[],
+  sourceIndex: number,
+): number | undefined {
+  const source = entries[sourceIndex];
+  if (source.kind !== "message" || source.message.role !== "user") return undefined;
+  return entries[sourceIndex + 1]?.kind === "assistant-turn" ? sourceIndex + 1 : undefined;
+}
+
 function nextAssistantTurnForCompletedMark(
   entries: readonly TranscriptEntry[],
   sourceIndex: number,
   anchorId: string,
 ): number | undefined {
+  const promptTurn = turnAfterUserPrompt(entries, sourceIndex);
+  if (promptTurn !== undefined) return promptTurn;
   const source = entries[sourceIndex];
-  if (source.kind === "message" && source.message.role === "user") {
-    return entries[sourceIndex + 1]?.kind === "assistant-turn"
-      ? sourceIndex + 1
-      : undefined;
-  }
   if (source.kind !== "assistant-turn" || !terminalCompactionAnchor(source, anchorId)) {
     return undefined;
   }
@@ -600,11 +613,17 @@ function insertCompactionRows(
   const redirectedMarks = new Map<number, ContextCompactionMark[]>();
   const redirectedMarkIds = new Set<string>();
   for (const mark of compactions) {
-    if (mark.phase !== undefined) continue;
     const anchorId = renderedAnchor(mark);
     const sourceIndex = entries.findIndex((entry) => entryContainsMessage(entry, anchorId));
     if (sourceIndex < 0) continue;
-    const targetIndex = nextAssistantTurnForCompletedMark(entries, sourceIndex, anchorId);
+    // A live mark stays in the turn it started in. When its anchor is the
+    // prompt that opened that turn, that turn is the one right after it: the
+    // row then sits inside the duration disclosure for the whole cycle instead
+    // of standing above the header while it runs and only moving inside once
+    // the checkpoint completes.
+    const targetIndex = mark.phase === undefined
+      ? nextAssistantTurnForCompletedMark(entries, sourceIndex, anchorId)
+      : turnAfterUserPrompt(entries, sourceIndex);
     if (targetIndex === undefined) continue;
     const bucket = redirectedMarks.get(targetIndex);
     if (bucket) bucket.push(mark);

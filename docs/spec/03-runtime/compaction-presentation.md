@@ -29,6 +29,10 @@ remaps completed display anchors, but starts with no unfinished operation.
 The renderer displays the start row immediately, then updates the same logical
 row on failure, retry and success, retaining its compaction ID. Live marks
 (`phase` is running, failed or interrupted) stay inside their assistant turn.
+A live mark whose anchor is the prompt that opened its turn takes that turn's
+`parts[0]` slot, the same slot its completed form uses, so the row holds one
+position instead of standing above the duration header while it runs and moving
+inside once the checkpoint completes.
 While the turn is running, these rows remain visible with its duration disclosure
 collapsed, alongside streamed text, tools and decisions; settled turns fold their
 internal rows with that disclosure.

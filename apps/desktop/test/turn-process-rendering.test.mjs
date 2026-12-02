@@ -222,6 +222,46 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(foldedCompaction, visibleRow);
     assert.match(foldedCompaction, /Continuing while context compacts/);
 
+    // A background compaction starts before the turn has produced its first
+    // frame, so its only durable anchor is the prompt itself. The row must
+    // already render inside the turn's process — below the duration header —
+    // so completing the checkpoint cannot move it in from above the header.
+    const promptAnchorMessages = [compactionMessages[0],
+      row("prompt-live-turn", "assistant", "", { status: "streaming" })];
+    const promptAnchorMark = (phase) => ({
+      version: 1, id: "compaction-prompt", throughMessageId: "compaction-user", phase, attempt: 1,
+    });
+    const promptAnchorTurn = (marks) => buildTranscriptEntries(promptAnchorMessages, marks)
+      .entries.find((item) => item.kind === "assistant-turn");
+    const promptSlot = (html) => {
+      const rowIndex = html.indexOf('data-compaction-id="compaction-prompt"');
+      assert.ok(rowIndex >= 0, "prompt-anchored row must render");
+      assert.equal((html.match(/data-compaction-id="compaction-prompt"/g) ?? []).length, 1);
+      const sectionIndex = html.indexOf('<section class="turn-process');
+      const headerEnd = html.indexOf("</button>", sectionIndex);
+      assert.ok(sectionIndex >= 0 && rowIndex > headerEnd,
+        "the prompt-anchored row belongs under the duration header, not above it");
+      assert.match(html.slice(rowIndex - 200, rowIndex), /class="turn-process-step"/);
+      return rowIndex;
+    };
+    for (const phase of ["running", "failed", "interrupted"]) {
+      const live = renderCompaction(promptAnchorTurn([promptAnchorMark(phase)]), true);
+      promptSlot(live);
+      assert.match(live, /正在压缩上下文…|压缩失败|压缩已中断/);
+      // A live mark occupies the same slot the completed checkpoint will use,
+      // so the row never jumps into the turn once the checkpoint lands.
+      assert.equal(promptAnchorTurn([promptAnchorMark(phase)]).parts[0].kind, "compaction");
+    }
+    const completedPromptMark = contextCompactionMark({
+      id: "compaction-prompt", summary: "Summary of the prompt cycle",
+      throughMessageId: "compaction-user", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-prompt", throughMessageId: "compaction-user" } },
+      createdAt: new Date(start).toISOString(),
+    });
+    const completedPromptTurn = promptAnchorTurn([completedPromptMark]);
+    assert.equal(completedPromptTurn.parts[0].kind, "compaction");
+    promptSlot(renderCompaction(completedPromptTurn, true));
+
     // Completed terminal and user anchors both render in the next request's
     // process, not between its user message and assistant turn.
     const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");

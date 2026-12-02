@@ -397,6 +397,45 @@ test("completed checkpoints anchored to a user message lead the following assist
   assert.equal(entries.filter(entry => entry.kind === "compaction").length, 0);
 });
 
+for (const phase of ["running", "failed", "interrupted"]) {
+  test(phase + " checkpoint anchored to the prompt leads the turn it opened", () => {
+    const checkpoint = compactionProgressMark({
+      version: 1, id: "live-cp", throughMessageId: "user", phase, attempt: 1,
+    });
+    const { entries } = buildTranscriptEntries([
+      message("user", "user", "Work"),
+      message("answer", "assistant", "Working"),
+    ], [checkpoint]);
+
+    // The prompt is its own entry, so an anchored row used to land between it
+    // and the turn: above the duration header while the compaction ran, then
+    // inside the turn once it completed.
+    assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+    assert.equal(entries[1].parts[0].kind, "compaction");
+    assert.equal(entries[1].parts[0].mark, checkpoint);
+  });
+}
+
+test("a live checkpoint keeps the slot it holds once it completes", () => {
+  const messages = [
+    message("user", "user", "Work"),
+    message("answer", "assistant", "Working"),
+  ];
+  const live = buildTranscriptEntries(messages, [compactionProgressMark({
+    version: 1, id: "cp", throughMessageId: "user", phase: "running", attempt: 1,
+  })]).entries;
+  const completed = buildTranscriptEntries(messages, [mark("cp", "user")]).entries;
+
+  assert.deepEqual(
+    live.map(entry => entry.kind),
+    completed.map(entry => entry.kind),
+  );
+  assert.deepEqual(
+    live[1].parts.map(part => part.kind),
+    completed[1].parts.map(part => part.kind),
+  );
+});
+
 test("a completed checkpoint after a middle tool stays inside its assistant turn", () => {
   const { entries } = buildTranscriptEntries(
     [
