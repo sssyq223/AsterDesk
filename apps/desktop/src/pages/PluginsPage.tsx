@@ -35,16 +35,21 @@ export function PluginsPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <div className={embedded ? undefined : "thread-scroll"}>
       <div className={cx(!embedded && "page-frame", "plugins-page")}>
-        <div className="page-header plugins-page-header">
-          {!embedded && <div className="plugins-title-block">
-            <span className="plugins-title-icon" aria-hidden>
-              <IconPlug size={14} />
-            </span>
-            <div className="plugins-title-copy">
-              <h1 className="page-title">{t("plugins.title")}</h1>
+        {/* Embedded in settings the section title already names the page, so the
+            header shell must not render: an empty one still costs the page gap
+            and pushed the toolbar off the shared title rhythm. */}
+        {!embedded && (
+          <div className="page-header plugins-page-header">
+            <div className="plugins-title-block">
+              <span className="plugins-title-icon" aria-hidden>
+                <IconPlug size={14} />
+              </span>
+              <div className="plugins-title-copy">
+                <h1 className="page-title">{t("plugins.title")}</h1>
+              </div>
             </div>
-          </div>}
-        </div>
+          </div>
+        )}
 
         {/* Two rows: search on the left with the page actions on the right,
             then the catalogue tabs on a line of their own. */}
