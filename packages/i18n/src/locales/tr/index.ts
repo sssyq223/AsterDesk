@@ -249,7 +249,7 @@ export const tr = {
       launchedFrom: "Başlangıç konumu",
       noEdits: "Bu oturumda henüz dosya düzenlenmedi",
       alsoTouched: "Diğer değiştirilenler · {{count}}",
-      nonProjectStart: "Proje dışında başlatıldı",
+      nonProjectStart: "Git deposu değil",
     },
     expandMessage: "Genişlet",
     collapseMessage: "Daralt",

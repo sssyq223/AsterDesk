@@ -240,7 +240,7 @@ export const es = {
       launchedFrom: "Iniciado desde",
       noEdits: "No se han editado archivos en esta sesión",
       alsoTouched: "También modificados · {{count}}",
-      nonProjectStart: "Iniciado fuera de un proyecto",
+      nonProjectStart: "No es un repositorio Git",
     },
     expandMessage: "Expandir",
     collapseMessage: "Contraer",

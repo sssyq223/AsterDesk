@@ -240,7 +240,7 @@ export const de = {
       launchedFrom: "Gestartet in",
       noEdits: "In dieser Sitzung wurden noch keine Dateien bearbeitet",
       alsoTouched: "Ebenfalls bearbeitet · {{count}}",
-      nonProjectStart: "Außerhalb eines Projekts gestartet",
+      nonProjectStart: "Kein Git-Repository",
     },
     expandMessage: "Aufklappen",
     collapseMessage: "Zuklappen",

@@ -240,7 +240,7 @@ export const fr = {
       launchedFrom: "Démarré depuis",
       noEdits: "Aucun fichier modifié dans cette session",
       alsoTouched: "Également modifiés · {{count}}",
-      nonProjectStart: "Démarré hors d’un projet",
+      nonProjectStart: "Hors d’un dépôt Git",
     },
     expandMessage: "Développer",
     collapseMessage: "Réduire",

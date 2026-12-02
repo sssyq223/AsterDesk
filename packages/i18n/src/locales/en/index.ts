@@ -247,7 +247,7 @@ export const en = {
       launchedFrom: "Launched from",
       noEdits: "No files edited in this session",
       alsoTouched: "Also touched · {{count}}",
-      nonProjectStart: "Started outside a project",
+      nonProjectStart: "Not in a Git repository",
     },
     expandMessage: "Expand",
     collapseMessage: "Collapse",

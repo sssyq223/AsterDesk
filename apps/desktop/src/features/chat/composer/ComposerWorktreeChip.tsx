@@ -157,8 +157,9 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
       ? currentName(startupWorktree)
       : t("chat.worktree.nonProject", { defaultValue: "非项目" });
   const missing = current ? !current.present : evidence.startupKind === "missing";
-  // The footer explains a launch directory that has nothing to do with Git. Once
-  // the block above already names that path, repeating it is noise.
+  // The footer explains why no branch or push state follows: the launch
+  // directory is not a Git checkout. It never repeats the path, because in this
+  // state the block above already names the same directory.
   const showStartupFooter = !current && !startupMounted;
 
   return (
@@ -279,9 +280,7 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
 
         {showStartupFooter ? (
           <p className="composer-worktree-note">
-            {t("chat.worktree.nonProjectStart", { defaultValue: "非项目启动" })}
-            {" · "}
-            <span className="composer-worktree-note-path">{evidence.startupPath ?? "—"}</span>
+            {t("chat.worktree.nonProjectStart", { defaultValue: "不在 Git 仓库" })}
           </p>
         ) : null}
       </div>

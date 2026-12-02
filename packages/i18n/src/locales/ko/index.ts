@@ -249,7 +249,7 @@ export const ko = {
       launchedFrom: "시작 위치",
       noEdits: "이 세션에서 아직 편집한 파일이 없습니다",
       alsoTouched: "추가로 수정한 항목 · {{count}}",
-      nonProjectStart: "프로젝트 외부에서 시작됨",
+      nonProjectStart: "Git 저장소 아님",
     },
     expandMessage: "펼치기",
     collapseMessage: "접기",

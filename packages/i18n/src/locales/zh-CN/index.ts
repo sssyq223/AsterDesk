@@ -242,7 +242,7 @@ export const zhCN = {
       launchedFrom: "启动自",
       noEdits: "本会话还没改文件",
       alsoTouched: "本会话还动过 · {{count}}",
-      nonProjectStart: "非项目启动",
+      nonProjectStart: "不在 Git 仓库",
     },
     expandMessage: "展开",
     collapseMessage: "收起",

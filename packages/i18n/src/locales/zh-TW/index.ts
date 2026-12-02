@@ -242,7 +242,7 @@ export const zhTW = {
       launchedFrom: "啟動自",
       noEdits: "本對話尚未修改檔案",
       alsoTouched: "本對話也修改過 · {{count}}",
-      nonProjectStart: "從專案外啟動",
+      nonProjectStart: "不在 Git 儲存庫",
     },
     expandMessage: "展開",
     collapseMessage: "收起",
