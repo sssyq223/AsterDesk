@@ -4154,11 +4154,19 @@
 
 /* Shortcut categories span the grid; individual bindings flow in two columns. */
 .settings-shortcuts { container: shortcut-settings / inline-size; min-width: 0; }
-/* The page title names this surface, so the block has no heading of its own:
-   the reset action stays right-aligned over the map instead of starting the
-   row. */
-.settings-shortcuts > .settings-card-heading-row {
-  justify-content: flex-end;
+/* The page-level reset rides the first group heading rather than a row of its
+   own: a heading-only row left the map starting one line lower than every
+   other settings page. */
+.shortcut-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.shortcut-section-heading > .settings-card-heading {
+  margin-bottom: 3px;
 }
 .settings-shortcuts .shortcut-group {
   display: grid;

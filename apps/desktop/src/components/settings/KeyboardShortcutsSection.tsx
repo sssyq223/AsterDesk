@@ -154,33 +154,34 @@ export function KeyboardShortcutsSection({ settings, platform, saveSettings }: P
 
   return (
     <section className="settings-card-block settings-shortcuts">
-      {/* The page title already says Shortcuts and the groups label their own
-          cards, so this heading repeated both. Only the reset action is kept,
-          right-aligned over the map. */}
-      <div className="settings-card-heading-row">
-        <button
-          type="button"
-          className="settings-text-action"
-          disabled={!hasOverrides || savingId !== null}
-          onClick={() => {
-            setRecordingId(null);
-            setError(null);
-            void saveSettings({ keybindings: {} });
-          }}
-        >
-          <IconSnapshot size={13} />
-          <span>{t("settings.shortcutResetAll")}</span>
-        </button>
-      </div>
       <div className="shortcut-map">
         {groups.map(({ group, shortcuts }) => (
           <section key={group} className="settings-card-block shortcut-section">
             {/* The group names the card, so it sits outside it: a label inside the
                 frame had to fight the rows for the same surface, and every other
-                settings page already names its cards from above. */}
-            <h3 className="settings-card-heading">
-              {t(`settings.shortcutGroup.${group}`)}
-            </h3>
+                settings page already names its cards from above. The page-level
+                reset rides the first heading instead of a row of its own, which
+                only pushed the map down. */}
+            <div className="shortcut-section-heading">
+              <h3 className="settings-card-heading">
+                {t(`settings.shortcutGroup.${group}`)}
+              </h3>
+              {group === groups[0]?.group && (
+                <button
+                  type="button"
+                  className="settings-text-action"
+                  disabled={!hasOverrides || savingId !== null}
+                  onClick={() => {
+                    setRecordingId(null);
+                    setError(null);
+                    void saveSettings({ keybindings: {} });
+                  }}
+                >
+                  <IconSnapshot size={13} />
+                  <span>{t("settings.shortcutResetAll")}</span>
+                </button>
+              )}
+            </div>
             <div className="settings-panel shortcut-group">
             {shortcuts.map((shortcut) => {
               const binding = resolveKeybinding(shortcut, settings.keybindings, platform);
