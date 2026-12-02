@@ -358,7 +358,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         await load();
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
         if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
-        const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "私人助理", mode: "agent", permissionMode: "ask" });
+        const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "个人助手", mode: "agent", permissionMode: "ask" });
         if (!session?.id) throw Error("创建助理会话失败");
         await host().call("session.assistant.register", {sessionId:session.id});
         const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
@@ -372,7 +372,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (input.sourceSessionId === state.primarySessionId && !input.projectPath) throw Error("请指定本次任务的项目目录");
       const prior = state.registrations.find(r => r.input.requestId === input.requestId);
       if (prior) { if (!sameInput(prior.input,input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
-      if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择私人助理会话");
+      if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择个人助手会话");
       if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
       if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= 3) throw Error("第一版最多同时管理 3 个未完成任务");
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");

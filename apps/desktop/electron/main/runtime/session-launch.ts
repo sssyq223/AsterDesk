@@ -363,7 +363,7 @@ export function createSessionLaunchRuntime({
     );
     const { provider, modelId, isExtensionAgent, isVendorAccount } =
       selectSessionModel(providers.providers, session, settings, overrides);
-    if (assistantCoordinator && isExtensionAgent) throw new Error("私人助理暂不支持扩展 Agent，请选择原生模型");
+    if (assistantCoordinator && isExtensionAgent) throw new Error("个人助手暂不支持扩展 Agent，请选择原生模型");
     // Plugin-owned agents resolve credentials and transport inside the trusted
     // extension; the host never reads or injects a secret for them.
     const secret = isExtensionAgent || isVendorAccount

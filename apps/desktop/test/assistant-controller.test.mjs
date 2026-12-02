@@ -50,7 +50,7 @@ test('corrupt controller ledger fails closed; cancelled pending registrations ne
  const f=await fixture(t);f.fail(true);await f.controller.create(f.input);await f.controller.control({id:'task1',action:'cancel'});f.restart();f.fail(false);f.time(180000);await f.controller.tick();assert.equal((await f.controller.snapshot()).tasks.length,0);await writeFile(join(f.dir,'assistant','controller.json'),'{broken');f.restart();await assert.rejects(f.controller.snapshot());
 });
 test('request IDs reject payload conflicts and unregistered source sessions',async t=>{
- const f=await fixture(t);await f.controller.create(f.input);await assert.rejects(f.controller.create({...f.input,objective:'different'}),/编号/);await assert.rejects(f.controller.create({...f.input,requestId:'other',sourceSessionId:'untrusted'}),/助理会话/);
+ const f=await fixture(t);await f.controller.create(f.input);await assert.rejects(f.controller.create({...f.input,objective:'different'}),/编号/);await assert.rejects(f.controller.create({...f.input,requestId:'other',sourceSessionId:'untrusted'}),/个人助手会话/);
 });
 
 test('management status is scoped to a durable assistant identity and survives restart',async t=>{
@@ -294,7 +294,7 @@ test('pathless non-primary proposals require an explicit project before candidat
 test('new assistant creation matches the pathless package contract without a synthetic workspace', async t => {
  const f=await fixture(t);
  const create=f.calls.find(([method])=>method==='session.create')[1];
- assert.deepEqual(create,{title:'私人助理',mode:'agent',permissionMode:'ask'});
+ assert.deepEqual(create,{title:'个人助手',mode:'agent',permissionMode:'ask'});
  assert.deepEqual((await f.controller.snapshot()).sessions,[{sessionId:'assistant'}]);
  await assert.rejects(stat(join(f.dir,'assistant','workspace')),{code:'ENOENT'});
 });

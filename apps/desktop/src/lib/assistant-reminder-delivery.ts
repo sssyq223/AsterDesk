@@ -3,7 +3,7 @@ import type { UiMessage } from "@asterdesk/shared";
 export type ReminderDelivery = { sessionId: string; message: UiMessage };
 /** UI copy only: never alter the durable message or parse persona text as identity. */
 export function reminderNotificationText(firstLine: string, assistantName?: string): string {
-  const name = (assistantName ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || "私人助理";
+  const name = (assistantName ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || "个人助手";
   const report = /^进展汇报[：:]\s*(.*)$/.exec(firstLine);
   if (report) {
     const title = report[1].replace(/^(?:进展汇报[：:]\s*)+/, "").replace(/(?:\s*进展汇报)+$/, "").trim();

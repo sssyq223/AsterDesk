@@ -61,7 +61,7 @@ export function AssistantChatIdentity({ sessionId }: { sessionId?: string | null
   }, [visible]);
   if (!visible) return null;
   return createPortal(<dialog ref={dialog} className="assistant-environment-dialog" aria-labelledby="assistant-environment-title" onCancel={e => { e.preventDefault(); setDismissedSession(sessionId ?? null); }}>
-    <header><span className="assistant-environment-eyebrow">开始使用私人助理</span><h2 id="assistant-environment-title">在哪里帮你做事？</h2><p>先确认工作环境。之后可在「任务与汇报 → 助理设置」中维护。</p></header>
+    <header><span className="assistant-environment-eyebrow">开始使用个人助手</span><h2 id="assistant-environment-title">在哪里帮你做事？</h2><p>先确认工作环境。之后可在「任务与汇报 → 助理设置」中维护。</p></header>
     <EnvironmentChoice onConfirm={confirm} />
     <button type="button" className="assistant-environment-later" onClick={() => setDismissedSession(sessionId ?? null)}>稍后设置</button>
   </dialog>, document.body);
@@ -72,13 +72,13 @@ export function AssistantEnvironmentSettings({ sessionId }: { sessionId?: string
   const [saved, setSaved] = useState(false);
   return <details className="assistant-environment-settings"><summary>助理设置</summary>
     <h3>工作环境</h3>
-    {sessionId ? <><EnvironmentChoice confirmed={configured} onConfirm={() => { confirm(); setSaved(true); }} />{saved ? <p role="status">环境设置已保存</p> : null}</> : <p>请先打开私人助理会话，再设置工作环境。</p>}
+    {sessionId ? <><EnvironmentChoice confirmed={configured} onConfirm={() => { confirm(); setSaved(true); }} />{saved ? <p role="status">环境设置已保存</p> : null}</> : <p>请先打开个人助手会话，再设置工作环境。</p>}
   </details>;
 }
 
 export function AssistantWelcome() {
   return <section className="assistant-chat-welcome" aria-label="助理欢迎消息">
-    <p className="assistant-welcome-bubble">你好，我是你的私人助理。</p>
+    <p className="assistant-welcome-bubble">你好，我是你的个人助手。</p>
     <p className="assistant-welcome-bubble">想做什么，直接告诉我。我来安排和跟进，需要你决定时再找你。</p>
     <p className="assistant-welcome-bubble">今天先从哪件事开始？</p>
   </section>;

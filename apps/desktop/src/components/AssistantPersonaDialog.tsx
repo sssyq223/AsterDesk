@@ -67,15 +67,15 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       <section role="tabpanel" id="assistant-panel-role" aria-labelledby="assistant-tab-role" hidden={tab !== 'role'}>
       <p>设定助理的称呼、语气和办事习惯。角色随本机保存，不随模型切换改变。</p>
       <label htmlFor="assistant-name">助理名称</label>
-      <input id="assistant-name" className="assistant-name-input" maxLength={40} value={name} placeholder="私人助理" disabled={loading || busy || !loaded}
+      <input id="assistant-name" className="assistant-name-input" maxLength={40} value={name} placeholder="个人助手" disabled={loading || busy || !loaded}
         aria-describedby="assistant-name-help" onChange={event => setName(event.target.value)} />
-      <p id="assistant-name-help">用于提醒与进展汇报通知；留空显示“私人助理”。不会自动改写角色描述。</p>
+      <p id="assistant-name-help">用于提醒与进展汇报通知；留空显示“个人助手”。不会自动改写角色描述。</p>
       <label htmlFor="assistant-persona-text">角色描述</label>
       <Textarea id="assistant-persona-text" rows={10} maxLength={8000} value={value} disabled={loading || busy || !loaded}
         aria-describedby="assistant-persona-help" onChange={event => setValue(event.target.value)}
-        placeholder="例如：你叫小星，是我的私人助理。用自然、友善的中文交流；简单事简短回复，复杂方案和结论讲清楚依据和取舍。" />
+        placeholder="例如：你叫小星，是我的个人助手。用自然、友善的中文交流；简单事简短回复，复杂方案和结论讲清楚依据和取舍。" />
       <div className="assistant-persona-count">{value.length} / 8000</div>
-      <p id="assistant-persona-help">留空使用默认角色：私人助理、主动推进并把关结果、沟通自然清晰。保存后从下一条请求起生效，不中断当前任务。角色描述不能改变工具权限、任务确认或记忆访问范围。</p>
+      <p id="assistant-persona-help">留空使用默认角色：个人助手、主动推进并把关结果、沟通自然清晰。保存后从下一条请求起生效，不中断当前任务。角色描述不能改变工具权限、任务确认或记忆访问范围。</p>
       <label className="assistant-time-setting">
         <input type="checkbox" role="switch" checked={timeAwareness} disabled={loading || busy || !loaded} aria-describedby="assistant-time-help"
           onChange={event => setTimeAwareness(event.target.checked)} />

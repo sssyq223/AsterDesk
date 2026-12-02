@@ -210,7 +210,7 @@ test('metadata failure can retry and full launch still enforces shell, secret, O
   assert.ok(oauth.effects.includes('oauth'));
   const assistant = fixture({ assistant: true });
   assistant.session.providerId = 'extension-agent:fixture';
-  await assert.rejects(assistant.runtime.resolveAgentRuntimeLaunch('fixture', assistant.session, {}), /私人助理暂不支持扩展 Agent/);
+  await assert.rejects(assistant.runtime.resolveAgentRuntimeLaunch('fixture', assistant.session, {}), /个人助手暂不支持扩展 Agent/);
   assert.equal(assistant.calls.includes('providers.getSecret'), false);
 });
 

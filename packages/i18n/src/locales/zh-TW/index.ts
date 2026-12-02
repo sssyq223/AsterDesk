@@ -233,6 +233,7 @@ export const zhTW = {
     noProjectSessions: "當前專案還沒有對話",
     noTemporarySessions: "暫無臨時對話",
     newChat: "新對話",
+    personalAssistant: "個人助手",
     conversation: "對話",
     toggleSidebar: "切換側邊欄",
     toggleWorkPanel: "切換側邊面板",

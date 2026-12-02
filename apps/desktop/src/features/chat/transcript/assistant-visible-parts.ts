@@ -30,7 +30,7 @@ function classifyToolFailure(message: UiMessage): ClassifiedToolFailure {
   if (raw.includes("Cross-project read access is disabled")) {
     return {
       actionable: true,
-      text: "跨项目只读访问未开启。请点侧栏「私人助理 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。",
+      text: "跨项目只读访问未开启。请点侧栏「个人助手 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。",
     };
   }
   if (raw.includes("MODEL_NOT_CONFIGURED") || raw.includes("model is unavailable") || raw.includes("No matching configured model")) {

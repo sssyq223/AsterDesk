@@ -8,7 +8,7 @@ const error=id=>({message:{id,role:"tool",toolStatus:"error",content:JSON.string
 test("tool errors are readable, deduplicated and stay before later replies",()=>{
  const result=assistantVisibleParts([reply("a","Checking"),{kind:"activity",items:[error("b"),error("c"),error("d")]},reply("e","**Result**")]);
  assert.deepEqual(result.map(x=>x.kind),["message","error","message"]);
- assert.equal(result[1].text,"跨项目只读访问未开启。请点侧栏「私人助理 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。");
+ assert.equal(result[1].text,"跨项目只读访问未开启。请点侧栏「个人助手 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。");
  assert.equal(result[2].message.content,"**Result**");
  assert(!JSON.stringify(result).includes('details'));
 });

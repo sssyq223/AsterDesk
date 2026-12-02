@@ -45,7 +45,7 @@ export function AssistantRestartDialog({ onClose, beginOperation, endOperation, 
       }}>
       <h2 id="assistant-restart-title">重启助理？</h2>
       <div id="assistant-restart-description">
-        <p>这是专门重置私人助理，不是重启应用。确认后无法在界面撤销。</p>
+        <p>这是专门重置个人助手，不是重启应用。确认后无法在界面撤销。</p>
         <p><strong>将清除：</strong>助理聊天记录、任务台账、提案与汇报、助理会话登记和关联索引、角色与时间感知设置、助理模型与权限设置。</p>
         <p><strong>将保留：</strong>项目文件及项目登记、普通工作会话、共享的每日记忆与长期记忆、其他共享设置。</p>
         <p>将新建无项目绑定的助理，模型和提供商未设置，权限恢复为每次询问，角色与时间感知恢复默认。请先完成或取消未结束任务，并等待助理对话和双向协作结束；不会替你中断工作。</p>

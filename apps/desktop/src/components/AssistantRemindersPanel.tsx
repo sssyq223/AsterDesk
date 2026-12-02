@@ -44,7 +44,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
   return <section aria-labelledby="assistant-reminders-title">
     <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒与进展汇报</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
     <p className="assistant-hint">一次性文字提醒 / 任务进展汇报 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过时间会在恢复后补发，不会执行任务。进展汇报可让助理为已派发任务登记。</p>
-    {!enabled ? <p>请先打开私人助理，再创建提醒。</p> : <fieldset disabled={busy} className="assistant-reminder-form">
+    {!enabled ? <p>请先打开个人助手，再创建提醒。</p> : <fieldset disabled={busy} className="assistant-reminder-form">
       <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
       <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
       <div className="assistant-task-actions"><Button variant="primary" disabled={!text.trim() || !dueAt || busy} onClick={submit}>{editing ? "保存提醒" : "添加提醒"}</Button>{editing && <Button onClick={reset}>放弃编辑</Button>}</div>
