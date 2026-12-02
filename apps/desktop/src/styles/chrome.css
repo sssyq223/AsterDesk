@@ -1075,8 +1075,12 @@
   z-index: 1300;
 }
 
-/* Follow the adjacent titlebar surface when the dock occupies the right edge. */
-.app-shell:has(> .work-panel) > .window-controls {
+/* Follow the adjacent titlebar surface when the dock occupies the right edge.
+   An exiting dock is already collapsing to zero width and fading out, so the
+   surface beside the band is the chat pane again -- keeping the dock tone there
+   left the three window buttons sitting on dock grey over a white pane for the
+   whole exit, which reads as a flash the moment the sidebar comes back. */
+.app-shell:has(> .work-panel:not(.is-exiting)) > .window-controls {
   background: var(--ds-bg-dock-raised);
 }
 
