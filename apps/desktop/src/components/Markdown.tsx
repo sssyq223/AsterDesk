@@ -86,6 +86,7 @@ import {
   type LineCache,
   type ThemeMode,
 } from "../lib/shiki";
+import { hideCitationMarkers } from "../lib/markdown-citations";
 import { segmentStreamingText } from "../lib/streaming-text";
 
 /*
@@ -1084,7 +1085,7 @@ export const Markdown = memo(function Markdown({
   // can still slice the original text at the same offsets for downstream
   // plugins that need the pre-normalized delimiters.
   const normalizedSource = useMemo(
-    () => normalizeLatexMathDelimiters(proseSource),
+    () => normalizeLatexMathDelimiters(hideCitationMarkers(proseSource)),
     [proseSource],
   );
   const blocks = useBlocks(normalizedSource);

@@ -190,6 +190,11 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   and SideAsk actions remain unchanged. Automated isolated Chromium coverage:
   `transcript-selection-copy.test.mjs`.
 
+### Assistant citation markers in transcript
+
+- Render an assistant reply containing `citeturn936035view0turn936035view1` between prose sentences. The transcript keeps both sentences readable and hides provider citation control markers and IDs when no source metadata is available.
+- Verify Markdown source offsets remain aligned after hiding the markers, and message storage/copy retain the original response text.
+
 ### PatchEdit original-text guard
 
 - Write a temporary file with a settings line, a helper declaration, and a
