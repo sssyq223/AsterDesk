@@ -144,6 +144,7 @@ export const ko = {
     noProjectSessions: "이 프로젝트에 채팅이 아직 없습니다",
     noTemporarySessions: "임시 채팅이 아직 없습니다",
     newChat: "새 채팅",
+    personalAssistant: "개인 도우미",
     conversation: "대화",
     toggleSidebar: "사이드바 전환",
     toggleWorkPanel: "사이드 패널 전환",

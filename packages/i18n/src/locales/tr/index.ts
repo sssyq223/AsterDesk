@@ -144,6 +144,7 @@ export const tr = {
     noProjectSessions: "Bu projede henüz sohbet yok",
     noTemporarySessions: "Henüz geçici sohbet yok",
     newChat: "Yeni sohbet",
+    personalAssistant: "Kişisel asistan",
     conversation: "Sohbet",
     toggleSidebar: "Kenar çubuğunu aç/kapat",
     toggleWorkPanel: "Yan paneli aç/kapat",

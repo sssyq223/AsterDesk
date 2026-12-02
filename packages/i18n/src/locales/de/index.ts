@@ -135,6 +135,7 @@ export const de = {
     "noProjectSessions": "Nr Chats in diesem Projekt bisher",
     "noTemporarySessions": "Noch keine temporären Chats",
     "newChat": "Neuer Chat",
+    "personalAssistant": "Persönlicher Assistent",
     "conversation": "Konversation",
     "toggleSidebar": "Seitenleiste umschalten",
     "toggleWorkPanel": "Seitenpanel umschalten",

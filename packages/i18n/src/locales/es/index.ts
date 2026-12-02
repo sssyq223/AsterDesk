@@ -135,6 +135,7 @@ export const es = {
     "noProjectSessions": "No chats en este proyecto todavía",
     "noTemporarySessions": "Aún no hay chats temporales",
     "newChat": "Nuevo chat",
+    "personalAssistant": "Asistente personal",
     "conversation": "Conversación",
     "toggleSidebar": "Alternar barra lateral",
     "toggleWorkPanel": "Alternar panel lateral",
