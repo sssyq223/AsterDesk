@@ -27,6 +27,7 @@ import {
   Clock,
   CloudDownload,
   Code2,
+  Cpu,
   Database,
   Download,
   Copy,
@@ -101,6 +102,7 @@ import {
   Trash2,
   TriangleAlert,
   UserRound,
+  Users,
   Undo2,
   Video,
   Webhook,
@@ -303,6 +305,10 @@ export const IconDatabase = icon(Database);
 export const IconCheck = icon(Check);
 export const IconBell = icon(Bell);
 export const IconBot = icon(Bot);
+/* Settings destinations: a model is the reasoning core, not the agent itself,
+   and a subagent family is a set of agents, not one more bot. */
+export const IconModel = icon(Cpu);
+export const IconSubagents = icon(Users);
 export const IconCheckCheck = icon(CheckCheck);
 export const IconShield = icon(Shield);
 export const IconShieldAlert = icon(ShieldAlert);

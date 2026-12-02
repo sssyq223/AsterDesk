@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import {
   IconArchive,
   IconBookOpen,
-  IconBot,
+  IconModel,
   IconChevronLeft,
   IconDownload,
   IconFileText,
@@ -25,6 +25,7 @@ import {
   IconSliders,
   IconSmartphone,
   IconSparkles,
+  IconSubagents,
 } from "../../components/icons";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
@@ -213,10 +214,10 @@ export function SettingsPage() {
       ai: <IconSparkles size={14} />,
       shortcuts: <IconKeyboard size={14} />,
       instructions: <IconFileText size={14} />,
-      agent: <IconBot size={14} />,
+      agent: <IconModel size={14} />,
       skills: <IconBookOpen size={14} />,
       mcp: <IconServer size={14} />,
-      subagents: <IconBot size={14} />,
+      subagents: <IconSubagents size={14} />,
       import: <IconDownload size={14} />,
       projects: <IconArchive size={14} />,
       remoteHosts: <IconGlobe size={14} />,

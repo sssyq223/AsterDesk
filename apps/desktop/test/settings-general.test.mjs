@@ -325,13 +325,21 @@ test("settings nav icons map each destination to a semantic lucide glyph", () =>
   assert.doesNotMatch(settingsPageSource, /usage: <IconActivity/);
   assert.match(settingsPageSource, /shortcuts: <IconKeyboard/);
   assert.match(settingsPageSource, /instructions: <IconFileText/);
-  assert.match(settingsPageSource, /agent: <IconBot/);
+  assert.match(settingsPageSource, /agent: <IconModel/);
+  assert.match(settingsPageSource, /subagents: <IconSubagents/);
   assert.match(settingsPageSource, /import: <IconDownload/);
   assert.match(settingsPageSource, /projects: <IconArchive/);
   assert.match(settingsPageSource, /about: <IconInfo/);
   assert.doesNotMatch(settingsPageSource, /general: <IconSettings/);
   assert.doesNotMatch(settingsPageSource, /agent: <IconConfig/);
   assert.doesNotMatch(settingsPageSource, /import: <IconSnapshot/);
+
+  // Every destination gets its own glyph: models are a reasoning core and a
+  // subagent family is a set of agents, so neither may reuse the agent bot.
+  const glyphs = [...settingsPageSource.matchAll(/^\s+\w+: <(Icon\w+)/gm)].map(
+    (match) => match[1],
+  );
+  assert.equal(new Set(glyphs).size, glyphs.length);
 });
 
 test("settings nav keeps the LAN layout with a flat searchable index", () => {
