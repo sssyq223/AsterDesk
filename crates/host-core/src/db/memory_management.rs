@@ -50,21 +50,31 @@ impl Database {
                 let query = input["query"].as_str().unwrap_or("");
                 let deleted = input["includeDeleted"].as_bool().unwrap_or(false);
                 let offset = input["offset"].as_i64().unwrap_or(0).max(0);
+                let date = input["date"].as_str().unwrap_or("");
+                if !date.is_empty() {
+                    // Reuse the trusted daily partition parser so a malformed date fails
+                    // instead of silently matching nothing.
+                    crate::db::daily_memory_key(None, Some(date))?;
+                }
+                // A date filter only narrows daily records; other scopes keep their own
+                // partition semantics.
                 let filter = "FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
                     WHERE (?1='' OR m.scope=?1) AND (?2='' OR o.session_id=?2)
                     AND (?3 IS NULL OR m.scope_key=?3) AND (?4 OR m.deleted_at IS NULL)
-                    AND (?5='' OR instr(lower(m.title),lower(?5))>0 OR instr(lower(m.content),lower(?5))>0)";
+                    AND (?5='' OR instr(lower(m.title),lower(?5))>0 OR instr(lower(m.content),lower(?5))>0)
+                    AND (?6='' OR (m.scope='daily' AND json_valid(m.scope_key)
+                        AND json_extract(m.scope_key,'$[1]')=?6))";
                 let total: i64 = self.conn().query_row(
                     &format!("SELECT COUNT(*) {filter}"),
-                    params![scope, source, partition, deleted, query],
+                    params![scope, source, partition, deleted, query, date],
                     |r| r.get(0),
                 )?;
                 let mut stmt = self.conn().prepare(&format!(
-                    "SELECT m.id {filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?6"
+                    "SELECT m.id {filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?7"
                 ))?;
                 let ids = stmt
                     .query_map(
-                        params![scope, source, partition, deleted, query, offset],
+                        params![scope, source, partition, deleted, query, date, offset],
                         |r| r.get::<_, String>(0),
                     )?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -77,19 +87,22 @@ impl Database {
                     .collect::<Vec<_>>();
                 let cf = "FROM memory_candidates c LEFT JOIN memory_origins o ON o.entity_id=c.id
                     WHERE c.status='pending' AND (?1='' OR c.scope=?1) AND (?2='' OR c.session_id=?2)
-                    AND (?3 IS NULL OR c.scope_key=?3) AND (?4='' OR instr(lower(c.title),lower(?4))>0 OR instr(lower(c.content),lower(?4))>0)";
+                    AND (?3 IS NULL OR c.scope_key=?3) AND (?4='' OR instr(lower(c.title),lower(?4))>0 OR instr(lower(c.content),lower(?4))>0)
+                    AND (?5='' OR (c.scope='daily' AND json_valid(c.scope_key)
+                        AND json_extract(c.scope_key,'$[1]')=?5))";
                 let candidate_total: i64 = self.conn().query_row(
                     &format!("SELECT COUNT(*) {cf}"),
-                    params![scope, source, partition, query],
+                    params![scope, source, partition, query, date],
                     |r| r.get(0),
                 )?;
                 let mut stmt = self.conn().prepare(&format!(
-                    "SELECT c.id {cf} ORDER BY c.created_at DESC,c.id LIMIT 50 OFFSET ?5"
+                    "SELECT c.id {cf} ORDER BY c.created_at DESC,c.id LIMIT 50 OFFSET ?6"
                 ))?;
                 let ids = stmt
-                    .query_map(params![scope, source, partition, query, offset], |r| {
-                        r.get::<_, String>(0)
-                    })?
+                    .query_map(
+                        params![scope, source, partition, query, date, offset],
+                        |r| r.get::<_, String>(0),
+                    )?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 let candidates = ids
                     .iter()

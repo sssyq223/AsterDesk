@@ -4410,6 +4410,34 @@ on the required platform, retain its status and identify validation still needed
   `chat-context-menu-items.test.mjs`, `chat-context-menu-surface.test.mjs`);
   full UI scenario Draft
 
+#### E2E-060a-memory: Unified memory reading and management
+
+- **Preconditions**: A session with saved global/project/daily/session memories,
+  a pending candidate, and a recoverable deleted record; use fixture host data.
+- **Steps**: 1) Open memory management and switch categories. 2) Search for a
+  record and read its Markdown without opening an edit form. 3) Select a day in
+  the daily memory filter and confirm only that day's daily records remain, then
+  clear it. 4) Edit, save, and cancel a subsequent edit. 5) Navigate list pages.
+  6) Open the pending candidate from its notification and accept or reject it.
+  7) Inspect deleted records, restore one, and inspect audit. 8) Repeat
+  navigation at a narrow window width.
+- **Expected**: Compact list titles wrap at most twice; pagination stays visible;
+  reading and editing are distinct. Record metadata renders as a visible grid
+  without separator glyphs, and the source conversation keeps its own full-width
+  row. Search, scope, source, and day filters survive paging. A day filter only
+  matches daily records, and choosing a day while all memories are shown selects
+  daily memory. Candidate links select their target. Save/recovery uses the
+  existing host revision and permission checks. Pending mutations prevent
+  duplicates and close/navigation; failures retain editable content. Narrow
+  layout provides a reader back action. One header switch beside Close enrolls or removes only
+  this conversation; pausing every enrolled conversation belongs to Settings
+  (General > Memory management), which keeps the enrollment list and reports
+  the paused state back in the dialog. No data is moved or removed by changing
+  categories.
+- **Specs linked**: `04-ux/08-component-spec.md` section 3.11
+- **Status**: Component regression coverage required; interactive Electron
+  validation remains a separate explicitly requested check.
+
 #### E2E-060b: Neutral gray accent across chrome
 
 - **Preconditions**: App running in dark and light themes; plugins page and a
@@ -4513,8 +4541,18 @@ on the required platform, retain its status and identify validation still needed
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
   Advanced override remains honored. Generation rate remains a completed-turn
-  value and does not update during streaming; Retry
-  re-sends the nearest preceding user prompt and is disabled while a turn is
+  value and does not update during streaming. Verify with an isolated mock
+  provider: wait five seconds before stream start, emit 200 output tokens
+  over two seconds, and confirm 100 tokens/s. Repeat after a tool call and
+  on a subsequent prompt to confirm timers reset and tool/setup waits stay
+  excluded. Stop a partial stream whose usage reports zero output; its
+  stored output estimate must produce visibly approximate throughput.
+  Reopen the session and confirm measured durations survive persistence;
+  historical messages without duration remain unavailable. Runtime coverage:
+  `runtime.test.ts` measures completed/aborted responses through the real
+  agent/provider-stream path with controlled clocks, while
+  `latest-turn-context.test.mjs` checks the inspector's stopped-output fallback.
+  Retry re-sends the nearest preceding user prompt and is disabled while a turn is
   running; the portaled panel stays inside the conversation pane so the work
   panel's native browser or plugin surface can never cover it, narrows with a
   narrow pane instead of crossing that edge, and follows the trigger after

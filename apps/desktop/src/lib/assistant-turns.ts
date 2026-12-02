@@ -955,7 +955,9 @@ export function assistantTurnResponseOutputTokens(
   entry: AssistantTurnEntry,
 ): number | undefined {
   const counts = assistantTurnMessages(entry).flatMap((message) => {
-    const value = message.usage?.outputTokens ?? message.responseOutputTokens;
+    const reported = message.usage?.outputTokens;
+    const value = typeof reported === "number" && Number.isFinite(reported) && reported > 0
+      ? reported : message.responseOutputTokens;
     return typeof value === "number" && Number.isFinite(value) && value > 0
       ? [value]
       : [];

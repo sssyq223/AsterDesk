@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
+const catalogModule = {};
+new Function('exports', ts.transpileModule(readFileSync(new URL('../../../packages/i18n/src/locales/en/index.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(catalogModule);
+const translate = key => key.split('.').reduce((value, part) => value?.[part], catalogModule.en) ?? key;
 const source=readFileSync(new URL('../src/components/UnifiedMemoryManager.tsx',import.meta.url),'utf8');
 function harness(){
  const slots=[];let cursor=0,overlayCalls=0,closed=0;const calls=[];let resolve,reject;
@@ -12,7 +15,7 @@ function harness(){
  const require=name=>{
   if(name==='react')return react;
   if(name==='react/jsx-runtime')return {jsx,jsxs:jsx};
-  if(name==='react-i18next')return {useTranslation:()=>({i18n:{language:'en'}})};
+  if(name==='react-i18next')return {useTranslation:()=>({ i18n: { language: 'en' }, t: translate })};
   if(name.endsWith('/api'))return {api};
   if(name.endsWith('/blocking-overlay'))return {useBlockingOverlay:()=>overlayCalls++};
   if(name.endsWith('/app-store'))return {useAppStore:fn=>fn({sessions:[],projects:[],settings:{},sessionMeta:{}})};

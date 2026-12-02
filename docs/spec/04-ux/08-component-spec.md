@@ -776,6 +776,58 @@ account, subscription, or collaboration backend.
 
 ---
 
+### 3.11 Unified memory manager
+
+The unified manager keeps the host-owned global, project, daily, and session
+partitions and assistant isolation unchanged. Category navigation selects existing
+scopes; it does not classify old records by inferred meaning or move data.
+
+- Desktop layout has category navigation, a compact paginated list, and a reading
+  pane. List titles occupy at most two lines. Pagination stays visible outside
+  the independently scrolling list, and search applies across the selected scope.
+  The search field groups with Refresh and Add at the trailing edge of the
+  toolbar instead of stretching across the row.
+- Saved content opens in Markdown reading mode. Editing is explicit; cancelling
+  returns to the stored content. Record metadata (source conversation, type,
+  confidence, source, partition, revision, pin) is a quiet always-visible grid
+  under the title: no disclosure control, no collapsible triangle, no inline
+  separator glyphs. The source conversation keeps a full-width row so a long
+  conversation title never pushes other fields out of alignment. The kind,
+  confidence, and pin controls of the edit form are equally visible while
+  editing. The selected record remains visible after a successful update;
+  stale or conflicting revisions retain the draft and show the error.
+- Daily memories can be filtered by day. The day filter lists the days present
+  in the host-reported daily partitions, narrows the list and the pending
+  candidates to that day, and only matches daily records, so a date never pulls
+  global, project, or session memories into the answer. Choosing a day while all
+  memories are shown selects daily memory; clearing the day restores the
+  unfiltered list. The day filter replaces the partition selector inside daily
+  memory, because a daily partition is already identified by its date.
+- Creation preserves the existing scope/source partition requirements. Candidate
+  links open the requested candidate; approval, rejection, and already-processed
+  notices remain available. Deleted records can be inspected and restored, and
+  audit remains reachable from secondary navigation.
+- Memory settings sit in the dialog header beside the close action; they are
+  not a separate settings block and use no collapse or disclosure control. The
+  switch is scoped to the conversation being managed: it enrolls or removes
+  that one conversation and never changes the application-wide flag or the
+  membership of another conversation. Settings
+  owns the application-wide switch (General › Memory management), which pauses
+  recall for every enrolled conversation while keeping the enrollment list, so
+  resuming restores exactly the same conversations. When the feature is paused,
+  the dialog still reports enrollment and states that memory is paused in
+  Settings instead of silently doing nothing. Pausing keeps the enrollment
+  list, so resuming restores the same conversations. Assistant memory has its
+  own switch and is not paused by the conversation switch; assistant sessions
+  use the same header slot for assistant memory, plus the assistant
+  cross-project read grant. A read grant never changes write or execution
+  authority.
+- On narrow windows, navigation and the list precede the reader; a back action
+  returns from the reader to the list. Controls use theme tokens and accessible
+  labels. Pending mutations block duplicate submission, close, and navigation.
+- This presentation change introduces no quota, retention, automatic cleanup,
+  Markdown file write-back, or persisted-space migration.
+
 ## 4. MainChat
 
 ### 4.1 Purpose
@@ -1866,8 +1918,14 @@ Single message render — either user (plaintext) or assistant (markdown streami
   the heading share one muted-label / tabular-value rhythm separated by
   spacing; the popover keeps its floating-layer edge and draws no inner
   section rules (D297). Generation speed is a completed-turn value in tokens
-  per second and is not updated while a response is streaming. The
-  context-window total uses the same effective model window as the agent
+  per second and is not updated while a response is streaming. It divides
+  provider output tokens by the sum of measured model-stream durations in
+  that turn, excluding provider setup waits and intervening tool execution.
+  Each assistant stream starts a fresh timer. Stopped responses with missing
+  or zero provider output use the stored visible-output estimate and show
+  approximate throughput; positive provider output remains authoritative.
+  Historical messages without recorded duration keep the unavailable value.
+  The context-window total uses the same effective model window as the agent
   sidecar: a published models.dev `limit.context` replaces a legacy 128k
   generic binding seed, while a non-default per-model Advanced value remains
   explicit. Unknown models use the provider's generic default window. The

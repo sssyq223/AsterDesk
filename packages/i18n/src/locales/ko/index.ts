@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  memoryManager: en.memoryManager,
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",

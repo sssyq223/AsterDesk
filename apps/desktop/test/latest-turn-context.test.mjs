@@ -9,6 +9,7 @@ register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { latestTurnContextInspector } = await import(
   "../src/lib/latest-turn-context.ts"
 );
+const { calculateTokenRate } = await import("../src/lib/context-usage.ts");
 
 const providerModels = {
   provider: [
@@ -82,6 +83,23 @@ test("latest turn inspector keeps the newest usage-bearing turn", () => {
   assert.equal(inspector?.contextWindow, 256_000);
   assert.equal(inspector?.responseDurationMs, 1000);
   assert.equal(inspector?.tools.length, 0);
+});
+
+test("stopped throughput uses the output estimate when provider usage reports zero output", () => {
+  const inspector = latestTurnContextInspector([
+    message("u1", "user", "continue"),
+    message("stopped", "assistant", "Partial response", {
+      status: "aborted",
+      usage: { inputTokens: 100, outputTokens: 0, totalTokens: 100 },
+      responseDurationMs: 2_000,
+      responseOutputTokens: 20,
+    }),
+  ], providerModels, providers);
+
+  assert.equal(inspector?.usage.outputTokens, 0);
+  assert.equal(inspector?.responseOutputTokens, 20);
+  assert.equal(inspector?.responseOutputEstimated, true);
+  assert.equal(calculateTokenRate(inspector.responseOutputTokens, inspector.responseDurationMs), 10);
 });
 
 test("latest turn inspector ignores later subagent usage", () => {

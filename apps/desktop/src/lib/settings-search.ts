@@ -72,6 +72,10 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.proxyDirect",
       "settings.proxyCustom",
       "settings.proxyUrl",
+      "memoryManager.masterSwitch",
+      "memoryManager.masterSwitchHelp",
+      "memoryManager.recordsTitle",
+      "memoryManager.manageRecords",
     ],
   },
   {

@@ -8772,6 +8772,7 @@ export class DesktopAgentRuntime {
         break;
       case "message_start": {
         if (event.message.role === "assistant") {
+          this.streamStartedAt = Date.now();
           this.clearAgentActivity();
           const content = assistantContent((event.message as any).content);
           const recoveryAssistant =
