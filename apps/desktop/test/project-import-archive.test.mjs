@@ -16,7 +16,11 @@ test("session imports restore archived projects only for newly added sessions", 
   assert.match(sessionSlice, /refreshSessions: async \(options\) =>/);
   assert.match(sessionSlice, /projectPathsForNewSessions\(previousSessions, sessions\.sessions\)/);
   assert.match(sessionSlice, /get\(\)\.restoreProjects/);
-  assert.match(importSource, /await refreshSessions\(\{ revealImportedProjects: true \}\)/);
+  // The import page must open the project named by the import result itself.
+  // Relying on the session-list diff lost the group whenever another refresh
+  // had already observed the new session.
+  assert.match(importSource, /restoreProjects\(/);
+  assert.match(importSource, /\.map\(\(session\) => session\.projectPath\)/);
   assert.match(appSource, /event\.reason === "plugin\.session\.import"/);
   assert.match(appSource, /revealImportedProjects: true/);
 });
@@ -25,6 +29,7 @@ test("session imports reveal their project groups and open the imported transcri
   assert.match(projectSlice, /openProjectPaths = promoteProjectPath\(openProjectPaths, path\)/);
   assert.match(projectSlice, /projectWorkspaceFromPath\(path\)/);
   assert.match(projectSlice, /collapsed: false/);
+  assert.doesNotMatch(importSource, /revealImportedProjects/);
   assert.match(importSource, /const landing = res\.sessions\[0\]/);
   assert.match(importSource, /await selectSession\(landing\.id\)/);
 });

@@ -418,7 +418,7 @@ export function SessionImportPanel() {
   const { t, i18n } = useTranslation();
   const refreshSessions = useAppStore((s) => s.refreshSessions);
   const selectSession = useAppStore((s) => s.selectSession);
-  const setProjectCollapsed = useAppStore((s) => s.setProjectCollapsed);
+  const restoreProjects = useAppStore((s) => s.restoreProjects);
   const showToast = useAppStore((s) => s.showToast);
   const [candidates, setCandidates] = useState<ImportCandidate[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -455,12 +455,18 @@ export function SessionImportPanel() {
     setImporting(true);
     try {
       const res = await api.runImportSessions(items);
-      await refreshSessions({ revealImportedProjects: true });
+      // The returned rows name their project directly. Deriving it from a
+      // session-list diff missed the case where another refresh had already
+      // seen the new session, which left the imported transcript inside a
+      // project group that was never opened.
+      restoreProjects(
+        res.sessions
+          .map((session) => session.projectPath)
+          .filter((path): path is string => Boolean(path)),
+      );
+      await refreshSessions();
       const landing = res.sessions[0];
-      if (landing) {
-        if (landing.projectPath) setProjectCollapsed(landing.projectPath, false);
-        await selectSession(landing.id);
-      }
+      if (landing) await selectSession(landing.id);
       showToast(
         t("settings.importResult", {
           imported: res.imported,
