@@ -2883,47 +2883,28 @@
 }
 
 .subagent-topology-agents {
+  --subagent-rail-offset: 14px;
+  --subagent-row-gap: 10px;
+  --subagent-rail-ink: var(--ds-border-default);
+  --subagent-card-pad: 11px;
   position: relative;
   display: grid;
   min-width: 0;
-  gap: 10px;
-  padding-left: 14px;
+  gap: var(--subagent-row-gap);
+  padding-left: var(--subagent-rail-offset);
 }
 
-/* The rail sits one row inset to the left of the cards, which is also where the
-   coordinator's elbow starts, so the whole fork answers to a single offset. The
-   card inset is shared with the coordinator so both cards pad their copy the
-   same way. */
-.subagent-topology-agents {
-  --subagent-rail-offset: 14px;
-  --subagent-rail-ink: var(--ds-border-default);
-  --subagent-card-pad: 11px;
-}
-
-/* Only a lone child needs this run: every other card is reached by the previous
-   card's segment, which already starts at its centre. */
+/* Each card owns its rail interval; no separate parent rail is needed. */
 .subagent-topology-agents::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 2px;
-  height: 50%;
-  background: var(--subagent-rail-ink, var(--ds-border-default));
-  content: "";
-}
-
-.subagent-topology-agents:not(:has(> .subagent-topology-node:only-child))::before {
   content: none;
 }
 
-.subagent-topology-node {
+.subagent-topology-agents > .subagent-topology-node {
   position: relative;
   min-width: 0;
+  /* Override the ordinary tool-row margins, including its later base rule. */
   margin: 0;
-  /* The coordinator card pads its copy; this one had none, so the title started
-     hard against the frame and the corner it was supposed to round off read as
-     square. Same inset on both cards. */
-  padding: var(--subagent-card-pad, 11px);
+  padding: var(--subagent-card-pad);
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-md);
   background: var(--ds-raised);
@@ -2932,50 +2913,41 @@
 
 .subagent-topology-node::before {
   position: absolute;
-  /* The card's vertical centre. A fixed inset sat high on the taller cards a
-     real delegation produces, so the fork attached to the title instead. */
   top: calc(50% - 1px);
-  right: 100%;
-  /* Exactly the row's left inset, so the elbow starts on the rail and ends on
-     the card's own edge. A wider elbow crossed into the card face; a narrower
-     one floated short of it. */
-  width: var(--subagent-rail-offset, 14px);
+  /* Absolute positions use the padding box, inside the card's border. Extend
+     across that border so the elbow and rail share the same outer origin. */
+  left: calc(-1 * var(--subagent-rail-offset) - 1px);
+  width: calc(var(--subagent-rail-offset) + 1px);
   height: 2px;
-  background: var(--subagent-rail-ink, var(--ds-border-default));
+  background: var(--subagent-rail-ink);
   content: "";
 }
 
-/* The rail is drawn per card rather than once for the row: a single pseudo
-   element had to guess where the last branch sat, and its guess drifted from
-   the elbows by one card height, which left the final branch hanging in the air.
-   Each card now drops its own segment from its own branch to the next card, so
-   the line follows the boxes instead of an estimate. */
-/* The segment runs from this card's branch to the next card's branch: the rest
-   of this card, the row gap, then one branch inset into the next card. Ending at
-   this card's bottom plus the gap stopped 2.7px short of the final elbow. */
-.subagent-topology-node:not(:last-child)::after {
+/* Cover this card and the following grid gap, overlapping the next interval.
+   Measuring only this card avoids guessing the next card's height when its
+   summary wraps or its details expand. Square caps preserve the full join. */
+.subagent-topology-node::after {
   position: absolute;
-  top: calc(50% - 1px);
-  left: calc(-1 * var(--subagent-rail-offset, 14px));
+  top: -1px;
+  bottom: calc(-1 * var(--subagent-row-gap) - 1px);
+  left: calc(-1 * var(--subagent-rail-offset) - 1px);
   width: 2px;
-  /* Centre to centre: this card's lower half, the row gap, the next card's
-     upper half. Two pixels over so the join cannot land on a pale hairline at
-     fractional device pixels. */
-  height: calc(100% + var(--subagent-row-gap, 10px) + 2px);
-  /* Square ends. A rounded foot on every segment pinched each joint into an
-     hourglass, because consecutive segments already meet edge to edge. */
-  background: var(--subagent-rail-ink, var(--ds-border-default));
+  background: var(--subagent-rail-ink);
   content: "";
 }
 
-/* The coordinator's connector reaches this row's top edge, half a card above the
-   first branch, so this run starts at the row's edge instead of at its own
-   centre. It still has to reach the next card's centre, which is a further half
-   card down: 100% to this card's bottom, then 50% into the next one. Starting
-   above the row would draw the rail across the coordinator instead. */
+/* Wide layouts join at the first branch, so the rail starts at its centre. */
 .subagent-topology-node:first-child::after {
-  top: 0;
-  height: calc(150% + var(--subagent-row-gap, 10px) + 3px);
+  top: calc(50% - 1px);
+}
+
+.subagent-topology-node:last-child::after {
+  bottom: auto;
+  height: calc(50% + 2px);
+}
+
+.subagent-topology-node:only-child::after {
+  content: none;
 }
 
 .subagent-topology-node-header {
@@ -2986,7 +2958,7 @@
   align-items: flex-start;
   gap: 9px;
   border-radius: inherit;
-  padding: 10px;
+  padding: 0;
   color: var(--ds-text-secondary);
   text-align: left;
 }
@@ -3188,19 +3160,11 @@
     padding-left: 28px;
   }
 
-  /* Narrow layout only moves this run sideways; it still starts at the row's top
-     edge so the connector meets it. */
-  .subagent-topology-agents::before {
-    left: 14px;
+  /* Stacked layouts receive the coordinator connector at the agents' top. */
+  .subagent-topology-node:first-child::after {
+    top: -1px;
   }
 
-  /* The row inset is 28px while the spine is drawn 14px in, so the branch has
-     to start at the spine and end at the card edge: exactly those 14px, no
-     more. A full-width segment ran across the card face. */
-  .subagent-topology-node::before {
-    right: calc(100% + 0px);
-    width: 14px;
-  }
 }
 
 .tool-row {
