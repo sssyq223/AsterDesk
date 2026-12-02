@@ -63,6 +63,14 @@
   color: color-mix(in oklab, var(--ds-text-primary) 84%, transparent) !important;
 }
 
+/* The worktree chip carries a label like the permission and model chips beside
+ * it, so it takes the same ink. It sat at full primary while the other two sat
+ * one step lighter, which made the row read as two kinds of control. Its own
+ * missing and not-yet-edited states keep the colour they set. */
+:root[data-theme="light"] .composer-toolbar .composer-worktree-chip:not(.is-faint):not(.is-broken) {
+  color: color-mix(in oklab, var(--ds-text-primary) 84%, transparent);
+}
+
 :root[data-theme="light"] .composer-input::placeholder,
 :root[data-theme="light"] .composer-placeholder {
   color: var(--ds-placeholder-ink);

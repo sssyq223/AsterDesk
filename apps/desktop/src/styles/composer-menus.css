@@ -26,8 +26,12 @@
 }
 
 :root[data-theme="dark"] .composer-toolbar .icon-btn,
+/* The permission chip sat at 78% white beside a model chip and a worktree chip
+ * at full white, which read as a disabled control rather than a quieter one.
+ * Every labelled control in this row shares one ink. The base chip colour is
+ * declared important in theme-overrides, so this one has to be too. */
 :root[data-theme="dark"] .mode-chip {
-  color: color-mix(in oklab, var(--gray-0) 78%, transparent);
+  color: var(--ds-text-primary) !important;
 }
 
 :root[data-theme="dark"] .empty-hero-icon {
