@@ -533,7 +533,9 @@
   padding: 0 5px;
 }
 .composer-toolbar .context-inspector-ring-value {
-  font-size: var(--text-sm);
+  /* Same rank as the ring it sits beside: `--ds-icon-size-body` is `--text-base`,
+   * so the percentage and the ring share one optical size. */
+  font-size: var(--text-base);
 }
 
 /* Keep the context percentage visible; only the loading enhancement label is

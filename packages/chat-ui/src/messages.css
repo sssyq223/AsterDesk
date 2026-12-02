@@ -1468,9 +1468,14 @@
   margin-inline-start: 1px;
   transform: none;
   color: currentColor;
-  font-size: var(--text-xs);
+  /* `--text-base`, the ring's own size (`--ds-icon-size-body`). The ring is a 24-
+   * unit glyph scaled to that box, so at 12px the digits were the smaller half of
+   * a pair that reads as one control, and the percentage sat low against the ring.
+   * Box centres already agree to 0.01px; the mismatch was optical, from size. */
+  font-size: var(--text-base);
   font-weight: var(--font-weight-medium);
-  line-height: var(--leading-none);
+  line-height: var(--leading-compact);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
