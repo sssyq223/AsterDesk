@@ -1268,10 +1268,17 @@
   -webkit-user-drag: none;
   user-select: none;
 }
-/* The mark is one fixed dark artwork. Over a dark wallpaper it has to invert;
-   recolouring the img would only work for a vector. */
-:root[data-wallpaper-polarity="dark"] .home-mascot-logo img,
-:root[data-wallpaper-polarity="dark"] .brand-logo {
+/*
+ * The mark ships as two bitmaps, one per theme: dark ink for the light theme and
+ * white for the dark one. Recolouring an img is not an option, so the only lever
+ * is a filter — and the pair that has to agree is the asset and the picture, not
+ * the asset and the theme. Invert exactly when they disagree: the white mark
+ * vanished on bright art, and the dark mark on a dark scene.
+ */
+:root[data-wallpaper-polarity="dark"][data-theme="light"] .home-mascot-logo img,
+:root[data-wallpaper-polarity="dark"][data-theme="light"] .brand-logo,
+:root[data-wallpaper-polarity="light"]:not([data-theme="light"]) .home-mascot-logo img,
+:root[data-wallpaper-polarity="light"]:not([data-theme="light"]) .brand-logo {
   filter: invert(1);
 }
 

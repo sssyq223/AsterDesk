@@ -745,26 +745,26 @@
   --ds-placeholder-ink: #657386;
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
-  --ds-bg-chip: #eef2f6;
-  --ds-tile: #f7f9fb;
-  --ds-tile-deep: #e1e7ed;
+  --ds-bg-chip: #f0f0f0;
+  --ds-tile: #f7f7f7;
+  --ds-tile-deep: #e6e6e6;
   --ds-raised: #ffffff;
-  --ds-bg-hover: rgb(16 24 34 / 8%);
-  --ds-bg-active: rgb(16 24 34 / 13%);
+  --ds-bg-hover: rgb(0 0 0 / 6%);
+  --ds-bg-active: rgb(0 0 0 / 10%);
   /* The plate the ink sits on flips with the ink, not with the theme. */
   --ds-wallpaper-surface-floor-raw: color-mix(in oklab, #f7f7f7 88%, var(--wallpaper-source-color));
   --ds-wallpaper-inset-floor-raw: color-mix(in oklab, #ededed 90%, var(--wallpaper-source-color));
   --ds-wallpaper-nav-tint-raw: color-mix(in oklab, #f1f1f1 55%, var(--wallpaper-source-color));
   --ds-wallpaper-composer-tint-raw: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
-  --ds-wallpaper-hover: rgb(16 24 34 / 8%);
-  --ds-wallpaper-active: rgb(16 24 34 / 13%);
-  --ds-wallpaper-border-strong: rgb(16 24 34 / 20%);
-  --ds-wallpaper-border-subtle: rgb(16 24 34 / 11%);
+  --ds-wallpaper-hover: rgb(0 0 0 / 6%);
+  --ds-wallpaper-active: rgb(0 0 0 / 10%);
+  --ds-wallpaper-border-strong: rgb(0 0 0 / 20%);
+  --ds-wallpaper-border-subtle: rgb(0 0 0 / 11%);
   /* Raised and recessed plates are part of the same decision: wallpaper-mode
      chips and the composer assume a plate their own ink sits on, so the ramp has
      to move with the ink instead of staying on the theme's. */
   --ds-wallpaper-raised-raw: #ffffff;
-  --ds-wallpaper-tile-raw: #f7f9fb;
-  --ds-wallpaper-tile-deep-raw: #e1e7ed;
-  --ds-wallpaper-chip-raw: #eef2f6;
+  --ds-wallpaper-tile-raw: #f7f7f7;
+  --ds-wallpaper-tile-deep-raw: #e6e6e6;
+  --ds-wallpaper-chip-raw: #f0f0f0;
 }
