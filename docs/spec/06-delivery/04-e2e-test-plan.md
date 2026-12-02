@@ -2521,18 +2521,23 @@ on the required platform, retain its status and identify validation still needed
 - **Preconditions**: Chat route active; a configured model is selected; the
   composer is rendered in both empty-home and thread-docked variants.
 - **Steps**: 1) Keep the main pane wide (1300px) and set the Composer content
-  band to 980px, 760px, 640px, 560px, 450px, and 320px with a long model and
-  worktree name. 2) Shrink, expand, then unmount and reopen the Composer at
-  the same width. 3) Repeat in empty-home and thread-docked variants, including
-  Stop and enhancing/undo states; inspect all control bounds and labels.
+  band to 980px, 760px, 640px, 560px, 450px, 410px, 402px, 401px, 400px,
+  399px, and 320px with both a long model and `GPT-6.1 Sol`. 2) Shrink,
+  expand, then unmount and reopen the Composer at the same width. 3) Repeat in
+  empty-home and thread-docked variants, including Stop and enhancing/undo
+  states; inspect all control bounds and labels.
 - **Expected**: The toolbar and both groups stay on one row without overlap
   or horizontal overflow. The actual `composer-stack` width drives changes,
-  even when the main pane/window remains wide. At 760px and below the model's
-  reasoning label, separator, and chevron yield. At 640px and below permission
-  and worktree labels/counts/carets collapse to 28px icon-only triggers and the
-  groups share one rail. Model name and context percentage remain visible.
-  Expanding restores labels; reopening yields the same layout as resizing.
-  Enhancement/undo and the single Send/Stop slot stay reachable in both variants.
+  even when the main pane/window remains wide. At 640px and below the
+  permission label/caret collapses to a 28px icon-only trigger and the
+  worktree trigger leaves the rail, while the left and right groups stay
+  intact, leaving free space between groups rather than between individual
+  buttons. The model and reasoning labels remain visible at the normal 450px
+  pane floor (402px home / 410px docked); at 400px and below the reasoning
+  label, separator, and chevron yield while the model name and context
+  percentage remain visible. Expanding restores labels; reopening
+  yields the same layout as resizing. Enhancement/undo and the single
+  Send/Stop slot stay reachable in both variants.
 - **Specs linked**: `04-ux/08-component-spec.md` (§11)
 - **Acceptance**: C (send/UI), Quality
 - **Milestone**: M2
@@ -2543,7 +2548,9 @@ on the required platform, retain its status and identify validation still needed
   preview header right inset, and a 20px icon-only hit target). Thresholds are
   source-covered by `composer-responsive.test.mjs`,
   `composer-narrow-toolbar.test.mjs`, and `composer-label-threshold.test.mjs`;
-  resize/remount coverage is in `composer-toolbar-resize-browser.test.mjs`.
+  resize/remount coverage is in `composer-toolbar-resize-browser.test.mjs`,
+  which also walks the 400px reasoning tier, the 640px worktree removal, and
+  the 402px home / 410px docked composer floor.
 
 #### E2E-090: Transcript bottom reserve tracks the docked composer height
 

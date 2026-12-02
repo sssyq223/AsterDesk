@@ -2846,11 +2846,15 @@ reasoning-level control.
 - The composer toolbar and its left/right control groups remain one
   non-wrapping row. Responsive rules query the actual `composer-stack` width,
   independently of the window, main pane, and saved content-width preference.
-  At 760px and below, gaps tighten and the model trigger hides its reasoning
-  label, separator, and chevron while capping the model name. At 640px and
-  below, permission and worktree triggers become 28px icon-only controls and
-  both groups flatten onto the same rail. The model name and context
-  percentage remain visible, and enhancement loading uses its spinner only.
+  At 760px and below, gaps tighten and long model names yield before the
+  reasoning label. At 640px and below, the permission trigger becomes a 28px
+  icon-only control and the worktree trigger leaves the rail: its label is the
+  longest on the toolbar and cannot usefully ellipsize, and a bare glyph would
+  promise detail the popover still has to spell out. Model and reasoning labels
+  remain visible and the left and right groups stay intact with free space
+  between groups rather than between every button. At 400px and below, the
+  reasoning label, separator, and chevron hide while the model name and context
+  percentage remain visible. Enhancement loading uses its spinner only.
   Expanding the composer restores labels automatically; reopening or
   remounting at the same width produces the same layout. Home and
   thread-docked composers share these rules and retain reachable Send/Stop
@@ -2939,6 +2943,12 @@ including new file paths whose parent directories do not exist yet.
   missing path alone. Renderer reload or bounded-cache eviction drops these
   in-memory observations; evicted sessions remain unknown until Git can prove
   ownership again.
+- The chip trigger leaves the toolbar when the composer measures 640px or less.
+  Its label is the longest text on the rail and cannot usefully ellipsize,
+  because worktrees of one repository share the repo and branch prefix, and an
+  icon-only trigger would promise a popover the rail has no room to explain.
+  Evidence collection and cached ownership continue unchanged; widening the
+  composer restores the trigger with the current evidence.
 
 ### 11.4 States
 

@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
-const widths = [560, 640, 641, 760, 761, 980, 760, 640, 560, 450, 320, 450, 560, 640, 760, 980];
+const widths = [560, 640, 641, 760, 761, 980, 760, 640, 560, 450, 410, 402, 401, 400, 399, 320, 450, 560, 640, 760, 980];
 const variants = ["send", "stop", "enhancing", "undo"];
 const layouts = ["home", "docked"];
 
@@ -82,12 +82,13 @@ const messages = [otherPath, worktreePath].map((path, index) => ({
   toolResult: { details: { root: 'external', path: path + '/src/changed.ts',
     changeStats: { version: 1, complete: true, additions: index ? 38 : 12, deletions: index ? 7 : 3 } } },
 }));
-const modelLabel = 'Claude Opus Long Model Name With Extended Context';
+const longLabelProfile = { modelLabel: 'Claude Opus Long Model Name With Extended Context', thinkingLabel: '深度思考' };
+const shortLabelProfile = { modelLabel: 'GPT-6.1 Sol', thinkingLabel: '快速' };
 const usage = { inputTokens: 42000, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const noop = () => {};
 const asyncNoop = async () => {};
 let app;
-function Fixture({ variant, width, layout }) {
+function Fixture({ variant, width, layout, labelProfile = longLabelProfile }) {
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   return <main className="main-pane" style={{ width: 1300, minWidth: 1300, maxWidth: 1300,
@@ -96,11 +97,11 @@ function Fixture({ variant, width, layout }) {
       <div className="composer-stack" style={{ width, '--chat-width-transition': 'none' }}>
         <div className="composer-shell">
           <ComposerToolbar t={translate} mode="agent" planningLive={false}
-            providerId="fixture" modelId="long-model" thinkingLevel="high" thinkingLabel="深度思考"
+            providerId="fixture" modelId="long-model" thinkingLevel="high" thinkingLabel={labelProfile.thinkingLabel}
             composerPermissionMode="auto" permissionOpen={permissionOpen} setPermissionOpen={setPermissionOpen}
             controlsBlocked={false} pasting={false} pickAndAttach={asyncNoop}
             configureActiveSession={asyncNoop} showToast={noop} modelReady sendBlocked={false}
-            modelLabel={modelLabel} value="A draft" enhancementDraft="A draft"
+            modelLabel={labelProfile.modelLabel} value="A draft" enhancementDraft="A draft"
             modelMenu={{ open: modelOpen, setOpen: setModelOpen, view: 'root', query: '',
               setQuery: noop, setModelHighlight: noop, showView: noop, thinkingMenuLevels: ['off', 'high'],
               modelGroups: [], flatModels: [], commitThinkingLevel: asyncNoop, onMenuKeyDown: noop }}
@@ -124,7 +125,7 @@ const rect = element => {
 const visible = element => !!element && element.checkVisibility({ checkVisibilityCSS: true }) &&
   element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
 const close = (a, b) => Math.abs(a - b) <= 1;
-function inspect(variant, width, phase, layout) {
+function inspect(variant, width, phase, layout, labelProfile = longLabelProfile) {
   // A layout read flushes container queries after every width mutation. Only
   // the fixture's width animation is disabled; no toolbar CSS is overridden.
   const stack = rect(query('.composer-stack'));
@@ -137,7 +138,8 @@ function inspect(variant, width, phase, layout) {
   const model = query('.composer-model-thinking-chip');
   const percent = query('.context-inspector-ring-value');
   const controls = [
-    ['attach', query('.composer-plus button')], ['permission', permission], ['worktree', worktree],
+    ['attach', query('.composer-plus button')], ['permission', permission],
+    ...(width > 640 ? [['worktree', worktree]] : []),
     ['context', query('.context-inspector-trigger')], ['model', model],
     ['enhance', query('.composer-enhance-btn')],
     ...(variant === 'undo' ? [['undo', query('.composer-enhance-undo')]] : []),
@@ -152,6 +154,13 @@ function inspect(variant, width, phase, layout) {
     check(getComputedStyle(query(selector)).flexWrap === 'nowrap', selector + ' must always be nowrap');
   }
   check(rail.left >= stack.left - 1 && rail.right <= stack.right + 1, 'toolbar must fit composer-stack');
+  const leftGroup = rect(query('.composer-left'));
+  const rightGroup = rect(query('.composer-right'));
+  if (width <= 640) {
+    check(getComputedStyle(query('.composer-left')).display !== 'contents' &&
+      getComputedStyle(query('.composer-right')).display !== 'contents', 'compact controls remain grouped instead of sharing toolbar space-between');
+    if (width >= 400) check(rightGroup.left - leftGroup.right > 8, 'compact toolbar preserves a clear gap between left and right control groups');
+  }
   const padding = getComputedStyle(toolbar);
   for (const [index, [name, element]] of controls.entries()) {
     const box = boxes[index];
@@ -165,20 +174,33 @@ function inspect(variant, width, phase, layout) {
   // Absolute-positioned worktree/menu popovers intentionally escape the rail.
   // Check the buttons themselves, not their ancestors' popover scrollWidth.
   const iconOnly = width <= 640;
-  for (const selector of ['.composer-permission .mode-chip > span', '.composer-worktree-name',
-    '.composer-worktree-more', '.composer-worktree-caret']) {
-    check(visible(query(selector)) === !iconOnly, selector + (iconOnly ? ' must collapse at <=640px' : ' must restore above 640px'));
+  check(visible(query('.composer-permission .mode-chip > span')) === !iconOnly,
+    'permission label' + (iconOnly ? ' must collapse at <=640px' : ' must restore above 640px'));
+  if (iconOnly) {
+    check(close(rect(permission).width, 28) && close(rect(permission).height, 28), 'collapsed permission target must be 28px');
+    check(!visible(query('.composer-worktree')), 'worktree trigger leaves the rail at <=640px');
+  } else {
+    for (const selector of ['.composer-worktree-name', '.composer-worktree-more', '.composer-worktree-caret']) {
+      check(visible(query(selector)), selector + ' must restore above 640px');
+    }
+    check(visible(worktree.querySelector('svg')), 'worktree glyph stays visible above 640px');
   }
-  for (const element of [permission, worktree]) {
-    if (iconOnly) check(close(rect(element).width, 28) && close(rect(element).height, 28), 'collapsed permission/worktree targets must be 28px');
-    check(visible(element.querySelector('svg')), 'permission/worktree glyph stays visible');
+  check(visible(permission.querySelector('svg')), 'permission glyph stays visible');
+  // The undo affordance no longer needs its own tier: the worktree trigger
+  // leaves the rail at the same compact width.
+  const reasoningTier = width > 400;
+  const reasoning = query('.composer-model-thinking-level');
+  check(visible(reasoning) === reasoningTier, 'reasoning label follows the 400px composer-stack tier');
+  for (const selector of ['.composer-model-thinking-dot', '.composer-model-thinking-chevron']) {
+    check(visible(query(selector)) === reasoningTier, selector + ' follows the 400px composer-stack tier');
   }
-  for (const selector of ['.composer-model-thinking-level', '.composer-model-thinking-dot', '.composer-model-thinking-chevron']) {
-    check(visible(query(selector)) === (width > 760), selector + ' follows the 760px composer-stack tier');
+  if (labelProfile === shortLabelProfile && reasoningTier) {
+    check(reasoning.textContent === labelProfile.thinkingLabel && reasoning.scrollWidth <= reasoning.clientWidth + 1,
+      'short GPT reasoning label stays fully visible at the normal composer floor');
   }
   const modelName = query('.composer-model-thinking-model');
-  check(modelName.textContent === modelLabel && visible(modelName) && rect(modelName).width >= 24, 'model name must retain readable space at every width');
-  check(model.getAttribute('aria-label').includes(modelLabel), 'full model name remains accessible');
+  check(modelName.textContent === labelProfile.modelLabel && visible(modelName) && rect(modelName).width >= 24, 'model name must retain readable space at every width');
+  check(model.getAttribute('aria-label').includes(labelProfile.modelLabel), 'full model name remains accessible');
   check(query('.composer-worktree-name').textContent === 'subagent-file-changes', 'real worktree evidence renders its long name');
   check(query('.composer-worktree-more').textContent === '+1', 'real evidence includes the other-worktree count');
   check(visible(percent) && percent.textContent.trim() === '21%', 'context percentage must remain visible');
@@ -190,14 +212,14 @@ function inspect(variant, width, phase, layout) {
   if (variant === 'enhancing') check(visible(query('.composer-enhance-btn .tool-spinner')), 'loading spinner remains visible');
   snapshots.push({ variant, width, phase, layout, failures, boxes });
 }
-async function render(variant, width, layout) {
-  await act(async () => app.render(<Fixture variant={variant} width={width} layout={layout} />));
+async function render(variant, width, layout, labelProfile = longLabelProfile) {
+  await act(async () => app.render(<Fixture variant={variant} width={width} layout={layout} labelProfile={labelProfile} />));
   if (!document.querySelector('.composer-worktree-chip')) fatal('Asynchronous workspace evidence did not render');
 }
-async function remount(variant, width, layout) {
+async function remount(variant, width, layout, labelProfile = longLabelProfile) {
   if (app) await act(async () => app.unmount());
   app = createRoot(document.getElementById('root'));
-  await render(variant, width, layout);
+  await render(variant, width, layout, labelProfile);
 }
 (async () => {
   for (const layout of layouts) {
@@ -223,6 +245,13 @@ async function remount(variant, width, layout) {
         inspect(variant, width, 'remount', layout);
       }
     }
+  }
+  for (const layout of layouts) {
+    const floorWidth = layout === 'home' ? 402 : 410;
+    await remount('send', floorWidth, layout, shortLabelProfile);
+    inspect('send', floorWidth, 'minimum-pane-floor', layout, shortLabelProfile);
+    await render('send', 390, layout, shortLabelProfile);
+    inspect('send', 390, 'narrow-collapse', layout, shortLabelProfile);
   }
   if (!evidenceRequests.length || evidenceRequests.some(input => input.startupPath !== workspacePath ||
     input.touched.length !== 2 || !input.touched.some(file => file.path === worktreePath + '/src/changed.ts' && file.additions === 38))) {
@@ -269,7 +298,7 @@ async function remount(variant, width, layout) {
       for (const variant of variants) {
         await t.test(`${layout}/${variant}`, () => {
           const snapshots = result.snapshots.filter(snapshot => snapshot.variant === variant && snapshot.layout === layout);
-          assert.equal(snapshots.length, widths.length + 4, "every resize/reopen/remount checkpoint must execute");
+          assert.equal(snapshots.length, widths.length + 4 + (variant === 'send' ? 2 : 0), "every resize/reopen/remount checkpoint must execute");
           const failures = snapshots.filter(snapshot => snapshot.failures.length);
           const summary = [...new Set(failures.flatMap(snapshot => snapshot.failures))].map(message => ({
             message,

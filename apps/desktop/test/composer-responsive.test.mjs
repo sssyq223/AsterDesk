@@ -60,7 +60,7 @@ function rule(selector) {
   return found.at(-1)[2];
 }
 
-test("toolbar stays on one row and collapses labels using its actual composer width", () => {
+test("toolbar stays on one row and compacts labels using its actual composer width", () => {
   assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/);
   // The content band can be narrower than both the viewport and main pane.
   // Its own container must drive the layout, including after reopening it.
@@ -80,7 +80,7 @@ test("toolbar stays on one row and collapses labels using its actual composer wi
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-chip\s*\{[^}]*width: auto;/);
   assert.match(styles, /@container composer-stack \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-level\s*\{[^}]*flex: 0 0 auto;/);
-  assert.match(styles, /@container composer-stack \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-level,[\s\S]*?display: none;/);
+  assert.match(styles, /@container composer-stack \(max-width: 400px\)[\s\S]*?\.composer-model-thinking-level,[\s\S]*?display:\s*none;/);
   assert.doesNotMatch(styles, /composer-model-thinking-icon/);
   assert.doesNotMatch(styles, /\.composer-right \.composer-model-thinking-chip\s*\{[^{}]*width:\s*32px/);
 });
