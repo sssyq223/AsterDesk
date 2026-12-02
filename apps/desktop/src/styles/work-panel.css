@@ -497,6 +497,12 @@
   border-radius: 0;
   padding: 0;
   -webkit-app-region: no-drag;
+  /* These two become the window-control squares on the same 46px strip, so they
+     take the band's primary ink for the reason stated in chrome.css: the shared
+     chrome-control family paints secondary ink, which reads as a second, paler
+     weight beside the window buttons. Stated here, not as another selector in
+     that band rule, so this stays the single rule naming these two controls. */
+  color: var(--ds-text-primary);
 }
 
 

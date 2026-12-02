@@ -1055,7 +1055,9 @@ export function WorkPanel({
                 ariaLabel={t("panel.new.open")}
                 onClick={openNewWorkPanelTab}
               >
-                <IconPlus size={16} />
+                {/* 15px, matching the window controls on the same strip: the
+                    two are the same 44px square in one visual column. */}
+                <IconPlus size={15} />
               </TooltipButton>
             )}
             {headerActions}
