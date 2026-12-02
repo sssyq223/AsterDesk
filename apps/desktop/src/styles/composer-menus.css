@@ -269,7 +269,13 @@
   min-width: 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: var(--ds-bg-elevated-opaque);
+  /* The menu's own surface, not `--ds-bg-elevated-opaque`. This row is sticky, so
+   * it needs an opaque fill to mask the rows scrolling under it, but painting pure
+   * white broke the menu into three white bars separated by the tinted popover
+   * colour -- three cards inside a card. `--ds-bg-popover` is exactly the fill the
+   * menu itself uses, so the header masks the scroll without revealing its own
+   * edge. */
+  background: var(--ds-bg-popover);
   text-align: left;
   color: var(--ds-text-secondary);
   cursor: pointer;
