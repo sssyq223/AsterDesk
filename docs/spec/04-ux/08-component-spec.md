@@ -2846,8 +2846,11 @@ reasoning-level control.
 - The composer toolbar and its left/right control groups remain one
   non-wrapping row. Responsive rules query the actual `composer-stack` width,
   independently of the window, main pane, and saved content-width preference.
-  At 760px and below, gaps tighten and long model names yield before the
-  reasoning label. At 640px and below, the permission trigger becomes a 28px
+  At 760px and below, gaps tighten and the model name keeps the remaining
+  width, capped only at 46cqw/190px so a runaway catalog name cannot own
+  the row; the reasoning level yields first. Real provider-prefixed ids
+  such as `cn:deepseek-v4.1-flash` stay whole at the supported pane
+  floor. At 640px and below, the permission trigger becomes a 28px
   icon-only control and the worktree trigger leaves the rail: its label is the
   longest on the toolbar and cannot usefully ellipsize, and a bare glyph would
   promise detail the popover still has to spell out. Model and reasoning labels

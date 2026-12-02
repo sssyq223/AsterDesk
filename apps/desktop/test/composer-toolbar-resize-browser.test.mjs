@@ -84,6 +84,8 @@ const messages = [otherPath, worktreePath].map((path, index) => ({
 }));
 const longLabelProfile = { modelLabel: 'Claude Opus Long Model Name With Extended Context', thinkingLabel: '深度思考' };
 const shortLabelProfile = { modelLabel: 'GPT-6.1 Sol', thinkingLabel: '快速' };
+// A real provider-prefixed id: the narrow tiers used to clip it mid-version.
+const realIdLabelProfile = { modelLabel: 'cn:deepseek-v4.1-flash', thinkingLabel: '高' };
 const usage = { inputTokens: 42000, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const noop = () => {};
 const asyncNoop = async () => {};
@@ -116,6 +118,7 @@ function Fixture({ variant, width, layout, labelProfile = longLabelProfile }) {
   </main>;
 }
 const snapshots = [];
+const modelIdChecks = [];
 const fatal = message => { throw Error(message); };
 const query = selector => document.querySelector(selector) ?? fatal('Missing production element: ' + selector);
 const rect = element => {
@@ -253,12 +256,20 @@ async function remount(variant, width, layout, labelProfile = longLabelProfile) 
     await render('send', 390, layout, shortLabelProfile);
     inspect('send', 390, 'narrow-collapse', layout, shortLabelProfile);
   }
+  for (const layout of layouts) {
+    for (const width of [402, 410, 450, 560, 640, 760]) {
+      await remount('send', width, layout, realIdLabelProfile);
+      const modelName = query('.composer-model-thinking-model');
+      modelIdChecks.push({ width, layout, text: modelName.textContent,
+        client: modelName.clientWidth, scroll: modelName.scrollWidth });
+    }
+  }
   if (!evidenceRequests.length || evidenceRequests.some(input => input.startupPath !== workspacePath ||
     input.touched.length !== 2 || !input.touched.some(file => file.path === worktreePath + '/src/changed.ts' && file.additions === 38))) {
     fatal('Expected realistic successful-write requests at the isolated external API boundary');
   }
   await act(async () => app.unmount());
-  document.getElementById('results').textContent = JSON.stringify({ snapshots, requests: evidenceRequests.length });
+  document.getElementById('results').textContent = JSON.stringify({ snapshots, modelIdChecks, requests: evidenceRequests.length });
 })().catch(error => {
   document.getElementById('results').textContent = JSON.stringify({ error: String(error), snapshots });
 });
@@ -294,6 +305,13 @@ async function remount(variant, width, layout, labelProfile = longLabelProfile) 
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
     assert.equal(result.error, undefined, JSON.stringify(result));
     t.diagnostic(`${result.snapshots.length} layout checkpoints; ${result.requests} isolated workspace-evidence requests`);
+    await t.test("provider-prefixed model ids keep their version suffix", () => {
+      assert.ok(result.modelIdChecks.length, "the real-id pass must execute");
+      // 402/410 are the real composer floors; the id must survive them whole.
+      const clipped = result.modelIdChecks.filter(item => item.scroll > item.client + 1);
+      assert.deepEqual(clipped, [], `real model ids must not ellipsize above the supported floor: ${JSON.stringify(result.modelIdChecks)}`);
+      assert.ok(result.modelIdChecks.some(item => item.width === 450), "the narrow tier must be covered");
+    });
     for (const layout of layouts) {
       for (const variant of variants) {
         await t.test(`${layout}/${variant}`, () => {

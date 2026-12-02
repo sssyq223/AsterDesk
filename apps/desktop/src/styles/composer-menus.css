@@ -588,30 +588,34 @@
 /* Query the composer itself: its preferred content band can be narrower than
  * the main pane even in a wide window. Compact labels before the rail crowds. */
 @container composer-stack (max-width: 760px) {
-  .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
+  .composer-toolbar { flex-wrap: nowrap; gap: 10px; }
   .composer-toolbar .composer-left,
   .composer-toolbar .composer-right { flex-wrap: nowrap; gap: 4px; }
   /* Attachments grow above the editor, never split the rail. Labels may
    * ellipsize, but permission/model/context/send stay on one row. */
+  /* The left group is glyphs and short labels that never usefully ellipsize,
+   * so it keeps its content width and the model name absorbs the squeeze.
+   * The 10px rail gap keeps the groups apart once the auto margin collapses. */
+  .composer-toolbar .composer-left { flex: 0 0 auto; }
   .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-model { max-width: min(34vw, 150px); }
-  .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
-
-  .composer-toolbar .composer-model-thinking {
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-
   .composer-toolbar .composer-model-thinking-chip {
     width: auto;
     min-width: 28px;
     max-width: 100%;
     gap: 4px !important;
   }
+  .composer-toolbar .composer-model-thinking-level {
+    max-width: 48px;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
 
+  /* A fixed pixel/cqw cap clipped names the rail still had room for. The
+   * model name gets the whole non-reserved band and only ellipsizes once the
+   * 28px controls have taken their share; the cap below just stops a runaway
+   * catalog name from owning the row. */
   .composer-toolbar .composer-model-thinking-model {
-    max-width: clamp(44px, 15cqw, 90px);
+    max-width: min(46cqw, 190px);
   }
 
   .composer-toolbar .context-inspector-trigger {

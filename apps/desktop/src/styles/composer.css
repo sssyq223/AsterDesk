@@ -1679,10 +1679,9 @@
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
   .composer-toolbar .composer-permission { min-width: 0; max-width: 116px; }
   .composer-toolbar .composer-permission .mode-chip { max-width: 116px; padding-inline: 7px !important; }
-  .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-model { max-width: min(34cqw, 150px); }
-  .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
+
+  /* The model-name sizing lives in the matching tier of `composer-menus.css`;
+   * a second copy here silently won the cascade and re-clipped the name. */
 
   .composer-toolbar .context-inspector-ring-value {
     display: inline-flex;

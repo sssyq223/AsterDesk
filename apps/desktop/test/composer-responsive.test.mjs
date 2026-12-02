@@ -78,7 +78,7 @@ test("toolbar stays on one row and compacts labels using its actual composer wid
     assert.doesNotMatch(blocks, /overflow:\s*hidden|max-width:\s*(?:48|52|58)%/);
   }
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-chip\s*\{[^}]*width: auto;/);
-  assert.match(styles, /@container composer-stack \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
+  assert.match(styles, /@container composer-stack \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{[^}]*width: auto;\s*min-width: 28px;/);
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-level\s*\{[^}]*flex: 0 0 auto;/);
   assert.match(styles, /@container composer-stack \(max-width: 400px\)[\s\S]*?\.composer-model-thinking-level,[\s\S]*?display:\s*none;/);
   assert.doesNotMatch(styles, /composer-model-thinking-icon/);

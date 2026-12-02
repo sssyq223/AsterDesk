@@ -21,10 +21,27 @@ test("narrow composer keeps the action rail on one line when attachments add hei
     block,
     /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ flex-wrap: nowrap;/,
   );
-  assert.match(block, /\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%; min-width: 0;/);
-  assert.match(block, /\.composer-toolbar \.composer-model-thinking-level \{ max-width: 48px;/);
+  assert.match(block, /\.composer-toolbar \.composer-left \{ flex: 0 0 auto;/);
+  assert.match(block, /\.composer-toolbar \.composer-model-thinking-chip \{[^}]*width: auto;\s*min-width: 28px;/);
+  assert.match(block, /\.composer-toolbar \.composer-model-thinking-level \{[^}]*max-width: 48px;/);
   assert.match(composer, /<ComposerToolbar/);
   assert.match(composer, /<ComposerImageAttachments/);
+});
+
+/** The model-name cap must leave room for real provider-prefixed ids such as
+ * `cn:deepseek-v4.1-flash`, which a 90px cap clipped at a 640px composer. */
+test("the narrow model-name cap follows the composer width instead of a stub", () => {
+  const block = narrowBlock(css);
+  const cap = block.match(/composer-model-thinking-model \{\s*max-width:\s*min\((\d+)cqw,\s*(\d+)px\);/);
+  assert.ok(cap, "the narrow model name must cap on a cqw share, not a fixed stub");
+  const [, share, ceiling] = cap.map(Number);
+  assert.equal(share, 46);
+  assert.equal(ceiling, 190);
+  for (const width of [450, 640, 760]) {
+    const resolved = Math.min((width * share) / 100, ceiling);
+    assert.ok(resolved >= 160, `model name only gets ${resolved}px at a ${width}px composer`);
+  }
+  assert.doesNotMatch(block, /max-width:\s*clamp\(44px, 15cqw, 90px\)/);
 });
 
 test("the compact tiers collapse labels without flattening action groups", () => {
