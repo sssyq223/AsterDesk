@@ -2296,7 +2296,7 @@ export function Sidebar({
             ariaLabel={t("search.placeholder")}
             onClick={() => { closeMenus(false); onOpenSearch(); }}
           >
-            <IconSearch size={14} aria-hidden />
+            <IconSearch size={15} aria-hidden />
           </TooltipButton>
           <NotificationCenter onBeforeOpen={() => closeMenus(false)} />
           <TooltipButton
@@ -2312,7 +2312,7 @@ export function Sidebar({
             data-nav="toggle-sidebar"
             onClick={onToggleSidebar}
           >
-            <IconSidebar size={14} />
+            <IconSidebar size={15} />
           </TooltipButton>
         </div>
       </div>
@@ -2553,7 +2553,7 @@ export function Sidebar({
                 });
               }}
             >
-              {document.documentElement.dataset.theme === "light" ? <IconMoon size={15} aria-hidden /> : <IconSun size={15} aria-hidden />}
+              {document.documentElement.dataset.theme === "light" ? <IconMoon size={14} aria-hidden /> : <IconSun size={14} aria-hidden />}
             </TooltipButton>
           </div>
         </div>
