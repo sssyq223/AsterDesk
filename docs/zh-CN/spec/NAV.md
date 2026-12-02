@@ -45,6 +45,7 @@
 - [18-line-anchored-edit-contract.md](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract)
 - [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol)
 - [20-speech.md](/zh-CN/spec/03-runtime/20-speech)
+- [21-task-progress.md](/zh-CN/spec/03-runtime/21-task-progress)
 - [compaction-presentation.md](/zh-CN/spec/03-runtime/compaction-presentation)
 
 ## 4. 用户体验

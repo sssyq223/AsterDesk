@@ -1,6 +1,6 @@
 import type { UiMessage } from "@asterdesk/shared";
 
-const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
+export const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 
 /** A null value adds turn spacing without a date label. Never guess a page's predecessor. */
 export function conversationTimeBreaks(messages: readonly UiMessage[]): ReadonlyMap<string, string | null> {

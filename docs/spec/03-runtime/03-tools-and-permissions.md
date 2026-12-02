@@ -8,7 +8,7 @@
 | Topic | Decision |
 |---|---|
 | Default mode | Agent |
-| Agent tools | Safe: Read / Glob / Grep / Write / Edit / Bash; Fast: Read / ReadContext / Glob / Grep / Write / PatchEdit / Bash + registered plugin tools |
+| Agent tools | Safe: Read / Glob / Grep / Write / Edit / Bash / UpdateProgress; Fast: Read / ReadContext / Glob / Grep / Write / PatchEdit / Bash / UpdateProgress + registered plugin tools |
 | Plan tools | Read / Glob / Grep / BrowserPreview / Bash / SubmitPlan + plugin tools that declare plan-safe actions |
 | Goal tools | Read / Glob / Grep / BrowserPreview / Bash / SubmitGoal + plugin tools that declare plan-safe actions |
 | Plan and Goal hard deny | Write / Edit / plugin tools without `planSafeActions` / unknown tools / the other kind's submit tool |
@@ -40,6 +40,7 @@ Let the agent get things done, but stay under control by default.
 | `PatchEdit` | high | Fast-profile structured replace/insert/delete changes lowered atomically to the same host `Edit` contract |
 | `Bash` | high | Execute commands |
 | `asktool` | low | Ask one or more user questions and return the submitted answers as tool output |
+| `UpdateProgress` | low | Agent-only stage snapshots, persisted with tool history; [contract](21-task-progress.md) |
 
 > Names may be fine-tuned during implementation, but semantics stay consistent.
 

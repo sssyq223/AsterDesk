@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  memoryManager: en.memoryManager,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Lokaler AI-Codierungspartner",
@@ -251,6 +252,26 @@ export const de = {
     bashTaskActionRunning: {"wait": "Warten auf Befehlsergebnis", "status": "Befehlsstatus wird abgefragt", "stop": "Befehl wird gestoppt"},
     processAction: {"start": "Hintergrundprozess gestartet", "status": "Prozessstatus abgefragt", "logs": "Prozessprotokolle gelesen", "stop": "Prozessstopp angefordert", "list": "Hintergrundprozesse aufgelistet"},
     processActionRunning: {"start": "Hintergrundprozess wird gestartet", "status": "Prozessstatus wird abgefragt", "logs": "Prozessprotokolle werden gelesen", "stop": "Prozess wird gestoppt", "list": "Hintergrundprozesse werden aufgelistet"},
+    taskProgress: {
+      updated: "Aufgabenfortschritt aktualisiert ×{{count}}",
+      label: "Aufgabenfortschritt",
+      stages: "Aufgabenschritte",
+      count: "{{completed}}/{{total}}",
+      completedCount: "{{completed}} von {{total}} Schritten abgeschlossen",
+      pin: "Aufgabenschritte anheften",
+      unpin: "Aufgabenschritte lösen",
+      active: "In Bearbeitung",
+      blocked: "Blockiert",
+      completed: "Abgeschlossen",
+      cancelled: "Abgebrochen",
+      interrupted: "Unterbrochen",
+      stopped: "Gestoppt",
+      error: "Nach einem Fehler gestoppt",
+      readOnly: "Schreibgeschützt",
+      pending: "Ausstehend",
+      in_progress: "In Bearbeitung",
+      awaiting: "Wartet auf deine Antwort",
+    },
     composerChanges: {
       incomplete: "Einige Zeilenzahlen fehlen",
       external: "Außerhalb des Arbeitsbereichs",
@@ -681,6 +702,7 @@ export const de = {
     "toolBatchCompleted": "Werkzeuge aufgerufen",
     "processingSteps": "{{count}} Schritt",
     "processingSteps_other": "{{count}} Schritte",
+    "subagentNoFileChanges": "Keine Dateiänderungen erfasst",
     "collapseDetails": "Details ausblenden",
     "subagentTaskExpand": "Mehr anzeigen",
     "subagentTaskCollapse": "Weniger anzeigen",

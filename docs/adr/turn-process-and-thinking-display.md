@@ -20,7 +20,15 @@ their original order inside the process. A trailing assistant text stays
 visible while streaming; if a later tool or thinking block follows, that text
 belongs to the process. There is no semantic final-answer marker in UiMessage,
 so the renderer does not guess intent from the wording. User/system messages
-and compaction dividers retain their existing turn boundaries.
+retain their existing turn boundaries. A completed compaction anchored to a
+user message immediately followed by an assistant turn, or to the terminal tail
+of the preceding turn followed by a user message and assistant turn, is inserted
+at the start of that next assistant process. The row belongs to the turn triggered
+by that user message and follows its duration disclosure. If no next assistant
+turn exists, a terminal completed row remains standalone after its anchor. A
+completed compaction anchored within a turn stays at its chronological position;
+live marks also remain in their anchored process. This changes presentation only,
+not checkpoint boundaries or persisted anchors.
 
 Detailed mode does not wrap a process: thinking, tools and intermediate
 assistant text stay in transcript order beside the answer. Compact mode starts

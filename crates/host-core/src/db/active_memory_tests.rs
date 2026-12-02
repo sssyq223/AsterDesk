@@ -506,6 +506,62 @@ fn memory_management_paginates_and_filters_without_live_sessions() {
 }
 
 #[test]
+fn memory_management_filters_daily_records_by_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("pi.sqlite"));
+    for (day, title) in [("2026-10-13", "Older day"), ("2026-11-26", "Newer day")] {
+        let key = daily_memory_key(None, Some(day)).unwrap();
+        db.memory_save(
+            None,
+            "daily",
+            &key,
+            title,
+            "Daily content",
+            "fact",
+            "agent:pilot",
+            None,
+            false,
+        )
+        .unwrap();
+    }
+    db.memory_save(
+        None,
+        "global",
+        "",
+        "Long term",
+        "Global content",
+        "fact",
+        "agent:pilot",
+        None,
+        false,
+    )
+    .unwrap();
+    let newer = db.memory_manage(&json!({"date":"2026-11-26"})).unwrap();
+    assert_eq!(newer["total"], 1);
+    assert_eq!(newer["memories"][0]["title"], "Newer day");
+    // The date axis works on its own, without an explicit daily scope.
+    let older = db
+        .memory_manage(&json!({"scope":"daily","date":"2026-10-13"}))
+        .unwrap();
+    assert_eq!(older["total"], 1);
+    assert_eq!(older["memories"][0]["title"], "Older day");
+    // A date never pulls non-daily records into a daily answer.
+    assert_eq!(
+        db.memory_manage(&json!({"date":"2026-11-26"})).unwrap()["memories"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(db.memory_manage(&json!({"date":"2026-02-30"})).is_err());
+    assert_eq!(
+        db.memory_manage(&json!({"date":"2026-11-26","offset":1}))
+            .unwrap()["total"],
+        1
+    );
+}
+
+#[test]
 fn memory_management_v22_migration_preserves_pending_and_confirmed_origins() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pi.sqlite");

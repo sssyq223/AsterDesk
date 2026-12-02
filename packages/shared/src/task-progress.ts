@@ -1,0 +1,145 @@
+import type { UiMessage } from "./types/messages.js";
+
+export const TASK_PROGRESS_TOOL_NAME = "UpdateProgress";
+export type TaskProgressStepStatus = "pending" | "in_progress" | "completed" | "blocked";
+export type TaskProgressStatus = "active" | "blocked" | "completed" | "cancelled";
+export type TaskProgressStep = { id: string; label: string; status: TaskProgressStepStatus };
+export type TaskProgressSnapshot = {
+  kind: "task_progress";
+  version: 1;
+  taskId: string;
+  title: string;
+  status: TaskProgressStatus;
+  steps: TaskProgressStep[];
+  reason?: string;
+  updatedAt: string;
+};
+
+const stepStatuses = new Set<string>(["pending", "in_progress", "completed", "blocked"]);
+const taskStatuses = new Set<string>(["active", "blocked", "completed", "cancelled"]);
+const updateKeys = new Set(["taskId", "title", "steps", "status", "reason", "newTask"]);
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function text(value: unknown, name: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new Error(`${name} must be non-empty text of at most ${max} characters.`);
+  }
+  return value.trim();
+}
+function readSteps(value: unknown): TaskProgressStep[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 16) {
+    throw new Error("Progress requires between 1 and 16 stages.");
+  }
+  const seen = new Set<string>();
+  const steps = value.map((entry: unknown): TaskProgressStep => {
+    if (!record(entry) || typeof entry.status !== "string" || !stepStatuses.has(entry.status)) {
+      throw new Error("Invalid stage status.");
+    }
+    const id = text(entry.id, "Stage ID", 100);
+    if (seen.has(id)) throw new Error("Stage IDs must be unique.");
+    seen.add(id);
+    return { id, label: text(entry.label, "Stage label", 200), status: entry.status as TaskProgressStepStatus };
+  });
+  if (steps.filter((step) => step.status === "in_progress").length > 1) {
+    throw new Error("Only one stage can be in progress.");
+  }
+  return steps;
+}
+function validateState(snapshot: TaskProgressSnapshot): TaskProgressSnapshot {
+  const blocked = snapshot.steps.some((step) => step.status === "blocked");
+  if (snapshot.status === "completed" && snapshot.steps.some((step) => step.status !== "completed")) {
+    throw new Error("Complete every stage before completing the task.");
+  }
+  if ((snapshot.status === "blocked" || snapshot.status === "cancelled") && !snapshot.reason) {
+    throw new Error("A blocked or cancelled task requires a reason.");
+  }
+  if (snapshot.status === "active" && blocked) {
+    throw new Error("A blocked stage requires blocked task status.");
+  }
+  return snapshot;
+}
+
+/** Parse only versioned, validated tool snapshots. Never trust arbitrary transcript text. */
+export function parseTaskProgressSnapshot(value: unknown): TaskProgressSnapshot | null {
+  try {
+    const data: unknown = typeof value === "string" ? JSON.parse(value) : value;
+    if (!record(data) || data.kind !== "task_progress" || data.version !== 1
+      || typeof data.status !== "string" || !taskStatuses.has(data.status)
+      || typeof data.updatedAt !== "string" || !Number.isFinite(Date.parse(data.updatedAt))) return null;
+    return validateState({
+      kind: "task_progress", version: 1,
+      taskId: text(data.taskId, "Task ID", 100), title: text(data.title, "Title", 200),
+      status: data.status as TaskProgressStatus, steps: readSteps(data.steps),
+      ...(data.reason === undefined ? {} : { reason: text(data.reason, "Reason", 1000) }),
+      updatedAt: data.updatedAt,
+    });
+  } catch {
+    return null;
+  }
+}
+/** Parse every validated progress snapshot in a successful tool result, preserving receipt order. */
+export function parseTaskProgressSnapshots(value: unknown): TaskProgressSnapshot[] {
+  if (!record(value)) {
+    const snapshot = parseTaskProgressSnapshot(value);
+    return snapshot ? [snapshot] : [];
+  }
+  const details = parseTaskProgressSnapshot(value.details);
+  if (details) return [details];
+  const direct = parseTaskProgressSnapshot(value);
+  if (direct) return [direct];
+  if (!Array.isArray(value.content)) return [];
+  return value.content.flatMap((part): TaskProgressSnapshot[] =>
+    record(part) && part.type === "text" ? parseTaskProgressSnapshots(part.text) : []);
+}
+
+/** Fold ordered, successfully persisted tool results; calls and failed/partial results are not state. */
+export function latestTaskProgress(messages: readonly UiMessage[]): TaskProgressSnapshot | null {
+  let latest: TaskProgressSnapshot | null = null;
+  for (const message of messages) {
+    if (message.role !== "tool" || message.toolName !== TASK_PROGRESS_TOOL_NAME
+      || message.toolStatus !== "success" || message.isError || message.parentToolCallId
+      || message.status === "error" || message.status === "aborted" || message.status === "streaming") continue;
+    const snapshot = parseTaskProgressSnapshots(message.toolResult).at(-1);
+    if (snapshot) latest = snapshot;
+  }
+  return latest;
+}
+
+/** Apply one atomic full-stage update, preserving task identity through retries and later user turns. */
+export function applyTaskProgressUpdate(
+  previous: TaskProgressSnapshot | null,
+  input: unknown,
+  context: { taskId: string; updatedAt: string },
+): TaskProgressSnapshot {
+  if (!record(input) || Object.keys(input).some((key) => !updateKeys.has(key))) {
+    throw new Error("Invalid task progress update.");
+  }
+  if (input.newTask !== undefined && typeof input.newTask !== "boolean") {
+    throw new Error("newTask must be a boolean.");
+  }
+  const suppliedId = input.taskId === undefined ? undefined : text(input.taskId, "Task ID", 100);
+  if (suppliedId && suppliedId !== previous?.taskId) throw new Error("Stale or unknown task ID; resume the current task.");
+  const unfinished = previous && previous.status !== "completed" && previous.status !== "cancelled";
+  const startNew = !previous || input.newTask === true || (!unfinished && !suppliedId);
+  if (!startNew && !unfinished) throw new Error("A finished task cannot be reopened; create a new task.");
+  if (input.newTask === true && suppliedId) throw new Error("Do not supply an old task ID when starting a new task.");
+  if (input.newTask === true && unfinished && (typeof input.reason !== "string" || !input.reason.trim())) {
+    throw new Error("Explain why a new independent task replaces unfinished progress.");
+  }
+  const base = startNew ? null : previous;
+  const taskId = text(base?.taskId ?? context.taskId, "Task ID", 100);
+  const title = input.title === undefined && base ? base.title : text(input.title, "Title", 200);
+  const steps = input.steps === undefined && base ? base.steps.map((step) => ({ ...step })) : readSteps(input.steps);
+  const status = input.status ?? base?.status ?? "active";
+  if (typeof status !== "string" || !taskStatuses.has(status)) throw new Error("Invalid task status.");
+  const reason = input.reason === undefined
+    ? (base && status === base.status ? base.reason : undefined)
+    : text(input.reason, "Reason", 1000);
+  if (!Number.isFinite(Date.parse(context.updatedAt))) throw new Error("Invalid progress timestamp.");
+  return validateState({
+    kind: "task_progress", version: 1, taskId, title,
+    status: status as TaskProgressStatus, steps,
+    ...(reason === undefined ? {} : { reason }), updatedAt: context.updatedAt,
+  });
+}

@@ -2177,6 +2177,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "ViewImage",
       "asktool",
       "Skill",
+      "UpdateProgress",
       "new_context",
       "ToolSearch",
     ]);
@@ -5519,6 +5520,63 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
+  it.each(["stop", "aborted"] as const)("measures %s response throughput through the provider stream and resets between requests", async (stopReason) => {
+    const events: AgentEventEnvelope[] = [];
+    const streams = [createAssistantMessageEventStream(), createAssistantMessageEventStream()];
+    const requestResolvers: Array<() => void> = [];
+    const startResolvers: Array<() => void> = [];
+    const requested = streams.map(() => new Promise<void>((resolve) => requestResolvers.push(resolve)));
+    const started = streams.map(() => new Promise<void>((resolve) => startResolvers.push(resolve)));
+    let requestIndex = 0;
+    let startIndex = 0;
+    const runtime = createRuntime({ onEvent: (value) => {
+      const envelope = value as AgentEventEnvelope;
+      events.push(envelope);
+      if (envelope.event.type === "message_start" && envelope.event.message.role === "assistant") {
+        startResolvers[startIndex++]!();
+      }
+    } });
+    const providerStream = vi.spyOn(runtime["models"], "streamSimple").mockImplementation(() => {
+      const index = requestIndex++;
+      requestResolvers[index]!();
+      return streams[index]!;
+    });
+    const clock = vi.spyOn(Date, "now");
+    try {
+      for (const index of [0, 1]) {
+        const requestAt = 1_000 + index * 20_000;
+        clock.mockReturnValue(requestAt);
+        const run = runtime.prompt("Measure this response", `speed-user-${index}`);
+        await requested[index];
+        // Provider setup takes five seconds; only the following two seconds
+        // belong to generation, and the next request starts a fresh clock.
+        clock.mockReturnValue(requestAt + 5_000);
+        const partial = assistantMessage({ content: [] }) as AssistantMessage;
+        streams[index]!.push({ type: "start", partial });
+        await started[index];
+        clock.mockReturnValue(requestAt + 7_000);
+        const reply = assistantMessage({ content: [{ type: "text", text: "A measured response" }], stopReason }) as AssistantMessage;
+        reply.usage = { ...reply.usage, output: stopReason === "stop" ? 200 : 0 };
+        if (stopReason === "stop") {
+          streams[index]!.push({ type: "done", reason: "stop", message: reply });
+        } else {
+          streams[index]!.push({ type: "error", reason: "aborted", error: reply });
+        }
+        streams[index]!.end();
+        await run;
+        const terminal = events.filter((envelope) => envelope.event.type === "message_end" && envelope.event.message.role === "assistant").at(-1)?.event;
+        expect(terminal?.type).toBe("message_end");
+        if (terminal?.type !== "message_end") throw new Error("Missing terminal assistant message");
+        expect(terminal.message.responseDurationMs).toBe(2_000);
+        expect(terminal.message.usage?.outputTokens).toBe(stopReason === "stop" ? 200 : 0);
+        if (stopReason === "aborted") expect(terminal.message.responseOutputTokens).toBeGreaterThan(0);
+      }
+    } finally {
+      await runtime.dispose();
+      providerStream.mockRestore();
+      clock.mockRestore();
+    }
+  });
   it("keeps timing and an output estimate when a streamed answer is aborted", async () => {
     const onEvent = vi.fn();
     const runtime = createRuntime({ onEvent });
@@ -8021,7 +8079,7 @@ describe("DesktopAgentRuntime subagents", () => {
       const child = subagentRuns.calls[0];
       const names = child.tools.map((tool: { name: string }) => tool.name);
       expect(child.systemPrompt).toContain("CUSTOM_CHILD_PERSONA");
-      expect(child.systemPrompt).toContain((runtime as any).behaviorPrompt(effective));
+      expect(child.systemPrompt).toContain(effective === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
       expect(child.systemPrompt).not.toContain("Collaboration:");
       expect(child.systemPrompt).not.toContain("Collaboration tool-call cadence");
       expect(child.systemPrompt).toContain("Plan and Goal remain read-only");

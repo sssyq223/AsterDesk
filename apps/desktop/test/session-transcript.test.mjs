@@ -294,6 +294,50 @@ test("an older page prepends ahead of the live window without overlap", () => {
   );
 });
 
+test("a stale live row from a distant page region never prepends the durable page", () => {
+  // Regression: a warm in-memory session held one old user row (plus its time
+  // marker) from a region far older than the bounded page head. It is not a
+  // predecessor of the page, so merging it painted one extra row that the
+  // authoritative commit then removed, shifting the transcript on switch.
+  const stale = at("stale", "2026-12-01T02:50:42.039Z", { role: "user" });
+  const durable = [
+    at("head", "2026-12-02T07:15:02.127Z", { role: "user" }),
+    at("h1", "2026-12-02T07:15:20.000Z"),
+    at("h2", "2026-12-02T07:15:41.000Z", { role: "user" }),
+  ];
+  const merged = mergeLiveSessionMessages(durable, [stale, ...durable]);
+  assert.deepEqual(merged.map((row) => row.id), ["head", "h1", "h2"]);
+  assert.equal(merged.length, durable.length);
+});
+
+test("live rows adjacent to the durable page head still prepend it", () => {
+  const durable = [
+    at("head", "2026-12-02T07:15:02.127Z", { role: "user" }),
+    at("h1", "2026-12-02T07:15:20.000Z"),
+  ];
+  // Same conversational run as the page head: kept in front.
+  const adjacent = [
+    at("prev-0", "2026-12-02T06:40:00.000Z", { role: "user" }),
+    at("prev-1", "2026-12-02T06:41:30.000Z"),
+  ];
+  assert.deepEqual(
+    mergeLiveSessionMessages(durable, [...adjacent, ...durable]).map((row) => row.id),
+    ["prev-0", "prev-1", "head", "h1"],
+  );
+  // Past the divider gap the row belongs to another run, not to this page.
+  const beyondDivider = at("prev-far", "2026-12-02T00:00:00.000Z", { role: "user" });
+  assert.deepEqual(
+    mergeLiveSessionMessages(durable, [beyondDivider, ...adjacent.filter((row) => row.id === "prev-1"), ...durable])
+      .map((row) => row.id),
+    ["prev-1", "head", "h1"],
+  );
+  // The same holds when a previous merge left the distant row after the page.
+  assert.deepEqual(
+    mergeLiveSessionMessages(durable, [...durable, beyondDivider]).map((row) => row.id),
+    ["head", "h1"],
+  );
+});
+
 test("a durable-only new user row stays ahead of a live streaming tail (D317)", () => {
   const live = [
     at("keep", "2026-09-05T00:00:01.000Z"),

@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>单行进度卡预览</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+      background: #f6f7fb;
+      color: #252932;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(129, 143, 255, .16), transparent 34%),
+        linear-gradient(180deg, #eef1fb 0%, #f8f9fc 42%, #f5f6fa 100%);
+    }
+
+    .page {
+      width: min(900px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 44px 0 56px;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: #68728a;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      color: #20242d;
+      font-size: clamp(24px, 4vw, 36px);
+      letter-spacing: -.04em;
+    }
+
+    .intro {
+      max-width: 660px;
+      margin: 12px 0 32px;
+      color: #6c7486;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .demo-shell {
+      overflow: hidden;
+      border: 1px solid rgba(125, 135, 169, .22);
+      border-radius: 26px;
+      background: rgba(255, 255, 255, .86);
+      box-shadow: 0 24px 70px rgba(61, 71, 113, .16), 0 2px 6px rgba(50, 59, 91, .06);
+      backdrop-filter: blur(18px);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 44px;
+      padding: 0 22px;
+      color: #7c8495;
+      font-size: 12px;
+      border-bottom: 1px solid #edf0f5;
+    }
+
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #aeb7c8; }
+    .crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .crumb strong { color: #4e576a; font-weight: 650; }
+
+    .workspace {
+      display: grid;
+      gap: 18px;
+      padding: 24px 28px 28px;
+      background: #fbfcfe;
+    }
+
+    .conversation {
+      min-height: 128px;
+      padding: 2px 4px;
+      color: #a1a8b7;
+      font-size: 13px;
+    }
+
+    .assistant-line {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: fit-content;
+      max-width: 100%;
+      padding: 10px 13px;
+      color: #626d80;
+      background: #f1f3f8;
+      border: 1px solid #e6e9f0;
+      border-radius: 13px;
+    }
+
+    .spark { color: #7c86ff; font-size: 14px; }
+
+    .summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      gap: 4px;
+    }
+
+    .progress-card {
+      display: flex;
+      flex: 0 1 auto;
+      align-items: center;
+      min-width: 0;
+      max-width: 100%;
+      height: 50px;
+      padding: 0 4px 0 12px;
+      border: 1px solid #dfe4f1;
+      border-radius: 15px;
+      background: #fff;
+      box-shadow: 0 8px 20px rgba(75, 88, 132, .08);
+    }
+
+    .changes-summary {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 7px;
+      padding-left: 4px;
+      color: #606a7d;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .changes-summary .add { color: #14945c; }
+    .changes-summary .del { color: #db555a; }
+
+    .progress-icon {
+      display: grid;
+      flex: 0 0 auto;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      margin-right: 10px;
+      border: 1.5px solid #808aff;
+      border-radius: 8px;
+      color: #6c77f4;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .progress-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      color: #343a49;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -.01em;
+      line-height: 1;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .progress-meta {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      margin-left: 6px;
+      color: #5f68e8;
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .count {
+      color: #5f68e8;
+      font-variant-numeric: tabular-nums;
+    }
+
+
+    .composer {
+      display: flex;
+      align-items: center;
+      min-height: 88px;
+      padding: 16px 18px;
+      border: 1px solid #e4e7ee;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 8px 18px rgba(72, 81, 113, .05);
+    }
+
+    .placeholder { color: #a5acb9; font-size: 13px; }
+
+    .bottom-note {
+      margin-top: 16px;
+      color: #8790a3;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .variants {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .variant {
+      padding: 16px;
+      border: 1px solid rgba(125, 135, 169, .2);
+      border-radius: 16px;
+      background: rgba(255, 255, 255, .68);
+    }
+
+    .variant-label {
+      display: block;
+      margin-bottom: 11px;
+      color: #7a8498;
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .mini-card {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      height: 42px;
+      padding: 0 11px;
+      border: 1px solid #e2e6f0;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .mini-card .progress-icon { width: 20px; height: 20px; margin-right: 8px; border-radius: 6px; font-size: 10px; }
+    .mini-card .progress-title { font-size: 12px; }
+    .mini-card .progress-meta { gap: 7px; margin-left: 8px; font-size: 10px; }
+    .mini-card .status { font-size: 0; }
+    .mini-card .status::before { width: 6px; height: 6px; }
+    .mini-card .chevron { margin-left: 6px; font-size: 13px; }
+
+    @media (max-width: 620px) {
+      .page { width: min(100% - 24px, 900px); padding-top: 28px; }
+      .workspace { padding: 18px 16px 20px; }
+      .topbar { padding: 0 16px; }
+      .progress-card { padding-inline: 12px; }
+      .progress-meta { gap: 7px; margin-left: 9px; }
+      .status { font-size: 0; }
+      .status::before { width: 7px; height: 7px; }
+      .chevron { margin-left: 6px; }
+      .variants { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <p class="eyebrow">Task progress / single line</p>
+    <h1>单行进度卡</h1>
+    <p class="intro">进度卡与文件摘要按内容占宽，中间只留 4px。标题尽量显示，空间不足时才省略；右侧固定保留完成数，常规“进行中”不显示。</p>
+
+    <section class="demo-shell" aria-label="单行进度卡界面预览">
+      <div class="topbar">
+        <span class="dot"></span>
+        <span class="crumb">正在运行命令 · <strong>cd D:\AsterDesk-worktrees\shell-pane-contrast</strong> · pnpm build:js</span>
+      </div>
+      <div class="workspace">
+        <div class="conversation">
+          <div class="assistant-line"><span class="spark">✦</span><span>我会先核对当前样式与构建结果，再给出最小改动。</span></div>
+        </div>
+
+        <div class="summary-row">
+          <div class="progress-card" title="加 shellColor 设置字段与 race-safe 持久化回执">
+            <div class="progress-icon">↻</div>
+            <div class="progress-title">加 shellColor 设置字段与 race-safe 持久化回执</div>
+            <div class="progress-meta"><span class="count">1/6</span></div>
+          </div>
+          <div class="changes-summary"><span>5 个文件已更改</span><span class="add">+83</span><span class="del">−19</span></div>
+        </div>
+
+        <div class="composer"><span class="placeholder">输入 / 使用命令 · @ 引用文件</span></div>
+      </div>
+    </section>
+
+    <div class="variants">
+      <div class="variant">
+        <span class="variant-label">长标题</span>
+        <div class="mini-card" title="调整进度卡标题布局与持久化状态的显示策略">
+          <div class="progress-icon">↻</div>
+          <div class="progress-title">调整进度卡标题布局与持久化状态的显示策略</div>
+          <div class="progress-meta"><span class="count">1/6</span></div>
+        </div>
+      </div>
+      <div class="variant">
+        <span class="variant-label">窄宽度</span>
+        <div class="mini-card" title="在窄宽度下保持标题单行并保留关键状态">
+          <div class="progress-icon">↻</div>
+          <div class="progress-title">在窄宽度下保持标题单行并保留关键状态</div>
+          <div class="progress-meta"><span class="count">1/6</span></div>
+        </div>
+      </div>
+    </div>
+
+    <p class="bottom-note">悬停标题可查看全文；仅隐藏常规“进行中”，中断、阻塞、失败等状态仍会显示，方便识别需要处理的情况。</p>
+  </main>
+</body>
+</html>

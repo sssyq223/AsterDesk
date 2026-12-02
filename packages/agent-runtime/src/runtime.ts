@@ -1,6 +1,9 @@
 import { CompactionPresentation } from "./compaction-presentation.js";
+import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
+import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
 import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
+  behaviorPrompt,
   commandShellGuidance,
   commandShellToolDescription,
   fileLocationGuidance,
@@ -933,6 +936,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   IMAGE_GENERATION_TOOL_NAME,
   VIEW_IMAGE_TOOL_NAME,
   ASK_TOOL_NAME,
+  TASK_PROGRESS_TOOL_NAME,
   // The slash menu answers a user-invoked `/skill-id` with an instruction to
   // call `Skill { id }` on the first turn (ADR 0219), and a capability the
   // model has to go looking for is one it will not use. Registration keeps its
@@ -2364,7 +2368,7 @@ export class DesktopAgentRuntime {
           "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
           "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
           "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
-          this.behaviorPrompt(this.behaviorMode),
+          behaviorPrompt(this.behaviorMode),
           ...(this.behaviorMode === "fast"
             ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
             : []),
@@ -2667,19 +2671,14 @@ export class DesktopAgentRuntime {
         ...(resumablePrompt ? [resumablePrompt] : []),
       ].join("\n\n"),
     );
-    this.composedSystemPrompt = composed;
-    return composed;
+    this.composedSystemPrompt = withTaskProgressContext(composed, this.fullEntries, currentTools.has(TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction);
+    return this.composedSystemPrompt;
   }
 
-  /**
-   * The resumable list changes when a delegation settles, so the prompt the
-   * parent reads on its next turn reflects it. Recomposing is only worth it
-   * when subagents exist at all, and only while the live prompt is still the
-   * one this runtime composed: a transient variant (the delegation nudge) owns
-   * it otherwise, and the next turn recomposes anyway.
-   */
+  /** Refresh resumable delegations and task progress at safe boundaries. A
+   * transient recovery nudge owns its exact prompt until its cleanup runs. */
   private refreshResumablePrompt(): void {
-    if (!this.allowSubagents || this.subagents.length === 0) return;
+    if (!this.toolCatalog.has(TASK_PROGRESS_TOOL_NAME) && (!this.allowSubagents || this.subagents.length === 0)) return;
     if (!this.agent) return;
     if (this.composedSystemPrompt === undefined) return;
     if (this.agent.state.systemPrompt !== this.composedSystemPrompt) {
@@ -2692,7 +2691,7 @@ export class DesktopAgentRuntime {
     this.agent.state.systemPrompt = this.composeSystemPrompt();
   }
 
-  /** Apply a resumable-list refresh that a transient prompt variant deferred. */
+  /** Apply a resume-context refresh that a transient prompt variant deferred. */
   private applyPendingResumablePrompt(): void {
     if (!this.resumablePromptStale) return;
     this.resumablePromptStale = false;
@@ -4246,7 +4245,7 @@ export class DesktopAgentRuntime {
               Array.isArray(def.planSafeActions) &&
               def.planSafeActions.length > 0,
           );
-    const pluginTools: AgentTool[] = visiblePluginTools.map((def) => {
+    const pluginTools: AgentTool[] = visiblePluginTools.filter(def => def.name !== TASK_PROGRESS_TOOL_NAME).map((def) => {
       // Plan/Goal modes annotate the description so the model knows which
       // actions it may actually call.
       const baseDescription =
@@ -4310,6 +4309,7 @@ export class DesktopAgentRuntime {
       askTool,
       ...pluginTools,
       ...skillTools,
+      ...(this.mode === "agent" && bashScope === "root" ? [buildTaskProgressTool(() => this.fullEntries, () => this.mode === "agent" && !this.disposed && !this.runCancelled, () => this.transcriptHistory, () => this.activeCompaction)] : []),
       ...(this.mode === "agent" ? [viewImageTool] : []),
       ...(this.mode === "agent" ? [imageTool] : []),
       ...(this.mode === "agent" && this.approvedGoalExecutionId
@@ -4318,7 +4318,7 @@ export class DesktopAgentRuntime {
       ...modeTools,
       ...subagentTools,
       ...contextTools,
-      ...extensionTools,
+      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME),
     ];
   }
 
@@ -4520,13 +4520,6 @@ export class DesktopAgentRuntime {
   }
 
 
-  /** Shared execution strategy, without the parent's user-facing cadence. */
-  private behaviorPrompt(mode: AgentBehaviorMode): string {
-    const boundaries = "Use only the tools actually available and only within the task's scope. This profile never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Keep operations serial per path. Plan and Goal remain read-only contract stages.";
-    return mode === "fast"
-      ? "Fast behavior profile: bound exploration to the relevant symbols, dependencies, and tests; stop searching once there is enough evidence to act. Move directly from locating the relevant code to one coherent implementation. Batch independent reads and searches with a reasonable context budget; this is guidance, not a hard call-count or failure budget. Use ReadContext when available for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit when available for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Broaden verification only for affected dependencies, material risk, or failures; do not repeat a full survey or review without new evidence. Report checks skipped or failures honestly. " + boundaries
-      : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range when available, reread after every successful structural change, and stop after the configured mutation recovery limit. Run relevant verification and report failures or skipped checks honestly. " + boundaries;
-  }
 
   /** Effective tool profile for one delegate. Explicit safe/fast overrides
    * the parent; old definitions omit the field and inherit it. */
@@ -4740,7 +4733,7 @@ export class DesktopAgentRuntime {
     const tools = new Set(
       this.resolvedSubagentToolNames(definition, researchOnly),
     );
-    const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
+    const blocks: string[] = [behaviorPrompt(this.subagentBehaviorMode(definition))];
     if (researchOnly) blocks.push(PLAN_RESEARCH_SUBAGENT_GUIDANCE);
     const search = searchToolGuidance(tools);
     if (search) blocks.push(search);
@@ -7563,6 +7556,7 @@ export class DesktopAgentRuntime {
     turn: PrepareNextTurnContext,
     _signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
+    this.refreshResumablePrompt();
     // A background summary is preparation while it is running. Once its result
     // is ready, the next boundary installs it atomically so durable context
     // does not grow past the model window while a finished summary sits idle.
@@ -7857,6 +7851,7 @@ export class DesktopAgentRuntime {
     usage?: Usage,
     details?: unknown,
   ): ContextCompactionRecord {
+    const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
       id: randomUUID(),
       summary,
@@ -7866,7 +7861,8 @@ export class DesktopAgentRuntime {
       ...(usage ? { usage } : {}),
       retainedTail: preparation.retainedTail,
       details: {
-        ...this.checkpointDetailsWithGeneration(details),
+        ...checkpointDetailsWithGeneration(details, this.activeCompaction),
+        ...(taskProgress ? { taskProgress } : {}),
         ...(this.compactionPresentation.current ? { presentation: {
           id: this.compactionPresentation.current.id,
           throughMessageId: this.compactionPresentation.current.throughMessageId,
@@ -7879,26 +7875,6 @@ export class DesktopAgentRuntime {
     };
   }
 
-
-  /**
-   * Stamp the checkpoint with its generation so the context inspector can show
-   * how many times a session has been compacted. A non-object `details` value
-   * is nested rather than dropped: it belongs to whoever produced it.
-   */
-  private checkpointDetailsWithGeneration(details: unknown): Record<string, unknown> {
-    const base =
-      details && typeof details === "object" && !Array.isArray(details)
-        ? (details as Record<string, unknown>)
-        : details === undefined
-          ? {}
-          : { value: details };
-    return {
-      ...base,
-      generation: this.activeCompaction
-        ? checkpointGeneration(this.activeCompaction.details) + 1
-        : 1,
-    };
-  }
 
   private createFallbackCheckpoint(
     preparation: ShapedPreparation,
@@ -8160,10 +8136,12 @@ export class DesktopAgentRuntime {
     );
     const occupancyKnown = typeof occupancyBefore === "number" &&
       Number.isFinite(occupancyBefore) && occupancyBefore >= 0;
+    const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     checkpoint = {
       ...checkpoint,
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+        ...(taskProgress ? { taskProgress } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
         ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
           ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
@@ -8203,6 +8181,7 @@ export class DesktopAgentRuntime {
 
     this.compactionPresentation.complete();
     this.activeCompaction = checkpoint;
+    this.refreshResumablePrompt();
     this.instructionReview.forgetVisible();
     // Hold the occupancy the composer was already showing. `awaiting` means the
     // working set was just replaced, so the new ledger is small and the next
@@ -8793,6 +8772,7 @@ export class DesktopAgentRuntime {
         break;
       case "message_start": {
         if (event.message.role === "assistant") {
+          this.streamStartedAt = Date.now();
           this.clearAgentActivity();
           const content = assistantContent((event.message as any).content);
           const recoveryAssistant =
@@ -9832,8 +9812,8 @@ export class DesktopAgentRuntime {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
     await this.refreshActiveMemory();
-    // Refresh even when memory settings and directory did not change.
-    if (this.assistantTimeAwareness) this.agent.state.systemPrompt = this.composeSystemPrompt();
+    // Refresh time and unfinished task progress at each new user prompt.
+    this.agent.state.systemPrompt = this.composeSystemPrompt();
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }

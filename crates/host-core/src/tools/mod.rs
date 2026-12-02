@@ -485,8 +485,26 @@ pub struct OutputBudget {
     pub direction: Direction,
 }
 
-/// Read / Glob / Grep. 128KB fits a 2000-line window of typical source; 4000
-/// lines is the explicit ceiling so a default window is not also the max.
+/// Read and ReadContext. Deliberately smaller than `BUDGET_SEARCH`.
+///
+/// A Read result is re-fetchable: advancing `offset` returns the next window of
+/// the same file, so a tight ceiling costs one cheap round trip. A Grep result
+/// is not re-fetchable that way — narrowing the pattern is a different query —
+/// so Grep keeps the larger budget. Measured across 92 local sessions (70,753
+/// Read calls): 98.2% of reads return under 16KB, the median is 2.3KB, and only
+/// 0.27% exceed 48KB, so ordinary source does not start paginating because of
+/// this. What it removes is the 48–128KB tail that let one call spend 14% of a
+/// 256K window.
+pub const BUDGET_READ: OutputBudget = OutputBudget {
+    max_bytes: 48 * 1024,
+    max_lines: 4000,
+    direction: Direction::Head,
+};
+
+/// Glob and Grep. 128KB fits a 2000-line window of typical source; 4000 lines
+/// is the explicit ceiling so a default window is not also the max. Grep keeps
+/// the larger budget because its result cannot be re-fetched by advancing an
+/// offset; Read uses the tighter `BUDGET_READ`.
 pub const BUDGET_SEARCH: OutputBudget = OutputBudget {
     max_bytes: 128 * 1024,
     max_lines: 4000,
@@ -1281,7 +1299,7 @@ fn tool_read(
         limit,
         MAX_LINE_CHARS,
         CLIPPED_LINE_PREVIEW_CHARS,
-        BUDGET_SEARCH.max_bytes,
+        BUDGET_READ.max_bytes,
     );
     hashline::record_read(
         hashline,
@@ -1300,7 +1318,7 @@ fn tool_read(
     if window.budget_capped {
         notes.push(format!(
             "stopped at the {}KB result budget",
-            BUDGET_SEARCH.max_bytes / 1024
+            BUDGET_READ.max_bytes / 1024
         ));
     }
     if window.has_more {
@@ -1313,10 +1331,9 @@ fn tool_read(
     }
     if window.clipped_lines > 0 {
         notes.push(format!(
-            "{} line(s) longer than {MAX_LINE_CHARS} characters were cut to their first \
-             {CLIPPED_LINE_PREVIEW_CHARS} characters; Grep such a line, or project its \
-             fields with a script",
-            window.clipped_lines
+            "{} line(s) over {} bytes were cut to their first {CLIPPED_LINE_PREVIEW_CHARS} \
+             characters; grep such a line, or project its fields with a script",
+            window.clipped_lines, window.line_bytes
         ));
     }
 
@@ -1330,6 +1347,7 @@ fn tool_read(
         "lineCount": window.line_count,
         "totalLines": total_line_count,
         "fileBytes": meta.len(),
+        "lineBytes": window.line_bytes,
     });
     if !notes.is_empty() {
         out["notice"] = json!(notes.join("; "));
@@ -1868,11 +1886,7 @@ fn tool_grep(
                         truncated = true;
                         break 'files;
                     }
-                    hits.push(json!({
-                        "path": shown,
-                        "line": line_no,
-                        "text": line.text,
-                    }));
+                    hits.push(grep_hit(&shown, line_no, &line.text, line.clipped));
                 }
                 // One hit settles it; no reason to read the rest of the file.
                 "filesWithMatches" => break,
@@ -1908,6 +1922,17 @@ fn tool_grep(
         ),
         hashline,
     ))
+}
+
+/// One Grep match. `clipped` marks a hit whose text was cut at
+/// `MAX_LINE_CHARS`: the model never saw the tail, so the line must not become
+/// an Edit anchor either.
+fn grep_hit(path: &str, line: usize, text: &str, clipped: bool) -> Value {
+    let mut hit = json!({ "path": path, "line": line, "text": text });
+    if clipped {
+        hit["clipped"] = json!(true);
+    }
+    hit
 }
 
 pub(super) fn grep_output(
@@ -1973,6 +1998,12 @@ fn mint_grep_tags(
                         continue;
                     };
                     let line = hit.get("line").and_then(|v| v.as_u64());
+                    // A clipped hit was only partially displayed, so it stays
+                    // outside the Edit provenance set: anchoring on it would
+                    // rewrite a line whose tail the model never saw.
+                    if hit.get("clipped").and_then(Value::as_bool) == Some(true) {
+                        continue;
+                    }
                     let entry = per_file
                         .entry(path.to_string())
                         .or_insert_with(|| Some(Vec::new()));
@@ -2855,7 +2886,7 @@ pub fn builtin_tool_defs() -> Value {
             "description": format!(
                 "Read a window of an existing regular text file inside the workspace or the session scratch directory. \
                  Read never accepts a directory; activate and use Glob when a directory must be listed or the file name is uncertain. \
-                 Returns at most {} lines ({}KB) starting at `offset`; a line longer than {} characters is cut to its first {} characters and marked `[line cut: ...]`. \
+                 Returns at most {} lines ({}KB) starting at `offset`; a line over {} characters, or over {} bytes of the window, is cut to its first {} characters and marked `[line cut: ...]`; `lineBytes` reports that allowance. \
                  `content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. \
                  `totalLines` is always reported so you know the file scale upfront. \
                  `truncated` is true only when this window was cut short (budget or a clipped line), not merely because the file continues. \
@@ -2863,8 +2894,9 @@ pub fn builtin_tool_defs() -> Value {
                  For files beyond the default window, Grep to locate the target, then Read the range with offset/limit. \
                  Prefer this over `cat`/`sed`/`head` in Bash.",
                 DEFAULT_READ_LINES,
-                BUDGET_SEARCH.max_bytes / 1024,
+                BUDGET_READ.max_bytes / 1024,
                 MAX_LINE_CHARS,
+                BUDGET_READ.max_bytes / hashline::READ_LINE_SHARE,
                 CLIPPED_LINE_PREVIEW_CHARS
             ),
             "risk": "low",
@@ -2873,7 +2905,7 @@ pub fn builtin_tool_defs() -> Value {
                 "properties": {
                     "path": { "type": "string", "description": "Existing regular file only, never a directory; workspace-relative or absolute inside the scratch directory" },
                     "offset": { "type": "integer", "description": "0-based line to start at (default 0)", "minimum": 0 },
-                    "limit": { "type": "integer", "description": format!("Lines to read (default {}, max {})", DEFAULT_READ_LINES, BUDGET_SEARCH.max_lines), "minimum": 1 }
+                    "limit": { "type": "integer", "description": format!("Lines to read (default {}, max {})", DEFAULT_READ_LINES, BUDGET_READ.max_lines), "minimum": 1 }
                 },
                 "required": ["path"]
             }
@@ -3383,7 +3415,7 @@ mod tests {
         assert!(result.content["notice"]
             .as_str()
             .unwrap()
-            .contains(&format!("longer than {MAX_LINE_CHARS} characters")));
+            .contains("over 3072 bytes were cut"));
         assert_eq!(result.content["truncated"].as_bool(), Some(true));
     }
 
@@ -3424,12 +3456,290 @@ mod tests {
         );
         let notice = result.content["notice"].as_str().unwrap();
         assert!(
-            notice.contains("5 line(s) longer than"),
+            notice.contains("5 line(s) over"),
             "notice counts the clipped records: {notice:?}"
         );
         assert!(
             notice.contains("project its fields with a script"),
             "notice names the cheaper route: {notice:?}"
+        );
+    }
+
+    /// The middle of the distribution is what actually ate the window: records
+    /// between 2KB and 12KB sat under the 16KB per-line cap, so they passed
+    /// through whole and a handful of them spent the entire budget.
+    #[tokio::test]
+    async fn read_clips_middling_record_lines_instead_of_passing_them_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut body = String::new();
+        for width in [9_000usize, 5_000, 7_500, 11_000, 2_500, 3_000] {
+            body.push_str(&format!("{}\n", "m".repeat(width)));
+        }
+        for seq in 0..30 {
+            body.push_str(&format!("tail {seq}\n"));
+        }
+        std::fs::write(dir.path().join("records.log"), &body).unwrap();
+
+        let result = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "records.log" }),
+            5_000,
+        )
+        .await;
+        assert!(result.ok, "read failed: {:?}", result.content);
+
+        let allowance = BUDGET_READ.max_bytes / 16;
+        assert_eq!(
+            result.content["lineBytes"].as_u64(),
+            Some(allowance as u64),
+            "the window reports the allowance it rendered with"
+        );
+        let payload = result.content["content"].as_str().unwrap();
+        assert!(
+            payload.len() <= BUDGET_READ.max_bytes,
+            "the window stays inside the Read budget: {} bytes",
+            payload.len()
+        );
+        // Six records of 2.5-11KB used to arrive intact and cost ~38KB. Clipped
+        // to their allowance they leave room for the rest of the file in one
+        // call, which is the whole point of a per-line share.
+        assert!(
+            payload.len() < 6 * allowance + 4 * 1024,
+            "middling records are capped at their share: {} bytes",
+            payload.len()
+        );
+        assert!(
+            payload.ends_with("tail 29") || result.content["truncated"].as_bool() == Some(true),
+            "small lines behind the records still get through"
+        );
+        let notice = result.content["notice"].as_str().unwrap();
+        assert!(
+            notice.contains(&format!("4 line(s) over {allowance} bytes were cut")),
+            "notice counts the middling records: {notice:?}"
+        );
+    }
+
+    /// The tight budget must not start paginating ordinary source. A file of
+    /// 900 lines at ~40 characters is ~36KB, and it has to arrive in one call
+    /// with nothing clipped.
+    #[tokio::test]
+    async fn read_keeps_an_ordinary_source_file_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let body: String = (1..=800)
+            .map(|n| format!("    let field_number_{n} = compute_something({n});\n"))
+            .collect();
+        assert!(
+            body.len() < BUDGET_READ.max_bytes,
+            "fixture: {}",
+            body.len()
+        );
+        std::fs::write(dir.path().join("source.rs"), &body).unwrap();
+
+        let result = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "source.rs" }),
+            5_000,
+        )
+        .await;
+        assert!(result.ok, "read failed: {:?}", result.content);
+        assert_eq!(result.content["lineCount"].as_u64(), Some(800));
+        assert_eq!(result.content["truncated"].as_bool(), Some(false));
+        let notice = result.content["notice"].as_str().unwrap();
+        assert!(
+            !notice.contains("were cut"),
+            "ordinary source is never clipped: {notice:?}"
+        );
+        assert!(notice.contains("end of file"), "{notice:?}");
+    }
+
+    /// The per-line allowance is a byte allowance, so the cut has to land on a
+    /// character boundary even when every character is multi-byte.
+    #[tokio::test]
+    async fn read_cuts_a_wide_character_line_on_a_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!("{}\n", "中".repeat(4_000));
+        std::fs::write(dir.path().join("wide.txt"), &body).unwrap();
+
+        let result = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "wide.txt" }),
+            5_000,
+        )
+        .await;
+        assert!(result.ok, "read failed: {:?}", result.content);
+        let payload = result.content["content"].as_str().unwrap();
+        let line = payload.lines().nth(1).expect("one rendered line");
+        let allowance = BUDGET_READ.max_bytes / 16;
+        assert!(
+            line.len() <= allowance,
+            "wide line stays inside its byte allowance: {} > {allowance}",
+            line.len()
+        );
+        assert!(
+            line.ends_with("[line cut: 4000 chars / 12000 bytes]"),
+            "the marker reports the real size: {line:?}"
+        );
+        let (preview, marker) = line
+            .split_once('…')
+            .expect("a clipped line carries the cut marker");
+        assert!(
+            marker.contains("[line cut: 4000 chars / 12000 bytes]"),
+            "the marker reports the real size: {line:?}"
+        );
+        assert!(
+            preview.chars().skip(2).all(|c| c == '中'),
+            "preview is whole characters, not a torn byte sequence: {preview:?}"
+        );
+    }
+
+    /// One byte of slack decides whether a line is clipped, and the allowance
+    /// includes the rendered `N:` prefix.
+    #[tokio::test]
+    async fn read_clips_only_past_the_per_line_allowance() {
+        let dir = tempfile::tempdir().unwrap();
+        let allowance = BUDGET_READ.max_bytes / 16;
+        // Line 1 renders as `1:<body>`, so the prefix costs two bytes.
+        std::fs::write(
+            dir.path().join("exact.txt"),
+            format!("{}\n", "e".repeat(allowance - 2)),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("over.txt"),
+            format!("{}\n", "o".repeat(allowance - 1)),
+        )
+        .unwrap();
+
+        let exact = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "exact.txt" }),
+            5_000,
+        )
+        .await;
+        assert!(exact.ok, "read failed: {:?}", exact.content);
+        assert_eq!(exact.content["truncated"].as_bool(), Some(false));
+        assert!(!exact.content["notice"]
+            .as_str()
+            .unwrap()
+            .contains("were cut"));
+
+        let over = execute_tool(
+            Some(dir.path()),
+            None,
+            "Read",
+            &serde_json::json!({ "path": "over.txt" }),
+            5_000,
+        )
+        .await;
+        assert!(over.ok, "read failed: {:?}", over.content);
+        assert!(over.content["notice"]
+            .as_str()
+            .unwrap()
+            .contains("1 line(s) over"));
+    }
+
+    /// A Grep hit that was clipped at the character cap was only partially
+    /// displayed, so it must not become an Edit anchor while its neighbours do.
+    #[tokio::test]
+    async fn grep_withholds_a_clipped_hit_from_edit_provenance() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!(
+            "needle alpha\nneedle beta\nneedle {}\n",
+            "z".repeat(MAX_LINE_CHARS * 2)
+        );
+        std::fs::write(dir.path().join("hits.txt"), &body).unwrap();
+
+        let store = HashlineStore::new();
+        let grep = execute_tool_with_path_access(
+            Some(dir.path()),
+            None,
+            "Grep",
+            &serde_json::json!({ "pattern": "needle" }),
+            ToolExecutionOptions {
+                timeout_ms: Some(5_000),
+                bash_options: None,
+                allow_external_paths: false,
+                hashline: Some(HashlineContext {
+                    session_id: "s",
+                    store: &store,
+                }),
+            },
+        )
+        .await;
+        assert!(grep.ok, "grep failed: {:?}", grep.content);
+        let matches = grep.content["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 3, "the long hit is still reported");
+        assert!(
+            matches[0].get("clipped").is_none() && matches[1].get("clipped").is_none(),
+            "short hits carry no clipped flag: {matches:?}"
+        );
+        assert_eq!(matches[2]["clipped"], serde_json::json!(true));
+        assert_eq!(
+            matches[2]["text"].as_str().unwrap().chars().count(),
+            MAX_LINE_CHARS,
+            "the long hit is clipped"
+        );
+
+        let tag = grep.content["tags"]["hits.txt"].as_str().unwrap();
+        let anchor = |line: usize| {
+            serde_json::json!({
+                "path": "hits.txt",
+                "tag": tag,
+                "ops": format!("PUT {line}.={line}:\n+replaced\n"),
+            })
+        };
+
+        let unseen = execute_tool_with_path_access(
+            Some(dir.path()),
+            None,
+            "Edit",
+            &anchor(3),
+            ToolExecutionOptions {
+                timeout_ms: Some(5_000),
+                bash_options: None,
+                allow_external_paths: false,
+                hashline: Some(HashlineContext {
+                    session_id: "s",
+                    store: &store,
+                }),
+            },
+        )
+        .await;
+        assert_eq!(
+            unseen.error_code.as_deref(),
+            Some("EDIT_LINES_UNSEEN"),
+            "a clipped hit is not an anchor: {:?}",
+            unseen.content
+        );
+
+        let shown = execute_tool_with_path_access(
+            Some(dir.path()),
+            None,
+            "Edit",
+            &anchor(1),
+            ToolExecutionOptions {
+                timeout_ms: Some(5_000),
+                bash_options: None,
+                allow_external_paths: false,
+                hashline: Some(HashlineContext {
+                    session_id: "s",
+                    store: &store,
+                }),
+            },
+        )
+        .await;
+        assert!(
+            shown.ok,
+            "a fully shown hit still edits: {:?}",
+            shown.content
         );
     }
 

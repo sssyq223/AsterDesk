@@ -1,0 +1,134 @@
+.composer-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 12px 4px;
+}
+.composer-progress-row:has(> .task-progress-card + .composer-changes-summary) { justify-content: space-between; }
+.composer-progress-row:empty { display: none; }
+.task-progress-card { position: relative; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.task-progress-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  /* Balance the visible glyph inset while preserving the capsule height. */
+  padding: 3px 4px 5px 12px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+.task-progress-trigger > svg { flex: none; }
+/* The row keeps the current position visible; only the small count breathes while running. */
+.task-progress-current { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-progress-count {
+  flex: none;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.task-progress-count[data-running="true"] { animation: task-progress-count-breathe 2.4s ease-in-out infinite; }
+.task-progress-trigger:hover,
+.task-progress-trigger[aria-expanded="true"] { background: var(--ds-bg-hover); }
+.task-progress-trigger:focus-visible,
+.task-progress-stages:focus-visible,
+.task-progress-history > summary:focus-visible { outline: 2px solid color-mix(in oklab, var(--ds-accent) 80%, transparent); outline-offset: 2px; }
+.task-progress-popover {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 41;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 48px), calc(100cqi - 24px));
+  max-height: min(560px, 65dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md, 12px);
+  background: var(--ds-bg-popover, var(--ds-bg-elevated-opaque, var(--surface)));
+  color: var(--ds-text-primary);
+  box-shadow: inset 0 0 0 1px var(--ds-border-popover), var(--ds-shadow-popover);
+  font-size: var(--text-base);
+  transform: translateX(-50%);
+  animation: task-progress-reveal var(--motion-duration-normal) var(--motion-ease-out);
+}
+.task-progress-popover[hidden] { display: none; }
+.task-progress-heading { display: flex; align-items: flex-start; gap: 6px; }
+.task-progress-heading > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--font-weight-medium); }
+.task-progress-stages { list-style: none; margin: 6px 0; padding: 2px; }
+.task-progress-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 4px 0; color: var(--ds-text-primary); }
+.task-progress-step > svg { flex: none; margin-top: 2px; color: var(--ds-text-secondary); }
+.task-progress-step-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-progress-step-state { flex: 0 0 auto; max-width: 35%; font-size: var(--text-xs-plus); text-align: end; overflow-wrap: anywhere; color: var(--ds-text-secondary); }
+.task-progress-step.is-in_progress .task-progress-step-label { font-weight: var(--font-weight-medium); }
+.task-progress-step.is-blocked > svg { color: var(--ds-warning); }
+.task-progress-activity { display: grid; flex: none; grid-template-columns: repeat(2, 4px); gap: 2px; place-content: center; width: 18px; height: 22px; color: var(--ds-text-primary); }
+.task-progress-activity i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: task-progress-dot 1.4s ease-in-out infinite; }
+.task-progress-activity i:nth-child(2) { animation-delay: -1.05s; }
+.task-progress-activity i:nth-child(3) { animation-delay: -.35s; }
+.task-progress-activity i:nth-child(4) { animation-delay: -.7s; }
+.task-progress-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--ds-border-default); color: var(--ds-text-secondary); font-size: var(--text-xs-plus); }
+.task-progress-reason { margin: 8px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ds-text-secondary); }
+
+/* Keep both summaries content-sized; only the task title shrinks when the row is tight. */
+.composer-progress-row:has(> .composer-changes-summary) > .task-progress-card { flex: 0 1 auto; }
+.composer-progress-row > .composer-changes-summary.is-compact { flex: 0 1 auto; max-width: 100%; min-width: 0; margin: 0; }
+.composer-progress-row > .composer-changes-summary:only-child { flex: 0 1 auto; max-width: 100%; margin-inline: auto; }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-header { min-width: 0; padding-inline: 0; justify-content: flex-end; }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { flex: 0 1 auto; min-width: 0; gap: 6px; padding-inline: 4px; font-size: var(--text-base); }
+.composer-progress-row .composer-changes-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-progress-row .composer-changes-totals { flex: 0 1 auto; min-width: 0; }
+.composer-progress-row .composer-changes-incomplete { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-progress-row > .composer-changes-summary.is-compact .composer-changes-popover { left: auto; right: 0; max-width: min(calc(100vw - 48px), calc(100cqi - 24px)); transform: translateY(4px); }
+.composer-progress-row > .composer-changes-summary.is-compact:hover .composer-changes-popover,
+.composer-progress-row > .composer-changes-summary.is-compact:focus-within .composer-changes-popover { transform: translateY(0); }
+.composer-progress-row > .composer-changes-summary.is-compact:only-child .composer-changes-popover { left: 50%; right: auto; transform: translate(-50%, 4px); }
+.composer-progress-row > .composer-changes-summary.is-compact:only-child:hover .composer-changes-popover,
+.composer-progress-row > .composer-changes-summary.is-compact:only-child:focus-within .composer-changes-popover { transform: translate(-50%, 0); }
+.composer-progress-row:has(> .composer-changes-summary) .task-progress-popover { left: 0; transform: none; animation-name: task-progress-reveal-start; }
+
+.task-progress-history { box-sizing: border-box; width: fit-content; min-width: 0; max-width: 100%; margin: 10px 0; border: 0; border-radius: var(--radius-md, 12px); background: var(--ds-bg-elevated-opaque, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ds-text-primary, var(--text)) 9%, transparent); color: var(--ds-text-primary); font-size: var(--text-base); }
+.task-progress-history > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: var(--radius-md, 12px); cursor: pointer; list-style: none; transition: background-color var(--motion-duration-fast) var(--motion-ease-out); }
+.task-progress-history > summary::-webkit-details-marker { display: none; }
+.task-progress-history > summary:hover { background: var(--ds-bg-hover); }
+.task-progress-history > summary > svg,
+.task-progress-history > summary > span:not(.task-progress-history-title) { flex: none; }
+.task-progress-history-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-progress-history[open] { width: 480px; max-width: 100%; }
+.task-progress-history[open] > summary { border-bottom: 1px solid var(--ds-border-default); border-radius: var(--radius-md, 12px) var(--radius-md, 12px) 0 0; }
+.task-progress-history .task-progress-stages { margin: 0; padding: 6px 12px; animation: task-progress-history-reveal var(--motion-duration-normal) var(--motion-ease-out); }
+.task-progress-history .task-progress-reason { margin: 0; padding: 0 12px 10px; }
+
+@keyframes task-progress-count-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .52; } }
+@keyframes task-progress-dot { 0%, 100% { opacity: .2; } 30% { opacity: 1; } }
+@keyframes task-progress-reveal { from { opacity: 0; transform: translate(-50%, -2px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes task-progress-reveal-start { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes task-progress-history-reveal { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .task-progress-trigger, .task-progress-history > summary { transition: none; }
+  .task-progress-count[data-running="true"], .task-progress-popover, .task-progress-history .task-progress-stages, .task-progress-activity i { animation: none; }
+  .task-progress-activity i { opacity: .8; }
+}
+@container composer-stack (max-width: 480px) {
+  .composer-progress-row { gap: 4px; padding-inline: 4px; }
+  .composer-progress-row > .composer-changes-summary.is-compact { flex: 0 0 auto; max-width: 100%; }
+  .composer-progress-row .composer-changes-heading { gap: 4px; }
+  .task-progress-trigger { gap: 4px; padding-inline: 2px; }
+  .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }
+  .task-progress-popover { max-width: min(calc(100vw - 32px), calc(100cqi - 8px)); }
+}

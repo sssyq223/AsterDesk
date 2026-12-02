@@ -66,6 +66,7 @@ import { useComposerModelMenu } from "../features/chat/composer/hooks/useCompose
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
 import { ComposerChangesSummary } from "../features/chat/composer/ComposerChangesSummary";
+import { ComposerProgressRow } from "../features/chat/task-progress/ComposerProgressRow";
 import { GoalStatusBar } from "./GoalStatusBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
@@ -555,7 +556,6 @@ export function Composer({
     return () => ro.disconnect();
   }, [variant, activeSessionId]);
 
-
   return (
     <div
       ref={dockRef}
@@ -563,7 +563,7 @@ export function Composer({
       data-composer-dock={variant}
     >
       <div className="composer-stack">
-        <ComposerChangesSummary compact />
+        <ComposerProgressRow changes={<ComposerChangesSummary compact />} />
         <GoalStatusBar />
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar

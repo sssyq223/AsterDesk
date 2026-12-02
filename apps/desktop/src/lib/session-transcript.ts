@@ -1,4 +1,5 @@
 import type { AgentEvent, MessageAttachment, UiMessage } from "@asterdesk/shared";
+import { CONVERSATION_GAP_MS } from "./conversation-time-breaks.ts";
 
 type OptimisticFileReference = {
   path: string;
@@ -294,21 +295,48 @@ export function mergeLiveSessionMessages(
     merged.push(message);
   };
 
+  // Keep only live rows that chain onto the durable page head. A renderer that
+  // stayed on the session holds the page's predecessors, but a stale row from a
+  // distant region of the same session is not one of them: splicing it in front
+  // of the bounded page painted one extra row plus its time marker that the
+  // authoritative commit then removed. Adjacency uses the divider gap, so a
+  // genuine run stays whole and unknown timestamps keep the legacy behaviour.
+  // Rows past the break belong to no page here, so they join neither side.
+  const unjoined = new Set<string>();
   if (firstSharedLive > 0) {
-    for (const message of liveNormalized.slice(0, firstSharedLive)) {
-      if (!durableIds.has(message.id)) push(message);
+    const adjacent: UiMessage[] = [];
+    let boundaryAt = Date.parse(durable[0]?.createdAt ?? "");
+    for (let index = firstSharedLive - 1; index >= 0; index -= 1) {
+      const message = liveNormalized[index];
+      const at = Date.parse(message.createdAt ?? "");
+      if (Number.isFinite(boundaryAt) && Number.isFinite(at) &&
+          boundaryAt - at > CONVERSATION_GAP_MS) {
+        for (const older of liveNormalized.slice(0, index + 1)) {
+          unjoined.add(older.id);
+        }
+        break;
+      }
+      if (!durableIds.has(message.id)) adjacent.push(message);
+      boundaryAt = at;
     }
+    for (const message of adjacent.reverse()) push(message);
   }
 
   // A previous append-after-page merge left older live rows after the durable
-  // window. Restore them in front when their timestamps precede the page.
+  // window. Restore them in front when their timestamps precede the page and
+  // still belong to its run; a distant row joins neither side.
   const windowStartAt = durable[0]?.createdAt;
   if (lastSharedLive >= 0 && windowStartAt) {
+    const windowStartMs = Date.parse(windowStartAt);
     for (const message of liveNormalized.slice(lastSharedLive + 1)) {
       if (durableIds.has(message.id)) continue;
-      if (message.createdAt && message.createdAt < windowStartAt) {
-        push(message);
+      if (!message.createdAt || message.createdAt >= windowStartAt) continue;
+      if (Number.isFinite(windowStartMs) &&
+          windowStartMs - Date.parse(message.createdAt) > CONVERSATION_GAP_MS) {
+        unjoined.add(message.id);
+        continue;
       }
+      push(message);
     }
   }
 
@@ -352,7 +380,8 @@ export function mergeLiveSessionMessages(
   }
 
   for (const message of liveNormalized) {
-    if (!used.has(message.id)) push(message);
+    if (used.has(message.id) || unjoined.has(message.id)) continue;
+    push(message);
   }
 
   const unchanged =

@@ -317,7 +317,6 @@ declare global {
       channels: typeof IPC;
       platform: NodeJS.Platform;
       workPanelGuestBackend?: "native" | "webview";
-      scrollDiagnosticsEnabled?: boolean;
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */
@@ -861,7 +860,21 @@ export const api = {
       entries,
     }),
   memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
-  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
+  // Partial update: only the fields a caller owns are sent. Omitted fields keep
+  // their stored value, so one surface cannot overwrite another's choice.
+  memorySettingsSet: (input: {
+    enabled?: boolean;
+    sessionIds?: string[];
+    sessionEnrollment?: { id: string; enrolled: boolean };
+    assistantEnabled?: boolean;
+    assistantCrossProjectRead?: boolean;
+  } & (
+    | { enabled: boolean }
+    | { sessionIds: string[] }
+    | { sessionEnrollment: { id: string; enrolled: boolean } }
+    | { assistantEnabled: boolean }
+    | { assistantCrossProjectRead: boolean }
+  )) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
   listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
     invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
   searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>
@@ -1382,8 +1395,6 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
-  scrollDiagnostics: () => invoke<{ enabled: boolean }>(IPC.invoke.scrollDiagnostics),
-  recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),

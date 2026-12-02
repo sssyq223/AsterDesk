@@ -1510,6 +1510,13 @@ This is what keeps the per-path edit-recovery rules of
 Selecting another project tab affects only the visible shell workspace. It
 does not dispose, abort, or re-root a runtime belonging to another session.
 
+The ordinary assistant stream records `responseDurationMs` from its
+`message_start` until its terminal response. Reset that anchor for every
+assistant stream, including tool-loop continuations and recovered attempts;
+provider setup waits and intervening tools do not count as generation time.
+Completed and aborted message events carry this existing metadata through
+transcript persistence so the context inspector can calculate tokens/second.
+
 ## 9. Abort semantics
 
 - stop model stream

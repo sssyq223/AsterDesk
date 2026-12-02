@@ -3958,18 +3958,62 @@ async fn handle_request(
         }
         "memory.settings.set" => {
             let st = state.lock().await;
-            let enabled = params
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .ok_or_else(|| rpc_err(-32602, "enabled must be boolean", "INVALID_PARAMS"))?;
-            let ids = params
-                .get("sessionIds")
-                .and_then(Value::as_array)
-                .ok_or_else(|| rpc_err(-32602, "sessionIds must be an array", "INVALID_PARAMS"))?;
-            if ids.len() > 100 {
+            // Each caller submits only the fields it owns. Absent fields keep
+            // their stored value, so a settings card cannot resurrect a pause
+            // and a dialog cannot drop another conversation's enrollment.
+            let patch_enabled =
+                match params.get("enabled") {
+                    Some(value) => Some(value.as_bool().ok_or_else(|| {
+                        rpc_err(-32602, "enabled must be boolean", "INVALID_PARAMS")
+                    })?),
+                    None => None,
+                };
+            let patch_ids = match params.get("sessionIds") {
+                Some(value) => Some(value.as_array().ok_or_else(|| {
+                    rpc_err(-32602, "sessionIds must be an array", "INVALID_PARAMS")
+                })?),
+                None => None,
+            };
+            // A conversation dialog owns one membership, not the whole list.
+            let patch_enrollment = match params.get("sessionEnrollment") {
+                Some(value) => {
+                    let invalid = || {
+                        rpc_err(
+                            -32602,
+                            "sessionEnrollment must be {id, enrolled}",
+                            "INVALID_PARAMS",
+                        )
+                    };
+                    let object = value.as_object().ok_or_else(invalid)?;
+                    let id = object
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(invalid)?;
+                    let enrolled = object
+                        .get("enrolled")
+                        .and_then(Value::as_bool)
+                        .ok_or_else(invalid)?;
+                    Some((id, enrolled))
+                }
+                None => None,
+            };
+            if patch_ids.is_some() && patch_enrollment.is_some() {
                 return Err(rpc_err(
                     -32602,
-                    "at most 100 test sessions",
+                    "provide either sessionIds or sessionEnrollment",
+                    "INVALID_PARAMS",
+                ));
+            }
+            let touches_assistant = params.get("assistantEnabled").is_some()
+                || params.get("assistantCrossProjectRead").is_some();
+            if patch_enabled.is_none()
+                && patch_ids.is_none()
+                && patch_enrollment.is_none()
+                && !touches_assistant
+            {
+                return Err(rpc_err(
+                    -32602,
+                    "no memory setting field was provided",
                     "INVALID_PARAMS",
                 ));
             }
@@ -3982,30 +4026,92 @@ async fn handle_request(
                 .and_then(|value| value.get("sessionIds"))
                 .and_then(Value::as_array);
             let mut session_ids = Vec::new();
-            for id in ids {
-                let id = id
-                    .as_str()
-                    .ok_or_else(|| rpc_err(-32602, "invalid session id", "INVALID_PARAMS"))?;
-                if !sessions::session_exists(&st.db, id)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
-                {
-                    // Deleting a session must not prevent all future settings changes.
-                    // Only prune already-authorized stale ids; reject unknown new ids.
-                    if previous_ids
-                        .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id)))
-                    {
-                        continue;
-                    }
+            if let Some(ids) = patch_ids {
+                if ids.len() > 100 {
                     return Err(rpc_err(
                         -32602,
-                        "test session does not exist",
+                        "at most 100 test sessions",
                         "INVALID_PARAMS",
                     ));
                 }
-                if !session_ids.contains(&id) {
-                    session_ids.push(id);
+                for id in ids {
+                    let id = id
+                        .as_str()
+                        .ok_or_else(|| rpc_err(-32602, "invalid session id", "INVALID_PARAMS"))?;
+                    if !sessions::session_exists(&st.db, id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    {
+                        // Deleting a session must not prevent all future settings
+                        // changes. Only prune already-authorized stale ids; reject
+                        // unknown new ids.
+                        if previous_ids
+                            .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id)))
+                        {
+                            continue;
+                        }
+                        return Err(rpc_err(
+                            -32602,
+                            "test session does not exist",
+                            "INVALID_PARAMS",
+                        ));
+                    }
+                    if !session_ids.contains(&id) {
+                        session_ids.push(id);
+                    }
+                }
+            } else if let Some((id, enrolled)) = patch_enrollment {
+                // Apply one membership change to the stored list so a second
+                // dialog cannot resurrect a conversation this one removed.
+                if let Some(values) = previous_ids {
+                    for value in values {
+                        if let Some(existing) = value.as_str() {
+                            if !session_ids.contains(&existing) {
+                                session_ids.push(existing);
+                            }
+                        }
+                    }
+                }
+                if enrolled {
+                    if !sessions::session_exists(&st.db, id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    {
+                        return Err(rpc_err(
+                            -32602,
+                            "test session does not exist",
+                            "INVALID_PARAMS",
+                        ));
+                    }
+                    if !session_ids.contains(&id) {
+                        // Same ceiling as a list replacement; re-enrolling a
+                        // member stays idempotent and removal stays unguarded.
+                        if session_ids.len() >= 100 {
+                            return Err(rpc_err(
+                                -32602,
+                                "at most 100 test sessions",
+                                "INVALID_PARAMS",
+                            ));
+                        }
+                        session_ids.push(id);
+                    }
+                } else {
+                    session_ids.retain(|existing| *existing != id);
+                }
+            } else if let Some(values) = previous_ids {
+                for value in values {
+                    if let Some(id) = value.as_str() {
+                        if !session_ids.contains(&id) {
+                            session_ids.push(id);
+                        }
+                    }
                 }
             }
+            let enabled = patch_enabled.unwrap_or_else(|| {
+                previous
+                    .as_ref()
+                    .and_then(|value| value.get("enabled"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            });
             let assistant_enabled = match params.get("assistantEnabled") {
                 Some(value) => value.as_bool().ok_or_else(|| {
                     rpc_err(-32602, "assistantEnabled must be boolean", "INVALID_PARAMS")
@@ -7141,6 +7247,199 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(repaired["sessionIds"], json!([first]));
+        // Each surface submits only the fields it owns; the host keeps the rest.
+        let ids_only = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionIds": [first]}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            ids_only["enabled"], true,
+            "enrolling keeps the stored switch"
+        );
+        let paused = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"enabled": false}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(paused["enabled"], false);
+        assert_eq!(
+            paused["sessionIds"],
+            json!([first]),
+            "pausing keeps the enrollment list"
+        );
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_err(),
+            "a request that owns no field is rejected"
+        );
+        handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"enabled": true}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        // Assistant-only patches own their field and are not rejected for
+        // omitting the shared switch.
+        let assistant_only = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"assistantEnabled": false}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(assistant_only["assistantEnabled"], false);
+        assert_eq!(assistant_only["sessionIds"], json!([first]), "ids survive");
+        handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"assistantEnabled": true}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        // A conversation dialog changes one membership, not the whole list.
+        let removed = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionEnrollment": {"id": first, "enrolled": false}}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(removed["sessionIds"], json!([]));
+        assert_eq!(removed["enabled"], true, "removal keeps the switch");
+        let readded = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionEnrollment": {"id": first, "enrolled": true}}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(readded["sessionIds"], json!([first]));
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({"sessionEnrollment": {"id": "unknown-new-pilot", "enrolled": true}}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_err(),
+            "an unknown conversation cannot be enrolled"
+        );
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({"sessionIds": [first], "sessionEnrollment": {"id": first, "enrolled": true}}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_err(),
+            "a list and a membership change cannot be mixed"
+        );
+        // The membership change obeys the same 100-session ceiling as a list
+        // replacement, while re-enrolling a member and removal stay allowed.
+        let mut capacity: Vec<String> = vec![first.to_string()];
+        capacity.extend((0..99).map(|index| format!("stale-{index}")));
+        state
+            .lock()
+            .await
+            .db
+            .set_setting(
+                "activeMemory",
+                &json!({"enabled": true, "sessionIds": capacity}),
+            )
+            .unwrap();
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({"sessionEnrollment": {"id": first, "enrolled": true}}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_ok(),
+            "re-enrolling a member at capacity stays idempotent"
+        );
+        let idempotent = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionEnrollment": {"id": first, "enrolled": true}}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(idempotent["sessionIds"].as_array().unwrap().len(), 100);
+        let trimmed = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionEnrollment": {"id": first, "enrolled": false}}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(trimmed["sessionIds"].as_array().unwrap().len(), 99);
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({"sessionEnrollment": {"id": first, "enrolled": true}}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_ok(),
+            "one free slot accepts the conversation again"
+        );
+        // A list with no free slot rejects a new enrollment.
+        let full: Vec<String> = (0..100).map(|index| format!("full-{index}")).collect();
+        state
+            .lock()
+            .await
+            .db
+            .set_setting(
+                "activeMemory",
+                &json!({"enabled": true, "sessionIds": full}),
+            )
+            .unwrap();
+        assert!(
+            handle_request(
+                state.clone(),
+                "memory.settings.set",
+                json!({"sessionEnrollment": {"id": first, "enrolled": true}}),
+                mpsc::unbounded_channel().0
+            )
+            .await
+            .is_err(),
+            "a full list cannot grow through enrollment"
+        );
+        // Restore the single-conversation state the rest of the test expects.
+        let restored = handle_request(
+            state.clone(),
+            "memory.settings.set",
+            json!({"sessionIds": [first]}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(restored["sessionIds"], json!([first]));
         assert!(handle_request(
             state.clone(),
             "memory.settings.set",

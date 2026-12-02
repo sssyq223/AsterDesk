@@ -26,13 +26,38 @@ from this display anchor. UI marks carry that actual boundary separately as
 model history. Existing checkpoints without these fields remain readable. A fork
 remaps completed display anchors, but starts with no unfinished operation.
 
-The renderer displays the start row immediately, then updates that exact row on
-failure, retry and success. It reserves one line at all widths, truncating text
-with an accessible full label. Completion enables the summary dialog. A folded
-turn still shows this row; no second compaction activity row is needed. Pending
-marks must not affect context token counts or completed generation totals.
-Late session/status snapshots cannot reopen a completed row, roll back attempts,
-or move the anchor. Message and compaction projections must paint together.
+The renderer displays the start row immediately, then updates the same logical
+row on failure, retry and success, retaining its compaction ID. Live marks
+(`phase` is running, failed or interrupted) stay inside their assistant turn.
+A live mark whose anchor is the prompt that opened its turn takes that turn's
+`parts[0]` slot, the same slot its completed form uses, so the row holds one
+position instead of standing above the duration header while it runs and moving
+inside once the checkpoint completes.
+While the turn is running, these rows remain visible with its duration disclosure
+collapsed, alongside streamed text, tools and decisions; settled turns fold their
+internal rows with that disclosure.
+
+A completed mark (no `phase`) anchored to a user message immediately followed
+by an assistant turn is inserted at `parts[0]` of that turn. A completed mark
+anchored to the last message part or last activity item of a turn moves to
+`parts[0]` of the next assistant turn, crossing the intervening user message.
+The row belongs to the turn triggered by that next user message and follows its
+duration disclosure: it is hidden while the settled process is collapsed and
+visible when expanded. If no following assistant turn is present, the completed
+row remains a standalone entry after its original anchor. Anchors in the middle
+of a turn keep their chronological position inside that turn. Live marks
+(`phase` is running, failed or interrupted) remain in the anchored turn and do
+not move. This is display-only: neither the durable checkpoint boundary nor the
+presentation anchor changes. Multiple rows retain message order, and rows sharing
+a boundary retain checkpoint order without duplication. A checkpoint the loaded
+page no longer covers stays readable above that page in checkpoint order instead
+of disappearing; loading older pages restores its exact slot. The row reserves
+one line at all widths and truncates text with an accessible full label.
+Completion enables the summary dialog; no second compaction activity row is
+needed. Pending marks must not affect context token counts or completed
+generation totals. Late session/status snapshots cannot reopen a completed row,
+roll back attempts, or move the anchor. Message and compaction projections must
+paint together.
 
 Validation: `node scripts/e2e-compaction-presentation.mjs` uses the real event
 store, transcript tree, scroll hook, CSS and Electron with a fresh temporary

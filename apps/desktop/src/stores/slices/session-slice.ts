@@ -366,12 +366,18 @@ export function createSessionSlice({
 
     prefetchSession: async (id) => {
       if (!id || runtime.sessionTranscriptCache.has(id)) return;
-      await runtime.loadSessionDetail(id, {
+      const detail = await runtime.loadSessionDetail(id, {
         conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
         toolContentLimit: 4096,
         foldedToolDetails: true,
       });
+      // A warm pane reveals from these cached rows alone, so the checkpoint this
+      // transcript belongs to has to be published before the click, not after
+      // the detail round-trip that follows it. Otherwise the reveal paints the
+      // messages and the compaction rows drop in one frame later, pushing every
+      // visible row up by their height.
+      rememberSessionCompactions(id, detail.session);
     },
 
     selectSession: async (id, opts) => {

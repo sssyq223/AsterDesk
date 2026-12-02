@@ -255,6 +255,11 @@ export function createSessionCoordination({
       ...(session.messageStart !== undefined ? { contentLimited: true } : {}),
     };
     runtime.cacheSessionTranscript(summary.id, messages, historyWindow);
+    // Publish the checkpoint before the activating commit exposes the rows. The
+    // marks must already be in state when the transcript is revealed, or the
+    // compaction rows drop in one frame after the reveal and push every
+    // painted row up by their height.
+    rememberSessionCompactions(summary.id, session);
     set((current) => {
       const commit = commitForkedSessionState(current, summary, {
         activate: options.activate,
@@ -294,7 +299,6 @@ export function createSessionCoordination({
         navIndex: commit.navIndex,
       };
     });
-    rememberSessionCompactions(summary.id, session);
     void get().restorePendingPlan(summary.id);
   }
 

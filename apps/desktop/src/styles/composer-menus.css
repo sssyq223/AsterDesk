@@ -62,9 +62,9 @@
   overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-lg);
-  background: var(--ds-bg-elevated-opaque);
-  box-shadow: var(--ds-shadow-dialog);
-  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-popover);
+  box-shadow: var(--ds-shadow-popover);
+  border: 1px solid var(--ds-border-popover);
   color: var(--ds-text-primary);
   opacity: 0;
   pointer-events: none;
@@ -83,9 +83,9 @@
   overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-lg);
-  background: var(--ds-bg-elevated-opaque);
-  box-shadow: var(--ds-shadow-dialog);
-  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-popover);
+  box-shadow: var(--ds-shadow-popover);
+  border: 1px solid var(--ds-border-popover);
   color: var(--ds-text-primary);
   opacity: 0;
   pointer-events: none;
@@ -456,10 +456,10 @@
   margin-left: auto;
 }
 
-/* Toolbar-only geometry: wrap controls instead of clipping actions or reasoning. */
+/* Keep one action rail; its own container width controls label compaction. */
 .composer-toolbar {
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .composer-toolbar .composer-left,
@@ -467,13 +467,19 @@
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   overflow: visible;
 }
 
 .composer-toolbar .composer-right {
   margin-left: auto;
+}
+
+/* The permission trigger keeps its label width until the icon-only tier.
+ * Shrinking only its wrapper lets the button paint over the worktree. */
+.composer-toolbar .composer-permission {
+  flex-shrink: 0;
 }
 
 .composer-toolbar .composer-model-thinking {
@@ -546,8 +552,9 @@
   align-items: center;
   line-height: var(--leading-none);
 }
-.composer-toolbar :is(.composer-model-thinking-chip, .composer-permission .mode-chip) > span,
-.composer-toolbar :is(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg {
+/* Alignment defaults must yield to the responsive detail-hiding selectors. */
+.composer-toolbar :where(.composer-model-thinking-chip, .composer-permission .mode-chip) > span,
+.composer-toolbar :where(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg {
   display: inline-flex;
   align-items: center;
   /* Keep a real text line box.  `leading-none` makes the 28px chip look
@@ -555,7 +562,7 @@
    * names (for example the bottom of the `p` in `Opus`). */
   line-height: var(--leading-compact);
 }
-.composer-toolbar :is(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg { display: block; }
+.composer-toolbar :where(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg { display: block; }
 .composer-toolbar .composer-model-thinking-dot { line-height: var(--leading-none); }
 
 /* Permission tiers describe actual policy; the orange tier is not a grant. */
@@ -582,43 +589,37 @@
 }
 .composer-permission-note { margin: 4px 8px; padding-top: 8px; border-top: 1px solid var(--ds-border-subtle); font-size: var(--text-xs); line-height: 1.4; color: var(--ds-text-secondary); }
 
-/* Narrow-pane overflow protection preserves the normal two-group layout.
- * Only the smallest (520px) main-pane tier spreads individual controls evenly.
- * Container width, rather than window width, also handles an open work panel. */
-@container main-pane (max-width: 760px) {
-  .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
+/* Query the composer itself: its preferred content band can be narrower than
+ * the main pane even in a wide window. Compact labels before the rail crowds. */
+@container composer-stack (max-width: 760px) {
+  .composer-toolbar { flex-wrap: nowrap; gap: 10px; }
   .composer-toolbar .composer-left,
   .composer-toolbar .composer-right { flex-wrap: nowrap; gap: 4px; }
   /* Attachments grow above the editor, never split the rail. Labels may
    * ellipsize, but permission/model/context/send stay on one row. */
+  /* The left group is glyphs and short labels that never usefully ellipsize,
+   * so it keeps its content width and the model name absorbs the squeeze.
+   * The 10px rail gap keeps the groups apart once the auto margin collapses. */
+  .composer-toolbar .composer-left { flex: 0 0 auto; }
   .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-model { max-width: min(34vw, 150px); }
-  .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
-
-  .composer-toolbar .composer-model-thinking {
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-
   .composer-toolbar .composer-model-thinking-chip {
     width: auto;
     min-width: 28px;
     max-width: 100%;
     gap: 4px !important;
   }
+  .composer-toolbar .composer-model-thinking-level {
+    max-width: 48px;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
 
+  /* A fixed pixel/cqw cap clipped names the rail still had room for. The
+   * model name gets the whole non-reserved band and only ellipsizes once the
+   * 28px controls have taken their share; the cap below just stops a runaway
+   * catalog name from owning the row. */
   .composer-toolbar .composer-model-thinking-model {
-    max-width: min(34cqw, 120px);
-  }
-
-  .composer-toolbar .composer-model-thinking-level,
-  .composer-toolbar .composer-model-thinking-dot {
-    display: none;
-  }
-
-  .composer-toolbar .composer-model-thinking-chevron {
-    display: none;
+    max-width: min(46cqw, 190px);
   }
 
   .composer-toolbar .context-inspector-trigger {
@@ -646,14 +647,11 @@
   height: var(--ds-icon-size-body);
 }
 
-/** Hide secondary text only in the smallest conversation pane. The 760px
- * breakpoint above distributes controls; it must not erase their labels. */
-@container main-pane (max-width: 520px) {
-  /* Only the smallest pane flattens the groups into evenly spaced controls. */
-  .composer-toolbar .composer-left,
-  .composer-toolbar .composer-right { display: contents; }
-  /* Collapse secondary labels to their icon affordances. Tooltips and aria
-   * labels keep the full descriptions for discoverability. */
+/* Collapse secondary controls while preserving the left/right action groups. */
+@container composer-stack (max-width: 640px) {
+  /* The permission label collapses to its 28px glyph and the worktree trigger
+   * leaves the rail below. Keep the model and reasoning values readable while
+   * there is still room for the short model names users commonly select. */
   .composer-toolbar .composer-permission .mode-chip > span {
     display: none;
   }
@@ -668,23 +666,23 @@
     padding-inline: 0 !important;
   }
 
-  /* The worktree chip collapses to its glyph here, the way the permission chip
-   * above does. Its label is the longest text on the rail and the only one that
-   * cannot usefully ellipsize: worktrees of one repository share the repo and
-   * branch prefix, so a clipped name identifies nothing. The glyph still says
-   * which repository family, and the popover carries the rest. */
-  .composer-toolbar .composer-worktree-chip .composer-worktree-name,
-  .composer-toolbar .composer-worktree-chip .composer-worktree-more {
+  /* The worktree trigger leaves the rail entirely here. Its label is the
+   * longest text on the toolbar and the only one that cannot usefully
+   * ellipsize: worktrees of one repository share the repo and branch prefix,
+   * so a clipped name identifies nothing. A bare glyph would still promise
+   * detail the popover has to spell out at a width that cannot show it. */
+  .composer-toolbar .composer-worktree {
     display: none;
   }
+}
 
-  .composer-toolbar .composer-worktree,
-  .composer-toolbar .composer-worktree-chip {
-    width: 28px;
-    max-width: 28px;
-    flex: 0 0 28px;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0 !important;
+/* The actual composer floor is about 402–410px after the pane's side rails.
+ * Keep model and reasoning labels through that normal 450px pane floor; hide
+ * only the secondary reasoning affordance below the supported chat width. */
+@container composer-stack (max-width: 400px) {
+  .composer-toolbar .composer-model-thinking-level,
+  .composer-toolbar .composer-model-thinking-dot,
+  .composer-toolbar .composer-model-thinking-chevron {
+    display: none;
   }
 }

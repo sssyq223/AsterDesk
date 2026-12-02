@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  memoryManager: en.memoryManager,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Partenaire de codage IA local",
@@ -251,6 +252,26 @@ export const fr = {
     bashTaskActionRunning: {"wait": "En attente du résultat de la commande", "status": "Consultation de l’état de la commande", "stop": "Arrêt de la commande"},
     processAction: {"start": "Processus en arrière-plan démarré", "status": "État du processus consulté", "logs": "Journaux du processus lus", "stop": "Arrêt du processus demandé", "list": "Processus en arrière-plan listés"},
     processActionRunning: {"start": "Démarrage du processus en arrière-plan", "status": "Consultation de l’état du processus", "logs": "Lecture des journaux du processus", "stop": "Arrêt du processus", "list": "Liste des processus en arrière-plan"},
+    taskProgress: {
+      updated: "Progression de la tâche mise à jour ×{{count}}",
+      label: "Progression de la tâche",
+      stages: "Étapes de la tâche",
+      count: "{{completed}}/{{total}}",
+      completedCount: "{{completed}} étapes terminées sur {{total}}",
+      pin: "Épingler les étapes",
+      unpin: "Détacher les étapes",
+      active: "En cours",
+      blocked: "Bloquée",
+      completed: "Terminée",
+      cancelled: "Annulée",
+      interrupted: "Interrompue",
+      stopped: "Arrêtée",
+      error: "Arrêtée après une erreur",
+      readOnly: "Lecture seule",
+      pending: "En attente",
+      in_progress: "En cours",
+      awaiting: "En attente de votre réponse",
+    },
     composerChanges: {
       incomplete: "Certains nombres de lignes sont indisponibles",
       external: "Hors de l’espace de travail",
@@ -681,6 +702,7 @@ export const fr = {
     "toolBatchCompleted": "Outils appelés",
     "processingSteps": "{{count}} étape",
     "processingSteps_other": "{{count}} étapes",
+    "subagentNoFileChanges": "Aucune modification de fichier enregistrée",
     "collapseDetails": "Réduire les détails",
     "subagentTaskExpand": "Afficher plus",
     "subagentTaskCollapse": "Afficher moins",

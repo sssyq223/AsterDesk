@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  memoryManager: en.memoryManager,
   app: {
     shellName: "AsterDesk",
     tagline: "Yerel AI kodlama ortağı",
@@ -260,6 +261,26 @@ export const tr = {
     bashTaskActionRunning: {"wait": "Komut sonucu bekleniyor", "status": "Komut durumu sorgulanıyor", "stop": "Komut durduruluyor"},
     processAction: {"start": "Arka plan işlemi başlatıldı", "status": "İşlem durumu sorgulandı", "logs": "İşlem günlükleri okundu", "stop": "İşlemi durdurma istendi", "list": "Arka plan işlemleri listelendi"},
     processActionRunning: {"start": "Arka plan işlemi başlatılıyor", "status": "İşlem durumu sorgulanıyor", "logs": "İşlem günlükleri okunuyor", "stop": "İşlem durduruluyor", "list": "Arka plan işlemleri listeleniyor"},
+    taskProgress: {
+      updated: "Görev ilerlemesi güncellendi ×{{count}}",
+      label: "Görev ilerlemesi",
+      stages: "Görev aşamaları",
+      count: "{{completed}}/{{total}}",
+      completedCount: "{{total}} aşamadan {{completed}} tanesi tamamlandı",
+      pin: "Görev aşamalarını sabitle",
+      unpin: "Görev aşamalarını ayır",
+      active: "Devam ediyor",
+      blocked: "Engellendi",
+      completed: "Tamamlandı",
+      cancelled: "İptal edildi",
+      interrupted: "Kesintiye uğradı",
+      stopped: "Durduruldu",
+      error: "Hata nedeniyle durduruldu",
+      readOnly: "Salt okunur",
+      pending: "Bekliyor",
+      in_progress: "Devam ediyor",
+      awaiting: "Yanıtınız bekleniyor",
+    },
     composerChanges: {
       incomplete: "Bazı satır sayıları mevcut değil",
       external: "Çalışma alanı dışında",
@@ -690,6 +711,7 @@ export const tr = {
     toolBatchCompleted: "Araçlar çağrıldı",
     processingSteps: "{{count}} adım",
     processingSteps_other: "{{count}} adım",
+    subagentNoFileChanges: "Dosya değişikliği kaydı yok",
     collapseDetails: "Ayrıntıları daralt",
     subagentTaskExpand: "Daha fazla göster",
     subagentTaskCollapse: "Daha az göster",

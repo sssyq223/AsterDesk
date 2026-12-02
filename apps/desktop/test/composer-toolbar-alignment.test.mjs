@@ -8,10 +8,11 @@ const toolbar = readFileSync(new URL("../src/features/chat/composer/ComposerTool
 
 test("model and permission chips align glyphs and labels on the same optical center", () => {
   assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\)\s*\{[^}]*align-items: center;[^}]*line-height: var\(--leading-none\);/);
-  assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > span,[\s\S]*?display: inline-flex;[^}]*line-height: var\(--leading-compact\);/);
+  assert.match(css, /\.composer-toolbar :where\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > span,[\s\S]*?display: inline-flex;[^}]*line-height: var\(--leading-compact\);/);
+  // Low-specificity alignment defaults must allow responsive labels to hide.
   // The parent centers the controls; text retains a line box for descenders.
   assert.match(tokens, /--leading-none:\s*1;/);
-  assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > svg \{ display: block; \}/);
+  assert.match(css, /\.composer-toolbar :where\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > svg \{ display: block; \}/);
   assert.doesNotMatch(modelPicker, /className="composer-model-thinking-icon"/);
   assert.match(toolbar, /<IconShield size=\{15\}/);
   assert.match(toolbar, /<IconShieldAlert size=\{15\}/);

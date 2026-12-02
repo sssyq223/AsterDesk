@@ -154,6 +154,162 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     }
     assert.ok(processHeader(live));
     assert.doesNotMatch(processHeader(live), /tool-activity-caret/);
+
+    // A live compaction row is anchored to an already-rendered message and
+    // arrives as a progress mark, not as a message field. The turn keeps
+    // streaming after the checkpoint starts, so the row must stay visible while
+    // the turn runs even when the duration disclosure is collapsed.
+    const { compactionProgressMark, contextCompactionMark } = await server.ssrLoadModule("@asterdesk/shared");
+    const compactionMessages = [
+      row("compaction-user", "user", "Continue working"),
+      row("compaction-step", "assistant", "STEP WHILE CONTEXT FILLS", { status: "complete" }),
+      row("compaction-work", "assistant", "Continuing while context compacts", { status: "streaming" }),
+    ];
+    const compactionTurn = (compactions) => buildTranscriptEntries(compactionMessages, compactions)
+      .entries.find((item) => item.kind === "assistant-turn");
+    // The chat transcript (not the private-assistant lane) is where the turn
+    // process disclosure owns the compaction row.
+    const renderCompaction = (entry, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantPresentationContext.Provider, { value: false }, h(AssistantTurn, {
+        entry, isActive: active, runtimePhase: "正在处理…", runtimeLastActivityAt: 0,
+        isSessionRunning: active, runActiveTurnId: active ? "turn" : null,
+      }))));
+    const progress = (phase, attempt) => ({
+      version: 1, id: "compaction-live", throughMessageId: "compaction-step", phase, attempt,
+    });
+    const completedMark = contextCompactionMark({
+      id: "compaction-live", summary: "Summary while work continues",
+      throughMessageId: "compaction-step", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-live", throughMessageId: "compaction-step" } },
+      createdAt: new Date(start).toISOString(),
+    });
+
+    const visibleRow = /<div class="turn-process-step">\s*<button[^>]*data-compaction-id="compaction-live"/;
+    const foldedRow = /<div class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="compaction-live"/;
+
+    const rowButton = (html) => html.match(/<button[^>]*data-compaction-id="compaction-live"[^>]*>/)?.[0] ?? "";
+    const runningEntry = compactionTurn([compactionProgressMark(progress("running", 1))]);
+    const runningCompaction = renderCompaction(runningEntry, true);
+    assert.match(runningCompaction, visibleRow);
+    assert.match(runningCompaction, /正在压缩上下文…/);
+    // A running attempt has no summary yet, so its row cannot open a dialog.
+    assert.match(rowButton(runningCompaction), /disabled=""/);
+    assert.match(runningCompaction, /Continuing while context compacts/);
+    assert.ok(runningCompaction.indexOf('data-compaction-id="compaction-live"')
+      < runningCompaction.indexOf("Continuing while context compacts"));
+
+    const failedCompaction = renderCompaction(
+      compactionTurn([compactionProgressMark(progress("failed", 1))]), true);
+    assert.match(failedCompaction, visibleRow);
+    const retriedCompaction = renderCompaction(
+      compactionTurn([compactionProgressMark(progress("running", 2))]), true);
+    assert.match(retriedCompaction, visibleRow);
+    assert.equal((retriedCompaction.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    assert.match(retriedCompaction, /第 2 次尝试/);
+
+    const completedWhileRunning = renderCompaction(compactionTurn([completedMark]), true);
+    assert.equal((completedWhileRunning.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    assert.match(completedWhileRunning, visibleRow);
+    // Completion upgrades the same row in place and enables the summary dialog.
+    assert.doesNotMatch(rowButton(completedWhileRunning), /disabled/);
+    assert.match(rowButton(completedWhileRunning), /上下文自动压缩/);
+    assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
+      < completedWhileRunning.indexOf("Continuing while context compacts"));
+
+    // This anchor has later assistant text, so it stays inside the settled process.
+    const foldedCompaction = renderCompaction(compactionTurn([completedMark]), false);
+    assert.match(foldedCompaction, foldedRow);
+    assert.doesNotMatch(foldedCompaction, visibleRow);
+    assert.match(foldedCompaction, /Continuing while context compacts/);
+
+    // A background compaction starts before the turn has produced its first
+    // frame, so its only durable anchor is the prompt itself. The row must
+    // already render inside the turn's process — below the duration header —
+    // so completing the checkpoint cannot move it in from above the header.
+    const promptAnchorMessages = [compactionMessages[0],
+      row("prompt-live-turn", "assistant", "", { status: "streaming" })];
+    const promptAnchorMark = (phase) => ({
+      version: 1, id: "compaction-prompt", throughMessageId: "compaction-user", phase, attempt: 1,
+    });
+    const promptAnchorTurn = (marks) => buildTranscriptEntries(promptAnchorMessages, marks)
+      .entries.find((item) => item.kind === "assistant-turn");
+    const promptSlot = (html) => {
+      const rowIndex = html.indexOf('data-compaction-id="compaction-prompt"');
+      assert.ok(rowIndex >= 0, "prompt-anchored row must render");
+      assert.equal((html.match(/data-compaction-id="compaction-prompt"/g) ?? []).length, 1);
+      const sectionIndex = html.indexOf('<section class="turn-process');
+      const headerEnd = html.indexOf("</button>", sectionIndex);
+      assert.ok(sectionIndex >= 0 && rowIndex > headerEnd,
+        "the prompt-anchored row belongs under the duration header, not above it");
+      assert.match(html.slice(rowIndex - 200, rowIndex), /class="turn-process-step"/);
+      return rowIndex;
+    };
+    for (const phase of ["running", "failed", "interrupted"]) {
+      const live = renderCompaction(promptAnchorTurn([promptAnchorMark(phase)]), true);
+      promptSlot(live);
+      assert.match(live, /正在压缩上下文…|压缩失败|压缩已中断/);
+      // A live mark occupies the same slot the completed checkpoint will use,
+      // so the row never jumps into the turn once the checkpoint lands.
+      assert.equal(promptAnchorTurn([promptAnchorMark(phase)]).parts[0].kind, "compaction");
+    }
+    const completedPromptMark = contextCompactionMark({
+      id: "compaction-prompt", summary: "Summary of the prompt cycle",
+      throughMessageId: "compaction-user", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-prompt", throughMessageId: "compaction-user" } },
+      createdAt: new Date(start).toISOString(),
+    });
+    const completedPromptTurn = promptAnchorTurn([completedPromptMark]);
+    assert.equal(completedPromptTurn.parts[0].kind, "compaction");
+    promptSlot(renderCompaction(completedPromptTurn, true));
+
+    // Completed terminal and user anchors both render in the next request's
+    // process, not between its user message and assistant turn.
+    const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const userAnchorMark = contextCompactionMark({
+      id: "compaction-user-anchor", summary: "Summary before the response",
+      throughMessageId: "next-compaction-user", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-user-anchor", throughMessageId: "next-compaction-user" } },
+      createdAt: new Date(start).toISOString(),
+    });
+    const terminalEntries = buildTranscriptEntries([
+      compactionMessages[0],
+      row("terminal-tool", "tool", "done", { toolName: "Read", toolStatus: "success" }),
+      compactionMessages[1],
+      row("next-compaction-user", "user", "NEXT REQUEST AFTER COMPACTION"),
+      row("next-compaction-answer", "assistant", "NEXT ASSISTANT ANSWER", { status: "complete" }),
+    ], [completedMark, userAnchorMark]).entries;
+    const terminalHtml = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantPresentationContext.Provider, { value: false },
+        terminalEntries.map((entry, index) => h(TranscriptEntryView, {
+          key: index, entry, isRunning: false, isActive: false,
+        })))));
+    assert.deepEqual(terminalEntries.map(entry => entry.kind), [
+      "message", "assistant-turn", "message", "assistant-turn",
+    ]);
+    assert.deepEqual(terminalEntries[3].parts.slice(0, 2).map(part =>
+      part.kind === "compaction" ? part.mark.id : part.kind), [
+      "compaction-live", "compaction-user-anchor",
+    ]);
+    const processForRows = (id) => {
+      const rowIndex = terminalHtml.indexOf(`data-compaction-id="${id}"`);
+      assert.ok(rowIndex >= 0, `${id} must render once`);
+      const sectionStart = terminalHtml.lastIndexOf('<section class="turn-process', rowIndex);
+      const sectionEnd = terminalHtml.indexOf("</section>", rowIndex) + "</section>".length;
+      const section = terminalHtml.slice(sectionStart, sectionEnd);
+      assert.match(section, /aria-expanded="false"/);
+      assert.match(section, new RegExp(`<div class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="${id}"`));
+      assert.ok(rowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+      assert.equal((terminalHtml.match(new RegExp(`data-compaction-id="${id}"`, "g")) ?? []).length, 1);
+      return rowIndex;
+    };
+    const terminalRowIndex = processForRows("compaction-live");
+    const userRowIndex = processForRows("compaction-user-anchor");
+    assert.ok(terminalHtml.indexOf("NEXT REQUEST AFTER COMPACTION") < terminalRowIndex);
+    assert.ok(terminalRowIndex < userRowIndex);
+    assert.ok(userRowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+    assert.match(terminalHtml, foldedRow);
+    assert.doesNotMatch(rowButton(terminalHtml), /disabled/);
+    assert.match(rowButton(terminalHtml), /上下文自动压缩/);
     for (const answerStarted of [false, true]) {
       const streamingMessages = [...messages.slice(0, -1), row("streaming-final", "assistant",
         answerStarted ? "STREAMING CONCLUSION" : "", { status: "streaming" })];
@@ -198,9 +354,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
-    // Compaction keeps its chronological slot but obeys the turn's disclosure
-    // exactly like every other process row: nothing may float outside the
-    // collapsed region once the answer settles.
+    // Compaction keeps its chronological slot inside the turn process. While
+    // the turn is running the slot stays visible even with the disclosure
+    // collapsed; settled turns fold it like every other process row.
     const visibleCheckpoint = (html) => {
       const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
       assert.ok(slot, "checkpoint must have its own direct process slot");
@@ -213,7 +369,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.ok(slot, "checkpoint must keep its own direct process slot");
       assert.match(slot[1], /\bhidden\b/);
     };
-    foldedCheckpointSlot(foldedRuntime);
+    visibleCheckpoint(foldedRuntime);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));
@@ -400,6 +556,103 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
     assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
+    const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
+    const freshTask = {
+      kind: "task_progress", version: 1, taskId: "task-live", title: "Repair feature",
+      status: "active", updatedAt: new Date(start).toISOString(),
+      steps: ["inspect", "fix", "verify"].map((id, index) => ({
+        id, label: id, status: index === 0 ? "in_progress" : "pending",
+      })),
+    };
+    const liveReceipt = (id, snapshot = freshTask, extra = {}) => row(id, "tool", JSON.stringify(snapshot), {
+      toolName: "UpdateProgress", toolStatus: "success",
+      toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }] }, ...extra,
+    });
+    const progressRows = [row("progress-user", "user", "repair feature")];
+    const assertProgressHeader = (completed, total = 3) => {
+      const header = processHeader(renderBatch(progressRows, true));
+      assert.ok(header.includes("已完成 " + completed + "/" + total + " 个阶段"), header);
+      assert.doesNotMatch(header, /已更新任务进度|×\d/);
+      assert.equal((header.match(/个阶段/g) ?? []).length, 1);
+    };
+    progressRows.push(liveReceipt("created"));
+    assertProgressHeader(0);
+    progressRows.push(liveReceipt("same-progress-again"));
+    assertProgressHeader(0);
+    const nextTask = { ...freshTask, updatedAt: new Date(start + 1000).toISOString(),
+      steps: freshTask.steps.map((step, index) => ({ ...step, status: index === 0 ? "completed" : index === 1 ? "in_progress" : "pending" })),
+    };
+    progressRows.push(liveReceipt("advanced", nextTask));
+    assertProgressHeader(1);
+    progressRows.push(liveReceipt("failed-update", freshTask, { toolStatus: "error", isError: true }));
+    progressRows.push(liveReceipt("child-update", freshTask, { parentToolCallId: "delegate" }));
+    assertProgressHeader(1);
+    progressRows.push(liveReceipt("blocked-update", { ...nextTask, status: "blocked", reason: "Needs input",
+      steps: nextTask.steps.map(step => step.status === "in_progress" ? { ...step, status: "blocked" } : step),
+    }));
+    assertProgressHeader(1);
+    progressRows.push(liveReceipt("cancelled-update", { ...nextTask, status: "cancelled", reason: "Scope changed" }));
+    assertProgressHeader(1);
+    const secondTask = { ...freshTask, taskId: "second-task", title: "Second task" };
+    const multiple = processHeader(renderBatch([row("multi-user", "user", "two tasks"),
+      liveReceipt("first-task", nextTask), liveReceipt("second-task", secondTask),
+      liveReceipt("second-task-repeat", secondTask)], true));
+    assert.match(multiple, /Repair feature: 已完成 1\/3 个阶段/);
+    assert.match(multiple, /Second task: 已完成 0\/3 个阶段/);
+    assert.equal((multiple.match(/个阶段/g) ?? []).length, 2);
+    const { en } = await import("../../../packages/i18n/src/locales/en/index.ts");
+    i18n.addResourceBundle("en", "translation", en);
+    await i18n.changeLanguage("en");
+    const englishHeader = processHeader(renderBatch([row("english-user", "user", "repair"),
+      liveReceipt("english-start"), liveReceipt("english-repeat")], true));
+    assert.match(englishHeader, /0 of 3 stages completed/);
+    assert.doesNotMatch(englishHeader, /In progress|Updated task progress|×\d/);
+    await i18n.changeLanguage("zh-CN");
+    for (const status of ["completed", "cancelled"]) {
+      const taskSnapshot = {
+        kind: "task_progress", version: 1, taskId: "task-final", title: "Build feature",
+        status, updatedAt: new Date(start + 5000).toISOString(),
+        steps: [{ id: "build", label: "Build", status: status === "completed" ? "completed" : "pending" }],
+        ...(status === "cancelled" ? { reason: "Scope changed" } : {}),
+      };
+      const taskReceipt = (id, snapshot = taskSnapshot) => row(id, "tool", JSON.stringify(snapshot), {
+        toolName: "UpdateProgress", toolStatus: "success",
+        toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }] },
+      });
+      for (const includeRead of [true, false]) {
+        const taskEntry = buildTranscriptEntries([
+          row("task-user", "user", "build feature"),
+          taskReceipt("task-active", { ...taskSnapshot, status: "active", reason: undefined,
+            steps: [{ id: "build", label: "Build", status: "in_progress" }] }),
+          ...(includeRead ? [row("task-read", "tool", "read source", { toolName: "Read", toolStatus: "success" })] : []),
+          row("task-final", "assistant", "PROGRESS_FINAL_ANSWER", { status: "complete" }),
+          taskReceipt("task-completed"), taskReceipt("task-completed-again"),
+        ]).entries.find(entry => entry.kind === "assistant-turn");
+        const renderTask = (open) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+          h(TurnProcessDisclosureContext.Provider, { value: new Map([
+            [taskEntry.requestId ? `request:${taskEntry.requestId}` : `turn:${taskEntry.id}`, { open }],
+          ]) }, h(AssistantTurn, { entry: taskEntry, isActive: false, currentProgressTaskId: taskSnapshot.taskId }))));
+        for (const open of [false, true]) {
+          const taskHistoryHtml = renderTask(open);
+          const processHtml = taskHistoryHtml.match(/<section class="turn-process[\s\S]*?<\/section>/)?.[0];
+          assert.ok(processHtml?.includes('class="task-progress-history"'), "terminal progress stays inside the process disclosure");
+          assert.match(processHeader(taskHistoryHtml), new RegExp(`aria-expanded="${open}"`));
+          const taskHeader = processHeader(taskHistoryHtml);
+          assert.ok(taskHeader.includes("已完成 " + (status === "completed" ? 1 : 0) + "/1 个阶段"), taskHeader);
+          assert.equal((taskHeader.match(/个阶段/g) ?? []).length, 1);
+          assert.doesNotMatch(taskHeader, /进行中|已取消|受阻|已更新任务进度|×\d/);
+          const historySlot = processHtml.match(/<div class="turn-process-step"([^>]*)><details[^>]*class="task-progress-history"/);
+          assert.ok(historySlot, "task history owns a process slot");
+          if (open) assert.doesNotMatch(historySlot[1], /\bhidden\b|\binert\b/);
+          else assert.match(historySlot[1], /hidden="" inert=""/);
+          assert.equal((taskHistoryHtml.match(/class="task-progress-history"/g) ?? []).length, 1);
+          const answerTail = taskHistoryHtml.slice(taskHistoryHtml.indexOf("</section>") + "</section>".length);
+          assert.match(answerTail, /PROGRESS_FINAL_ANSWER/);
+          assert.doesNotMatch(answerTail, /task-progress-history/);
+          if (status === "cancelled") assert.match(processHtml, /Scope changed/);
+        }
+      }
+    }
   } finally { await server.close(); }
 });
 

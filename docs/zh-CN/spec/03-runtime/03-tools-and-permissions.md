@@ -11,7 +11,7 @@
 | 主题 | 决定 |
 |---|---|
 | 默认模式 | Agent |
-| Agent 工具 | 读取 / Glob / Grep / 写入 / 编辑 / Bash + 已注册的插件工具 |
+| Agent 工具 | Safe: Read / Glob / Grep / Write / Edit / Bash / UpdateProgress；Fast: Read / ReadContext / Glob / Grep / Write / PatchEdit / Bash / UpdateProgress + 已注册的插件工具 |
 | Plan 工具 | 读取 / Glob / Grep / BrowserPreview / Bash / SubmitPlan + 声明 plan-safe 动作的插件工具 |
 | Goal 工具 | 读取 / Glob / Grep / BrowserPreview / Bash / SubmitGoal + 声明 plan-safe 动作的插件工具 |
 | Plan 和 Goal 硬拒绝 | 写入 / 编辑 / 没有 `planSafeActions` 的插件工具 / 未知工具 / 另一类的提交工具 |
@@ -43,6 +43,7 @@
 | `PatchEdit` | 高 | Fast profile 的结构化替换/插入/删除变更；原子地下沉为同一 host `Edit` 契约 |
 | `Bash` | 高 | 执行命令 |
 | `asktool` | 低 | 询问一个或多个用户问题并将提交的答案作为工具输出返回 |
+| `UpdateProgress` | 低 | Agent 专用阶段快照，通过工具历史保存；[契约](/zh-CN/spec/03-runtime/21-task-progress) |
 
 > 名称可以在实现过程中进行微调，但语义保持一致。
 

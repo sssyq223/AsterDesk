@@ -67,10 +67,13 @@ import {
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
+import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
+import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
   isActive: boolean;
+  currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
@@ -123,6 +126,7 @@ function assistantTurnPropsEqual(
 ) {
   if (
     previous.isActive !== next.isActive ||
+    previous.currentProgressTaskId !== next.currentProgressTaskId ||
     previous.runtimeActivity !== next.runtimeActivity ||
     previous.hideProcessHeader !== next.hideProcessHeader ||
     previous.runtimePhase !== next.runtimePhase ||
@@ -191,8 +195,8 @@ export function transcriptEntryEqual(
   }
   if (previous.kind === "assistant-turn" && next.kind === "assistant-turn") {
     return assistantTurnPropsEqual(
-      { entry: previous, isActive: false },
-      { entry: next, isActive: false },
+      { entry: previous, isActive: false, currentProgressTaskId: undefined },
+      { entry: next, isActive: false, currentProgressTaskId: undefined },
     );
   }
   return false;
@@ -206,10 +210,12 @@ export function TranscriptEntryView({
   hideProcessHeader,
   runtimePhase,
   processPhase,
+  currentProgressTaskId,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
+  currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
@@ -239,6 +245,7 @@ export function TranscriptEntryView({
       <AssistantTurn
         entry={entry}
         isActive={isActive}
+        currentProgressTaskId={currentProgressTaskId}
         runtimeActivity={runtimeActivity}
         hideProcessHeader={hideProcessHeader}
         runtimePhase={runtimePhase}
@@ -260,11 +267,11 @@ export function transcriptEntryKey(entry: TranscriptEntry): string {
 
 // Cache the settled elements on status-only renders while keeping them in
 // the same sibling list as the tail. A row's parent and key survive a send.
-export function useSettledTranscriptRows(entries: TranscriptEntry[], isRunning: boolean) {
+export function useSettledTranscriptRows(entries: TranscriptEntry[], isRunning: boolean, currentProgressTaskId: string | undefined) {
   return useMemo(() => entries.map(entry => (
     <TranscriptRow key={`row:${transcriptEntryKey(entry)}`} entry={entry}
-      isRunning={entry.kind === "message" && isRunning} isActive={false} />
-  )), [entries, isRunning]);
+      isRunning={entry.kind === "message" && isRunning} isActive={false} currentProgressTaskId={currentProgressTaskId} />
+  )), [entries, isRunning, currentProgressTaskId]);
 }
 
 export const TranscriptRow = memo(function TranscriptRow({
@@ -275,10 +282,12 @@ export const TranscriptRow = memo(function TranscriptRow({
   hideProcessHeader,
   runtimePhase,
   processPhase,
+  currentProgressTaskId,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
+  currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
@@ -290,6 +299,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       entry={entry}
       isRunning={isRunning}
       isActive={isActive}
+      currentProgressTaskId={currentProgressTaskId}
       runtimeActivity={runtimeActivity}
       hideProcessHeader={hideProcessHeader}
       runtimePhase={runtimePhase}
@@ -299,6 +309,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 }, (previous, next) =>
   previous.isRunning === next.isRunning &&
   previous.isActive === next.isActive &&
+  previous.currentProgressTaskId === next.currentProgressTaskId &&
   previous.runtimeActivity === next.runtimeActivity &&
   previous.hideProcessHeader === next.hideProcessHeader &&
   previous.runtimePhase === next.runtimePhase &&
@@ -309,6 +320,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 export const AssistantTurn = memo(function AssistantTurn({
   entry,
   isActive,
+  currentProgressTaskId,
   runtimeActivity,
   hideProcessHeader = false,
   runtimePhase,
@@ -510,7 +522,12 @@ export const AssistantTurn = memo(function AssistantTurn({
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
+  const displayParts = withoutProgressTools(entry.parts);
+  const taskProgressMessages = useMemo(() => entry.parts.flatMap(part =>
+    part.kind === "activity" ? part.items.map(item => item.message) : [],
+  ), [entry.parts]);
+  const hasTaskProgressHistory = terminalProgressHistory(taskProgressMessages, currentProgressTaskId).length > 0;
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
@@ -613,8 +630,9 @@ export const AssistantTurn = memo(function AssistantTurn({
             the timing lane or shrink the transcript between snapshots. */}
         {assistant ? (
           <>
+          <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
           <div className="assistant-chat-replies">
-            {assistantVisibleParts(entry.parts, { active: isActive }).map((part) => part.kind === "error" ? (
+            {assistantVisibleParts(displayParts, { active: isActive }).map((part) => part.kind === "error" ? (
               <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
             ) : part.kind === "work-link" ? (
               <Fragment key={`work:${part.link.messageId}`}>
@@ -637,7 +655,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           </div>
             {metaActions}
           </>
-        ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
+        ) : groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current) ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
@@ -645,8 +663,8 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              processPhase={processPhase}>
-              {(open) => process.map((part, index) => {
+              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}>
+              {(open) => <>{process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
                   : part.kind === "compaction"
@@ -667,17 +685,15 @@ export const AssistantTurn = memo(function AssistantTurn({
                       part.message.error,
                   );
                 // Persistence does not imply visibility: checkpoints keep their
-                // chronological position, but fold with the turn's process.
-                // A reconnect can close a partial response before steering
-                // and resumed work. Keep it visible here, never move it below
-                // that later work or hide it when the final answer settles.
-                // The compaction row is no exception: it mounts at its
-                // chronological slot and obeys the same disclosure, so a
-                // checkpoint that lands after the answer settles cannot float
-                // outside the collapsed region.
-                const showStep = open || isFailedAssistantPart(part) ||
-                  ((isActive || preserveUnfinishedProcess) &&
-                    (part.kind === "activity" || hasVisibleMessage));
+                // chronological position, but fold with the turn's process once
+                // the turn settles. While the turn is still running the row stays
+                // visible even when the duration disclosure is collapsed, so the
+                // progress anchor tracks the work instead of disappearing.
+                const showStep = part.kind === "compaction"
+                  ? isActive || open
+                  : open || isFailedAssistantPart(part) ||
+                    ((isActive || preserveUnfinishedProcess) &&
+                      (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
                   ? renderPart(part)
                   : part.kind === "compaction"
@@ -685,12 +701,17 @@ export const AssistantTurn = memo(function AssistantTurn({
                     : <FoldedProcessStep key={key} visible={showStep} message={part.kind === "message" ? part.message : undefined}>
                       {() => renderPart(part)}
                     </FoldedProcessStep>;
-              })}
+              })}<div className="turn-process-step" hidden={!open} inert={!open}>
+                <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
+              </div></>}
             </TurnProcess>
             {responses.map(renderPart)}
           </>
         ) : (
-          projectThinkingVisibility(entry.parts, showThinking).map(renderPart)
+          <>
+            <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
+            {projectThinkingVisibility(displayParts, showThinking).map(renderPart)}
+          </>
         )}
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
@@ -702,7 +723,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             actions={metaActions}
           />
         ) : null}
-        {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
+        {!assistant && groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current)
           ? trailingMessages.map(renderPart)
           : null}
         {/* Waiting describes the next output, after all existing turn content.

@@ -56,6 +56,7 @@ export * from "./racp.js";
 export * from "./trusted-extensions.js";
 export * from "./provider-retry.js";
 export * from "./message-stream.js";
+export * from "./task-progress.js";
 export * from "./session-collaboration.js";
 export * from "./chat-presentation.js";
 export * from "./chat-ui.js";

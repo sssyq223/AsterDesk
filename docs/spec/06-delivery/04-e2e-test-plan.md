@@ -1,5 +1,96 @@
 # 04. E2E Test Plan
 
+### Task progress card and resumption
+
+Automated coverage: shared snapshot contract tests, runtime checkpoint/restart
+and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
+(the standard desktop test entry for the isolated real-component browser path).
+
+- In light and dark themes, open task progress, changed-file, model, permission,
+  and context-usage panels over dense transcript text. Verify a shared opaque
+  surface (pure white in light mode), visible edge, and near/ambient shadow
+  separate each from the text.
+  Preserve panel dimensions, placement, hover bridges, keyboard focus, and
+  dismissal. Ordinary transcript cards and terminal task history stay flat.
+- Inspect the first model request in both Safe and Fast Agent profiles: task-start
+  guidance and the tool description require creating progress before substantive
+  work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
+- With no changed files, verify the trigger hugs its content and is centered.
+  Add file changes and verify both summaries remain content-sized and anchor at
+  opposite row edges with a 4px minimum gap, matching base font sizes, no chevron,
+  and hover/focus disclosure. The collapsed progress trigger keeps the current stage
+  name beside a compact current-stage/total count, with the title ellipsized first.
+  While a stage runs, only the count gently pulses; the trigger adds no lifecycle
+  text or four-dot effect. Its accessible name retains localized stage, completed
+  count and lifecycle state. Running stages in the detail list show four dots;
+  completed stages use a circled check. Repeat with reduced motion.
+- At 280px, 360px, 420px, 640px, 641px, 680px, 681px, and 700px, repeat in
+  English and Simplified Chinese: keep the full changed-file label and
+  addition/deletion counts visible; the collapsed progress trigger keeps the
+  current-stage/total count visible, ellipsizing only the title when needed. The
+  count gently pulses while a stage runs; lifecycle text is not shown. Confirm the
+  accessible name and expanded panel retain state details. Verify no horizontal
+  overflow, overlapping summaries, or popover misalignment.
+- With file changes only, verify the capsule and its hover/focus panel share the
+  composer's horizontal center. Repeat at 920px, 420px, 360px, and 280px in English
+  and Simplified Chinese, before and after opening: the panel stays above the
+  capsule within the composer and viewport. With both summaries present, retain
+  the changed-file panel's right-edge alignment.
+- Hover or focus the changed-file summary alone and beside progress: the fill
+  hugs its label and counts with balanced content insets and the full summary
+  height. The empty part of the layout column stays transparent. Repeat at
+  wide and narrow widths in English and Simplified Chinese with reduced motion.
+  Verify the collapsed progress trigger keeps balanced spacing around its icon
+  and stage name with the compact position count beside it; the title ellipsizes
+  first, and no lifecycle label is displayed.
+- Verify short expanded progress content hugs its width; on a wide composer,
+  long stage text grows the active card only up to 480px, then wraps. Keep the
+  10px gap before status text. At 280px, descriptions wrap without pushing status
+  outside the card. Repeat stage wrapping for expanded terminal history.
+- Settle the task and verify its compact historical summary is inside the turn's
+  collapsed process disclosure, not appended after the final answer. Expand the
+  process and verify the history opens into a rounded stage card with a separate
+  header; a terminal-only process remains expandable. Verify the process header
+  shows the latest task status and completed/total stages, both with ordinary
+  tools and with progress alone. Creation shows zero completed stages; repeated
+  receipts do not increase completion. Advance stages and verify the count
+  follows the latest snapshot. After a newer task starts, earlier terminal cards
+  disappear across assistant turns; only the latest task's terminal card remains
+  when it settles. Failed, denied, invalid, pending, and child receipts cannot
+  replace that summary; failed details remain inspectable. Cover completed and
+  cancelled tasks; keep the final answer outside the disclosure and the active
+  progress card above the composer.
+- In Agent mode, create a staged task through `UpdateProgress`; verify the
+  current stage name and current-stage/total count appear together beside the
+  changed-file summary, with the title ellipsized first on narrow widths. The
+  count gently pulses only while running; its accessible name retains localized
+  stage/completed-count/state. Hover or focus reveals detailed stages and status;
+  Escape and outside click dismiss the disclosure.
+- Advance one stage, stop the model, reload the session, then send "continue".
+  Verify the original task ID, stages and count survive; stopped execution does
+  not spin or imply completion. Recovery context instructs the Agent to verify
+  the interrupted operation before repeating a mutation.
+- Compact context while progress is unfinished, then resume; the original
+  snapshot survives even when its tool-result turn is removed from model context.
+- Reject stale IDs, invalid stage arrays and premature completion. Failed,
+  denied, running and child-agent results must not replace successful progress.
+- Complete every stage and settle the task; the composer card disappears and
+  compact history remains expandable. Begin independent work with a new ID.
+- Start a second, independent task while the first remains unfinished. Verify
+  the replacement tool receipt contains the old task's cancelled snapshot before
+  the new active snapshot; earlier task cards stay hidden across assistant turns,
+  the new task remains current, and reload/compaction keep its ID without
+  resurrecting the replaced task.
+- Switch sessions and Plan/Goal modes; cards never leak across sessions, and
+  progress tools cannot bypass mode restrictions or plan approval.
+- Queue a permission, question and Plan approval for the current session; each
+  shows waiting without changing the saved stages. Other sessions and settled
+  approvals do not affect it. Keep exceptional labels visible beside changes at
+  280px width, and preserve the final answer outside collapsed process when a
+  completion receipt follows it.
+- Repeat at a narrow mobile viewport and with keyboard-only navigation.
+
+
 ### Event-driven subagent waits and progress queries
 
 - Start three subagents and suspend through `TaskWait` for only two explicit
@@ -98,6 +189,11 @@
   different message must not override the clicked message. Existing edit/delete
   and SideAsk actions remain unchanged. Automated isolated Chromium coverage:
   `transcript-selection-copy.test.mjs`.
+
+### Assistant citation markers in transcript
+
+- Render an assistant reply containing `citeturn936035view0turn936035view1` between prose sentences. The transcript keeps both sentences readable and hides provider citation control markers and IDs when no source metadata is available.
+- Verify Markdown source offsets remain aligned after hiding the markers, and message storage/copy retain the original response text.
 
 ### PatchEdit original-text guard
 
@@ -2433,27 +2529,37 @@ on the required platform, retain its status and identify validation still needed
 
 - **Preconditions**: Chat route active; a configured model is selected; the
   composer is rendered in both empty-home and thread-docked variants.
-- **Steps**: 1) Set the Composer container to 560px and inspect the combined
-  model × reasoning trigger. 2) Set it to 480px, then 450px. 3) At each width,
-  inspect the mode, permission, context, enhancement, and Send/Stop controls;
-  open the model menu from the narrow trigger; repeat the visual check in the
-  other Composer variant.
-- **Expected**: The toolbar remains one non-wrapping row and does not overflow
-  its container. At 560px the reasoning label and separator yield first; at
-  480px the model label is further capped; at the 450px floor the combined
-  model × reasoning trigger is a 32px icon-only control. The full selection is
-  still available through the trigger's menu, tooltip, and accessible name.
-  Mode and permission labels remain single-line and ellipsized, the context
-  ring and action controls retain usable hit targets, and the single Send/Stop
-  slot remains reachable. Home and thread-docked composers match.
+- **Steps**: 1) Keep the main pane wide (1300px) and set the Composer content
+  band to 980px, 760px, 640px, 560px, 450px, 410px, 402px, 401px, 400px,
+  399px, and 320px with both a long model and `GPT-6.1 Sol`. 2) Shrink,
+  expand, then unmount and reopen the Composer at the same width. 3) Repeat in
+  empty-home and thread-docked variants, including Stop and enhancing/undo
+  states; inspect all control bounds and labels.
+- **Expected**: The toolbar and both groups stay on one row without overlap
+  or horizontal overflow. The actual `composer-stack` width drives changes,
+  even when the main pane/window remains wide. At 640px and below the
+  permission label/caret collapses to a 28px icon-only trigger and the
+  worktree trigger leaves the rail, while the left and right groups stay
+  intact, leaving free space between groups rather than between individual
+  buttons. The model and reasoning labels remain visible at the normal 450px
+  pane floor (402px home / 410px docked); at 400px and below the reasoning
+  label, separator, and chevron yield while the model name and context
+  percentage remain visible. Expanding restores labels; reopening
+  yields the same layout as resizing. Enhancement/undo and the single
+  Send/Stop slot stay reachable in both variants.
 - **Specs linked**: `04-ux/08-component-spec.md` (§11)
 - **Acceptance**: C (send/UI), Quality
 - **Milestone**: M2
-- **Status**: Automated on task candidate `737435248ebd32e0b2a406f93b7b245784bc4289`
-  (base `cea6e02c`): `pnpm test:e2e:layout` 167/167 including the 450px
-  model-chip assertion; `pnpm test:e2e:composer-autocomplete` and
-  `pnpm test:e2e:composer-paste` passed. Source-covered by
-  `composer-responsive.test.mjs`.
+- **Status**: Task candidate `19377271c` (base `a877ef8af`): `pnpm test:e2e:layout`
+  passes the 450px composer-rail assertion on the reworked thresholds. The same
+  run still reports the four failures this base shows without the change
+  (reopen target landing on 480/445 instead of 460, the panel action gap, the
+  preview header right inset, and a 20px icon-only hit target). Thresholds are
+  source-covered by `composer-responsive.test.mjs`,
+  `composer-narrow-toolbar.test.mjs`, and `composer-label-threshold.test.mjs`;
+  resize/remount coverage is in `composer-toolbar-resize-browser.test.mjs`,
+  which also walks the 400px reasoning tier, the 640px worktree removal, and
+  the 402px home / 410px docked composer floor.
 
 #### E2E-090: Transcript bottom reserve tracks the docked composer height
 
@@ -4325,6 +4431,34 @@ on the required platform, retain its status and identify validation still needed
   `chat-context-menu-items.test.mjs`, `chat-context-menu-surface.test.mjs`);
   full UI scenario Draft
 
+#### E2E-060a-memory: Unified memory reading and management
+
+- **Preconditions**: A session with saved global/project/daily/session memories,
+  a pending candidate, and a recoverable deleted record; use fixture host data.
+- **Steps**: 1) Open memory management and switch categories. 2) Search for a
+  record and read its Markdown without opening an edit form. 3) Select a day in
+  the daily memory filter and confirm only that day's daily records remain, then
+  clear it. 4) Edit, save, and cancel a subsequent edit. 5) Navigate list pages.
+  6) Open the pending candidate from its notification and accept or reject it.
+  7) Inspect deleted records, restore one, and inspect audit. 8) Repeat
+  navigation at a narrow window width.
+- **Expected**: Compact list titles wrap at most twice; pagination stays visible;
+  reading and editing are distinct. Record metadata renders as a visible grid
+  without separator glyphs, and the source conversation keeps its own full-width
+  row. Search, scope, source, and day filters survive paging. A day filter only
+  matches daily records, and choosing a day while all memories are shown selects
+  daily memory. Candidate links select their target. Save/recovery uses the
+  existing host revision and permission checks. Pending mutations prevent
+  duplicates and close/navigation; failures retain editable content. Narrow
+  layout provides a reader back action. One header switch beside Close enrolls or removes only
+  this conversation; pausing every enrolled conversation belongs to Settings
+  (General > Memory management), which keeps the enrollment list and reports
+  the paused state back in the dialog. No data is moved or removed by changing
+  categories.
+- **Specs linked**: `04-ux/08-component-spec.md` section 3.11
+- **Status**: Component regression coverage required; interactive Electron
+  validation remains a separate explicitly requested check.
+
 #### E2E-060b: Neutral gray accent across chrome
 
 - **Preconditions**: App running in dark and light themes; plugins page and a
@@ -4428,8 +4562,18 @@ on the required platform, retain its status and identify validation still needed
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
   Advanced override remains honored. Generation rate remains a completed-turn
-  value and does not update during streaming; Retry
-  re-sends the nearest preceding user prompt and is disabled while a turn is
+  value and does not update during streaming. Verify with an isolated mock
+  provider: wait five seconds before stream start, emit 200 output tokens
+  over two seconds, and confirm 100 tokens/s. Repeat after a tool call and
+  on a subsequent prompt to confirm timers reset and tool/setup waits stay
+  excluded. Stop a partial stream whose usage reports zero output; its
+  stored output estimate must produce visibly approximate throughput.
+  Reopen the session and confirm measured durations survive persistence;
+  historical messages without duration remain unavailable. Runtime coverage:
+  `runtime.test.ts` measures completed/aborted responses through the real
+  agent/provider-stream path with controlled clocks, while
+  `latest-turn-context.test.mjs` checks the inspector's stopped-output fallback.
+  Retry re-sends the nearest preceding user prompt and is disabled while a turn is
   running; the portaled panel stays inside the conversation pane so the work
   panel's native browser or plugin surface can never cover it, narrows with a
   narrow pane instead of crossing that edge, and follows the trigger after
@@ -7078,6 +7222,17 @@ on the required platform, retain its status and identify validation still needed
     count. Expanding a node shows the brief, report exactly once, and
     `status`/`turns`/`toolCalls`. Delegate rows appear only inside that node,
     never in the turn stream or the minimap.
+  - Every node's metrics line names the files that delegate edited and their
+    accumulated `+additions`/`−deletions` in tinted capsules, taken from its own
+    built-in `Write` and `Edit` rows — never from Git, a byte count, or the
+    model's prose — right-aligned under the model id while the step count stays
+    left, and the same facts repeat in the dock's summary row just before the
+    status badge (D607). A settled
+    delegate whose rows record no edit reads as "no file changes recorded"; a
+    live one that has not edited anything yet shows no metrics line, so an
+    empty zero is never mistaken for "it changed nothing". An edited file whose
+    line stats the host could not record still counts, and the line adds "some
+    line counts not recorded" rather than passing a floor off as a total.
   - If the parent keeps working after those `Task` calls — thinking, `Read`,
     `Grep`, or a lifecycle row — that work is a separate processing group, not
     rows inside the delegation card (D319). The card's tile, “Subagent working”
@@ -7121,8 +7276,10 @@ on the required platform, retain its status and identify validation still needed
   single report print, memoization, the card gate that admits a lone delegation
   and the count-aware aggregate copy in both locales), plus
   `subagent-topology.test.mjs` (delegate detection, structured outcomes and
-  aggregate counts). Full multi-provider fan-out and rendered topology
-  interaction remain manual.
+  aggregate counts) and `subagent-file-changes.test.mjs` (a delegate's file
+  count and line totals on the node and dock, the settled no-record state, and
+  the silence of a live delegate that has not edited yet). Full multi-provider
+  fan-out and rendered topology interaction remain manual.
 
 #### E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored
 
@@ -7349,15 +7506,17 @@ on the required platform, retain its status and identify validation still needed
      between batches.
 - **Expected**:
   - Every description carries its parameters and the real limit numbers.
-  - No single tool result exceeds its budget: 128 KB for Read/Glob/Grep, 96 KB
-    for Bash. Read reports `offset`, `lineCount`, `fileBytes`, and a next-offset
-    `notice`; the second read continues without overlap; `totalLines` is always
-    reported from the first read so the model knows the file scale upfront. A
+  - No single tool result exceeds its budget: 48 KB for Read, 128 KB for
+    Glob/Grep, 96 KB for Bash. Read reports `offset`, `lineCount`, `fileBytes`,
+    `lineBytes`, and a next-offset `notice`; the second read continues without
+    overlap; `totalLines` is always reported from the first read so the model
+    knows the file scale upfront. A
     filled default or requested window reports `truncated: false` even when the
     file continues.
   - No file size is ever refused. Lines from the bundle and the `.map` arrive
     clipped at 16,384 chars and the clip count appears in `notice`, so one line
-    cannot consume the result.
+    cannot consume the result; a record-shaped 2–12KB line is clipped at the
+    window's `lineBytes` share for the same reason.
   - An explicit `path` reaches into the ignored tree; without it the same search
     returns nothing from there. `include`, `outputMode`, and `headLimit` each
     shrink the payload, and results order newest-modified first. When `rg` is
@@ -16407,9 +16566,21 @@ an explicit isolated investigation, not an always-running product feature.
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
-and success update the same node with unchanged height/position, and stale starts
-do not reopen it. Pair with runtime retry and host persistence/fork/truncation
-tests. This does not assert the absence of unrelated transcript scroll jumps.
+and success at an internal anchor update the same node with unchanged
+height/position, and stale starts do not reopen it. A completed mark anchored to
+a user message followed by an assistant turn, or to the prior turn's terminal
+tail followed by a user message and assistant turn, appears at the start of the
+next assistant process. It belongs to that user-triggered turn and is hidden
+with the collapsed duration disclosure, before the visible answer; no standalone
+row appears between the user message and its assistant turn. If no following
+assistant turn is loaded, the completed row remains standalone after its anchor.
+Anchors in the middle of a turn keep their internal position; running, failed
+and interrupted marks keep their turn slots. Two checkpoints at distinct or
+shared boundaries must appear once each in message/checkpoint order. Renderer
+projection and SSR coverage: `assistant-turns.test.mjs` and
+`turn-process-rendering.test.mjs`. Pair with runtime retry and host
+persistence/fork/truncation tests. This does not assert the absence of unrelated
+transcript scroll jumps.
 
 ### Session switching with long message disclosures
 

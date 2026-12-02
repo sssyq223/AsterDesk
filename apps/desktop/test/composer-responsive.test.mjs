@@ -60,27 +60,27 @@ function rule(selector) {
   return found.at(-1)[2];
 }
 
-test("toolbar keeps the wide layout flexible and collapses labels in the narrow pane", () => {
-  assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap/);
-  // The narrow rail is a `main-pane` container query, not a viewport media
-  // query: an open work panel narrows the conversation pane while the window
-  // stays wide, and that is the state the rail has to survive.
+test("toolbar stays on one row and compacts labels using its actual composer width", () => {
+  assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/);
+  // The content band can be narrower than both the viewport and main pane.
+  // Its own container must drive the layout, including after reopening it.
   assert.match(
     styles,
-    /@container main-pane \(max-width: 760px\)\s*\{[\s\S]*?\.composer-toolbar \{ flex-wrap: nowrap;/,
+    /@container composer-stack \(max-width: 760px\)\s*\{[\s\S]*?\.composer-toolbar \{ flex-wrap: nowrap;/,
   );
   for (const side of ["left", "right"]) {
     const blocks = rules.filter(([, selectors]) => selectors.trim().split(/,\s*/).includes(`.composer-toolbar .composer-${side}`)).map(([, , body]) => body).join("\n");
     assert.match(blocks, /gap:\s*8px/);
-    assert.match(blocks, /flex-wrap:\s*wrap/);
+    assert.match(blocks, /flex-wrap:\s*nowrap/);
+    assert.doesNotMatch(blocks, /flex-wrap:\s*wrap/);
     assert.match(blocks, /max-width:\s*100%/);
     assert.match(blocks, /overflow:\s*visible/);
     assert.doesNotMatch(blocks, /overflow:\s*hidden|max-width:\s*(?:48|52|58)%/);
   }
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-chip\s*\{[^}]*width: auto;/);
-  assert.match(styles, /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
+  assert.match(styles, /@container composer-stack \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{[^}]*width: auto;\s*min-width: 28px;/);
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-level\s*\{[^}]*flex: 0 0 auto;/);
-  assert.match(styles, /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-level,[\s\S]*?display: none;/);
+  assert.match(styles, /@container composer-stack \(max-width: 400px\)[\s\S]*?\.composer-model-thinking-level,[\s\S]*?display:\s*none;/);
   assert.doesNotMatch(styles, /composer-model-thinking-icon/);
   assert.doesNotMatch(styles, /\.composer-right \.composer-model-thinking-chip\s*\{[^{}]*width:\s*32px/);
 });

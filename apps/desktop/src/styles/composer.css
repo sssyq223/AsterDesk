@@ -87,15 +87,14 @@
 }
 .composer-changes-summary.is-compact .composer-changes-header {
   justify-content: center;
-  /* 4px top against 6px bottom. Equal padding looks top-heavy here because the
-   * Chinese label's glyphs sit high in their line box: measured 4px of air above
-   * the ink and 2px below with 5/5. The 4/6 split evens them to 3/3 without
-   * changing the pill's 27px height, so nothing below it moves. */
-  padding: 4px 12px 6px;
+  padding: 0;
 }
 .composer-changes-summary.is-compact .composer-changes-heading {
   display: inline-flex;
   flex: 0 0 auto;
+  /* Keep the visible capsule content-sized even when its parent owns a column.
+   * The 4/6 vertical split preserves the existing line height and glyph inset. */
+  padding: 4px 12px 6px;
   align-items: baseline;
   gap: 8px;
   /* Label and sibling totals inherit one typography source. */
@@ -198,10 +197,10 @@
    * and they sit slightly below its centre, so a symmetric 8/8 reads top-heavy.
    * The 8px bottom stays as the hover bridge down to the trigger pill. */
   padding: 6px 2px 8px 10px;
-  border: 1px solid var(--ds-border-default);
+  border: 1px solid var(--ds-border-popover);
   border-radius: var(--radius-md);
-  background: var(--ds-raised);
-  box-shadow: var(--ds-shadow-dialog);
+  background: var(--ds-bg-popover);
+  box-shadow: var(--ds-shadow-popover);
   transform: translate(-50%, 4px);
   opacity: 0;
   visibility: hidden;
@@ -216,10 +215,10 @@
   transform: translate(-50%, 0);
   pointer-events: auto;
 }
-/* The hover target itself gets a fill, so the pill reads as pressed while the
- * popover is open instead of leaving the pointer on invisible chrome. */
-.composer-changes-summary.is-compact:hover,
-.composer-changes-summary.is-compact:focus-within {
+/* Paint the content capsule while its hover/focus popover is open. The summary
+ * can own half the row for alignment, so its empty track must stay transparent. */
+.composer-changes-summary.is-compact:hover .composer-changes-heading,
+.composer-changes-summary.is-compact:focus-within .composer-changes-heading {
   background: var(--ds-bg-hover);
   border-radius: var(--radius-md);
 }
@@ -1670,20 +1669,15 @@
   .goal-status-bar { width: calc(100% - 24px); }
 }
 
-/* Match the compact toolbar to the chat pane, not the browser window. The
- * threshold must equal the flattening block in `composer-menus.css`, or the
- * toolbar mixes a grouped and a flattened layout in the gap between them. */
-@container main-pane (max-width: 760px) {
+/* Match the toolbar's actual content band. Keep this threshold aligned with
+ * the medium composer-stack tier in `composer-menus.css`. */
+@container composer-stack (max-width: 760px) {
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
-  /* No `flex` on `.composer-left`/`.composer-right` here: the block above
-   * flattens both groups with `display: contents`, so they generate no box and
-   * their own flex properties would never apply. */
   .composer-toolbar .composer-permission { min-width: 0; max-width: 116px; }
   .composer-toolbar .composer-permission .mode-chip { max-width: 116px; padding-inline: 7px !important; }
-  .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
-  .composer-toolbar .composer-model-thinking-model { max-width: min(34cqw, 150px); }
-  .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
+
+  /* The model-name sizing lives in the matching tier of `composer-menus.css`;
+   * a second copy here silently won the cascade and re-clipped the name. */
 
   .composer-toolbar .context-inspector-ring-value {
     display: inline-flex;

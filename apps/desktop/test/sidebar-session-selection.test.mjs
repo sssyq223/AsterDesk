@@ -439,6 +439,28 @@ test('cold selection publishes the checkpoint before exposing history as ready',
  assert.ok(ready.length);assert.ok(ready.every(s=>s.sessionCompactions.a?.[0]?.generation===30));
 });
 
+// A hover prefetch caches the rows a warm reveal later paints. If it did not
+// publish the checkpoint the cached rows belong to, the reveal committed the
+// messages alone and the compaction rows landed one frame later, pushing every
+// already-painted row up by their combined height.
+test('prefetch publishes the checkpoint its cached rows belong to',async()=>{
+ const f=fixture();const request=f.request('a');
+ const pending=f.get().prefetchSession('a');
+ const checkpoint={id:'cp',generation:30};
+ request.resolve({session:{...detail('a').session,compactions:[checkpoint]}});
+ await pending;
+ assert.equal(f.get().sessionCompactions.a?.[0]?.generation,30);
+ // The warm reveal must paint from that same snapshot: no later commit may be
+ // the first one that carries the rows.
+ const next=f.request('a');
+ const warm=f.get().selectSession('a');
+ const revealed=f.snapshots.filter(s=>s.activeSessionId==='a');
+ assert.ok(revealed.length);
+ assert.ok(revealed.every(s=>s.sessionCompactions.a?.[0]?.generation===30));
+ next.resolve({session:{...detail('a').session,compactions:[checkpoint]}});
+ await warm;
+});
+
  test("connecting source never owns cold sidebar selection while target reads are pending", async () => {
   const f = fixture();
   const pending = f.request("a");

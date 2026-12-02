@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  memoryManager: en.memoryManager,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Socio de codificación de IA local",
@@ -251,6 +252,26 @@ export const es = {
     bashTaskActionRunning: {"wait": "Esperando el resultado del comando", "status": "Consultando el estado del comando", "stop": "Deteniendo el comando"},
     processAction: {"start": "Proceso en segundo plano iniciado", "status": "Estado del proceso consultado", "logs": "Registros del proceso leídos", "stop": "Detención del proceso solicitada", "list": "Procesos en segundo plano listados"},
     processActionRunning: {"start": "Iniciando proceso en segundo plano", "status": "Consultando estado del proceso", "logs": "Leyendo registros del proceso", "stop": "Deteniendo proceso", "list": "Listando procesos en segundo plano"},
+    taskProgress: {
+      updated: "Progreso de la tarea actualizado ×{{count}}",
+      label: "Progreso de la tarea",
+      stages: "Etapas de la tarea",
+      count: "{{completed}}/{{total}}",
+      completedCount: "{{completed}} de {{total}} etapas completadas",
+      pin: "Fijar etapas de la tarea",
+      unpin: "Desfijar etapas de la tarea",
+      active: "En curso",
+      blocked: "Bloqueada",
+      completed: "Completada",
+      cancelled: "Cancelada",
+      interrupted: "Interrumpida",
+      stopped: "Detenida",
+      error: "Detenida tras un error",
+      readOnly: "Solo lectura",
+      pending: "Pendiente",
+      in_progress: "En curso",
+      awaiting: "Esperando tu respuesta",
+    },
     composerChanges: {
       incomplete: "Faltan algunos recuentos de líneas",
       external: "Fuera del espacio de trabajo",
@@ -681,6 +702,7 @@ export const es = {
     "toolBatchCompleted": "Herramientas llamadas",
     "processingSteps": "{{count}} paso",
     "processingSteps_other": "{{count}} pasos",
+    "subagentNoFileChanges": "Sin cambios de archivo registrados",
     "collapseDetails": "Contraer detalles",
     "subagentTaskExpand": "Mostrar más",
     "subagentTaskCollapse": "Mostrar menos",

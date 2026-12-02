@@ -15,6 +15,7 @@ const {
   reuseTranscriptEntries,
   subagentRunsEqual,
 } = await import("../src/lib/assistant-turns.ts");
+const { contextCompactionMark, compactionProgressMark } = await import("../../../packages/shared/src/index.ts");
 
 function message(id, role, content, extra = {}) {
   return {
@@ -347,17 +348,20 @@ test("a resume link whose parent Task row is gone leaves the card intact", () =>
 });
 
 function mark(id, throughMessageId, overrides = {}) {
-  return {
+  const { generation = 1, summarized = true, ...recordOverrides } = overrides;
+  return contextCompactionMark({
     id,
     throughMessageId,
-    generation: 1,
-    summaryTokens: 900,
-    summarized: true,
-    ...overrides,
-  };
+    summary: "Checkpoint summary",
+    tokensBefore: 1200,
+    createdAt: "2026-07-28T00:00:00.000Z",
+    details: { generation, ...(summarized ? {} : { strategy: "fresh_window" }) },
+    ...recordOverrides,
+  });
 }
 
-test("completed compaction checkpoints remain visible in the transcript", () => {
+test("completed terminal checkpoints move to the next assistant turn after the next user", () => {
+  const checkpoint = mark("cp-1", "assistant-1");
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -365,20 +369,74 @@ test("completed compaction checkpoints remain visible in the transcript", () => 
       message("user-2", "user", "Second"),
       message("assistant-2", "assistant", "Second response"),
     ],
-    [mark("cp-1", "assistant-1")],
+    [checkpoint],
   );
 
+  assert.deepEqual(entries.map((entry) => entry.kind), [
+    "message", "assistant-turn", "message", "assistant-turn",
+  ]);
+  assert.equal(entries[1].parts.at(-1).message.id, "assistant-1");
+  assert.equal(entries[2].message.id, "user-2");
+  assert.equal(entries[3].parts[0].kind, "compaction");
+  assert.equal(entries[3].parts[0].mark, checkpoint);
+  assert.equal(entries.flatMap(entry => entry.kind === "assistant-turn"
+    ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+    : []).length, 1);
+});
+
+test("completed checkpoints anchored to a user message lead the following assistant process", () => {
+  const checkpoint = mark("user-cp", "user");
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Work"),
+    message("answer", "assistant", "Answer"),
+  ], [checkpoint]);
+
+  assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+  assert.equal(entries[1].parts[0].kind, "compaction");
+  assert.equal(entries[1].parts[0].mark, checkpoint);
+  assert.equal(entries.filter(entry => entry.kind === "compaction").length, 0);
+});
+
+for (const phase of ["running", "failed", "interrupted"]) {
+  test(phase + " checkpoint anchored to the prompt leads the turn it opened", () => {
+    const checkpoint = compactionProgressMark({
+      version: 1, id: "live-cp", throughMessageId: "user", phase, attempt: 1,
+    });
+    const { entries } = buildTranscriptEntries([
+      message("user", "user", "Work"),
+      message("answer", "assistant", "Working"),
+    ], [checkpoint]);
+
+    // The prompt is its own entry, so an anchored row used to land between it
+    // and the turn: above the duration header while the compaction ran, then
+    // inside the turn once it completed.
+    assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+    assert.equal(entries[1].parts[0].kind, "compaction");
+    assert.equal(entries[1].parts[0].mark, checkpoint);
+  });
+}
+
+test("a live checkpoint keeps the slot it holds once it completes", () => {
+  const messages = [
+    message("user", "user", "Work"),
+    message("answer", "assistant", "Working"),
+  ];
+  const live = buildTranscriptEntries(messages, [compactionProgressMark({
+    version: 1, id: "cp", throughMessageId: "user", phase: "running", attempt: 1,
+  })]).entries;
+  const completed = buildTranscriptEntries(messages, [mark("cp", "user")]).entries;
+
   assert.deepEqual(
-    entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "message", "assistant-turn"],
+    live.map(entry => entry.kind),
+    completed.map(entry => entry.kind),
   );
   assert.deepEqual(
-    entries[1].parts.map((part) => part.kind),
-    ["message", "compaction"],
+    live[1].parts.map(part => part.kind),
+    completed[1].parts.map(part => part.kind),
   );
 });
 
-test("a compaction checkpoint stays inside its assistant turn at the boundary", () => {
+test("a completed checkpoint after a middle tool stays inside its assistant turn", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user", "user", "Work"),
@@ -398,9 +456,110 @@ test("a compaction checkpoint stays inside its assistant turn at the boundary", 
     ["message", "activity", "compaction", "message"],
   );
   assert.equal(entries[1].requestId, "user");
+  assert.equal(entries[1].parts[1].items.at(-1).message.id, "tool");
+  assert.equal(entries[1].parts[2].mark.id, "cp-1");
 });
 
-test("compaction rows outside the loaded window wait for their message page", () => {
+test("a completed checkpoint before the last item of the final activity stays inside the turn", () => {
+  const checkpoint = mark("cp", "first-tool");
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Work"),
+    message("first-tool", "tool", "one", { toolName: "Read", toolCallId: "one" }),
+    message("last-tool", "tool", "two", { toolName: "Read", toolCallId: "two" }),
+  ], [checkpoint]);
+  assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+  const parts = entries[1].parts;
+  assert.deepEqual(parts.map(part => part.kind), ["activity", "compaction", "activity"]);
+  assert.equal(parts[0].items.at(-1).message.id, "first-tool");
+  assert.equal(parts[1].mark, checkpoint);
+  assert.equal(parts[2].items[0].message.id, "last-tool");
+});
+
+for (const phase of ["running", "failed", "interrupted"]) {
+  for (const role of ["assistant", "tool"]) {
+    test(phase + " compaction at a terminal " + role + " anchor stays inside the turn", () => {
+      const checkpoint = compactionProgressMark({
+        version: 1, id: "live-cp", throughMessageId: "tail", phase, attempt: 1,
+      });
+      const { entries } = buildTranscriptEntries([
+        message("user", "user", "Work"),
+        message("tail", role, "Done", role === "tool" ? { toolName: "Read", toolCallId: "tail" } : {}),
+      ], [checkpoint]);
+      assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn"]);
+      assert.equal(entries[1].parts.at(-1).kind, "compaction");
+      assert.equal(entries[1].parts.at(-1).mark, checkpoint);
+    });
+  }
+}
+
+test("two completed checkpoints follow message order without duplication across entry and part slots", () => {
+  const middle = mark("middle-cp", "first-tool");
+  const terminal = mark("terminal-cp", "final");
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Work"),
+    message("first-tool", "tool", "one", { toolName: "Read", toolCallId: "one" }),
+    message("second-tool", "tool", "two", { toolName: "Read", toolCallId: "two" }),
+    message("final", "assistant", "Done"),
+    message("next-user", "user", "Next"),
+  ], [terminal, middle]);
+  assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn", "compaction", "message"]);
+  const parts = entries[1].parts;
+  assert.deepEqual(parts.map(part => part.kind), ["activity", "compaction", "activity", "message"]);
+  assert.equal(parts[0].items.at(-1).message.id, "first-tool");
+  assert.equal(parts[1].mark, middle);
+  assert.equal(parts[2].items[0].message.id, "second-tool");
+  const ids = entries.flatMap(entry => entry.kind === "compaction" ? [entry.mark.id]
+    : entry.kind === "assistant-turn" ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id) : []);
+  assert.deepEqual(ids, ["middle-cp", "terminal-cp"]);
+  assert.equal(new Set(ids).size, 2);
+});
+
+test("completed terminal and user checkpoints share the next turn in checkpoint order", () => {
+  const terminal = mark("terminal-cp", "previous-answer");
+  const user = mark("user-cp", "next-user", { generation: 2 });
+  const { entries } = buildTranscriptEntries([
+    message("previous-user", "user", "First"),
+    message("previous-answer", "assistant", "First response"),
+    message("next-user", "user", "Second"),
+    message("next-answer", "assistant", "Second response"),
+  ], [user, terminal]);
+  assert.deepEqual(entries.map(entry => entry.kind), [
+    "message", "assistant-turn", "message", "assistant-turn",
+  ]);
+  const rows = entries[3].parts.filter(part => part.kind === "compaction");
+  assert.deepEqual(rows.map(part => part.mark.id), ["terminal-cp", "user-cp"]);
+  assert.equal(entries.flatMap(entry => entry.kind === "assistant-turn"
+    ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+    : []).length, 2);
+});
+
+test("a completed user checkpoint stays standalone when no assistant turn follows", () => {
+  const checkpoint = mark("pending-answer-cp", "user");
+  const { entries } = buildTranscriptEntries([
+    message("prior-user", "user", "First"),
+    message("prior-answer", "assistant", "First response"),
+    message("user", "user", "Still preparing"),
+  ], [checkpoint]);
+  assert.deepEqual(entries.map(entry => entry.kind), [
+    "message", "assistant-turn", "message", "compaction",
+  ]);
+  assert.equal(entries[3].mark, checkpoint);
+});
+
+
+test("completed checkpoints sharing a terminal boundary retain checkpoint order exactly once", () => {
+  const checkpoints = [mark("cp-1", "final"), mark("cp-2", "final", { generation: 2 })];
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Work"),
+    message("final", "assistant", "Done"),
+    message("next-user", "user", "Next"),
+  ], checkpoints);
+  assert.deepEqual(entries.map(entry => entry.kind), ["message", "assistant-turn", "compaction", "compaction", "message"]);
+  assert.deepEqual(entries.filter(entry => entry.kind === "compaction").map(entry => entry.mark.id), ["cp-1", "cp-2"]);
+  assert.ok(entries[1].parts.every(part => part.kind !== "compaction"));
+});
+
+test("a checkpoint whose covered message is outside the loaded page never enters the body", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -413,7 +572,21 @@ test("compaction rows outside the loaded window wait for their message page", ()
     ],
   );
 
-  assert.deepEqual(entries.map((entry) => entry.kind), ["message", "compaction", "message", "compaction"]);
+  // cp-3 anchors a message this page never returns, so its checkpoint ended
+  // before the page starts and no row on this page can place it. It stays out
+  // of the body instead of being stacked above the first message: the session
+  // level "this conversation was compacted" fact is reported outside the
+  // scroll area, not as a paged transcript row.
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["message", "compaction", "message", "compaction"],
+  );
+  assert.deepEqual(
+    entries.flatMap((entry) => entry.kind === "compaction" ? [entry.mark.id] : []),
+    ["cp-1", "cp-2"],
+  );
+  assert.notEqual(entries[0].kind, "compaction");
+  assert.equal(entries[0].message.id, "user-1");
 });
 
 test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
@@ -618,7 +791,7 @@ test("reuses unchanged activity parts when only the tail thinking token changes"
 });
 
 
-test("paging ten conversations at a time never prepends unanchored compaction placeholders", () => {
+test("paging ten conversations renders only the checkpoints its page anchors", () => {
   const messages = Array.from({ length: 40 }, (_, i) => [
     message(`page-user-${i}`, "user", `Question ${i}`),
     message(`page-answer-${i}`, "assistant", `Answer ${i}`),
@@ -629,11 +802,43 @@ test("paging ten conversations at a time never prepends unanchored compaction pl
   assert.deepEqual(buildTranscriptEntries([], marks).entries, [], "empty loading window must not render a column of marks");
   for (const first of [30, 20, 10, 0]) {
     const { entries } = buildTranscriptEntries(messages.slice(first * 2), marks);
+    // A page renders exactly the checkpoints anchored inside it, in checkpoint
+    // order and once each. The older compactions stay with the older pages, so
+    // nothing is stacked above the first message and nothing is duplicated.
+    const expected = marks.slice(first).map(m => m.id);
+    assert.deepEqual(ids(entries), expected, `page starting at conversation ${first}`);
+    assert.equal(new Set(ids(entries)).size, expected.length);
     assert.equal(entries[0].kind, "message");
     assert.equal(entries[0].message.id, `page-user-${first}`);
-    assert.deepEqual(ids(entries), marks.slice(first).map(m => m.id));
-    assert.equal(new Set(ids(entries)).size, 40 - first);
+    // Only the newest checkpoint has no following turn to attach to, so it is
+    // the one row that renders as a standalone entry at the tail.
+    assert.deepEqual(
+      entries.filter(entry => entry.kind === "compaction").map(entry => entry.mark.id),
+      [`page-cp-${39}`],
+    );
   }
+});
+
+test("a heavily compacted session pages in without a column of earlier compaction rows", () => {
+  // Shape of the reported conversation: twenty-four compactions across the
+  // session, and a loaded page that starts long after all of them.
+  const marks = Array.from({ length: 24 }, (_, i) =>
+    mark(`old-cp-${i}`, `old-answer-${i}`, { generation: i + 1 }));
+  const page = Array.from({ length: 10 }, (_, i) => [
+    message(`new-user-${i}`, "user", `Later question ${i}`),
+    message(`new-answer-${i}`, "assistant", `Later answer ${i}`),
+  ]).flat();
+
+  const { entries } = buildTranscriptEntries(page, marks);
+  const compactionIds = entries.flatMap(entry => entry.kind === "compaction" ? [entry.mark.id]
+    : entry.kind === "assistant-turn"
+      ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+      : []);
+
+  assert.notEqual(entries[0].kind, "compaction");
+  assert.equal(entries[0].message.id, "new-user-0");
+  assert.deepEqual(compactionIds, []);
+  assert.deepEqual(entries.map(entry => entry.kind).slice(0, 2), ["message", "assistant-turn"]);
 });
 
 for (const suffix of [[], [message("after", "assistant", "Continued output")], [
@@ -649,13 +854,19 @@ for (const suffix of [[], [message("after", "assistant", "Continued output")], [
       message("hidden-command-frame", "assistant", "", { status: "complete" }),
       ...suffix,
     ], [checkpoint]);
-    assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn"]);
     const parts = entries[1].parts;
     assert.equal(parts[0].kind, "activity");
-    assert.equal(parts[1].kind, "compaction");
-    assert.equal(parts[1].mark, checkpoint);
     assert.equal(checkpoint.throughMessageId, "hidden-command-frame");
-    if (suffix.length) assert.equal(parts[2].message.id, "after");
+    if (suffix.length) {
+      assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn"]);
+      assert.equal(parts[1].kind, "compaction");
+      assert.equal(parts[1].mark, checkpoint);
+      assert.equal(parts[2].message.id, "after");
+    } else {
+      assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn", "compaction"]);
+      assert.equal(parts.length, 1);
+      assert.equal(entries[2].mark, checkpoint);
+    }
   });
 }
 
