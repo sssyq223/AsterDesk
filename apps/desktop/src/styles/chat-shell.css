@@ -164,6 +164,18 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
+  /*
+   * Distance from this viewport's bottom edge to the top of the docked composer.
+   * Two layouts exist. The opaque shell lets the transcript run to the window
+   * bottom with the dock overlaying it, so floating affordances have to clear the
+   * whole dock. Under a wallpaper the dock's band is real layout (see the
+   * .session-panes reserve in base.css) and this viewport already ends above it,
+   * so the distance is zero.
+   *
+   * Read this, never the raw dock height: anchoring to the measurement directly
+   * offsets by a full dock height the moment the band stops overlapping.
+   */
+  --transcript-dock-inset: var(--composer-dock-height, 168px);
 }
 
 .thread-scroll {
@@ -204,7 +216,7 @@
 /* Floats above the docked composer fade when the user scrolls away from latest */
 .jump-latest-btn {
   position: absolute;
-  bottom: calc(var(--composer-dock-height, 168px) + 12px);
+  bottom: calc(var(--transcript-dock-inset) + 12px);
   left: 50%;
   translate: -50% 0;
   z-index: 5;
@@ -733,7 +745,7 @@
    * the message column is narrower than the available pane. */
   right: 0;
   top: 0;
-  bottom: calc(var(--composer-dock-height, 200px) + 16px);
+  bottom: calc(var(--transcript-dock-inset) + 16px);
   z-index: 50;
   width: 26px;
   pointer-events: auto;

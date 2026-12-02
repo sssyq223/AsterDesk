@@ -240,6 +240,15 @@ input[type="number"]::-webkit-inner-spin-button {
   padding-bottom: var(--composer-dock-height, 228px);
 }
 
+/* The reserve above is real layout, so the transcript viewport now ends above the
+ * dock instead of running underneath it. Floating transcript affordances read
+ * --transcript-dock-inset to clear the dock; here that distance is already spent
+ * by the container, and adding it again lifted the jump-latest button and the
+ * SideAsk rail a full dock height off the composer. */
+.app-shell:has(.app-scenic-backdrop[data-active="true"]) .thread-wrap {
+  --transcript-dock-inset: 0px;
+}
+
 .app-shell:has(.app-scenic-backdrop[data-active="true"])
   .chat-surface
   > .session-panes
