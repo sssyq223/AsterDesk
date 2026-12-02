@@ -564,6 +564,11 @@ function compactionInsertIndex(
  * bounded window cuts off; resolving those against rendered rows alone used to
  * leave the mark without any anchor and drop it at the very top of the
  * transcript, so a finished compaction showed up in the wrong place.
+ *
+ * Only checkpoints the loaded page can anchor become rows. The mark list spans
+ * the whole session, so a paged transcript renders the compactions of its own
+ * page and none of the rest; the session-level count lives outside the scroll
+ * area instead of being drawn as history at the top of the page.
  */
 function insertCompactionRows(
   entries: TranscriptEntry[],
@@ -700,18 +705,17 @@ function insertCompactionRows(
   entryStart.push(result.length);
   // Marks whose turn-internal anchor does not render still get a computed
   // position, so nothing is prepended just because it could not be anchored.
+  // A mark this page cannot anchor is not a row of this page: `compactions`
+  // spans the whole session while the transcript renders one bounded page, so
+  // a long compacted session carries far more marks than the page can place.
+  // Filling the unresolved ones in at index zero stacked a full column of
+  // historical "context compacted" rows above the first message. The fact that
+  // the session was compacted is reported by the context usage indicator
+  // outside the scroll area, so an unanchored mark renders nothing here.
   const pending = new Map<number, ContextCompactionMark[]>();
   for (const mark of compactions) {
     if (insertedMarkIds.has(mark.id)) continue;
-    const target = compactionInsertIndex(entries, messageOrder, mark) ??
-      // The loaded page is bounded (ten conversation turns), so a checkpoint
-      // made earlier in the session has no anchor inside it. Dropping those
-      // marks left a long session with no compaction row at all until the page
-      // happened to include the covered message. The page starts after the
-      // checkpoint in that case, so the row belongs at its top; loading older
-      // pages restores the exact slot. A live progress mark keeps the old
-      // behaviour because its anchor is expected to arrive imminently.
-      (mark.phase || entries.length === 0 ? undefined : 0);
+    const target = compactionInsertIndex(entries, messageOrder, mark);
     if (target === undefined) continue;
     const bucket = pending.get(target);
     if (bucket) bucket.push(mark);

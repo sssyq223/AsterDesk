@@ -559,7 +559,7 @@ test("completed checkpoints sharing a terminal boundary retain checkpoint order 
   assert.ok(entries[1].parts.every(part => part.kind !== "compaction"));
 });
 
-test("a checkpoint whose covered message is outside the loaded page stays at its top", () => {
+test("a checkpoint whose covered message is outside the loaded page never enters the body", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -572,10 +572,21 @@ test("a checkpoint whose covered message is outside the loaded page stays at its
     ],
   );
 
-  // cp-3 anchors a message this page never returns. Its checkpoint happened
-  // before the page starts, so the row belongs above the page rather than in
-  // no transcript at all.
-  assert.deepEqual(entries.map((entry) => entry.kind), ["compaction", "message", "compaction", "message", "compaction"]);
+  // cp-3 anchors a message this page never returns, so its checkpoint ended
+  // before the page starts and no row on this page can place it. It stays out
+  // of the body instead of being stacked above the first message: the session
+  // level "this conversation was compacted" fact is reported outside the
+  // scroll area, not as a paged transcript row.
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["message", "compaction", "message", "compaction"],
+  );
+  assert.deepEqual(
+    entries.flatMap((entry) => entry.kind === "compaction" ? [entry.mark.id] : []),
+    ["cp-1", "cp-2"],
+  );
+  assert.notEqual(entries[0].kind, "compaction");
+  assert.equal(entries[0].message.id, "user-1");
 });
 
 test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
@@ -780,7 +791,7 @@ test("reuses unchanged activity parts when only the tail thinking token changes"
 });
 
 
-test("paging ten conversations keeps every checkpoint readable without duplicating one", () => {
+test("paging ten conversations renders only the checkpoints its page anchors", () => {
   const messages = Array.from({ length: 40 }, (_, i) => [
     message(`page-user-${i}`, "user", `Question ${i}`),
     message(`page-answer-${i}`, "assistant", `Answer ${i}`),
@@ -791,15 +802,43 @@ test("paging ten conversations keeps every checkpoint readable without duplicati
   assert.deepEqual(buildTranscriptEntries([], marks).entries, [], "empty loading window must not render a column of marks");
   for (const first of [30, 20, 10, 0]) {
     const { entries } = buildTranscriptEntries(messages.slice(first * 2), marks);
-    // Checkpoints made before the page starts stay above it in checkpoint
-    // order; the ones inside it keep their exact slot. Dropping the former is
-    // what made a compacted session look like it had never compacted.
-    assert.deepEqual(ids(entries), marks.map(m => m.id));
-    assert.equal(new Set(ids(entries)).size, 40);
-    assert.ok(entries.slice(0, first).every(entry => entry.kind === "compaction"));
-    assert.equal(entries[first].kind, "message");
-    assert.equal(entries[first].message.id, `page-user-${first}`);
+    // A page renders exactly the checkpoints anchored inside it, in checkpoint
+    // order and once each. The older compactions stay with the older pages, so
+    // nothing is stacked above the first message and nothing is duplicated.
+    const expected = marks.slice(first).map(m => m.id);
+    assert.deepEqual(ids(entries), expected, `page starting at conversation ${first}`);
+    assert.equal(new Set(ids(entries)).size, expected.length);
+    assert.equal(entries[0].kind, "message");
+    assert.equal(entries[0].message.id, `page-user-${first}`);
+    // Only the newest checkpoint has no following turn to attach to, so it is
+    // the one row that renders as a standalone entry at the tail.
+    assert.deepEqual(
+      entries.filter(entry => entry.kind === "compaction").map(entry => entry.mark.id),
+      [`page-cp-${39}`],
+    );
   }
+});
+
+test("a heavily compacted session pages in without a column of earlier compaction rows", () => {
+  // Shape of the reported conversation: twenty-four compactions across the
+  // session, and a loaded page that starts long after all of them.
+  const marks = Array.from({ length: 24 }, (_, i) =>
+    mark(`old-cp-${i}`, `old-answer-${i}`, { generation: i + 1 }));
+  const page = Array.from({ length: 10 }, (_, i) => [
+    message(`new-user-${i}`, "user", `Later question ${i}`),
+    message(`new-answer-${i}`, "assistant", `Later answer ${i}`),
+  ]).flat();
+
+  const { entries } = buildTranscriptEntries(page, marks);
+  const compactionIds = entries.flatMap(entry => entry.kind === "compaction" ? [entry.mark.id]
+    : entry.kind === "assistant-turn"
+      ? entry.parts.filter(part => part.kind === "compaction").map(part => part.mark.id)
+      : []);
+
+  assert.notEqual(entries[0].kind, "compaction");
+  assert.equal(entries[0].message.id, "new-user-0");
+  assert.deepEqual(compactionIds, []);
+  assert.deepEqual(entries.map(entry => entry.kind).slice(0, 2), ["message", "assistant-turn"]);
 });
 
 for (const suffix of [[], [message("after", "assistant", "Continued output")], [
