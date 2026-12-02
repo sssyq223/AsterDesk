@@ -783,6 +783,7 @@ export const zhCN = {
     toolBatchCompleted: "已调用工具",
     processingSteps: "{{count}} 个步骤",
     processingSteps_other: "{{count}} 个步骤",
+    subagentNoFileChanges: "无文件改动记录",
     collapseDetails: "折叠详情",
     subagentTaskExpand: "展开全部",
     subagentTaskCollapse: "收起",

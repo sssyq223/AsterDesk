@@ -8,8 +8,8 @@ const composer = readFileSync(new URL("../src/components/Composer.tsx", import.m
 
 /** The narrow-toolbar block, from its threshold to the next unrelated rule. */
 function narrowBlock(source) {
-  const start = source.indexOf("@container main-pane (max-width: 760px)");
-  assert.notEqual(start, -1, "the narrow toolbar must be a main-pane container query");
+  const start = source.indexOf("@container composer-stack (max-width: 760px)");
+  assert.notEqual(start, -1, "the narrow toolbar must query its actual composer width");
   const end = source.indexOf(".composer-toolbar .context-inspector-trigger", start);
   return end === -1 ? source.slice(start) : source.slice(start, end);
 }
@@ -29,7 +29,7 @@ test("narrow composer keeps the action rail on one line when attachments add hei
 
 test("only the smallest composer flattens groups for evenly spaced actions", () => {
   assert.doesNotMatch(narrowBlock(css), /display:\s*contents/);
-  const start = css.indexOf("@container main-pane (max-width: 520px)");
+  const start = css.indexOf("@container composer-stack (max-width: 640px)");
   assert.ok(start >= 0);
   assert.match(css.slice(start),
     /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ display: contents; \}/);
@@ -61,9 +61,8 @@ test("narrow composer never declares flex on the flattened groups", () => {
 test("the narrow threshold matches between the toolbar files", () => {
   // Two rule sets drive this toolbar. When their thresholds differ, the widths
   // between them render a half-flattened rail.
-  const menus = css.match(/@container main-pane \(max-width: (\d+)px\)/g) ?? [];
-  const base = composerCss.match(/@container main-pane \(max-width: (\d+)px\)/g) ?? [];
+  const menus = css.match(/@container composer-stack \(max-width: (\d+)px\)/g) ?? [];
   assert.ok(menus.length > 0, "composer-menus.css must define the narrow toolbar");
-  assert.equal(menus[0], base[0], "layout thresholds must match");
-  assert.deepEqual(menus, ["@container main-pane (max-width: 760px)", "@container main-pane (max-width: 520px)"]);
+  assert.ok(composerCss.includes(menus[0]), "layout thresholds must match");
+  assert.deepEqual(menus, ["@container composer-stack (max-width: 760px)", "@container composer-stack (max-width: 640px)"]);
 });

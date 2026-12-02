@@ -782,6 +782,7 @@ export const zhTW = {
     toolBatchCompleted: "已呼叫工具",
     processingSteps: "{{count}} 個步驟",
     processingSteps_other: "{{count}} 個步驟",
+    subagentNoFileChanges: "無檔案改動記錄",
     collapseDetails: "摺疊詳情",
     subagentTaskExpand: "展開全部",
     subagentTaskCollapse: "收起",

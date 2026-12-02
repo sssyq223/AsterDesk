@@ -6436,3 +6436,30 @@ that was sitting at the bottom — including after the turn had finished.
   `03-runtime/02-agent-runtime.md` §5f, `03-runtime/08-error-codes.md`
   (`AGENT_BUSY`), `03-runtime/10-session-state-machine.md` §3,
   `04-ux/08-component-spec.md` §4.3, and E2E-155.
+
+## 2026-11-30 — A delegation card states what its delegate wrote (D603)
+
+- Decision D603 extends D201 / D265 / D369 / ADR 0062 in the renderer: a
+  delegation node gains file evidence — the number of files the delegate edited
+  and the accumulated `+additions` / `−deletions` of those files — as tinted
+  capsules right-aligned under the resolved model id on its existing metrics
+  line, while the step count keeps the left. The side dock puts the same facts in
+  its summary row, immediately before the status badge. Evidence is the
+  delegate's own built-in
+  `Write`/`Edit` rows through `summarizeSessionFileChanges` — the same reduction
+  the composer's changes card and the completed-turn card use — so the card
+  cannot disagree with the session aggregate, and reads, `Bash` and
+  apply-patch rows contribute nothing.
+- A settled delegate with no such records reads as "no file changes recorded"
+  instead of falling silent: the card exists to answer whether the delegate
+  changed code, and an absent line reads as an unanswered question. A live
+  delegate stays silent until its first edit lands, so an empty zero is never
+  mistaken for "it changed nothing". A file whose line stats the host could not
+  record (binary, truncated, or a row without `changeStats`) still counts, and
+  the line says "some line counts not recorded" instead of passing a floor off as
+  a total. The file count reuses `chat.composerChanges.files`; only the
+  no-record sentence is a new catalog key, added to all eight locales.
+- Renderer only: no IPC, storage, host-protocol, permission, or
+  delegation-runtime change. See `04-ux/08-component-spec.md` §9.9 and the
+  subagent fan-out E2E scenario's node bullet, covered by
+  `subagent-file-changes.test.mjs`.

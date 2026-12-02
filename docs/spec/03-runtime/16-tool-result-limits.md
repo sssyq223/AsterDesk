@@ -12,9 +12,20 @@ everything meant no cap in practice: measured sessions averaged 154KB per
 forced compaction and made the agent re-search what it had already found.
 
 Read/Glob/Grep get a tighter budget than shell because their results are
-re-fetchable on demand (narrow the pattern, advance the offset). 48KB was too
-tight: a default window of ordinary source already overflowed, so almost every
-Read reported `truncated` and the agent re-searched what it had.
+re-fetchable on demand. `Read` is tighter still than `Grep`/`Glob`: advancing
+`offset` returns the next window of the same file for the cost of one cheap
+round trip, while narrowing a Grep pattern is a different query and the
+original result is gone.
+
+48KB was rejected for the shared search budget because a default window of
+2000 source lines already overflowed it, so almost every `Read` reported
+`truncated`. That reasoning holds for Grep and Glob and does not hold for
+`Read` any more: across 92 local sessions and 70,753 `Read` calls, the median
+result was 2.3KB, 98.2% returned under 16KB, and only 0.27% exceeded 48KB.
+Ordinary source reads do not start paginating because of this budget; what it
+removes is the 48–128KB tail where a single call spent 14% of a 256K window on
+one file. A window that does exceed it still reports `totalLines` and the next
+`offset`, so the cost is one extra call, not lost data.
 
 Bash output passes two independent ceilings. The **capture** layer bounds what
 the host retains in memory while the process streams, and is what the spill file
@@ -24,11 +35,12 @@ copy could never be fuller than the excerpt it exists to back.
 
 | channel | limit | action when exceeded |
 |---|---|---|
-| Read / Glob / Grep result (`BUDGET_SEARCH`) | 128 KB, 4000 lines | bound the window + `notice` naming the next step |
+| Read result (`BUDGET_READ`) | 48 KB, 4000 lines | bound the window + `notice` naming the next step |
+| Glob / Grep result (`BUDGET_SEARCH`) | 128 KB, 4000 lines | bound the window + `notice` naming the next step |
 | Bash stdout (`BUDGET_SHELL`) | 96 KB, 4000 lines, head | truncate + marker + spill |
 | Bash stderr (`BUDGET_SHELL_ERR`) | 96 KB, 4000 lines, **tail** | truncate + marker + spill |
 | any single line (`MAX_LINE_CHARS`) | 16,384 chars | clip to a preview, count it in `notice` |
-| clipped line preview (`CLIPPED_LINE_PREVIEW_CHARS`) | 2,000 chars + `[line cut: N chars / M bytes]` | the head of a line that was cut anyway |
+| any single `Read` line (`BUDGET_READ / 16`, `lineBytes`) | 3,072 bytes including the `N:` prefix | clip to a preview, count it in `notice` |
 | Read window | 2000 lines default (max 4000), `offset`/`limit`; `totalLines` always reported | paginate; `truncated` only when this window was cut |
 | Grep matches (`headLimit`) | 200 default | stop with `truncated: true` |
 | Glob entries (`limit`) | 100 default, 1000 max | stop with `truncated: true` |
@@ -42,18 +54,26 @@ A clipped line is not a displayed line. `Read` excludes every line it cut at
 `MAX_LINE_CHARS` from the provenance set the `Edit` contract validates against
 ([18-line-anchored-edit-contract](18-line-anchored-edit-contract.md) §4.3), so a
 minified or generated line must be narrowed into view before it can be edited.
+`Grep` behaves the same way: a hit whose text was cut at `MAX_LINE_CHARS`
+carries `clipped: true` and stays out of the provenance set, because the model
+never saw the tail of that line.
 Clipping therefore bounds context *and* blocks blind edits on the part that was
 cut, instead of only the first.
 
 A line that had to be cut shows only its first `CLIPPED_LINE_PREVIEW_CHARS`
-characters plus a `[line cut: N chars / M bytes]` marker, not the whole line cap.
-Keeping 16,384 characters of each clipped line is what filled a single 128KB
-`Read`: five over-long lines in a 25-line window of a session transcript were
-82KB of the result, for text that identifies a record and nothing a caller can
-use, and the escaping inside a nested JSON record makes each of those characters
-cost more than a character of ordinary source. The preview identifies the line,
-the marker states what is missing, and the `notice` names the cheaper route:
-Grep that line, or project the fields with a script.
+characters plus a `[line cut: N chars / M bytes]` marker.
+
+`Read` has a second, byte-shaped cap on top of that: no single line may occupy
+more than `BUDGET_READ / 16` bytes of the window, prefix included, and the
+window reports the effective number as `lineBytes`. A per-character cap alone
+was not enough. A transcript, log, or JSONL puts a whole record on one line, and
+records between 2KB and 12KB sat under the 16,384-character cap: eight of them
+passed through whole and took 50% of a 71-line result that the reader believed
+was paginating fine. The share is a fixed fraction rather than what is left of
+the budget, so a line renders identically wherever it falls in the window and
+six greedy records cannot starve the ones behind them. Ordinary source is
+unaffected: a repo scan of 706,624 lines averaged 44 bytes and only 0.018%
+exceeded 1KB.
 
 Limits are host-enforced. Tool descriptions in `builtin_tool_defs()` carry the
 numbers and the scoping parameters verbatim: a tool that looks incapable of the
@@ -203,7 +223,12 @@ counts are the stable signals. The UI truncated chip follows `truncated`.
 - [x] Grep and Read clip lines at 16,384 chars, and a clipped line is excluded
   from the `Edit` provenance set
 - [x] a clipped line shows only its 2,000-char preview plus its own size, so a
-  window of giant transcript records stays far below the 128KB budget
+  window of giant transcript records stays far below the Read budget
+- [x] no single `Read` line occupies more than `BUDGET_READ / 16` bytes, so a
+  window of 2–12KB records cannot spend half of it on six untailable lines
+- [x] a `Read` window of ordinary source stays whole: the cap clips records, not
+  a 900-line source file
+- [x] `Read` cuts a wide-character line on a character boundary
 - [x] Read paginates a multi-megabyte file instead of refusing it, reports the
   next offset, and does not set `truncated` when the requested window was filled
 - [x] Read refuses binary content with `TOOL_BINARY_CONTENT`

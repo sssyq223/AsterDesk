@@ -2998,6 +2998,68 @@
   font-size: var(--text-2xs);
 }
 
+/* Steps stay on the left under the description; the file evidence hugs the
+ * right edge, under the model and duration, so the card keeps one metrics row
+ * and the transcript never shifts under a reading position. */
+.subagent-topology-node-metrics {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.subagent-topology-node-files {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.subagent-topology-node-files-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subagent-topology-node-metrics .subagent-topology-node-steps {
+  margin-top: 0;
+}
+
+.subagent-topology-node-files-incomplete {
+  flex: none;
+  color: var(--ds-text-secondary);
+}
+
+/* The tinted capsule the composer's changes card and the tool rows already
+ * draw, so an edit signal reads the same on every surface. Horizontal padding
+ * only: the capsule's height stays the line box, keeping the reading leading
+ * the card already uses. */
+.subagent-topology-node-files > .diff-counts {
+  flex: none;
+}
+
+.subagent-topology-node-files > .diff-counts > span {
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+}
+
+.subagent-topology-node-files > .diff-counts > .diff-count-add {
+  background: var(--ds-diff-add-bg);
+}
+
+.subagent-topology-node-files > .diff-counts > .diff-count-del {
+  background: var(--ds-diff-del-bg);
+}
+
+
 .subagent-topology-node > .tool-row-body,
 .subagent-topology-node > .subagent-run {
   margin-right: 10px;

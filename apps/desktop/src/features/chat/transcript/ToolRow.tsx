@@ -14,7 +14,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
-import { subagentProcessStepCount } from "../../../lib/subagent-transcript";
+import { subagentFileChanges, subagentProcessStepCount } from "../../../lib/subagent-transcript";
 import { getToolSummaryKey } from "../../../lib/tool-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
@@ -264,6 +264,7 @@ export const ToolRow = memo(function ToolRow({
       : "";
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
+  const workspacePath = useAppStore((s) => s.workspace?.path);
   const modelLabel = variant === "topology"
     ? delegateModelLabel(message, providers, providerModels, t, delegate) : "";
   // The delegate's last answer row is its report, so the body must not print
@@ -282,9 +283,22 @@ export const ToolRow = memo(function ToolRow({
   const outcome =
     variant === "topology" ? subagentOutcome(message, delegationStatuses) : null;
   const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const delegateFiles = useMemo(() => delegate && variant === "topology"
+    ? subagentFileChanges(delegate, workspacePath) : null,
+  [delegate, variant, workspacePath]);
   const delegateSteps = useMemo(() => delegate
     ? subagentProcessStepCount(delegate, outcome === "running", showThinking) : 0,
   [delegate, outcome, showThinking]);
+  // A settled delegate always answers "did it touch any file?", including when
+  // the answer is "no records". A live one stays quiet until its first edit
+  // lands, so a card does not grow an empty metric line while it waits.
+  const delegateFileLabel = !delegateFiles
+    ? ""
+    : delegateFiles.fileCount > 0
+      ? t("chat.composerChanges.files", { fileCount: delegateFiles.fileCount })
+      : outcome !== null && outcome !== "running"
+        ? t("chat.subagentNoFileChanges")
+        : "";
   // A bare `running` Task row (no delegation result yet) is still being
   // created: the delegate runtime is spawning and no structured snapshot
   // exists. Show it as starting rather than a generic running state.
@@ -471,9 +485,29 @@ export const ToolRow = memo(function ToolRow({
             {summary ? (
               <span className="subagent-topology-node-summary">{summary}</span>
             ) : null}
-            {delegateSteps > 0 ? (
-              <span className="subagent-topology-node-steps">
-                {t("chat.processingSteps", { count: delegateSteps })}
+            {delegateFileLabel || delegateSteps > 0 ? (
+              <span className="subagent-topology-node-metrics">
+                {delegateSteps > 0 ? (
+                  <span className="subagent-topology-node-steps">
+                    {t("chat.processingSteps", { count: delegateSteps })}
+                  </span>
+                ) : null}
+                {delegateFileLabel ? (
+                  <span className="subagent-topology-node-files">
+                    <span className="subagent-topology-node-files-label">{delegateFileLabel}</span>
+                    {delegateFiles?.hasTextChanges ? (
+                      <span className="diff-counts">
+                        <span className="diff-count-add">{`+${delegateFiles.additions}`}</span>
+                        <span className="diff-count-del">{`−${delegateFiles.deletions}`}</span>
+                      </span>
+                    ) : null}
+                    {delegateFiles?.countsIncomplete ? (
+                      <span className="subagent-topology-node-files-incomplete">
+                        {t("chat.composerChanges.incomplete")}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </span>

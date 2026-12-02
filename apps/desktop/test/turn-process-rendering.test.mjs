@@ -154,6 +154,122 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     }
     assert.ok(processHeader(live));
     assert.doesNotMatch(processHeader(live), /tool-activity-caret/);
+
+    // A live compaction row is anchored to an already-rendered message and
+    // arrives as a progress mark, not as a message field. The turn keeps
+    // streaming after the checkpoint starts, so the row must stay visible while
+    // the turn runs even when the duration disclosure is collapsed.
+    const { compactionProgressMark, contextCompactionMark } = await server.ssrLoadModule("@asterdesk/shared");
+    const compactionMessages = [
+      row("compaction-user", "user", "Continue working"),
+      row("compaction-step", "assistant", "STEP WHILE CONTEXT FILLS", { status: "complete" }),
+      row("compaction-work", "assistant", "Continuing while context compacts", { status: "streaming" }),
+    ];
+    const compactionTurn = (compactions) => buildTranscriptEntries(compactionMessages, compactions)
+      .entries.find((item) => item.kind === "assistant-turn");
+    // The chat transcript (not the private-assistant lane) is where the turn
+    // process disclosure owns the compaction row.
+    const renderCompaction = (entry, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantPresentationContext.Provider, { value: false }, h(AssistantTurn, {
+        entry, isActive: active, runtimePhase: "正在处理…", runtimeLastActivityAt: 0,
+        isSessionRunning: active, runActiveTurnId: active ? "turn" : null,
+      }))));
+    const progress = (phase, attempt) => ({
+      version: 1, id: "compaction-live", throughMessageId: "compaction-step", phase, attempt,
+    });
+    const completedMark = contextCompactionMark({
+      id: "compaction-live", summary: "Summary while work continues",
+      throughMessageId: "compaction-step", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-live", throughMessageId: "compaction-step" } },
+      createdAt: new Date(start).toISOString(),
+    });
+
+    const visibleRow = /<div class="turn-process-step">\s*<button[^>]*data-compaction-id="compaction-live"/;
+    const foldedRow = /<div class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="compaction-live"/;
+
+    const rowButton = (html) => html.match(/<button[^>]*data-compaction-id="compaction-live"[^>]*>/)?.[0] ?? "";
+    const runningEntry = compactionTurn([compactionProgressMark(progress("running", 1))]);
+    const runningCompaction = renderCompaction(runningEntry, true);
+    assert.match(runningCompaction, visibleRow);
+    assert.match(runningCompaction, /正在压缩上下文…/);
+    // A running attempt has no summary yet, so its row cannot open a dialog.
+    assert.match(rowButton(runningCompaction), /disabled=""/);
+    assert.match(runningCompaction, /Continuing while context compacts/);
+    assert.ok(runningCompaction.indexOf('data-compaction-id="compaction-live"')
+      < runningCompaction.indexOf("Continuing while context compacts"));
+
+    const failedCompaction = renderCompaction(
+      compactionTurn([compactionProgressMark(progress("failed", 1))]), true);
+    assert.match(failedCompaction, visibleRow);
+    const retriedCompaction = renderCompaction(
+      compactionTurn([compactionProgressMark(progress("running", 2))]), true);
+    assert.match(retriedCompaction, visibleRow);
+    assert.equal((retriedCompaction.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    assert.match(retriedCompaction, /第 2 次尝试/);
+
+    const completedWhileRunning = renderCompaction(compactionTurn([completedMark]), true);
+    assert.equal((completedWhileRunning.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    assert.match(completedWhileRunning, visibleRow);
+    // Completion upgrades the same row in place and enables the summary dialog.
+    assert.doesNotMatch(rowButton(completedWhileRunning), /disabled/);
+    assert.match(rowButton(completedWhileRunning), /上下文自动压缩/);
+    assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
+      < completedWhileRunning.indexOf("Continuing while context compacts"));
+
+    // This anchor has later assistant text, so it stays inside the settled process.
+    const foldedCompaction = renderCompaction(compactionTurn([completedMark]), false);
+    assert.match(foldedCompaction, foldedRow);
+    assert.doesNotMatch(foldedCompaction, visibleRow);
+    assert.match(foldedCompaction, /Continuing while context compacts/);
+
+    // Completed terminal and user anchors both render in the next request's
+    // process, not between its user message and assistant turn.
+    const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const userAnchorMark = contextCompactionMark({
+      id: "compaction-user-anchor", summary: "Summary before the response",
+      throughMessageId: "next-compaction-user", tokensBefore: 1200,
+      details: { presentation: { id: "compaction-user-anchor", throughMessageId: "next-compaction-user" } },
+      createdAt: new Date(start).toISOString(),
+    });
+    const terminalEntries = buildTranscriptEntries([
+      compactionMessages[0],
+      row("terminal-tool", "tool", "done", { toolName: "Read", toolStatus: "success" }),
+      compactionMessages[1],
+      row("next-compaction-user", "user", "NEXT REQUEST AFTER COMPACTION"),
+      row("next-compaction-answer", "assistant", "NEXT ASSISTANT ANSWER", { status: "complete" }),
+    ], [completedMark, userAnchorMark]).entries;
+    const terminalHtml = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantPresentationContext.Provider, { value: false },
+        terminalEntries.map((entry, index) => h(TranscriptEntryView, {
+          key: index, entry, isRunning: false, isActive: false,
+        })))));
+    assert.deepEqual(terminalEntries.map(entry => entry.kind), [
+      "message", "assistant-turn", "message", "assistant-turn",
+    ]);
+    assert.deepEqual(terminalEntries[3].parts.slice(0, 2).map(part =>
+      part.kind === "compaction" ? part.mark.id : part.kind), [
+      "compaction-live", "compaction-user-anchor",
+    ]);
+    const processForRows = (id) => {
+      const rowIndex = terminalHtml.indexOf(`data-compaction-id="${id}"`);
+      assert.ok(rowIndex >= 0, `${id} must render once`);
+      const sectionStart = terminalHtml.lastIndexOf('<section class="turn-process', rowIndex);
+      const sectionEnd = terminalHtml.indexOf("</section>", rowIndex) + "</section>".length;
+      const section = terminalHtml.slice(sectionStart, sectionEnd);
+      assert.match(section, /aria-expanded="false"/);
+      assert.match(section, new RegExp(`<div class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="${id}"`));
+      assert.ok(rowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+      assert.equal((terminalHtml.match(new RegExp(`data-compaction-id="${id}"`, "g")) ?? []).length, 1);
+      return rowIndex;
+    };
+    const terminalRowIndex = processForRows("compaction-live");
+    const userRowIndex = processForRows("compaction-user-anchor");
+    assert.ok(terminalHtml.indexOf("NEXT REQUEST AFTER COMPACTION") < terminalRowIndex);
+    assert.ok(terminalRowIndex < userRowIndex);
+    assert.ok(userRowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
+    assert.match(terminalHtml, foldedRow);
+    assert.doesNotMatch(rowButton(terminalHtml), /disabled/);
+    assert.match(rowButton(terminalHtml), /上下文自动压缩/);
     for (const answerStarted of [false, true]) {
       const streamingMessages = [...messages.slice(0, -1), row("streaming-final", "assistant",
         answerStarted ? "STREAMING CONCLUSION" : "", { status: "streaming" })];
@@ -198,9 +314,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
-    // Compaction keeps its chronological slot but obeys the turn's disclosure
-    // exactly like every other process row: nothing may float outside the
-    // collapsed region once the answer settles.
+    // Compaction keeps its chronological slot inside the turn process. While
+    // the turn is running the slot stays visible even with the disclosure
+    // collapsed; settled turns fold it like every other process row.
     const visibleCheckpoint = (html) => {
       const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
       assert.ok(slot, "checkpoint must have its own direct process slot");
@@ -213,7 +329,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.ok(slot, "checkpoint must keep its own direct process slot");
       assert.match(slot[1], /\bhidden\b/);
     };
-    foldedCheckpointSlot(foldedRuntime);
+    visibleCheckpoint(foldedRuntime);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));

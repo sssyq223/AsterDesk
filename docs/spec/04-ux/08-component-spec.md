@@ -785,6 +785,8 @@ scopes; it does not classify old records by inferred meaning or move data.
 - Desktop layout has category navigation, a compact paginated list, and a reading
   pane. List titles occupy at most two lines. Pagination stays visible outside
   the independently scrolling list, and search applies across the selected scope.
+  The search field groups with Refresh and Add at the trailing edge of the
+  toolbar instead of stretching across the row.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,
   confidence, source, partition, revision, pin) is a quiet always-visible grid
@@ -1916,8 +1918,14 @@ Single message render — either user (plaintext) or assistant (markdown streami
   the heading share one muted-label / tabular-value rhythm separated by
   spacing; the popover keeps its floating-layer edge and draws no inner
   section rules (D297). Generation speed is a completed-turn value in tokens
-  per second and is not updated while a response is streaming. The
-  context-window total uses the same effective model window as the agent
+  per second and is not updated while a response is streaming. It divides
+  provider output tokens by the sum of measured model-stream durations in
+  that turn, excluding provider setup waits and intervening tool execution.
+  Each assistant stream starts a fresh timer. Stopped responses with missing
+  or zero provider output use the stored visible-output estimate and show
+  approximate throughput; positive provider output remains authoritative.
+  Historical messages without recorded duration keep the unavailable value.
+  The context-window total uses the same effective model window as the agent
   sidecar: a published models.dev `limit.context` replaces a legacy 128k
   generic binding seed, while a non-default per-model Advanced value remains
   explicit. Unknown models use the provider's generic default window. The
@@ -2347,6 +2355,25 @@ delegate it ran, taken from the rows it produced or, before any arrived, from
 the call's own `agent` argument, and carries the call's short `description`. The
 resolved model id is shown immediately after the delegate name, from the
 structured `Task` result details.
+
+Each node also states what that delegate wrote (D603): the number of files its
+own built-in `Write`/`Edit` rows recorded and the accumulated `+additions /
+−deletions` for them, drawn as tinted capsules on one metrics line beside the
+step count. The step count stays on the left under the description; the file
+evidence is right-aligned under the resolved model id, so the line reads as two
+columns instead of one run of facts. The evidence is
+the delegate's own rows through the same reduction the composer's changes card
+uses, so a card cannot report a count the session aggregate disagrees with;
+reads, `Bash` and apply-patch rows contribute nothing. A settled delegate with
+no records reads as "no file changes recorded" rather than falling silent — the
+card exists to answer whether the delegate changed code — while a live one that
+has not edited anything yet shows no metrics line at all. When an edited row
+carries no recorded line stats — binary, truncated, or a result without
+`changeStats` — the file still counts, the totals read as a floor, and the line
+says "some line counts not recorded" (reusing the composer's wording). The dock
+repeats the same line in its summary row, immediately left of the status badge,
+with the same tinted capsules. Presentation only: no IPC, storage,
+host-protocol, or delegation-runtime change.
 
 The lifecycle rows (`TaskWait`/`TaskList`/`TaskStop`) stay compact tool rows —
 they are not topology nodes and must not inflate the subagent counts — but they
@@ -2816,17 +2843,18 @@ reasoning-level control.
   `.tool-spinner` and localized `Enhancing…` label while running, and remains
   a one-shot draft rewrite action. Inline file-reference chips, including
   pasted image chips, do not disable this action and remain in the draft.
-- MainPane and the chat surface keep a 450px hard minimum. The composer toolbar
-  remains a single, non-wrapping row as its container narrows: the mode and
-  permission labels stay on one line and ellipsize within their chips, while
-  the combined model × reasoning trigger progressively gives up detail. At
-  560px it hides the reasoning level label, at 480px it tightens the model label
-  cap, and at the 450px floor it becomes a 32px icon-only trigger. The trigger's
-  menu and accessible name retain the complete model/reasoning selection. The
-  context inspector hides its percentage at the floor and the enhancement
-  loading state becomes icon-only, preserving the action hit targets without
-  clipping or overlapping toolbar content. Home and thread-docked composers
-  use the same responsive rules.
+- The composer toolbar and its left/right control groups remain one
+  non-wrapping row. Responsive rules query the actual `composer-stack` width,
+  independently of the window, main pane, and saved content-width preference.
+  At 760px and below, gaps tighten and the model trigger hides its reasoning
+  label, separator, and chevron while capping the model name. At 640px and
+  below, permission and worktree triggers become 28px icon-only controls and
+  both groups flatten onto the same rail. The model name and context
+  percentage remain visible, and enhancement loading uses its spinner only.
+  Expanding the composer restores labels automatically; reopening or
+  remounting at the same width produces the same layout. Home and
+  thread-docked composers share these rules and retain reachable Send/Stop
+  controls without clipping or overlap.
 - The combined chip opens one anchored menu above itself. The menu starts with
   only Model and Reasoning level entries, each showing its current value and a
   chevron. Selecting an entry replaces the menu contents in place with a back

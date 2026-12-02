@@ -609,27 +609,72 @@ async function main() {
       const originalTransition = stack.style.transition;
       stack.style.transition = "none";
       stack.style.width = "450px";
-      const modelLabelStyles = getComputedStyle(modelLabel);
+
+      const barRect = bar.getBoundingClientRect();
+      const inFlow = (el) => {
+        const styles = getComputedStyle(el);
+        return (
+          styles.display !== "contents" &&
+          styles.display !== "none" &&
+          styles.position !== "absolute" &&
+          styles.position !== "fixed"
+        );
+      };
+      // Anchored menus and popovers paint outside the rail on purpose; only the
+      // controls that lay out inside it describe toolbar overflow.
+      const controls = [
+        ...bar.querySelectorAll(
+          ":scope > *, :scope .composer-left > *, :scope .composer-right > *",
+        ),
+      ].filter(inFlow);
+      const overflowing = controls
+        .filter((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.left < barRect.left - 1 || rect.right > barRect.right + 1;
+        })
+        .map((el) => String(el.className).slice(0, 40));
+
+      const widthOf = (selector) => {
+        const el = document.querySelector(selector);
+        return el ? Math.round(el.getBoundingClientRect().width) : null;
+      };
+      const labelHidden = (selector) => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el).display === "none" : null;
+      };
+
       const result = {
-        width: Math.round(bar.getBoundingClientRect().width),
-        clipped: bar.scrollWidth > bar.clientWidth + 1,
+        width: Math.round(barRect.width),
         sameRow:
           Math.round(left.getBoundingClientRect().top) ===
           Math.round(right.getBoundingClientRect().top),
-        modelLabelHidden: modelLabelStyles.display === "none",
+        overflowing,
+        modelLabelVisible: getComputedStyle(modelLabel).display !== "none",
+        modelLabelWidth: Math.round(modelLabel.getBoundingClientRect().width),
         modelChipWidth: Math.round(modelChip.getBoundingClientRect().width),
+        permissionWidth: widthOf(".composer-permission .mode-chip"),
+        permissionLabelHidden: labelHidden(".composer-permission .mode-chip > span"),
+        worktreeWidth: widthOf(".composer-worktree-chip"),
+        worktreeLabelHidden: labelHidden(
+          ".composer-worktree-chip .composer-worktree-name",
+        ),
       };
       stack.style.width = originalWidth;
       stack.style.transition = originalTransition;
       return result;
     })()`);
+    const iconOnly = (width, labelHidden) =>
+      width === null || (width <= 30 && labelHidden === true);
     check(
       composer !== null &&
-        composer.clipped === false &&
         composer.sameRow === true &&
-        composer.modelLabelHidden === true &&
-        composer.modelChipWidth <= 32,
-      "the composer toolbar stays on one row and collapses the model to its icon at the 450px Composer floor",
+        composer.overflowing.length === 0 &&
+        composer.modelLabelVisible === true &&
+        composer.modelLabelWidth >= 24 &&
+        composer.modelChipWidth <= 96 &&
+        iconOnly(composer.permissionWidth, composer.permissionLabelHidden) &&
+        iconOnly(composer.worktreeWidth, composer.worktreeLabelHidden),
+      "at the 450px Composer floor the rail stays on one row: secondary chips go icon-only while the model name keeps a readable width",
       JSON.stringify(composer),
     );
 

@@ -1674,14 +1674,10 @@
   .goal-status-bar { width: calc(100% - 24px); }
 }
 
-/* Match the compact toolbar to the chat pane, not the browser window. The
- * threshold must equal the flattening block in `composer-menus.css`, or the
- * toolbar mixes a grouped and a flattened layout in the gap between them. */
-@container main-pane (max-width: 760px) {
+/* Match the toolbar's actual content band. Keep this threshold aligned with
+ * the medium composer-stack tier in `composer-menus.css`. */
+@container composer-stack (max-width: 760px) {
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
-  /* No `flex` on `.composer-left`/`.composer-right` here: the block above
-   * flattens both groups with `display: contents`, so they generate no box and
-   * their own flex properties would never apply. */
   .composer-toolbar .composer-permission { min-width: 0; max-width: 116px; }
   .composer-toolbar .composer-permission .mode-chip { max-width: 116px; padding-inline: 7px !important; }
   .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
