@@ -31,9 +31,16 @@
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 .task-progress-trigger > svg { flex: none; }
-/* The collapsed trigger repeats the stage list's running effect, not its text. */
-.task-progress-trigger > .task-progress-activity { width: 10px; height: 10px; }
+/* The row keeps the current position visible; only the small count breathes while running. */
 .task-progress-current { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-progress-count {
+  flex: none;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.task-progress-count[data-running="true"] { animation: task-progress-count-breathe 2.4s ease-in-out infinite; }
 .task-progress-trigger:hover,
 .task-progress-trigger[aria-expanded="true"] { background: var(--ds-bg-hover); }
 .task-progress-trigger:focus-visible,
@@ -107,13 +114,14 @@
 .task-progress-history .task-progress-stages { margin: 0; padding: 6px 12px; animation: task-progress-history-reveal var(--motion-duration-normal) var(--motion-ease-out); }
 .task-progress-history .task-progress-reason { margin: 0; padding: 0 12px 10px; }
 
+@keyframes task-progress-count-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .52; } }
 @keyframes task-progress-dot { 0%, 100% { opacity: .2; } 30% { opacity: 1; } }
 @keyframes task-progress-reveal { from { opacity: 0; transform: translate(-50%, -2px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes task-progress-reveal-start { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes task-progress-history-reveal { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
   .task-progress-trigger, .task-progress-history > summary { transition: none; }
-  .task-progress-popover, .task-progress-history .task-progress-stages, .task-progress-activity i { animation: none; }
+  .task-progress-count[data-running="true"], .task-progress-popover, .task-progress-history .task-progress-stages, .task-progress-activity i { animation: none; }
   .task-progress-activity i { opacity: .8; }
 }
 @container composer-stack (max-width: 480px) {

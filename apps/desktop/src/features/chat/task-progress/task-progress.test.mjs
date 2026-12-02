@@ -207,19 +207,20 @@ function Fixture() {
   if (originalTheme === null) document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', originalTheme);
   const initialProgressName = q('.task-progress-trigger').getAttribute('aria-label');
-  check(!q('.task-progress-count') && !q('.task-progress-status') && q('.task-progress-stages').children.length === 2 && q('.task-progress-trigger').textContent.trim() === 'Inspect ownership' &&
+  const initialCount = q('.task-progress-count');
+  check(initialCount.textContent === '1/2' && !q('.task-progress-status') && q('.task-progress-stages').children.length === 2 && q('.task-progress-current').textContent === 'Inspect ownership' &&
     initialProgressName.includes(i18n.t('chat.taskProgress.completedCount', {completed:0,total:2})) && initialProgressName.includes(i18n.t('chat.taskProgress.active')),
-    'collapsed progress shows only the current stage while accessible name retains the count and state');
+    'collapsed progress keeps the current stage position beside its title and the accessible name retains completion and state');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    check(getComputedStyle(q('.task-progress-activity i')).animationName === 'none' && getComputedStyle(q('.task-progress-popover')).animationName === 'none', 'reduced motion disables activity and disclosure animations');
+    check(getComputedStyle(initialCount).animationName === 'none' && getComputedStyle(q('.task-progress-activity i')).animationName === 'none' && getComputedStyle(q('.task-progress-popover')).animationName === 'none', 'reduced motion disables count, activity and disclosure animations');
   }
   const soloCard = q('.task-progress-card').getBoundingClientRect();
   const soloRow = q('.composer-progress-row').getBoundingClientRect();
   check(soloCard.width < soloRow.width - 100 && Math.abs((soloCard.left + soloCard.right) / 2 - (soloRow.left + soloRow.right) / 2) < 1, 'single progress summary hugs its content and is centered');
   check(parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingLeft) === 12, 'progress icon uses the same left inset as the changed-file capsule');
   check(q('.task-progress-trigger').querySelectorAll('svg').length === 1, 'summary has no disclosure chevron');
-  check(q('.task-progress-trigger > .task-progress-activity')?.children.length === 4 && !q('.task-progress-trigger').textContent.includes(i18n.t('chat.taskProgress.active')), 'collapsed trigger signals a running stage with the four-dot effect instead of the running label');
-  check(q('.task-progress-stages .task-progress-activity').children.length === 4, 'active stage uses the four-dot activity indicator');
+  check(!q('.task-progress-trigger > .task-progress-activity') && initialCount.dataset.running === 'true', 'collapsed trigger uses a subtle count effect instead of four dots');
+  check(q('.task-progress-stages .task-progress-activity').children.length === 4, 'active stage retains the four-dot activity indicator in expanded details');
   check(getComputedStyle(q('.task-progress-step-label')).color === getComputedStyle(q('.task-progress-trigger')).color, 'stage labels use the body text color');
   const roomyStage = {...initial,steps:initial.steps.map(step=>({...step,label:'定位条目编辑为何不绑定（data/uid 错配）'}))};
   update({messages:[receipt(roomyStage)]});
@@ -270,7 +271,7 @@ function Fixture() {
   update({pendingPlans:{}});
   const next = {...initial,updatedAt:'2026-11-29T10:01:00Z',steps:[{...initial.steps[0],status:'completed'},{...initial.steps[1],status:'in_progress'}]};
   update({messages:[receipt(initial),receipt(next)]});
-  check(!open() && q('.task-progress-current').textContent === 'Fix and verify', 'meaningful stage update preserves collapsed state and updates the current stage');
+  check(!open() && q('.task-progress-current').textContent === 'Fix and verify' && q('.task-progress-count').textContent === '2/2', 'meaningful stage update preserves collapsed state and updates the current title and position');
   check(q('.task-progress-popover').hidden && q('.task-progress-popover').inert, 'closed popover is hidden and inert');
   const inputTop = q('#input').getBoundingClientRect().top;
   pointer(root,'pointerover');
@@ -311,7 +312,7 @@ function Fixture() {
   const row = q('.composer-progress-row');
   check(row.firstElementChild.classList.contains('task-progress-card') && row.lastElementChild.classList.contains('composer-changes-summary'), 'current progress shares one row with the existing changes summary on its right');
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'progress and changed files use the same font size');
-  check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize && !q('.task-progress-count') && !q('.task-progress-status'), 'collapsed progress shows no count or lifecycle label beside changed files');
+  check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize && q('.task-progress-count').textContent === '2/2' && !q('.task-progress-status'), 'collapsed progress keeps its position beside the title without lifecycle text beside changed files');
   check(getComputedStyle(q('.task-progress-trigger')).paddingRight === '4px', 'progress trigger keeps only a minimal right inset beside the changed-file summary');
   const progressBounds = q('.task-progress-card').getBoundingClientRect();
   const fileBounds = q('.composer-changes-summary').getBoundingClientRect();
@@ -341,8 +342,8 @@ function Fixture() {
     const text = q('.task-progress-current').getBoundingClientRect();
     const icon = q('.task-progress-trigger > svg').getBoundingClientRect();
     check(Math.abs((icon.top + icon.bottom - text.top - text.bottom) / 2) < 1, 'progress icon and label share the same vertical center');
-    const activity = q('.task-progress-trigger > .task-progress-activity');
-    const contentRight = (activity ?? q('.task-progress-current')).getBoundingClientRect().right;
+    const count = q('.task-progress-count');
+    const contentRight = count.getBoundingClientRect().right;
     const triggerPadding = parseFloat(getComputedStyle(q('.task-progress-trigger')).paddingRight);
     check(Math.abs(trigger.right - contentRight - triggerPadding) < 2, 'hover trigger hugs its visible content');
     const heading = q('.composer-changes-heading').getBoundingClientRect();
@@ -433,8 +434,9 @@ function Fixture() {
       check(label.scrollWidth <= label.clientWidth + 1, 'narrow file label is complete: '+language+' '+width);
       check(totals.scrollWidth <= totals.clientWidth + 1 && totals.textContent === '+73\u22124' &&
         totals.getBoundingClientRect().left >= label.getBoundingClientRect().right, 'narrow file counts remain complete beside the label: '+language+' '+width);
-      check(!q('.task-progress-count') && !q('.task-progress-status') && current.getBoundingClientRect().width > 0 &&
-        trigger.textContent.includes(current.textContent), 'collapsed progress shows only its current stage across composer widths: '+language+' '+width);
+      const count = q('.task-progress-count');
+      check(count.textContent === '3/3' && count.getBoundingClientRect().width > 0 && count.getBoundingClientRect().right <= progressBounds.right + 1 && !q('.task-progress-status') && current.getBoundingClientRect().width > 0 &&
+        trigger.textContent.includes(current.textContent), 'narrow progress keeps its current position visible beside the ellipsized title: '+language+' '+width);
       check(trigger.getAttribute('aria-label').includes(i18n.t('chat.taskProgress.active')), 'narrow progress retains running semantics for assistive technology');
       check(progressBounds.right <= fileBounds.left && row.scrollWidth <= row.clientWidth + 1, 'narrow summaries stay separate without horizontal overflow: '+language+' '+width);
       checkSummaryAlignment();
@@ -456,7 +458,7 @@ function Fixture() {
   const longTitle = q('.task-progress-current');
   check(longTitle.scrollWidth > longTitle.clientWidth && getComputedStyle(longTitle).textOverflow === 'ellipsis' &&
     getComputedStyle(longTitle).whiteSpace === 'nowrap', 'long stage title remains one line and ellipsizes when space runs out');
-  check(!q('.task-progress-count') && !q('.task-progress-status'), 'ellipsized title does not expose count or lifecycle labels');
+  check(q('.task-progress-count').textContent === '2/2' && !q('.task-progress-status'), 'ellipsized title leaves the current position visible without lifecycle labels');
   check(getComputedStyle(q('.task-progress-trigger')).fontSize === getComputedStyle(q('.composer-changes-heading')).fontSize, 'narrow summaries preserve matching font sizes');
   for (const [result, expected] of [
     [{status:'completed',errorCode:'TURN_ABORTED'},'stopped'],
@@ -479,7 +481,7 @@ function Fixture() {
   check(q('.task-progress-card').dataset.progressState === 'awaiting' && q('.task-progress-popover').textContent.includes(i18n.t('chat.taskProgress.awaiting')) && q('.task-progress-trigger').getAttribute('aria-label').includes(i18n.t('chat.taskProgress.awaiting')), 'waiting status stays in details and the accessible name');
   check(row.scrollWidth <= row.clientWidth + 1, 'narrow waiting status fits beside changes');
   update({pendingAsks:{}});
-  check(!q('.task-progress-count') && !q('.task-progress-status') && q('.task-progress-current').getBoundingClientRect().right <= row.getBoundingClientRect().right, 'narrow row retains only the reachable stage label');
+  check(q('.task-progress-count').textContent === '2/2' && q('.task-progress-current').getBoundingClientRect().right <= q('.task-progress-count').getBoundingClientRect().left && q('.task-progress-count').getBoundingClientRect().right <= row.getBoundingClientRect().right, 'narrow row preserves the progress position alongside its reachable stage label');
   check(q('.task-progress-popover').scrollWidth <= q('.task-progress-popover').clientWidth + 1, 'long stage labels and titles wrap within the narrow popover');
   check(q('#input').value === 'Keep this draft' && q('#approval').textContent.includes('Plan approval'), 'progress does not mutate the draft or remove existing approval controls');
   update({activeSessionId:'b',messages:[receipt(next)],runningSessions:{b:false}});

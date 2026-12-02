@@ -89,14 +89,14 @@ cleanup, and disappear after an explicit terminal receipt.
 The composer centers a content-sized progress trigger when no changed files
 exist. When both summaries are present, they remain content-sized and anchor to
 opposite row edges with at least a 4px gap instead of bunching at the center or
-stretching into equal columns. The expanded panel sizes to its content up to
-480px; long stage labels wrap within that maximum and keep clear spacing before
-the status. The collapsed trigger shows only the current stage label on one line,
-ellipsizing only when needed; it omits the completed/total count and lifecycle
-status at every width, and a running stage adds the same four-dot activity
-effect used in the stage list instead of the localized running label. The
-accessible name retains the localized stage, count,
-and state, and the expanded panel exposes stage states plus a status/count footer.
+stretching into equal columns. The expanded panel sizes to content up to 480px;
+long stage labels wrap within that maximum and keep clear spacing before the
+status. The collapsed trigger shows the current stage label and a compact
+current-stage/total count on one line, ellipsizing only the title when needed.
+The count is subdued and gently pulses while work is active; no separate
+lifecycle text or four-dot effect appears beside the trigger. The accessible name
+retains the localized stage, completed/total count, and state, and the expanded
+panel exposes stage states plus a status/count footer.
 Active snapshots omit the optional freeform reason from the live card;
 blocked reasons and terminal-history reasons remain available. Either summary is centered when it is the only item, with its hover or
 focus panel centered above its trigger. With both summaries present, the progress
@@ -117,9 +117,10 @@ during typing.
 Stage status labels reserve only their content width, capped at 35% of the row
 for long translations. Stage descriptions use the remaining width before wrapping;
 short status labels must not leave a reserved empty column.
-The collapsed trigger never displays a count or lifecycle status at any
-composer width; a running stage signals activity with the four-dot effect, and
-the accessible name and expanded panel retain the count and state details.
+The collapsed trigger keeps its current-stage/total count visible at every
+composer width; a long title yields and ellipsizes first. The count gently pulses
+only while a stage is running, while lifecycle text stays in the accessible name
+and expanded details.
 Successful progress tools
 are filtered before answer/process partitioning, so a terminal receipt after a
 final answer cannot move that answer into collapsed process history.
