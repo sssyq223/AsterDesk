@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { WallpaperItem } from "@asterdesk/shared";
 import { api } from "../lib/api";
-import { dominantWallpaperEdgeColor } from "../lib/wallpaper-color";
+import { dominantWallpaperEdgeColor, wallpaperPolarity, type WallpaperPolarity } from "../lib/wallpaper-color";
 
 export function WallpaperBackground() {
   const [selected, setSelected] = useState<WallpaperItem | null>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [letterboxColor, setLetterboxColor] = useState<string | null>(null);
+  const [polarity, setPolarity] = useState<WallpaperPolarity | null>(null);
   const [runtime, setRuntime] = useState<{
     url: string | null;
     status: "idle" | "loading" | "ready" | "failed";
@@ -96,6 +97,7 @@ export function WallpaperBackground() {
   useEffect(() => {
     let cancelled = false;
     setLetterboxColor(null);
+    setPolarity(null);
     if (!colorSource) return () => { cancelled = true; };
 
     const image = new Image();
@@ -113,12 +115,18 @@ export function WallpaperBackground() {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const nextColor = dominantWallpaperEdgeColor(pixels, canvas.width, canvas.height);
         if (!cancelled) setLetterboxColor(nextColor);
+        // Same decode, same pixels: the ink scale is decided by the artwork, not
+        // by whichever day/night theme the user happened to leave selected.
+        if (!cancelled) setPolarity(wallpaperPolarity(pixels, canvas.width, canvas.height));
       } catch (cause) {
         console.warn("Failed to derive wallpaper edge color", cause);
       }
     };
     image.onerror = () => {
-      if (!cancelled) setLetterboxColor(null);
+      if (!cancelled) {
+        setLetterboxColor(null);
+        setPolarity(null);
+      }
     };
     image.src = colorSource;
     return () => {
@@ -138,6 +146,14 @@ export function WallpaperBackground() {
       root.style.removeProperty("--wallpaper-dominant-color");
     };
   }, [letterboxColor]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.wallpaperPolarity = polarity ?? "";
+    return () => {
+      delete root.dataset.wallpaperPolarity;
+    };
+  }, [polarity]);
 
   const sceneUrl = selected?.kind === "scene" ? selected.runtimeUrl : null;
   useEffect(() => {

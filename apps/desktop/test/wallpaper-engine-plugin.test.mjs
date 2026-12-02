@@ -233,7 +233,12 @@ test("offers proportional wallpaper fits and keeps navigation glass scoped", () 
   assert.doesNotMatch(baseStyles, /--wallpaper-letterbox-color[^;}]*black/);
   assert.match(baseStyles, /\.sidebar\s*\{[^}]*background:\s*var\(--wallpaper-nav-background\);[^}]*backdrop-filter:\s*blur\(8px\) saturate\(108%\);/s);
   assert.match(baseStyles, /:is\(\.main-titlebar, \.conversation-topbar, \.settings-titlebar, \.window-controls\)/);
-  assert.match(baseStyles, /--wallpaper-source-color:\s*var\(--wallpaper-dominant-color, var\(--ds-bg-primary\)\);/);
+  // The source colour lives beside the floors that read it: custom properties
+  // substitute on the element where they are declared, so a floor on :root
+  // referencing a colour declared on .app-shell substituted against nothing and
+  // the whole color-mix computed to transparent.
+  assert.match(tokenStyles, /--wallpaper-source-color:\s*var\(--wallpaper-dominant-color, var\(--ds-bg-primary\)\);/);
+  assert.doesNotMatch(baseStyles, /--wallpaper-source-color:/);
   assert.match(baseStyles, /\.main-pane\s*\{\s*background:\s*transparent;/s);
   assert.doesNotMatch(wallpaperComponent, /app-wallpaper-scrim/);
   assert.match(wallpaperComponent, /selected\?\.kind === "scene" \? selected\.runtimeUrl : null/);
@@ -247,12 +252,16 @@ test("offers proportional wallpaper fits and keeps navigation glass scoped", () 
 test("keeps wallpaper content clear while painting interactive surfaces", () => {
   assert.match(baseStyles, /--wallpaper-surface-floor:\s*var\(--ds-wallpaper-surface-floor\);/);
   assert.match(baseStyles, /--wallpaper-nav-tint:\s*var\(--ds-wallpaper-nav-tint\);/);
-  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#f7f7f7 88%[^;]*var\(--wallpaper-source-color\)/);
-  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#f1f1f1 55%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor-raw:[^;]*#f7f7f7 88%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint-raw:[^;]*#f1f1f1 55%[^;]*var\(--wallpaper-source-color\)/);
   assert.match(baseStyles, /--wallpaper-nav-background:[^;]*var\(--wallpaper-nav-tint\) 72%[^;]*transparent/);
   assert.match(baseStyles, /--wallpaper-solid-surface:\s*var\(--wallpaper-surface-floor\);/);
   assert.match(baseStyles, /\.main-pane\s*\{\s*background:\s*transparent;/s);
-  assert.match(tokenStyles, /--ds-wallpaper-desktop-shadow:[^;]*rgb\(0 0 0 \/ 92%\)/);
+  // Only the desktop-icon shadow survives. The two-layer title shadow this
+  // token pair used to carry made headings read as blurred text over a busy
+  // scene, so page titles take plain ink and no shadow at all.
+  assert.match(tokenStyles, /--ds-wallpaper-icon-shadow:[^;]*rgb\(0 0 0 \/ 92%\)/);
+  assert.doesNotMatch(tokenStyles, /--ds-wallpaper-desktop-shadow/);
   assert.match(composerStyles, /\.composer-dock-docked\s*\{\s*background:\s*transparent;/s);
   assert.match(composerStyles, /\.composer-shell\s*\{[^}]*background:\s*var\(--wallpaper-composer-surface\);[^}]*backdrop-filter:\s*blur\(12px\) saturate\(112%\);/s);
   assert.match(proseStyles, /\.code-block\s*\{\s*background:\s*var\(--code-block-bg\);/s);
@@ -309,14 +318,15 @@ test("uses independently tuned DSH-style readability layers in wallpaper mode", 
 });
 
 test("lets wallpaper color dominate the sidebar glass without losing night-theme contrast", () => {
-  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#181818 30%[^;]*var\(--wallpaper-source-color\)/);
-  assert.match(tokenStyles, /--ds-wallpaper-text-primary:\s*#f7f8fa;[^}]*--ds-wallpaper-active:\s*rgb\(255 255 255 \/ 16%\);/s);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint-raw:[^;]*#181818 30%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-ink-primary:\s*var\(--ds-wallpaper-ink-light-primary\);/);
+  assert.match(tokenStyles, /--ds-wallpaper-active:\s*rgb\(255 255 255 \/ 16%\);/);
   assert.match(settingsStyles, /settings-nav\.sidebar-surface\s*\{[^}]*backdrop-filter:\s*blur\(10px\) saturate\(110%\);/s);
 });
 
 test("switches all wallpaper text and surfaces from the user's day or night theme", () => {
-  assert.match(tokenStyles, /:root\[data-theme="light"\][^}]*--ds-wallpaper-text-primary:\s*#202124;/s);
-  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#181818 78%[^}]*--ds-wallpaper-text-primary:\s*#f7f8fa;/s);
+  assert.match(tokenStyles, /:root\[data-theme="light"\][^}]*--ds-wallpaper-ink-dark-primary:\s*#202124;/s);
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor-raw:[^;]*#181818 78%[^}]*--ds-wallpaper-ink-primary:\s*var\(--ds-wallpaper-ink-light-primary\);/s);
   assert.doesNotMatch(baseStyles, /data-wallpaper-tone/);
   assert.match(baseStyles, /:is\(\.main-pane, \.sidebar, \.settings-shell-full, \.settings-nav\.sidebar-surface\)\s*\{[^}]*--ds-text-primary:\s*var\(--wallpaper-text-primary\);[^}]*--ds-text-muted:\s*var\(--wallpaper-text-muted\);[^}]*--ds-placeholder-ink:\s*var\(--wallpaper-text-muted\);[^}]*--ds-activity-ink:\s*var\(--wallpaper-text-secondary\);[^}]*--ds-activity-heading:\s*var\(--wallpaper-text-primary\);/s);
   assert.match(baseStyles, /\.sidebar\s*\{[^}]*--ds-text-secondary:\s*var\(--wallpaper-text-primary\);[^}]*--ds-text-muted:\s*var\(--wallpaper-text-primary\);[^}]*--ds-activity-ink:\s*var\(--wallpaper-text-primary\);[^}]*--ds-sidebar-icon:\s*var\(--wallpaper-text-primary\);/s);

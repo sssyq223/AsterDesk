@@ -195,7 +195,6 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"]) {
-  --wallpaper-source-color: var(--wallpaper-dominant-color, var(--ds-bg-primary));
   --wallpaper-surface-floor: var(--ds-wallpaper-surface-floor);
   --wallpaper-inset-floor: var(--ds-wallpaper-inset-floor);
   --wallpaper-nav-tint: var(--ds-wallpaper-nav-tint);
@@ -217,7 +216,6 @@ input[type="number"]::-webkit-inner-spin-button {
   --wallpaper-tile-deep: var(--ds-wallpaper-tile-deep);
   --wallpaper-chip: var(--ds-wallpaper-chip);
   --wallpaper-desktop-foreground: var(--wallpaper-text-primary);
-  --wallpaper-desktop-shadow: var(--ds-wallpaper-desktop-shadow);
   --wallpaper-icon-shadow: var(--ds-wallpaper-icon-shadow);
   --wallpaper-glass-border: color-mix(in oklab, var(--wallpaper-border-strong) 72%, transparent);
   --wallpaper-glass-shadow: 0 10px 28px rgb(0 0 0 / 14%), inset 0 1px 0 color-mix(in oklab, var(--wallpaper-text-primary) 7%, transparent);
@@ -282,6 +280,10 @@ input[type="number"]::-webkit-inner-spin-button {
   --ds-bg-active: var(--wallpaper-active);
   --ds-border-strong: var(--wallpaper-border-strong);
   --ds-border-subtle: var(--wallpaper-border-subtle);
+  /* The seam is the sidebar's own hairline. It is opaque white in the light theme
+     because it sits on white; under a wallpaper it has to read against the
+     artwork instead, or it draws a bright line down the middle of a dark scene. */
+  --ds-border-seam: var(--wallpaper-border-strong);
   --ds-bg-elevated: var(--wallpaper-raised);
   --ds-bg-elevated-opaque: var(--wallpaper-raised);
   --ds-settings-field-bg: var(--wallpaper-raised);
@@ -307,7 +309,6 @@ input[type="number"]::-webkit-inner-spin-button {
     .plugins-group-label
   ) {
   color: var(--wallpaper-desktop-foreground);
-  text-shadow: var(--wallpaper-desktop-shadow);
 }
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"])

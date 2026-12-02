@@ -221,27 +221,67 @@
   --ds-send-disabled-bg: color-mix(in oklab, var(--ds-text-primary) 18%, transparent);
   --ds-send-disabled-fg: color-mix(in oklab, var(--gray-900) 70%, transparent);
   --ds-placeholder-ink: color-mix(in oklab, var(--gray-0) 42%, transparent);
-  /* Wallpaper mode keeps artwork colour and contrast policy separate. The
-     renderer supplies --wallpaper-source-color; theme roots own the readable
-     day/night floors so component selectors never shadow theme tokens. */
-  --ds-wallpaper-surface-floor: color-mix(in oklab, #181818 78%, var(--wallpaper-source-color));
-  --ds-wallpaper-inset-floor: color-mix(in oklab, #212121 82%, var(--wallpaper-source-color));
-  --ds-wallpaper-nav-tint: color-mix(in oklab, #181818 30%, var(--wallpaper-source-color));
-  --ds-wallpaper-composer-tint: color-mix(in oklab, #212121 76%, var(--wallpaper-source-color));
-  --ds-wallpaper-text-primary: #f7f8fa;
-  --ds-wallpaper-text-secondary: #d7dce4;
-  --ds-wallpaper-text-muted: #abb4c0;
-  --ds-wallpaper-text-faint: #818b98;
+  /*
+   * Wallpaper mode keeps artwork colour and contrast policy separate. The
+   * renderer supplies --wallpaper-dominant-color on the document element; theme
+   * roots own the readable day/night floors so component selectors never shadow
+   * theme tokens.
+   *
+   * The source colour has to live here, beside the floors that read it. Custom
+   * properties substitute at computed-value time on the element where they are
+   * declared, so a floor declared on :root that referenced a source colour
+   * declared later on .app-shell substituted against nothing — the whole
+   * color-mix became invalid, which computes to transparent. That is why the
+   * wallpaper nav, the composer and every solid settings surface painted
+   * nothing, and the text sat directly on the artwork.
+   */
+  --wallpaper-source-color: var(--wallpaper-dominant-color, var(--ds-bg-primary));
+  --ds-wallpaper-surface-floor-raw: color-mix(in oklab, #181818 78%, var(--wallpaper-source-color));
+  --ds-wallpaper-inset-floor-raw: color-mix(in oklab, #212121 82%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint-raw: color-mix(in oklab, #181818 30%, var(--wallpaper-source-color));
+  --ds-wallpaper-composer-tint-raw: color-mix(in oklab, #212121 76%, var(--wallpaper-source-color));
+  --ds-wallpaper-surface-floor: var(--ds-wallpaper-surface-floor-raw);
+  --ds-wallpaper-inset-floor: var(--ds-wallpaper-inset-floor-raw);
+  --ds-wallpaper-nav-tint: var(--ds-wallpaper-nav-tint-raw);
+  --ds-wallpaper-composer-tint: var(--ds-wallpaper-composer-tint-raw);
+  --ds-wallpaper-raised: var(--ds-wallpaper-raised-raw);
+  --ds-wallpaper-tile: var(--ds-wallpaper-tile-raw);
+  --ds-wallpaper-tile-deep: var(--ds-wallpaper-tile-deep-raw);
+  --ds-wallpaper-chip: var(--ds-wallpaper-chip-raw);
+  --ds-wallpaper-text-primary: var(--ds-wallpaper-ink-primary);
+  --ds-wallpaper-text-secondary: var(--ds-wallpaper-ink-secondary);
+  --ds-wallpaper-text-muted: var(--ds-wallpaper-ink-muted);
+  --ds-wallpaper-text-faint: var(--ds-wallpaper-ink-faint);
   --ds-wallpaper-hover: rgb(255 255 255 / 10%);
   --ds-wallpaper-active: rgb(255 255 255 / 16%);
   --ds-wallpaper-border-strong: rgb(255 255 255 / 24%);
   --ds-wallpaper-border-subtle: rgb(255 255 255 / 14%);
-  --ds-wallpaper-raised: #212121;
-  --ds-wallpaper-tile: rgb(255 255 255 / 5%);
-  --ds-wallpaper-tile-deep: rgb(255 255 255 / 10%);
-  --ds-wallpaper-chip: rgb(255 255 255 / 8%);
-  --ds-wallpaper-desktop-shadow: 0 1px 2px rgb(0 0 0 / 92%), 0 0 4px rgb(0 0 0 / 72%);
+  --ds-wallpaper-raised-raw: #212121;
+  --ds-wallpaper-tile-raw: rgb(255 255 255 / 5%);
+  --ds-wallpaper-tile-deep-raw: rgb(255 255 255 / 10%);
+  --ds-wallpaper-chip-raw: rgb(255 255 255 / 8%);
   --ds-wallpaper-icon-shadow: 0 1px 1px rgb(0 0 0 / 92%);
+  /*
+   * Wallpaper ink, keyed to the artwork rather than to the day/night theme.
+   *
+   * The scales below are swapped in by [data-wallpaper-polarity] on the document
+   * element, which the renderer sets from the picture's mean luminance. Keeping
+   * them next to the light/dark roots would tie the ink to a theme the picture
+   * knows nothing about — the reason a bright scene needed a theme toggle before
+   * its text could be read.
+   */
+  --ds-wallpaper-ink-light-primary: #f7f8fa;
+  --ds-wallpaper-ink-light-secondary: color-mix(in oklab, #f7f8fa 78%, transparent);
+  --ds-wallpaper-ink-light-muted: color-mix(in oklab, #f7f8fa 62%, transparent);
+  --ds-wallpaper-ink-light-faint: color-mix(in oklab, #f7f8fa 48%, transparent);
+  --ds-wallpaper-ink-dark-primary: #202124;
+  --ds-wallpaper-ink-dark-secondary: #4b5d71;
+  --ds-wallpaper-ink-dark-muted: #5d6b7d;
+  --ds-wallpaper-ink-dark-faint: #6f7c8c;
+  --ds-wallpaper-ink-primary: var(--ds-wallpaper-ink-light-primary);
+  --ds-wallpaper-ink-secondary: var(--ds-wallpaper-ink-light-secondary);
+  --ds-wallpaper-ink-muted: var(--ds-wallpaper-ink-light-muted);
+  --ds-wallpaper-ink-faint: var(--ds-wallpaper-ink-light-faint);
   --ds-success: #40c977;
   --ds-warning: #ff8549;
   --ds-error: #ff6764;
@@ -516,24 +556,6 @@
   --ds-send-disabled-bg: #8e8e90; /* gold disabled send chip */
   --ds-send-disabled-fg: #ffffff;
   --ds-placeholder-ink: #4a4c4f;
-  --ds-wallpaper-surface-floor: color-mix(in oklab, #f7f7f7 88%, var(--wallpaper-source-color));
-  --ds-wallpaper-inset-floor: color-mix(in oklab, #ededed 90%, var(--wallpaper-source-color));
-  --ds-wallpaper-nav-tint: color-mix(in oklab, #f1f1f1 55%, var(--wallpaper-source-color));
-  --ds-wallpaper-composer-tint: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
-  --ds-wallpaper-text-primary: #202124;
-  --ds-wallpaper-text-secondary: #4b5d71;
-  --ds-wallpaper-text-muted: #657386;
-  --ds-wallpaper-text-faint: #8f9baa;
-  --ds-wallpaper-hover: #edf2f6;
-  --ds-wallpaper-active: #e1e7ed;
-  --ds-wallpaper-border-strong: #b9c4cf;
-  --ds-wallpaper-border-subtle: #e2e8ef;
-  --ds-wallpaper-raised: #ffffff;
-  --ds-wallpaper-tile: #f7f9fb;
-  --ds-wallpaper-tile-deep: #e1e7ed;
-  --ds-wallpaper-chip: #eef2f6;
-  --ds-wallpaper-desktop-shadow: 0 1px 2px rgb(255 255 255 / 92%), 0 0 4px rgb(255 255 255 / 72%);
-  --ds-wallpaper-icon-shadow: 0 1px 1px rgb(255 255 255 / 92%);
   --ds-field-inset-focus-bg: #ffffff;
   /* Off knob stays white on the pale track; on knob keeps white on near-black. */
   --ds-switch-track-off: #d8e0e8;
@@ -672,4 +694,77 @@
   --tracking-tight: -0.02em;
   --tracking-normal: 0em;
   --tracking-wide: 0.02em;
+}
+
+/*
+ * Wallpaper ink polarity.
+ *
+ * The renderer measures the artwork's mean luminance and sets
+ * data-wallpaper-polarity on the document element. Ink follows the picture, not
+ * the day/night theme: a scene wallpaper is dark behind the sidebar and light
+ * behind the middle of the frame, and no single theme selection is right for
+ * both. Keying the ink to the theme is why the app needed a theme toggle before
+ * its own labels could be read.
+ *
+ * Both scales are the theme's own ramps — light ink is the dark-theme text ramp,
+ * dark ink is the light-theme one — so wallpaper mode never invents a contrast
+ * policy the rest of the app does not use.
+ */
+:root[data-wallpaper-polarity="dark"] {
+  --ds-wallpaper-ink-primary: #f7f8fa;
+  --ds-wallpaper-ink-secondary: #d7dce4;
+  --ds-wallpaper-ink-muted: #abb4c0;
+  --ds-wallpaper-ink-faint: #818b98;
+  /* The wallpaper ramp also drives the global ink ramp. Utility classes resolve
+     --ds-text-* on the document element, so overriding the scale only inside the
+     panes left every Tailwind-styled row on the theme's ramp — a light-on-dark
+     card with a dark title inside it. */
+  --ds-text-primary: #f7f8fa;
+  --ds-text-secondary: #d7dce4;
+  --ds-text-muted: #abb4c0;
+  --ds-text-faint: #818b98;
+  --ds-placeholder-ink: #abb4c0;
+  --ds-bg-elevated: #212121;
+  --ds-bg-elevated-opaque: #212121;
+  --ds-bg-chip: rgb(255 255 255 / 8%);
+  --ds-tile: rgb(255 255 255 / 5%);
+  --ds-tile-deep: rgb(255 255 255 / 10%);
+  --ds-raised: #212121;
+  --ds-bg-hover: rgb(255 255 255 / 10%);
+  --ds-bg-active: rgb(255 255 255 / 16%);
+}
+:root[data-wallpaper-polarity="light"] {
+  --ds-wallpaper-ink-primary: #202124;
+  --ds-wallpaper-ink-secondary: #4b5d71;
+  --ds-wallpaper-ink-muted: #657386;
+  --ds-wallpaper-ink-faint: #8f9baa;
+  --ds-text-primary: #202124;
+  --ds-text-secondary: #4b5d71;
+  --ds-text-muted: #657386;
+  --ds-text-faint: #8f9baa;
+  --ds-placeholder-ink: #657386;
+  --ds-bg-elevated: #ffffff;
+  --ds-bg-elevated-opaque: #ffffff;
+  --ds-bg-chip: #eef2f6;
+  --ds-tile: #f7f9fb;
+  --ds-tile-deep: #e1e7ed;
+  --ds-raised: #ffffff;
+  --ds-bg-hover: rgb(16 24 34 / 8%);
+  --ds-bg-active: rgb(16 24 34 / 13%);
+  /* The plate the ink sits on flips with the ink, not with the theme. */
+  --ds-wallpaper-surface-floor-raw: color-mix(in oklab, #f7f7f7 88%, var(--wallpaper-source-color));
+  --ds-wallpaper-inset-floor-raw: color-mix(in oklab, #ededed 90%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint-raw: color-mix(in oklab, #f1f1f1 55%, var(--wallpaper-source-color));
+  --ds-wallpaper-composer-tint-raw: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
+  --ds-wallpaper-hover: rgb(16 24 34 / 8%);
+  --ds-wallpaper-active: rgb(16 24 34 / 13%);
+  --ds-wallpaper-border-strong: rgb(16 24 34 / 20%);
+  --ds-wallpaper-border-subtle: rgb(16 24 34 / 11%);
+  /* Raised and recessed plates are part of the same decision: wallpaper-mode
+     chips and the composer assume a plate their own ink sits on, so the ramp has
+     to move with the ink instead of staying on the theme's. */
+  --ds-wallpaper-raised-raw: #ffffff;
+  --ds-wallpaper-tile-raw: #f7f9fb;
+  --ds-wallpaper-tile-deep-raw: #e1e7ed;
+  --ds-wallpaper-chip-raw: #eef2f6;
 }

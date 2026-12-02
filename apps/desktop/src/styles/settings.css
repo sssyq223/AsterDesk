@@ -41,12 +41,25 @@
  * theme: settings remains usable, but its full-window paint cannot hide the
  * single background surface mounted by AppShell. */
 .app-shell:has(> .app-scenic-backdrop[data-active="true"]).settings-mode,
-.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell,
-.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell-full,
 .app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-content,
 .app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-content-inner,
 .app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-titlebar {
   background: transparent;
+}
+
+/*
+ * Settings is a tool panel, not the desktop. The artwork stays in the window
+ * chrome around it; the page itself is a solid plate.
+ *
+ * Leaving the shell transparent put every label straight on the picture, so the
+ * page was readable only where the artwork happened to match the theme's ink
+ * polarity — and in a scene wallpaper it never does everywhere at once. A
+ * surface the ink was designed against is the only mapping that holds for an
+ * arbitrary image.
+ */
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell-full {
+  background: var(--wallpaper-solid-surface);
 }
 
 .app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell-full .settings-nav.sidebar-surface {
