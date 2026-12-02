@@ -670,8 +670,7 @@
    * branch prefix, so a clipped name identifies nothing. The glyph still says
    * which repository family, and the popover carries the rest. */
   .composer-toolbar .composer-worktree-chip .composer-worktree-name,
-  .composer-toolbar .composer-worktree-chip .composer-worktree-more,
-  .composer-toolbar .composer-worktree-chip .composer-worktree-caret {
+  .composer-toolbar .composer-worktree-chip .composer-worktree-more {
     display: none;
   }
 

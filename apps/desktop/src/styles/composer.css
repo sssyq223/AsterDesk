@@ -458,12 +458,6 @@
   flex: none;
 }
 
-.composer-worktree-caret {
-  flex: none;
-  /* No opacity. The model chip's chevron is at full weight, and dimming only
-   * this one made the two carets look like different controls. */
-}
-
 .composer-worktree-popover {
   position: absolute;
   bottom: 100%;

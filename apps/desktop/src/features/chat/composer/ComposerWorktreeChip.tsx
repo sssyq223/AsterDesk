@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { SessionTouchedPath, SessionWorkspaceEvidence, SessionWorktreeEvidence } from "@asterdesk/shared";
 import { api } from "../../../lib/api";
 import { useAppStore } from "../../../stores/app-store";
-import { IconBranchLine, IconChevronDown } from "../../../components/icons";
+import { IconBranchLine } from "../../../components/icons";
 import { summarizeSessionFileChanges } from "../../../lib/workspace-review";
 
 // Renderer-owned, bounded observations survive the home/docked Composer remount.
@@ -190,7 +190,6 @@ export function ComposerWorktreeChip({ messages, workspacePath }: ComposerWorktr
         {missing ? <AlertGlyph /> : <IconBranchLine size={15} aria-hidden />}
         <span className="composer-worktree-name">{label}</span>
         {others.length > 0 && <span className="composer-worktree-more">+{others.length}</span>}
-        <IconChevronDown size={15} aria-hidden className="composer-worktree-caret" />
       </button>
 
       <div className="composer-worktree-popover" id={popoverId} role="group">
