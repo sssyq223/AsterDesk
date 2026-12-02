@@ -475,6 +475,78 @@
   white-space: nowrap;
 }
 
+/*
+ * Waiting-delegate row.
+ *
+ * The row used to be one flat string, so a delegate's name and its action shared
+ * a weight, an ink and a colour: three of them read as a single long phrase and
+ * the separator carried the whole structure. The name is now the anchor, the
+ * action recedes, and a tone dot says whether that delegate is actually producing
+ * anything — two run, one sits idle, and that was previously invisible.
+ */
+.subagent-status-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+/* The elapsed time belongs to the row, not to whichever line the delegates
+   happen to end on. Left as a sibling it followed the last entry onto the second
+   line and read as that delegate's own duration. */
+.run-activity-indicator[data-phase="waiting-subagents"] > .working-elapsed {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.subagent-status-base {
+  flex: none;
+  color: color-mix(in oklab, var(--ds-text-primary) 72%, transparent);
+}
+.subagent-status-entry {
+  /* Inline, not an inline flex box: a flex container is an atomic item that can
+     never break inside, so every delegate after the first had to start a new
+     line. Inline lets the row fill the line and only wrap between delegates. */
+  display: inline;
+  /* A delegate is one unit: breaking between its name and its action would leave
+     the name ending a line and its action starting the next one. */
+  white-space: nowrap;
+  /* Spacing separates the delegates. A drawn divider cannot be hidden when it
+     lands at the end of a wrapped line, so it dangled after the last entry
+     instead of separating anything. */
+  margin-left: 13px;
+}
+.subagent-status-name {
+  color: var(--ds-text-primary);
+  font-weight: 600;
+  /* The name and its action are one phrase; the gap belongs inside it. */
+  margin-right: 6px;
+}
+.subagent-status-action {
+  color: var(--ds-text-muted);
+  font-weight: 400;
+}
+/* The tone dot rides inside the name, so it takes the text baseline instead of
+   sitting beside it as an empty box.
+ *
+ * It was a flex sibling of the text before: `align-items: baseline` on a box with
+ * no text aligns its bottom margin edge, which is why the action text appeared to
+ * sit high against the dot. Inside the span it lines up like punctuation. */
+.subagent-status-name::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-text-muted);
+  vertical-align: 1.5px;
+}
+.subagent-status-entry[data-tone="working"] .subagent-status-name::before {
+  background: var(--ds-success);
+}
+.subagent-status-entry[data-tone="waiting"] .subagent-status-name::before {
+  background: var(--ds-warning);
+}
+
 .run-activity-retry-reason {
   position: relative;
   display: inline-flex;

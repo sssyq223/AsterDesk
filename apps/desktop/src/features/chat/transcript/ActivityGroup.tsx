@@ -244,24 +244,72 @@ function waitingSubagentActionLabel(
   return "";
 }
 
-function waitingSubagentsLabel(
+/**
+ * How one waiting delegate is doing right now, as a tone the row can paint.
+ * `working` means the agent is producing something (thinking, calling a tool);
+ * `waiting` means it is idle on the model. The distinction is the whole point of
+ * showing a delegate status at all: a stalled agent and a busy one both read as
+ * "waiting" in the sentence.
+ */
+type SubagentTone = "working" | "waiting";
+
+function waitingSubagentTone(agent: AgentActivityAgent): SubagentTone {
+  return agent.lastToolName || agent.lastPhase === "thinking" ? "working" : "waiting";
+}
+
+/**
+ * The delegate list as a structure instead of a sentence.
+ *
+ * One flat string could only be split by commas and spaces, so the name and its
+ * action shared a weight, an ink and a colour: three delegates read as one long
+ * phrase and the separator did all the work. Keeping name and action apart lets
+ * the row emphasise the name, mute the action and put a tone dot on each entry.
+ */
+type SubagentStatusEntry = {
+  name: string;
+  action: string;
+  tone: SubagentTone;
+};
+
+type SubagentStatusParts = {
+  base: string;
+  /** Empty for a lone delegate: its name is already inside `base`. */
+  entries: SubagentStatusEntry[];
+};
+
+function waitingSubagentsParts(
   activity: Extract<AgentActivity, { phase: "waiting-subagents" }>,
   t: Translate,
-): string {
+): SubagentStatusParts {
   const agents = activity.agents ?? [];
   if (agents.length === 1) {
     const action = waitingSubagentActionLabel(agents[0], t);
     const named = t("chat.waitingForSubagentNamed", { name: subagentDisplayName(agents[0].name, t) });
-    return action ? `${named} · ${action}` : named;
+    return {
+      base: action ? `${named} · ${action}` : named,
+      entries: [],
+    };
   }
   const base = t("chat.waitingForSubagents", { count: activity.subagentCount });
-  if (agents.length === 0) return base;
-  const details = agents
-    .map((agent) => {
-      const action = waitingSubagentActionLabel(agent, t);
-      const name = subagentDisplayName(agent.name, t);
-      return action ? `${name} ${action}` : name;
-    })
+  return {
+    base,
+    entries: agents.map((agent) => ({
+      name: subagentDisplayName(agent.name, t),
+      action: waitingSubagentActionLabel(agent, t),
+      tone: waitingSubagentTone(agent),
+    })),
+  };
+}
+
+/** The same parts flattened for callers that only need accessible text. */
+function waitingSubagentsLabel(
+  activity: Extract<AgentActivity, { phase: "waiting-subagents" }>,
+  t: Translate,
+): string {
+  const { base, entries } = waitingSubagentsParts(activity, t);
+  if (entries.length === 0) return base;
+  const details = entries
+    .map((entry) => (entry.action ? `${entry.name} ${entry.action}` : entry.name))
     .join(", ");
   return `${base} · ${details}`;
 }
@@ -793,6 +841,43 @@ export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
   );
 }
 
+/**
+ * One waiting delegate: name, then its action, with a tone dot.
+ *
+ * The dot is inside the label span rather than beside it. As its own flex item
+ * it had no text to take a baseline from, so `align-items: baseline` aligned its
+ * bottom margin edge instead — which is why the action text sat high against the
+ * dot. Inside the span it rides the text baseline like the rest of the line.
+ */
+function SubagentStatusLabel({
+  parts,
+  fallback,
+}: {
+  parts: SubagentStatusParts;
+  fallback: string;
+}) {
+  if (parts.entries.length === 0) {
+    return <span className="working-indicator-label">{fallback}</span>;
+  }
+  return (
+    <span className="working-indicator-label subagent-status-label">
+      <span className="subagent-status-base">{parts.base}</span>
+      {parts.entries.map((entry, index) => (
+        <span
+          className="subagent-status-entry"
+          key={`${entry.name}-${entry.action}-${index}`}
+          data-tone={entry.tone}
+        >
+          <span className="subagent-status-name">{entry.name}</span>
+          {entry.action ? (
+            <span className="subagent-status-action">{entry.action}</span>
+          ) : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function RunActivityIndicator({ activity: inputActivity }: { activity: AgentActivity }) {
   const activity = inputActivity.phase === "starting"
     ? { ...inputActivity, phase: "waiting-model" as const }
@@ -862,6 +947,8 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
         </span>
       </span>
     </span>
+  ) : activity.phase === "waiting-subagents" ? (
+    <SubagentStatusLabel parts={waitingSubagentsParts(activity, t as Translate)} fallback={label} />
   ) : (
     <span className="working-indicator-label">{label}</span>
   );
