@@ -570,6 +570,16 @@
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+/* The sidebar and work-panel toggles share the window-control band: same 46px
+   strip, same 44px square, same 1.75px stroke. Secondary ink there reads as a
+   second, paler weight next to the window buttons, so the chrome icons take the
+   primary ink in that band only. */
+.main-titlebar .title-nav-btn,
+.window-chrome-row .title-nav-btn,
+.main-pane > .app-work-panel-toggle {
+  color: var(--ds-text-primary);
+}
+
 .conversation-topbar .ct-icon-btn:hover:not(:disabled),
 .app-work-panel-toggle:hover:not(:disabled),
 .main-titlebar .title-nav-btn:hover:not(:disabled),
