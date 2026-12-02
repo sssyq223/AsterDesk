@@ -64,8 +64,11 @@ test("history-row diff counts are capsules, like the current tree's", () => {
     );
     assert.ok(hasDeclaration(selector, /padding:\s*0 6px/), `${selector} keeps the padding`);
     assert.ok(
-      hasDeclaration(selector, /font-size:\s*var\(--text-2xs\)/),
-      `${selector} keeps the capsule size`,
+      // Body rank, like the completed-changes card's counts. The capsule and the
+      // tint are what make these read as counts; the size must not be a third,
+      // smaller rank than the row they sit in.
+      hasDeclaration(selector, /font-size:\s*var\(--text-base\)/),
+      `${selector} keeps the body size`,
     );
   }
 });

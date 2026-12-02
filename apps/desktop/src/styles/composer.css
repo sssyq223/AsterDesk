@@ -506,13 +506,18 @@
   pointer-events: auto;
 }
 
+/* One rank for the whole popover: the label, the current name and the counts all
+ * sit at the transcript's body size. They used to be three separate ranks --
+ * 11px wide-tracked faint label, 12px name, `--text-xs-plus` meta with mono
+ * digits -- which made this card read as its own component instead of the same
+ * evidence surface as the completed-changes card in the transcript, where the
+ * label and the counts are `--text-base` and the counts use the UI face. */
 .composer-worktree-label {
   display: block;
   padding: 2px 12px 3px 2px;
   color: var(--ds-text-faint);
-  font-size: var(--text-2xs);
+  font-size: var(--text-base);
   line-height: var(--leading-compact);
-  letter-spacing: var(--tracking-wide);
 }
 
 /* Departure 2: the section break is a 1px rule rather than nested padding, so
@@ -536,7 +541,7 @@
   align-items: baseline;
   gap: 6px;
   color: var(--ds-text-primary);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: var(--leading-body);
 }
 
@@ -546,9 +551,7 @@
   align-items: baseline;
   gap: 5px;
   flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-wide);
+  font-size: var(--text-base);
   color: var(--ds-text-faint);
 }
 
@@ -609,7 +612,7 @@
   gap: 7px;
   margin-top: 5px;
   color: var(--ds-text-muted);
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-base);
 }
 
 /* Three tracks, not four: the row has no mark column any more (see the note in
@@ -687,11 +690,8 @@
   display: inline-block;
   padding: 0 6px;
   border-radius: var(--radius-full);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
+  font-size: var(--text-base);
   line-height: var(--leading-body);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-wide);
 }
 
 .composer-worktree-row > .diff-count-add {
