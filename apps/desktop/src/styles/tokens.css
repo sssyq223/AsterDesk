@@ -246,6 +246,10 @@
   --ds-warning: #ff8549;
   --ds-error: #ff6764;
   --ds-info: var(--gray-300);
+  /* Run summaries (elapsed time, tool labels) are metadata, not activity
+     state: they read as neutral ink in both themes, while activity ink keeps
+     its themed blue. */
+  --ds-tool-meta-ink: var(--gray-300);
   --ds-purple: #c27aff;
   --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
   --ds-shadow-settings-card: 0 3px 12px rgba(0, 0, 0, 0.22);
@@ -536,6 +540,7 @@
   --ds-warning: #e25507;
   --ds-error: #e02e2a;
   --ds-info: #4b5d71;
+  --ds-tool-meta-ink: var(--gray-500);
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(52, 73, 94, 0.18);
   --ds-shadow-settings-card: 0 3px 12px rgba(52, 73, 94, 0.06);

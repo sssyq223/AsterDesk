@@ -16,9 +16,12 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.match(runSummary, /font-family:\s*var\(--font-sans\)/);
   assert.doesNotMatch(runSummary, /font-family:\s*var\(--font-mono\)/);
   assert.doesNotMatch(css, /font-size:\s*\d+px/);
+  // Run summaries are metadata, not activity state: they answer to their own
+  // token so a theme can make them neutral while thinking keeps the tinted ink.
   assert.match(css, /--chat-tool-ink: var\(--ds-info\)/);
+  assert.match(css, /--chat-tool-meta-ink: var\(--ds-tool-meta-ink, var\(--ds-info\)\)/);
   assert.match(css, /--chat-tool-heading: var\(--ds-info\)/);
-  assert.match(css, /\.thread-content :is\(\.tool-row-name, \.tool-activity-label\)\s*\{[\s\S]*?color: var\(--chat-tool-ink\);[\s\S]*?font-weight: var\(--font-weight-normal\)/);
+  assert.match(css, /\.thread-content :is\(\.tool-row-name, \.tool-activity-label\)\s*\{[\s\S]*?color: var\(--chat-tool-meta-ink\);[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.thread-content \.tool-row-name\.running\s*\{[\s\S]*?color: var\(--ds-text-muted\);/);
   assert.match(css, /\.thread-content \.tool-activity-label\s*\{[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.tool-row-content\.is-error[\s\S]*color: var\(--ds-error\)/);

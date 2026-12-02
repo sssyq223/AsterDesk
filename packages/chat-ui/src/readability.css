@@ -19,8 +19,10 @@
   --chat-transcript-gap: calc(
     var(--text-base) * var(--chat-reading-leading)
   );
-  /* Tool metadata follows the neutral waiting-model status, not blue activity ink. */
   --chat-tool-ink: var(--ds-info);
+  /* Run summaries are metadata rather than activity state; they read as a
+     neutral in both themes while thinking keeps the activity ink. */
+  --chat-tool-meta-ink: var(--ds-tool-meta-ink, var(--ds-info));
   --chat-tool-heading: var(--ds-info);
 }
 
@@ -105,7 +107,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading);
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
 }
 
 /* Evidence blocks share one payload step. The prose-sized override above reached
@@ -178,7 +180,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading);
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
 }
 
 .thread-content .review-change-card:not(.is-compact) :is(
@@ -224,7 +226,7 @@
 }
 
 .thread-content :is(.tool-row-name, .tool-activity-label) {
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
   font-weight: var(--font-weight-normal);
 }
 
@@ -311,12 +313,12 @@
 
 .thread-content :is(.tool-row-summary, .tool-activity-preview,
   .tool-activity-count) {
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
 }
 
 /* The live process label and its step count form one metadata pair. */
 .thread-content .tool-activity-count {
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
 }
@@ -324,7 +326,7 @@
 /* The turn clock has one style in both live and settled states. The running
    class belongs to tool labels; it must not make this header fade on pause. */
 .thread-content .turn-process-label {
-  color: var(--chat-tool-ink);
+  color: var(--chat-tool-meta-ink);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   opacity: 1;

@@ -365,7 +365,7 @@
 }
 
 .transcript-runtime-timing .turn-process-label {
-  color: var(--chat-tool-ink, var(--ds-info));
+  color: var(--chat-tool-meta-ink, var(--ds-info));
   opacity: 1;
 }
 
