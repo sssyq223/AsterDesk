@@ -9,6 +9,26 @@ import type {
 } from "./types";
 import { importedSessionId, toIso, truncateTitle } from "./types";
 
+/** Run an async mapper with a bounded number of in-flight tasks. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 const SESSIONS_DIR = path.join(os.homedir(), ".pi", "agent", "sessions");
 
 interface PiEntry {
@@ -83,6 +103,7 @@ export const piImporter: SessionImporter = {
       return [];
     }
     const summaries: ExternalSessionSummary[] = [];
+    const tasks: Array<{ filePath: string; dir: string; index: number }> = [];
     for (const dir of dirs) {
       const dirPath = path.join(SESSIONS_DIR, dir);
       let files: string[] = [];
@@ -91,9 +112,18 @@ export const piImporter: SessionImporter = {
       } catch {
         continue;
       }
-      for (const file of files) {
-        const filePath = path.join(dirPath, file);
-        const parsed = await parseFile(filePath);
+      files.forEach((file, index) => {
+        tasks.push({ filePath: path.join(dirPath, file), dir, index });
+      });
+    }
+    /* Reading and parsing every session file dominates the scan, and doing it
+       one file at a time made a hundred sessions take a minute. Parse in
+       bounded parallel and keep the original grouping order. */
+    const parsedFiles = await mapWithConcurrency(tasks, 8, (task) => parseFile(task.filePath));
+    for (let taskIndex = 0; taskIndex < tasks.length; taskIndex += 1) {
+      const filePath = tasks[taskIndex].filePath;
+      {
+        const parsed = parsedFiles[taskIndex];
         if (!parsed) continue;
         const messageEntries = parsed.entries.filter((e) => e.type === "message");
         if (messageEntries.length === 0) continue;

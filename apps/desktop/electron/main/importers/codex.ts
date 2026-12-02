@@ -13,6 +13,27 @@ import type {
 } from "./types";
 import { importedSessionId, toIso, truncateTitle } from "./types";
 
+/** Run an async mapper with a bounded number of in-flight tasks. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+
 const SESSIONS_DIR = path.join(os.homedir(), ".codex", "sessions");
 const TARGET_CODEX_TITLE = "修复模型重连占位导致对话上下跳动";
 const TARGET_CODEX_THREAD_ID = "01a0e19e-bc66-73a2-8a8d-b2277911f805";
@@ -480,8 +501,11 @@ export async function scanCodexSessionsResult(
 ): Promise<CodexScanResult> {
   const { files, truncated } = await listSessionFiles(dir, maxFiles);
   const groups = new Map<string, CodexScanMeta[]>();
-  for (const filePath of files) {
-    const meta = await scanFile(filePath);
+  /* A hundred session files read one at a time made the settings scan feel
+     hung. Read them in bounded parallel and keep grouping deterministic by
+     walking the results in listing order. */
+  const metas = await mapWithConcurrency(files, 8, (filePath) => scanFile(filePath));
+  for (const meta of metas) {
     if (!meta) continue;
     const list = groups.get(meta.externalId) ?? [];
     list.push(meta);
