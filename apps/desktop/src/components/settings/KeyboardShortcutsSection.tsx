@@ -154,10 +154,10 @@ export function KeyboardShortcutsSection({ settings, platform, saveSettings }: P
 
   return (
     <section className="settings-card-block settings-shortcuts">
+      {/* The page title already says Shortcuts and the groups label their own
+          cards, so this heading repeated both. Only the reset action is kept,
+          right-aligned over the map. */}
       <div className="settings-card-heading-row">
-        <div>
-          <h3 className="settings-card-heading">{t("settings.keyboard")}</h3>
-        </div>
         <button
           type="button"
           className="settings-text-action"

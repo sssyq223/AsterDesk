@@ -4154,6 +4154,12 @@
 
 /* Shortcut categories span the grid; individual bindings flow in two columns. */
 .settings-shortcuts { container: shortcut-settings / inline-size; min-width: 0; }
+/* The page title names this surface, so the block has no heading of its own:
+   the reset action stays right-aligned over the map instead of starting the
+   row. */
+.settings-shortcuts > .settings-card-heading-row {
+  justify-content: flex-end;
+}
 .settings-shortcuts .shortcut-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
