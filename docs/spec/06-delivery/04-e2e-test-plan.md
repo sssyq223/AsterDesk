@@ -17,14 +17,18 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
 - With no changed files, verify the trigger hugs its content and is centered.
   Add file changes and verify both summaries remain content-sized and anchor at
-  opposite row edges with a 4px minimum gap, matching the label/count/status font
-  sizes, no chevron, and hover/focus disclosure. Running stages show four dots;
-  completed stages use a circled check. Repeat with reduced motion.
+  opposite row edges with a 4px minimum gap, matching base font sizes, no chevron,
+  and hover/focus disclosure. The collapsed progress trigger shows only the
+  current stage name, and a running stage adds the four-dot activity effect in
+  place of the running label; its accessible name retains localized stage, count
+  and lifecycle state. Running stages show four dots; completed stages use a
+  circled check. Repeat with reduced motion.
 - At 280px, 360px, 420px, 640px, 641px, 680px, 681px, and 700px, repeat in
   English and Simplified Chinese: keep the full changed-file label and
-  addition/deletion counts visible; keep stage text and the exact progress count
-  (such as 2/3). Hide the routine running label at or below 680px; show it above
-  680px and retain it in the accessible name at every width. Verify no horizontal
+  addition/deletion counts visible; the collapsed progress trigger shows only the
+  current stage, without completed/total count or lifecycle status, and keeps the
+  four-dot activity effect while that stage runs. Confirm the
+  accessible name and expanded panel retain those details. Verify no horizontal
   overflow, overlapping summaries, or popover misalignment.
 - With file changes only, verify the capsule and its hover/focus panel share the
   composer's horizontal center. Repeat at 920px, 420px, 360px, and 280px in English
@@ -35,8 +39,8 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   hugs its label and counts with balanced content insets and the full summary
   height. The empty part of the layout column stays transparent. Repeat at
   wide and narrow widths in English and Simplified Chinese with reduced motion.
-  Verify the progress capsule has balanced visible whitespace above and below
-  its label, count, status and icon, without changing its overall height.
+  Verify the collapsed progress trigger keeps balanced spacing around its icon
+  and stage name, with neither count nor status displayed.
 - Verify short expanded progress content hugs its width; on a wide composer,
   long stage text grows the active card only up to 480px, then wraps. Keep the
   10px gap before status text. At 280px, descriptions wrap without pushing status
@@ -54,9 +58,10 @@ and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
   replace that summary; failed details remain inspectable. Cover completed and
   cancelled tasks; keep the final answer outside the disclosure and the active
   progress card above the composer.
-- In Agent mode, create a staged task through `UpdateProgress`; verify the current
-  stage and completed/total count appear beside the changed-file summary. Hover or
-  focus reveals the stage disclosure; Escape and outside click dismiss it.
+- In Agent mode, create a staged task through `UpdateProgress`; verify only the
+  current stage name appears beside the changed-file summary. Its accessible name
+  retains localized stage/count/state; hover or focus reveals the detailed stages
+  and count. Escape and outside click dismiss the disclosure.
 - Advance one stage, stop the model, reload the session, then send "continue".
   Verify the original task ID, stages and count survive; stopped execution does
   not spin or imply completion. Recovery context instructs the Agent to verify

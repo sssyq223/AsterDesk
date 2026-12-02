@@ -91,13 +91,13 @@ exist. When both summaries are present, they remain content-sized and anchor to
 opposite row edges with at least a 4px gap instead of bunching at the center or
 stretching into equal columns. The expanded panel sizes to its content up to
 480px; long stage labels wrap within that maximum and keep clear spacing before
-the status. The current stage label
-uses the available progress-trigger width on one line and ellipsizes only when
-needed; the completed/total count (for example, 2/3) stays visible. The routine
-running label is visible above 680px of composer width and hidden at or below
-680px; it remains in the accessible name at every width. Waiting, blocked, stopped,
-error and interrupted labels remain visible. Active
-snapshots omit the optional freeform reason from the live card;
+the status. The collapsed trigger shows only the current stage label on one line,
+ellipsizing only when needed; it omits the completed/total count and lifecycle
+status at every width, and a running stage adds the same four-dot activity
+effect used in the stage list instead of the localized running label. The
+accessible name retains the localized stage, count,
+and state, and the expanded panel exposes stage states plus a status/count footer.
+Active snapshots omit the optional freeform reason from the live card;
 blocked reasons and terminal-history reasons remain available. Either summary is centered when it is the only item, with its hover or
 focus panel centered above its trigger. With both summaries present, the progress
 panel follows the left trigger edge and the changed-file panel follows the right
@@ -105,8 +105,8 @@ summary edge. The changed-file hover/focus background hugs its label and counts
 with the existing content insets and full summary height; the layout column stays
 transparent. The progress trigger offsets its content upward by 1px within the
 same height to balance visible glyph whitespace above and below the text and
-icon. Both summaries use the same base font size, including the progress count
-and any visible non-routine status. The progress trigger has no chevron. Hover or keyboard focus reveals the stages above
+icon. Both summaries use the same base font size. The progress trigger has no
+chevron. Hover or keyboard focus reveals the stages above
 the input. Escape, an outside click or a session change closes it. Stage labels
 use primary text,
 completed stages use a circled check, and actively running stages use four dots
@@ -117,9 +117,10 @@ during typing.
 Stage status labels reserve only their content width, capped at 35% of the row
 for long translations. Stage descriptions use the remaining width before wrapping;
 short status labels must not leave a reserved empty column.
-The routine running label is hidden only at or below 680px of composer width;
-waiting, blocked, stopped, error and interrupted states remain visible at every
-width. Successful progress tools
+The collapsed trigger never displays a count or lifecycle status at any
+composer width; a running stage signals activity with the four-dot effect, and
+the accessible name and expanded panel retain the count and state details.
+Successful progress tools
 are filtered before answer/process partitioning, so a terminal receipt after a
 final answer cannot move that answer into collapsed process history.
 

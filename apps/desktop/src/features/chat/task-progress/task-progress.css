@@ -31,12 +31,9 @@
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 .task-progress-trigger > svg { flex: none; }
+/* The collapsed trigger repeats the stage list's running effect, not its text. */
+.task-progress-trigger > .task-progress-activity { width: 10px; height: 10px; }
 .task-progress-current { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-progress-count { flex: none; font-variant-numeric: tabular-nums; }
-.task-progress-status { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
-.task-progress-card[data-progress-state="blocked"] .task-progress-status,
-.task-progress-step.is-blocked > svg { color: var(--ds-warning); }
-.task-progress-card[data-progress-state="error"] .task-progress-status { color: var(--ds-error); }
 .task-progress-trigger:hover,
 .task-progress-trigger[aria-expanded="true"] { background: var(--ds-bg-hover); }
 .task-progress-trigger:focus-visible,
@@ -72,6 +69,7 @@
 .task-progress-step-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .task-progress-step-state { flex: 0 0 auto; max-width: 35%; font-size: var(--text-xs-plus); text-align: end; overflow-wrap: anywhere; color: var(--ds-text-secondary); }
 .task-progress-step.is-in_progress .task-progress-step-label { font-weight: var(--font-weight-medium); }
+.task-progress-step.is-blocked > svg { color: var(--ds-warning); }
 .task-progress-activity { display: grid; flex: none; grid-template-columns: repeat(2, 4px); gap: 2px; place-content: center; width: 18px; height: 22px; color: var(--ds-text-primary); }
 .task-progress-activity i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: task-progress-dot 1.4s ease-in-out infinite; }
 .task-progress-activity i:nth-child(2) { animation-delay: -1.05s; }
@@ -125,7 +123,4 @@
   .task-progress-trigger { gap: 4px; padding-inline: 2px; }
   .composer-progress-row > .composer-changes-summary.is-compact .composer-changes-heading { padding-inline: 2px; }
   .task-progress-popover { max-width: min(calc(100vw - 32px), calc(100cqi - 8px)); }
-}
-@container composer-stack (max-width: 680px) {
-  .task-progress-status.is-routine { display: none; }
 }

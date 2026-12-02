@@ -37,10 +37,13 @@ export function TaskProgressCard({ snapshot, state }: {
   const [focused, setFocused] = useState(false);
   const open = hovered || focused;
   const completed = snapshot.steps.filter(step => step.status === "completed").length;
-  const current = currentProgressStep(snapshot);
-  const count = t("chat.taskProgress.count", { completed, total: snapshot.steps.length });
   const countLabel = t("chat.taskProgress.completedCount", { completed, total: snapshot.steps.length });
+  const current = currentProgressStep(snapshot);
   const stateLabel = t(`chat.taskProgress.${state}`);
+  // The collapsed row carries no count or lifecycle text. A stage that is
+  // actually running shows the same activity effect as the stage list, so the
+  // trigger never repeats the localized "in progress" wording.
+  const running = state === "active" && current?.status === "in_progress";
 
 
   useEffect(() => {
@@ -82,8 +85,7 @@ export function TaskProgressCard({ snapshot, state }: {
       aria-label={`${t("chat.taskProgress.label")}: ${current?.label ?? snapshot.title}. ${countLabel}. ${stateLabel}`}>
       <ListChecks size={15} aria-hidden="true" />
       <span className="task-progress-current">{current?.label ?? snapshot.title}</span>
-      <span className="task-progress-count" aria-hidden="true">{count}</span>
-      <span className={`task-progress-status${state === "active" ? " is-routine" : ""}`}>{stateLabel}</span>
+      {running ? <span className="task-progress-activity" aria-hidden="true"><i /><i /><i /><i /></span> : null}
     </button>
     <section ref={panel} id={panelId} className="task-progress-popover" role="region"
       aria-label={t("chat.taskProgress.stages")} hidden={!open} inert={!open}>
