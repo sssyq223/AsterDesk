@@ -194,9 +194,10 @@ function inspect(variant, width, phase, layout, labelProfile = longLabelProfile)
   const reasoningTier = width > 400;
   const reasoning = query('.composer-model-thinking-level');
   check(visible(reasoning) === reasoningTier, 'reasoning label follows the 400px composer-stack tier');
-  for (const selector of ['.composer-model-thinking-dot', '.composer-model-thinking-chevron']) {
-    check(visible(query(selector)) === reasoningTier, selector + ' follows the 400px composer-stack tier');
-  }
+  // The model chevron was removed outright: the trigger is a plain chip with no
+  // trailing caret, so only the dot and the level still have a tier.
+  const reasoningDot = query('.composer-model-thinking-dot');
+  check(visible(reasoningDot) === reasoningTier, 'reasoning separator follows the 400px composer-stack tier');
   if (labelProfile === shortLabelProfile && reasoningTier) {
     check(reasoning.textContent === labelProfile.thinkingLabel && reasoning.scrollWidth <= reasoning.clientWidth + 1,
       'short GPT reasoning label stays fully visible at the normal composer floor');

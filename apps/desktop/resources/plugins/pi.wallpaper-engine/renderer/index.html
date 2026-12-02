@@ -9,34 +9,44 @@
     :root {
       color-scheme: dark;
       font: 14px system-ui, sans-serif;
-      --background: #111827;
-      --surface: #1f2937;
-      --surface-hover: #24344d;
-      --preview: #0b1020;
-      --border: #374151;
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-      --path: #cbd5e1;
-      --accent: #60a5fa;
-      --kind: #93c5fd;
+      /*
+       * This page is a plugin surface, so it reads as the app around it rather
+       * than as its own product. The palette used to be a private slate/blue set
+       * (#111827 / #1f2937 / #60a5fa) that ignored the theme entirely, which is
+       * why the panel stayed blue while the app behind it switched.
+       *
+       * Literals, not --ds-* tokens: a plugin panel is its own document, so the
+       * app's custom properties are not inherited here -- resolving them would
+       * only ever hit the fallback. The values are the design system's own
+       * neutral steps, so this page cannot drift into a second colour cast.
+       */
+      --background: #181818;
+      --surface: #282828;
+      --surface-hover: #303030;
+      --preview: #212121;
+      --border: rgb(255 255 255 / 10%);
+      --text: #ffffff;
+      --muted: #afafaf;
+      --path: #afafaf;
+      --accent: #ffffff;
+      --kind: #afafaf;
       background: var(--background);
       color: var(--text);
     }
     :root[data-theme="light"] {
       color-scheme: light;
-      --background: #f7f8fa;
+      --background: #ffffff;
       --surface: #ffffff;
-      --surface-hover: #f1f5f9;
-      --preview: #e5e7eb;
-      --border: #d7dce3;
+      --surface-hover: #f0f0f0;
+      --preview: #f0f0f0;
+      --border: rgb(0 0 0 / 10%);
       --text: #202124;
-      --muted: #667085;
-      --path: #475467;
-      --accent: #2563eb;
-      --kind: #1d4ed8;
+      --muted: #657386;
+      --path: #4f4f4f;
+      --accent: #202124;
+      --kind: #657386;
     }
-    /* v3 lets the page paint through the titlebar; the host preserves empty
-       space as drag regions and keeps its control capsule at the right. */
+
     body { margin: 0; min-height: 100vh; padding: 12px 20px 20px; background: var(--background); }
     h1 { font-size: 18px; margin: 0 0 14px; }
     #status { color: var(--muted); margin-bottom: 12px; }
@@ -55,6 +65,10 @@
     #items { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; gap: 12px; }
     .wallpaper { box-sizing: border-box; width: 100%; min-width: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; align-self: start; text-align: left; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; }
     .wallpaper:hover, .wallpaper[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-hover); }
+    /* A neutral accent has no hue to carry selection on its own, so the chosen
+       card also gets a static ring. Same rule the app uses for its selected
+       session row: outline, never motion. */
+    .wallpaper[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--accent); }
     .preview-frame { position: relative; min-width: 0; height: 128px; overflow: hidden; border-radius: 6px; background: var(--preview); }
     .preview-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .wallpaper-copy { min-width: 0; overflow: hidden; }

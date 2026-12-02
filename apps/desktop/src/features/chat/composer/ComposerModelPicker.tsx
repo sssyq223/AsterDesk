@@ -102,7 +102,6 @@ export function ComposerModelPicker({
               <span className="composer-model-thinking-level">{thinkingLabel}</span>
             </>
           ) : null}
-          <IconChevronDown size={15} aria-hidden="true" className="composer-model-thinking-chevron" />
         </TooltipButton>
       )}
     >

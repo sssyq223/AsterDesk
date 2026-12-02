@@ -681,8 +681,7 @@
  * only the secondary reasoning affordance below the supported chat width. */
 @container composer-stack (max-width: 400px) {
   .composer-toolbar .composer-model-thinking-level,
-  .composer-toolbar .composer-model-thinking-dot,
-  .composer-toolbar .composer-model-thinking-chevron {
+  .composer-toolbar .composer-model-thinking-dot {
     display: none;
   }
 }

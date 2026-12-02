@@ -22,7 +22,6 @@ test("composer groups stay intact across the compact breakpoints", () => {
   assert.doesNotMatch(block(640), /display: contents/);
   assert.doesNotMatch(medium, /composer-permission \.mode-chip > span[\s\S]*display: none/);
   assert.doesNotMatch(medium, /\.composer-model-thinking-level,\s*\.composer-model-thinking-dot\s*\{[^}]*display: none/);
-  assert.doesNotMatch(medium, /\.composer-model-thinking-chevron\s*\{[^}]*display: none/);
 });
 
 test("640px drops the worktree trigger while model and reasoning labels stay", () => {
@@ -31,9 +30,10 @@ test("640px drops the worktree trigger while model and reasoning labels stay", (
   assert.match(compact, /\.composer-toolbar \.composer-worktree \{\s*display: none;/);
   assert.doesNotMatch(compact, /composer-worktree-chip \.composer-worktree-name/);
   assert.doesNotMatch(compact, /\.composer-model-thinking-level,\s*\.composer-model-thinking-dot\s*\{[^}]*display: none/);
-  assert.doesNotMatch(compact, /\.composer-model-thinking-chevron\s*\{[^}]*display: none/);
   const narrow = block(400);
-  assert.match(narrow, /\.composer-toolbar \.composer-model-thinking-level,\s*\.composer-toolbar \.composer-model-thinking-dot,\s*\.composer-toolbar \.composer-model-thinking-chevron\s*\{[^}]*display: none/);
+  // The reasoning affordance drops to the chip alone at the floor: the level and
+  // its separator are gone, and the model name is what stays.
+  assert.match(narrow, /\.composer-toolbar \.composer-model-thinking-level,\s*\.composer-toolbar \.composer-model-thinking-dot\s*\{[^}]*display: none/);
   assert.doesNotMatch(narrow, /context-inspector-ring-value|composer-model-thinking-model/);
   assert.doesNotMatch(css, /@container main-pane/);
 });
