@@ -183,7 +183,10 @@ function inspect(variant, width, phase, layout, labelProfile = longLabelProfile)
     check(close(rect(permission).width, 28) && close(rect(permission).height, 28), 'collapsed permission target must be 28px');
     check(!visible(query('.composer-worktree')), 'worktree trigger leaves the rail at <=640px');
   } else {
-    for (const selector of ['.composer-worktree-name', '.composer-worktree-more', '.composer-worktree-caret']) {
+    // The worktree caret was removed with the model chevron: one chip is one
+    // click target, and a trailing caret implies an expander the chip does not
+    // have. Only the labels that still exist are checked here.
+    for (const selector of ['.composer-worktree-name', '.composer-worktree-more']) {
       check(visible(query(selector)), selector + ' must restore above 640px');
     }
     check(visible(worktree.querySelector('svg')), 'worktree glyph stays visible above 640px');

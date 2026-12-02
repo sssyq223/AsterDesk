@@ -397,7 +397,11 @@
    * read as disabled rather than as one more control. */
   color: var(--ds-text-primary);
   font-family: inherit;
-  font-size: var(--text-sm);
+  /* `--text-base`, not `--text-sm`: this chip's label is the same kind of label as
+   * the model and permission chips beside it, and those inherit the toolbar's
+   * 14px. At 12px the worktree read as one step smaller and lighter than the
+   * model name it sits next to, even at identical ink and weight. */
+  font-size: var(--text-base);
   line-height: var(--leading-none);
   white-space: nowrap;
   cursor: pointer;
