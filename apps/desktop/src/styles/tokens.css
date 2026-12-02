@@ -288,6 +288,11 @@
      and the settings rail were 29–32px, so the hover pill in Settings read as a
      shorter band than the same gesture in the conversation rail. */
   --ds-sidebar-row-height: 34px;
+  /* The sidebar list has exactly two vertical rhythms. Rows inside one list sit
+     close enough that the hover pill separates them; everything that divides a
+     label from what it names, or one block from the next, uses one gap. */
+  --ds-sidebar-row-gap: 2px;
+  --ds-sidebar-section-gap: 10px;
   --ds-toolbar-height: 46px;
   --ds-titlebar-button-width: 44px;
   /* One hover shape for every icon-only control, whatever its hit box. The

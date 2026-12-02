@@ -123,7 +123,9 @@ test("top-level disclosure arrows stay after the label and branding keeps a smal
 test("top-level sidebar section labels share the same typography and inset", () => {
   assert.match(globalStyles, /\.sidebar-list-label\s*\{[^}]*display:\s*inline-flex;[^}]*min-height:\s*18px;[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-row\);/s);
   assert.match(globalStyles, /\.sidebar-list-toolbar-secondary\s*\{[^}]*padding-right:\s*4px;[^}]*padding-left:\s*var\(--ds-sidebar-row-inset\);/s);
-  assert.match(globalStyles, /\.sidebar-pinned-sessions,[\s\S]*?\.sidebar-standalone-sessions\s*\{[^}]*gap:\s*8px;/s);
+  // Sections share one gap, and it is read from the token so the two rhythms
+  // (rows inside a list, blocks against each other) stay distinguishable.
+  assert.match(globalStyles, /\.sidebar-pinned-sessions,[\s\S]*?\.sidebar-standalone-sessions\s*\{[^}]*gap:\s*var\(--ds-sidebar-section-gap\);/s);
 });
 
 test("sidebar header retains branding and exposes search notifications and collapse", () => {

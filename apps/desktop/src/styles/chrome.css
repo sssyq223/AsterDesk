@@ -1185,7 +1185,7 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ds-sidebar-row-gap);
   padding: 4px 8px 10px;
 }
 

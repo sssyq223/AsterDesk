@@ -819,12 +819,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 24px;
-  /* The label opens a section, so its own top padding carries the 8px
-     section-to-section gap; the list below it supplies the 2px back. */
+  /* The band is exactly the label's height. Its 22px hover targets used to set
+     the height, so the band stood 22px tall around an 18px label: every boundary
+     that touched a heading gained two invisible pixels above it and two below,
+     and two headings in a row gained four. The gap between "Projects" and
+     "Sessions" was wider than the one above it for that reason, not because the
+     two use a different rhythm. The buttons keep their 22px targets and centre
+     on the shorter band. */
+  height: 18px;
+  /* The column's gap opens the section; this band holds no space of its own,
+     because a second source of top padding is what made one heading sit 18px
+     below the block above it while the next sat at 10px. */
   /* The icon column, not a tile edge, sets the inset: section headings and
      every row derive from the same sidebar guide. */
-  padding: 8px 4px 0 var(--ds-sidebar-row-inset);
+  padding: 0 4px 0 var(--ds-sidebar-row-inset);
   border-radius: var(--radius-sm);
 }
 
@@ -1547,21 +1555,23 @@
   }
 }
 
-/* Sidebar vertical rhythm: every section boundary and message row uses the
-   same 8px cadence, including pinned/project/standalone-session transitions. */
+/* Sidebar vertical rhythm: one gap divides blocks, and it is the same gap
+   whatever the pair is — actions to Projects, Projects to Sessions, one project
+   folder to the next. The label rows carry no top padding of their own any
+   more, so no boundary can double up. */
 .sidebar-primary-actions {
-  padding-bottom: 0;
+  padding-bottom: var(--ds-sidebar-section-gap);
 }
 
 .sidebar-body {
-  gap: 8px;
+  gap: var(--ds-sidebar-section-gap);
 }
 
 .sidebar-pinned-sessions,
 .sidebar-standalone-sessions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ds-sidebar-section-gap);
 }
 
 .sidebar-standalone-sessions {
@@ -1573,16 +1583,19 @@
 }
 
 /* Rows sit close together: the 30px hover pill already separates two sessions,
-   so an 8px gap read as a moat between adjacent pills. `.sidebar-session-groups`
-   keeps 8px, because there the gap separates one project folder from the next
-   rather than two rows inside the same list. */
+   so the row gap is the small one here. A project folder is a block, not a row,
+   so the folders take the section gap instead. */
 .sidebar-session-group-body,
 .sidebar-session-group-list {
-  gap: 2px;
+  gap: var(--ds-sidebar-row-gap);
 }
 
+/* The folder list owns its spacing through its own gap; it carried a stray
+   two-pixel top padding on top of it, which put the first folder one pixel-class
+   away from the heading above it. */
 .sidebar-session-groups {
-  gap: 8px;
+  gap: var(--ds-sidebar-section-gap);
+  padding-top: 0;
 }
 
 .sidebar-session-group-body.pinned,
@@ -1591,6 +1604,10 @@
 }
 
 .sidebar-session-group-list {
-  padding-top: 8px;
+  /* A folder and the sessions under it are one group, so the gap that opens the
+     list is the row gap: the label already reads as the head of the rows below
+     it, and the wider block gap there closed the group off from its own
+     contents. Only boundaries between blocks take the section gap. */
+  padding-top: var(--ds-sidebar-row-gap);
   padding-bottom: 0;
 }
