@@ -480,10 +480,15 @@
   width: 340px;
   max-width: calc(100vw - 48px);
   padding: 6px 2px 8px 10px;
-  border: 1px solid var(--ds-border-default);
+  /* Same surface family as the changes card and the model / permission / context
+   * popovers. `--ds-raised` plus `--ds-border-default` plus `--ds-shadow-dialog`
+   * is the dialog family, and in the light theme `--ds-raised` resolves to plain
+   * white -- so this card sat one step brighter than every other floating panel
+   * on the composer, with a heavier shadow underneath it. */
+  border: 1px solid var(--ds-border-popover);
   border-radius: var(--radius-md);
-  background: var(--ds-raised);
-  box-shadow: var(--ds-shadow-dialog);
+  background: var(--ds-bg-popover);
+  box-shadow: var(--ds-shadow-popover);
   transform: translateY(4px);
   opacity: 0;
   visibility: hidden;
