@@ -1673,7 +1673,7 @@
   gap: 8px;
   margin: 6px 0;
   padding: 0;
-  color: var(--ds-text-muted);
+  color: var(--chat-status-ink);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading, var(--leading-prose));
   font-variant-numeric: tabular-nums;
@@ -1743,7 +1743,7 @@
 .transcript-compaction-icon {
   display: inline-flex;
   flex: none;
-  color: var(--ds-text-muted);
+  color: inherit;
 }
 
 .transcript-compaction-row::before,

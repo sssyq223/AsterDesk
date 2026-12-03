@@ -95,6 +95,30 @@ test('every runtime status row takes its tone from one variable', () => {
   }
 });
 
+test('the compaction row speaks with the same ink as every other status row', () => {
+  // The live compaction phase and the compaction checkpoint row say the same
+  // sentence. The phase row answers to `--chat-status-ink`; the checkpoint row
+  // kept `--ds-text-muted`, the blue-grey ramp step, so the same line changed
+  // colour as soon as the phase ended and a compaction mark took over. The row
+  // and its icon now inherit that one variable too.
+  const messages = readFileSync(
+    new URL('../../../packages/chat-ui/src/messages.css', import.meta.url),
+    'utf8',
+  );
+  const row = messages.match(/\.transcript-compaction-row\s*\{([^}]*)\}/)?.[1];
+  assert.ok(row, 'compaction row rule');
+  assert.match(row, /color:\s*var\(--chat-status-ink\);/);
+  assert.doesNotMatch(
+    row,
+    /color:\s*var\(--ds-text-(?:muted|secondary|info)\);/,
+    'the compaction row fell back to the blue-grey palette step',
+  );
+  // The icon must not restate a palette step of its own: it rides the row.
+  const icon = messages.match(/\.transcript-compaction-icon\s*\{([^}]*)\}/)?.[1];
+  assert.ok(icon, 'compaction icon rule');
+  assert.match(icon, /color:\s*inherit;/);
+});
+
 test('the delegate tone dot centres on the text ink instead of a hand-tuned pixel', () => {
   // The dot is a 5px empty inline-block, so its own centre sits
   // `vertical-align + height / 2` above the baseline. CJK ink at 14px measures
