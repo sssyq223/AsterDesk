@@ -346,49 +346,45 @@
   gap: 8px;
   margin: 8px 0;
   padding: 0;
-  color: var(--ds-text-secondary);
+  /* Status ink, not prose ink. `--ds-text-secondary` is `#4b5d71` in the light
+   * ramp -- the accent-bound blue-grey -- which made this live line read graphite
+   * blue while the completed summary beside it read grey. `--chat-status-ink`
+   * resolves to the neutral step in the same contrast rank. */
+  color: var(--chat-status-ink);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading, var(--leading-prose));
 }
 
 /* Runtime-owned quiet phases explain why no new transcript row is arriving.
-   Keep them as the same lightweight status row, not a second progress card. */
+   Keep them as the same lightweight status row, not a second progress card.
+
+   Every status row takes its tone from `--chat-status-ink` (declared in
+   `readability.css`). The phase blocks below only re-declare that one variable,
+   so a change to status ink happens once and cannot leave a row behind -- which
+   is how one of these stayed graphite blue after the shared token had moved. */
 .run-activity-indicator[data-phase="waiting-model"],
 .run-activity-indicator[data-phase="starting"],
 .run-activity-indicator[data-phase="preparing"],
 .run-activity-indicator[data-phase="compacting"] {
-  color: var(--ds-text-secondary);
-}
-
-.run-activity-indicator[data-phase="waiting-model"]
-  .working-indicator-mark > span,
-.run-activity-indicator[data-phase="starting"]
-  .working-indicator-mark > span,
-.run-activity-indicator[data-phase="preparing"]
-  .working-indicator-mark > span,
-.run-activity-indicator[data-phase="compacting"]
-  .working-indicator-mark > span {
-  background: var(--ds-tool-meta-ink);
+  --chat-status-ink: var(--ds-tool-meta-ink, var(--ds-text-secondary));
 }
 
 .run-activity-indicator[data-phase="retrying"],
 .run-activity-indicator[data-phase="recovering"] {
-  color: var(--ds-warning);
-}
-
-.run-activity-indicator[data-phase="retrying"] .working-indicator-mark > span,
-.run-activity-indicator[data-phase="recovering"]
-  .working-indicator-mark > span {
-  background: var(--ds-warning);
+  --chat-status-ink: var(--ds-warning);
 }
 
 .run-activity-indicator[data-phase="waiting-subagents"] {
-  color: var(--ds-purple);
+  --chat-status-ink: var(--ds-purple);
 }
 
-.run-activity-indicator[data-phase="waiting-subagents"]
-  .working-indicator-mark > span {
-  background: var(--ds-purple);
+/* Label and mark both read the same variable, so they cannot drift apart. */
+.run-activity-indicator {
+  color: var(--chat-status-ink);
+}
+
+.run-activity-indicator .working-indicator-mark > span {
+  background: var(--chat-status-ink);
 }
 
 .run-activity-indicator {
@@ -400,9 +396,9 @@
 
 /* Context compaction is a visible interstitial transcript message. Keep the
  * phase text beside its icon so the user can see what is happening while the
- * runtime is rebuilding the request context. */
+ * runtime is rebuilding the request context. Its tone comes from
+ * `--chat-status-ink` like every other phase row. */
 .run-activity-indicator[data-phase="compacting"] {
-  color: var(--ds-text-secondary);
   gap: 8px;
 }
 
@@ -599,7 +595,7 @@
 .run-activity-error-message {
   display: block;
   margin: 9px 0 0 24px;
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed, var(--leading-normal));
@@ -654,7 +650,7 @@
 }
 
 .working-indicator-label {
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
 }
 
 .working-elapsed {
@@ -2717,7 +2713,7 @@
   max-width: min(100%, var(--chat-prose-max-width, 720px));
   margin: 1px 0 0 26px;
   overflow: hidden;
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-compact-plus);
   text-overflow: ellipsis;
@@ -3584,7 +3580,7 @@
   border-radius: var(--radius-xs);
   padding: 0 5px;
   background: var(--ds-tile-deep);
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-size: var(--text-2xs);
   line-height: var(--leading-row);
   white-space: nowrap;
@@ -3637,7 +3633,7 @@
   margin: 2px 0 4px 19px;
   max-width: 100%;
   overflow: visible;
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-compact-plus);
@@ -3709,7 +3705,7 @@
   margin-left: auto;
   border-radius: var(--radius-round);
   border: 1.5px solid var(--ds-border-default);
-  border-top-color: var(--ds-text-secondary);
+  border-top-color: var(--chat-status-ink);
   animation: spin 0.8s linear infinite;
 }
 
@@ -3717,7 +3713,7 @@
   position: relative;
   margin: 4px 0 6px 24px;
   padding: 4px 0 8px 12px;
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
 }
 
 /* Tool details stay in the tool row's level rather than adding a second inset. */
@@ -3933,7 +3929,7 @@
   border-radius: var(--radius-md);
   background: var(--ds-tool-row-bg);
   padding: 10px 12px;
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);

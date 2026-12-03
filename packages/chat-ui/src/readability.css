@@ -30,6 +30,19 @@
      neutral in both themes while thinking keeps the activity ink. */
   --chat-tool-meta-ink: var(--ds-tool-meta-ink, var(--ds-text-secondary));
   --chat-tool-heading: var(--ds-tool-meta-ink, var(--ds-text-secondary));
+
+  /*
+   * Status ink: one semantic layer for every line that reports what the runtime is
+   * doing -- waiting for the model, running a command, a completed tool, a live
+   * thought, a reconnect. These used to be independent rules, several of them on
+   * `--ds-text-secondary`, so a tone change had to be found and repeated in four
+   * files and a missed copy left one row graphite blue.
+   *
+   * Every status line answers to `--chat-status-ink` and nothing else. Phases that
+   * need a tone (retrying, waiting on subagents) override the one variable rather
+   * than hard-coding a palette step at the rule.
+   */
+  --chat-status-ink: var(--ds-tool-meta-ink, var(--ds-text-secondary));
 }
 
 .thread-content .prose-chat:not(.thinking-prose) {

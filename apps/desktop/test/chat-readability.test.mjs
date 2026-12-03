@@ -58,3 +58,39 @@ test('expanded edit diffs use the same body typography as the transcript', () =>
     /\.thread-content \.tool-diff,[\s\S]*?\.thread-content \.tool-diff \.diff-line-text\s*\{[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-size: var\(--text-base\);[\s\S]*?line-height: var\(--chat-reading-leading\);[\s\S]*?color: var\(--ds-text-primary\);/,
   );
 });
+
+test('every runtime status row takes its tone from one variable', () => {
+  // Running, completed, tool, thinking and reconnect rows used to answer to
+  // `--ds-text-secondary`, `--ds-info` and `--ds-tool-meta-ink` independently.
+  // `--ds-info` and `--ds-text-secondary` are the same blue-grey in the light
+  // ramp, so a fix applied to one rule left the next row graphite blue -- which
+  // happened three times. They now share `--chat-status-ink`, and the phases that
+  // need a tone re-declare that variable instead of hard-coding a palette step.
+  assert.match(css, /--chat-status-ink: var\(--ds-tool-meta-ink, var\(--ds-text-secondary\)\)/);
+
+  const messages = readFileSync(
+    new URL('../../../packages/chat-ui/src/messages.css', import.meta.url),
+    'utf8',
+  );
+  const phaseRules = [...messages.matchAll(/--chat-status-ink:\s*([^;]+);/g)].map((m) =>
+    m[1].trim(),
+  );
+  // The neutral declaration plus the two tinted phases; nothing else may paint a
+  // status row.
+  const unique = [...new Set(phaseRules)].sort();
+  assert.deepEqual(unique, [
+    'var(--ds-purple)',
+    'var(--ds-tool-meta-ink, var(--ds-text-secondary))',
+    'var(--ds-warning)',
+  ]);
+
+  // A status selector must not paint itself from the raw palette again.
+  const statusSelectors = /\.(?:run-activity-indicator|working-indicator|tool-activity-(?:label|preview)|tool-row-(?:agent|body|content|thinking-preview))[^{]*\{[^}]*\}/g;
+  for (const block of messages.match(statusSelectors) ?? []) {
+    assert.doesNotMatch(
+      block,
+      /(?:^|[^-])color:\s*var\(--ds-(?:text-secondary|info)\)/,
+      `status row painted from the raw palette instead of --chat-status-ink:\n${block}`,
+    );
+  }
+});
