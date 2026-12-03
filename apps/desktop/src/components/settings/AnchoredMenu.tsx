@@ -175,8 +175,31 @@ export function AnchoredMenu({
 
   useLayoutEffect(() => {
     if (!open) return;
+    // Measure synchronously, before the browser paints. Deferring the first
+    // measurement to `requestAnimationFrame` meant the menu's opening frame was
+    // laid out from the previous (unmeasured) position and painted with the
+    // anchor's size guess. When the callback then read the real menu height the
+    // surface was re-placed, which is the jump seen on the first open of a menu
+    // whose content had not been laid out yet (the model list). Reading a layout
+    // property here forces the pending layout first, so the frame that reaches the
+    // screen is already the measured one.
+    updatePosition();
+    // Fonts change line heights and therefore the menu's height. On a first open
+    // the UI face may still be loading, so re-run once the faces settle; this is
+    // a no-op when they are already available.
+    let cancelled = false;
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.ready?.then(() => {
+      if (!cancelled) updatePosition();
+    });
+    // One animation frame still runs after this effect: it catches sizes that
+    // settle only after paint (images, nested content-visibility) without letting
+    // an unmeasured frame become visible.
     const frame = window.requestAnimationFrame(updatePosition);
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
   }, [open, children, updatePosition]);
 
   useEffect(() => {

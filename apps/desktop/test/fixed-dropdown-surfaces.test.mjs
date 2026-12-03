@@ -75,6 +75,30 @@ test("anchored menus portal, measure, and reposition without reflowing parents",
   assert.match(anchoredMenuSource, /anchorRef\?\.current/);
 });
 
+test("the first opening frame is measured before it is painted", () => {
+  // The menu mounts unpositioned ("visibility: hidden") and becomes "is-open"
+  // once a position exists. When the only measurement was deferred to
+  // `requestAnimationFrame`, the surface was placed from a height read before the
+  // content had settled and then corrected on the next frame -- the visible jump
+  // on a menu's first open. `useLayoutEffect` must read layout synchronously.
+  assert.match(anchoredMenuSource, /useLayoutEffect\(\(\) => \{[\s\S]*?updatePosition\(\);/);
+  assert.match(anchoredMenuSource, /document\.fonts/);
+  assert.match(anchoredMenuSource, /fonts\?\.ready\?\.then\(\(\) => \{/);
+
+  const effect = anchoredMenuSource.slice(
+    anchoredMenuSource.indexOf("useLayoutEffect"),
+    anchoredMenuSource.indexOf("ResizeObserver"),
+  );
+  // The synchronous call must come before the animation-frame one, otherwise the
+  // unmeasured frame is the one that reaches the screen. Compare the two call
+  // sites as they appear in the effect body.
+  const syncAt = effect.indexOf("    updatePosition();");
+  const rafAt = effect.indexOf("requestAnimationFrame(updatePosition)");
+  assert.ok(syncAt >= 0, "the effect has to measure synchronously");
+  assert.ok(rafAt >= 0, "the deferred re-measure has to stay");
+  assert.ok(syncAt < rafAt, "the first measurement has to happen before the deferred one");
+});
+
 test("custom page and composer menus use the shared anchored surface", () => {
   for (const source of anchoredSurfaceSources) {
     assert.match(source, /<AnchoredMenu/);
