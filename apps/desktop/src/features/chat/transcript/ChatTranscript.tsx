@@ -26,7 +26,7 @@ import {
   RunActivityIndicator,
 
 } from "./ActivityGroup";
-import { TranscriptRow, transcriptEntryKey, useSettledTranscriptRows } from "./AssistantTurn";
+import { GroupConversationContext, TranscriptRow, transcriptEntryKey, useSettledTranscriptRows } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import {
@@ -57,6 +57,7 @@ import {
 type ChatTranscriptProps = {
   sessionId: string | undefined;
   messages: UiMessage[];
+  isGroupConversation?: boolean;
   /** Physical page progress before assistant-only presentation filtering. */
   historyPageHead?: string;
   hasMoreBefore?: boolean;
@@ -106,15 +107,17 @@ export const ChatTranscript = memo(function ChatTranscript(
     return latestTaskProgress(sessionMessages)?.taskId;
   });
   return (
-    <AssistantPresentationContext.Provider value={assistant}>
-    <ToolDetailSessionContext.Provider value={props.sessionId}>
-    <TranscriptMenuProvider>
-      <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
-        {assistant ? <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} />}
-      </AssistantTimeProvider>
-    </TranscriptMenuProvider>
-    </ToolDetailSessionContext.Provider>
-    </AssistantPresentationContext.Provider>
+    <GroupConversationContext.Provider value={props.isGroupConversation === true}>
+      <AssistantPresentationContext.Provider value={assistant}>
+        <ToolDetailSessionContext.Provider value={props.sessionId}>
+          <TranscriptMenuProvider>
+            <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
+              {assistant ? <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} />}
+            </AssistantTimeProvider>
+          </TranscriptMenuProvider>
+        </ToolDetailSessionContext.Provider>
+      </AssistantPresentationContext.Provider>
+    </GroupConversationContext.Provider>
   );
 });
 

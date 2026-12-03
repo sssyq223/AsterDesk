@@ -2288,6 +2288,18 @@ async fn handle_request(
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
+            let conversation_kind = params
+                .get("conversationKind")
+                .filter(|value| !value.is_null())
+                .map(|value| serde_json::from_value::<sessions::ConversationKind>(value.clone()))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
+            let group_roles = params
+                .get("groupRoles")
+                .filter(|value| !value.is_null())
+                .map(|value| serde_json::from_value::<Vec<sessions::GroupRole>>(value.clone()))
+                .transpose()
+                .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
             let permission_mode = if let Some(parent_id) = permission_parent {
                 Some(
@@ -2323,6 +2335,8 @@ async fn handle_request(
                         .map(str::to_string),
                     thinking_level,
                     permission_mode,
+                    conversation_kind,
+                    group_roles,
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -8206,6 +8220,52 @@ mod tests {
         .unwrap();
         assert_eq!(explicit["session"]["thinkingLevel"], "high");
         assert_eq!(explicit["session"]["permissionMode"], "ask");
+
+        let group = handle_request(
+            state.clone(),
+            "session.create",
+            json!({
+                "conversationKind": "group",
+                "groupRoles": [{
+                    "roleId": "reviewer",
+                    "displayName": "Reviewer",
+                    "instructions": "Review the proposed changes.",
+                    "providerId": "provider-a",
+                    "modelId": "model-a",
+                    "thinkingLevel": "high"
+                }]
+            }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let group_id = group["session"]["id"].as_str().unwrap();
+        assert_eq!(group["session"]["conversationKind"], "group");
+        assert_eq!(group["session"]["groupRoles"][0]["roleId"], "reviewer");
+
+        let listed = handle_request(state.clone(), "session.list", json!({}), tx.clone())
+            .await
+            .unwrap();
+        assert!(listed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|session| {
+                session["id"] == group_id && session["groupRoles"][0]["modelId"] == "model-a"
+            }));
+        let loaded = handle_request(
+            state.clone(),
+            "session.get",
+            json!({ "id": group_id }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(loaded["session"]["conversationKind"], "group");
+        assert_eq!(
+            loaded["session"]["groupRoles"][0]["instructions"],
+            "Review the proposed changes."
+        );
 
         let legacy = handle_request(
             state.clone(),

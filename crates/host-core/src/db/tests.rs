@@ -1594,6 +1594,51 @@ fn a_v16_file_gains_the_provider_owner_column() {
 }
 
 #[test]
+fn v26_sessions_migrate_with_direct_default_and_group_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO sessions (id, title, created_at, updated_at)
+                 VALUES ('legacy-session', 'Legacy', 1, 1)",
+                [],
+            )
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "ALTER TABLE sessions DROP COLUMN group_roles_json;
+                 ALTER TABLE sessions DROP COLUMN conversation_kind;
+                 PRAGMA user_version=26;",
+            )
+            .unwrap();
+    }
+
+    let db = Database::open(&path).unwrap();
+    assert_eq!(schema_version(db.conn()), SCHEMA_VERSION);
+    assert!(migration_backup_path(&path, 26).exists());
+    let kind: String = db
+        .conn()
+        .query_row(
+            "SELECT conversation_kind FROM sessions WHERE id = 'legacy-session'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kind, "direct");
+    let legacy = crate::sessions::get_session_summary(&db, "legacy-session")
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.conversation_kind, None);
+    assert_eq!(legacy.group_roles, None);
+    assert!(serde_json::to_value(legacy)
+        .unwrap()
+        .get("conversationKind")
+        .is_none());
+}
+
+#[test]
 fn active_memory_is_scoped_searchable_revisioned_and_soft_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("project");

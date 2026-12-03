@@ -35,6 +35,15 @@ export type SideAskParent = {
   title?: string;
 };
 
+export type GroupChatRole = {
+  roleId: string;
+  displayName: string;
+  instructions: string;
+  providerId?: string;
+  modelId?: string;
+  thinkingLevel?: SessionThinkingLevel;
+};
+
 export type SessionSummary = {
   id: string;
   /** Transcript authority. Omitted by older hosts and normalized to `desktop`. */
@@ -44,6 +53,10 @@ export type SessionSummary = {
   /** Stable machine-readable reason why a native session cannot be continued. */
   readOnlyReason?: string;
   sideAskParent?: SideAskParent;
+  /** Omitted by older hosts and normalized to an ordinary direct conversation. */
+  conversationKind?: "direct" | "group";
+  /** Ordered role configuration persisted with native group conversations. */
+  groupRoles?: GroupChatRole[];
   title: string;
   /** Number of messages in the current canonical transcript. */
   messageCount: number;

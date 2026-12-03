@@ -16,6 +16,7 @@ import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
 import { withPromptEnhancementTimeout } from "../prompt-enhancement-timeout";
 import { SteeringNotDispatchedError } from "../steering-not-dispatched-error";
+import { runGroupChatReplies, type GroupChatRole } from "../services/group-chat-replies";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -389,8 +390,8 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
     if (req.sessionId.startsWith("native-pi:")) {
+      if (!sidecar) throw new Error("sidecar unavailable");
       if (req.sessionMessageId || req.truncateFromMessageId || req.truncateBefore !== undefined || req.attachments?.length) {
         throw Object.assign(new Error("Native Pi continuation currently supports text prompts only"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
@@ -507,7 +508,114 @@ export function registerAgentIpc({
       });
       session = refreshed.session ?? session;
     }
+    if (session.conversationKind === "group") {
+      const roles = session.groupRoles as GroupChatRole[] | undefined;
+      if (!Array.isArray(roles) || roles.length === 0) {
+        throw Object.assign(new Error("Group session requires at least one role"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const promptContent = sessionMessage?.content ?? req.content;
+      const preparedAttachments = await preparePromptAttachments(
+        dataDir,
+        req.sessionId,
+        typeof session.projectPath === "string" && session.projectPath.trim()
+          ? session.projectPath.trim()
+          : undefined,
+        req.attachments ?? [],
+        false,
+      );
+      const modelContent = appendPromptFallbackPaths(promptContent, preparedAttachments);
+      const prior = typeof req.messageId === "string" && req.messageId
+        ? await host.call<{ message?: UiMessage }>("session.getMessage", {
+            id: req.sessionId,
+            messageId: req.messageId,
+          })
+        : undefined;
+      const existingUserMessage = prior?.message && isRetryOfPersistedUserMessage(
+        prior.message,
+        req.messageId ?? "",
+        promptContent,
+        preparedAttachments,
+      )
+        ? prior.message
+        : undefined;
+      const userMessage = existingUserMessage ?? {
+        id: durableUserMessageId(req.messageId, prior?.message ? [prior.message] : []),
+        role: "user" as const,
+        content: promptContent,
+        ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
+        createdAt: new Date().toISOString(),
+        status: "complete" as const,
+        ...(preparedAttachments.length
+          ? { attachments: preparedAttachments.map((attachment) => attachment.message) }
+          : {}),
+      };
+      const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
+        sessionId: req.sessionId,
+        providerId: roles[0]?.providerId ?? session.providerId,
+        modelId: roles[0]?.modelId ?? session.modelId,
+        ...(sessionMessage ? { sessionMessageId: sessionMessage.origin.messageId } : {}),
+      });
+      const durableTurnId = String(turn?.turnId ?? "").trim();
+      if (!durableTurnId) throw new Error("session.beginTurn returned no turn");
+      activeTurns.set(req.sessionId, durableTurnId);
+      activeTurnUsages.delete(req.sessionId);
+      try {
+        if (!existingUserMessage) {
+          await host.call("session.appendMessage", {
+            sessionId: req.sessionId,
+            message: userMessage,
+            turnId: durableTurnId,
+          });
+        }
+        emitAgentEvent({
+          sessionId: req.sessionId,
+          turnId: durableTurnId,
+          ts: Date.now(),
+          event: { type: "message_start", message: userMessage },
+        } satisfies AgentEventEnvelope);
+        emitAgentEvent({
+          sessionId: req.sessionId,
+          turnId: durableTurnId,
+          ts: Date.now(),
+          event: { type: "message_end", message: userMessage },
+        } satisfies AgentEventEnvelope);
+        await runGroupChatReplies(
+          {
+            sessionId: req.sessionId,
+            requestId: userMessage.id,
+            turnId: durableTurnId,
+            utterances: [{
+              messageId: userMessage.id,
+              content: modelContent,
+            }],
+            roles,
+          },
+          {
+            getHost,
+            resolveAgentRuntimeLaunch,
+            vendorOAuth,
+            emitAgentEvent,
+          },
+        );
+      } catch (error) {
+        const errorCode = (error as {
+          data?: { errorCode?: string };
+          errorCode?: string;
+        })?.data?.errorCode ?? (error as { errorCode?: string })?.errorCode;
+        await finishTurn(req.sessionId, "error", errorCode, {
+          turnId: durableTurnId,
+        });
+        throw error;
+      }
+      await finishTurn(req.sessionId, "completed", undefined, {
+        turnId: durableTurnId,
+      });
+      return { accepted: true, turnId: durableTurnId };
+    }
 
+    if (!sidecar) throw new Error("sidecar unavailable");
     const launch = await resolveAgentRuntimeLaunch(
       req.sessionId,
       session,

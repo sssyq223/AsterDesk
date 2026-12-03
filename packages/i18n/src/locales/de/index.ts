@@ -2,6 +2,7 @@ import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
   memoryManager: en.memoryManager,
+  groupChat: en.groupChat,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Lokaler AI-Codierungspartner",

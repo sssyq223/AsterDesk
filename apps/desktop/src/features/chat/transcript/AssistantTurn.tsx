@@ -4,6 +4,7 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
+  createContext,
   Fragment,
   memo,
   useMemo,
@@ -69,6 +70,8 @@ import { AssistantPresentationContext } from "../../../lib/assistant-presentatio
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
 import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
+
+export const GroupConversationContext = createContext(false);
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -341,10 +344,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hadLiveTurnProcessRef = useRef(false);
   if (isActive) hadLiveTurnProcessRef.current = true;
   const messages = assistantTurnMessages(entry);
+  const isGroupConversation = useContext(GroupConversationContext);
   const content = assistantTurnContent(entry);
   const actionMessage = [...messages]
     .reverse()
     .find((message) => (message.content || "").trim());
+  const speakerName = isGroupConversation
+    ? [...messages].reverse().find((message) => message.agentName?.trim())?.agentName?.trim()
+    : undefined;
 
   useEffect(() => {
     const capture = () => {
@@ -625,6 +632,7 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
+        {speakerName ? <div className="assistant-speaker-marker" aria-label={t("groupChat.speaker", { name: speakerName, defaultValue: `Speaker: ${speakerName}` })}>{speakerName}</div> : null}
         {/* Change marker: live process rows and the runtime phase stay under
             one assistant turn so retry/output reconciliation cannot reparent
             the timing lane or shrink the transcript between snapshots. */}

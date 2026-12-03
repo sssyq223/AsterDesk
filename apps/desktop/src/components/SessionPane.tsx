@@ -26,6 +26,9 @@ export const SessionPane = memo(function SessionPane({
   visible: boolean;
 }) {
   const transcript = useTranscriptView(sessionId);
+  const isGroupConversation = useAppStore((state) =>
+    state.sessions.find((session) => session.id === sessionId)?.conversationKind === "group",
+  );
   const sessionHasHistory = useAppStore((state) => {
     const summary = state.sessions.find((session) => session.id === sessionId);
     // A missing summary is the creation/reveal window, not evidence that this
@@ -75,6 +78,7 @@ export const SessionPane = memo(function SessionPane({
       <ChatTranscript
         sessionId={sessionId}
         messages={transcript.messages}
+        isGroupConversation={isGroupConversation}
         hasMoreBefore={transcript.hasMoreBefore}
         onLoadOlder={() => loadTranscriptPage(sessionId, "before")}
         searchTarget={searchTarget}

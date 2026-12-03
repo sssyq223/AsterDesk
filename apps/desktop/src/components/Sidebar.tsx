@@ -46,7 +46,7 @@ import {
   type SidebarSessionStatus,
 } from "../lib/sidebar-session-status";
 import { ErrorCodes } from "@asterdesk/shared";
-import type { SessionSummary } from "@asterdesk/shared";
+import type { GroupChatRole, SessionSummary } from "@asterdesk/shared";
 import type {
   ProjectMeta,
   ProjectSort,
@@ -67,6 +67,7 @@ import { NotificationCenter } from "./NotificationCenter";
 import { ProjectEditDialog } from "./ProjectEditDialog";
 import { useArmedDelete } from "../hooks/use-armed-delete";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
+import { NewGroupChatDialog } from "./NewGroupChatDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
 import { AssistantMenu } from "./AssistantMenu";
@@ -367,6 +368,7 @@ export function Sidebar({
   const [memoryFor, setMemoryFor] = useState<string | null>(null);
   const [renameFor, setRenameFor] = useState<SessionSummary | null>(null);
   const [editProjectFor, setEditProjectFor] = useState<ProjectEntry | null>(null);
+  const [newGroupChatOpen, setNewGroupChatOpen] = useState(false);
   const [deleteProjectFor, setDeleteProjectFor] = useState<ProjectEntry | null>(null);
   // Which row menu item is armed for its second, confirming click.
   const { armed: armedDelete, setArmed: setArmedDelete } = useArmedDelete();
@@ -1513,13 +1515,22 @@ export function Sidebar({
     }
   };
 
-  const createSession = async (options?: { projectPath?: string | null }) => {
+  const createSession = async (options?: { projectPath?: string | null; conversationKind?: "direct" | "group"; groupRoles?: GroupChatRole[] }) => {
     try {
       await newSession(options);
       focusComposer();
     } catch (error) {
       reportError(error);
     }
+  };
+
+  const createGroupChat = async (groupRoles: GroupChatRole[]) => {
+    await newSession({
+      projectPath: workspace?.path ?? null,
+      conversationKind: "group",
+      groupRoles,
+    });
+    focusComposer();
   };
 
   const createProjectSession = async (path: string) => {
@@ -2331,6 +2342,15 @@ export function Sidebar({
           <IconPlus size={14} aria-hidden />
           <span>{t("nav.newChat")}</span>
         </button>
+        <button
+          type="button"
+          className="sidebar-primary-action"
+          onClick={() => setNewGroupChatOpen(true)}
+          title={t("groupChat.createTitle", { defaultValue: "New group chat" })}
+        >
+          <IconChat size={14} aria-hidden />
+          <span>{t("groupChat.createTitle", { defaultValue: "New group chat" })}</span>
+        </button>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconSparkles size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>
             {assistantReportCount > 0 ? <span className="assistant-report-unread" aria-label={t("notifications.assistantReportUnread", { count: assistantReportCount })}>{assistantReportCount > 99 ? "99+" : assistantReportCount}</span> : null}
@@ -2574,6 +2594,13 @@ export function Sidebar({
       ) : null}
 
       {memoryFor ? <MemoryManagerDialog key={memoryFor} sessionId={memoryFor} onClose={() => setMemoryFor(null)} /> : null}
+      {newGroupChatOpen ? (
+        <NewGroupChatDialog
+          onClose={() => setNewGroupChatOpen(false)}
+          onCreate={createGroupChat}
+          onError={reportError}
+        />
+      ) : null}
       {renameFor ? (
         <SessionRenameDialog
           session={renameFor}

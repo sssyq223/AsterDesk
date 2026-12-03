@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "local.group-chat",
+  "name": "Group Chat Roundtable",
+  "version": "0.1.0",
+  "description": "Run a parallel, role-based multi-agent roundtable and synthesize the results.",
+  "main": "main.js",
+  "contributes": {
+    "agentTools": [
+      {
+        "name": "group_chat_roundtable",
+        "description": "Ask several independent Agent sessions for parallel perspectives on a question, then return their responses for synthesis.",
+        "risk": "high",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 12000,
+              "description": "The question or topic for the roundtable."
+            },
+            "roles": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "description": "Independent perspectives to consult. Defaults to architect, skeptic, and practitioner."
+            },
+            "goal": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Optional decision or outcome the moderator should produce."
+            }
+          },
+          "required": ["topic"]
+        }
+      }
+    ]
+  },
+  "permissions": ["agent.tool.register", "desktop.control"],
+  "engines": {
+    "piDesktop": ">=0.1.0"
+  },
+  "activationEvents": ["onStartup"]
+}

@@ -65,6 +65,9 @@ CREATE TABLE sessions (
                                           'high', 'xhigh', 'max', 'omit')),
   permission_mode TEXT NOT NULL DEFAULT 'inherit'
                 CHECK (permission_mode IN ('inherit', 'ask', 'accept-edits', 'auto')),
+  conversation_kind TEXT NOT NULL DEFAULT 'direct'
+                CHECK (conversation_kind IN ('direct', 'group')),
+  group_roles_json TEXT,
   source      TEXT,
   side_ask_parent_json TEXT,
   deleted_at  INTEGER,

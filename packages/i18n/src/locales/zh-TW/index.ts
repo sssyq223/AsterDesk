@@ -98,6 +98,7 @@ export const zhTW = {
     emptyTitle: "你的記憶庫",
     emptyHelp: "選擇記錄查看或管理；來源對話刪除後，記憶仍保留在這裡。",
   },
+  groupChat: en.groupChat,
   app: {
     shellName: "AsterDesk",
     tagline: "本地 AI 程式設計助手",

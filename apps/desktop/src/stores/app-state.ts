@@ -6,6 +6,7 @@ import type {
   AppSettings,
   AppVersionInfo,
   AskToolResolution,
+  GroupChatRole,
   ContextCompactionMark,
   Mode,
   ModelInfo,
@@ -212,7 +213,7 @@ export type AppState = {
     id: string,
     opts?: { record?: boolean; /** Exact IDs captured by an explicit report open, never all session reports. */ assistantReportIds?: string[]; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
   ) => Promise<void>;
-  newSession: (options?: { projectPath?: string | null }) => Promise<void>;
+  newSession: (options?: { projectPath?: string | null; conversationKind?: "direct" | "group"; groupRoles?: GroupChatRole[] }) => Promise<void>;
   /** In-memory source-session claims shared by sidebar, message Fork and SideAsk. */
   pendingForkSessionIds: Record<string, boolean>;
   forkSession: (id: string) => Promise<void>;

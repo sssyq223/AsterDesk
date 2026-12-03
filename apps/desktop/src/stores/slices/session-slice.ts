@@ -7,6 +7,7 @@ import {
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
+import type { PersistSessionOptions } from "../runtime/session-coordination";
 import type {
   Mode,
   PlanProposal,
@@ -54,7 +55,6 @@ import {
 } from "../../lib/session-transcript";
 import type {
   AppState,
-  DraftSessionConfiguration,
   NavigationOptions,
   PendingPlanRefreshResult,
   SessionHistoryWindow,
@@ -101,11 +101,7 @@ export type SessionSliceDependencies = StoreAccess & {
     },
   ) => void;
   persistCurrentSidebar: () => void;
-  persistSessionAndSelect: (options: {
-    intent: number;
-    projectPath?: string | null;
-    draftConfiguration?: DraftSessionConfiguration | null;
-  }) => Promise<string | null>;
+  persistSessionAndSelect: (options: PersistSessionOptions & { intent: number }) => Promise<string | null>;
 };
 
 export function createSessionSlice({
@@ -746,7 +742,7 @@ export function createSessionSlice({
         options && "projectPath" in options
           ? options.projectPath ?? null
           : null;
-      const scopeKey = runtime.newSessionScopeKey(requestedProjectPath);
+      const scopeKey = `${runtime.newSessionScopeKey(requestedProjectPath)}${options?.conversationKind === "group" ? ":group" : ""}`;
       const pending = runtime.pendingNewSessionRequests.get(scopeKey);
       if (pending) {
         await pending;
@@ -779,6 +775,7 @@ export function createSessionSlice({
           get().sessionMeta,
         );
         if (
+          !options?.conversationKind &&
           latest &&
           sessionIsReusableEmpty(latest, {
             running: get().runningSessions[latest.id] === true,
@@ -795,6 +792,8 @@ export function createSessionSlice({
           intent,
           projectPath: requestedProjectPath,
           draftConfiguration: null,
+          conversationKind: options?.conversationKind,
+          groupRoles: options?.groupRoles,
         });
       })();
       runtime.pendingNewSessionRequests.set(scopeKey, request);

@@ -2,6 +2,18 @@ import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
   memoryManager: en.memoryManager,
+  groupChat: {
+    createTitle: "새 그룹 채팅",
+    createDescription: "역할을 두 개 이상 추가하고 각 역할의 이름과 지침을 입력하세요.",
+    role: "역할",
+    roleName: "이름",
+    roleInstructions: "지침",
+    removeRole: "역할 삭제",
+    addRole: "역할 추가",
+    creating: "만드는 중…",
+    create: "그룹 만들기",
+    speaker: "발언자: {{name}}",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",

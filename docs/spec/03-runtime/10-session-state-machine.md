@@ -1,5 +1,13 @@
 # 10. Session, Plan, and Goal State Machine
 
+## Group chat sessions
+
+A group chat is a durable session with `conversationKind: "group"` and two or three configured roles. The kind and role configuration survive session creation, listing, reopening, and transcript recovery. Existing sessions omit the kind and continue to behave as direct sessions.
+
+When the user sends a message in a group chat, the host persists and broadcasts that message, then asks each configured role to answer once in configured order. Each reply is persisted in the same transcript with its `agentName` identity and durable turn ID before it is broadcast. The normal primary-agent prompt path is not run for that turn. Follow-up user messages start another ordered round in the same session. A reply failure settles the turn as an error while preserving any earlier role replies already written.
+
+Group chat roles use the configured provider and model when present, otherwise the active session configuration. Role replies are one-shot completions without tools; free-form agent-to-agent dialogue and shared long-term group memory are outside this MVP.
+
 ## 0. Durable operating mode versus live planning state
 
 ### Responsive session deletion

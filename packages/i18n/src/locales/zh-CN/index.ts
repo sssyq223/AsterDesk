@@ -98,6 +98,18 @@ export const zhCN = {
     emptyTitle: "你的记忆库",
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
   },
+  groupChat: {
+    createTitle: "新建群聊",
+    createDescription: "至少添加两个角色，并为每个角色填写名称和指令。",
+    role: "角色",
+    roleName: "名称",
+    roleInstructions: "角色指令",
+    removeRole: "移除角色",
+    addRole: "添加角色",
+    creating: "正在创建…",
+    create: "创建群聊",
+    speaker: "发言者：{{name}}",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "本地 AI 编程助手",

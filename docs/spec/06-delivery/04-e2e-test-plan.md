@@ -1,5 +1,16 @@
 # 04. E2E Test Plan
 
+### Native group chat MVP
+
+Automated coverage: host-core tests for group-chat session configuration round-trip and legacy direct-session defaults, `apps/desktop/test/group-chat-ui.test.mjs` for the create and identity-rendering surfaces, and `apps/desktop/test/group-chat-replies.test.mjs` for ordered one-shot replies, durable transcript writes, identity, turn association, and failure settlement.
+
+- Create a group with two or three named roles and instructions.
+- Reopen it and confirm its kind and ordered role configuration are restored.
+- Send a user message; confirm the user row appears first, then each role reply appears in configured order in the same transcript with its speaker name.
+- Send a follow-up and confirm it starts another ordered round without invoking the direct-session agent path.
+- Force one role to fail; confirm earlier replies remain visible and the durable turn settles as an error.
+- Open an existing direct session and confirm its ordinary prompt behavior and transcript presentation remain unchanged.
+
 ### Task progress card and resumption
 
 Automated coverage: shared snapshot contract tests, runtime checkpoint/restart

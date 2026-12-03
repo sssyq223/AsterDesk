@@ -95,6 +95,27 @@ fn validate_thinking_level(level: &str) -> Result<()> {
 /// schema v7 (D119): transcript content lives in per-session JSONL files and
 /// SQLite keeps session metadata plus per-message index rows (`seq`, `text`
 /// for FTS, promoted filter columns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationKind {
+    Direct,
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRole {
+    pub role_id: String,
+    pub display_name: String,
+    pub instructions: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
@@ -114,6 +135,10 @@ pub struct SessionSummary {
     pub permission_mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_ask_parent: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_kind: Option<ConversationKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_roles: Option<Vec<GroupRole>>,
     pub updated_at: String,
     pub created_at: String,
 }
@@ -1515,11 +1540,12 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.side_ask_parent_json,
-            s.updated_at, s.created_at
+            s.updated_at, s.created_at, s.conversation_kind, s.group_roles_json
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
+    let conversation_kind: String = row.get(12)?;
     Ok(SessionSummary {
         id: row.get(0)?,
         title: row.get(1)?,
@@ -1532,6 +1558,10 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         permission_mode: row.get(8)?,
         side_ask_parent: row
             .get::<_, Option<String>>(9)?
+            .and_then(|value| serde_json::from_str(&value).ok()),
+        conversation_kind: (conversation_kind == "group").then_some(ConversationKind::Group),
+        group_roles: row
+            .get::<_, Option<String>>(13)?
             .and_then(|value| serde_json::from_str(&value).ok()),
         updated_at: ms_to_ts(row.get(10)?),
         created_at: ms_to_ts(row.get(11)?),
@@ -1657,9 +1687,8 @@ pub fn create_session(
     create_session_with_thinking(db, title, mode, provider_id, model_id, project_path, None)
 }
 
-/// Inputs for creating a durable session. Keeping the optional permission mode
-/// in this value lets the host validate and persist the full configuration in
-/// one database operation without widening the legacy constructor signature.
+/// Inputs for creating a durable session. Keeping optional configuration in
+/// this value lets the host persist the complete session in one database operation.
 #[derive(Debug, Default)]
 pub struct SessionCreateOptions {
     pub title: Option<String>,
@@ -1669,6 +1698,8 @@ pub struct SessionCreateOptions {
     pub project_path: Option<String>,
     pub thinking_level: Option<String>,
     pub permission_mode: Option<String>,
+    pub conversation_kind: Option<ConversationKind>,
+    pub group_roles: Option<Vec<GroupRole>>,
 }
 
 pub fn create_session_with_thinking(
@@ -1690,6 +1721,8 @@ pub fn create_session_with_thinking(
             project_path,
             thinking_level,
             permission_mode: None,
+            conversation_kind: None,
+            group_roles: None,
         },
     )
 }
@@ -1711,6 +1744,8 @@ pub fn create_session_with_options(
         project_path,
         thinking_level,
         permission_mode,
+        conversation_kind,
+        group_roles,
     } = options;
     let now = now_ms();
     let id = Uuid::new_v4().to_string();
@@ -1720,6 +1755,15 @@ pub fn create_session_with_options(
     validate_thinking_level(&thinking_level)?;
     let permission_mode = permission_mode.unwrap_or_else(default_permission_mode);
     validate_permission_mode(&permission_mode)?;
+    let conversation_kind = conversation_kind.unwrap_or(ConversationKind::Direct);
+    let conversation_kind_db = match conversation_kind {
+        ConversationKind::Direct => "direct",
+        ConversationKind::Group => "group",
+    };
+    let group_roles_json = group_roles
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     let project_id = match project_path
         .as_deref()
         .filter(|path| !path.trim().is_empty())
@@ -1735,8 +1779,8 @@ pub fn create_session_with_options(
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                permission_mode, conversation_kind, group_roles_json, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
         )?
         .execute(params![
             id,
@@ -1747,6 +1791,8 @@ pub fn create_session_with_options(
             mode,
             thinking_level,
             permission_mode,
+            conversation_kind_db,
+            group_roles_json,
             now
         ])?;
     Ok(SessionSummary {
@@ -1760,6 +1806,9 @@ pub fn create_session_with_options(
         thinking_level,
         permission_mode,
         side_ask_parent: None,
+        conversation_kind: (conversation_kind == ConversationKind::Group)
+            .then_some(conversation_kind),
+        group_roles,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
     })
@@ -3035,6 +3084,8 @@ pub fn fork_session_through_with_side_ask_options(
         thinking_level: source.thinking_level,
         permission_mode: source.permission_mode,
         side_ask_parent: side_ask_parent.cloned(),
+        conversation_kind: source.conversation_kind,
+        group_roles: source.group_roles,
         updated_at: created_at.clone(),
         created_at,
     };
@@ -5593,6 +5644,49 @@ mod tests {
     }
 
     #[test]
+    fn group_session_configuration_roundtrips_through_create_list_and_get() {
+        let db = test_db();
+        let roles = vec![GroupRole {
+            role_id: "reviewer".into(),
+            display_name: "Reviewer".into(),
+            instructions: "Review the proposed changes.".into(),
+            provider_id: Some("provider-a".into()),
+            model_id: Some("model-a".into()),
+            thinking_level: Some("high".into()),
+        }];
+        let created = create_session_with_options(
+            &db,
+            SessionCreateOptions {
+                conversation_kind: Some(ConversationKind::Group),
+                group_roles: Some(roles.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(created.conversation_kind, Some(ConversationKind::Group));
+        assert_eq!(created.group_roles, Some(roles.clone()));
+        let listed = list_sessions(&db).unwrap();
+        let from_list = listed
+            .iter()
+            .find(|session| session.id == created.id)
+            .unwrap();
+        assert_eq!(from_list.conversation_kind, Some(ConversationKind::Group));
+        assert_eq!(from_list.group_roles, Some(roles.clone()));
+        let loaded = get_session(&db, &created.id).unwrap().unwrap();
+        assert_eq!(
+            loaded.summary.conversation_kind,
+            Some(ConversationKind::Group)
+        );
+        assert_eq!(loaded.summary.group_roles, Some(roles));
+
+        let direct = create_session(&db, None, None, None, None, None).unwrap();
+        assert_eq!(direct.conversation_kind, None);
+        let direct_json = serde_json::to_value(&direct).unwrap();
+        assert!(direct_json.get("conversationKind").is_none());
+    }
+
+    #[test]
     fn rename_session_normalizes_title_without_touching_activity() {
         let db = test_db();
         let session = create_session(&db, Some("Original".into()), None, None, None, None).unwrap();
@@ -5674,6 +5768,8 @@ mod tests {
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            conversation_kind: None,
+            group_roles: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-02T00:00:00Z".into(),
         };
@@ -5725,6 +5821,8 @@ mod tests {
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            conversation_kind: None,
+            group_roles: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -6522,6 +6620,8 @@ mod tests {
             thinking_level: "medium".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            conversation_kind: None,
+            group_roles: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };

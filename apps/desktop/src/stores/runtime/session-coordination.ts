@@ -2,6 +2,7 @@ import { samePageValue } from "../../lib/transcript-reading";
 import type {
   ContextCompactionRecord,
   ContextCompactionProgress,
+  GroupChatRole,
   SessionDetail,
   SessionSummary,
   UiMessage,
@@ -41,6 +42,8 @@ export type PersistSessionOptions = {
   intent?: number;
   projectPath?: string | null;
   draftConfiguration?: DraftSessionConfiguration | null;
+  conversationKind?: "direct" | "group";
+  groupRoles?: GroupChatRole[];
 };
 
 export type SessionCoordination = {
@@ -405,6 +408,8 @@ export function createSessionCoordination({
         providerId: inherited.providerId,
         modelId: inherited.modelId,
         projectPath: projectPath ?? undefined,
+        ...(options.conversationKind ? { conversationKind: options.conversationKind } : {}),
+        ...(options.groupRoles ? { groupRoles: options.groupRoles } : {}),
       });
     } catch (error) {
       if (previousSessionId && runtime.navigationIntentIsCurrent(active)) {

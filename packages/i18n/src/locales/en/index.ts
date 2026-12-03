@@ -96,6 +96,18 @@ export const en = {
     emptyTitle: "Your memory library",
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
+  groupChat: {
+    createTitle: "New group chat",
+    createDescription: "Add at least two roles. Each role needs a name and instructions.",
+    role: "Role",
+    roleName: "Name",
+    roleInstructions: "Instructions",
+    removeRole: "Remove role",
+    addRole: "Add role",
+    creating: "Creating…",
+    create: "Create group",
+    speaker: "Speaker: {{name}}",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "Local AI coding partner",
