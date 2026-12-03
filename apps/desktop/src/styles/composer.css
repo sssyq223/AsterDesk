@@ -462,6 +462,16 @@
    * rail the branch mark measured 12.17x13 and the drawing scaled down inside
    * its own box, which reads as a clipped icon. Icons never compress. */
   flex: none;
+  /* Optical, not box, centring: `align-items: center` lines the 13-15px glyph
+   * box up with the label's line box, and the label's ink is not the centre of
+   * that box. Measured at 12x on the broken chip, the alert ring's ink spanned
+   * 16.92-27.00 (centre 21.96) while `release-v0.17.1` ran 18.42-27.33 on the
+   * same baseline (centre 22.79): the glyph read ~0.9px high, which is exactly
+   * how it looked beside the red label. A 1px nudge puts the ring's centre at
+   * 22.96 and the branch mark on the same optical line. Integer, not `em`, so
+   * the stroke stays on the pixel grid. */
+  position: relative;
+  top: 1px;
 }
 
 .composer-worktree-popover {
