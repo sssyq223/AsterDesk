@@ -25,6 +25,53 @@ import { createPortal } from "react-dom";
 const MARGIN = 8;
 const GAP = 6;
 
+/**
+ * The trigger's layout box, independent of any transform it is currently under.
+ *
+ * A pressed control shrinks: `.icon-btn:active` applies `transform: scale(0.96)`
+ * and `.icon-btn` transitions `transform`, so for the first ~120ms after the
+ * pointer goes down the button is a few pixels smaller than it will be at rest.
+ * `getBoundingClientRect()` reports the transformed box, so a menu opened from
+ * that state anchored to the contracted button -- about 3.5px off on the left
+ * edge for a 90px chip -- and then jumped when the button sprang back. A
+ * `ResizeObserver` does not fire for transforms, so nothing corrected it.
+ *
+ * Dividing the visual size by the applied scale recovers the layout size, and
+ * walking the scale up from every ancestor covers a scaled wrapper. Placement
+ * then only ever sees the resting box, so it does not depend on when the user
+ * let go of the mouse.
+ */
+function settleAnchorRect(anchor: HTMLElement): DOMRect {
+  const rect = anchor.getBoundingClientRect();
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") {
+    return rect;
+  }
+  let scaleX = 1;
+  let scaleY = 1;
+  let node: HTMLElement | null = anchor;
+  while (node && node !== document.body) {
+    const transform = window.getComputedStyle(node).transform;
+    if (transform && transform !== "none") {
+      const parts = transform.match(/matrix\(([^)]+)\)/);
+      if (parts) {
+        const values = parts[1].split(",").map((value) => Number.parseFloat(value));
+        // matrix(a, b, c, d, e, f); a and d are the axis scales.
+        if (values.length === 6 && values[0] && values[3]) {
+          scaleX *= values[0];
+          scaleY *= values[3];
+        }
+      }
+    }
+    node = node.parentElement;
+  }
+  if (scaleX === 0 || scaleY === 0 || (scaleX === 1 && scaleY === 1)) return rect;
+  const width = rect.width / scaleX;
+  const height = rect.height / scaleY;
+  const left = rect.left + (rect.width - width) / 2;
+  const top = rect.top + (rect.height - height) / 2;
+  return new DOMRect(left, top, width, height);
+}
+
 export type AnchoredMenuProps = {
   open: boolean;
   onClose: () => void;
@@ -138,7 +185,7 @@ export function AnchoredMenu({
     const anchor = positionAnchorRef?.current ?? anchorRef?.current ?? triggerRef.current;
     const menu = menuRef.current;
     if (!anchor || !menu) return;
-    const anchorRect = anchor.getBoundingClientRect();
+    const anchorRect = settleAnchorRect(anchor);
     // A trigger scrolled out of the settings viewport has no sensible anchor.
     if (anchorRect.bottom <= 0 || anchorRect.top >= window.innerHeight) {
       onClose();
