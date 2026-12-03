@@ -1604,7 +1604,13 @@
    two-pixel top padding on top of it, which put the first folder one pixel-class
    away from the heading above it. */
 .sidebar-session-groups {
-  gap: var(--ds-sidebar-section-gap);
+  /* Folders are blocks, but they are siblings inside one list, not sections of
+     the sidebar -- the same level the rows themselves sit at. Taking the section
+     gap here left 10px between two folders whose own heading and rows are packed
+     at `--ds-sidebar-row-gap`, so the list read as a series of boxes rather than
+     one continuous list. A double row gap keeps the boundary visible without
+     opening a section-sized hole. */
+  gap: calc(var(--ds-sidebar-row-gap) * 2);
   padding-top: 0;
 }
 
