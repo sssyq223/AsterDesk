@@ -7,7 +7,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use std::path::{Path, PathBuf};
 
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 26;
+pub const SCHEMA_VERSION: i64 = 27;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -17,6 +17,7 @@ pub const NOTIFICATION_KEEP: i64 = 200;
 
 mod memory;
 mod memory_management;
+mod memory_v2_migration;
 mod migrations;
 mod model;
 mod plugin_providers_migration;

@@ -1,6 +1,17 @@
 use super::*;
 
 mod active;
+mod structured;
+
+pub use structured::{
+    build_memory_write_guidance, daily_memory_key, is_hot_status, normalize_project_tag,
+    normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta, MemoryMetaPatch,
+    CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES,
+};
+use structured::{
+    ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,
+    reject_sensitive_memory,
+};
 
 pub const MAX_MEMORY_TITLE_BYTES: usize = 256;
 pub const MAX_MEMORY_CONTENT_BYTES: usize = 16 * 1024;
@@ -27,6 +38,11 @@ pub struct MemoryRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<i64>,
     pub revision: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topic_key: Option<String>,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -213,6 +229,7 @@ impl Database {
                 "user-confirmed",
                 confidence.or(candidate.confidence),
                 false,
+                MemoryMeta::default(),
                 "memory_candidate_accepted",
             )?;
             self.conn.execute("UPDATE memory_candidates SET status = 'accepted', updated_at = ?1, resolved_at = ?1 WHERE id = ?2", params![now, id])?;
@@ -240,11 +257,13 @@ impl Database {
         }
         let sql = if include_deleted {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
-                    pinned, created_at, updated_at, accessed_at, deleted_at, revision
+                    pinned, created_at, updated_at, accessed_at, deleted_at, revision,
+                    topic_key, status, project_tag
              FROM memory_records WHERE id = ?1"
         } else {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
-                    pinned, created_at, updated_at, accessed_at, deleted_at, revision
+                    pinned, created_at, updated_at, accessed_at, deleted_at, revision,
+                    topic_key, status, project_tag
              FROM memory_records WHERE id = ?1 AND deleted_at IS NULL"
         };
         self.conn
@@ -265,6 +284,33 @@ impl Database {
         confidence: Option<f64>,
         pinned: bool,
     ) -> Result<MemoryRecord> {
+        self.memory_save_with_meta(
+            id,
+            scope,
+            scope_key,
+            title,
+            content,
+            kind,
+            source,
+            confidence,
+            pinned,
+            MemoryMeta::default(),
+        )
+    }
+
+    pub fn memory_save_with_meta(
+        &self,
+        id: Option<&str>,
+        scope: &str,
+        scope_key: &str,
+        title: &str,
+        content: &str,
+        kind: &str,
+        source: &str,
+        confidence: Option<f64>,
+        pinned: bool,
+        meta: MemoryMeta<'_>,
+    ) -> Result<MemoryRecord> {
         self.memory_save_internal(
             id,
             scope,
@@ -275,6 +321,7 @@ impl Database {
             source,
             confidence,
             pinned,
+            meta,
             "memory_saved",
         )
     }
@@ -300,10 +347,12 @@ impl Database {
             "runtime-auto",
             confidence,
             false,
+            MemoryMeta::default(),
             "memory_auto_saved",
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn memory_save_internal(
         &self,
         id: Option<&str>,
@@ -315,6 +364,7 @@ impl Database {
         source: &str,
         confidence: Option<f64>,
         pinned: bool,
+        meta: MemoryMeta<'_>,
         audit_kind: &str,
     ) -> Result<MemoryRecord> {
         let (scope, scope_key) = normalize_memory_scope(scope, scope_key)?;
@@ -322,6 +372,9 @@ impl Database {
         let content = content.trim();
         let kind = kind.trim();
         let source = source.trim();
+        let topic_key = normalize_topic_key(meta.topic_key)?;
+        let status = normalize_status(meta.status)?;
+        let project_tag = normalize_project_tag(meta.project_tag)?;
         if title.is_empty() {
             return Err(anyhow!("memory title must not be blank"));
         }
@@ -362,10 +415,44 @@ impl Database {
         }
         reject_sensitive_memory(title)?;
         reject_sensitive_memory(content)?;
+        if let Some(ref key) = topic_key {
+            reject_sensitive_memory(key)?;
+        }
+        if let Some(ref tag) = project_tag {
+            reject_sensitive_memory(tag)?;
+        }
+        let mut upserted_id: Option<String> = None;
+        let mut effective_audit_kind = audit_kind;
         if id.is_none() {
-            let existing: Option<String> = self.conn.query_row(
-                "SELECT id FROM memory_records WHERE scope=?1 AND scope_key=?2 AND title=?3 AND content=?4 AND kind=?5 AND deleted_at IS NULL LIMIT 1",
-                params![scope, scope_key, title, content, kind], |row| row.get(0)).optional()?;
+            if let Some(ref key) = topic_key {
+                if let Some(existing_id) = self.find_existing_topic_id(&scope, &scope_key, key)? {
+                    upserted_id = Some(existing_id);
+                    effective_audit_kind = "memory_topic_upserted";
+                }
+            }
+        }
+        if id.is_none() && upserted_id.is_none() {
+            let existing: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM memory_records
+                 WHERE scope=?1 AND scope_key=?2 AND title=?3 AND content=?4 AND kind=?5
+                   AND status=?6 AND COALESCE(topic_key,'')=COALESCE(?7,'')
+                   AND COALESCE(project_tag,'')=COALESCE(?8,'') AND deleted_at IS NULL
+                 LIMIT 1",
+                    params![
+                        scope,
+                        scope_key,
+                        title,
+                        content,
+                        kind,
+                        status,
+                        topic_key,
+                        project_tag
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
             if let Some(existing) = existing {
                 return self
                     .memory_get(&existing, false)?
@@ -376,13 +463,15 @@ impl Database {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned)
+            .or(upserted_id)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let now = now_ms();
         self.conn.execute(
             "INSERT INTO memory_records
                (id, scope, scope_key, title, content, kind, source, confidence,
-                pinned, created_at, updated_at, accessed_at, deleted_at, revision)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1)
+                pinned, created_at, updated_at, accessed_at, deleted_at, revision,
+                topic_key, status, project_tag)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1, ?11, ?12, ?13)
              ON CONFLICT(id) DO UPDATE SET
                scope = excluded.scope,
                scope_key = excluded.scope_key,
@@ -395,21 +484,41 @@ impl Database {
                updated_at = excluded.updated_at,
                accessed_at = excluded.accessed_at,
                deleted_at = NULL,
-               revision = memory_records.revision + 1",
-            params![id, scope, scope_key, title, content, kind, source, confidence, pinned, now],
+               revision = memory_records.revision + 1,
+               topic_key = excluded.topic_key,
+               status = excluded.status,
+               project_tag = excluded.project_tag",
+            params![
+                id,
+                scope,
+                scope_key,
+                title,
+                content,
+                kind,
+                source,
+                confidence,
+                pinned,
+                now,
+                topic_key,
+                status,
+                project_tag
+            ],
         )?;
         let record = self
             .memory_get(&id, true)?
             .ok_or_else(|| anyhow!("memory disappeared after save"))?;
         crate::audit::append(
             self,
-            audit_kind,
+            effective_audit_kind,
             None,
             serde_json::json!({
                 "memoryId": record.id,
                 "scope": record.scope,
                 "scopeKey": record.scope_key,
                 "kind": record.kind,
+                "status": record.status,
+                "topicKey": record.topic_key,
+                "projectTag": record.project_tag,
                 "source": record.source,
                 "revision": record.revision
             }),
@@ -426,6 +535,30 @@ impl Database {
         kind: Option<&str>,
         confidence: Option<Option<f64>>,
         pinned: Option<bool>,
+    ) -> Result<MemoryRecord> {
+        self.memory_update_with_meta(
+            id,
+            expected_revision,
+            title,
+            content,
+            kind,
+            confidence,
+            pinned,
+            MemoryMetaPatch::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn memory_update_with_meta(
+        &self,
+        id: &str,
+        expected_revision: Option<i64>,
+        title: Option<&str>,
+        content: Option<&str>,
+        kind: Option<&str>,
+        confidence: Option<Option<f64>>,
+        pinned: Option<bool>,
+        meta: MemoryMetaPatch<'_>,
     ) -> Result<MemoryRecord> {
         let current = self
             .memory_get(id, false)?
@@ -444,10 +577,20 @@ impl Database {
             && kind.is_none()
             && confidence.is_none()
             && pinned.is_none()
+            && meta.is_empty()
         {
             return Err(anyhow!("memory update requires at least one field"));
         }
         let source = current.source.clone();
+        let next_topic = match meta.topic_key {
+            Some(v) => v,
+            None => current.topic_key.as_deref(),
+        };
+        let next_status = meta.status.unwrap_or(&current.status);
+        let next_project_tag = match meta.project_tag {
+            Some(v) => v,
+            None => current.project_tag.as_deref(),
+        };
         self.memory_save_internal(
             Some(&current.id),
             &current.scope,
@@ -458,6 +601,11 @@ impl Database {
             &source,
             confidence.unwrap_or(current.confidence),
             pinned.unwrap_or(current.pinned),
+            MemoryMeta {
+                topic_key: next_topic,
+                status: Some(next_status),
+                project_tag: next_project_tag,
+            },
             "memory_updated",
         )
     }
@@ -529,7 +677,8 @@ impl Database {
         };
         let sql = format!(
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
-                    pinned, created_at, updated_at, accessed_at, deleted_at, revision
+                    pinned, created_at, updated_at, accessed_at, deleted_at, revision,
+                    topic_key, status, project_tag
              FROM memory_records WHERE scope = ?1 AND scope_key = ?2{deleted}
              ORDER BY pinned DESC, updated_at DESC LIMIT ?3"
         );
@@ -646,7 +795,8 @@ impl Database {
         let sql = format!(
             "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
                     m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
-                    m.deleted_at, m.revision, bm25(memory_records_fts),
+                    m.deleted_at, m.revision, m.topic_key, m.status, m.project_tag,
+                    bm25(memory_records_fts),
                     snippet(memory_records_fts, -1, '', '', '…', 24)
              FROM memory_records_fts
              JOIN memory_records m ON m.rowid = memory_records_fts.rowid
@@ -661,8 +811,8 @@ impl Database {
                 stmt.query_map(params![fts_query, scope, scope_key, date, limit], |row| {
                     Ok(MemorySearchResult {
                         memory: memory_from_row_at(row, 0)?,
-                        score: row.get(14)?,
-                        snippet: row.get(15)?,
+                        score: row.get(17)?,
+                        snippet: row.get(18)?,
                     })
                 })?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -690,16 +840,26 @@ impl Database {
             return Err(anyhow!("memory recall query must not be blank"));
         }
         let mut candidates = Vec::new();
-        // Bounded recent-day recall. Explicit date searches can reach older notes.
-        let today = chrono::Local::now().date_naive();
-        for offset in 0..7 {
-            let date = (today - chrono::Duration::days(offset))
-                .format("%Y-%m-%d")
-                .to_string();
-            let key = self.session_daily_memory_key(session_id, project_path, Some(&date))?;
-            for item in self.memory_search(query, "daily", &key, false, MAX_MEMORY_RESULTS)? {
-                candidates.push((item, 2.0_f64));
-            }
+        // Search across all dates in the caller's authorized daily partition so
+        // cold reference notes and archived decisions remain recallable beyond
+        // the 7-day hot window while preserving strict partition isolation.
+        let sample_daily_key = self.session_daily_memory_key(session_id, project_path, None)?;
+        let daily_matches = self.search_memory_index(
+            query,
+            "m.scope = ?2 AND json_extract(CASE WHEN json_valid(m.scope_key) THEN m.scope_key ELSE '[]' END, '$[0]') IS json_extract(?3, '$[0]')",
+            "daily",
+            &sample_daily_key,
+            "",
+            MAX_MEMORY_RESULTS,
+        )?;
+        for item in &daily_matches {
+            self.conn.execute(
+                "UPDATE memory_records SET accessed_at = ?1 WHERE id = ?2",
+                params![now_ms(), item.memory.id],
+            )?;
+        }
+        for item in daily_matches {
+            candidates.push((item, 2.0_f64));
         }
         if let Some(project_key) = project_path.map(canonical_project_path).flatten() {
             for item in
@@ -724,8 +884,9 @@ impl Database {
             let recency = 1.0 / (1.0 + ((now_ms() - item.memory.updated_at).max(0) as f64 / 86_400_000.0));
             let access = 1.0 / (1.0 + ((now_ms() - item.memory.accessed_at).max(0) as f64 / 86_400_000.0));
             let pinned = if item.memory.pinned { 1.0 } else { 0.0 };
-            let score = relevance * 0.55 + scope_boost * 0.08 + pinned * 0.12 + confidence * 0.15 + recency * 0.07 + access * 0.03;
-            let reason = format!("fts={relevance:.3}; scope={scope_boost:.1}; pinned={}; confidence={confidence:.2}; recency={recency:.3}; access={access:.3}", item.memory.pinned);
+            let status_boost = status_recall_boost(&item.memory.status);
+            let score = relevance * 0.55 + scope_boost * 0.08 + pinned * 0.12 + confidence * 0.15 + recency * 0.07 + access * 0.03 + status_boost;
+            let reason = format!("fts={relevance:.3}; scope={scope_boost:.1}; status={}; pinned={}; confidence={confidence:.2}; recency={recency:.3}; access={access:.3}", item.memory.status, item.memory.pinned);
             MemoryRecallResult { source_scope: item.memory.scope.clone(), sort_reason: reason, memory: item.memory, score, relevance, scope_boost, snippet: item.snippet }
         }).collect::<Vec<_>>();
         results.sort_by(|a, b| {
@@ -745,124 +906,6 @@ impl Database {
         )?;
         Ok(results)
     }
-}
-
-fn ensure_memory_target(
-    db: &Database,
-    id: &str,
-    scope: &str,
-    scope_key: &str,
-    include_deleted: bool,
-) -> Result<()> {
-    let record = db
-        .memory_get(id, include_deleted)?
-        .ok_or_else(|| anyhow!("memory not found"))?;
-    if record.scope != scope || record.scope_key != scope_key {
-        return Err(anyhow!("memory does not belong to the requested scope"));
-    }
-    if !include_deleted && record.deleted_at.is_some() {
-        return Err(anyhow!("memory is forgotten"));
-    }
-    if include_deleted && record.deleted_at.is_none() {
-        return Err(anyhow!("memory is not forgotten"));
-    }
-    Ok(())
-}
-
-fn memory_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
-    memory_from_row_at(row, 0)
-}
-
-fn memory_from_row_at(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<MemoryRecord> {
-    Ok(MemoryRecord {
-        id: row.get(offset)?,
-        scope: row.get(offset + 1)?,
-        scope_key: row.get(offset + 2)?,
-        title: row.get(offset + 3)?,
-        content: row.get(offset + 4)?,
-        kind: row.get(offset + 5)?,
-        source: row.get(offset + 6)?,
-        confidence: row.get(offset + 7)?,
-        pinned: row.get(offset + 8)?,
-        created_at: row.get(offset + 9)?,
-        updated_at: row.get(offset + 10)?,
-        accessed_at: row.get(offset + 11)?,
-        deleted_at: row.get(offset + 12)?,
-        revision: row.get(offset + 13)?,
-    })
-}
-
-fn normalize_memory_scope(scope: &str, scope_key: &str) -> Result<(String, String)> {
-    match scope.trim() {
-        "daily" => {
-            let (project, date): (Option<String>, String) =
-                serde_json::from_str(scope_key).map_err(|_| anyhow!("invalid daily memory key"))?;
-            Ok((
-                "daily".into(),
-                daily_memory_key(project.as_deref(), Some(&date))?,
-            ))
-        }
-        "global" => Ok(("global".into(), String::new())),
-        "project" => Ok((
-            "project".into(),
-            canonical_project_path(scope_key)
-                .ok_or_else(|| anyhow!("project memory scope requires a valid project path"))?,
-        )),
-        "session" => {
-            let key = scope_key.trim();
-            if key.is_empty() {
-                Err(anyhow!("session memory scope requires a session id"))
-            } else {
-                Ok(("session".into(), key.to_string()))
-            }
-        }
-        other => Err(anyhow!(
-            "memory scope must be daily, global, project, or session (got {other})"
-        )),
-    }
-}
-
-fn reject_sensitive_memory(content: &str) -> Result<()> {
-    let lower = content.to_ascii_lowercase();
-    let sensitive = [
-        "-----begin ",
-        "api_key=",
-        "apikey=",
-        "authorization: bearer",
-        "password=",
-        "secret=",
-        "token=",
-    ];
-    if sensitive.iter().any(|marker| lower.contains(marker)) {
-        return Err(anyhow!(
-            "memory content appears to contain a secret; save a reference instead"
-        ));
-    }
-    Ok(())
-}
-
-/// Trusted partition + local calendar date, never a model-provided workspace path.
-pub fn daily_memory_key(project_path: Option<&str>, date: Option<&str>) -> Result<String> {
-    let date = match date {
-        Some(value) => {
-            let parsed = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .map_err(|_| anyhow!("date must be YYYY-MM-DD"))?;
-            if parsed.format("%Y-%m-%d").to_string() != value {
-                return Err(anyhow!("date must be YYYY-MM-DD"));
-            }
-            value.to_string()
-        }
-        None => chrono::Local::now().format("%Y-%m-%d").to_string(),
-    };
-    // Reserved Host-derived identity partition; never interpreted as a filesystem path.
-    let project = project_path.and_then(|path| {
-        if path.starts_with("assistant-memory:") {
-            Some(path.to_string())
-        } else {
-            canonical_project_path(path)
-        }
-    });
-    Ok(serde_json::to_string(&(project, date))?)
 }
 
 impl Database {

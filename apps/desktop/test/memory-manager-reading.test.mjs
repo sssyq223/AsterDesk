@@ -5,11 +5,15 @@ import test from 'node:test';
 import ts from 'typescript';
 const catalogModule = {};
 new Function('exports', ts.transpileModule(readFileSync(new URL('../../../packages/i18n/src/locales/en/index.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(catalogModule);
-const translate = key => key.split('.').reduce((value, part) => value?.[part], catalogModule.en) ?? key;
+const translate = (key, args) => {
+  const value = key.split('.').reduce((acc, part) => acc?.[part], catalogModule.en) ?? key;
+  return typeof value === 'string' && args ? value.replace(/\{\{(\w+)\}\}/g, (_, k) => String(args[k] ?? '')) : value;
+};
 
 const fixture = (id = 'one', overrides = {}) => ({
   id, scope: 'project', scopeKey: 'D:/sample', title: `Rule ${id}`,
   content: '## Rule\n\nKeep the existing contract.', kind: 'constraint', source: 'user',
+  status: 'active',
   pinned: false, createdAt: 1, updatedAt: 2, accessedAt: 2, revision: 1, ...overrides,
 });
 const deferred = () => {
@@ -54,7 +58,11 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
         && (!args.scopeKey || item.scopeKey === args.scopeKey)
         && (!args.sourceSessionId || sourceOrigin(item).sessionId === args.sourceSessionId)
         && (!args.date || (item.scope === 'daily' && JSON.parse(item.scopeKey)[1] === args.date))
-        && (!args.query || `${item.title} ${item.content}`.includes(args.query));
+        && (!args.status
+          || (args.status === 'hot' && ['active', 'waiting'].includes(item.status ?? 'active'))
+          || (args.status === 'cold' && ['done', 'abandoned', 'reference'].includes(item.status ?? 'active'))
+          || (item.status ?? 'active') === args.status)
+        && (!args.query || `${item.title} ${item.content} ${item.topicKey ?? ''} ${item.projectTag ?? ''}`.includes(args.query));
       const memories = records.filter(item => match(item) && (args.includeDeleted || !item.deletedAt));
       const pending = candidates.filter(item => item.status === 'pending' && match(item));
       const offset = args.offset ?? 0;
@@ -68,6 +76,31 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     if (args.action === 'forget') {
       Object.assign(records.find(item => item.id === args.id), { deletedAt: 3, revision: 2 });
       return baseResult();
+    }
+    if (args.action === 'forgetBatch') {
+      let forgottenCount = 0;
+      for (const id of args.ids ?? []) {
+        const memory = records.find(item => item.id === id && !item.deletedAt);
+        if (memory) { memory.deletedAt = 3; memory.revision++; forgottenCount++; }
+      }
+      return { ...baseResult(), forgottenCount };
+    }
+    if (args.action === 'archiveBatch') {
+      let updatedCount = 0;
+      for (const id of args.ids ?? []) {
+        const memory = records.find(item => item.id === id && !item.deletedAt);
+        if (memory) { memory.status = args.status ?? 'done'; memory.revision++; updatedCount++; }
+      }
+      return { ...baseResult(), updatedCount };
+    }
+    if (args.action === 'forgetFiltered') {
+      let forgottenCount = 0;
+      for (const memory of records) {
+        if (!memory.deletedAt && (!args.scope || memory.scope === args.scope)) {
+          memory.deletedAt = 3; memory.revision++; forgottenCount++;
+        }
+      }
+      return { ...baseResult(), forgottenCount };
     }
     if (args.action === 'restore') {
       const memory = records.find(item => item.id === args.id);
@@ -459,4 +492,32 @@ test('active memory is one header control beside Close, not a separate settings 
   await h.flush();
   assert.deepEqual(h.calls.at(-1), { action: 'settings', sessionEnrollment: { id: 'live-1', enrolled: false } }, 'the dialog never sends the application-wide switch');
   assert.equal(switchOf().props.checked, false);
+}));
+
+test('status filter, structured metadata facts, and batch cleanup work end-to-end', () => run({
+  records: [
+    fixture('hot-1', { scope: 'daily', scopeKey: '["","2026-11-26"]', title: 'AsterDesk branch', status: 'active', topicKey: 'asterdesk/memory-v2', projectTag: 'AsterDesk' }),
+    fixture('ref-1', { scope: 'daily', scopeKey: '["","2026-10-13"]', title: 'ROVAI notes', status: 'reference', topicKey: 'ref/rovai' }),
+  ],
+}, async h => {
+  await h.click('AsterDesk branch');
+  const facts = h.nodes().find(node => node.type === 'dl' && String(node.props.className).includes('memory-manager-facts'));
+  assert.match(h.text(facts), /asterdesk\/memory-v2/);
+  assert.match(h.text(facts), /AsterDesk/);
+
+  await h.change('Status', 'reference');
+  assert.equal(h.calls.filter(c => c.action === 'list').at(-1).status, 'reference');
+  assert.equal(h.rows().length, 1);
+
+  await h.change('Status', '');
+  await h.click('Daily memory');
+  await h.click('Batch clean');
+  await h.click('Select page');
+  await h.click('Archive (2)');
+  assert.equal(h.calls.find(c => c.action === 'archiveBatch').ids.length, 2);
+
+  await h.click('Clear filtered (2)');
+  await h.click('Confirm clear (2)');
+  assert.equal(h.calls.find(c => c.action === 'forgetFiltered').scope, 'daily');
+  assert.equal(h.rows().length, 0);
 }));

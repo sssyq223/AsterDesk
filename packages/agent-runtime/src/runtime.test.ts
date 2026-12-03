@@ -11346,20 +11346,21 @@ describe("authorized memory lifecycle", () => {
       await runtime.prompt("Continue the project with its prior constraints.");
       expect(prompts).toHaveLength(1);
       const prompt = prompts[0];
-      expect(prompt).toContain("Memory lifecycle: opening, working, handoff");
+      expect(prompt).toContain("Memory lifecycle: opening, working, structured cards");
       expect(prompt).toContain("Opening: before substantial work");
       expect(prompt).toContain("Working: persist a meaningful accepted decision");
-      expect(prompt).toContain("Handoff: before delivering a substantial result");
+      expect(prompt).toContain("Structured cards (strict conciseness):");
+      expect(prompt).toContain("Topic upsert & hot/cold layering:");
       expect(prompt).toContain("write user-visible memory titles and explanatory prose in the user's language");
       expect(prompt).toContain("use Chinese titles, descriptions and section labels consistently");
       expect(prompt).toContain("never translate or corrupt those literal values");
-      expect(prompt).toContain("A response ending is not task completion");
+      expect(prompt).toContain("a response ending is not task completion");
       expect(prompt).toContain("expectedRevision");
-      expect(prompt).toContain("Status; Done; Verified; Remaining; Blockers; Pending user decisions; Next step; Observed time");
-      expect(prompt).toContain("Keep unresolved items across updates until evidence closes them");
+      expect(prompt).toContain("NEVER write chronological handoff essays");
+      expect(prompt).toContain("Keep unresolved blockers or pending user decisions explicit until evidence closes them");
       expect(prompt).toContain("do not schedule background consolidation");
       if (assistantCoordinator) {
-        expect(prompt).toContain("The session directory locates conversations; handoff memories explain progress");
+        expect(prompt).toContain("The session directory locates conversations; topic cards explain current status");
         expect(prompt).toContain("Missing or omitted remaining work is unknown, not complete");
       }
       expect(prompt).toContain(assistantCoordinator ? "Assistant role:" : "Worker role:");
@@ -11368,7 +11369,7 @@ describe("authorized memory lifecycle", () => {
       active = false;
       await runtime.prompt("Memory disabled; answer without remembering this.");
       expect(prompts).toHaveLength(2);
-      expect(prompts[1]).not.toContain("Memory lifecycle: opening, working, handoff");
+      expect(prompts[1]).not.toContain("Memory lifecycle: opening, working, structured cards");
       expect(agent.state.tools.some(tool => tool.name.startsWith("memory_"))).toBe(false);
     } finally { await runtime.dispose(); }
     expect(prompts).toHaveLength(2);

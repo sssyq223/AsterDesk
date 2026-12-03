@@ -1,4 +1,5 @@
 //! User-facing management only. Never exposed through the agent host proxy.
+use super::memory::{normalize_status, MemoryMeta, MemoryMetaPatch};
 use super::Database;
 use anyhow::{anyhow, Result};
 use rusqlite::params;
@@ -7,29 +8,73 @@ use serde_json::{json, Value};
 impl Database {
     pub fn memory_manage(&self, input: &Value) -> Result<Value> {
         let action = input["action"].as_str().unwrap_or("list");
-        if !["save", "update", "forget", "restore", "accept", "reject"].contains(&action) {
+        if ![
+            "save",
+            "update",
+            "forget",
+            "restore",
+            "accept",
+            "reject",
+            "forgetBatch",
+            "archiveBatch",
+            "forgetFiltered",
+        ]
+        .contains(&action)
+        {
             return self.memory_manage_inner(input);
         }
         let id = input["id"].as_str().unwrap_or("");
-        let project = if action == "save" {
-            input["scope"]
+        let mut projects: Vec<String> = Vec::new();
+        if action == "save" {
+            if let Some(p) = input["scope"]
                 .as_str()
                 .filter(|s| *s == "project")
                 .and(input["scopeKey"].as_str())
-                .map(str::to_owned)
+            {
+                projects.push(p.to_owned());
+            }
         } else if action == "accept" {
-            self.memory_candidate_get(id)?
+            if let Some(p) = self
+                .memory_candidate_get(id)?
                 .filter(|c| c.scope == "project")
                 .map(|c| c.scope_key)
-        } else {
-            self.memory_get(id, true)?
-                .filter(|m| m.scope == "project")
-                .map(|m| m.scope_key)
-        };
+            {
+                projects.push(p);
+            }
+        } else if matches!(action, "forgetBatch" | "archiveBatch") {
+            if let Some(ids) = input["ids"].as_array() {
+                for item in ids.iter().filter_map(Value::as_str).take(200) {
+                    if let Some(p) = self
+                        .memory_get(item, true)?
+                        .filter(|m| m.scope == "project")
+                        .map(|m| m.scope_key)
+                    {
+                        if !projects.contains(&p) {
+                            projects.push(p);
+                        }
+                    }
+                }
+            }
+        } else if action == "forgetFiltered" {
+            if let Some(p) = input["scope"]
+                .as_str()
+                .filter(|s| *s == "project")
+                .and(input["scopeKey"].as_str())
+                .filter(|s| !s.is_empty())
+            {
+                projects.push(p.to_owned());
+            }
+        } else if let Some(p) = self
+            .memory_get(id, true)?
+            .filter(|m| m.scope == "project")
+            .map(|m| m.scope_key)
+        {
+            projects.push(p);
+        }
         let tx = self.conn().unchecked_transaction()?;
         let mut result = self.memory_manage_inner(input)?;
         tx.commit()?;
-        if let Some(project) = project {
+        for project in projects {
             if std::path::Path::new(&project).is_dir()
                 && self.memory_sync_project_markdown(&project).is_err()
             {
@@ -51,30 +96,39 @@ impl Database {
                 let deleted = input["includeDeleted"].as_bool().unwrap_or(false);
                 let offset = input["offset"].as_i64().unwrap_or(0).max(0);
                 let date = input["date"].as_str().unwrap_or("");
+                let status = input["status"].as_str().unwrap_or("");
                 if !date.is_empty() {
                     // Reuse the trusted daily partition parser so a malformed date fails
                     // instead of silently matching nothing.
                     crate::db::daily_memory_key(None, Some(date))?;
+                }
+                if !status.is_empty() && !["hot", "cold"].contains(&status) {
+                    normalize_status(Some(status))?;
                 }
                 // A date filter only narrows daily records; other scopes keep their own
                 // partition semantics.
                 let filter = "FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
                     WHERE (?1='' OR m.scope=?1) AND (?2='' OR o.session_id=?2)
                     AND (?3 IS NULL OR m.scope_key=?3) AND (?4 OR m.deleted_at IS NULL)
-                    AND (?5='' OR instr(lower(m.title),lower(?5))>0 OR instr(lower(m.content),lower(?5))>0)
+                    AND (?5='' OR instr(lower(m.title),lower(?5))>0 OR instr(lower(m.content),lower(?5))>0
+                         OR instr(lower(COALESCE(m.topic_key,'')),lower(?5))>0
+                         OR instr(lower(COALESCE(m.project_tag,'')),lower(?5))>0)
                     AND (?6='' OR (m.scope='daily' AND json_valid(m.scope_key)
-                        AND json_extract(m.scope_key,'$[1]')=?6))";
+                        AND json_extract(m.scope_key,'$[1]')=?6))
+                    AND (?7='' OR (?7='hot' AND m.status IN ('active','waiting'))
+                         OR (?7='cold' AND m.status IN ('done','abandoned','reference'))
+                         OR m.status=?7)";
                 let total: i64 = self.conn().query_row(
                     &format!("SELECT COUNT(*) {filter}"),
-                    params![scope, source, partition, deleted, query, date],
+                    params![scope, source, partition, deleted, query, date, status],
                     |r| r.get(0),
                 )?;
                 let mut stmt = self.conn().prepare(&format!(
-                    "SELECT m.id {filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?7"
+                    "SELECT m.id {filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?8"
                 ))?;
                 let ids = stmt
                     .query_map(
-                        params![scope, source, partition, deleted, query, date, offset],
+                        params![scope, source, partition, deleted, query, date, status, offset],
                         |r| r.get::<_, String>(0),
                     )?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -142,7 +196,7 @@ impl Database {
             "save" => {
                 let scope = input["scope"].as_str().unwrap_or("global");
                 let key = input["scopeKey"].as_str().unwrap_or("");
-                let saved = self.memory_save(
+                let saved = self.memory_save_with_meta(
                     None,
                     scope,
                     key,
@@ -152,6 +206,11 @@ impl Database {
                     "user",
                     input["confidence"].as_f64(),
                     input["pinned"].as_bool().unwrap_or(false),
+                    MemoryMeta {
+                        topic_key: input["topicKey"].as_str(),
+                        status: input["status"].as_str(),
+                        project_tag: input["projectTag"].as_str(),
+                    },
                 )?;
                 if let Some(session) = input["sourceSessionId"].as_str().filter(|s| !s.is_empty()) {
                     self.conn().execute("INSERT OR IGNORE INTO memory_origins SELECT ?1,id,title FROM sessions WHERE id=?2",params![saved.id,session])?;
@@ -167,11 +226,137 @@ impl Database {
                 } else {
                     None
                 };
-                Ok(
-                    json!({"memory":self.memory_update(id,Some(revision),input["title"].as_str(),input["content"].as_str(),input["kind"].as_str(),confidence,input["pinned"].as_bool())?,"origin":self.memory_manage_origin(id)?}),
-                )
+                Ok(json!({
+                    "memory": self.memory_update_with_meta(
+                        id,
+                        Some(revision),
+                        input["title"].as_str(),
+                        input["content"].as_str(),
+                        input["kind"].as_str(),
+                        confidence,
+                        input["pinned"].as_bool(),
+                        MemoryMetaPatch {
+                            topic_key: input.get("topicKey").map(Value::as_str),
+                            status: input.get("status").and_then(Value::as_str),
+                            project_tag: input.get("projectTag").map(Value::as_str),
+                        },
+                    )?,
+                    "origin": self.memory_manage_origin(id)?
+                }))
             }
             "forget" => Ok(json!({"forgotten":self.memory_forget(id)?})),
+            "forgetBatch" => {
+                let ids = input["ids"]
+                    .as_array()
+                    .ok_or_else(|| anyhow!("ids array required"))?;
+                if ids.len() > 200 {
+                    return Err(anyhow!("at most 200 memories may be deleted per batch"));
+                }
+                let mut count = 0usize;
+                for item in ids.iter().filter_map(Value::as_str) {
+                    if self.memory_forget(item)? {
+                        count += 1;
+                    }
+                }
+                Ok(json!({"forgottenCount": count}))
+            }
+            "archiveBatch" => {
+                let ids = input["ids"]
+                    .as_array()
+                    .ok_or_else(|| anyhow!("ids array required"))?;
+                if ids.len() > 200 {
+                    return Err(anyhow!("at most 200 memories may be updated per batch"));
+                }
+                let target_status = normalize_status(input["status"].as_str().or(Some("done")))?;
+                let mut count = 0usize;
+                for item in ids.iter().filter_map(Value::as_str) {
+                    if self
+                        .memory_update_with_meta(
+                            item,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            MemoryMetaPatch {
+                                topic_key: None,
+                                status: Some(target_status),
+                                project_tag: None,
+                            },
+                        )
+                        .is_ok()
+                    {
+                        count += 1;
+                    }
+                }
+                Ok(json!({"updatedCount": count, "status": target_status}))
+            }
+            "forgetFiltered" => {
+                let scope = input["scope"].as_str().unwrap_or("");
+                let source = input["sourceSessionId"].as_str().unwrap_or("");
+                let partition = input["scopeKey"].as_str();
+                let query = input["query"].as_str().unwrap_or("");
+                let date = input["date"].as_str().unwrap_or("");
+                let status = input["status"].as_str().unwrap_or("");
+                if !date.is_empty() {
+                    crate::db::daily_memory_key(None, Some(date))?;
+                }
+                if !status.is_empty() && !["hot", "cold"].contains(&status) {
+                    normalize_status(Some(status))?;
+                }
+                if scope.is_empty()
+                    && source.is_empty()
+                    && partition.is_none()
+                    && query.is_empty()
+                    && date.is_empty()
+                    && status.is_empty()
+                {
+                    return Err(anyhow!(
+                        "bulk cleanup requires at least one active filter or scope"
+                    ));
+                }
+                // Protect confirmed global preferences unless explicitly targeted.
+                let protect_global = if scope == "global" { 0 } else { 1 };
+                let mut stmt = self.conn().prepare(
+                    "SELECT m.id FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
+                     WHERE m.deleted_at IS NULL
+                       AND (?8=0 OR m.scope != 'global')
+                       AND (?1='' OR m.scope=?1) AND (?2='' OR o.session_id=?2)
+                       AND (?3 IS NULL OR m.scope_key=?3)
+                       AND (?4='' OR instr(lower(m.title),lower(?4))>0 OR instr(lower(m.content),lower(?4))>0
+                            OR instr(lower(COALESCE(m.topic_key,'')),lower(?4))>0
+                            OR instr(lower(COALESCE(m.project_tag,'')),lower(?4))>0)
+                       AND (?5='' OR (m.scope='daily' AND json_valid(m.scope_key)
+                            AND json_extract(m.scope_key,'$[1]')=?5))
+                       AND (?6='' OR (?6='hot' AND m.status IN ('active','waiting'))
+                            OR (?6='cold' AND m.status IN ('done','abandoned','reference'))
+                            OR m.status=?6)
+                     LIMIT ?7",
+                )?;
+                let ids = stmt
+                    .query_map(
+                        params![
+                            scope,
+                            source,
+                            partition,
+                            query,
+                            date,
+                            status,
+                            2000i64,
+                            protect_global
+                        ],
+                        |r| r.get::<_, String>(0),
+                    )?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut count = 0usize;
+                for item in ids {
+                    if self.memory_forget(&item)? {
+                        count += 1;
+                    }
+                }
+                Ok(json!({"forgottenCount": count}))
+            }
             "restore" => Ok(json!({"memory":self.memory_restore(id)?})),
             "accept" | "reject" => {
                 let candidate = self

@@ -255,30 +255,37 @@ CREATE TABLE memory_records (
   updated_at   INTEGER NOT NULL,
   accessed_at  INTEGER NOT NULL,
   deleted_at   INTEGER,
-  revision     INTEGER NOT NULL DEFAULT 1
+  revision     INTEGER NOT NULL DEFAULT 1,
+  topic_key    TEXT,
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'waiting', 'done', 'abandoned', 'reference')),
+  project_tag  TEXT
 );
 CREATE INDEX idx_memory_scope ON memory_records(scope, scope_key, deleted_at, updated_at DESC);
 CREATE INDEX idx_memory_updated ON memory_records(updated_at DESC);
+CREATE INDEX idx_memory_topic ON memory_records(scope, topic_key, deleted_at) WHERE topic_key IS NOT NULL;
+CREATE INDEX idx_memory_status ON memory_records(scope, status, deleted_at, updated_at DESC);
 
 CREATE VIRTUAL TABLE memory_records_fts USING fts5(
   title,
   content,
   scope_key,
+  topic_key,
+  project_tag,
   content='memory_records', content_rowid='rowid',
   tokenize='unicode61'
 );
 CREATE TRIGGER memory_records_ai AFTER INSERT ON memory_records
-  BEGIN INSERT INTO memory_records_fts(rowid, title, content, scope_key)
-    VALUES (new.rowid, new.title, new.content, new.scope_key); END;
+  BEGIN INSERT INTO memory_records_fts(rowid, title, content, scope_key, topic_key, project_tag)
+    VALUES (new.rowid, new.title, new.content, new.scope_key, COALESCE(new.topic_key, ''), COALESCE(new.project_tag, '')); END;
 CREATE TRIGGER memory_records_ad AFTER DELETE ON memory_records
-  BEGIN INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
-    VALUES ('delete', old.rowid, old.title, old.content, old.scope_key); END;
-CREATE TRIGGER memory_records_au AFTER UPDATE OF title, content, scope_key ON memory_records
+  BEGIN INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key, topic_key, project_tag)
+    VALUES ('delete', old.rowid, old.title, old.content, old.scope_key, COALESCE(old.topic_key, ''), COALESCE(old.project_tag, '')); END;
+CREATE TRIGGER memory_records_au AFTER UPDATE OF title, content, scope_key, topic_key, project_tag ON memory_records
   BEGIN
-    INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
-      VALUES ('delete', old.rowid, old.title, old.content, old.scope_key);
-    INSERT INTO memory_records_fts(rowid, title, content, scope_key)
-      VALUES (new.rowid, new.title, new.content, new.scope_key);
+    INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key, topic_key, project_tag)
+      VALUES ('delete', old.rowid, old.title, old.content, old.scope_key, COALESCE(old.topic_key, ''), COALESCE(old.project_tag, ''));
+    INSERT INTO memory_records_fts(rowid, title, content, scope_key, topic_key, project_tag)
+      VALUES (new.rowid, new.title, new.content, new.scope_key, COALESCE(new.topic_key, ''), COALESCE(new.project_tag, ''));
   END;
 
 CREATE TABLE memory_candidates (

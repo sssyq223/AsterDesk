@@ -3540,7 +3540,7 @@ export class DesktopAgentRuntime {
       memory_save: {
         date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
         title: Type.String({ minLength: 1, maxLength: 256 }),
-        content: Type.String({ minLength: 1, maxLength: 16_384 }),
+        content: Type.String({ minLength: 1, maxLength: 16_384, description: "Concise structured card (target <=300 chars: conclusion, reason, status, next step). Never dump diffs, line numbers, or test logs." }),
         kind: Type.Optional(Type.Union([
           Type.Literal("fact"),
           Type.Literal("preference"),
@@ -3554,6 +3554,15 @@ export class DesktopAgentRuntime {
           Type.Literal("session"),
           Type.Literal("daily"),
         ])),
+        topicKey: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: "Stable lowercase topic slug (e.g. asterdesk/memory-v2, ref/rovai) to upsert in place across days." })),
+        status: Type.Optional(Type.Union([
+          Type.Literal("active"),
+          Type.Literal("waiting"),
+          Type.Literal("done"),
+          Type.Literal("abandoned"),
+          Type.Literal("reference"),
+        ], { description: "Hot working set: active/waiting. Cold searchable archive: done/abandoned/reference." })),
+        projectTag: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: "Optional project name label when a nonproject session discusses a specific project (metadata only)." })),
         confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
         pinned: Type.Optional(Type.Boolean()),
       },
@@ -3569,6 +3578,15 @@ export class DesktopAgentRuntime {
           Type.Literal("procedure"),
           Type.Literal("constraint"),
         ])),
+        topicKey: Type.Optional(Type.String({ maxLength: 128 })),
+        status: Type.Optional(Type.Union([
+          Type.Literal("active"),
+          Type.Literal("waiting"),
+          Type.Literal("done"),
+          Type.Literal("abandoned"),
+          Type.Literal("reference"),
+        ])),
+        projectTag: Type.Optional(Type.String({ maxLength: 64 })),
         confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
         pinned: Type.Optional(Type.Boolean()),
       },
@@ -3582,6 +3600,7 @@ export class DesktopAgentRuntime {
           Type.Literal("session"),
           Type.Literal("daily"),
         ])),
+        includeArchived: Type.Optional(Type.Boolean({ description: "When true in directory view, include cold done/abandoned/reference cards." })),
         limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
       },
       memory_forget: {

@@ -527,6 +527,8 @@ function normalizePlansChangedEvent(value: unknown): PlanningStateEvent {
   };
 }
 
+export type DurableMemoryStatus = "active" | "waiting" | "done" | "abandoned" | "reference";
+
 export type DurableMemory = {
   id: string;
   scope: "global" | "project" | "session" | "daily";
@@ -542,6 +544,9 @@ export type DurableMemory = {
   accessedAt: number;
   deletedAt?: number;
   revision: number;
+  topicKey?: string;
+  status?: DurableMemoryStatus;
+  projectTag?: string;
 };
 
 export type MemoryOrigin = { entityId?: string; sessionId: string; title: string; deleted: boolean };
@@ -549,6 +554,7 @@ export type MemoryManagementResult = {
   memories: DurableMemory[]; candidates: MemoryCandidate[]; origins: MemoryOrigin[];
   sources: MemoryOrigin[]; partitions: Array<{ scope: DurableMemory["scope"]; scopeKey: string }>;
   total: number; candidateTotal: number; exportWarning?: boolean;
+  forgottenCount?: number; updatedCount?: number;
   memory?: DurableMemory | null; candidate?: MemoryCandidate | null; origin?: MemoryOrigin | null;
   entries?: Array<{ id: number; ts: number; kind: string }>;
 };

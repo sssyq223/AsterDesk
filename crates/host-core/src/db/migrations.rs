@@ -899,7 +899,10 @@ pub(crate) fn migrate_v21_to_v22(conn: &Connection, path: &Path) -> Result<()> {
     let backup = create_migration_backup(conn, path, 21)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(
-        "CREATE TEMP TABLE memory_records_v21_backup AS SELECT * FROM memory_records;
+        "CREATE TEMP TABLE memory_records_v21_backup AS
+         SELECT rowid, id, scope, scope_key, title, content, kind, source, confidence,
+                pinned, created_at, updated_at, accessed_at, deleted_at, revision
+         FROM memory_records;
         DROP TRIGGER memory_records_ai;
         DROP TRIGGER memory_records_ad;
         DROP TRIGGER memory_records_au;

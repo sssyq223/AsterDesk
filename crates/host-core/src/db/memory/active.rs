@@ -10,6 +10,18 @@ impl Database {
         offset: usize,
         limit: usize,
     ) -> Result<Value> {
+        self.active_memory_directory_with_options(session_id, scope, date, offset, limit, false)
+    }
+
+    pub fn active_memory_directory_with_options(
+        &self,
+        session_id: &str,
+        scope: Option<&str>,
+        date: Option<&str>,
+        offset: usize,
+        limit: usize,
+        include_archived: bool,
+    ) -> Result<Value> {
         self.require_active_memory(session_id)?;
         let mode: String = self.conn.query_row(
             "SELECT mode FROM sessions WHERE id=?1 AND deleted_at IS NULL",
@@ -96,18 +108,47 @@ impl Database {
         let page_size = limit
             .clamp(1, 20)
             .min(if selected_scope.is_none() { 4 } else { 20 });
+        let status_clause = if include_archived {
+            ""
+        } else {
+            " AND status IN ('active', 'waiting')"
+        };
         let mut groups = Vec::new();
-        // Reserve ample space for at most ten bounded group headers. Count UTF-8
-        // bytes, not characters; long CJK previews cannot overflow this budget.
+        // Reserve ample space for bounded group headers. Count UTF-8 bytes,
+        // not characters; long CJK previews cannot overflow this budget.
         let mut remaining_bytes = 10_000usize;
         let mut truncated = false;
+        let format_entry = |row: &rusqlite::Row<'_>| -> rusqlite::Result<Value> {
+            let mut obj = serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+                "preview": row.get::<_, String>(2)?,
+                "kind": row.get::<_, String>(3)?,
+                "updatedAt": row.get::<_, i64>(4)?,
+                "revision": row.get::<_, i64>(5)?,
+                "status": row.get::<_, String>(6)?,
+            });
+            if let Some(topic_key) = row.get::<_, Option<String>>(7)? {
+                obj["topicKey"] = serde_json::json!(topic_key);
+            }
+            if let Some(project_tag) = row.get::<_, Option<String>>(8)? {
+                obj["projectTag"] = serde_json::json!(project_tag);
+            }
+            Ok(obj)
+        };
         for (scope, key, day) in partitions {
-            let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL", params![scope, key, cross_project, day.as_deref().unwrap_or("")], |row| row.get(0))?;
-            let mut stmt = self.conn.prepare(
-                "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision
-                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL
-                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?5 OFFSET ?6"
+            let total: i64 = self.conn.query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}"
+                ),
+                params![scope, key, cross_project, day.as_deref().unwrap_or("")],
+                |row| row.get(0),
             )?;
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}
+                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?5 OFFSET ?6"
+            ))?;
             let rows = stmt.query_map(
                 params![
                     scope,
@@ -117,13 +158,7 @@ impl Database {
                     page_size as i64,
                     offset as i64
                 ],
-                |row| {
-                    Ok(serde_json::json!({
-                        "id": row.get::<_,String>(0)?, "title": row.get::<_,String>(1)?,
-                        "preview": row.get::<_,String>(2)?, "kind": row.get::<_,String>(3)?,
-                        "updatedAt": row.get::<_,i64>(4)?, "revision": row.get::<_,i64>(5)?
-                    }))
-                },
+                format_entry,
             )?;
             let mut entries = Vec::new();
             for entry in rows {
@@ -141,10 +176,71 @@ impl Database {
             groups.push(serde_json::json!({"scope":scope,"date":day,"total":total,"offset":offset,
                 "nextOffset":if has_more { Some(next) } else { None },"hasMore":has_more,"entries":entries}));
         }
-        let directory = serde_json::json!({"version":1,"today":today.to_string(),
-            "projectAvailable":project.is_some(),"recentDays":7,"groups":groups,
-            "assistantCrossProjectRead": self.assistant_cross_project_read_allowed(session_id)?,
-            "truncated":truncated,"readWith":"memory_get","browseWith":"memory_list"});
+        // Keep ongoing structured topic cards (`topic_key IS NOT NULL`) visible
+        // in the hot working set even after 7 calendar days until settled.
+        if selected_scope.is_none() && !include_archived {
+            let cutoff_day = (today - chrono::Duration::days(6)).to_string();
+            let sample_daily_key =
+                self.session_daily_memory_key(session_id, project.as_deref(), None)?;
+            let older_where = "scope='daily' AND topic_key IS NOT NULL AND status IN ('active', 'waiting') AND deleted_at IS NULL
+                AND json_valid(scope_key) AND json_extract(scope_key, '$[1]') < ?1
+                AND (?2=1 OR json_extract(scope_key, '$[0]') IS json_extract(?3, '$[0]'))";
+            let older_total: i64 = self.conn.query_row(
+                &format!("SELECT COUNT(*) FROM memory_records WHERE {older_where}"),
+                params![cutoff_day, cross_project, sample_daily_key],
+                |row| row.get(0),
+            )?;
+            if older_total > 0 {
+                let mut stmt = self.conn.prepare(&format!(
+                    "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
+                     FROM memory_records WHERE {older_where}
+                     ORDER BY pinned DESC, updated_at DESC, id LIMIT ?4"
+                ))?;
+                let rows = stmt.query_map(
+                    params![cutoff_day, cross_project, sample_daily_key, 8i64],
+                    format_entry,
+                )?;
+                let mut entries = Vec::new();
+                for entry in rows {
+                    let entry = entry?;
+                    let bytes = serde_json::to_vec(&entry)?.len() + 1;
+                    if bytes > remaining_bytes {
+                        truncated = true;
+                        break;
+                    }
+                    remaining_bytes -= bytes;
+                    entries.push(entry);
+                }
+                let has_more = (entries.len() as i64) < older_total;
+                groups.push(serde_json::json!({
+                    "scope": "daily",
+                    "date": null,
+                    "olderActiveTopics": true,
+                    "total": older_total,
+                    "offset": 0,
+                    "nextOffset": if has_more { Some(entries.len()) } else { None },
+                    "hasMore": has_more,
+                    "entries": entries
+                }));
+            }
+        }
+        let (hot_count, cold_count) =
+            self.count_visible_hot_and_cold(session_id, project.as_deref(), cross_project)?;
+        let directory = serde_json::json!({
+            "version": 1,
+            "today": today.to_string(),
+            "projectAvailable": project.is_some(),
+            "recentDays": 7,
+            "hotCount": hot_count,
+            "hotLimit": HOT_MEMORY_LIMIT,
+            "coldCount": cold_count,
+            "includeArchived": include_archived,
+            "groups": groups,
+            "assistantCrossProjectRead": cross_project,
+            "truncated": truncated,
+            "readWith": "memory_get",
+            "browseWith": "memory_list"
+        });
         if serde_json::to_vec(&directory)?.len() > 16_000 {
             return Err(anyhow!("memory directory budget exceeded"));
         }
@@ -152,7 +248,7 @@ impl Database {
             self,
             "memory_directory_read",
             None,
-            serde_json::json!({"sessionId":session_id,"scope":selected_scope,"offset":offset,"truncated":truncated}),
+            serde_json::json!({"sessionId":session_id,"scope":selected_scope,"offset":offset,"truncated":truncated,"includeArchived":include_archived}),
         )?;
         Ok(directory)
     }
@@ -288,11 +384,32 @@ impl Database {
         if tool == "memory_get" {
             return Ok(serde_json::to_value(&records[0])?);
         }
-        Ok(serde_json::to_value(records.iter().map(|record| serde_json::json!({
-            "id":record.id,"title":record.title,"scope":record.scope,"scopeKey":record.scope_key,
-            "source":record.source,"updatedAt":record.updated_at,"revision":record.revision,
-            "preview":record.content.chars().take(600).collect::<String>(),"readWith":"memory_get"
-        })).collect::<Vec<_>>())?)
+        Ok(serde_json::to_value(
+            records
+                .iter()
+                .map(|record| {
+                    let mut obj = serde_json::json!({
+                        "id": record.id,
+                        "title": record.title,
+                        "scope": record.scope,
+                        "scopeKey": record.scope_key,
+                        "source": record.source,
+                        "status": record.status,
+                        "updatedAt": record.updated_at,
+                        "revision": record.revision,
+                        "preview": record.content.chars().take(600).collect::<String>(),
+                        "readWith": "memory_get"
+                    });
+                    if let Some(ref topic_key) = record.topic_key {
+                        obj["topicKey"] = serde_json::json!(topic_key);
+                    }
+                    if let Some(ref project_tag) = record.project_tag {
+                        obj["projectTag"] = serde_json::json!(project_tag);
+                    }
+                    obj
+                })
+                .collect::<Vec<_>>(),
+        )?)
     }
 
     pub fn execute_memory_tool(
@@ -315,12 +432,15 @@ impl Database {
                 && args.get("scope").is_none()
                 && args.get("date").is_none());
         if tool_name == "memory_list" && directory {
-            return self.active_memory_directory(
+            return self.active_memory_directory_with_options(
                 session_id,
                 args.get("scope").and_then(Value::as_str),
                 args.get("date").and_then(Value::as_str),
                 args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
                 args.get("limit").and_then(Value::as_u64).unwrap_or(4) as usize,
+                args.get("includeArchived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             );
         }
         let target = args
@@ -448,8 +568,8 @@ impl Database {
                 false,
                 args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
             )?)?),
-            "memory_save" => Ok(serde_json::to_value(
-                self.memory_save(
+            "memory_save" => {
+                let saved = self.memory_save_with_meta(
                     None,
                     scope,
                     &scope_key,
@@ -463,12 +583,26 @@ impl Database {
                     &format!("agent:{session_id}"),
                     args.get("confidence").and_then(Value::as_f64),
                     args.get("pinned").and_then(Value::as_bool).unwrap_or(false),
-                )?,
-            )?),
+                    MemoryMeta {
+                        topic_key: args.get("topicKey").and_then(Value::as_str),
+                        status: args.get("status").and_then(Value::as_str),
+                        project_tag: args.get("projectTag").and_then(Value::as_str),
+                    },
+                )?;
+                let mut value = serde_json::to_value(&saved)?;
+                let (hot_count, _) =
+                    self.count_visible_hot_and_cold(session_id, project_path, false)?;
+                if let Some(guidance) =
+                    build_memory_write_guidance(&saved.content, &saved.status, hot_count)
+                {
+                    value["guidance"] = serde_json::json!(guidance);
+                }
+                Ok(value)
+            }
             "memory_update" => {
                 let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
                 ensure_memory_target(self, id, scope, &scope_key, false)?;
-                Ok(serde_json::to_value(self.memory_update(
+                let updated = self.memory_update_with_meta(
                     id,
                     args.get("expectedRevision").and_then(Value::as_i64),
                     args.get("title").and_then(Value::as_str),
@@ -476,7 +610,21 @@ impl Database {
                     args.get("kind").and_then(Value::as_str),
                     args.get("confidence").map(Value::as_f64),
                     args.get("pinned").and_then(Value::as_bool),
-                )?)?)
+                    MemoryMetaPatch {
+                        topic_key: args.get("topicKey").map(Value::as_str),
+                        status: args.get("status").and_then(Value::as_str),
+                        project_tag: args.get("projectTag").map(Value::as_str),
+                    },
+                )?;
+                let mut value = serde_json::to_value(&updated)?;
+                let (hot_count, _) =
+                    self.count_visible_hot_and_cold(session_id, project_path, false)?;
+                if let Some(guidance) =
+                    build_memory_write_guidance(&updated.content, &updated.status, hot_count)
+                {
+                    value["guidance"] = serde_json::json!(guidance);
+                }
+                Ok(value)
             }
             "memory_forget" => {
                 let id = args.get("id").and_then(Value::as_str).unwrap_or_default();

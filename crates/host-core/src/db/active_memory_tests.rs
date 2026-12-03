@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 
 mod assistant;
+mod structured;
 
 fn enabled_db(path: &Path) -> Database {
     let db = Database::open(path).unwrap();
