@@ -1,6 +1,7 @@
 import { shell } from "electron";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
+import { enrollNewSessionMemory } from "../services/session-memory-enrollment";
 import {
   ErrorCodes,
   IPC,
@@ -174,6 +175,14 @@ export function registerSessionIpc({
     );
     logger.app("session", "info", "session created", { sessionId: res.session?.id });
     if (!res.session) return res;
+    if (res.session.id) {
+      await enrollNewSessionMemory(host, res.session.id, (error) => {
+        logger.app("session", "warn", "failed to auto-enroll new session in memory", {
+          sessionId: res.session?.id,
+          data: { error: error instanceof Error ? error.message : String(error) },
+        });
+      });
+    }
     const { providers, defaults } = await capabilityPromise;
     return { ...res, session: enrichSession(res.session, providers, defaults) };
   });

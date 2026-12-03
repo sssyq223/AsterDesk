@@ -302,9 +302,23 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
         </div>
       </header>
       <div className="memory-manager-toolbar">
-        <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>
-        <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) setRevision((n) => n + 1); }}>{t("memoryManager.refresh")}</Button>
-        <Button disabled={busy} onClick={addMemory}>{t("memoryManager.add")}</Button>
+        {tab !== "audit" ? <div className="memory-manager-filters">
+          <select title={source ? labelOrigin(data.sources.find((item) => item.sessionId === source)) : t("memoryManager.allConversations")} aria-label={t("memoryManager.sourceConversation")} value={source} disabled={busy} onChange={(e) => filter(() => setSource(e.target.value))}><option value="">{t("memoryManager.allConversations")}</option>{source && !data.sources.some((s) => s.sessionId === source) ? <option value={source}>{t("memoryManager.selectedConversation")}</option> : null}{data.sources.map((o) => <option key={o.sessionId} value={o.sessionId}>{labelOrigin(o)}</option>)}</select>
+          {scope && scope !== "global" && scope !== "daily" ? <select aria-label={t("memoryManager.partition")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{t("memoryManager.allPartitions")}</option>{partitionsOf(scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
+          {dayFilter && days.length ? <select aria-label={t("memoryManager.day")} value={date} disabled={busy} onChange={(e) => filter(() => pickDay(e.target.value))}><option value="">{t("memoryManager.allDays")}</option>{days.map((day) => <option key={day} value={day}>{day}</option>)}</select> : null}
+          {tab === "memories" ? <select aria-label={t("memoryManager.statusFilter")} value={statusFilter} disabled={busy} onChange={(e) => filter(() => setStatusFilter(e.target.value as StatusFilter))}>
+            <option value="">{t("memoryManager.statusAll")}</option>
+            <option value="hot">{t("memoryManager.statusHot")}</option>
+            <option value="cold">{t("memoryManager.statusCold")}</option>
+            {MEMORY_STATUSES.map((s) => <option key={s} value={s}>{labelStatus(s)}</option>)}
+          </select> : null}
+          <label><input type="checkbox" checked={deleted} disabled={busy} onChange={(e) => filter(() => { setDeleted(e.target.checked); if (e.target.checked) setBatchMode(false); })} />{t("memoryManager.showDeleted")}</label>
+        </div> : <div />}
+        <div className="memory-manager-toolbar-actions">
+          <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>
+          <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) setRevision((n) => n + 1); }}>{t("memoryManager.refresh")}</Button>
+          <Button disabled={busy} onClick={addMemory}>{t("memoryManager.add")}</Button>
+        </div>
       </div>
       {error ? <p className="memory-manager-message" role="alert">{error}</p> : null}{notice ? <p className="memory-manager-message" role="status">{notice}</p> : null}
       <div className={`memory-manager-body${detailOpen && tab !== "audit" ? " memory-manager-detail-open" : ""}`}>
@@ -323,18 +337,6 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
               {tab === "memories" && !deleted && total > 0 ? <Button variant="ghost" disabled={busy} onClick={() => { setBatchMode((on) => !on); setCheckedIds([]); setConfirmBatchDelete(false); setConfirmClearFiltered(false); }}>{batchMode ? t("memoryManager.batchDone") : t("memoryManager.batchMode")}</Button> : null}
             </div>
           </div>
-          {tab !== "audit" && <div className="memory-manager-filters">
-            <select title={source ? labelOrigin(data.sources.find((item) => item.sessionId === source)) : t("memoryManager.allConversations")} aria-label={t("memoryManager.sourceConversation")} value={source} disabled={busy} onChange={(e) => filter(() => setSource(e.target.value))}><option value="">{t("memoryManager.allConversations")}</option>{source && !data.sources.some((s) => s.sessionId === source) ? <option value={source}>{t("memoryManager.selectedConversation")}</option> : null}{data.sources.map((o) => <option key={o.sessionId} value={o.sessionId}>{labelOrigin(o)}</option>)}</select>
-            {scope && scope !== "global" && scope !== "daily" ? <select aria-label={t("memoryManager.partition")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{t("memoryManager.allPartitions")}</option>{partitionsOf(scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
-            {dayFilter && days.length ? <select aria-label={t("memoryManager.day")} value={date} disabled={busy} onChange={(e) => filter(() => pickDay(e.target.value))}><option value="">{t("memoryManager.allDays")}</option>{days.map((day) => <option key={day} value={day}>{day}</option>)}</select> : null}
-            {tab === "memories" ? <select aria-label={t("memoryManager.statusFilter")} value={statusFilter} disabled={busy} onChange={(e) => filter(() => setStatusFilter(e.target.value as StatusFilter))}>
-              <option value="">{t("memoryManager.statusAll")}</option>
-              <option value="hot">{t("memoryManager.statusHot")}</option>
-              <option value="cold">{t("memoryManager.statusCold")}</option>
-              {MEMORY_STATUSES.map((s) => <option key={s} value={s}>{labelStatus(s)}</option>)}
-            </select> : null}
-            <label><input type="checkbox" checked={deleted} disabled={busy} onChange={(e) => filter(() => { setDeleted(e.target.checked); if (e.target.checked) setBatchMode(false); })} />{t("memoryManager.showDeleted")}</label>
-          </div>}
           {batchMode && tab === "memories" && !deleted ? <div className="memory-manager-batch-bar">
             <Button variant="ghost" disabled={busy || !pageIds.length} onClick={toggleSelectPage}>{allPageChecked ? t("memoryManager.batchClearSelection") : t("memoryManager.batchSelectPage")}</Button>
             <Button variant="ghost" disabled={busy || !checkedIds.length} onClick={() => void runBatch("archiveBatch")}>{t("memoryManager.batchArchive", { count: checkedIds.length })}</Button>
