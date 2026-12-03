@@ -97,7 +97,7 @@ test("the first live thought uses the tool-thinking text metrics", () => {
   assert.match(inline, /line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
   assert.match(inline, /margin: 7px 0;/);
   assert.match(inline, /padding: 2px 5px;/);
-  assert.match(inline, /color: var\(--chat-tool-ink, var\(--ds-info\)\);/);
+  assert.match(inline, /color: var\(--chat-tool-ink, var\(--ds-tool-meta-ink\)\);/);
   assert.match(
     readabilityStyles,
     /\.tool-activity-thinking-inline,[\s\S]*?\.tool-row-thinking-preview,[\s\S]*?\.thinking-prose/,
@@ -425,7 +425,7 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
  * patched this for the thinking row alone; the fix belongs in the shared rule.
  */
 test("a tool row paints its leading glyph and its label in one ink", () => {
-  const toolInk = /color: var\(--chat-tool-meta-ink, var\(--ds-tool-meta-ink, var\(--ds-text-primary\)\)\);/;
+  const toolInk = /color: var\(--chat-tool-meta-ink, var\(--ds-tool-meta-ink\)\);/;
   for (const [selector, label] of [
     [".tool-row-icon", ".tool-row-name"],
     [".tool-activity-icon", ".tool-activity-label"],

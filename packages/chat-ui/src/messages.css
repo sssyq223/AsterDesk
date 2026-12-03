@@ -357,7 +357,7 @@
 .run-activity-indicator[data-phase="starting"],
 .run-activity-indicator[data-phase="preparing"],
 .run-activity-indicator[data-phase="compacting"] {
-  color: var(--ds-info);
+  color: var(--ds-text-secondary);
 }
 
 .run-activity-indicator[data-phase="waiting-model"]
@@ -368,7 +368,7 @@
   .working-indicator-mark > span,
 .run-activity-indicator[data-phase="compacting"]
   .working-indicator-mark > span {
-  background: var(--ds-info);
+  background: var(--ds-tool-meta-ink);
 }
 
 .run-activity-indicator[data-phase="retrying"],
@@ -402,7 +402,7 @@
  * phase text beside its icon so the user can see what is happening while the
  * runtime is rebuilding the request context. */
 .run-activity-indicator[data-phase="compacting"] {
-  color: var(--ds-info);
+  color: var(--ds-text-secondary);
   gap: 8px;
 }
 
@@ -671,7 +671,7 @@
   gap: 8px;
   margin: 8px 0;
   padding: 0;
-  color: var(--ds-info);
+  color: var(--ds-tool-meta-ink);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading, var(--leading-prose));
   animation: planning-state-in var(--motion-duration-fast) var(--motion-ease-out)
@@ -2609,7 +2609,7 @@
   margin: 7px 0;
   line-height: var(--chat-reading-leading, var(--leading-prose));
   padding: 2px 5px;
-  color: var(--chat-tool-ink, var(--ds-info));
+  color: var(--chat-tool-ink, var(--ds-tool-meta-ink));
   font-family: var(--font-sans);
   font-size: var(--text-base);
   overflow: hidden;
@@ -2657,7 +2657,7 @@
      blue-grey ramp value (#4b5d71 in light), not a neutral step: the header read
      as graphite blue while the completed summary beside it read neutral. The
      tool meta ink is the token that actually means "quiet tool text". */
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
   font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
   text-align: left;
@@ -2665,7 +2665,7 @@
 
 .tool-activity-header:hover {
   background: transparent;
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 .tool-activity-icon {
@@ -2673,7 +2673,7 @@
   flex: none;
   margin-right: 3px;
   /* Same ink as `.tool-activity-label` beside it: one row, one ink. */
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 .tool-activity-icon.is-hidden {
@@ -2687,7 +2687,7 @@
   /* The label is the run summary, not a heading: the desktop keeps it at the
      regular weight and muted ink so it never competes with the transcript. */
   font-weight: var(--font-weight-normal);
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3265,7 +3265,7 @@
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: var(--radius-sm);
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
   font-size: var(--text-md);
   font-weight: var(--font-weight-normal);
   text-align: left;
@@ -3517,7 +3517,7 @@
      carries one ink. It used to answer to `--ds-text-muted` while the label
      beside it answered to `--chat-tool-ink`, so in the light theme the outline
      sat at #657386 against a #4b5d71 label and read as faded. */
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 .tool-row-site-favicon {
@@ -3563,7 +3563,7 @@
      `.thread-content .tool-row-name`; owning it here keeps the remote rendering
      on one shared definition instead of a second copy. */
   font-weight: var(--font-weight-normal);
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 .tool-row-name.has-purpose {
@@ -3575,7 +3575,7 @@
 }
 
 .tool-row-header:hover .tool-row-name {
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 /* Which delegate a `Task` row handed the work to (ADR 0060). */
@@ -3604,7 +3604,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-compact-plus);
-  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 /* Opt-in reasoning stays bounded; closed rows never mount the Markdown body. */
@@ -4316,7 +4316,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading, var(--leading-prose));
-  color: var(--chat-tool-ink, var(--ds-tool-meta-ink, var(--ds-text-primary)));
+  color: var(--chat-tool-ink, var(--ds-tool-meta-ink));
 }
 .tool-row-name { font-weight: var(--font-weight-normal); }
 /* Activity rows stream and expand while visible. Do not replace them with a
