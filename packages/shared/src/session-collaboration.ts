@@ -112,6 +112,17 @@ export type SessionCollaborationList = {
   sessions: SessionCollaborationListItem[];
 };
 
+/** Zero-token main-process alert emitted when a delegated worker waits on approval or stalls silently. */
+export type SessionCollaborationWatchdogAlert = {
+  kind: "waiting_permission" | "stalled";
+  sessionId: string;
+  messageId: string;
+  title: string;
+  elapsedMs: number;
+  silentMs: number;
+  toolName?: string;
+};
+
 export type SessionCollaborationSendRequest = {
   sessionId: string;
   content: string;

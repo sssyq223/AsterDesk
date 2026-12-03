@@ -1,5 +1,5 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquare, CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
@@ -14,6 +14,7 @@ import {
 } from "../lib/assistant-work-links";
 import {
   createAssistantFollowUpPrefill,
+  formatWorkElapsed,
   resolveAssistantWorkLiveState,
   type AssistantWorkOverviewState,
 } from "../lib/assistant-work-overview";
@@ -32,6 +33,8 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const [openError, setOpenError] = useState("");
   const [retryNonce, setRetryNonce] = useState(0);
   const [stopping, setStopping] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+  const activeSinceRef = useRef<number | null>(null);
   useEffect(() => {
     setSummary(undefined); setFailedRead(false);
     let terminal = false;
@@ -72,8 +75,30 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
           { hasReceipt: true, isRunning, hasPendingPermission },
         );
   const active = state === "loading" || state === "queued" || state === "running" || state === "retrying";
+  const liveInFlight = ["queued", "running", "retrying", "waiting_permission"].includes(state);
+  const taskCreatedMs = summary?.currentTask?.messageId === link.messageId
+    ? Date.parse(summary.currentTask.createdAt)
+    : Number.NaN;
+  useEffect(() => {
+    if (!liveInFlight) {
+      activeSinceRef.current = null;
+      return;
+    }
+    if (Number.isFinite(taskCreatedMs)) {
+      activeSinceRef.current = taskCreatedMs;
+    } else if (activeSinceRef.current === null) {
+      activeSinceRef.current = Date.now();
+    }
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [liveInFlight, taskCreatedMs]);
+  const elapsedMs = liveInFlight && activeSinceRef.current !== null && nowMs > activeSinceRef.current
+    ? nowMs - activeSinceRef.current
+    : 0;
+  const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
   const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
-  const label = t({
+  const baseLabel = t({
     loading: "sessionCollaboration.loading",
     unavailable: "sessionCollaboration.unavailable",
     waiting_permission: "sessionCollaboration.statusPermission",
@@ -87,6 +112,7 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
+  const label = `${baseLabel}${elapsedSuffix}`;
   const Icon = state === "paused" ? PauseCircle : state === "returned" ? MessageSquare : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);

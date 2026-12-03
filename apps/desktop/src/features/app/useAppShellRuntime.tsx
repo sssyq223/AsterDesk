@@ -13,6 +13,7 @@ import {
 } from "@asterdesk/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createReminderDeliveryHandler, reminderNotificationText } from "../../lib/assistant-reminder-delivery";
+import { formatWorkElapsed } from "../../lib/assistant-work-overview";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
@@ -776,6 +777,34 @@ export function useAppShellRuntime() {
         }, () => useAppStore.getState().showToast(reminderNotificationText(text)));
       },
     }));
+    const offWatchdog = api.onSessionCollaborationWatchdog((alert) => {
+      const store = useAppStore.getState();
+      if (store.activeSessionId === alert.sessionId && document.hasFocus()) return;
+      const elapsed = formatWorkElapsed(alert.silentMs);
+      const message = alert.kind === "waiting_permission"
+        ? t("sessionCollaboration.watchdogPermission", { name: alert.title, elapsed })
+        : alert.toolName
+          ? t("sessionCollaboration.watchdogStalledTool", { name: alert.title, tool: alert.toolName, elapsed })
+          : t("sessionCollaboration.watchdogStalled", { name: alert.title, elapsed });
+      store.showToast(message, {
+        variant: "warning",
+        duration: 0,
+        watchSessionId: alert.sessionId,
+        actions: [
+          {
+            label: t("sessionCollaboration.overviewOpenSession"),
+            onClick: async () => {
+              await useAppStore.getState().selectSession(alert.sessionId);
+              useAppStore.getState().setPage("chat");
+            },
+          },
+          {
+            label: t("sessionCollaboration.stopWork"),
+            onClick: () => useAppStore.getState().abortSession(alert.sessionId),
+          },
+        ],
+      });
+    });
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
       const revealImportedProjects =
@@ -934,6 +963,7 @@ export function useAppShellRuntime() {
       offHostStatus();
       offNotificationChanged();
       offReminder();
+      offWatchdog();
       offSessionsChanged();
       offNotificationActivated();
       window.removeEventListener("keydown", onKey);

@@ -252,6 +252,9 @@ export const es = {
     overviewDismiss: "Quitar",
     overviewDismissAria: "Quitar del resumen: {{name}}",
     overviewClearSettled: "Limpiar finalizadas",
+    watchdogPermission: "«{{name}}» lleva {{elapsed}} esperando aprobación.",
+    watchdogStalledTool: "«{{name}}» lleva {{elapsed}} sin actividad en {{tool}} y podría estar bloqueada.",
+    watchdogStalled: "«{{name}}» lleva {{elapsed}} sin progreso y podría estar bloqueada.",
   },
   "chat": {
     worktree: {

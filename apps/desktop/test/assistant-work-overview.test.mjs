@@ -94,6 +94,13 @@ test("createAssistantFollowUpPrefill appends non-destructively to the assistant 
   });
 });
 
+test("formatWorkElapsed formats seconds, minutes, and hours compactly", () => {
+  assert.equal(overviewLib.formatWorkElapsed(9_400), "9s");
+  assert.equal(overviewLib.formatWorkElapsed(120_000), "2m");
+  assert.equal(overviewLib.formatWorkElapsed(130_000), "2m 10s");
+  assert.equal(overviewLib.formatWorkElapsed(3_900_000), "1h 5m");
+});
+
 test("AssistantWorkOverview renders compact live trigger and expanded popover with project/non-project labels and actions", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });

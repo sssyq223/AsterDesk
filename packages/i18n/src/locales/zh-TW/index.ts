@@ -350,6 +350,9 @@ export const zhTW = {
     overviewDismiss: "移除",
     overviewDismissAria: "從總覽移除：{{name}}",
     overviewClearSettled: "清空已結束",
+    watchdogPermission: "「{{name}}」等待授權已超 {{elapsed}}",
+    watchdogStalledTool: "「{{name}}」在 {{tool}} 已靜默 {{elapsed}}，疑似卡住",
+    watchdogStalled: "「{{name}}」已靜默 {{elapsed}} 無進展，疑似卡住",
   },
   chat: {
     worktree: {

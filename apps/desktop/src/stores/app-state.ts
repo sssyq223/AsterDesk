@@ -52,6 +52,11 @@ export type { WorkPanelTab } from "../lib/work-panel-tabs";
 
 export type ToastVariant = "info" | "success" | "warning" | "error";
 
+export type ToastAction = {
+  label: string;
+  onClick: () => void | Promise<void>;
+};
+
 export type ToastItem = {
   id: number;
   message: string;
@@ -60,6 +65,10 @@ export type ToastItem = {
   duration: number;
   /** Opens the existing notification; dismissal does not acknowledge it. */
   notificationId?: string;
+  /** Optional inline actions (e.g. Open / Stop on a watchdog alert). */
+  actions?: ToastAction[];
+  /** Auto-dismiss this alert once the linked worker session stops running and has no pending approval. */
+  watchSessionId?: string;
 };
 
 export type ToastOptions = {
@@ -67,6 +76,8 @@ export type ToastOptions = {
   /** Override the variant default (4s, error 8s); 0 disables auto-dismiss. */
   duration?: number;
   notificationId?: string;
+  actions?: ToastAction[];
+  watchSessionId?: string;
 };
 
 export type AgentTurnResult = {

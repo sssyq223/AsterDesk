@@ -261,6 +261,9 @@ export const tr = {
     overviewDismiss: "Kaldır",
     overviewDismissAria: "Özetten kaldır: {{name}}",
     overviewClearSettled: "Bitenleri temizle",
+    watchdogPermission: "\"{{name}}\" {{elapsed}} süredir onay bekliyor.",
+    watchdogStalledTool: "\"{{name}}\" {{tool}} içinde {{elapsed}} süredir sessiz; takılmış olabilir.",
+    watchdogStalled: "\"{{name}}\" {{elapsed}} süredir ilerlemiyor; takılmış olabilir.",
   },
   chat: {
     worktree: {

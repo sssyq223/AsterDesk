@@ -261,6 +261,9 @@ export const ko = {
     overviewDismiss: "숨기기",
     overviewDismissAria: "개요에서 제거: {{name}}",
     overviewClearSettled: "완료 항목 지우기",
+    watchdogPermission: "「{{name}}」 작업이 {{elapsed}} 동안 승인을 기다리고 있습니다.",
+    watchdogStalledTool: "「{{name}}」 작업이 {{tool}}에서 {{elapsed}} 동안 응답이 없어 멈춘 것 같습니다.",
+    watchdogStalled: "「{{name}}」 작업이 {{elapsed}} 동안 진행이 없어 멈춘 것 같습니다.",
   },
   chat: {
     worktree: {

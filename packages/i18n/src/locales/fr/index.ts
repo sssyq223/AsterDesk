@@ -252,6 +252,9 @@ export const fr = {
     overviewDismiss: "Retirer",
     overviewDismissAria: "Retirer de la vue : {{name}}",
     overviewClearSettled: "Effacer terminées",
+    watchdogPermission: "« {{name}} » attend une approbation depuis {{elapsed}}.",
+    watchdogStalledTool: "« {{name}} » reste silencieuse dans {{tool}} depuis {{elapsed}} et semble bloquée.",
+    watchdogStalled: "« {{name}} » n'a progressé depuis {{elapsed}} et semble bloquée.",
   },
   "chat": {
     worktree: {

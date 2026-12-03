@@ -28,6 +28,11 @@ function ToastCard({ item }: { item: ToastItem }) {
   const reportRead = useAppStore((s) => item.notificationId
     ? Boolean(s.notifications.find((row) => row.id === item.notificationId)?.readAt)
     : false);
+  const watchedSessionActive = useAppStore((s) =>
+    item.watchSessionId
+      ? Boolean(s.runningSessions?.[item.watchSessionId] || s.pendingPermissions?.[item.watchSessionId]?.length)
+      : true,
+  );
   // Hover pauses the auto-dismiss timer; remaining time survives re-hovers.
   const remainingRef = useRef(item.duration);
   const startedAtRef = useRef(0);
@@ -35,6 +40,9 @@ function ToastCard({ item }: { item: ToastItem }) {
 
   const beginClose = useCallback(() => setClosing(true), []);
   useEffect(() => { if (reportRead) beginClose(); }, [reportRead, beginClose]);
+  useEffect(() => {
+    if (item.watchSessionId && !watchedSessionActive) beginClose();
+  }, [item.watchSessionId, watchedSessionActive, beginClose]);
 
   const pauseTimer = useCallback(() => {
     if (timerRef.current === null) return;
@@ -85,6 +93,28 @@ function ToastCard({ item }: { item: ToastItem }) {
           } finally { setOpening(false); }
         }}>{t("notifications.viewReport")}</button>
       ) : null}
+      {item.actions?.map((action, index) => (
+        <button
+          key={`${action.label}-${index}`}
+          type="button"
+          className="toast-action"
+          disabled={opening}
+          onClick={async () => {
+            if (opening) return;
+            setOpening(true);
+            try {
+              await action.onClick();
+              beginClose();
+            } catch {
+              showToast(t("notifications.actionFailed"), { variant: "error" });
+            } finally {
+              setOpening(false);
+            }
+          }}
+        >
+          {action.label}
+        </button>
+      ))}
       <TooltipButton
         type="button"
         className="toast-dismiss"

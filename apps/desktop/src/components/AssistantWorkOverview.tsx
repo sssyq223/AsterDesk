@@ -8,6 +8,7 @@ import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
 import {
   buildAssistantWorkOverview,
   createAssistantFollowUpPrefill,
+  formatWorkElapsed,
   readDismissedOverviewIds,
   writeDismissedOverviewIds,
   type AssistantWorkOverviewItem,
@@ -56,6 +57,7 @@ export function AssistantWorkOverview({
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => readDismissedOverviewIds(sessionId));
   const [actionError, setActionError] = useState("");
+  const [clockNow, setClockNow] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -113,10 +115,13 @@ export function AssistantWorkOverview({
     };
 
     refresh(false);
+    setClockNow(Date.now());
     const timer = setInterval(() => refresh(true), 4_000);
+    const clock = setInterval(() => setClockNow(Date.now()), 1_000);
     return () => {
       disposed = true;
       clearInterval(timer);
+      clearInterval(clock);
     };
   }, [open, sessionId]);
 
@@ -290,7 +295,16 @@ export function AssistantWorkOverview({
           <div className="assistant-work-overview-list">
             {overview.items.map((item) => {
               const stopping = Boolean(stoppingIds[item.sessionId]);
-              const stateLabel = t(STATE_LABEL_KEYS[item.state]);
+              const taskSummary = summaries[item.messageId];
+              const createdMs = taskSummary?.currentTask?.messageId === item.messageId
+                ? Date.parse(taskSummary.currentTask.createdAt)
+                : Number.NaN;
+              const elapsedMs = item.isActive && Number.isFinite(createdMs) && clockNow > createdMs
+                ? clockNow - createdMs
+                : 0;
+              const stateLabel = elapsedMs >= 5_000
+                ? `${t(STATE_LABEL_KEYS[item.state])} · ${formatWorkElapsed(elapsedMs)}`
+                : t(STATE_LABEL_KEYS[item.state]);
               const metaLine = [
                 item.projectLabel ?? t("sessionCollaboration.overviewNonProject"),
                 item.modelLabel,

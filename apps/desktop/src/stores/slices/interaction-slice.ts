@@ -211,7 +211,9 @@ export function createInteractionSlice({
           (item) => options?.notificationId
             ? item.notificationId !== options.notificationId &&
               !(item.notificationId !== undefined && item.message === message && item.variant === variant)
-            : item.notificationId !== undefined || item.message !== message || item.variant !== variant,
+            : options?.watchSessionId
+              ? item.watchSessionId !== options.watchSessionId
+              : item.notificationId !== undefined || item.message !== message || item.variant !== variant,
         );
         const next = [
           ...kept,
@@ -221,6 +223,8 @@ export function createInteractionSlice({
             variant,
             duration,
             notificationId: options?.notificationId,
+            actions: options?.actions,
+            watchSessionId: options?.watchSessionId,
           },
         ];
         return { toasts: next.slice(-TOAST_STACK_LIMIT) };

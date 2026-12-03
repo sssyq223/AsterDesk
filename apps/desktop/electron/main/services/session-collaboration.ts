@@ -86,6 +86,8 @@ export type SessionCollaborationDependencies = {
   isPluginLoaded: (pluginId: string) => boolean;
   isQuitting: () => boolean;
   onChanged: () => void;
+  onDispatched?: (info: { sessionId: string; messageId: string; title: string }) => void;
+  onSettled?: (sessionId: string) => void;
   log: (message: string, data: Record<string, unknown>) => void;
 };
 
@@ -217,6 +219,13 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           "session.collaboration.message", { messageId: current.id },
         )).message;
         if (signal?.aborted) await cancel(host, { sessionId: current.targetSessionId, messageId: current.id });
+        else if (accepted.kind === "task" && (accepted.status === "running" || accepted.status === "queued")) {
+          deps.onDispatched?.({
+            sessionId: accepted.targetSessionId,
+            messageId: accepted.id,
+            title: accepted.targetTitle,
+          });
+        }
         deps.onChanged();
         return { ...delivery(accepted),
           delivery: immediate?.delivery ?? (accepted.status === "queued" ? "queued" : "started"),
@@ -267,6 +276,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         }
       }
     }
+    deps.onSettled?.(result.sessionId);
     deps.onChanged();
     return { sessionId: result.sessionId, cancelled: true, sessionRetained: true };
   }
@@ -471,7 +481,8 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     },
     // The session ID stays part of the runtime callback contract; the host
     // resolves the receipt from the turn ID alone.
-    async settle(_sessionId: string, turnId: string): Promise<void> {
+    async settle(sessionId: string, turnId: string): Promise<void> {
+      deps.onSettled?.(sessionId);
       const host = deps.getHost();
       if (!host || deps.isQuitting()) return;
       settlements.add(turnId);

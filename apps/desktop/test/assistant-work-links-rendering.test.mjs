@@ -26,7 +26,7 @@ const summary = (status, extra = {}) => ({sessionId:"worker",status,result:{mess
 async function harness(locale = "zh-CN") {
   const i18n = createInstance();
   await i18n.init({lng:locale,resources:{[locale]:{translation:catalogs[locale]}}});
-  let stateValues, index, effect, options, storeSessions = [], storePendingPermissions = {}, storeRunningSessions = {};
+  let stateValues, index, effects, options, storeSessions = [], storePendingPermissions = {}, storeRunningSessions = {};
   const reads = [];
   const exports = {};
   const useAppStore = Object.assign(
@@ -34,7 +34,7 @@ async function harness(locale = "zh-CN") {
     { getState: () => ({ sessions: storeSessions, runningSessions: storeRunningSessions, pendingPermissions: storePendingPermissions }) },
   );
   const modules = {
-    react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effect = fn; }},
+    react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effects.push(fn); }},
     "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": workOverview,
@@ -47,13 +47,13 @@ async function harness(locale = "zh-CN") {
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
     render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}) {
-      stateValues = [value,failedRead,false,"",0,false]; index = 0;
+      stateValues = [value,failedRead,false,"",0,false,0]; index = 0; effects = [];
       storeSessions = sessions;
       storePendingPermissions = pendingPermissions;
       storeRunningSessions = runningSessions;
       return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
     },
-    observe() { effect(); return options; },
+    observe() { effects[0]?.(); return options; },
     reads,
   };
 }

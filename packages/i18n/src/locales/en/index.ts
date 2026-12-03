@@ -355,6 +355,9 @@ export const en = {
     overviewDismiss: "Remove",
     overviewDismissAria: "Remove from overview: {{name}}",
     overviewClearSettled: "Clear finished",
+    watchdogPermission: "\"{{name}}\" has been waiting for approval for {{elapsed}}.",
+    watchdogStalledTool: "\"{{name}}\" has been silent in {{tool}} for {{elapsed}} and may be stalled.",
+    watchdogStalled: "\"{{name}}\" has had no progress for {{elapsed}} and may be stalled.",
   },
   chat: {
     worktree: {

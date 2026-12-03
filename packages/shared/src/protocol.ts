@@ -378,6 +378,7 @@ export const IPC = {
     traySessionActivated: "asterdesk/tray/event/sessionActivated",
     notificationChanged: "asterdesk/notification/event/changed",
     sessionsChanged: "asterdesk/session/event/changed",
+    sessionCollaborationWatchdog: "asterdesk/session/event/collaborationWatchdog",
     assistantReminderDelivered: "asterdesk/assistant/reminderDelivered",
     assistantTasksChanged: "asterdesk/assistant/event/tasksChanged",
     notificationActivated: "asterdesk/notification/event/activated",

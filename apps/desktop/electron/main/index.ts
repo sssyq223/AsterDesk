@@ -102,6 +102,7 @@ import { createSessionCoordination } from "./runtime/session-coordination";
 import { createScheduledRuntime } from "./runtime/scheduled";
 import { createDesktopServices } from "./services/desktop-services";
 import { createPluginServices } from "./services/plugin-services";
+import { createSessionCollaborationWatchdog } from "./services/session-collaboration-watchdog";
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
@@ -807,6 +808,10 @@ const planUiProbe = createPlanUiProbe({
 });
 
 
+const collaborationWatchdog = createSessionCollaborationWatchdog({
+  onAlert: (alert) => sendToRenderer(IPC.event.sessionCollaborationWatchdog, alert),
+});
+
 const sessionCollaboration = createSessionCollaborationService({
   getHost: () => state.host,
   getSidecar: () => state.sidecar,
@@ -819,6 +824,8 @@ const sessionCollaboration = createSessionCollaborationService({
   isPluginLoaded: (pluginId) => plugins.listLoaded().some((plugin) => plugin.manifest.id === pluginId),
   isQuitting: () => state.quitting,
   onChanged: () => sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" }),
+  onDispatched: collaborationWatchdog.track,
+  onSettled: collaborationWatchdog.untrack,
   log: (message, data) => logger.app("runtime", "warn", message, { data }),
 });
 
@@ -924,6 +931,7 @@ const sidecarRuntime = createSidecarRuntime({
   activeUserSkills,
   pluginActiveInProject,
   currentNetworkProxy,
+  onAgentEvent: collaborationWatchdog.observeEvent,
 });
 state.emitAgentEvent = sidecarRuntime.emitAgentEvent;
 const { wireSidecar, startSidecar } = sidecarRuntime;
@@ -1152,7 +1160,10 @@ registerApplicationStartup({
 
 
 registerShutdownHandlers({
-  stopAssistant: () => assistantController.stop(),
+  stopAssistant: () => {
+    collaborationWatchdog.dispose();
+    return assistantController.stop();
+  },
   hasSingleInstanceLock,
   state: shutdownState,
   getHost: () => state.host,

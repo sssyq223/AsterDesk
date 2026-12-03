@@ -252,6 +252,9 @@ export const de = {
     overviewDismiss: "Entfernen",
     overviewDismissAria: "Aus Übersicht entfernen: {{name}}",
     overviewClearSettled: "Abgeschlossene leeren",
+    watchdogPermission: "„{{name}}“ wartet seit {{elapsed}} auf eine Freigabe.",
+    watchdogStalledTool: "„{{name}}“ ist seit {{elapsed}} in {{tool}} still und hängt möglicherweise.",
+    watchdogStalled: "„{{name}}“ zeigt seit {{elapsed}} keinen Fortschritt und hängt möglicherweise.",
   },
   "chat": {
     worktree: {
