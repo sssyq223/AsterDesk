@@ -1468,11 +1468,10 @@
   margin-inline-start: 1px;
   transform: none;
   color: currentColor;
-  /* `--text-base`, the ring's own size (`--ds-icon-size-body`). The ring is a 24-
-   * unit glyph scaled to that box, so at 12px the digits were the smaller half of
-   * a pair that reads as one control, and the percentage sat low against the ring.
-   * Box centres already agree to 0.01px; the mismatch was optical, from size. */
-  font-size: var(--text-base);
+  /* One size for the whole toolbar row. The model name beside this control is
+   * 12px, so the percentage and the ring read as the same rank as their
+   * neighbours instead of as a larger, separately scaled pair. */
+  font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-compact);
   font-variant-numeric: tabular-nums;

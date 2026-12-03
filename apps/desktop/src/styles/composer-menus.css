@@ -533,9 +533,9 @@
   padding: 0 5px;
 }
 .composer-toolbar .context-inspector-ring-value {
-  /* Same rank as the ring it sits beside: `--ds-icon-size-body` is `--text-base`,
-   * so the percentage and the ring share one optical size. */
-  font-size: var(--text-base);
+  /* The base rule already sets `--text-sm`; this tier used to jump to
+   * `--text-base`, which made the percentage the only 14px text in a 12px row. */
+  font-size: var(--text-sm);
 }
 
 /* Keep the context percentage visible; only the loading enhancement label is
@@ -640,7 +640,10 @@
     min-width: 0;
     align-items: center;
     justify-content: flex-start;
-    font-size: var(--text-xs);
+    /* `--text-sm`, not `--text-xs`: dropping to 11px made the digits a smaller
+     * optical size than the 12px model name and the 14px ring, which is what read
+     * as the percentage hanging below the ring rather than centred in it. */
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
 }
