@@ -69,6 +69,19 @@ test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals 
   // and deleted historical worker sessions are excluded by default.
   assert.equal(result.items[3].state, "returned");
   assert.equal(result.items.some((item) => item.sessionId === "w-deleted"), false);
+
+  // Dismissed settled receipts are hidden, while active tasks always remain visible.
+  const dismissed = overviewLib.buildAssistantWorkOverview({
+    messages,
+    sessions,
+    runningSessions: { "w-run": true, "w-perm": true, "w-settled": true },
+    pendingPermissions: { "w-perm": [{ id: "p1" }] },
+    summaries,
+    dismissedMessageIds: ["m-settled", "m-running"],
+  });
+  assert.equal(dismissed.total, 3);
+  assert.equal(dismissed.items.some((item) => item.messageId === "m-settled"), false);
+  assert.equal(dismissed.items.some((item) => item.messageId === "m-running"), true);
 });
 
 test("createAssistantFollowUpPrefill appends non-destructively to the assistant composer", () => {
@@ -105,8 +118,9 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
     react: {
       ...React,
       useState(initial) {
-        if (typeof initial === "boolean") return [openState, () => {}];
-        return [initial, () => {}];
+        const value = typeof initial === "function" ? initial() : initial;
+        if (typeof value === "boolean") return [openState, () => {}];
+        return [value, () => {}];
       },
       useEffect() {},
     },
@@ -116,7 +130,6 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": overviewLib,
     "../stores/app-store": { useAppStore: (selector) => selector(storeState) },
-    "./ui": { Button: ({ children, ...props }) => React.createElement("button", props, children) },
     "./assistant-work-overview.css": {},
   };
 
@@ -150,12 +163,27 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   assert.match(collapsed, /待审批 1 · 进行中 1/);
   assert.doesNotMatch(collapsed, /编排总览/);
 
-  // Expanded popover lists both project and non-project workers with Open / Stop / Follow-up actions.
+  // Expanded popover lists both project and non-project workers with Open / Stop / Follow-up actions,
+  // plus clear/dismiss controls for settled records.
+  storeState = {
+    ...storeState,
+    messages: [
+      dispatchMsg("m-done", "w-done", "已完成核查"),
+      dispatchMsg("m-perm", "w-perm", "检查 MoldPilot"),
+      dispatchMsg("m-run", "w-run", "非项目脚本核查"),
+    ],
+    sessions: [
+      { id: "w-done", projectPath: "D:\\AsterDesk", modelId: "deepseek-v4" },
+      { id: "w-perm", projectPath: "D:\\mold-agent\\MoldPilot", modelId: "deepseek-v4" },
+      { id: "w-run", projectPath: "", modelId: "gpt-5.6-sol" },
+    ],
+  };
   openState = true;
   const expanded = renderToStaticMarkup(
     React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onOpenPanel: () => {} }),
   );
   assert.match(expanded, /编排总览/);
+  assert.match(expanded, /清空已结束/);
   assert.match(expanded, /任务与汇报/);
   assert.match(expanded, /MoldPilot/);
   assert.match(expanded, /非项目/);
@@ -163,4 +191,5 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   assert.match(expanded, /打开/);
   assert.match(expanded, /停止/);
   assert.match(expanded, /补充/);
+  assert.match(expanded, /从总览移除：已完成核查/);
 });

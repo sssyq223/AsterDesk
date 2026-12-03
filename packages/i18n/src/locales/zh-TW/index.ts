@@ -347,6 +347,9 @@ export const zhTW = {
     overviewSectionTitle: "近期對話派工",
     overviewStopFailed: "停止工作對話失敗，請開啟對話處理。",
     overviewOpenFailed: "無法開啟工作對話，請稍後重試。",
+    overviewDismiss: "移除",
+    overviewDismissAria: "從總覽移除：{{name}}",
+    overviewClearSettled: "清空已結束",
   },
   chat: {
     worktree: {

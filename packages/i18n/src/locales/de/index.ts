@@ -249,6 +249,9 @@ export const de = {
     overviewSectionTitle: "Aktuelle Sitzungsdelegationen",
     overviewStopFailed: "Arbeitssitzung konnte nicht gestoppt werden; bitte direkt öffnen.",
     overviewOpenFailed: "Arbeitssitzung konnte nicht geöffnet werden; bitte erneut versuchen.",
+    overviewDismiss: "Entfernen",
+    overviewDismissAria: "Aus Übersicht entfernen: {{name}}",
+    overviewClearSettled: "Abgeschlossene leeren",
   },
   "chat": {
     worktree: {

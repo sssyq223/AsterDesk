@@ -86,6 +86,38 @@ function sortPriority(state: AssistantWorkOverviewState): number {
   return 2;
 }
 
+export const DISMISSED_OVERVIEW_STORAGE_KEY = "asterdesk.assistantWorkOverview.dismissed.v1";
+const MAX_DISMISSED_IDS = 200;
+
+export function readDismissedOverviewIds(assistantSessionId: string): string[] {
+  if (typeof localStorage === "undefined" || !assistantSessionId) return [];
+  try {
+    const raw = localStorage.getItem(DISMISSED_OVERVIEW_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const list = parsed?.[assistantSessionId];
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeDismissedOverviewIds(assistantSessionId: string, ids: readonly string[]): string[] {
+  const unique = Array.from(new Set(ids.filter(Boolean))).slice(-MAX_DISMISSED_IDS);
+  if (typeof localStorage === "undefined" || !assistantSessionId) return unique;
+  try {
+    const raw = localStorage.getItem(DISMISSED_OVERVIEW_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    const next = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
+    if (unique.length > 0) next[assistantSessionId] = unique;
+    else delete next[assistantSessionId];
+    localStorage.setItem(DISMISSED_OVERVIEW_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    /* Storage quota or restricted contexts never break overview rendering. */
+  }
+  return unique;
+}
+
 /**
  * Build a bounded, deduplicated overview of SessionTask dispatches owned by an
  * assistant conversation, prioritized by live intervention need.
@@ -96,6 +128,7 @@ export function buildAssistantWorkOverview(input: {
   runningSessions?: Readonly<Record<string, boolean>>;
   pendingPermissions?: Readonly<Record<string, ReadonlyArray<unknown>>>;
   summaries?: Readonly<Record<string, SessionCollaborationSummary | undefined>>;
+  dismissedMessageIds?: ReadonlySet<string> | readonly string[];
   maxItems?: number;
   includeDeleted?: boolean;
 }): AssistantWorkOverviewSummary {
@@ -105,12 +138,20 @@ export function buildAssistantWorkOverview(input: {
     runningSessions,
     pendingPermissions,
     summaries,
+    dismissedMessageIds,
     maxItems = 12,
     includeDeleted = false,
   } = input;
   if (!messages?.length) {
     return { items: [], waitingPermission: 0, running: 0, active: 0, total: 0 };
   }
+
+  const dismissed =
+    dismissedMessageIds instanceof Set
+      ? dismissedMessageIds
+      : Array.isArray(dismissedMessageIds) && dismissedMessageIds.length
+        ? new Set(dismissedMessageIds)
+        : undefined;
 
   const sessionMap = new Map<string, AssistantWorkSessionMeta>();
   for (const session of sessions) sessionMap.set(session.id, session);
@@ -134,6 +175,10 @@ export function buildAssistantWorkOverview(input: {
       isRunning: Boolean(runningSessions?.[link.sessionId]),
       hasPendingPermission: Boolean(pendingPermissions?.[link.sessionId]?.length),
     });
+    const active = isActiveWorkState(state);
+    // Active tasks always surface even if an older receipt was dismissed; only
+    // settled records honor user dismissal.
+    if (!active && dismissed?.has(link.messageId)) continue;
 
     collected.push({
       messageId: link.messageId,
@@ -142,7 +187,7 @@ export function buildAssistantWorkOverview(input: {
       projectLabel: assistantWorkProjectLabel(session?.projectPath),
       modelLabel: session?.modelId?.trim() || undefined,
       state,
-      isActive: isActiveWorkState(state),
+      isActive: active,
       sessionExists: Boolean(session),
     });
   }

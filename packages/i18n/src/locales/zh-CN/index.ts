@@ -347,6 +347,9 @@ export const zhCN = {
     overviewSectionTitle: "近期会话派工",
     overviewStopFailed: "停止工作会话失败，请打开会话处理。",
     overviewOpenFailed: "无法打开工作会话，请稍后重试。",
+    overviewDismiss: "移除",
+    overviewDismissAria: "从总览移除：{{name}}",
+    overviewClearSettled: "清空已结束",
   },
   chat: {
     worktree: {

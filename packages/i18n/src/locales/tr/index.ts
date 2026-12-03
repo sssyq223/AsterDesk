@@ -258,6 +258,9 @@ export const tr = {
     overviewSectionTitle: "Son oturum görevlendirmeleri",
     overviewStopFailed: "Çalışma oturumu durdurulamadı; müdahale etmek için oturumu açın.",
     overviewOpenFailed: "Çalışma oturumu açılamadı; lütfen tekrar deneyin.",
+    overviewDismiss: "Kaldır",
+    overviewDismissAria: "Özetten kaldır: {{name}}",
+    overviewClearSettled: "Bitenleri temizle",
   },
   chat: {
     worktree: {

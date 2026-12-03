@@ -249,6 +249,9 @@ export const es = {
     overviewSectionTitle: "Delegaciones recientes",
     overviewStopFailed: "No se pudo detener la sesión de trabajo; ábrela para intervenir.",
     overviewOpenFailed: "No se pudo abrir la sesión de trabajo; inténtalo de nuevo.",
+    overviewDismiss: "Quitar",
+    overviewDismissAria: "Quitar del resumen: {{name}}",
+    overviewClearSettled: "Limpiar finalizadas",
   },
   "chat": {
     worktree: {

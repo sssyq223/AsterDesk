@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, CircleHelp, Layers, LoaderCircle, MessageSquare, PauseCircle, X } from "lucide-react";
+import { CircleAlert, CircleHelp, Layers, LoaderCircle, MessageSquare, PauseCircle, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
@@ -8,11 +8,12 @@ import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
 import {
   buildAssistantWorkOverview,
   createAssistantFollowUpPrefill,
+  readDismissedOverviewIds,
+  writeDismissedOverviewIds,
   type AssistantWorkOverviewItem,
   type AssistantWorkOverviewState,
 } from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
-import { Button } from "./ui";
 import "./assistant-work-overview.css";
 
 const STATE_LABEL_KEYS: Record<AssistantWorkOverviewState, string> = {
@@ -35,11 +36,11 @@ function OverviewOverlayGuard() {
 
 function StatusIcon({ state }: { state: AssistantWorkOverviewState }) {
   const active = state === "running" || state === "queued" || state === "retrying";
-  if (state === "paused") return <PauseCircle size={15} aria-hidden="true" />;
-  if (state === "returned") return <MessageSquare size={15} aria-hidden="true" />;
-  if (active) return <LoaderCircle size={15} className="assistant-work-spinner" aria-hidden="true" />;
-  if (state === "unknown") return <CircleHelp size={15} aria-hidden="true" />;
-  return <CircleAlert size={15} aria-hidden="true" />;
+  if (state === "paused") return <PauseCircle size={14} aria-hidden="true" />;
+  if (state === "returned") return <MessageSquare size={14} aria-hidden="true" />;
+  if (active) return <LoaderCircle size={14} className="assistant-work-spinner" aria-hidden="true" />;
+  if (state === "unknown") return <CircleHelp size={14} aria-hidden="true" />;
+  return <CircleAlert size={14} aria-hidden="true" />;
 }
 
 export function AssistantWorkOverview({
@@ -53,6 +54,7 @@ export function AssistantWorkOverview({
   const [open, setOpen] = useState(false);
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary>>({});
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
+  const [dismissedIds, setDismissedIds] = useState<string[]>(() => readDismissedOverviewIds(sessionId));
   const [actionError, setActionError] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -72,8 +74,9 @@ export function AssistantWorkOverview({
         runningSessions,
         pendingPermissions,
         summaries,
+        dismissedMessageIds: dismissedIds,
       }),
-    [messages, sessions, runningSessions, pendingPermissions, summaries],
+    [messages, sessions, runningSessions, pendingPermissions, summaries, dismissedIds],
   );
 
   const itemsRef = useRef<AssistantWorkOverviewItem[]>(overview.items);
@@ -82,6 +85,7 @@ export function AssistantWorkOverview({
   useEffect(() => {
     setOpen(false);
     setSummaries({});
+    setDismissedIds(readDismissedOverviewIds(sessionId));
     setActionError("");
   }, [sessionId]);
 
@@ -140,6 +144,8 @@ export function AssistantWorkOverview({
 
   if (overview.total === 0) return null;
 
+  const settledItems = overview.items.filter((item) => !item.isActive);
+
   const triggerLabel =
     overview.waitingPermission > 0 && overview.running > 0
       ? t("sessionCollaboration.overviewTriggerApproval", {
@@ -179,9 +185,11 @@ export function AssistantWorkOverview({
       .then(() =>
         scheduleBoundedCollaborationRead(() =>
           api.getSessionCollaboration(item.sessionId, item.messageId),
-        ).then((summary) => {
-          setSummaries((prev) => ({ ...prev, [item.messageId]: summary }));
-        }).catch(() => {}),
+        )
+          .then((summary) => {
+            setSummaries((prev) => ({ ...prev, [item.messageId]: summary }));
+          })
+          .catch(() => {}),
       )
       .catch(() => setActionError(t("sessionCollaboration.overviewStopFailed")))
       .finally(() =>
@@ -197,6 +205,11 @@ export function AssistantWorkOverview({
       ),
     });
     setOpen(false);
+  };
+
+  const handleDismiss = (messageIds: readonly string[]) => {
+    if (!messageIds.length) return;
+    setDismissedIds((prev) => writeDismissedOverviewIds(sessionId, [...prev, ...messageIds]));
   };
 
   return (
@@ -233,6 +246,15 @@ export function AssistantWorkOverview({
               <span className="assistant-work-overview-count">{overview.total}</span>
             </div>
             <div className="assistant-work-overview-header-actions">
+              {settledItems.length > 0 && (
+                <button
+                  type="button"
+                  className="assistant-work-overview-link-btn"
+                  onClick={() => handleDismiss(settledItems.map((item) => item.messageId))}
+                >
+                  {t("sessionCollaboration.overviewClearSettled")}
+                </button>
+              )}
               {onOpenPanel && (
                 <button
                   type="button"
@@ -254,7 +276,7 @@ export function AssistantWorkOverview({
                   triggerRef.current?.focus();
                 }}
               >
-                <X size={15} aria-hidden="true" />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           </header>
@@ -269,57 +291,84 @@ export function AssistantWorkOverview({
             {overview.items.map((item) => {
               const stopping = Boolean(stoppingIds[item.sessionId]);
               const stateLabel = t(STATE_LABEL_KEYS[item.state]);
+              const metaLine = [
+                item.projectLabel ?? t("sessionCollaboration.overviewNonProject"),
+                item.modelLabel,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <article
                   key={item.messageId}
                   className="assistant-work-overview-row"
                   data-state={item.state}
                 >
-                  <div className="assistant-work-overview-row-main">
-                    <div className="assistant-work-overview-row-title">
+                  <div className="assistant-work-overview-row-top">
+                    <button
+                      type="button"
+                      className="assistant-work-overview-row-title"
+                      disabled={!item.sessionExists}
+                      title={item.title}
+                      onClick={() => handleOpenSession(item.sessionId)}
+                    >
                       <StatusIcon state={item.state} />
-                      <span title={item.title}>{item.title}</span>
-                    </div>
-                    <div className="assistant-work-overview-row-meta">
-                      <span className="assistant-work-overview-chip">
-                        {item.projectLabel ?? t("sessionCollaboration.overviewNonProject")}
-                      </span>
-                      {item.modelLabel && (
-                        <span className="assistant-work-overview-chip">{item.modelLabel}</span>
-                      )}
-                      <span className="assistant-work-overview-status">{stateLabel}</span>
-                    </div>
+                      <span>{item.title}</span>
+                    </button>
+                    <span className="assistant-work-overview-status">{stateLabel}</span>
                   </div>
-                  <div className="assistant-work-overview-row-actions">
-                    {item.sessionExists && (
-                      <Button
-                        variant={item.state === "waiting_permission" ? "primary" : "secondary"}
-                        onClick={() => handleOpenSession(item.sessionId)}
-                      >
-                        {t("sessionCollaboration.overviewOpenSession")}
-                      </Button>
-                    )}
-                    {item.isActive && item.sessionExists && (
-                      <Button
-                        variant="secondary"
-                        disabled={stopping}
-                        aria-label={t("sessionCollaboration.stopWorkAria", { name: item.title })}
-                        onClick={() => handleStop(item)}
-                      >
-                        {stopping
-                          ? t("sessionCollaboration.stoppingWork")
-                          : t("sessionCollaboration.stopWork")}
-                      </Button>
-                    )}
-                    {item.sessionExists && (
-                      <Button
-                        variant="secondary"
-                        aria-label={t("sessionCollaboration.followUpWorkAria", { name: item.title })}
-                        onClick={() => handleFollowUp(item)}
-                      >
-                        {t("sessionCollaboration.followUpWork")}
-                      </Button>
-                    )}
+                  <div className="assistant-work-overview-row-bottom">
+                    <span className="assistant-work-overview-meta" title={metaLine}>
+                      {metaLine}
+                    </span>
+                    <div className="assistant-work-overview-row-actions">
+                      {item.sessionExists && (
+                        <button
+                          type="button"
+                          className={
+                            item.state === "waiting_permission"
+                              ? "assistant-work-overview-action is-accent"
+                              : "assistant-work-overview-action"
+                          }
+                          onClick={() => handleOpenSession(item.sessionId)}
+                        >
+                          {t("sessionCollaboration.overviewOpenSession")}
+                        </button>
+                      )}
+                      {item.isActive && item.sessionExists && (
+                        <button
+                          type="button"
+                          className="assistant-work-overview-action"
+                          disabled={stopping}
+                          aria-label={t("sessionCollaboration.stopWorkAria", { name: item.title })}
+                          onClick={() => handleStop(item)}
+                        >
+                          {stopping
+                            ? t("sessionCollaboration.stoppingWork")
+                            : t("sessionCollaboration.stopWork")}
+                        </button>
+                      )}
+                      {item.sessionExists && (
+                        <button
+                          type="button"
+                          className="assistant-work-overview-action"
+                          aria-label={t("sessionCollaboration.followUpWorkAria", { name: item.title })}
+                          onClick={() => handleFollowUp(item)}
+                        >
+                          {t("sessionCollaboration.followUpWork")}
+                        </button>
+                      )}
+                      {!item.isActive && (
+                        <button
+                          type="button"
+                          className="assistant-work-overview-dismiss"
+                          aria-label={t("sessionCollaboration.overviewDismissAria", { name: item.title })}
+                          title={t("sessionCollaboration.overviewDismiss")}
+                          onClick={() => handleDismiss([item.messageId])}
+                        >
+                          <Trash2 size={12} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               );

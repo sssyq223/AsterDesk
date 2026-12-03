@@ -258,6 +258,9 @@ export const ko = {
     overviewSectionTitle: "최근 세션 위임",
     overviewStopFailed: "작업 세션을 중지하지 못했습니다. 세션을 열어 확인하세요.",
     overviewOpenFailed: "작업 세션을 열지 못했습니다. 다시 시도해 주세요.",
+    overviewDismiss: "숨기기",
+    overviewDismissAria: "개요에서 제거: {{name}}",
+    overviewClearSettled: "완료 항목 지우기",
   },
   chat: {
     worktree: {

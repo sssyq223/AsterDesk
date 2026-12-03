@@ -352,6 +352,9 @@ export const en = {
     overviewSectionTitle: "Recent session delegations",
     overviewStopFailed: "Failed to stop worker session; open it to intervene.",
     overviewOpenFailed: "Could not open worker session; please retry.",
+    overviewDismiss: "Remove",
+    overviewDismissAria: "Remove from overview: {{name}}",
+    overviewClearSettled: "Clear finished",
   },
   chat: {
     worktree: {
