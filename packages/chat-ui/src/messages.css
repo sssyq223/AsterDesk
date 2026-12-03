@@ -2972,20 +2972,42 @@
 }
 
 .subagent-topology-node-header {
+  /* The hover fill is a band inside the card, not the card's own surface, so it
+     needs its own inset. It bleeds past the text and takes the same amount back
+     as padding: the content keeps the card's alignment while the highlight gets
+     breathing room on all four sides. The fixed `padding: 0` made the fill start
+     on the first glyph and end on the last row, which is what read as a band with
+     no room in it. `min-height` compensates for the padding so the card keeps its
+     height, and the width adds the bleed back. A `<button>` is sized to
+     fit-content even with `display: flex`, so `auto` collapsed the fill to the
+     text's own width instead of the card's. */
+  --subagent-node-hover-bleed: 6px;
   display: flex;
-  width: 100%;
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--subagent-node-hover-bleed));
   min-width: 0;
-  min-height: 70px;
+  min-height: calc(70px + 2 * var(--subagent-node-hover-bleed));
   align-items: flex-start;
   gap: 9px;
-  border-radius: inherit;
-  padding: 0;
+  margin: calc(-1 * var(--subagent-node-hover-bleed));
+  padding: var(--subagent-node-hover-bleed);
+  /* Concentric with the card: an inherited 12px radius on a box pulled out by the
+     bleed would read rounder than the container it sits in. */
+  border-radius: calc(var(--radius-md) - var(--subagent-node-hover-bleed));
   color: var(--ds-text-secondary);
   text-align: left;
 }
 
 .subagent-topology-node-header:hover {
   background: var(--ds-bg-hover);
+}
+
+/* The status icon has a knockout ring painted in the surface behind it. It was
+   fixed to the card's raised tone, so hovering the card left a pale halo around
+   the dot on top of the hover fill. The ring has to follow the fill it actually
+   sits on. */
+.subagent-topology-node-header:hover .subagent-topology-status-icon {
+  border-color: var(--ds-bg-hover);
 }
 
 .subagent-topology-node-header:disabled {
