@@ -104,9 +104,14 @@
   width: min(300px, calc(100vw - 24px));
 }
 
+/* Fade only. The anchored surface is placed at the position its own measurement
+   produced, so translating it on entry reads as the menu correcting its position:
+   the point that looked misplaced slid into place over the animation instead of
+   simply appearing there. A scale has the same effect because the box is placed by
+   its final measured size. Opacity animates without touching geometry, so the
+   first painted frame is already at rest. */
 .composer-model-thinking-menu.is-open {
-  animation: composer-menu-in var(--motion-duration-fast) var(--motion-ease-out);
-  transform-origin: bottom right;
+  animation: composer-menu-fade-in var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .composer-model-thinking-chip {
@@ -235,6 +240,18 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* Same entrance without geometry, for surfaces whose position came from their own
+   measurement (see `.composer-model-thinking-menu.is-open`). */
+@keyframes composer-menu-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 

@@ -167,3 +167,26 @@ test("provider headings establish a stronger type level than model rows", () => 
     /:lang\(zh-CN\) \.composer-model-group-label\s*\{[\s\S]*?text-transform:\s*none/,
   );
 });
+
+test("the anchored menu appears at rest instead of sliding into its measured place", () => {
+  // The surface is placed at the position its own measurement produced. An
+  // entrance that translates or scales it therefore reads as the menu correcting
+  // itself: the whole card slid up about 4px on the first open, and because later
+  // opens reused the same cached position it only affected the first one.
+  // A fade keeps the entrance without touching geometry.
+  assert.match(
+    stylesSource,
+    /\.composer-model-thinking-menu\.is-open\s*\{[^}]*animation:\s*composer-menu-fade-in/,
+  );
+  assert.doesNotMatch(
+    stylesSource,
+    /\.composer-model-thinking-menu\.is-open\s*\{[^}]*animation:\s*composer-menu-in\b/,
+  );
+  assert.match(
+    stylesSource,
+    /@keyframes composer-menu-fade-in\s*\{[\s\S]*?opacity:\s*0;[\s\S]*?opacity:\s*1;/,
+  );
+  // The fade keyframes must not carry geometry either.
+  const fade = stylesSource.match(/@keyframes composer-menu-fade-in\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.doesNotMatch(fade, /transform|translate|scale/);
+});
