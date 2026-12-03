@@ -83,7 +83,9 @@ test("composer send/stop button follows draft content and the visible session's 
     )?.[0] ?? "";
   assert.ok(modelTrigger.length > 0, "model selector trigger not found");
   assert.match(modelTrigger, /composer-model-thinking-model/);
-  assert.match(modelTrigger, /<IconChevronDown size=\{15\}/);
+  // The chip itself is the button; a trailing chevron would read as a second,
+  // smaller control inside it.
+  assert.doesNotMatch(modelTrigger, /IconChevronDown/);
   assert.doesNotMatch(modelTrigger, /IconSparkles/);
   assert.doesNotMatch(
     composerRight,

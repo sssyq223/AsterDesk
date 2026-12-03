@@ -19,7 +19,7 @@ test("General settings fill the content pane with a compact stack without affect
   assert.doesNotMatch(block, /max-width:/);
   assert.match(scope, /gap: 18px;/);
   assert.match(scope, /\.settings-general > \.settings-card-block \{ margin-bottom: 0; \}/);
-  assert.match(scope, /padding: 8px 12px;/);
+  assert.match(scope, /padding: 11px 16px;/);
   assert.match(scope, /\.settings-general \.settings-row-desc \{ max-width: none; overflow-wrap: anywhere;/);
   assert.doesNotMatch(scope, /font-size:|display: none|text-overflow:/);
 });

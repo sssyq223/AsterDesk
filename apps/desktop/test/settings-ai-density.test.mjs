@@ -21,7 +21,7 @@ test("AI density changes are scoped to the AI tab without changing settings call
   assert.match(block, /width: 100%;/);
   assert.doesNotMatch(block, /max-width:/);
   assert.match(scope, /\.settings-ai > \.settings-card-block \{ margin-bottom: 0; \}/);
-  assert.match(scope, /\.settings-ai \.settings-row \{[^}]*padding: 8px 12px;/);
+  assert.match(scope, /\.settings-ai \.settings-row \{[^}]*padding: 11px 16px;/);
 });
 
 test("descriptions use available space and narrow content stacks controls without clipping", () => {

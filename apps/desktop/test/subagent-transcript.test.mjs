@@ -317,13 +317,18 @@ test("the topology uses semantic low-noise surfaces and responsive connectors", 
   assert.match(messagesCss, /\.tool-activity-group\.has-subagents \{/);
   assert.match(messagesCss, /\.subagent-topology \{[^}]*display: grid/);
   // D297: nodes are raised tiles on the group's tile, connectors are tinted
-  // bars, and the dotted canvas is gone.
+  // bars, and the dotted canvas is gone. A node owns its 1px outline as a card
+  // contour, so the old "no border" rule now guards the group surface instead.
   assert.match(messagesCss, /\.subagent-topology-node \{[^}]*background: var\(--ds-raised\)/);
-  assert.doesNotMatch(messagesCss, /\.subagent-topology-node \{[^}]*border:/);
-  assert.match(messagesCss, /\.tool-activity-group\.has-subagents \{[^}]*background: var\(--ds-tile\)/);
+  assert.match(
+    messagesCss,
+    /\.subagent-topology-agents > \.subagent-topology-node \{[^}]*\bborder: 1px solid var\(--ds-border-subtle\);/,
+  );
   assert.doesNotMatch(messagesCss, /\.tool-activity-group\.has-subagents \{[^}]*border:/);
   assert.doesNotMatch(messagesCss, /\.subagent-topology \{[^}]*background-image/);
-  assert.match(messagesCss, /\.subagent-topology-connector \{[^}]*background: var\(--ds-tile-deep\)/);
+  // D297: a connector is a hairline of the border ink, not a deep tile bar:
+  // the fork has to read as an outline like the card edges it joins.
+  assert.match(messagesCss, /\.subagent-topology-connector \{[^}]*background: var\(--ds-border-default\)/);
   assert.match(messagesCss, /\.subagent-topology-node::before \{[^}]*height: 2px/);
   assert.match(messagesCss, /\.subagent-topology-node\.outcome-completed/);
   assert.match(messagesCss, /\.subagent-topology-node\.outcome-failed/);

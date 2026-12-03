@@ -80,10 +80,16 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         assert.ok(!html.includes(`>${handle}</` ) || handle === name, html);
       }
       assert.ok(render(SubagentDetail, { message }).includes(name), `detail: ${handle}`);
-      assert.ok(render(RunActivityIndicator, { activity: {
+      // One delegate is not a row shape of its own: the count phrase still leads
+      // and the name is its own entry, so a turn that fans out and collapses back
+      // to one delegate does not deform the live row.
+      const oneAgent = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,
         agents: [{ name: handle, lastPhase: "waiting-model" }],
-      } }).includes(`正在等待 ${name}`));
+      } });
+      assert.ok(oneAgent.includes("正在等待 1 个子智能体"), oneAgent);
+      assert.ok(oneAgent.includes('class="subagent-status-name"'), oneAgent);
+      assert.ok(oneAgent.includes(name), oneAgent);
       // Descriptions are prose even when identical to a builtin handle.
       assert.equal(activityItemDetail({ kind: "tool", message: {
         ...message, toolArgs: { agent: handle, description: "fixer" },

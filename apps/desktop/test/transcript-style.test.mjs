@@ -387,7 +387,10 @@ test("assistant context inspector keeps a compact summary and retry action wired
   assert.match(inspectorSource, /context-inspector-summary-row/);
   assert.match(inspectorSource, /chat\.usageToolsSummary/);
   assert.match(inspectorSource, /context-inspector-kpis/);
-  assert.match(inspectorSource, /context-inspector-window-percent/);
+  // The window row reads "window - used / total". The percentage is stated
+  // once, in the heading, so it must not return as a second chip here.
+  assert.match(inspectorSource, /context-inspector-window[\s\S]*?chat\.usageContextTokens/);
+  assert.doesNotMatch(inspectorSource, /context-inspector-window-percent/);
   assert.match(inspectorSource, /chat\.usageContextLeft/);
   assert.match(inspectorSource, /chat\.usageThroughput/);
   assert.match(inspectorSource, /calculateCacheRate/);

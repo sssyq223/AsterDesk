@@ -238,7 +238,10 @@ test("the open work-panel toggle retains the transparent chrome seat", () => {
 
 test("titlebar actions fill the band without enlarging internal toolbar controls", () => {
   for (const selector of ["sideask-panel-toggle", "app-work-panel-toggle"]) {
-    const rule = styles.match(new RegExp(`\\.${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+    // Anchored to the start of a line: an unanchored match lands on the tail of
+    // the longer ".main-pane > .app-work-panel-toggle" selector list and reads
+    // that rule's ink instead of this control's geometry.
+    const rule = styles.match(new RegExp(`(?:^|\\n)\\.${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
     assert.match(rule, /height:\s*var\(--ds-toolbar-height\);/);
     assert.match(rule, /width:\s*var\(--ds-titlebar-button-width\);/);
   }
@@ -287,11 +290,13 @@ test("window glyphs keep one size per column and one shared stroke weight", asyn
   }
   assert.doesNotMatch(controls, /strokeWidth=/);
   assert.match(icons, /strokeWidth=\{1\.75\}/);
-  // The window controls belong to the native titlebar; the sidebar glyphs share
-  // one size with the rows they sit above.
-  for (const icon of ["IconSettings", "IconSearch", "IconSidebar"]) {
-    assert.match(sidebar, new RegExp(`<${icon} size=\\{14\\}`));
+  // The window controls belong to the native titlebar. The sidebar header
+  // actions ride the same 46px band and take the band's glyph size; the footer
+  // settings row is a list row and keeps the row size.
+  for (const icon of ["IconSearch", "IconSidebar"]) {
+    assert.match(sidebar, new RegExp(`<${icon} size=\\{15\\}`));
   }
+  assert.match(sidebar, new RegExp(`<IconSettings size=\\{14\\}`));
   for (const icon of ["IconPanel"]) {
     assert.match(shell, new RegExp(`<${icon} size=\\{15\\}`));
   }

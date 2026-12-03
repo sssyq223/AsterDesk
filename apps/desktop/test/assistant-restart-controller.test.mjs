@@ -173,7 +173,7 @@ test('restart fences tick, open and registrations; a task admitted after reset i
   const restarting=f.controller.restart(f.restart);
   while(!f.calls.some(([m])=>m==='session.assistant.restart')) await new Promise(r=>setImmediate(r));
   const tick=f.controller.tick(),open=f.controller.open();
-  const old=f.controller.create(f.input);const oldRejected=assert.rejects(old,/助理会话/);
+  const old=f.controller.create(f.input);const oldRejected=assert.rejects(old,/个人助手会话/);
   const fresh=f.controller.create({...f.input,sourceSessionId:'fresh',requestId:'after'});
   release();await restarting;await tick;assert.equal((await open).sessionId,'fresh');await oldRejected;await fresh;
   await f.controller.restart(f.restart);assert.equal((await f.controller.snapshot()).tasks[0].id,'after');

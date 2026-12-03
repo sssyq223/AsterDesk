@@ -57,7 +57,7 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
   assert.doesNotMatch(panelSource, /work-panel-toolbar-collapse/);
   assert.match(
     globalStyles,
-    /\.app-work-panel-toggle \{[^}]*position:\s*absolute;[^}]*z-index:\s*110;/s,
+    /(?:^|\n)\.app-work-panel-toggle \{[^}]*position:\s*absolute;[^}]*z-index:\s*110;/s,
   );
   assert.match(
     globalStyles,
@@ -78,7 +78,7 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
   assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*right:\s*calc\(\s*var\(--main-pane-chrome-end-inset, 12px\) \+ var\(--ds-titlebar-button-width\)/s);
   // The toggle and window controls now share full-height contiguous hit bands;
   // the dock's in-flow action gap must not be added to the OS control offset.
-  const toggleRule = globalStyles.match(/\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
+  const toggleRule = globalStyles.match(/(?:^|\n)\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
   assert.ok(toggleRule);
   assert.match(toggleRule, /top: 0;/);
   assert.match(toggleRule, /right: var\(--main-pane-chrome-end-inset, 12px\);/);

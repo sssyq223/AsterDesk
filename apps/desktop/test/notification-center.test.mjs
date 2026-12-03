@@ -18,7 +18,8 @@ const chineseCatalog = await readFile(
 );
 
 test("notification center exposes an accessible header dot trigger and dialog", () => {
-  assert.match(componentSource, /<IconBell size=\{14\} aria-hidden \/>/);
+  // The bell rides the sidebar header band, so it takes the band glyph size.
+  assert.match(componentSource, /<IconBell size=\{15\} aria-hidden \/>/);
   assert.match(componentSource, /className=\{`footer-notification notification-trigger/);
   assert.match(componentSource, /onBeforeOpen\?\.\(\)/);
   assert.match(componentSource, /aria-haspopup="dialog"/);

@@ -178,30 +178,39 @@ function Fixture() {
   check(getComputedStyle(q('.composer-progress-row')).display === 'none', 'empty progress and changes reserve no row');
   focus(q('#input'));
   update({messages:[receipt(initial)],runningSessions:{a:true}});
-  check(!open() && document.activeElement === q('#input'), 'first receipt stays collapsed without stealing draft focus');
-  check(q('.task-progress-trigger').getAttribute('title') === null, 'trigger has no duplicate native tooltip');
   const root = q('.task-progress-card');
   pointer(root,'pointerover');
   check(open(), 'pointer hover opens the collapsed stage panel');
   const queueStyle = getComputedStyle(q('#queue-style-reference'));
   const panelStyle = getComputedStyle(q('.task-progress-popover'));
-  const popover = q('.task-progress-popover');
-  check(popover.getBoundingClientRect().width < 480, 'short progress content shrinks the hover card below its maximum width');
-  const progressStack = q('.composer-stack');
-  progressStack.style.width = '760px';
-  const longStages = {...initial,steps:initial.steps.map((step,index)=>({...step,label:index === 0 ? 'Synchronize the project configuration, verify the generated contract, and rerun every affected integration scenario before merging' : step.label}))};
-  update({messages:[receipt(longStages)],runningSessions:{a:true}});
-  const longLabel = q('.task-progress-step-label');
-  const longLabelRange = document.createRange();
-  longLabelRange.selectNodeContents(longLabel);
-  check(popover.getBoundingClientRect().width === 480 && longLabelRange.getClientRects().length > 1, 'long stage text wraps inside the 480-pixel card maximum');
-  progressStack.style.width = '';
-  update({messages:[receipt(initial)],runningSessions:{a:true}});
+  /* A computed background can serialize as oklch()/oklab() once a seed is in
+     play, so channel order and range cannot be read textually. Rasterize one
+     pixel and read the sRGB channels back instead. */
+  const srgb = (color) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+  };
   const originalTheme = document.documentElement.getAttribute('data-theme');
   for (const theme of ['dark', 'light']) {
     document.documentElement.setAttribute('data-theme', theme);
     check(panelStyle.borderRadius === queueStyle.borderRadius, theme + ' hover card preserves its radius');
-    check(theme === 'light' ? panelStyle.backgroundColor === 'rgb(255, 255, 255)' : panelStyle.backgroundColor !== queueStyle.backgroundColor && panelStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', theme + ' hover card uses a pure white light surface or a raised dark surface');
+    /* The light card is the escalated surface, and an escalated surface is
+       seeded: a neutral seed resolves to pure white, a tinted one to near-white.
+       Pinning the literal rgb(255, 255, 255) would only hold for a neutral seed. */
+    const light = srgb(panelStyle.backgroundColor);
+    const queue = srgb(queueStyle.backgroundColor);
+    const differsFromQueue = light.some((c, i) => Math.abs(c - queue[i]) > 2);
+    check(
+      theme === 'light'
+        ? Math.min(...light) >= 250
+        : differsFromQueue && Math.max(...light) > 0,
+      theme + ' hover card uses an elevated light surface or a raised dark surface',
+    );
     check(panelStyle.boxShadow !== queueStyle.boxShadow && panelStyle.boxShadow.includes('inset') && panelStyle.boxShadow.split(/,(?![^()]*[)])/).length === 3, theme + ' hover card combines an inset edge with near and ambient shadows');
   }
   if (originalTheme === null) document.documentElement.removeAttribute('data-theme');

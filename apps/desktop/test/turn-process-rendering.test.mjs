@@ -110,7 +110,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     const sidebarSource = await read("../src/components/Sidebar.tsx");
     const assistantButton = sidebarSource.match(/<button[^>]*data-nav="assistant"[\s\S]*?<\/button>/)?.[0];
     assert.ok(assistantButton);
-    assert.match(assistantButton, /<span>个人助手<\/span>/);
+    assert.match(assistantButton, /t\("nav\.personalAssistant"\)/);
     assert.match(assistantButton, /aria-busy={assistantOpening}/);
     assert.doesNotMatch(assistantButton, /正在打开| disabled={assistantOpening}/);
     assert.match(sidebarSource, /if \(assistantOpeningRef.current\) return/);
@@ -501,7 +501,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       messageId: "mixed-search", requestId: 2, query: "SEARCH",
     });
     assert.match(expandedMixed, /class="tool-activity-icon mixed"/);
-    assert.match(expandedMixed, /class="tool-activity-icon mixed"[^>]*><svg[^>]*lucide-wrench/);
+    assert.match(expandedMixed, /class="tool-activity-icon mixed"[^>]*><svg[^>]*lucide-pencil-line/);
     assert.match(expandedMixed, /class="tool-row-icon"[^>]*><svg[^>]*lucide-search/);
     const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
       row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),

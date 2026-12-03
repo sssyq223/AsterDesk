@@ -9,7 +9,10 @@ test("About page uses a full-width compact information stack", () => {
   assert.match(page, /tab === "about" && \(\s*<div className="settings-stack settings-about">/);
   assert.match(scope, /\.settings-about\s*\{[^}]*max-width: none;[^}]*gap: 18px;/);
   assert.match(scope, /\.settings-about > \.settings-card-block \{ margin-bottom: 0; \}/);
-  assert.match(scope, /\.settings-about \.settings-row \{[^}]*min-height: 44px;[^}]*padding: 8px 12px;/);
+  // Every settings row settles on one shared height; the inset is the same in
+  // each tab, so About cannot drift into a density of its own.
+  assert.match(scope, /\.settings-about \.settings-row \{[^}]*padding: 11px 16px;/);
+  assert.match(css, /\.settings-row \{[^}]*min-height: var\(--settings-row-height\);/);
   assert.match(scope, /\.settings-about \.settings-row-desc \{ max-width: none; overflow-wrap: anywhere;/);
 });
 
