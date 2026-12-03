@@ -4198,7 +4198,10 @@
 
 .composer-dock-docked .composer-stack { position: relative; z-index: 1; }
 .tool-activity-header {
-  line-height: var(--leading-none);
+  /* The header is a flex row of icon + label; a collapsed line box on the
+   * container would clip the row's own text nodes (the turn-process header puts
+   * its label straight into the button). Keep the normal leading here too. */
+  line-height: var(--leading-compact);
   vertical-align: middle;
 }
 .tool-activity-label,
@@ -4207,7 +4210,16 @@
   display: inline-flex;
   align-items: center;
   min-height: 18px;
-  line-height: var(--leading-none);
+  /* `--leading-none` collapses the line box to the font size, but the UI face's
+   * own ascent/descent is taller than that at every size used here (16 + 4 at
+   * 14px, 14 + 3 at `--text-xs-plus`). An inline-flex box cannot centre its
+   * anonymous text run with `align-items`, so the text was laid out on a baseline
+   * that fell outside the collapsed box and sat low against the icon beside it --
+   * which reads as the icon being top-aligned. It showed up on only some rows
+   * because the overshoot depends on the label's own glyphs and size.
+   * A normal leading gives the baseline its room, and `align-items: center` then
+   * centres the text and the icon against each other. */
+  line-height: var(--leading-compact);
 }
 .tool-activity-caret {
   flex: 0 0 12px;
