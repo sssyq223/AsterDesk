@@ -597,10 +597,15 @@
  * from JS), so magnification never reflows the stack. */
 .minimap-rail {
   position: absolute;
-  /* Align the rail with the transcript column instead of the viewport edge. */
+  /*
+   * Align the rail with the transcript column instead of the viewport edge.
+   * Never leave a trailing comma inside `max()`: it invalidates the whole
+   * declaration, `left` falls back to `auto`, and the rail collapses onto the
+   * pane's left edge — half a gutter away from the column it marks.
+   */
   left: max(
     0px,
-    calc((100% - min(100%, var(--chat-content-max-width))) / 2),
+    calc((100% - min(100%, var(--chat-content-max-width))) / 2)
   );
   top: 16px;
   bottom: 16px;

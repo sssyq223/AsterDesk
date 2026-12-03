@@ -534,6 +534,27 @@ test("conversation minimap stays centered in the pane independently of composer 
     /\.minimap-marker::before \{[\s\S]*?height:\s*min\(2px,\s*100%\);/,
   );
 });
+/*
+ * A trailing comma inside a CSS function list invalidates the whole
+ * declaration. `left` then falls back to `auto`, whose used value is the flex
+ * column's static start edge, so the dashes jump from the centred transcript
+ * column to the pane's far left. Pin both the rail's offset and the general
+ * syntax rule.
+ */
+test("minimap rail's left offset survives CSS parsing", () => {
+  const railRule = stylesSource.match(/\.minimap-rail \{([^}]*)\}/)?.[1];
+  assert.ok(railRule, "minimap rail rule is missing");
+  assert.doesNotMatch(railRule, /,\s*\)/);
+  assert.match(
+    railRule,
+    /left:\s*max\(\s*0px,\s*calc\(\(100% - min\(100%, var\(--chat-content-max-width\)\)\) \/ 2\)\s*\);/,
+  );
+});
+
+test("no stylesheet leaves a trailing comma inside a CSS function list", () => {
+  const withoutComments = stylesSource.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(withoutComments, /,\s*\)/);
+});
 
 test("regenerate history pager and stable revision family are wired", async () => {
   const storeSource = await readStoreSource();
