@@ -1568,11 +1568,6 @@
   white-space: nowrap;
 }
 
-.context-inspector-window-percent {
-  color: var(--ds-text-muted);
-  white-space: nowrap;
-}
-
 .context-inspector-kpis {
   display: flex;
   flex-direction: column;

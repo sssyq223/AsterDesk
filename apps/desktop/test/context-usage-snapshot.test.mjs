@@ -84,6 +84,19 @@ test('unknown occupancy renders no entry so a new conversation shows no empty ri
  const known=nodes(render(259431)).find(n=>n.props?.className==='context-inspector-ring-value');assert.equal(known.props.children,'83%');
 });
 
+test('the context window row states tokens only, without repeating the percent', () => {
+ // The card header already reports the occupancy percentage, so a trailing
+ // percent in the token row said the same thing twice on one surface.
+ const row = nodes(render(259431, 'used', tail.usage, true)).find(
+  (n) => n.props?.className === 'context-inspector-window',
+ );
+ assert.ok(row, 'the context window row renders');
+ const children = [].concat(row.props.children ?? []).filter(Boolean);
+ assert.equal(children.length, 2, 'the row is a label plus one token value');
+ assert.doesNotMatch(String(children), /context-inspector-window-percent/);
+ assert.doesNotMatch(component, /context-inspector-window-percent/);
+});
+
 const snapshotExports = await import('../src/lib/context-usage-snapshot.ts');
 
 // Execute the real hook with dependency-aware effects and deterministic async ports.

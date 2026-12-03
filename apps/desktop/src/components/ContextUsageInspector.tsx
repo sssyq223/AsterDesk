@@ -312,9 +312,6 @@ function SessionContextUsageInspector({
             window: formatCompactTokenCount(contextWindow),
           })}
         </strong>
-        <span className="context-inspector-window-percent">
-          {contextKnown ? `${context.usedPercent}%` : unavailable}
-        </span>
       </div>
       <div className="context-inspector-kpis">
         <div>
