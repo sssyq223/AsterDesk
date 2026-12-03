@@ -108,6 +108,9 @@ function harness(activeSessionId = 'assistant') {
     '../lib/assistant-presentation': { useAssistantPresentation: () => state.activeSessionId === 'assistant' },
   };
   for (const name of ['ComposerAutocomplete', 'PlanApprovalBar', 'GoalStatusBar']) composerMocks[`./${name}`] = { [name]: name };
+  /* The progress row lives in the task-progress feature and owns its own store
+     wiring; this harness only asserts how Composer composes its slot. */
+  composerMocks['../features/chat/task-progress/ComposerProgressRow'] = { ComposerProgressRow: 'ComposerProgressRow' };
   for (const name of ['ComposerImageAttachments', 'ComposerInput', 'ComposerToolbar', 'ComposerStatus', 'ComposerChangesSummary']) {
     composerMocks[`../features/chat/composer/${name}`] = { [name]: name };
   }

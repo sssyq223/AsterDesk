@@ -90,7 +90,9 @@ test("stream rendering scopes buffered reveal to one owner and coalesces followi
     transcript,
     /const allHistoryEntries = useMemo\([\s\S]*?entries\.slice\(0, Math\.max\(0, liveTailIndex\)\)/,
   );
-  assert.match(transcript, /useSettledTranscriptRows\(historyEntries, transcriptRunning\)/);
+  /* The settled-row hook now also receives the progress task id, so a receipt
+     that belongs to the live turn is revealed with the same owner as the tail. */
+  assert.match(transcript, /useSettledTranscriptRows\(historyEntries, transcriptRunning, currentProgressTaskId\)/);
   assert.match(transcript, /<TranscriptRow[\s\S]*?entry=\{tailEntry\}/);
   assert.match(transcript, /activityGroupPropsEqual/);
   assert.match(transcript, /assistantTurnPropsEqual/);

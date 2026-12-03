@@ -170,6 +170,24 @@ export function PluginViewTab() { return null; }
 export function SubagentPanel() { return null; }
 `],
 ]);
+/**
+ * A computed background is serialized in whatever color space produced it:
+ * `rgba(0, 0, 0, 0)` for a plain rgb declaration, `oklab(0 0 0 / 0)` once the
+ * tone passes through a color-mix. Both mean "no wash", so decide on the alpha
+ * channel instead of on the spelling.
+ */
+function isTransparentColor(color) {
+  if (!color) return true;
+  const value = String(color).trim().toLowerCase();
+  if (value === 'transparent' || value === 'none') return true;
+  const slashed = value.split('/')[1];
+  if (slashed !== undefined) return Number.parseFloat(slashed) === 0;
+  const numbers = value.match(/-?\d*\.?\d+/g) ?? [];
+  if (/^rgba?\(/.test(value) || /^hsla?\(/.test(value)) {
+    return numbers.length < 4 || Number.parseFloat(numbers[3]) === 0;
+  }
+  return false;
+}
 
 const normalizedKey = (file) => resolve(file).replaceAll('\\', '/').toLowerCase();
 const STUB_KEYS = new Map([...STUBS.keys()].map((key) => [normalizedKey(join(root, key)), key]));
@@ -890,6 +908,7 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
         await mouseTo(await phase('awayPoint'));
         await phase('tooltipGone');
         const restingState = await evaluate(`new Promise(resolve => {
+          const isTransparentColor = ${isTransparentColor.toString()};
           const started = performance.now();
           const sample = () => {
             const toggle = document.querySelector('.app-work-panel-toggle');
@@ -899,14 +918,14 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
               pressed: toggle.getAttribute('aria-pressed'),
               animating: toggle.getAnimations().some(animation => animation.playState === 'running'),
             };
-            if ((!state.animating && ['rgba(0, 0, 0, 0)', 'transparent'].includes(state.background))
+            if ((!state.animating && isTransparentColor(state.background))
                 || performance.now() - started > 2000) return resolve(state);
             requestAnimationFrame(sample);
           };
           sample();
         })`);
         assert.ok(!restingState.hovered && restingState.pressed === 'true'
-          && ['rgba(0, 0, 0, 0)', 'transparent'].includes(restingState.background),
+          && isTransparentColor(restingState.background),
           'open toggle returns to a transparent resting background: ' + platform + '/' + theme
             + ' ' + JSON.stringify(restingState));
         await phase('closeWithTrace', { platform });
@@ -949,7 +968,7 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
       while (Date.now() - startedAt < 1800) {
         const state = await phase('hoverWashSample');
         if (!state) break;
-        if (state.hover && state.bg !== 'rgba(0, 0, 0, 0)') washed.push(state);
+        if (state.hover && !isTransparentColor(state.bg)) washed.push(state);
         if (!state.dock) break;
       }
       assert.deepEqual(washed, [],

@@ -144,7 +144,9 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /runtimePhase=\{runtimePhase\}/);
   assert.match(transcript, /runtimePhase=\{runtimePhase\}/);
   assert.match(transcript, /showHeader=\{!isActive \|\| !hideProcessHeader\}/);
-  assert.match(transcript, /groupProcess && \(processHasVisibleWork \|\| isActive \|\| hadLiveTurnProcessRef\.current\)/);
+  /* A turn whose only surviving evidence is a task-progress receipt still has
+     visible work to show, so the gate takes that history into account too. */
+  assert.match(transcript, /groupProcess && \(processHasVisibleWork \|\| hasTaskProgressHistory \|\| isActive \|\| hadLiveTurnProcessRef\.current\)/);
   assert.match(transcript, /hadLiveTurnProcessRef\.current/);
   assert.match(transcript, /className="transcript-runtime-phase turn-process-runtime-phase"/);
   assert.match(transcript, /data-phase-empty=\{runtimePhase === null \? "true" : undefined\}/);
