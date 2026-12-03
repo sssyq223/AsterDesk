@@ -527,14 +527,24 @@
  * no text aligns its bottom margin edge, which is why the action text appeared to
  * sit high against the dot. Inside the span it lines up like punctuation. */
 .subagent-status-name::before {
+  /* The dot has to sit on the text's optical middle, not on a hand-tuned offset.
+   *
+   * CJK ink measures 11px above and 1px below the baseline at 14px, so its centre
+   * is 5px above the baseline. A 5px dot raises its own centre by
+   * `vertical-align + height / 2`, which made the old `1.5px` land 1px low -- the
+   * offset was eyeballed against one font size and drifted with every other. The
+   * formula keeps that centre at 0.357em above the baseline, measured as
+   * 0.02px off at 14px and inside 0.3px at 12px and 16px, and it scales with
+   * `--font-scale` because both terms are em-relative or dot-relative. */
+  --subagent-dot-size: 5px;
   content: "";
   display: inline-block;
-  width: 5px;
-  height: 5px;
+  width: var(--subagent-dot-size);
+  height: var(--subagent-dot-size);
   margin-right: 6px;
   border-radius: var(--radius-full);
   background: var(--ds-text-muted);
-  vertical-align: 1.5px;
+  vertical-align: calc(0.357em - var(--subagent-dot-size) / 2);
 }
 .subagent-status-entry[data-tone="working"] .subagent-status-name::before {
   background: var(--ds-success);

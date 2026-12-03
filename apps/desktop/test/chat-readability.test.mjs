@@ -94,3 +94,30 @@ test('every runtime status row takes its tone from one variable', () => {
     );
   }
 });
+
+test('the delegate tone dot centres on the text ink instead of a hand-tuned pixel', () => {
+  // The dot is a 5px empty inline-block, so its own centre sits
+  // `vertical-align + height / 2` above the baseline. CJK ink at 14px measures
+  // 11px above and 1px below the baseline, putting the optical middle 5px up; a
+  // bare `vertical-align: 1.5px` therefore seated the dot 1px low, and the value
+  // had been eyeballed against one font size. An em-relative offset keeps the
+  // centre on the ink for every size `--font-scale` can produce.
+  const messages = readFileSync(
+    new URL('../../../packages/chat-ui/src/messages.css', import.meta.url),
+    'utf8',
+  );
+  const dot = messages.match(/\.subagent-status-name::before\s*\{([^}]*)\}/)?.[1];
+  assert.ok(dot, 'delegate tone dot rule');
+  const align = dot.match(/vertical-align:\s*([^;]+);/)?.[1]?.trim();
+  assert.ok(align, 'the dot declares its own vertical alignment');
+  assert.match(
+    align,
+    /calc\(\s*[\d.]+em\s*-\s*var\(--subagent-dot-size\)\s*\/\s*2\s*\)/,
+    `dot alignment has to be em- and size-relative, got: ${align}`,
+  );
+  // One source of truth for the size, so the formula cannot drift from the box.
+  assert.match(dot, /--subagent-dot-size:\s*\d+px;/);
+  assert.match(dot, /width:\s*var\(--subagent-dot-size\);/);
+  assert.match(dot, /height:\s*var\(--subagent-dot-size\);/);
+  assert.doesNotMatch(dot, /vertical-align:\s*[\d.]+px;/);
+});
