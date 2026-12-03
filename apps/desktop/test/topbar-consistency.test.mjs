@@ -34,7 +34,12 @@ test("window control band draws no boundary of its own", () => {
   const controls = styleBlock("\\.window-controls");
   assert.doesNotMatch(controls, /border-bottom:/);
   assert.doesNotMatch(controls, /border-left/);
-  assert.match(controls, /background:\s*var\(--ds-bg-primary\);/);
+  // Still the titlebar tone by default, but through `--window-controls-plate`
+  // so a mounted modal veil can drop the paint (window-controls-veil-plate).
+  assert.match(
+    controls,
+    /background:\s*var\(--window-controls-plate, var\(--ds-bg-primary\)\);/,
+  );
 });
 
 test("sidebar and work-panel headers use the shared toolbar metric", () => {
@@ -56,7 +61,7 @@ test("the window control band never swaps to the pane tone while the dock still 
   // fading surface show through instead of painting a tone of its own.
   assert.match(
     stylesSource,
-    /\.app-shell:has\(> \.work-panel:not\(\.is-exiting\)\) > \.window-controls\s*\{[^}]*background:\s*var\(--ds-bg-dock-raised\);/,
+    /\.app-shell:has\(> \.work-panel:not\(\.is-exiting\)\) > \.window-controls\s*\{[^}]*background:\s*var\(--window-controls-plate, var\(--ds-bg-dock-raised\)\);/,
   );
   assert.match(
     stylesSource,

@@ -219,9 +219,11 @@ test("Windows and Linux use menu-free frameless chrome with window controls", ()
     stylesSource,
     /\.window-controls\s*\{[^}]*-webkit-app-region:\s*no-drag;[^}]*pointer-events:\s*auto;[^}]*width:\s*var\(--ds-window-controls-width\);/s,
   );
+  // The plate resolves through `--window-controls-plate` so a mounted modal
+  // veil can drop the paint without racing the rules that re-tone this band.
   assert.match(
     stylesSource,
-    /\.window-controls\s*\{[^}]*height:\s*var\(--ds-toolbar-height\)[^}]*padding-right:\s*var\(--ds-window-controls-edge-inset\);[^}]*background:\s*var\(--ds-bg-primary\);/s,
+    /\.window-controls\s*\{[^}]*height:\s*var\(--ds-toolbar-height\)[^}]*padding-right:\s*var\(--ds-window-controls-edge-inset\);[^}]*background:\s*var\(--window-controls-plate, var\(--ds-bg-primary\)\);/s,
   );
   // D297: no side seam between the control band and the titlebar.
   assert.doesNotMatch(stylesSource, /\.window-controls\s*\{[^}]*border-left/s);

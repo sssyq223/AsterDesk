@@ -1054,8 +1054,10 @@
   padding-right: var(--ds-window-controls-edge-inset);
   gap: 0;
   /* Paint a separate full hit band so page content cannot show through the
-   * controls and panel actions cannot read as part of the same button group. */
-  background: var(--ds-bg-primary);
+   * controls and panel actions cannot read as part of the same button group.
+   * The tone is a variable so a mounted modal veil can drop the plate without
+   * racing the rules below that re-tone this band (dock open, dock exiting). */
+  background: var(--window-controls-plate, var(--ds-bg-primary));
   /* Continuous with the adjacent titlebar: no side seam (D297). */
 }
 
@@ -1079,7 +1081,7 @@
    The dock surface and `--ds-bg-dock-raised` resolve to the same tone, including
    in a seeded theme, so the band stays continuous with the panel beside it. */
 .app-shell:has(> .work-panel:not(.is-exiting)) > .window-controls {
-  background: var(--ds-bg-dock-raised);
+  background: var(--window-controls-plate, var(--ds-bg-dock-raised));
 }
 
 /* An exiting dock still paints the right edge while it collapses: `work-panel-out`
@@ -1091,6 +1093,18 @@
    instead: the fading dock first, then the pane it uncovers. */
 .app-shell:has(> .work-panel.is-exiting) > .window-controls {
   background: transparent;
+}
+
+/* A modal veil dims the whole window, but this band is above every veil
+ * (z-index 1100) and carries its own opaque plate, so an open dialog left one
+ * bright rectangle in the top-right corner -- the surface under it was dimmed
+ * and this band was not, which reads as a rendering bug over a themed
+ * backdrop. Keep the hit band and the stacking order (the three buttons stay
+ * clickable over the scrim, as native window chrome does over a modal) and
+ * drop only the paint, so the veil reads as one continuous surface. */
+:root:has(.overlay, .plugins-modal-backdrop, .plugins-sheet-layer, .transcript-compaction-dialog-backdrop)
+  .window-controls {
+  --window-controls-plate: transparent;
 }
 
 .window-control-btn {
