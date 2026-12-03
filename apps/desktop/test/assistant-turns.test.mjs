@@ -908,3 +908,26 @@ test("consecutive hidden checkpoints sharing a rendered boundary retain their or
   assert.deepEqual(entries[1].parts.map(p => p.kind), ["activity", "compaction", "compaction", "message"]);
   assert.deepEqual(entries[1].parts.filter(p => p.kind === "compaction").map(p => p.mark.id), ["cp-1", "cp-2"]);
 });
+
+test("group roles speaking back to back keep one turn each", () => {
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Say hello"),
+    message("analyst", "assistant", "Hello from Analyst.", { agentName: "Analyst" }),
+    message("writer", "assistant", "Hello from Writer.", { agentName: "Writer" }),
+  ]);
+  assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn", "assistant-turn"]);
+  assert.equal(entries[1].parts[0].message.agentName, "Analyst");
+  assert.equal(entries[1].parts.length, 1);
+  assert.equal(entries[2].parts[0].message.agentName, "Writer");
+  assert.equal(entries[2].parts.length, 1);
+});
+
+test("unnamed assistant fragments still share one turn", () => {
+  const { entries } = buildTranscriptEntries([
+    message("user", "user", "Run it"),
+    message("first", "assistant", "Starting."),
+    message("second", "assistant", "Finished."),
+  ]);
+  assert.deepEqual(entries.map(e => e.kind), ["message", "assistant-turn"]);
+  assert.equal(entries[1].parts.length, 2);
+});

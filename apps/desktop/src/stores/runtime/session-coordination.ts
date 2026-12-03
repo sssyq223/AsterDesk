@@ -401,7 +401,11 @@ export function createSessionCoordination({
     let created: Awaited<ReturnType<typeof api.createSession>>;
     try {
       created = await api.createSession({
-        title: untitledTaskTitle(),
+        // A group chat is identified by who is in it; the generic untitled title
+        // made every room look like an empty task in the sidebar.
+        title: options.groupRoles?.length
+          ? options.groupRoles.map((role) => role.displayName.trim()).join(" · ")
+          : untitledTaskTitle(),
         mode: draftConfig?.mode ?? normalizeMode(settings?.defaultMode),
         thinkingLevel: draftConfig?.thinkingLevel ?? defaultThinkingLevel,
         permissionMode: draftConfig?.permissionMode,

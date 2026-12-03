@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { GroupChatRole } from "@asterdesk/shared";
 import { Button } from "./ui";
+import "./group-chat.css";
 
 type RoleDraft = Pick<GroupChatRole, "roleId" | "displayName" | "instructions">;
 
@@ -85,7 +86,7 @@ export function NewGroupChatDialog({
     <div className="overlay" role="presentation" onClick={(event) => {
       if (event.target === event.currentTarget && !savingRef.current) onClose();
     }}>
-      <div ref={dialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby="new-group-chat-title" onClick={(event) => event.stopPropagation()}>
+      <div ref={dialogRef} className="dialog group-chat-dialog" role="dialog" aria-modal="true" aria-labelledby="new-group-chat-title" onClick={(event) => event.stopPropagation()}>
         <h2 id="new-group-chat-title">{label("groupChat.createTitle", "New group chat")}</h2>
         <p>{label("groupChat.createDescription", "Add at least two roles. Each role needs a name and instructions.")}</p>
         <form onSubmit={(event) => void submit(event)}>

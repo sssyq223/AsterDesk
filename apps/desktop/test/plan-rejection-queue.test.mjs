@@ -46,6 +46,9 @@ const { registerAgentIpc } = load("../electron/main/ipc/agent-ipc.ts", {
   "@asterdesk/host-runtime": planExecution,
   "../prompt-enhancement-timeout": {},
   "../steering-not-dispatched-error": steering,
+  // Group-chat replies are a separate service; these plan-queue cases never
+  // reach the group branch, so the binding only has to exist at import time.
+  "../services/group-chat-replies": { runGroupChatReplies: async () => [] },
 });
 const { IPC } = shared;
 const flush = () => new Promise(setImmediate);

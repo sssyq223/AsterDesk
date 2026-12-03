@@ -227,9 +227,16 @@ export function buildTranscriptEntries(
   const entries: TranscriptEntry[] = [];
   let turn: AssistantTurnEntry | undefined;
   let request: UiMessage | undefined;
+  // The speaker the open turn belongs to. Undefined for a direct conversation,
+  // where every assistant row is the same (unnamed) agent.
+  let turnSpeaker: string | undefined;
 
   const ensureTurn = (message: UiMessage) => {
-    if (turn) return turn;
+    if (turn) {
+      if (!turnSpeaker) turnSpeaker = message.agentName?.trim() || undefined;
+      return turn;
+    }
+    turnSpeaker = message.agentName?.trim() || undefined;
     turn = {
       kind: "assistant-turn",
       id: message.id,
@@ -304,6 +311,14 @@ export function buildTranscriptEntries(
       return;
     }
 
+    // Two group-chat roles answer into the same request, so their rows arrive
+    // back to back under one user prompt. A different `agentName` is a
+    // different speaker: open a new turn so each reply keeps its own label
+    // instead of collapsing under the last speaker's name.
+    const speaker = message.agentName?.trim();
+    if (turn && speaker && turnSpeaker && speaker !== turnSpeaker) {
+      turn = undefined;
+    }
     const current = ensureTurn(message);
     const thinking = messageThinking(message);
     if (thinking) pushActivity({ kind: "thinking", message });

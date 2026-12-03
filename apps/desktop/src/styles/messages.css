@@ -9,6 +9,6 @@
   border-radius: var(--radius-sm);
   color: var(--ds-text-secondary);
   font-size: var(--text-xs);
-  line-height: 1.4;
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
