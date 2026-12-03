@@ -7,32 +7,30 @@ import { ToolActionIcon } from "@asterdesk/chat-ui/transcript";
 const source = readFileSync(new URL("../../../packages/chat-ui/src/tool-action-icon.tsx", import.meta.url), "utf8");
 
 test("run tools use a distinct terminal glyph while other action icons stay distinct", () => {
-  assert.match(source, /if \(action === "run"\) return <SquareTerminal size=\{glyphSize\}/);
+  assert.match(source, /if \(action === "run"\) return <TerminalGlyph size=\{glyphSize\} \/>;/);
   assert.match(source, /read: FileText,/);
   assert.match(source, /fetch: Globe2,/);
   assert.match(source, /write: PencilLine,\s*edit: PencilLine,/);
   assert.match(source, /const Glyph = ACTION_GLYPHS\[action\] \?\? Wrench;/);
   assert.doesNotMatch(source, /if \(action === "run"\) return <(?:IconPlay|SquarePlay)/);
-  // A run must not fall through to the generic wrench, and the square-terminal
+  // A run must not fall through to the generic wrench, and the terminal outline
   // must not double as the process-start glyph either.
   assert.match(source, /if \(processAction === "start"\) return <SquarePlay/);
 });
 
-
-test("command terminal renders the shared Lucide square-terminal at the row's icon size", () => {
-  const icons = readFileSync(new URL("../src/components/icons.tsx", import.meta.url), "utf8");
-  assert.match(source, /import \{[\s\S]*?SquareTerminal,[\s\S]*?\} from "lucide-react";/);
-  assert.match(
-    source,
-    /if \(action === "run"\) return <SquareTerminal size=\{glyphSize\} strokeWidth=\{1\.75\} aria-hidden style=\{glyphBox\(glyphSize\)\} \/>;/,
-  );
-  // The run icon is no longer a hand-drawn outline: it has to fill the same box
-  // as the other Lucide action glyphs, otherwise it reads a size smaller in the
-  // same column even though both are centred.
-  assert.doesNotMatch(source, /function TerminalGlyph/);
+test("command terminal draws its own centred outline at the row's icon size", () => {
+  assert.match(source, /function TerminalGlyph\(\{ size \}: \{ size: number \}\)/);
+  // The frame is the glyph's own shape, drawn on the shared 24-unit grid: an
+  // 18x17 rounded box at (3, 3.5) with a chevron prompt and a cursor stroke.
+  assert.match(source, /<rect x="3" y="3\.5" width="18" height="17" rx="4\.5" \/>/);
+  assert.match(source, /<path d="m7\.5 8\.5 3 3-3 3" \/>/);
+  assert.match(source, /<path d="M14 15h3" \/>/);
   assert.match(source, /const box = `calc\(\$\{size\}px \* var\(--font-scale, 1\)\)`;/);
+  // One stroke weight with the Lucide actions beside it, so the column does not
+  // mix 1.5 and 1.75 hairlines.
+  assert.match(source, /strokeWidth=\{1\.75\}/);
   const markup = renderToStaticMarkup(createElement(ToolActionIcon, { tool: { toolName: "Bash" } }));
   assert.match(markup, /<svg[^>]*\bwidth="15"[^>]*\bheight="15"/);
-  assert.match(markup, /<rect[^>]*\bwidth="18"[^>]*\bheight="18"[^>]*\bx="3"[^>]*\by="3"/);
-  assert.match(icons, /export const IconSquareTerminal = icon\(SquareTerminal\)/);
+  assert.match(markup, /<rect x="3" y="3\.5" width="18" height="17" rx="4\.5"/);
+  assert.doesNotMatch(markup, /width="18" height="18"/);
 });

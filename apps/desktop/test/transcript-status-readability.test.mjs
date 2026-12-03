@@ -114,7 +114,7 @@ test("the first live thought uses the tool-thinking text metrics", () => {
   assert.match(processLabel, /opacity: 1;/);
   const disabledHeader = rule(".turn-process > .tool-activity-header:disabled");
   assert.match(disabledHeader, /opacity: 1;/);
-  assert.match(disabledHeader, /color: var\(--chat-tool-meta-ink, var\(--ds-info\)\);/);
+  assert.match(disabledHeader, /color: var\(--chat-tool-meta-ink, var\(--ds-tool-meta-ink\)\);/);
 });
 
 test("720/320 parent-column SSR keeps long lifecycle names, descriptions and full status information", async () => {
@@ -425,7 +425,7 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
  * patched this for the thinking row alone; the fix belongs in the shared rule.
  */
 test("a tool row paints its leading glyph and its label in one ink", () => {
-  const toolInk = /color: var\(--chat-tool-meta-ink, var\(--ds-info, var\(--ds-text-primary\)\)\);/;
+  const toolInk = /color: var\(--chat-tool-meta-ink, var\(--ds-tool-meta-ink, var\(--ds-text-primary\)\)\);/;
   for (const [selector, label] of [
     [".tool-row-icon", ".tool-row-name"],
     [".tool-activity-icon", ".tool-activity-label"],
