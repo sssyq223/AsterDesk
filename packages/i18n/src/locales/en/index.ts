@@ -800,7 +800,6 @@ export const en = {
     retryNowRequested: "Requested an immediate retry",
     retryNowUnavailable: "There is currently no retry wait that can be woken immediately",
     retryNowFailed: "Could not request an immediate retry: {{message}}",
-    waitingForSubagentNamed: "Waiting for {{name}}",
     waitingForSubagents_one: "Waiting for {{count}} subagent",
     waitingForSubagents_other: "Waiting for {{count}} subagents",
     toolBatchRunning: "Calling tools",

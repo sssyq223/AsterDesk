@@ -34,7 +34,12 @@ test("active turns show immediate and phase-specific feedback without a progress
     transcript,
     /specializedActivity\?\.phase === "waiting-subagents"/,
   );
-  assert.match(transcript, /waitingForSubagentNamed/);
+  // One builder feeds one delegate and several alike. A lone delegate used to
+  // fold its own name and action into `base` as a finished sentence, which dropped
+  // the tone dot and the name emphasis until a second delegate arrived.
+  assert.match(transcript, /function waitingSubagentsParts\(/);
+  assert.doesNotMatch(transcript, /waitingForSubagentNamed/);
+  assert.doesNotMatch(transcript, /agents\.length === 1/);
   assert.doesNotMatch(transcript, /startingTurn/);
   assert.match(transcript, /preparingNextRequest/);
   assert.match(transcript, /compactingContext/);
@@ -120,7 +125,8 @@ test("active turns show immediate and phase-specific feedback without a progress
     assert.match(catalog, /retryingModel:/);
     // One reconnect wording: the retired key must not come back per phase.
     assert.doesNotMatch(catalog, /waitingForModelRetrying/);
-    assert.match(catalog, /waitingForSubagentNamed:/);
+    // The lone-delegate sentence is retired with the second rendering path.
+    assert.doesNotMatch(catalog, /waitingForSubagentNamed/);
     assert.match(catalog, /waitingForSubagents_one:/);
     assert.match(catalog, /waitingForSubagents_other:/);
   }

@@ -705,7 +705,6 @@ export const tr = {
     retryNowRequested: "Hemen yeniden deneme istendi",
     retryNowUnavailable: "Şu anda hemen uyandırılabilecek bir yeniden deneme beklemesi yok",
     retryNowFailed: "Hemen yeniden deneme istenemedi: {{message}}",
-    waitingForSubagentNamed: "{{name}} bekleniyor",
     waitingForSubagents_one: "{{count}} alt ajan bekleniyor",
     waitingForSubagents_other: "{{count}} alt ajan bekleniyor",
     toolBatchRunning: "Araçlar çağrılıyor",

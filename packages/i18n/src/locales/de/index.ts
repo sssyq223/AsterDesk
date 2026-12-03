@@ -696,7 +696,6 @@ export const de = {
     "retryNowRequested": "Sofortiger Wiederholungsversuch angefordert",
     "retryNowUnavailable": "Derzeit gibt es keine Wartezeit vor einem Wiederholungsversuch, die sofort beendet werden kann",
     "retryNowFailed": "Sofortiger Wiederholungsversuch konnte nicht angefordert werden: {{message}}",
-    "waitingForSubagentNamed": "Warten auf {{name}}",
     "waitingForSubagents_one": "Warten auf {{count}} Subagenten",
     "waitingForSubagents_other": "Warten auf {{count}} Subagenten",
     "toolBatchRunning": "Werkzeuge werden aufgerufen",

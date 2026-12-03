@@ -705,7 +705,6 @@ export const ko = {
     retryNowRequested: "즉시 재시도를 요청했습니다",
     retryNowUnavailable: "현재 즉시 깨울 수 있는 재시도 대기가 없습니다",
     retryNowFailed: "즉시 재시도를 요청하지 못했습니다: {{message}}",
-    waitingForSubagentNamed: "{{name}} 대기 중",
     waitingForSubagents_one: "서브에이전트 {{count}}개 대기 중",
     waitingForSubagents_other: "서브에이전트 {{count}}개 대기 중",
     toolBatchRunning: "도구 호출 중",

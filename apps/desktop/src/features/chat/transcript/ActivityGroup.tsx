@@ -273,26 +273,28 @@ type SubagentStatusEntry = {
 
 type SubagentStatusParts = {
   base: string;
-  /** Empty for a lone delegate: its name is already inside `base`. */
   entries: SubagentStatusEntry[];
 };
 
+/**
+ * The delegate list as a structure, for one delegate as well as for several.
+ *
+ * A lone delegate used to fold its own name and action into `base` as a finished
+ * sentence. That bought a shorter wording, but it also rendered the one shape
+ * most turns actually show -- a single delegate -- without the name emphasis, the
+ * muted action or the tone dot, so the row changed shape the moment a second
+ * delegate arrived and changed back when one finished. The count phrase now
+ * prefixes every row and each delegate is always an entry.
+ */
 function waitingSubagentsParts(
   activity: Extract<AgentActivity, { phase: "waiting-subagents" }>,
   t: Translate,
 ): SubagentStatusParts {
   const agents = activity.agents ?? [];
-  if (agents.length === 1) {
-    const action = waitingSubagentActionLabel(agents[0], t);
-    const named = t("chat.waitingForSubagentNamed", { name: subagentDisplayName(agents[0].name, t) });
-    return {
-      base: action ? `${named} · ${action}` : named,
-      entries: [],
-    };
-  }
-  const base = t("chat.waitingForSubagents", { count: activity.subagentCount });
   return {
-    base,
+    base: t("chat.waitingForSubagents", {
+      count: activity.subagentCount ?? agents.length,
+    }),
     entries: agents.map((agent) => ({
       name: subagentDisplayName(agent.name, t),
       action: waitingSubagentActionLabel(agent, t),

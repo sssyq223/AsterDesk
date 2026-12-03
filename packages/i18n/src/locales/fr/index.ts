@@ -696,7 +696,6 @@ export const fr = {
     "retryNowRequested": "Nouvelle tentative immédiate demandée",
     "retryNowUnavailable": "Aucune attente de nouvelle tentative ne peut être interrompue immédiatement pour le moment",
     "retryNowFailed": "Impossible de demander une nouvelle tentative immédiate : {{message}}",
-    "waitingForSubagentNamed": "En attente de {{name}}",
     "waitingForSubagents_one": "En attente de {{count}} sous-agents",
     "waitingForSubagents_other": "En attente de {{count}} sous-agents",
     "toolBatchRunning": "Appel des outils en cours",

@@ -797,7 +797,6 @@ export const zhCN = {
     retryNowRequested: "已请求立即重试",
     retryNowUnavailable: "当前没有可立即唤醒的重试等待",
     retryNowFailed: "请求立即重试失败：{{message}}",
-    waitingForSubagentNamed: "正在等待 {{name}}",
     waitingForSubagents_one: "正在等待 {{count}} 个子智能体",
     waitingForSubagents_other: "正在等待 {{count}} 个子智能体",
     toolBatchRunning: "正在调用工具",

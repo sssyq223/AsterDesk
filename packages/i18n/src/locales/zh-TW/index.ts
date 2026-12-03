@@ -796,7 +796,6 @@ export const zhTW = {
     retryNowRequested: "已請求立即重試",
     retryNowUnavailable: "目前沒有可立即喚醒的重試等待",
     retryNowFailed: "請求立即重試失敗：{{message}}",
-    waitingForSubagentNamed: "正在等待 {{name}}",
     waitingForSubagents_one: "正在等待 {{count}} 個子智慧體",
     waitingForSubagents_other: "正在等待 {{count}} 個子智慧體",
     toolBatchRunning: "正在呼叫工具",

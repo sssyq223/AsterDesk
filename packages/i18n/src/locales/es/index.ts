@@ -696,7 +696,6 @@ export const es = {
     "retryNowRequested": "Se solicitó un reintento inmediato",
     "retryNowUnavailable": "Actualmente no hay ninguna espera de reintento que se pueda interrumpir de inmediato",
     "retryNowFailed": "No se pudo solicitar un reintento inmediato: {{message}}",
-    "waitingForSubagentNamed": "Esperando a {{name}}",
     "waitingForSubagents_one": "Esperando {{count}} subagente",
     "waitingForSubagents_other": "Esperando {{count}} subagentes",
     "toolBatchRunning": "Llamando a herramientas",
