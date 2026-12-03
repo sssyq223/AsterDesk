@@ -219,7 +219,6 @@ fn send_record_with_hops(
 }
 
 fn spawn(db: &Database, input: &Value) -> Result<Value> {
-    let project_path_omitted = matches!(input.get("projectPath"), None | Some(Value::Null));
     let requested_project = match input.get("projectPath") {
         None | Some(Value::Null) => None,
         Some(Value::String(raw)) => {
@@ -233,18 +232,9 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
         Some(_) => return Err(anyhow!("INVALID_ARGUMENT: projectPath must be a string")),
     };
     let tx = db.conn().unchecked_transaction()?;
-    let source = string(input, "sourceSessionId", 256)?;
-    let caller_is_assistant = crate::assistant_identity::is_assistant(db, source)?;
-    if project_path_omitted && caller_is_assistant {
-        let content = string(input, "content", 65_536)?;
-        if let Some(matched) = task_grants::detect_referenced_registered_project(db, content)? {
-            return Err(anyhow!(
-                "INVALID_ARGUMENT: task references registered project \"{matched}\"; pass projectPath=\"{matched}\" on spawn to attach the worker to that project, or pass projectPath=\"\" explicitly for a non-project scratch session"
-            ));
-        }
-    }
     if let Some(canonical) = requested_project.as_deref() {
-        if !caller_is_assistant {
+        let source = string(input, "sourceSessionId", 256)?;
+        if !crate::assistant_identity::is_assistant(db, source)? {
             let parent = sessions::get_session_with_options(
                 db,
                 source,
