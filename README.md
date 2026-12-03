@@ -460,6 +460,8 @@ The current **0.17.x** line includes the desktop shell, streaming agent runtime,
 
 Version **0.17.0** stabilizes mobile LAN remote control with a configurable fixed port, fixed access URL, and persistent HTTP streaming fallback, shares the desktop reasoning slider and transcript views on phone, adds bounded research delegation in Plan mode, and hardens turn settlement and desktop/browser layout stability.
 
+Version **0.17.1** refines the desktop shell's tonal layering so the sidebar, transcript, and work panel separate by contrast instead of dividers and the ladder follows the theme color, aligns the settings navigation with the sidebar, and fixes a collapsing Pinned block painting over the next section, a muted-blue compaction row, subagent status dots sitting below the baseline, and a model menu that shifted as it opened.
+
 Version **0.16.10** improves per-session worker isolation, compaction progress stability, proxy recovery, Windows notifications, and shared desktop/phone chat views. It integrates Computer Use 0.5.12.
 
 Version **0.16.8** adds the desktop personal assistant: discuss ideas, confirm requests, delegate to work sessions, and receive completion reports while continuing to chat. Its core interaction flow has passed user acceptance; long-running recovery and advanced scheduling remain ongoing work.

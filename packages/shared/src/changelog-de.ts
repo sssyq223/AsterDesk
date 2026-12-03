@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "Seitenleiste, Verlauf und Arbeitsbereich trennen sich über tonale Abstufungen statt über Trennlinien; die Abstufung folgt in hellem wie dunklem Modus der Themenfarbe.",
+      "Die Einstellungsnavigation ist an die Seitenleiste angeglichen: Gruppengewicht, Symbolgröße, Zeileneinzug und Hover-Fläche stimmen jetzt überein.",
+      "Behoben: einklappbare angeheftete Gruppen malten über den nächsten Abschnitt, die Kompaktierungszeile erschien mattblau, und Statuspunkte von Unteragenten saßen unter der Grundlinie.",
+      "Das Modellmenü springt beim Öffnen nicht mehr, und Unteragenten-Karten behalten in der Hover-Fläche ihren Innenabstand.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [

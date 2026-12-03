@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "La barre latérale, la transcription et le panneau de travail se distinguent par contraste tonal plutôt que par des séparateurs, et cette échelle dérive de la couleur du thème en clair comme en sombre.",
+      "La navigation des réglages est alignée sur la barre latérale : graisse des groupes, taille des icônes, retrait des lignes et fond au survol concordent désormais.",
+      "Corrigé : les sections épinglées repliées débordaient sur la suivante, la ligne de compactage apparaissait en bleu terne, et les pastilles d'état des sous-agents tombaient sous la ligne de base.",
+      "Le menu des modèles ne bouge plus à l'ouverture, et les cartes de sous-agent conservent leur marge intérieure dans le fond au survol.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [

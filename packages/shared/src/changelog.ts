@@ -29,6 +29,16 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "Separate the sidebar, transcript, and work panel by tonal contrast instead of dividers, and derive that ladder from the theme color in both light and dark.",
+      "Align the settings navigation with the sidebar: group weight, icon size, row insets, and hover band now match.",
+      "Fix collapsing Pinned painting over the next section, the compaction row reading as muted blue, and subagent status dots sitting below the text baseline.",
+      "Stop the model menu from shifting as it opens, and give subagent cards a hover band that keeps their own padding.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [
@@ -914,6 +924,16 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "侧栏、对话区与工作区改用色调层次区分，不再依赖分隔线，并让这套层次在明暗主题下都由主题色推导。",
+      "设置页导航与侧栏对齐：分组字重、图标尺寸、行内缩与悬停底色现已一致。",
+      "修复置顶分组折叠时内容叠画到下一分组、压缩行显示为灰蓝、子智能体状态圆点低于文字基线的问题。",
+      "修复模型菜单打开时的跳动，子智能体卡片的悬停底色不再贴边。",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [
@@ -1798,6 +1818,16 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "側欄、對話區與工作區改用色調層次區分，不再依賴分隔線，並讓這套層次在明暗主題下都由主題色推導。",
+      "設定頁導覽與側欄對齊：分組字重、圖示尺寸、列內縮與懸停底色現已一致。",
+      "修正置頂分組摺疊時內容疊畫到下一個分組、壓縮列顯示為灰藍、子代理狀態圓點低於文字基線的問題。",
+      "修正模型選單開啟時的跳動，子代理卡片的懸停底色不再貼邊。",
+    ],
+  },
   {
     version: "0.17.0",
     date: "2026-11-28",

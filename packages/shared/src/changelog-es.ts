@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "La barra lateral, la transcripción y el panel de trabajo se separan por contraste tonal en lugar de divisores, y esa escala se deriva del color del tema en modo claro y oscuro.",
+      "La navegación de ajustes queda alineada con la barra lateral: peso de grupo, tamaño de icono, sangría de fila y fondo al pasar el cursor ya coinciden.",
+      "Corregido: las secciones fijadas al plegarse pintaban sobre la siguiente, la fila de compactación se veía azul apagado y los puntos de estado de los subagentes quedaban bajo la línea base.",
+      "El menú de modelos ya no se desplaza al abrirse, y las tarjetas de subagente conservan su relleno en el fondo al pasar el cursor.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [

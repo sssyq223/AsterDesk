@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.17.1",
+    date: "2026-12-03",
+    highlights: [
+      "Kenar çubuğu, konuşma alanı ve çalışma paneli artık ayırıcı yerine ton farkıyla ayrılıyor; bu katman hem açık hem koyu temada tema renginden türetiliyor.",
+      "Ayarlar gezinmesi kenar çubuğuyla hizalandı: grup kalınlığı, simge boyutu, satır iç boşluğu ve üzerine gelme zemini artık aynı.",
+      "Düzeltildi: sabitlenmiş gruplar katlanırken sonraki bölümün üzerine taşıyordu, sıkıştırma satırı soluk mavi görünüyordu ve alt ajan durum noktaları metin taban çizgisinin altında kalıyordu.",
+      "Model menüsü açılırken artık kaymıyor ve alt ajan kartlarının üzerine gelme zemini kendi iç boşluğunu koruyor.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-11-28",
     highlights: [
