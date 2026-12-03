@@ -46,3 +46,20 @@ test("sidebar and work-panel headers use the shared toolbar metric", () => {
     /padding:\s*calc\(var\(--ds-toolbar-height\) \+ 8px\) 48px 56px 40px;/,
   );
 });
+
+test("the window control band never swaps to the pane tone while the dock still paints the edge", () => {
+  // The band is opaque, so it has to name the surface that is actually under it.
+  // Reverting to `--ds-bg-primary` as soon as the dock entered its exit state put
+  // the three window buttons on a near-white plate over the dock's tinted surface
+  // for the whole `work-panel-out` animation -- a white block around the controls.
+  // While the dock exits it still occupies the right edge, so the band lets that
+  // fading surface show through instead of painting a tone of its own.
+  assert.match(
+    stylesSource,
+    /\.app-shell:has\(> \.work-panel:not\(\.is-exiting\)\) > \.window-controls\s*\{[^}]*background:\s*var\(--ds-bg-dock-raised\);/,
+  );
+  assert.match(
+    stylesSource,
+    /\.app-shell:has\(> \.work-panel\.is-exiting\) > \.window-controls\s*\{[^}]*background:\s*transparent;/,
+  );
+});

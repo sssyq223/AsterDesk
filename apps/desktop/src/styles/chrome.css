@@ -1076,12 +1076,21 @@
 }
 
 /* Follow the adjacent titlebar surface when the dock occupies the right edge.
-   An exiting dock is already collapsing to zero width and fading out, so the
-   surface beside the band is the chat pane again -- keeping the dock tone there
-   left the three window buttons sitting on dock grey over a white pane for the
-   whole exit, which reads as a flash the moment the sidebar comes back. */
+   The dock surface and `--ds-bg-dock-raised` resolve to the same tone, including
+   in a seeded theme, so the band stays continuous with the panel beside it. */
 .app-shell:has(> .work-panel:not(.is-exiting)) > .window-controls {
   background: var(--ds-bg-dock-raised);
+}
+
+/* An exiting dock still paints the right edge while it collapses: `work-panel-out`
+   animates its width and opacity to zero over one `--motion-duration-normal`, and
+   until the last frame it is the surface under this band. Dropping the band to
+   the pane tone at the start of that exit left the three window buttons on a
+   near-white plate over the dock's tinted surface for the whole animation -- a
+   white block around the controls. Let whatever is actually beneath show through
+   instead: the fading dock first, then the pane it uncovers. */
+.app-shell:has(> .work-panel.is-exiting) > .window-controls {
+  background: transparent;
 }
 
 .window-control-btn {
