@@ -1077,7 +1077,7 @@
 }
 
 .turn-outcome-copy span {
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
 }
@@ -2247,9 +2247,13 @@
   line-height: var(--leading-body);
 }
 
+/* The compact summary says the same sentence as the expanded card's heading, so
+   it reads in the same ink: body text, not a quiet metadata tone. It used to
+   drop to `--ds-text-secondary`, which is the graphite blue `#4b5d71` in the
+   light ramp, so the same words were black in one variant and blue in the other. */
 .transcript-completed-changes.is-compact .transcript-completed-changes-label {
   display: inline;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-primary);
   font-weight: var(--font-weight-normal);
 }
 
@@ -2372,7 +2376,7 @@
   margin: 0 4px 4px;
   padding: 5px 8px;
   border-radius: var(--radius-sm);
-  color: var(--ds-text-secondary);
+  color: var(--chat-status-ink);
   cursor: pointer;
 }
 
