@@ -108,6 +108,13 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     return () => { mounted.current = false; request.current++; selectionIntent.current++; };
   }, []);
   useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      if (mounted.current) setNotice("");
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
     let cancelled = false;
     setSettings(null);
     void api.memorySettingsGet(sessionId ?? "").then((result) => { if (!cancelled) setSettings(result); }).catch(() => { if (!cancelled) fail(); });
@@ -218,7 +225,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       else clearSelection();
       setConfirmDelete(false); setNotice(result.exportWarning ? t("memoryManager.exportWarning") : action === "reject" ? t("memoryManager.candidateRejectedNotice") : t("memoryManager.changesSaved"));
       setRevision((n) => n + 1);
-      void useAppStore.getState().refreshNotifications().catch(() => undefined);
+      void useAppStore.getState?.()?.refreshNotifications?.().catch(() => undefined);
     } catch { if (mounted.current && context === viewContext.current) fail(); } finally { operationInFlight.current = false; if (mounted.current) setBusy(false); }
   };
   const runBatch = async (action: "forgetBatch" | "archiveBatch" | "forgetFiltered") => {
@@ -320,7 +327,8 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
           <Button disabled={busy} onClick={addMemory}>{t("memoryManager.add")}</Button>
         </div>
       </div>
-      {error ? <p className="memory-manager-message" role="alert">{error}</p> : null}{notice ? <p className="memory-manager-message" role="status">{notice}</p> : null}
+      {error ? <div className="memory-manager-toast" role="alert"><span>{error}</span><button type="button" className="memory-manager-toast-close" aria-label={t("memoryManager.close")} onClick={() => setError("")}>×</button></div> : null}
+      {!error && notice ? <div className="memory-manager-toast" role="status"><span>{notice}</span><button type="button" className="memory-manager-toast-close" aria-label={t("memoryManager.close")} onClick={() => setNotice("")}>×</button></div> : null}
       <div className={`memory-manager-body${detailOpen && tab !== "audit" ? " memory-manager-detail-open" : ""}`}>
         <nav className="memory-manager-categories" aria-label={t("memoryManager.categories")}>
           <span className="memory-manager-eyebrow">{t("memoryManager.library")}</span>
@@ -339,9 +347,10 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
           </div>
           {batchMode && tab === "memories" && !deleted ? <div className="memory-manager-batch-bar">
             <Button variant="ghost" disabled={busy || !pageIds.length} onClick={toggleSelectPage}>{allPageChecked ? t("memoryManager.batchClearSelection") : t("memoryManager.batchSelectPage")}</Button>
-            <Button variant="ghost" disabled={busy || !checkedIds.length} onClick={() => void runBatch("archiveBatch")}>{t("memoryManager.batchArchive", { count: checkedIds.length })}</Button>
-            <Button variant="ghost" disabled={busy || !checkedIds.length} onClick={() => { if (confirmBatchDelete) void runBatch("forgetBatch"); else setConfirmBatchDelete(true); }}>{confirmBatchDelete ? t("memoryManager.batchConfirmDelete", { count: checkedIds.length }) : t("memoryManager.batchDelete", { count: checkedIds.length })}</Button>
-            {canClearFiltered ? <Button variant="ghost" disabled={busy} onClick={() => { if (confirmClearFiltered) void runBatch("forgetFiltered"); else setConfirmClearFiltered(true); }}>{confirmClearFiltered ? t("memoryManager.confirmClearFiltered", { count: total }) : t("memoryManager.clearFiltered", { count: total })}</Button> : null}
+            {checkedIds.length > 0 ? <>
+              <Button variant="ghost" disabled={busy} onClick={() => void runBatch("archiveBatch")}>{t("memoryManager.batchArchive", { count: checkedIds.length })}</Button>
+              <Button variant="ghost" className={confirmBatchDelete ? "memory-manager-danger-confirm" : undefined} disabled={busy} onClick={() => { if (confirmBatchDelete) void runBatch("forgetBatch"); else setConfirmBatchDelete(true); }}>{confirmBatchDelete ? t("memoryManager.batchConfirmDelete", { count: checkedIds.length }) : t("memoryManager.batchDelete", { count: checkedIds.length })}</Button>
+            </> : canClearFiltered ? <Button variant="ghost" className={confirmClearFiltered ? "memory-manager-danger-confirm" : undefined} disabled={busy} onClick={() => { if (confirmClearFiltered) void runBatch("forgetFiltered"); else setConfirmClearFiltered(true); }}>{confirmClearFiltered ? t("memoryManager.confirmClearFiltered", { count: total }) : t("memoryManager.clearFiltered", { count: total })}</Button> : null}
           </div> : null}
           <div className="memory-manager-list" aria-busy={loading}>
             {loading ? <p role="status">{t("memoryManager.loading")}</p> : tab === "audit" ? <div className="memory-manager-audit">{(data.entries ?? []).slice(offset, offset + PAGE_SIZE).map((e) => <article key={e.id}><strong>{({ memory_candidate_saved: t("memoryManager.auditCandidateSaved"), memory_candidate_created: t("memoryManager.auditCandidateCreated"), memory_candidate_rejected: t("memoryManager.auditCandidateRejected"), memory_updated: t("memoryManager.auditMemoryUpdated"), memory_forgotten: t("memoryManager.auditMemoryDeleted"), memory_restored: t("memoryManager.auditMemoryRestored") } as Record<string, string>)[e.kind] ?? t("memoryManager.auditOperation")}</strong><time dateTime={new Date(e.ts).toISOString()}>{new Date(e.ts).toLocaleString()}</time></article>)}{!total && <p>{t("memoryManager.empty")}</p>}</div> : <>
