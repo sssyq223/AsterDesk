@@ -362,7 +362,9 @@ test("the compact card shows only text and counts, with no frame of its own", ()
   // The label and the counts must stay the only visible content.
   const label = css.match(/\.composer-changes-summary\.is-compact \.composer-changes-label\s*\{([^}]*)\}/);
   assert.ok(label, "the compact label keeps its own rule");
-  assert.match(label[1], /color:\s*var\(--ds-text-secondary\)/);
+  // Body ink, not the graphite-blue `--ds-text-secondary`: the transcript card
+  // above states the same sentence in body ink, so the two surfaces have to match.
+  assert.match(label[1], /color:\s*var\(--ds-text-primary\)/);
 });
 
 test("a row never ends in a stray marker, and both scope labels share one cell", () => {

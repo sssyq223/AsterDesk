@@ -103,9 +103,13 @@
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
 }
+/* The compact summary says the same sentence as the transcript card's heading, so
+   it reads in the same ink: body text, not a quiet metadata tone.
+   `--ds-text-secondary` is the accent-bound graphite blue (#4b5d71) in the light
+   ramp, which made the same words black in one surface and blue in the other. */
 .composer-changes-summary.is-compact .composer-changes-label {
   display: inline;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-primary);
   font: inherit;
 }
 .composer-changes-summary.is-compact .composer-changes-totals {
