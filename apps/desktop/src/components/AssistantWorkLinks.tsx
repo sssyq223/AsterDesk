@@ -13,7 +13,6 @@ import {
   type AssistantWorkLink,
 } from "../lib/assistant-work-links";
 import {
-  createAssistantFollowUpPrefill,
   formatWorkElapsed,
   resolveAssistantWorkLiveState,
   type AssistantWorkOverviewState,
@@ -119,10 +118,15 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
   const canRetry = state === "unavailable" && Boolean(session);
   const canStop = ["queued", "running", "retrying", "waiting_permission"].includes(state) && Boolean(session);
-  const canFollowUp = ["returned", "paused", "failed", "cancelled"].includes(state) && Boolean(owner) && Boolean(session);
+  const canFollowUp = Boolean(owner) && Boolean(session);
   const showHandback = state === "interrupted" && Boolean(owner);
   return <div>
-    <div className="assistant-work-pill" data-state={state}>
+    <div
+      className="assistant-work-pill"
+      data-state={state}
+      data-assistant-work-title={title}
+      data-assistant-work-followup={canFollowUp ? "1" : undefined}
+    >
       <button type="button" className="assistant-work-link" disabled={opening} aria-label={`${title}${meta ? ` · ${meta}` : ""} · ${label}，打开工作会话`}
         title={`${title}${meta ? ` · ${meta}` : ""} · ${label}`} onClick={() => {
           setOpening(true); setOpenError("");
@@ -145,20 +149,6 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
               .finally(() => { setStopping(false); setRetryNonce(value => value + 1); });
           }}>
           {stopping ? t("sessionCollaboration.stoppingWork") : t("sessionCollaboration.stopWork")}
-        </button>
-      )}
-      {canFollowUp && owner && (
-        <button type="button" className="assistant-work-inline-action"
-          aria-label={t("sessionCollaboration.followUpWorkAria", { name: title })}
-          onClick={() => {
-            useAppStore.setState({
-              composerPrefill: createAssistantFollowUpPrefill(
-                owner,
-                t("sessionCollaboration.followUpDraft", { name: title }),
-              ),
-            });
-          }}>
-          {t("sessionCollaboration.followUpWork")}
         </button>
       )}
       {canRetry && (

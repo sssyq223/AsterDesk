@@ -67,63 +67,84 @@ function ToastCard({ item }: { item: ToastItem }) {
   };
 
   const Icon = VARIANT_ICON[item.variant];
+  const hasActions = Boolean(item.actions?.length);
+  const dismissButton = (
+    <TooltipButton
+      type="button"
+      className="toast-dismiss"
+      tooltip={t("toast.dismiss")}
+      ariaLabel={t("toast.dismiss")}
+      onClick={beginClose}
+    >
+      <IconClose size={13} />
+    </TooltipButton>
+  );
+
   return (
     <div
-      className={`toast ${item.variant}${closing ? " closing" : ""}`}
+      className={`toast ${item.variant}${hasActions ? " has-actions" : ""}${closing ? " closing" : ""}`}
       role={item.variant === "error" || item.variant === "warning" ? "alert" : "status"}
       onMouseEnter={pauseTimer}
       onMouseLeave={resumeTimer}
       onAnimationEnd={onAnimationEnd}
     >
-      <span className="toast-icon" aria-hidden>
-        <Icon size={16} />
-      </span>
-      <span className="toast-message selectable">{item.message}</span>
-      {item.notificationId ? (
-        <button type="button" className="toast-action" disabled={opening} onClick={async () => {
-          if (opening) return;
-          setOpening(true);
-          try {
-            await openNotification(item.notificationId!);
-            // Superseded navigation leaves the report unread and the action available.
-            const report = useAppStore.getState().notifications.find((row) => row.id === item.notificationId);
-            if (!report || report.readAt) beginClose();
-          } catch {
-            showToast(t("notifications.actionFailed"), { variant: "error" });
-          } finally { setOpening(false); }
-        }}>{t("notifications.viewReport")}</button>
-      ) : null}
-      {item.actions?.map((action, index) => (
-        <button
-          key={`${action.label}-${index}`}
-          type="button"
-          className="toast-action"
-          disabled={opening}
-          onClick={async () => {
-            if (opening) return;
-            setOpening(true);
-            try {
-              await action.onClick();
-              beginClose();
-            } catch {
-              showToast(t("notifications.actionFailed"), { variant: "error" });
-            } finally {
-              setOpening(false);
-            }
-          }}
-        >
-          {action.label}
-        </button>
-      ))}
-      <TooltipButton
-        type="button"
-        className="toast-dismiss"
-        tooltip={t("toast.dismiss")}
-        ariaLabel={t("toast.dismiss")}
-        onClick={beginClose}
-      >
-        <IconClose size={13} />
-      </TooltipButton>
+      {hasActions ? (
+        <>
+          <div className="toast-head">
+            <span className="toast-icon" aria-hidden>
+              <Icon size={16} />
+            </span>
+            <span className="toast-message selectable">{item.message}</span>
+            {dismissButton}
+          </div>
+          <div className="toast-actions-row">
+            {item.actions!.map((action, index) => (
+              <button
+                key={`${action.label}-${index}`}
+                type="button"
+                className={index === 0 ? "toast-action-btn is-primary" : "toast-action-btn"}
+                disabled={opening}
+                onClick={async () => {
+                  if (opening) return;
+                  setOpening(true);
+                  try {
+                    await action.onClick();
+                    beginClose();
+                  } catch {
+                    showToast(t("notifications.actionFailed"), { variant: "error" });
+                  } finally {
+                    setOpening(false);
+                  }
+                }}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <span className="toast-icon" aria-hidden>
+            <Icon size={16} />
+          </span>
+          <span className="toast-message selectable">{item.message}</span>
+          {item.notificationId ? (
+            <button type="button" className="toast-action" disabled={opening} onClick={async () => {
+              if (opening) return;
+              setOpening(true);
+              try {
+                await openNotification(item.notificationId!);
+                // Superseded navigation leaves the report unread and the action available.
+                const report = useAppStore.getState().notifications.find((row) => row.id === item.notificationId);
+                if (!report || report.readAt) beginClose();
+              } catch {
+                showToast(t("notifications.actionFailed"), { variant: "error" });
+              } finally { setOpening(false); }
+            }}>{t("notifications.viewReport")}</button>
+          ) : null}
+          {dismissButton}
+        </>
+      )}
     </div>
   );
 }

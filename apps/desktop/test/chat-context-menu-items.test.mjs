@@ -177,11 +177,24 @@ test("an empty conversation disables copy instead of writing a blank clipboard",
 });
 
 
-test("assistant withdrawal is opt-in, carries disabled state and invokes the existing action", () => {
+test("assistant withdrawal is opt-in, keeps the assistant menu focused on withdraw, copy and optional follow-up", () => {
   const base = { t, conversation: "test", scrollRef: {current:null}, contentRef: {current:null}, actions, onReturnToLatest: noop };
   assert.equal(conversationMenuItems(base).some(item=>item.id === "withdraw-assistant-round"), false);
   let called = 0;
-  const item = conversationMenuItems({...base, withdrawRound:{disabled:false,onSelect:()=>called++}}).find(item=>item.id === "withdraw-assistant-round");
-  assert.equal(item.disabled,false); item.onSelect(); assert.equal(called,1);
-  assert.equal(conversationMenuItems({...base, withdrawRound:{disabled:true,onSelect:noop}})[0].disabled,true);
+  let followed = 0;
+  const assistantItems = conversationMenuItems({ ...base, withdrawRound: { disabled: false, onSelect: () => called++ } });
+  assert.deepEqual(ids(assistantItems), ["withdraw-assistant-round", "copy-conversation"]);
+  assert.equal(assistantItems[0].disabled, false);
+  assistantItems[0].onSelect();
+  assert.equal(called, 1);
+  assert.equal(conversationMenuItems({ ...base, withdrawRound: { disabled: true, onSelect: noop } })[0].disabled, true);
+
+  const workItems = conversationMenuItems({
+    ...base,
+    withdrawRound: { disabled: false, onSelect: noop },
+    followUpWork: { label: "补充", onSelect: () => followed++ },
+  });
+  assert.deepEqual(ids(workItems), ["withdraw-assistant-round", "copy-conversation", "follow-up-work"]);
+  workItems[2].onSelect();
+  assert.equal(followed, 1);
 });

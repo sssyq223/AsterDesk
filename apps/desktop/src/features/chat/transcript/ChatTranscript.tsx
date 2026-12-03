@@ -2,6 +2,7 @@ import { advanceTranscriptTurnLatch } from "../../../lib/transcript-live-turn";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
+import { createAssistantFollowUpPrefill } from "../../../lib/assistant-work-overview";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
@@ -453,6 +454,10 @@ function TranscriptBody({
     copy the whole thread.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const workPill = assistant
+      ? (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-assistant-work-followup]")
+      : null;
+    const workTitle = workPill?.dataset.assistantWorkTitle?.trim();
     openTranscriptMenu(event, {
       label: t("chat.conversationMenu"),
       items: conversationMenuItems({
@@ -467,6 +472,17 @@ function TranscriptBody({
         withdrawRound: assistant ? {
           disabled: transcriptRunning || readingWindow || !messages.some((message) => message.role === "user"),
           onSelect: withdrawal.request,
+        } : undefined,
+        followUpWork: assistant && sessionId && workTitle ? {
+          label: t("sessionCollaboration.followUpWork"),
+          onSelect: () => {
+            useAppStore.setState({
+              composerPrefill: createAssistantFollowUpPrefill(
+                sessionId,
+                t("sessionCollaboration.followUpDraft", { name: workTitle }),
+              ),
+            });
+          },
         } : undefined,
         onReturnToLatest: () => {
           onReturnToLatest?.();

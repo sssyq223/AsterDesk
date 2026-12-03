@@ -151,12 +151,13 @@ test("work pills expose inline stop while active, live permission wait highlight
 
   const returned = h.render(summary("completed"), false, liveSession);
   assert.match(returned, /data-state="returned"/);
-  assert.match(returned, />补充</);
+  assert.match(returned, /data-assistant-work-followup="1"/);
+  assert.doesNotMatch(returned, />补充</);
   assert.doesNotMatch(returned, />停止</);
 
-  // Deleted worker sessions never expose stop or follow-up actions.
+  // Deleted worker sessions never expose stop or follow-up hooks.
   const deletedReturned = h.render(summary("completed"), false, []);
-  assert.doesNotMatch(deletedReturned, />补充</);
+  assert.doesNotMatch(deletedReturned, /data-assistant-work-followup="1"/);
   assert.doesNotMatch(deletedReturned, />停止</);
 
   // Live running worker never degrades to "状态暂不可用" on a transient slow read (>5s),

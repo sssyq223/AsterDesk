@@ -571,6 +571,85 @@
 .toast-action:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
 .toast-action:disabled { opacity: 0.6; cursor: wait; }
 
+.toast.has-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 12px;
+}
+
+.toast.warning.has-actions {
+  border-color: color-mix(in srgb, var(--ds-warning) 36%, var(--ds-border-subtle));
+}
+
+.toast-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+}
+
+.toast-head > .toast-message {
+  flex: 1;
+}
+
+.toast-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-left: 25px;
+}
+
+.toast-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.toast-action-btn:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.toast-action-btn.is-primary {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.toast.warning .toast-action-btn.is-primary {
+  background: color-mix(in srgb, var(--ds-warning) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ds-warning) 38%, transparent);
+  color: var(--ds-warning);
+}
+
+.toast.warning .toast-action-btn.is-primary:hover {
+  background: color-mix(in srgb, var(--ds-warning) 24%, transparent);
+}
+
+.toast-action-btn:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.toast-action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .toast-dismiss {
   display: inline-flex;
   flex: 0 0 auto;
