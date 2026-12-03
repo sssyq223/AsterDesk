@@ -97,6 +97,7 @@ export function buildAssistantWorkOverview(input: {
   pendingPermissions?: Readonly<Record<string, ReadonlyArray<unknown>>>;
   summaries?: Readonly<Record<string, SessionCollaborationSummary | undefined>>;
   maxItems?: number;
+  includeDeleted?: boolean;
 }): AssistantWorkOverviewSummary {
   const {
     messages,
@@ -105,6 +106,7 @@ export function buildAssistantWorkOverview(input: {
     pendingPermissions,
     summaries,
     maxItems = 12,
+    includeDeleted = false,
   } = input;
   if (!messages?.length) {
     return { items: [], waitingPermission: 0, running: 0, active: 0, total: 0 };
@@ -122,6 +124,7 @@ export function buildAssistantWorkOverview(input: {
     seenSessions.add(link.sessionId);
 
     const session = sessionMap.get(link.sessionId);
+    if (!session && !includeDeleted) continue;
     const summary = summaries?.[link.messageId];
     const receiptState: AssistantWorkOverviewState = summary
       ? (assistantWorkState(summary, link.messageId) as AssistantWorkOverviewState)

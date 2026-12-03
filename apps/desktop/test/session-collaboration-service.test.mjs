@@ -383,7 +383,11 @@ test("spawn forwards optional projectPath while send rejects non-empty projectPa
 
   const emptyHost = spawnHost();
   await invokeSpawn(spawnService(emptyHost), { task: "Scratch task", projectPath: "" });
-  assert.equal("projectPath" in methodCalls(emptyHost, "session.collaboration.spawn")[0].params, false);
+  assert.equal(methodCalls(emptyHost, "session.collaboration.spawn")[0].params.projectPath, "");
+
+  const omittedHost = spawnHost();
+  await invokeSpawn(spawnService(omittedHost), { task: "Scratch task" });
+  assert.equal("projectPath" in methodCalls(omittedHost, "session.collaboration.spawn")[0].params, false);
 
   await assert.rejects(
     spawnService(spawnHost()).invoke({

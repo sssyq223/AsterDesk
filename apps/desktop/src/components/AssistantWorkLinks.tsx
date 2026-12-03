@@ -49,22 +49,27 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
         terminal = ["paused", "failed", "cancelled", "interrupted"].includes(state);
       },
       onUnavailable: () => {
-        // Stop polling unavailable/deleted receipts instead of hammering the Host every 4s.
-        unavailable = true;
+        // Stop polling permanently only for deleted/missing sessions; keep live
+        // sessions polling so transient slow reads (>5s) recover automatically.
+        const stillExists = Boolean(
+          useAppStore.getState?.().sessions?.some(item => item.id === link.sessionId),
+        );
+        if (!stillExists) unavailable = true;
         setFailedRead(true);
       },
     });
   }, [link.messageId, link.sessionId, retryNonce]);
   const session = useAppStore(state => state.sessions.find(item => item.id === link.sessionId));
   const owner = useAppStore(state => state.activeSessionId);
+  const isRunning = useAppStore(state => Boolean(state.runningSessions?.[link.sessionId]));
   const hasPendingPermission = useAppStore(state => Boolean(state.pendingPermissions?.[link.sessionId]?.length));
   const state = failedRead
-    ? "unavailable"
+    ? (hasPendingPermission ? "waiting_permission" : isRunning ? "running" : "unavailable")
     : summary === undefined
-      ? (hasPendingPermission ? "waiting_permission" : "loading")
+      ? (hasPendingPermission ? "waiting_permission" : isRunning ? "running" : "loading")
       : resolveAssistantWorkLiveState(
           assistantWorkState(summary, link.messageId) as AssistantWorkOverviewState,
-          { hasReceipt: true, hasPendingPermission },
+          { hasReceipt: true, isRunning, hasPendingPermission },
         );
   const active = state === "loading" || state === "queued" || state === "running" || state === "retrying";
   const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);

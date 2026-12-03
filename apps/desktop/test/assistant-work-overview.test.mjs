@@ -26,6 +26,7 @@ function dispatchMsg(messageId, sessionId, title, action = "spawn") {
 
 test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals then running, and preserves settled receipts", () => {
   const messages = [
+    dispatchMsg("m-deleted", "w-deleted", "Old deleted session"),
     dispatchMsg("m-old-a", "w-a", "Old task on A"),
     dispatchMsg("m-settled", "w-settled", "Completed check"),
     dispatchMsg("m-running", "w-run", "Active review"),
@@ -64,8 +65,10 @@ test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals 
       ["w-settled", "m-settled", "returned", "AsterDesk"],
     ],
   );
-  // Settled durable receipts are never overridden by stale pending permission hints.
+  // Settled durable receipts are never overridden by stale pending permission hints,
+  // and deleted historical worker sessions are excluded by default.
   assert.equal(result.items[3].state, "returned");
+  assert.equal(result.items.some((item) => item.sessionId === "w-deleted"), false);
 });
 
 test("createAssistantFollowUpPrefill appends non-destructively to the assistant composer", () => {

@@ -26,26 +26,31 @@ const summary = (status, extra = {}) => ({sessionId:"worker",status,result:{mess
 async function harness(locale = "zh-CN") {
   const i18n = createInstance();
   await i18n.init({lng:locale,resources:{[locale]:{translation:catalogs[locale]}}});
-  let stateValues, index, effect, options, storeSessions = [], storePendingPermissions = {};
+  let stateValues, index, effect, options, storeSessions = [], storePendingPermissions = {}, storeRunningSessions = {};
   const reads = [];
   const exports = {};
+  const useAppStore = Object.assign(
+    selector => selector({activeSessionId:"owner",sessions:storeSessions,runningSessions:storeRunningSessions,pendingPermissions:storePendingPermissions,pendingAsks:{worker:[{requestId:"unrelated-question"}]}}),
+    { getState: () => ({ sessions: storeSessions, runningSessions: storeRunningSessions, pendingPermissions: storePendingPermissions }) },
+  );
   const modules = {
     react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effect = fn; }},
     "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": workOverview,
     "../lib/api": {api:{getSessionCollaboration: (...args) => { reads.push(args); }}},
-    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:storeSessions,pendingPermissions:storePendingPermissions,pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
+    "../stores/app-store": {useAppStore},
     "../features/sessions/session-collaboration-reader": {observeSessionCollaboration: value => { options = value; return () => {}; }},
     "./ManualContinuationAction": {ManualContinuationAction: ({request}) => React.createElement("span",{"data-handback":request.originalMessageId,"data-original-turn":request.originalTurnId ?? "none"})},
     "./assistant-work-links.css": {},
   };
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
-    render(value, failedRead = false, sessions = [], pendingPermissions = {}) {
+    render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}) {
       stateValues = [value,failedRead,false,"",0,false]; index = 0;
       storeSessions = sessions;
       storePendingPermissions = pendingPermissions;
+      storeRunningSessions = runningSessions;
       return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
     },
     observe() { effect(); return options; },
@@ -153,4 +158,15 @@ test("work pills expose inline stop while active, live permission wait highlight
   const deletedReturned = h.render(summary("completed"), false, []);
   assert.doesNotMatch(deletedReturned, />补充</);
   assert.doesNotMatch(deletedReturned, />停止</);
+
+  // Live running worker never degrades to "状态暂不可用" on a transient slow read (>5s),
+  // and keeps polling alive so it recovers automatically.
+  const transientWhileRunning = h.render(summary("running"), true, liveSession, {}, { worker: true });
+  assert.match(transientWhileRunning, /data-state="running"/);
+  assert.match(transientWhileRunning, /进行中/);
+  assert.match(transientWhileRunning, />停止</);
+  assert.doesNotMatch(transientWhileRunning, /状态暂不可用/);
+  const liveObserver = h.observe();
+  liveObserver.onUnavailable();
+  assert.equal(liveObserver.isVisible(), true);
 });

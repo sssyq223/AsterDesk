@@ -83,7 +83,7 @@ function createActions(runtime) {
     if (args.memoryEnabled !== undefined && typeof args.memoryEnabled !== "boolean") throw taskError("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
     const task = text(args.task, "task", 65_536);
     const title = optionalText(args.title, "title", 80);
-    const projectPath = optionalText(args.projectPath, "projectPath", 4096);
+    const projectPath = args.projectPath === "" ? "" : optionalText(args.projectPath, "projectPath", 4096);
     const options = deliveryOptions(args);
     await runtime.ensureOperation(PREFIX + "spawn", { signal: ctx.signal });
     const requested = optionalText(args.model, "model", 512);
@@ -92,7 +92,7 @@ function createActions(runtime) {
       task,
       ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       ...(title ? { title } : {}),
-      ...(projectPath ? { projectPath } : {}),
+      ...(projectPath !== undefined ? { projectPath } : {}),
       ...(selected.model ? { modelKey: selected.model.key } : {}),
       ...options,
       notifyOnCompletion: options.notifyOnCompletion ?? false,
