@@ -468,6 +468,15 @@
   /* 2px below the section label, matching every label-to-content pair. */
   padding: 2px 2px 0;
 }
+
+/* The collapse animation drives this body to `height: 0`. `visible` above keeps
+   the pinned rows in the sidebar's own flow, but it also lets the rows paint
+   outside that zero box, so a collapsed Pinned block kept drawing over the
+   headings and rows of the next section. `clip` only takes effect while the
+   block is folding away; the settled open state still paints nothing. */
+.sidebar-session-group-body.pinned[data-collapsed="true"] {
+  overflow: clip;
+}
 .thread-item-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
 
 /* Keep the complete session list scrollable without showing a scrollbar thumb. */
