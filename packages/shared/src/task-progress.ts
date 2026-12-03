@@ -1,4 +1,16 @@
 import type { UiMessage } from "./types/messages.js";
+import type { PluginSummary } from "./types/plugins.js";
+import { isActiveInProject } from "./activation.js";
+
+export const TASK_PROGRESS_PLUGIN_ID = "pi.task-progress";
+/** Only the application-shipped capability can enable the host-owned tool. */
+export function isTaskProgressEnabled(
+  plugins: readonly Pick<PluginSummary, "id" | "enabled" | "bundled" | "source" | "scope">[],
+  projectPath?: string | null,
+): boolean {
+  return plugins.some(plugin => plugin.id === TASK_PROGRESS_PLUGIN_ID &&
+    plugin.bundled === true && plugin.source === "builtin" && isActiveInProject(plugin, projectPath));
+}
 
 export const TASK_PROGRESS_TOOL_NAME = "UpdateProgress";
 export type TaskProgressStepStatus = "pending" | "in_progress" | "completed" | "blocked";

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "pi.task-progress",
+  "name": "Task Progress",
+  "version": "1.0.0",
+  "description": "Optional task milestones, recovery guidance and progress cards for Agent mode.",
+  "i18n": {
+    "en": {
+      "name": "Task Progress",
+      "description": "Optional task milestones, recovery guidance and progress cards for Agent mode."
+    },
+    "zh-CN": {
+      "name": "任务进度",
+      "description": "按需启用 Agent 模式的任务里程碑、恢复提示与进度卡片。"
+    }
+  },
+  "author": "AsterDesk",
+  "main": "main.js",
+  "enabledByDefault": true,
+  "permissions": [],
+  "engines": { "piDesktop": ">=0.17.1" }
+}

@@ -36,6 +36,7 @@ import { registerSpeechIpc } from "./speech-ipc";
 import type { IpcRegistrar } from "./types";
 import type { createAssistantController } from "../services/assistant-controller";
 import type { createTraySessions } from "../tray-sessions";
+import { readTaskProgressActivation } from "../task-progress-plugin";
 
 export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
@@ -417,6 +418,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     rememberPluginScopes,
     sendToRenderer,
     logger,
+    refreshTaskProgress: async () => {
+      const host = getHost();
+      const sidecar = getSidecar();
+      if (!host || !sidecar) return;
+      await sidecar.call("agent.setTaskProgressEnabled", await readTaskProgressActivation(host));
+    },
   });
 
 

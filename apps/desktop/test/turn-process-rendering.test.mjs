@@ -10,6 +10,9 @@ import { I18nextProvider } from "react-i18next";
 import { createServer } from "vite";
 import ts from "typescript";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+
+import { useAppStore } from "../src/stores/app-store.ts";
+useAppStore.setState({ plugins: [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }] });
 const { zhCN } = await import("../../../packages/i18n/src/locales/zh-CN/index.ts");
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -556,6 +559,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
     assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
+    useAppStore.setState({ plugins: [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }] });
     const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
     const freshTask = {
       kind: "task_progress", version: 1, taskId: "task-live", title: "Repair feature",

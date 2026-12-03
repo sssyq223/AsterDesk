@@ -21,7 +21,7 @@ import type {
   ContextCompactionMark,
   UiMessage,
 } from "@asterdesk/shared";
-import { formatCompactTokenCount } from "@asterdesk/shared";
+import { formatCompactTokenCount, isTaskProgressEnabled } from "@asterdesk/shared";
 import {
   assistantTurnContent,
   assistantTurnMessages,
@@ -518,6 +518,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode),
   );
   const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const progressEnabled = useAppStore(state => isTaskProgressEnabled(state.plugins, state.workspace?.path));
   const groupProcess = shouldGroupTurnProcess(thinkingDisplayMode);
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
@@ -526,7 +527,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const taskProgressMessages = useMemo(() => entry.parts.flatMap(part =>
     part.kind === "activity" ? part.items.map(item => item.message) : [],
   ), [entry.parts]);
-  const hasTaskProgressHistory = terminalProgressHistory(taskProgressMessages, currentProgressTaskId).length > 0;
+  const hasTaskProgressHistory = progressEnabled && terminalProgressHistory(taskProgressMessages, currentProgressTaskId).length > 0;
   const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
@@ -657,7 +658,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           </>
         ) : groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current) ? (
           <>
-            <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
+            <TurnProcess processParts={process} turnParts={progressEnabled ? entry.parts : displayParts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
               requestId={entry.requestId} startedAt={entry.startedAt}
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}

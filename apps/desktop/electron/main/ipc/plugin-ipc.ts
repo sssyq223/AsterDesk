@@ -1,5 +1,5 @@
 import { dialog } from "electron";
-import { IPC, type ActivationScope } from "@asterdesk/shared";
+import { IPC, TASK_PROGRESS_PLUGIN_ID, type ActivationScope } from "@asterdesk/shared";
 import { isTemplateName, scaffold } from "@asterdesk/plugin-devkit";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { BrowserHost } from "../browser-host";
@@ -25,6 +25,7 @@ export type PluginIpcDependencies = {
   rememberPluginScopes: (list: any[]) => void;
   sendToRenderer: (channel: string, payload?: unknown) => void;
   logger: Pick<Logger, "app">;
+  refreshTaskProgress?: () => Promise<void>;
 };
 
 /** Register plugin lifecycle, settings and installation channels. */
@@ -39,6 +40,7 @@ export function registerPluginIpc({
   rememberPluginScopes,
   sendToRenderer,
   logger,
+  refreshTaskProgress,
 }: PluginIpcDependencies): void {
   let host: HostProcess | null = null;
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
@@ -332,6 +334,7 @@ export function registerPluginIpc({
       });
       if (res.plugin.source === "dev") plugins.watchDevPlugin(id);
     }
+    if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     logger.app("plugin", "info", "plugin enabled", { pluginId: id });
     sendToRenderer(IPC.event.pluginChanged,{ reason: "enable", pluginId: id });
     return res;
@@ -344,6 +347,7 @@ export function registerPluginIpc({
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin disabled", { pluginId: id });
     const res = await host.call("plugins.disable", { id });
+    if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "disable", pluginId: id });
     return res;
   });
@@ -354,6 +358,7 @@ export function registerPluginIpc({
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
     const res = await host.call("plugins.uninstall", { id });
+    if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });
     return res;
   });
@@ -382,6 +387,7 @@ export function registerPluginIpc({
         pluginId: payload.id,
         data: { mode: payload.scope?.mode, projects: payload.scope?.projects?.length ?? 0 },
       });
+      if (payload.id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scope", pluginId: payload.id });
       return res;
     },

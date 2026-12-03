@@ -18,6 +18,7 @@ type Worker = {
   cancellation: number;
   lastUsed: number;
   closing?: Promise<void>;
+  taskProgressActivation?: Record<string, unknown>;
 };
 const NATIVE_PREFIX = "native-pi:";
 const START_METHODS = new Set(["agent.prompt", "agent.continue", "agent.executeApprovedPlan", "agent.compact"]);
@@ -36,6 +37,7 @@ export class SessionSidecarPool {
   private roots = new Map<string, string | undefined>();
   private auth = new Map<string, ReadonlyArray<{ providerId: string }>>();
   private configuration: Record<string, unknown> = {};
+  private taskProgressActivation?: Record<string, unknown>;
   private host?: SidecarHostLink;
   private unsubscribeHostExit?: () => void;
   private disposed = false;
@@ -122,6 +124,34 @@ export class SessionSidecarPool {
     return !this.disposed && this.workers.get(key) === worker;
   }
 
+  private async applyTaskProgressActivation(key: string | null, worker: Worker): Promise<void> {
+    let activation = this.taskProgressActivation;
+    while (activation && this.current(key, worker) && worker.taskProgressActivation !== activation) {
+      await worker.transport.call("agent.setTaskProgressEnabled", activation);
+      worker.taskProgressActivation = activation;
+      activation = this.taskProgressActivation;
+    }
+  }
+
+  private rehydrateWorker(key: string | null, worker: Worker, apply: () => Promise<unknown>): Promise<unknown> {
+    // Reserve before awaiting initialization or an in-flight idle release.
+    worker.pending++;
+    worker.lastUsed = Date.now();
+    const closing = worker.closing;
+    worker.ready = worker.ready.then(async () => {
+      await closing;
+      if (this.current(key, worker)) return apply();
+    }).catch(async (error: unknown) => {
+      if (this.current(key, worker)) {
+        this.workers.delete(key);
+        for (const handler of this.exitHandlers) handler({ sessionId: key, code: null, signal: null, intentional: false });
+      }
+      await worker.transport.dispose();
+      throw error;
+    });
+    return worker.ready.finally(() => { worker.pending--; worker.lastUsed = Date.now(); });
+  }
+
   private createWorker(key: string | null): Worker {
     if (this.disposed) throw new Error("agent sidecar pool disposed");
     const transport = new AgentSidecar({ ...this.options, sessionId: key });
@@ -154,6 +184,7 @@ export class SessionSidecarPool {
       // Native IDs are discovered from canonical JSONL, never copied to Host DB.
       // Each native worker needs its own discovery index before opening an ID.
       if (key?.startsWith(NATIVE_PREFIX)) await transport.call("native.session.list");
+      await this.applyTaskProgressActivation(key, worker);
     }).catch(async (error: unknown) => {
       if (this.current(key, worker)) {
         this.workers.delete(key);
@@ -175,28 +206,18 @@ export class SessionSidecarPool {
         await this.createWorker(null).ready;
       } else {
         const configuration = this.configuration;
-        await Promise.all([...this.workers].map(([key, worker]) => {
-          // Configuration is rehydration work too: reserve before any await.
-          worker.pending++;
-          worker.lastUsed = Date.now();
-          const closing = worker.closing;
-          worker.ready = worker.ready.then(async () => {
-            await closing;
-            if (this.current(key, worker)) return worker.transport.call(method, configuration);
-          }).catch(async (error: unknown) => {
-            if (this.current(key, worker)) {
-              this.workers.delete(key);
-              for (const handler of this.exitHandlers) handler({ sessionId: key, code: null, signal: null, intentional: false });
-            }
-            await worker.transport.dispose();
-            throw error;
-          });
-          return worker.ready.finally(() => { worker.pending--; worker.lastUsed = Date.now(); });
-        }));
+        await Promise.all([...this.workers].map(([key, worker]) =>
+          this.rehydrateWorker(key, worker, () => worker.transport.call(method, configuration))));
       }
       return { ok: true, mode: "host-proxy" } as T;
     }
     const input = record(params);
+    if (method === "agent.setTaskProgressEnabled" && input.sessionId === undefined) {
+      this.taskProgressActivation = { ...input };
+      await Promise.all([...this.workers].map(([key, worker]) =>
+        this.rehydrateWorker(key, worker, () => this.applyTaskProgressActivation(key, worker))));
+      return { ok: true } as T;
+    }
     const key = typeof input.sessionId === "string" && input.sessionId
       ? input.sessionId
       : method.startsWith("native.session.") && typeof input.id === "string" && input.id
@@ -246,7 +267,12 @@ export class SessionSidecarPool {
     const cancellation = owned.cancellation;
     owned.pending++;
     try {
-      await owned.ready;
+      // Settings can extend readiness while initialization is still pending.
+      let ready: Promise<unknown>;
+      do {
+        ready = owned.ready;
+        await ready;
+      } while (ready !== owned.ready);
       if (!this.current(key, owned)) throw new Error("agent sidecar is unavailable");
       if (START_METHODS.has(method) && (owned.closing || cancellation !== owned.cancellation)) {
         throw new Error("agent request cancelled before dispatch");
@@ -292,6 +318,7 @@ export class SessionSidecarPool {
     this.bindings.clear();
     this.roots.clear();
     this.auth.clear();
+    this.taskProgressActivation = undefined;
     this.disposal = Promise.all(workers.map((worker) => worker.transport.dispose())).then(() => undefined);
     return this.disposal;
   }

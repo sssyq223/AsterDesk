@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UiMessage } from "./types/messages.js";
-import { applyTaskProgressUpdate, latestTaskProgress, parseTaskProgressSnapshot, parseTaskProgressSnapshots, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
+import { applyTaskProgressUpdate, isTaskProgressEnabled, latestTaskProgress, parseTaskProgressSnapshot, parseTaskProgressSnapshots, TASK_PROGRESS_PLUGIN_ID, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
 
 const context = { taskId: "task-1", updatedAt: "2026-11-29T08:00:00.000Z" };
 const steps = [
@@ -13,6 +13,20 @@ function result(snapshot: TaskProgressSnapshot, overrides: Partial<UiMessage> = 
     toolCallId: "call-1", toolName: TASK_PROGRESS_TOOL_NAME, toolStatus: "success", toolResult: { content: [{ type: "text", text: JSON.stringify(snapshot) }], details: snapshot }, ...overrides };
 }
 describe("task progress contract", () => {
+  it("grants the capability only to an enabled bundled builtin in the selected scope", () => {
+    const plugin = { id: TASK_PROGRESS_PLUGIN_ID, enabled: true, bundled: true, source: "builtin" as const };
+    expect(isTaskProgressEnabled([])).toBe(false);
+    expect(isTaskProgressEnabled([plugin])).toBe(true);
+    expect(isTaskProgressEnabled([{ ...plugin, enabled: false }])).toBe(false);
+    expect(isTaskProgressEnabled([{ ...plugin, bundled: false }])).toBe(false);
+    for (const source of ["installed", "dev"] as const) {
+      expect(isTaskProgressEnabled([{ ...plugin, source }])).toBe(false);
+    }
+    const scoped = { ...plugin, scope: { mode: "projects" as const, projects: ["D:/work"] } };
+    expect(isTaskProgressEnabled([scoped], "d:/WORK/package")).toBe(true);
+    expect(isTaskProgressEnabled([scoped], "D:/work-other")).toBe(false);
+    expect(isTaskProgressEnabled([scoped])).toBe(false);
+  });
   it("creates, updates, reloads and resumes the same task before completing", () => {
     const initial = start();
     const interrupted = applyTaskProgressUpdate(initial, { status: "blocked", reason: "Missing test dependency", steps: [

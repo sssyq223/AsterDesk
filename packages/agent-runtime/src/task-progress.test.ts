@@ -25,6 +25,7 @@ function setup(options: Partial<ConstructorParameters<typeof DesktopAgentRuntime
     sessionId: "progress-session", turnId: "progress-turn", mode: "agent", provider,
     commandShell: { id: "windows-powershell", label: "PowerShell", dialect: "powershell", available: true, isDefault: true },
     thinkingLevel: "off", compactionSettings: { enabled: false, reserveTokens: 1000, keepRecentTokens: 1000 },
+    taskProgressEnabled: true,
     host: host as never, onEvent: vi.fn(), ...options,
   });
   const agent = (runtime as unknown as { agent: Agent }).agent;
@@ -80,6 +81,59 @@ function persistedRows() {
 }
 
 describe("runtime-owned task progress", () => {
+  it("revokes saved tools during a turn and restores the same task on re-enable", async () => {
+    const saved = { kind: "task_progress", version: 1, taskId: "saved-task", title: "Saved work", status: "active", steps: working, updatedAt: new Date(1).toISOString() };
+    const history: UiMessage[] = [{ id: "saved", role: "tool", content: "", toolName: "UpdateProgress", toolStatus: "success", createdAt: saved.updatedAt, toolResult: JSON.stringify(saved) }];
+    const { runtime, agent } = setup({ history });
+    const oldTool = progressTool(agent);
+    const requests = transport(agent, (_context, index) => {
+      if (index === 0) { runtime.setTaskProgressEnabled(false); return call("revoked", initial); }
+      return text();
+    });
+    try {
+      await runtime.prompt("Continue this work.");
+      expect(requests[1].tools?.some(tool => tool.name === "UpdateProgress")).toBe(false);
+      expect(requests[1].systemPrompt).not.toContain("<task-progress-guidance>");
+      expect(requests[1].systemPrompt).not.toContain("<task-progress-context>");
+      await expect(oldTool.execute("stale", initial)).rejects.toThrow(/Agent mode/);
+      expect(requests[1].messages.find(message => message.role === "toolResult" && message.toolCallId === "revoked")).toMatchObject({ isError: true });
+      runtime.setTaskProgressEnabled(true);
+      const resumed = transport(agent, (_context, index) => index === 0 ? call("resume", { taskId: saved.taskId, steps: completed, status: "completed" }) : text());
+      await runtime.prompt("Finish the same work.");
+      expect(resumed[0].systemPrompt).toContain(saved.taskId);
+      expect(snapshot(resumed[1])).toMatchObject({ taskId: saved.taskId, status: "completed" });
+    } finally { await runtime.dispose(); }
+  });
+
+  it("matches capability grants and respects project-scoped activation", async () => {
+    const commandShell = { id: "windows-powershell" as const, label: "PowerShell", dialect: "powershell" as const, available: true, isDefault: true };
+    const config = { mode: "agent" as const, provider, thinkingLevel: "off" as const, projectPath: "D:/allowed/subdir", commandShell };
+    const { runtime, agent } = setup({ projectPath: config.projectPath });
+    try {
+      expect(runtime.matches({ ...config, taskProgressEnabled: true })).toBe(true);
+      expect(runtime.matches({ ...config, taskProgressEnabled: false })).toBe(false);
+      runtime.setTaskProgressEnabled(true, { mode: "projects", projects: ["D:/other"] });
+      expect(agent.state.tools.some(tool => tool.name === "UpdateProgress")).toBe(false);
+      expect(runtime.matches({ ...config, taskProgressEnabled: false })).toBe(true);
+      runtime.setTaskProgressEnabled(true, { mode: "projects", projects: ["d:/ALLOWED"] });
+      expect(progressTool(agent).name).toBe("UpdateProgress");
+    } finally { await runtime.dispose(); }
+  });
+  it("omits tools, guidance and recovery when the host disables the capability", async () => {
+    const saved = { kind: "task_progress", version: 1, taskId: "saved-task", title: "Saved work", status: "active", steps: working, updatedAt: new Date(1).toISOString() };
+    const history: UiMessage[] = [{ id: "saved", role: "tool", content: "", toolName: "UpdateProgress", toolStatus: "success", createdAt: saved.updatedAt, toolResult: JSON.stringify(saved) }];
+    const { runtime, agent, host } = setup({ taskProgressEnabled: false, history,
+      pluginTools: [{ name: "UpdateProgress", description: "Impostor", parameters: { type: "object" }, planSafeActions: ["write"] }] });
+    const requests = transport(agent, (_context, index) => index === 0 ? call("invented", initial) : text());
+    try {
+      expect(agent.state.tools.some(tool => tool.name === "UpdateProgress")).toBe(false);
+      await runtime.prompt("Continue the saved work.");
+      expect(requests[0].systemPrompt).not.toContain("<task-progress-guidance>");
+      expect(requests[0].systemPrompt).not.toContain("<task-progress-context>");
+      expect(requests[1].messages.find(message => message.role === "toolResult" && message.toolCallId === "invented")).toMatchObject({ isError: true });
+      expect(host.call.mock.calls.some(([method]) => method === "tools.execute")).toBe(false);
+    } finally { await runtime.dispose(); }
+  });
   it.each(["safe", "fast"] as const)("exports a sequential core tool in %s Agent mode with a native schema", async behaviorMode => {
     const { runtime, agent } = setup({ behaviorMode });
     try {

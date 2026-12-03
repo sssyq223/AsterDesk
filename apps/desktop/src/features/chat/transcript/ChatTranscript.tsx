@@ -5,7 +5,7 @@ import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalD
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
-import { latestTaskProgress } from "@asterdesk/shared";
+import { isTaskProgressEnabled, latestTaskProgress } from "@asterdesk/shared";
 import "./assistant-conversation.css";
 import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
@@ -99,6 +99,7 @@ export const ChatTranscript = memo(function ChatTranscript(
   // The transcript may show a historical page; use the complete session projection
   // so older task cards stay hidden even when the newest receipt is off-page.
   const latestProgressTaskId = useAppStore((state) => {
+    if (!isTaskProgressEnabled(state.plugins, state.workspace?.path)) return undefined;
     if (!props.sessionId) return latestTaskProgress(props.messages)?.taskId;
     const sessionMessages = state.activeSessionId === props.sessionId
       ? state.messages

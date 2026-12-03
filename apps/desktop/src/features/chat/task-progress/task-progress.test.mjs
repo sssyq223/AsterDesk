@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const desktop = fileURLToPath(new URL("../../../../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
+const progressPlugin = { id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } };
 const initial = () => applyTaskProgressUpdate(null, {
   title: "Repair ownership", steps: [
     { id: "inspect", label: "Inspect ownership", status: "in_progress" },
@@ -120,6 +121,7 @@ test("real composer feature: hover, focus, lifecycle, history and mobile layout"
   writeFileSync(store, `import { create } from ${modulePath(require.resolve("zustand"))};
 export const useAppStore = create(() => ({messages:[],activeSessionId:'a',sessions:[{id:'a'},{id:'b'}],
   runningSessions:{},latestTurnResults:{},pendingPermissions:{},pendingAsks:{},pendingPlans:{},pluginViews:[],workspace:{path:'D:/fixture'},
+  plugins:[${JSON.stringify(progressPlugin)}],pendingForkSessionIds:{},settings:{thinkingDisplayMode:'compact'},renderTurns:false,
   openWorkPanelTabForSession(){},openFileInWorkPanel(){},showToast(){}}));`);
   writeFileSync(api, "export const api = new Proxy({}, {get(){return () => Promise.reject(Error('Live API forbidden in component test'));}});");
   writeFileSync(entry, `
@@ -132,6 +134,7 @@ import { en, zhCN } from ${modulePath(join(desktop, "../../packages/i18n/src/ind
 import { ComposerProgressRow } from ${modulePath(join(desktop, "src/features/chat/task-progress/ComposerProgressRow.tsx"))};
 import { TaskProgressHistory } from ${modulePath(join(desktop, "src/features/chat/task-progress/TaskProgressHistory.tsx"))};
 import { buildTranscriptEntries } from ${modulePath(join(desktop, "src/lib/assistant-turns.ts"))};
+import { AssistantTurn } from ${modulePath(join(desktop, "src/features/chat/transcript/AssistantTurn.tsx"))};
 import { latestTaskProgress } from ${modulePath(join(desktop, "../../packages/shared/src/task-progress.ts"))};
 import { ComposerChangesSummary } from ${modulePath(join(desktop, "src/features/chat/composer/ComposerChangesSummary.tsx"))};
 import { useAppStore } from ${modulePath(store)};
@@ -162,9 +165,12 @@ const escape = () => dispatch(document,new KeyboardEvent('keydown',{key:'Escape'
 const open = () => q('.task-progress-trigger')?.getAttribute('aria-expanded') === 'true';
 function Fixture() {
   const messages = useAppStore(state=>state.messages);
+  const renderTurns = useAppStore(state=>state.renderTurns);
   const turns = buildTranscriptEntries(messages).entries.filter(entry=>entry.kind === 'assistant-turn');
   const currentTaskId = latestTaskProgress(messages)?.taskId;
-  return <><div className="transcript">{turns.map(entry=><TaskProgressHistory key={entry.id} parts={entry.parts} currentTaskId={currentTaskId}/>)}</div><div className="composer-stack">
+  return <><div className="transcript">{turns.map(entry=>renderTurns
+    ? <AssistantTurn key={entry.id} entry={entry} isActive={false} currentProgressTaskId={currentTaskId}/>
+    : <TaskProgressHistory key={entry.id} parts={entry.parts} currentTaskId={currentTaskId}/>)}</div><div className="composer-stack">
     <div className="composer-queued-prompts" id="queue-style-reference" aria-hidden="true"/>
     <ComposerProgressRow changes={<ComposerChangesSummary compact/>}/>
     <textarea id="input" aria-label="Draft" defaultValue="Keep this draft"/>
@@ -514,6 +520,12 @@ function Fixture() {
   const cancelled = {...next,status:'cancelled',reason:'Requested scope changed'};
   update({messages:[receipt(cancelled)]});
   check(!q('.task-progress-card') && q('.task-progress-history').textContent.includes('Cancelled') && q('.task-progress-history').textContent.includes(cancelled.reason), 'cancellation hides live progress and retains a truthful historical reason');
+  const trustedPlugin = useAppStore.getState().plugins[0];
+  const terminalReceipts = useAppStore.getState().messages;
+  update({plugins:[{...trustedPlugin,enabled:false}]});
+  check(!q('.task-progress-history') && useAppStore.getState().messages === terminalReceipts, 'standalone terminal history hides on disable without changing persisted receipts');
+  update({plugins:[trustedPlugin]});
+  check(q('.task-progress-history')?.textContent.includes(cancelled.reason) && useAppStore.getState().messages === terminalReceipts, 'standalone terminal history returns from the same receipts on enable');
   await i18n.changeLanguage('zh-CN');
   flushSync(()=>app.render(<I18nextProvider i18n={i18n}><Fixture/></I18nextProvider>));
   check(q('.task-progress-history').textContent.includes('已取消'), 'Chinese task history uses the shipped translation catalog');
@@ -522,6 +534,53 @@ function Fixture() {
   check(document.querySelectorAll('.task-progress-history').length === 0, 'starting a new task hides terminal cards from earlier assistant turns');
   update({messages:[receipt(next)],runningSessions:{b:false}});
   check(q('.task-progress-trigger').getAttribute('aria-label').includes('已中断'), 'Chinese active card preserves localized lifecycle semantics in its accessible name');
+  await i18n.changeLanguage('en');
+  update({activeSessionId:'a',sessions:[{id:'a'}],workspace:{path:'D:/fixture'},messages:[receipt(next),edit],runningSessions:{a:true}});
+  const activeReceipts = useAppStore.getState().messages;
+  const activeSnapshot = JSON.stringify(activeReceipts);
+  for (const plugins of [
+    [],
+    [{...trustedPlugin,enabled:false}],
+    [{...trustedPlugin,bundled:false}],
+    [{...trustedPlugin,source:'local'}],
+    [{...trustedPlugin,scope:{mode:'projects',projects:['D:/other']}}],
+  ]) {
+    update({plugins});
+    check(!q('.task-progress-card') && !!q('.composer-changes-summary') && !q('.task-progress-history'), 'unavailable, disabled, untrusted or out-of-scope progress hides while changed files remain');
+    check(useAppStore.getState().messages === activeReceipts && JSON.stringify(activeReceipts) === activeSnapshot, 'gating preserves persisted active receipts and file changes');
+  }
+  update({plugins:[{...trustedPlugin,scope:{mode:'projects',projects:['d:/FIXTURE/']}}]});
+  check(q('.task-progress-current')?.textContent === 'Fix and verify' && q('.task-progress-count')?.textContent === '2/2', 'enabling in the matching project restores the saved active stage');
+  update({workspace:null});
+  check(!q('.task-progress-card'), 'project-scoped progress hides with no workspace');
+  update({workspace:{path:'D:/fixture'},plugins:[trustedPlugin],renderTurns:true,runningSessions:{a:false},messages:[receipt(completed,'gated-terminal')]});
+  check(!!q('.turn-process-label') && !!q('.turn-process'), 'terminal-only progress retains an expandable process header when enabled');
+  click(q('.turn-process > button'));
+  check(!!q('.task-progress-history') && q('.task-progress-history').closest('.turn-process-step')?.hidden === false, 'real turn disclosure reveals terminal progress');
+  const savedTerminal = useAppStore.getState().messages;
+  const savedTerminalText = JSON.stringify(savedTerminal);
+  update({plugins:[{...trustedPlugin,enabled:false}]});
+  check(!q('.task-progress-history') && !q('.turn-process-label') && !q('.turn-process'), 'disabling a terminal-only turn removes its empty history header');
+  check(useAppStore.getState().messages === savedTerminal && JSON.stringify(savedTerminal) === savedTerminalText, 'terminal disable preserves original receipts');
+  update({plugins:[trustedPlugin]});
+  check(!!q('.turn-process-label'), 're-enabling restores the process header from persisted terminal receipts');
+  click(q('.turn-process > button'));
+  check(q('.task-progress-history')?.textContent.includes(completed.title), 're-enabled terminal history remains inspectable');
+  const failed = {...receipt(next,'failed-progress'),toolStatus:'error',isError:true,content:'Progress diagnostic remains available',toolResult:{content:[{type:'text',text:'Progress diagnostic remains available'}],isError:true}};
+  update({messages:[receipt(next,'active-before-failure'),failed,edit],runningSessions:{a:true}});
+  const enabledHeader = q('.turn-process-label')?.textContent ?? '';
+  check(enabledHeader.includes(i18n.t('chat.taskProgress.completedCount',{completed:1,total:2})), 'enabled process header includes the saved progress stage count');
+  const diagnosticsReceipts = useAppStore.getState().messages;
+  update({plugins:[{...trustedPlugin,enabled:false}]});
+  const disabledHeader = q('.turn-process-label')?.textContent ?? '';
+  check(!!q('.turn-process-label') && !disabledHeader.includes(i18n.t('chat.taskProgress.completedCount',{completed:1,total:2})), 'disabled process retains real work without the progress-derived stage count');
+  check(!q('.task-progress-card') && !q('.task-progress-history') && !!q('.composer-changes-summary'), 'disabled progress preserves changed files beside the actual transcript');
+  click(q('.tool-activity-group > button'));
+  click(q('[data-message-id="failed-progress"] .tool-row-header'));
+  check(q('[data-message-id="failed-progress"]').classList.contains('status-error') && !q('[data-message-id="active-before-failure"]') && q('.transcript').textContent.includes('Progress diagnostic remains available'), 'failed progress diagnostics remain visible while successful receipts stay hidden');
+  check(useAppStore.getState().messages === diagnosticsReceipts, 'diagnostic rendering leaves native message data intact');
+  update({plugins:[trustedPlugin]});
+  check(q('.task-progress-current')?.textContent === 'Fix and verify' && !!q('[data-message-id="failed-progress"]'), 'enabling restores active progress alongside preserved failure diagnostics');
   flushSync(()=>app.unmount());
   document.getElementById('results').textContent=JSON.stringify({checks});
 })().catch(error=>{document.getElementById('results').textContent=JSON.stringify({error:String(error),checks});});
@@ -529,6 +588,9 @@ function Fixture() {
   const bundle = await build({
     configFile: false, root: desktop, logLevel: "silent", esbuild: { jsx: "automatic" },
     plugins: [{ name: "isolated-progress-owner", enforce: "pre", resolveId(source) {
+      if (source === "@asterdesk/shared") return resolve(desktop, "../../packages/shared/src/index.ts").replaceAll("\\", "/");
+      const chatUiSource = { "@asterdesk/chat-ui/transcript": "transcript.tsx", "@asterdesk/chat-ui/tool-display": "tool-display.ts", "@asterdesk/chat-ui/markdown": "markdown.tsx" }[source];
+      if (chatUiSource) return resolve(desktop, "../../packages/chat-ui/src", chatUiSource).replaceAll("\\", "/");
       if (source.endsWith("/stores/app-store")) return store.replaceAll("\\", "/");
       if (source.endsWith("/lib/api")) return api.replaceAll("\\", "/");
     } }],
@@ -574,6 +636,7 @@ test("composer integration retains native gates and filters progress before answ
   const transcript = readFileSync(join(desktop, "src/features/chat/transcript/ChatTranscript.tsx"), "utf8");
   assert.match(transcript, /latestProgressTaskId = useAppStore\(\(state\) => \{/);
   assert.match(transcript, /state\.retainedTranscripts\[props\.sessionId\]/);
+  assert.match(transcript, /if \(!isTaskProgressEnabled\(state\.plugins, state\.workspace\?\.path\)\) return undefined;/);
 });
 
 

@@ -1,11 +1,12 @@
 import { useMemo, type ReactNode } from "react";
-import { latestTaskProgress } from "@asterdesk/shared";
+import { isTaskProgressEnabled, latestTaskProgress } from "@asterdesk/shared";
 import { useAppStore } from "../../../stores/app-store";
 import { isTerminalProgress, progressState } from "./model";
 import { TaskProgressCard } from "./TaskProgressCard";
 
 /** Own subscriptions here so progress never adds draft state to the composer. */
 export function ComposerProgressRow({ changes }: { changes: ReactNode }) {
+  const enabled = useAppStore(state => isTaskProgressEnabled(state.plugins, state.workspace?.path));
   const messages = useAppStore(state => state.messages);
   const sessionId = useAppStore(state => state.activeSessionId);
   const selectingSessionId = useAppStore(state => state.selectingSessionId);
@@ -22,7 +23,7 @@ export function ComposerProgressRow({ changes }: { changes: ReactNode }) {
   });
   const snapshot = useMemo(() => latestTaskProgress(messages), [messages]);
   const leaving = !!selectingSessionId && selectingSessionId !== sessionId;
-  const visible = !!sessionId && !leaving && snapshot && !isTerminalProgress(snapshot);
+  const visible = enabled && !!sessionId && !leaving && snapshot && !isTerminalProgress(snapshot);
   const state = visible ? progressState(snapshot, running, result, readOnly, messages, awaiting) : null;
   // An empty row is display:none; changes retain their own loaded-session and
   // running guards, including when there is no task progress.

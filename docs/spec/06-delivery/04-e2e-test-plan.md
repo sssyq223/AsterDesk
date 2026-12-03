@@ -6,6 +6,20 @@ Automated coverage: shared snapshot contract tests, runtime checkpoint/restart
 and transient-prompt regressions, and `apps/desktop/test/task-progress.test.mjs`
 (the standard desktop test entry for the isolated real-component browser path).
 
+
+The task-progress capability is an enabled-by-default bundled plugin that users
+can disable or scope to projects in Plugins. Disabling it removes the tool,
+guidance, active cards and successful terminal progress history, while
+preserving receipts and compaction metadata for the next enablement. The
+`pi.task-progress` bundled builtin identity is required; model selection never
+changes activation.
+
+Acceptance path: enable the plugin, start multi-stage Agent work and observe a
+progress card; disable it during the session and verify later model requests
+have no tool or guidance and the card/history are hidden; re-enable it and
+verify the same unfinished task and retained history resume. Also cover project
+scope, trusted bundled identity, Plan/Goal and delegate boundaries, stale tool
+revocation, and a persisted restart.
 - In light and dark themes, open task progress, changed-file, model, permission,
   and context-usage panels over dense transcript text. Verify a shared opaque
   surface (pure white in light mode), visible edge, and near/ambient shadow

@@ -21,6 +21,7 @@ import {
 } from "./runtime.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import type { SessionMessageOrigin, TrustedExtensionSpec } from "@asterdesk/shared";
+import { isActiveInProject, type ActivationScope } from "@asterdesk/shared";
 import type { ProjectInstructions } from "./project-instructions.js";
 import {
   normalizeSupportedThinkingLevels,
@@ -56,6 +57,7 @@ import type {
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
 
 const runtimes: RuntimeMap = new Map();
+let taskProgressActivation: { enabled: boolean; scope?: ActivationScope } | undefined;
 const stopMemoryDiagnostics = startMemoryDiagnostics(
   () => [...runtimes.values()].map((runtime) => runtime.getMemoryDiagnostics()),
   (line) => { if (!process.stderr.writableNeedDrain) process.stderr.write(line); },
@@ -113,6 +115,7 @@ type RuntimeParams = {
   provider: RuntimeProviderConfig;
   commandShell: CommandShellOption;
   pluginTools?: PluginToolDef[];
+  taskProgressEnabled?: boolean;
   assistantCoordinator?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
@@ -314,6 +317,9 @@ async function runtimeFor(
   });
   const thinkingLevel = normalizeThinkingLevel(params.thinkingLevel);
   const pluginTools = params.pluginTools ?? [];
+  const taskProgressEnabled = taskProgressActivation
+    ? isActiveInProject(taskProgressActivation, params.projectPath)
+    : params.taskProgressEnabled === true;
   const pluginSkills = params.pluginSkills ?? [];
   const trustedExtensions = params.trustedExtensions ?? [];
   const allowSubagents = params.allowSubagents !== false;
@@ -350,6 +356,7 @@ async function runtimeFor(
     provider,
     thinkingLevel,
     pluginTools,
+    taskProgressEnabled,
     pluginSkills,
     trustedExtensions,
     assistantCoordinator: params.assistantCoordinator === true,
@@ -420,6 +427,7 @@ async function runtimeFor(
     compactionProgress,
     compactionSettings: params.compactionSettings,
     pluginTools,
+    taskProgressEnabled,
     pluginSkills,
     trustedExtensions,
     allowSubagents,
@@ -440,6 +448,8 @@ async function runtimeFor(
     onEvent: (envelope: AgentEventEnvelope) => notify("agent.event", envelope),
   });
   runtimes.set(sessionId, runtime);
+  // A toggle may arrive while history or credentials are being restored.
+  if (taskProgressActivation) runtime.setTaskProgressEnabled(taskProgressActivation.enabled, taskProgressActivation.scope);
   // Load failures are diagnostics, never a failed prompt (spec 16 §4.4).
   await runtime.loadTrustedExtensions().catch(() => undefined);
   if (provider.extensionAgentKey) {
@@ -533,6 +543,17 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       };
     case "agent.testRuntimeIdentity": {
       return testRuntimeIdentity(String(params.sessionId ?? ""));
+    }
+    case "agent.setTaskProgressEnabled": {
+      const scope = params.scope;
+      if (typeof params.enabled !== "boolean" || (scope !== undefined &&
+          (!scope || (scope.mode !== "global" && scope.mode !== "projects") ||
+           !Array.isArray(scope.projects) || !scope.projects.every((path: unknown) => typeof path === "string")))) {
+        throw new Error("invalid task progress activation");
+      }
+      taskProgressActivation = { enabled: params.enabled, scope };
+      for (const runtime of runtimes.values()) runtime.setTaskProgressEnabled(params.enabled, scope);
+      return { ok: true };
     }
     case "agent.prompt": {
       const sessionId = String(params.sessionId);

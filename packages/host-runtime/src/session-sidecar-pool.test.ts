@@ -7,8 +7,8 @@ import type { ProcessExitHandler } from "./host-process.js";
 type Snapshot = { pid: number; prompts: number; discovered: boolean; configuration: Record<string, unknown>; notifications: unknown[] };
 const pools: SessionSidecarPool[] = [];
 const pids = new Set<number>();
-function fixture(command = process.execPath) {
-  const pool = new SessionSidecarPool({ launch: { command, args: [fileURLToPath(new URL("./fixtures/session-worker.mjs", import.meta.url))] }, onStderr() {} });
+function fixture(command = process.execPath, args = [fileURLToPath(new URL("./fixtures/session-worker.mjs", import.meta.url))]) {
+  const pool = new SessionSidecarPool({ launch: { command, args }, onStderr() {} });
   pools.push(pool);
   const notifications = new Set<(method: string, params: unknown) => void>();
   const exits = new Set<ProcessExitHandler>();
@@ -274,4 +274,187 @@ it("resolves OS proxy routes in the parent for existing, new and control workers
   }
   expect(resolve).toHaveBeenCalledTimes(3);
   expect(calls).not.toHaveBeenCalled();
+});
+
+
+type ActivationSnapshot = {
+  pid: number;
+  activation?: { enabled: boolean };
+  requests: Array<{ method: string; params: Record<string, unknown> }>;
+};
+function activationFixture(holdConfigure = false) {
+  const context = fixture(process.execPath, ["-e", `
+    const requests = [];
+    const waiting = new Map();
+    let activation;
+    let configuration = {};
+    let settings = {};
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const snapshot = () => ({ pid: process.pid, activation, requests });
+    require("node:readline").createInterface({ input: process.stdin }).on("line", async (line) => {
+      const { id, method, params = {} } = JSON.parse(line);
+      if (!method) return;
+      if (id === undefined) { waiting.get(params.method ?? method)?.(); return; }
+      const hold = (event, finish) => new Promise((resolve) => {
+        waiting.set(finish, () => { waiting.delete(finish); resolve(); });
+        send({ method: event, params: {} });
+      });
+      if (method === "sidecar.configure") {
+        requests.push({ method, params });
+        configuration = { ...configuration, ...params };
+        if (${holdConfigure}) await hold("test.configuring", "test.finishConfigure");
+      } else if (method === "test.settings") {
+        settings = params;
+      } else if (method === "agent.setTaskProgressEnabled") {
+        requests.push({ method, params });
+        if (settings.holdActivation) {
+          settings.holdActivation = false;
+          await hold("test.activating", "test.finishActivation");
+        }
+        if (settings.failActivation) {
+          send({ id, error: { code: -32000, message: "activation refused" } });
+          return;
+        }
+        activation = params;
+      } else if (method === "agent.prompt") {
+        requests.push({ method, params });
+      } else if (method === "agent.disposeSession" && settings.holdDispose) {
+        await hold("test.disposing", "test.finishDispose");
+      } else if (method === "sidecar.releaseIdleSession") {
+        if (configuration.holdRelease) await hold("test.releasing", "test.finishRelease");
+        send({ id, result: { released: true } });
+        return;
+      }
+      send({ id, result: snapshot() });
+    });
+  `]);
+  return {
+    ...context,
+    snapshot: async (sessionId?: string) => {
+      const result = await context.pool.call<ActivationSnapshot>("test.snapshot", sessionId ? { sessionId } : {});
+      pids.add(result.pid);
+      return result;
+    },
+  };
+}
+
+const activationMethod = "agent.setTaskProgressEnabled";
+describe("task progress activation across session workers", () => {
+  it("broadcasts to two active sessions and an existing control worker without creating absent sessions", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    await pool.call("agent.prompt", { sessionId: "A" });
+    await pool.call("agent.prompt", { sessionId: "B" });
+    const before = await Promise.all([snapshot("A"), snapshot("B"), snapshot()]);
+    await expect(pool.call(activationMethod, { enabled: true })).resolves.toMatchObject({ ok: true });
+    const after = await Promise.all([snapshot("A"), snapshot("B"), snapshot()]);
+    expect(after.map((worker) => worker.pid)).toEqual(before.map((worker) => worker.pid));
+    for (const worker of after) {
+      expect(worker.activation).toEqual({ enabled: true });
+      expect(worker.requests.filter(({ method }) => method === activationMethod))
+        .toEqual([{ method: activationMethod, params: { enabled: true } }]);
+    }
+    await pool.call("agent.getStatus", { sessionId: "absent" });
+    expect(notifications.size).toBe(3);
+  });
+
+  it("keeps an empty pool empty and replays only the latest activation before a future prompt", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    await pool.call(activationMethod, { enabled: true });
+    await pool.call(activationMethod, { enabled: false });
+    await pool.call("agent.getStatus", { sessionId: "absent" });
+    expect(notifications.size).toBe(0);
+    const first = await pool.call<ActivationSnapshot>("agent.prompt", { sessionId: "future" });
+    pids.add(first.pid);
+    expect(first.activation).toEqual({ enabled: false });
+    expect(first.requests.map(({ method }) => method)).toEqual(["sidecar.configure", activationMethod, "agent.prompt"]);
+    expect((await snapshot("future")).pid).toBe(first.pid);
+    expect(notifications.size).toBe(1);
+  });
+
+  it("does not create a control process when broadcasting to session workers", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    await snapshot("A");
+    await snapshot("B");
+    await pool.call(activationMethod, { enabled: true });
+    expect(notifications.size).toBe(2);
+    expect((await snapshot("A")).activation).toEqual({ enabled: true });
+    expect((await snapshot("B")).activation).toEqual({ enabled: true });
+  });
+
+  it("applies the latest activation after initialization and before the first prompt", async () => {
+    const { pool, notifications } = activationFixture(true);
+    const configuring = notification(pool, "test.configuring");
+    const prompt = pool.call<ActivationSnapshot>("agent.prompt", { sessionId: "A" });
+    await configuring;
+    const enable = pool.call(activationMethod, { enabled: true });
+    const disable = pool.call(activationMethod, { enabled: false });
+    for (const handler of notifications) handler("test.finishConfigure", { sessionId: "A" });
+    const [first] = await Promise.all([prompt, enable, disable]);
+    pids.add(first.pid);
+    expect(first.activation).toEqual({ enabled: false });
+    expect(first.requests.map(({ method }) => method)).toEqual(["sidecar.configure", activationMethod, "agent.prompt"]);
+  });
+
+  it("serializes overlapping toggles so the latest state wins before a following prompt", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    await snapshot("A");
+    await pool.call("test.settings", { sessionId: "A", holdActivation: true });
+    const activating = notification(pool, "test.activating");
+    const enable = pool.call(activationMethod, { enabled: true });
+    await activating;
+    const disable = pool.call(activationMethod, { enabled: false });
+    const prompt = pool.call<ActivationSnapshot>("agent.prompt", { sessionId: "A" });
+    for (const handler of notifications) handler("test.finishActivation", { sessionId: "A" });
+    const [first] = await Promise.all([prompt, enable, disable]);
+    expect(first.activation).toEqual({ enabled: false });
+    expect(first.requests.map(({ method }) => method)).toEqual(["sidecar.configure", activationMethod, activationMethod, "agent.prompt"]);
+    expect((await snapshot("A")).activation).toEqual({ enabled: false });
+    expect(notifications.size).toBe(1);
+  });
+
+  it("reserves activation while an idle release is in flight", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    const before = await snapshot("A");
+    await pool.call("sidecar.configure", { holdRelease: true });
+    const releasing = notification(pool, "test.releasing");
+    const reap = pool.reapIdleWorkers(Date.now() + 600_000);
+    await releasing;
+    const update = pool.call(activationMethod, { enabled: true });
+    for (const handler of notifications) handler("test.finishRelease", { sessionId: "A" });
+    await Promise.all([update, reap]);
+    expect(await snapshot("A")).toMatchObject({ pid: before.pid, activation: { enabled: true } });
+  });
+
+  it("does not revive a closing worker and initializes its replacement with the latest state", async () => {
+    const { pool, snapshot, notifications } = activationFixture();
+    const before = await snapshot("A");
+    await pool.call("test.settings", { sessionId: "A", holdDispose: true });
+    const disposing = notification(pool, "test.disposing");
+    const close = pool.call("agent.disposeSession", { sessionId: "A" });
+    await disposing;
+    const update = pool.call(activationMethod, { enabled: false });
+    for (const handler of notifications) handler("test.finishDispose", { sessionId: "A" });
+    await Promise.all([close, update]);
+    expect(notifications.size).toBe(0);
+    const replacement = await pool.call<ActivationSnapshot>("agent.prompt", { sessionId: "A" });
+    pids.add(replacement.pid);
+    expect(replacement.pid).not.toBe(before.pid);
+    expect(replacement.activation).toEqual({ enabled: false });
+    expect(replacement.requests.map(({ method }) => method)).toEqual(["sidecar.configure", activationMethod, "agent.prompt"]);
+  });
+
+  it("reports activation failure, removes only the failed worker, and recovers lazily", async () => {
+    const { pool, snapshot } = activationFixture();
+    const failed = await snapshot("A");
+    const healthy = await snapshot("B");
+    await pool.call("test.settings", { sessionId: "A", failActivation: true });
+    const exits: SessionSidecarExit[] = [];
+    pool.onExit((info) => exits.push(info));
+    await expect(pool.call(activationMethod, { enabled: true })).rejects.toThrow("activation refused");
+    expect(exits).toMatchObject([{ sessionId: "A", intentional: false }]);
+    expect(await snapshot("B")).toMatchObject({ pid: healthy.pid, activation: { enabled: true } });
+    const restored = await snapshot("A");
+    expect(restored.pid).not.toBe(failed.pid);
+    expect(restored.activation).toEqual({ enabled: true });
+  });
 });

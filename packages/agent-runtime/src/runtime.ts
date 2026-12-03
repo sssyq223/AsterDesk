@@ -11,7 +11,7 @@ import {
   editingToolGuidance,
 } from "./tool-guidance.js";
 export { commandShellGuidance } from "./tool-guidance.js";
-import { normalizeChoiceDetails } from "@asterdesk/shared";
+import { isActiveInProject, normalizeChoiceDetails, type ActivationScope } from "@asterdesk/shared";
 import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
@@ -1297,6 +1297,8 @@ export type AgentRuntimeOptions = {
   assistantTimeAwareness?: boolean;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
+  /** Host grant for the enabled bundled task-progress plugin; absent is disabled. */
+  taskProgressEnabled?: boolean;
   /** Plugin skills advertised in the system prompt and loaded via `Skill`. */
   pluginSkills?: PluginSkillDef[];
   /** Trusted extensions enabled for this session (D387); loaded by
@@ -1338,6 +1340,7 @@ export type RuntimeMatchConfig = {
   provider: RuntimeProviderConfig;
   thinkingLevel: SessionThinkingLevel;
   pluginTools?: PluginToolDef[];
+  taskProgressEnabled?: boolean;
   pluginSkills?: PluginSkillDef[];
   trustedExtensions?: TrustedExtensionSpec[];
   projectInstructions?: ProjectInstructions;
@@ -2023,6 +2026,7 @@ export class DesktopAgentRuntime {
   // that earlier slot with a reply to the new input (including retryNow).
   private currentAssistantHasSteeringAfter = false;
   private pluginTools: PluginToolDef[];
+  private taskProgressEnabled: boolean;
   private readonly assistantCoordinator: boolean;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
@@ -2315,6 +2319,7 @@ export class DesktopAgentRuntime {
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
+    this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
     this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
     this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
@@ -2637,6 +2642,22 @@ export class DesktopAgentRuntime {
     return this.mode;
   }
 
+  /** Revoke existing tool references immediately, including during a running turn. */
+  setTaskProgressEnabled(enabled: boolean, scope?: ActivationScope): void {
+    enabled = isActiveInProject({ enabled, scope }, this.projectPath);
+    if (this.disposed || this.taskProgressEnabled === enabled) return;
+    this.taskProgressEnabled = enabled;
+    const livePrompt = this.agent.state.systemPrompt;
+    const transient = livePrompt !== this.composedSystemPrompt;
+    this.rebuildToolCatalog();
+    this.agent.state.tools = this.activeTools();
+    const composed = this.composeSystemPrompt();
+    this.agent.state.systemPrompt = transient
+      ? withTaskProgressContext(livePrompt, this.fullEntries,
+          this.activeTools().some(tool => tool.name === TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction)
+      : composed;
+  }
+
   private composeSystemPrompt(): string {
     const currentTools = new Set(this.activeTools().map(tool => tool.name));
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
@@ -2886,6 +2907,7 @@ export class DesktopAgentRuntime {
 
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
+    if (this.taskProgressEnabled !== (config.taskProgressEnabled === true)) return false;
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
     if (this.assistantCoordinator && this.assistantTimeAwareness !== (config.assistantTimeAwareness === true)) return false;
     if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
@@ -4309,7 +4331,10 @@ export class DesktopAgentRuntime {
       askTool,
       ...pluginTools,
       ...skillTools,
-      ...(this.mode === "agent" && bashScope === "root" ? [buildTaskProgressTool(() => this.fullEntries, () => this.mode === "agent" && !this.disposed && !this.runCancelled, () => this.transcriptHistory, () => this.activeCompaction)] : []),
+      ...(this.taskProgressEnabled && this.mode === "agent" && bashScope === "root"
+        ? [buildTaskProgressTool(() => this.fullEntries,
+            () => this.taskProgressEnabled && this.mode === "agent" && !this.disposed && !this.runCancelled,
+            () => this.transcriptHistory, () => this.activeCompaction)] : []),
       ...(this.mode === "agent" ? [viewImageTool] : []),
       ...(this.mode === "agent" ? [imageTool] : []),
       ...(this.mode === "agent" && this.approvedGoalExecutionId

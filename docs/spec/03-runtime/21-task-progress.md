@@ -8,6 +8,21 @@ stages. It does not grant approval, change operating mode, or replace
 and the renderer derives a card from successful persisted tool messages. No
 new database table, IPC method, or plugin permission is introduced.
 
+`pi.task-progress` is a bundled, permission-free capability, enabled by default
+for compatibility. Users control it from Plugins and may limit it to selected
+projects; model choice never toggles it. Only its bundled builtin registry
+identity grants the host-owned tool. Third-party plugins cannot grant the
+capability by registering the same tool name. Plan, Goal, delegates and personal
+assistant boundaries remain unchanged.
+
+Disabling the capability immediately removes its tool from running sessions and
+strips task-progress guidance and recovery context. Stale saved tool references
+cannot write after revocation. The renderer hides active progress cards and
+successful terminal progress history while the capability is disabled; it
+preserves failure diagnostics, changes summaries, persisted receipts and
+compaction metadata. Re-enabling restores unfinished task context and existing
+history. Activation scope is applied per project.
+
 The Agent uses the tool at task creation, stage transitions, meaningful blocks,
 and settlement. Trivial answers do not need a card. Routine commands and model
 tokens do not cause stage updates. Stage labels and task titles follow the
@@ -23,8 +38,9 @@ Terminal receipts remove recovery context while retaining task-start guidance.
 
 ## Tool contract
 
-The tool is available to the parent Agent in Safe and Fast profiles. It is
-absent in Plan/Goal and research delegates. Its input is:
+The tool is available to the parent Agent in Safe and Fast profiles only when
+the bundled `pi.task-progress` capability is enabled for the active project. It
+is absent in Plan/Goal and research delegates. Its input is:
 
 ```ts
 {
