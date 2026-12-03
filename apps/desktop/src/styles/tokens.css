@@ -500,10 +500,17 @@
   --ds-sidebar-glass-tint: #ebebeb;
   /*
    * Popover plates are the elevated surface, so they ride the same seeded
-   * elevation rather than a literal white: a literal here would step out of
-   * the ladder the rest of this block is built from.
+   * elevation rather than a literal white or a second, hand-mixed tone: any
+   * extra mix here steps out of the ladder the rest of this block builds from.
+   *
+   * This used to add 3% of the text ink to the elevation. In the dark block that
+   * reads as a lift, but here the elevation is already near-white, so the ink
+   * only desaturated it: a progress card measured rgb(249,245,255) against
+   * rgb(255,253,255) for every other card -- the same plate pulled 3% darker and
+   * greyed. On a purple seed the red and green channels dropped while blue
+   * stayed at 255, which is the "purple gone greyer" cast that was reported.
    */
-  --ds-bg-popover: color-mix(in oklab, var(--ds-bg-elevated-opaque) 97%, var(--ds-text-primary));
+  --ds-bg-popover: var(--ds-bg-elevated-opaque);
   --ds-border-popover: color-mix(in oklab, var(--ds-text-primary) 15%, transparent);
 
   --ds-sidebar-glass-sheen-top: #ffffff;
