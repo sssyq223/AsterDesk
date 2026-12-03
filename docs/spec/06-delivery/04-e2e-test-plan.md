@@ -65,11 +65,13 @@ revocation, and a persisted restart.
   collapsed process disclosure, not appended after the final answer. Expand the
   process and verify the history opens into a rounded stage card with a separate
   header; a terminal-only process remains expandable. Verify the process header
-  shows the latest task status and completed/total stages, both with ordinary
-  tools and with progress alone. Creation shows zero completed stages; repeated
-  receipts do not increase completion. Advance stages and verify the count
-  follows the latest snapshot. After a newer task starts, earlier terminal cards
-  disappear across assistant turns; only the latest task's terminal card remains
+  shows only the latest task's completed/total stages, without task titles or
+  older task counts, both with ordinary tools and with progress alone. Cover a
+  cancelled older task and a newer task in one receipt, while running and after
+  settlement. Creation shows zero completed stages; repeated receipts do not
+  increase completion. Advance stages and verify the count follows the latest
+  snapshot. Task status stays in the expanded card. After a newer task starts,
+  earlier terminal cards disappear across assistant turns; only the latest task's terminal card remains
   when it settles. Failed, denied, invalid, pending, and child receipts cannot
   replace that summary; failed details remain inspectable. Cover completed and
   cancelled tasks; keep the final answer outside the disclosure and the active

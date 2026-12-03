@@ -148,13 +148,14 @@ Starting a newer task hides terminal cards from earlier tasks across the
 transcript; only the latest task can have one terminal summary. The process
 disclosure remains expandable when that summary is its only persisted detail.
 Expanding the history summary reveals a framed stage card; historical snapshots
-do not inherit today's running animation. The process header shows the current
-task's latest completed/total stage count, including zero completed stages at
-creation. Task status remains in the expanded stage card instead of repeating in
-the header. It never displays a tool-call or receipt count. Repeated receipts
-replace the current task's summary without increasing stage completion. Pending,
-invalid, failed, denied, and subagent receipts cannot replace accepted snapshots.
-Failed receipts retain their tool details.
+do not inherit today's running animation. The process header shows only the
+latest task's completed/total stage count, including zero completed stages at
+creation. It omits task titles and older task counts, even when one receipt
+contains multiple tasks. Task status remains in the expanded stage card instead
+of repeating in the header. It never displays a tool-call or receipt count.
+Repeated receipts replace the current task's summary without increasing stage
+completion. Pending, invalid, failed, denied, and subagent receipts cannot
+replace accepted snapshots. Failed receipts retain their tool details.
 
 ## Acceptance
 

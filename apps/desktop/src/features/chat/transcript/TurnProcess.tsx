@@ -104,14 +104,13 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     time: formatElapsedDuration(seconds, t),
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
-  const progressUpdates = taskProgress.map(snapshot => {
-    const completed = t("chat.taskProgress.completedCount", {
-      completed: snapshot.steps.filter(step => step.status === "completed").length,
-      total: snapshot.steps.length,
-    });
-    return taskProgress.length > 1 ? `${snapshot.title}: ${completed}` : completed;
-  }).join(" · ") || undefined;
-  const detail = [steps, progressUpdates].filter(Boolean).join(" · ") || undefined;
+  const latestProgress = taskProgress.reduce<TaskProgressSnapshot | undefined>((latest, snapshot) =>
+    !latest || snapshot.updatedAt >= latest.updatedAt ? snapshot : latest, undefined);
+  const progressCount = latestProgress ? t("chat.taskProgress.completedCount", {
+    completed: latestProgress.steps.filter(step => step.status === "completed").length,
+    total: latestProgress.steps.length,
+  }) : undefined;
+  const detail = [steps, progressCount].filter(Boolean).join(" · ") || undefined;
   const terminalStatus = status === "failed"
     ? t("chat.turnFailed")
     : status === "stopped"
@@ -128,7 +127,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   const segments = status === "failed" && elapsed
     ? [elapsed, detail].filter((value): value is string => Boolean(value))
     : terminalStatus
-      ? [terminalStatus, progressUpdates].filter((value): value is string => Boolean(value))
+      ? [terminalStatus, progressCount].filter((value): value is string => Boolean(value))
       : [elapsed, detail].filter((value): value is string => Boolean(value));
   return <span className="tool-activity-label turn-process-label">
     <SharedChatView kind="summary" elapsed={segments[0]} steps={segments[1]} />

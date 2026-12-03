@@ -11,8 +11,6 @@ import { createServer } from "vite";
 import ts from "typescript";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
-import { useAppStore } from "../src/stores/app-store.ts";
-useAppStore.setState({ plugins: [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }] });
 const { zhCN } = await import("../../../packages/i18n/src/locales/zh-CN/index.ts");
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -559,7 +557,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
     assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
-    useAppStore.setState({ plugins: [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }] });
+    const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
+    useAppStore.getInitialState().plugins = [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }];
     const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
     const freshTask = {
       kind: "task_progress", version: 1, taskId: "task-live", title: "Repair feature",
@@ -597,13 +596,36 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assertProgressHeader(1);
     progressRows.push(liveReceipt("cancelled-update", { ...nextTask, status: "cancelled", reason: "Scope changed" }));
     assertProgressHeader(1);
-    const secondTask = { ...freshTask, taskId: "second-task", title: "Second task" };
-    const multiple = processHeader(renderBatch([row("multi-user", "user", "two tasks"),
-      liveReceipt("first-task", nextTask), liveReceipt("second-task", secondTask),
-      liveReceipt("second-task-repeat", secondTask)], true));
-    assert.match(multiple, /Repair feature: 已完成 1\/3 个阶段/);
-    assert.match(multiple, /Second task: 已完成 0\/3 个阶段/);
-    assert.equal((multiple.match(/个阶段/g) ?? []).length, 2);
+    const secondTask = { ...freshTask, taskId: "second-task", title: "Second task",
+      updatedAt: new Date(start + 2000).toISOString() };
+    const oldTask = { ...nextTask, status: "cancelled" };
+    for (const active of [true, false]) {
+      const multiple = processHeader(renderBatch([row("multi-user", "user", "two tasks"),
+        liveReceipt("first-task", oldTask), liveReceipt("second-task", secondTask),
+        liveReceipt("second-task-repeat", secondTask, { toolResult: {
+          content: [oldTask, secondTask].map(snapshot => ({ type: "text", text: JSON.stringify(snapshot) })),
+        } })], active));
+      assert.match(multiple, /已完成 0\/3 个阶段/);
+      assert.doesNotMatch(multiple, /Repair feature|Second task|已完成 1\/3 个阶段/);
+      assert.equal((multiple.match(/个阶段/g) ?? []).length, 1);
+    }
+    const completedSecondTask = { ...secondTask, status: "completed",
+      updatedAt: new Date(start + 3000).toISOString(),
+      steps: secondTask.steps.map(step => ({ ...step, status: "completed" })) };
+    const completedMultiple = processHeader(renderBatch([row("done-user", "user", "finish second task"),
+      liveReceipt("old-cancelled-task", oldTask), liveReceipt("completed-second-task", completedSecondTask)], false));
+    assert.match(completedMultiple, /已完成 3\/3 个阶段/);
+    assert.doesNotMatch(completedMultiple, /Repair feature|Second task|已完成 1\/3 个阶段/);
+    assert.equal((completedMultiple.match(/个阶段/g) ?? []).length, 1);
+    for (const taskProgress of [[oldTask, completedSecondTask], [completedSecondTask, oldTask]]) {
+      for (const status of ["running", "completed", "stopped", "failed"]) {
+        const header = renderToStaticMarkup(h(I18nextProvider, { i18n },
+          h(TurnProcessLabel, { timing: {}, status, taskProgress })));
+        assert.match(header, /已完成 3\/3 个阶段/);
+        assert.doesNotMatch(header, /Repair feature|Second task|已完成 1\/3 个阶段/);
+        assert.equal((header.match(/个阶段/g) ?? []).length, 1);
+      }
+    }
     const { en } = await import("../../../packages/i18n/src/locales/en/index.ts");
     i18n.addResourceBundle("en", "translation", en);
     await i18n.changeLanguage("en");
