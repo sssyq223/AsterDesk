@@ -4132,7 +4132,7 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     await run;
     expect(requests).toHaveLength(2);
     const nextUsers = requests[1].filter((row: any) => row.role === "user").map((row: any) => JSON.stringify(row.content));
-    expect(nextUsers.slice(-2)).toEqual([JSON.stringify("first"), JSON.stringify("second")]);
+    expect(nextUsers.slice(-2).map((entry: string) => JSON.parse(entry))).toEqual([expect.stringMatching(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\nfirst$/), expect.stringMatching(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\nsecond$/)]);
     expect(onEvent.mock.calls.filter(([event]) => event.event.type === "message_end" && event.event.message.id === "first")).toHaveLength(1);
     expect(runtime.steer({ text: "first" }, "same-turn", row("first")).accepted).toBe(true);
     expect(() => runtime.steer({ text: "late" }, "same-turn", row("late"))).toThrow();
@@ -12540,7 +12540,7 @@ describe("steering consumption through the real agent loop", () => {
       }
       await run; // Crucially, finish() has NOT been called.
       expect(requests).toHaveLength(2);
-      expect(requests[1].filter((m: any) => m.role === "user").slice(-2).map((m: any) => m.content)).toEqual(["first", "second"]);
+      expect(requests[1].filter((m: any) => m.role === "user").slice(-2).map((m: any) => m.content)).toEqual([expect.stringMatching(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\nfirst$/), expect.stringMatching(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\nsecond$/)]);
       const result = requests[1].find((m: any) => m.role === "toolResult" && m.toolCallId === "pending-bash");
       expect(JSON.stringify(result.content)).toContain("running");
       expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);

@@ -330,6 +330,71 @@ impl Database {
         )
     }
 
+    /// Bounded read-only summary of hot (`active`/`waiting`) memories associated
+    /// with a registered project: combines project-scoped records and non-project
+    /// cards tagged with the project's basename (`projectTag`). Strictly gated
+    /// by `assistantCrossProjectRead`.
+    pub fn assistant_project_pulse_memories(
+        &self,
+        session_id: &str,
+        project_path: &str,
+        limit: usize,
+    ) -> Result<Value> {
+        if !self.assistant_cross_project_read_allowed(session_id)? {
+            return Err(anyhow!("Cross-project read access is disabled"));
+        }
+        let canonical = canonical_project_path(project_path)
+            .ok_or_else(|| anyhow!("project path must not be blank"))?;
+        let project_name = std::path::Path::new(&canonical)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let cap = limit.clamp(1, 20) as i64;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, title, substr(content, 1, 160), kind, scope, status, topic_key, project_tag, updated_at, revision
+             FROM memory_records
+             WHERE deleted_at IS NULL
+               AND status IN ('active', 'waiting')
+               AND (
+                 (scope = 'project' AND scope_key = ?1)
+                 OR (?2 != '' AND project_tag IS NOT NULL AND lower(project_tag) = lower(?2))
+               )
+             ORDER BY pinned DESC, updated_at DESC, id
+             LIMIT ?3",
+        )?;
+        let entries = stmt
+            .query_map(params![canonical, project_name, cap], |row| {
+                let mut obj = serde_json::json!({
+                    "id": row.get::<_, String>(0)?,
+                    "title": row.get::<_, String>(1)?,
+                    "preview": row.get::<_, String>(2)?,
+                    "kind": row.get::<_, String>(3)?,
+                    "scope": row.get::<_, String>(4)?,
+                    "status": row.get::<_, String>(5)?,
+                    "updatedAt": row.get::<_, i64>(8)?,
+                    "revision": row.get::<_, i64>(9)?,
+                    "readWith": "memory_get"
+                });
+                if let Some(topic_key) = row.get::<_, Option<String>>(6)? {
+                    obj["topicKey"] = serde_json::json!(topic_key);
+                }
+                if let Some(project_tag) = row.get::<_, Option<String>>(7)? {
+                    obj["projectTag"] = serde_json::json!(project_tag);
+                }
+                Ok(obj)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        crate::audit::append(
+            self,
+            "assistant_project_pulse_read",
+            None,
+            serde_json::json!({"sessionId": session_id, "projectName": project_name, "count": entries.len()}),
+        )?;
+        Ok(serde_json::json!({ "memories": entries }))
+    }
+
     fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
         let records: Vec<MemoryRecord> = if tool == "memory_get" {
             vec![self

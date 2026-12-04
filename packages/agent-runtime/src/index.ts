@@ -1,5 +1,6 @@
 export * from "./host-client.js";
 export { ASSISTANT_SESSION_TASK_DESCRIPTION } from "./assistant-prompt.js";
+export { formatMessageTimestamp, stampUserMessagesForLlm } from "./message-timestamps.js";
 export * from "./model-capabilities.js";
 export * from "./mode-prompts.js";
 export * from "./runtime.js";

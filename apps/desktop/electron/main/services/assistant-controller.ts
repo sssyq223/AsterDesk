@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt, type Candidate } from "./assistant-tasks";
-import { readGitProjectWorktrees } from "../git-project";
+import { readGitProjectPulse, readGitProjectWorktrees } from "../git-project";
 import type { AssistantTaskGrant } from "./session-collaboration";
 import type { SessionCollaborationMessage } from "@asterdesk/shared";
 
@@ -297,11 +297,33 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       let workspaceLookup;
       if (lookup?.projectPath !== undefined) {
         const projectPath = await resolveProject(lookup.projectPath);
-        const worktrees = await readGitProjectWorktrees(projectPath);
+        const pulse = await readGitProjectPulse(projectPath);
         const offset = lookup.offset ?? 0;
         if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw Error("Invalid workspace offset");
-        workspaceLookup = { projectPath, worktrees: worktrees.slice(offset, offset + 50),
-          hasMore: offset + 50 < worktrees.length, nextOffset: offset + 50 < worktrees.length ? offset + 50 : null };
+        let activeMemories: unknown;
+        try {
+          const memoryPulse = await host().call<{ memories?: unknown[] }>("memory.assistantProjectPulse", {
+            sessionId,
+            projectPath,
+            limit: 15,
+          });
+          if (Array.isArray(memoryPulse?.memories)) activeMemories = memoryPulse.memories;
+        } catch {
+          // Cross-project read is opt-in; omit activeMemories when disabled or unavailable.
+        }
+        workspaceLookup = {
+          projectPath,
+          ...(pulse.branch ? { branch: pulse.branch } : {}),
+          ...(pulse.head ? { head: pulse.head } : {}),
+          clean: pulse.clean,
+          changedFileCount: pulse.changedFileCount,
+          recentCommits: pulse.recentCommits,
+          recentBranches: pulse.recentBranches,
+          worktrees: pulse.worktrees.slice(offset, offset + 50),
+          hasMore: offset + 50 < pulse.worktrees.length,
+          nextOffset: offset + 50 < pulse.worktrees.length ? offset + 50 : null,
+          ...(activeMemories !== undefined ? { activeMemories } : {}),
+        };
       }
       return {environment:"这台电脑", sessionLookup, workspaceLookup, projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
         pending:state.registrations.filter(r=>r.input.sourceSessionId===sessionId && !r.activated).slice(-10).map(r=>({id:r.input.requestId,title:r.input.title,status:r.cancelled?"cancelled":"registering",summary:r.error?.slice(0,1600)})),

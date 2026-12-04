@@ -484,3 +484,99 @@ fn assistant_directory_browses_authorized_scopes_and_revokes_cleanly() {
         1
     );
 }
+
+#[test]
+fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagged_hot_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("AsterDesk");
+    let other = dir.path().join("OtherRepo");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let db = enabled_db(&dir.path().join("pulse.sqlite"));
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+
+    // 1. Project-scoped active card
+    let proj_hot = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "project",
+                "topicKey": "asterdesk/db-v27",
+                "status": "active",
+                "title": "Project hot card",
+                "content": "SQLite v27 active schema work."
+            }),
+            "pilot",
+            project.to_str(),
+        )
+        .unwrap();
+
+    // 2. Non-project daily card tagged with projectTag='asterdesk' (case-insensitive)
+    let tagged_hot = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily",
+                "topicKey": "asterdesk/cua-background-input",
+                "status": "waiting",
+                "projectTag": "asterdesk",
+                "title": "CUA background input",
+                "content": "Switch keyboard input to UIA/PostMessage."
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap();
+
+    // 3. Cold card (done) and unrelated project card must be excluded from hot pulse
+    db.execute_memory_tool(
+        "memory_save",
+        &json!({
+            "scope": "daily",
+            "topicKey": "asterdesk/old-settled",
+            "status": "done",
+            "projectTag": "AsterDesk",
+            "title": "Settled item",
+            "content": "Already landed."
+        }),
+        "pilot",
+        None,
+    )
+    .unwrap();
+    db.execute_memory_tool(
+        "memory_save",
+        &json!({
+            "scope": "project",
+            "title": "Other project card",
+            "content": "Belongs to OtherRepo."
+        }),
+        "pilot",
+        other.to_str(),
+    )
+    .unwrap();
+
+    // Blocked before assistantCrossProjectRead is granted, and always blocked for workers.
+    assert!(db
+        .assistant_project_pulse_memories("excluded", project.to_str().unwrap(), 15)
+        .is_err());
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true}),
+    )
+    .unwrap();
+    assert!(db
+        .assistant_project_pulse_memories("pilot", project.to_str().unwrap(), 15)
+        .is_err());
+
+    let pulse = db
+        .assistant_project_pulse_memories("excluded", project.to_str().unwrap(), 15)
+        .unwrap();
+    let items = pulse["memories"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let ids: Vec<&str> = items
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&proj_hot["id"].as_str().unwrap()));
+    assert!(ids.contains(&tagged_hot["id"].as_str().unwrap()));
+}

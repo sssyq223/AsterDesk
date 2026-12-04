@@ -3928,6 +3928,21 @@ async fn handle_request(
                 )
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
         }
+        "memory.assistantProjectPulse" => {
+            let st = state.lock().await;
+            let session_id = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let project_path = params
+                .get("projectPath")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(15) as usize;
+            st.db
+                .assistant_project_pulse_memories(session_id, project_path, limit)
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
         "memory.settings.get" => {
             let st = state.lock().await;
             let settings = st

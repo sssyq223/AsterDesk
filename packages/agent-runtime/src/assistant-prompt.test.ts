@@ -41,6 +41,7 @@ describe("assistant coordinator prompt", () => {
       "manual-continuation hand-backs as separate evidence pending verification",
       "AssistantProposeTask",
       "AssistantStatus",
+      "call AssistantStatus with projectPath to check live Git commits, branches, worktrees, and active project memories",
       "AssistantReminder",
       "asktool",
       "not incidental keyword matches",

@@ -239,6 +239,7 @@ import {
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
+import { stampUserMessagesForLlm } from "./message-timestamps.js";
 import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
@@ -2527,11 +2528,7 @@ export class DesktopAgentRuntime {
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
       getApiKey: async () => runtimeApiKey || undefined,
-      convertToLlm: (messages) =>
-        alignRetainedReasoningIdentity(
-          convertToLlm(normalizeToolCallPairs(messages)),
-          this.reasoningReplayIdentity(),
-        ),
+      convertToLlm: (messages) => this.projectMessagesForLlm(messages),
       prepareNextTurnWithContext: (context, signal) =>
         this.prepareNextTurn(context, signal),
       afterToolCall: async (context) => this.afterToolCall(context),
@@ -7553,9 +7550,7 @@ export class DesktopAgentRuntime {
       hardLimit: budget.hardLimit,
       preserveToolResultText: (message, text) => this.instructionReview.preservesToolResultText(message, text),
     });
-    const converted = (values: AgentMessage[]) => alignRetainedReasoningIdentity(
-      convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
-    );
+    const converted = (values: AgentMessage[]) => this.projectMessagesForLlm(values);
     // Record the paired source before any extension or later turn can mutate it.
     this.compactionRequestLineage = cloneSnapshot({
       source: converted(messages), sent: converted(reduced.messages),
@@ -7813,6 +7808,15 @@ export class DesktopAgentRuntime {
     });
   }
 
+
+  private projectMessagesForLlm(messages: AgentMessage[]) {
+    return stampUserMessagesForLlm(
+      alignRetainedReasoningIdentity(
+        convertToLlm(normalizeToolCallPairs(messages)),
+        this.reasoningReplayIdentity(),
+      ),
+    );
+  }
 
   private reasoningReplayIdentity(): ReasoningReplayIdentity {
     const requiresCompletionsReasoningReplay =
@@ -8441,10 +8445,7 @@ export class DesktopAgentRuntime {
     const cached = await planCachedSummary({
       snapshot: requestSnapshot,
       model: summaryModel,
-      messages: alignRetainedReasoningIdentity(
-        convertToLlm(normalizeToolCallPairs(context.messages)),
-        this.reasoningReplayIdentity(),
-      ),
+      messages: this.projectMessagesForLlm(context.messages),
       preparation: preparation.value,
       instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
       contextWindow: budget.hardLimit + budget.requestHeadroom,

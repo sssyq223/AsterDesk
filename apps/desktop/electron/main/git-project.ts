@@ -10,7 +10,26 @@ import type {
 
 const MAX_FILES = 100;
 const MAX_COMMITS = 12;
+const MAX_BRANCHES = 12;
 const COMMAND_TIMEOUT_MS = 4000;
+
+export type GitRecentBranch = {
+  name: string;
+  shortSha: string;
+  committedAt: string;
+  subject: string;
+};
+
+export type GitProjectPulse = {
+  root: string;
+  branch?: string;
+  head?: string;
+  clean: boolean;
+  changedFileCount: number;
+  recentCommits: Array<{ shortSha: string; authoredAt: string; subject: string }>;
+  recentBranches: GitRecentBranch[];
+  worktrees: GitProjectWorktree[];
+};
 
 type RunResult = { code: number; stdout: string; stderr: string };
 
@@ -193,6 +212,67 @@ export async function readGitProjectWorktrees(root: string): Promise<GitProjectW
   const result = await runGit(root, ["-c", "core.quotePath=false", "worktree", "list", "--porcelain"]);
   if (result.code !== 0) throw new Error("Git worktree discovery failed");
   return parseGitWorktrees(result.stdout);
+}
+
+export function parseGitRecentBranches(raw: string): GitRecentBranch[] {
+  return raw
+    .split("\x1e")
+    .map((record) => record.trim())
+    .filter(Boolean)
+    .map((record) => {
+      const fields = record.split("\x1f");
+      const [name, shortSha, committedAt, ...rest] = fields;
+      return {
+        name: (name ?? "").trim(),
+        shortSha: (shortSha ?? "").trim(),
+        committedAt: (committedAt ?? "").trim(),
+        subject: rest.join("\x1f").trim(),
+      };
+    })
+    .filter((branch) => Boolean(branch.name && branch.shortSha));
+}
+
+/**
+ * Bounded, strictly read-only repository pulse for assistant status checks:
+ * branch, short HEAD, working-tree cleanliness (no diffs), recent commits,
+ * recently active local branches, and worktrees.
+ */
+export async function readGitProjectPulse(root: string): Promise<GitProjectPulse> {
+  const [branch, head, status, log, branches, worktrees] = await Promise.all([
+    runGit(root, ["symbolic-ref", "--short", "-q", "HEAD"]),
+    runGit(root, ["rev-parse", "--short", "HEAD"]),
+    runGit(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    runGit(root, [
+      "log",
+      `-${MAX_COMMITS}`,
+      "--date=iso-strict",
+      "--format=%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1f%s%x1e",
+    ]),
+    runGit(root, [
+      "for-each-ref",
+      "--sort=-committerdate",
+      `--count=${MAX_BRANCHES}`,
+      "--format=%(refname:short)%1f%(objectname:short)%1f%(committerdate:iso-strict)%1f%(subject)%1e",
+      "refs/heads",
+    ]),
+    readGitProjectWorktrees(root),
+  ]);
+  const changedFiles = status.code === 0 ? parseGitStatus(status.stdout) : [];
+  const commits = log.code === 0 ? parseGitLog(log.stdout) : [];
+  return {
+    root,
+    ...(branch.code === 0 && branch.stdout.trim() ? { branch: branch.stdout.trim() } : {}),
+    ...(head.code === 0 && head.stdout.trim() ? { head: head.stdout.trim() } : {}),
+    clean: changedFiles.length === 0,
+    changedFileCount: changedFiles.length,
+    recentCommits: commits.map((commit) => ({
+      shortSha: commit.shortSha,
+      authoredAt: commit.authoredAt,
+      subject: commit.subject,
+    })),
+    recentBranches: branches.code === 0 ? parseGitRecentBranches(branches.stdout) : [],
+    worktrees,
+  };
 }
 
 export async function readGitProjectDetails(root: string): Promise<GitProjectDetails> {

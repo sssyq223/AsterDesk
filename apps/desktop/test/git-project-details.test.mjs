@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   parseGitLog,
   parseGitNumstat,
+  parseGitRecentBranches,
   parseGitStatus,
   parseGitWorktrees,
+  readGitProjectPulse,
 } from "../electron/main/git-project.ts";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -71,4 +76,33 @@ test("read-only Git IPC remains available without a project-details UI", () => {
   }
   assert.match(gitProjectSource, /--date=iso-strict/);
   assert.match(gitProjectSource, /%P%x1f%s/);
+});
+
+test("parses recent Git branches and reads a live read-only repository pulse", async () => {
+  assert.deepEqual(
+    parseGitRecentBranches("main\u001fabc1234\u001f2026-12-04T20:00:00+08:00\u001ffeat: ship memory\u001e"),
+    [{ name: "main", shortSha: "abc1234", committedAt: "2026-12-04T20:00:00+08:00", subject: "feat: ship memory" }],
+  );
+  const dir = await mkdtemp(join(tmpdir(), "asterdesk-git-pulse-"));
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    await writeFile(join(dir, "README.md"), "hello\n");
+    git("add", "README.md");
+    git("commit", "-m", "chore: initial commit");
+    git("checkout", "-b", "feat/sample-pulse");
+    await writeFile(join(dir, "notes.txt"), "draft\n");
+    const pulse = await readGitProjectPulse(dir);
+    assert.equal(pulse.branch, "feat/sample-pulse");
+    assert.ok(pulse.head);
+    assert.equal(pulse.clean, false);
+    assert.equal(pulse.changedFileCount, 1);
+    assert.equal(pulse.recentCommits[0].subject, "chore: initial commit");
+    assert.ok(pulse.recentBranches.some((b) => b.name === "feat/sample-pulse"));
+    assert.ok(pulse.worktrees.length >= 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
