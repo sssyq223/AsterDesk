@@ -694,6 +694,21 @@
   white-space: nowrap;
 }
 
+/* The warn ring is a replaced element, so in a baseline row it hangs off its
+ * own bottom edge: the 13px glyph box bottom sat on the text baseline and its
+ * centre landed 3.2px above the label's ink centre. `align-self: center`
+ * removes it from baseline alignment and leaves 2.0px, because a line box
+ * centre is not an ink centre — the glyphs sit ~2px lower in the box than its
+ * geometric middle. The remaining 2px is that half-leading offset, applied as
+ * an integer so the 2px stroke stays on the pixel grid. Same treatment as
+ * `.composer-worktree-chip > svg`. */
+.composer-worktree-row-name > svg {
+  flex: none;
+  align-self: center;
+  position: relative;
+  top: 2px;
+}
+
 /* Same capsule as the current tree's counts in `.composer-worktree-meta`; the
  * bare coloured numbers made the two blocks read as different components. */
 .composer-worktree-row > .diff-count-add,
