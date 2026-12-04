@@ -399,6 +399,25 @@
   background-clip: border-box;
 }
 
+/* Keep the ribbon from eating clicks.
+ *
+ * The ring sits at `z-index: 0` inside the carrier's `isolation: isolate`, which
+ * was necessary: at `-1` the bubble's own opaque fill painted over it and the
+ * outline vanished on user turns. But a positioned element with a z-index paints
+ * above *unpositioned* siblings, and the composer toolbar and the edit actions
+ * are plain static flow content, so every button inside a banded carrier ended
+ * up under the ring and stopped receiving hit tests -- the stop button and the
+ * edit submit did nothing. Giving the interactive controls their own stacking
+ * level puts them back on top; the ring keeps its place, so the outline is still
+ * visible over both the plate and the composer frost.
+ */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.composer-shell, .message-row.user .message-bubble, .message-edit)
+  :is(button, [role="button"], input, textarea, select, a[href], [contenteditable="true"]) {
+  position: relative;
+  z-index: 1;
+}
+
 /* The stroke *is* the border, so it cannot miss the outline. */
 @supports (background-clip: border-area) {
   :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
