@@ -173,44 +173,45 @@
 }
 
 /* -------------------------------------------------------------------------
- * Subagent dock: the sticky identity header
+ * Subagent dock: the identity header
  *
  * .subagent-detail-hero is `position: sticky; top: 0; z-index: 2` and hosts its
  * plate from --ds-bg-dock. The theme drops that token to 30% so the artwork
  * shows through the conversation columns, which is right everywhere except
- * here: as soon as the transcript scrolls, body lines stay readable *through*
- * the header, so the label and the scrolling text collide instead of the header
- * covering them. Occluding the scroll is this element's entire job, so any
- * transparency in it is a correctness bug, not a taste call.
+ * here: sticky plus a film plate means the transcript scrolls *behind* the
+ * header, so body lines and the label overlap.
  *
- * The fix cannot be more blur. Measured at 88% with a 16px backdrop blur, the
- * leaked 12% still kept glyph shapes legible, and 96% white killed the ghost by
- * turning the band into a #fff hole in a pastel shell. So: fully opaque, but
- * tinted to the shell, then dissolved into the transcript with a short bottom
- * fade instead of a hairline -- a hairline would just add a second hard edge
- * for the eye to land on while scrolling.
+ * Every earlier attempt answered that by painting the header -- opaque violet,
+ * opaque grey, translucent with a backdrop blur -- and each one turned the band
+ * into a rectangle that did not belong to the artwork. That was the wrong lever.
+ * The header does not need a plate, it needs to stop sharing space with the
+ * transcript: un-stick it, and the two never overlap, so it can be fully
+ * transparent with the artwork reading straight through it.
+ *
+ * A top mask on the scroller was the other option and is not used here: the
+ * scroller also contains this header, so masking it would fade the header too.
+ * De-sticking costs the pinned identity while a long transcript scrolls, which
+ * is the price of having no plate at all.
  */
 
 :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-hero {
-  background: #f0ecfb;
+  position: relative;
+  top: auto;
+  background: transparent;
   box-shadow: none;
 }
 
 :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
   .subagent-detail-hero::after {
-  position: absolute;
-  inset: 100% 0 auto 0;
-  height: 14px;
-  content: "";
-  background: linear-gradient(to bottom, #f0ecfb, rgb(240 236 251 / 0%));
-  pointer-events: none;
+  content: none;
 }
 
-/* The hero avatar's status dot is knocked out with a ring in --ds-bg-dock; that
- * token is a film now, so the ring would draw the drifting artwork instead of
- * the plate it sits on. */
+/* The status dot is knocked out with a ring in --ds-bg-dock. The header has no
+ * plate now, so that ring would draw a halo over the artwork. */
 :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-avatar > .subagent-detail-status {
-  border-color: #f0ecfb;
+  border-color: transparent;
+}
+}
 }
 
 /* Fenced code is the one surface the theme cannot repaint from a token: Shiki
