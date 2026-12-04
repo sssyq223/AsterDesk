@@ -38,7 +38,7 @@ import {
   resolveOpenablePath,
   resolveRealOpenablePath,
 } from "@asterdesk/host-runtime";
-import { resolveChatFileRef } from "../chat-ref-resolve";
+import { resolveChatFileRef, type ChatRefTargetKind } from "../chat-ref-resolve";
 import { canPreviewExternalFile, externalPreviewTarget, planPreviewRoot } from "../session-file-preview";
 import { createSessionLinkRecovery } from "../session-link-recovery";
 import { getWorkspaceFileIndex } from "../fs-index";
@@ -939,7 +939,7 @@ export function registerWorkspaceIpc({
       workspaceRoot,
       await fsExtraRoots(workspaceRoot),
     ) ?? (isAbsolute(requested) && await allowExternalPreview(input.sessionId)
-      ? (await externalPreviewTarget(requested))?.path ?? null
+      ? (await externalPreviewTarget(requested, "directory"))?.path ?? null
       : null);
     if (!target) {
       throw Object.assign(new Error("path outside allowed roots"), {
@@ -990,25 +990,32 @@ export function registerWorkspaceIpc({
       });
       return picked.canceled ? undefined : picked.filePaths[0];
     },
-    resolve: async (ref, sessionId) => {
+    resolve: async (ref, sessionId, only) => {
       const workspaceRoot = await optionalWorkspaceRoot();
-      return resolveChatFileRef(ref, {
-        allowExternalAbsolute: await allowExternalPreview(sessionId),
-        project: projectRootsFor(workspaceRoot),
-        scratch: await sessionScratchRoot(sessionId),
-        attachments: join(dataDir, "attachments"),
-      });
+      return resolveChatFileRef(
+        ref,
+        {
+          allowExternalAbsolute: await allowExternalPreview(sessionId),
+          project: projectRootsFor(workspaceRoot),
+          scratch: await sessionScratchRoot(sessionId),
+          attachments: join(dataDir, "attachments"),
+        },
+        only,
+      );
     },
   });
   handleWithEvent(
     IPC.invoke.fsResolveRef,
     async (event,
-      input: { ref?: string; sessionId?: string; interactive?: boolean } = {},
+      input: { ref?: string; sessionId?: string; interactive?: boolean; only?: ChatRefTargetKind } = {},
     ): Promise<FsChatRefResolveResult> => {
       assertMainWindowSender(event);
       const ref = String(input.ref ?? "").trim();
       if (!ref) return { match: null };
-      return recoverChatRef(ref, input.sessionId, input.interactive === true);
+      // "show in folder" legitimately points at a folder; opening and
+      // previewing still resolve readable content only.
+      const only = input.only === "directory" ? "directory" : "file";
+      return recoverChatRef(ref, input.sessionId, input.interactive === true, only);
     },
   );
 

@@ -45,8 +45,13 @@ export async function planPreviewRoot(
   return scratch.path;
 }
 
-/** Only an explicit absolute regular file; no basename search, devices or URLs. */
-export async function externalPreviewTarget(path: string): Promise<{
+/** Only an explicit absolute regular file; no basename search, devices or URLs.
+ * `only: "directory"` is for "show in folder", which legitimately points at a
+ * folder rather than readable content. */
+export async function externalPreviewTarget(
+  path: string,
+  only: "file" | "directory" = "file",
+): Promise<{
   path: string;
   root: string;
 } | null> {
@@ -54,7 +59,9 @@ export async function externalPreviewTarget(path: string): Promise<{
   if (!isAbsolute(raw) || /^(?:\\\\[.?]\\|\/\/[^/])/.test(raw)) return null;
   try {
     const canonical = await realpath(raw);
-    if (!(await stat(canonical)).isFile()) return null;
+    const info = await stat(canonical);
+    const ok = only === "directory" ? info.isDirectory() : info.isFile();
+    if (!ok) return null;
     return { path: canonical, root: dirname(canonical) };
   } catch {
     return null;

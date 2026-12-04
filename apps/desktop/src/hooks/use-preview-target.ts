@@ -138,10 +138,22 @@ export function useRevealChatFileRef() {
         : null;
       void (async () => {
         try {
-          const result = await api.fsResolveRef(anchored ?? raw, sessionId, true);
+          // "Show in folder" may point at a folder itself, so ask for a
+          // directory target first; fall back to a file for links that name
+          // something readable, then to the raw absolute path so a folder
+          // outside every known root still opens where the user asked.
+          // No interactive picker: revealing is a direct navigation. A
+          // reference the roots cannot resolve is retried as the raw path
+          // instead of asking the user to re-base it.
+          const result = await api.fsResolveRef(anchored ?? raw, sessionId, false, "directory");
           if (result.cancelled || useAppStore.getState().activeSessionId !== sessionId) return;
-          if (!result.match) throw new Error("file reference did not resolve");
-          await api.fsReveal(result.match.absolutePath, sessionId);
+          const relative = result.match?.absolutePath
+            ?? (await api.fsResolveRef(anchored ?? raw, sessionId, false, "file"))?.match?.absolutePath;
+          if (relative) {
+            await api.fsReveal(relative, sessionId);
+            return;
+          }
+          await api.fsReveal(raw, sessionId);
         } catch {
           showToast(t("chat.fileRefMissing", { name: raw }), {
             variant: "error",

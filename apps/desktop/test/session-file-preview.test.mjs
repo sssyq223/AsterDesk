@@ -54,6 +54,10 @@ test('explicit external Chinese/@ file resolves and reads only with authorizatio
     await writeFile(join(scratch, 'missing.txt'), 'wrong file');
     assert.equal(await resolveChatFileRef(join(external, 'missing.txt'), { scratch, allowExternalAbsolute: true }), null);
     assert.equal(await externalPreviewTarget(external), null);
+    // "Show in folder" asks for a directory target; opening and previewing do not.
+    assert.equal((await externalPreviewTarget(external, 'directory'))?.path, await realpath(external));
+    assert.equal((await resolveChatFileRef(external, { scratch, allowExternalAbsolute: true }, 'directory'))?.root, 'external');
+    assert.equal(await resolveChatFileRef(external, { scratch, allowExternalAbsolute: true }), null);
     assert.equal(await externalPreviewTarget('relative.txt'), null);
     assert.equal(await externalPreviewTarget('https://example.com/a.txt'), null);
     assert.equal(await externalPreviewTarget('\\\\.\\NUL'), null);

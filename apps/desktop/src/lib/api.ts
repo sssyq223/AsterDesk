@@ -1447,10 +1447,11 @@ export const api = {
    * The main process owns the root order — project, session scratch,
    * attachments — because only it can see the scratch store.
    */
-  fsResolveRef: (ref: string, sessionId?: string, interactive = false) =>
+  fsResolveRef: (ref: string, sessionId?: string, interactive = false, only?: "file" | "directory") =>
     invoke<FsChatRefResolveResult>(IPC.invoke.fsResolveRef, {
       ref,
       interactive,
+      ...(only ? { only } : {}),
       ...(sessionId ? { sessionId } : {}),
     }),
   composerCommands: () =>

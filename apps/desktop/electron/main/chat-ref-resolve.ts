@@ -156,6 +156,17 @@ async function isRegularFile(target: string): Promise<boolean> {
   }
 }
 
+async function isDirectory(target: string): Promise<boolean> {
+  try {
+    return (await stat(target)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** What a resolution is allowed to land on: readable content or a folder. */
+export type ChatRefTargetKind = "file" | "directory";
+
 /** Root-relative POSIX path, or null when `absolute` is outside `rootPath`. */
 function relativeInside(rootPath: string, absolute: string): string | null {
   const rel = relative(rootPath, absolute);
@@ -266,13 +277,19 @@ async function listRootFiles(
 }
 
 /**
- * Resolve one chat file reference to the best existing file, or null when
+ * Resolve one chat file reference to the best existing target, or null when
  * nothing matches. Never throws: an unreadable root is simply not a match.
+ *
+ * `only` narrows what may match: "file" (the default, what opening and
+ * previewing can read) or "directory" (what "show in folder" needs, since a
+ * reference can legitimately name a folder such as a build output root).
  */
 export async function resolveChatFileRef(
   ref: string,
   roots: ChatRefRoots,
+  only: ChatRefTargetKind = "file",
 ): Promise<FsChatRefMatch | null> {
+  const accepted = only === "directory" ? isDirectory : isRegularFile;
   const parsed = parseChatRef(ref);
   if (!parsed) return null;
   const rootList = orderedRoots(roots);
@@ -287,7 +304,7 @@ export async function resolveChatFileRef(
     for (const root of rootList) {
       const relativePath = relativeInside(root.path, absolutePath);
       if (!relativePath) continue;
-      if (await isRegularFile(absolutePath)) {
+      if (await accepted(absolutePath)) {
         return {
           root: root.kind,
           relativePath,
@@ -298,7 +315,7 @@ export async function resolveChatFileRef(
       }
     }
     if (roots.allowExternalAbsolute) {
-      const target = await externalPreviewTarget(cleanRef(ref));
+      const target = await externalPreviewTarget(cleanRef(ref), only);
       if (target) return {
         root: "external",
         relativePath: relative(target.root, target.path),
@@ -341,7 +358,7 @@ export async function resolveChatFileRef(
   for (const root of rootList) {
     if (!parsed.absolute) {
       const absolutePath = join(root.path, ...parsed.segments);
-      if (await isRegularFile(absolutePath)) {
+      if (await accepted(absolutePath)) {
         return {
           root: root.kind,
           relativePath: parsed.segments.join("/"),
