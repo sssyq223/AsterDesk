@@ -25,3 +25,4 @@ this directory define the normative contracts and implementation boundaries.
 | [15-plugin-center.md](15-plugin-center.md) | Plugin center (publishing side) |
 | [16-trusted-extensions.md](16-trusted-extensions.md) | Trusted extensions (in-sidecar extension surface) |
 | [17-computer-use-capture.md](17-computer-use-capture.md) | Computer Use window capture and coordinate validation |
+| [18-slipwing-native.md](18-slipwing-native.md) | Original Slipwing CLI bridge and one-use approval |

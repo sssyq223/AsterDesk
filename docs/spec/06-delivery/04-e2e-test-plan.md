@@ -16625,3 +16625,22 @@ transcript scroll jumps.
   header displays the registered application icon once; the message area has
   no duplicate large icon. Sound, deduplication and click activation retain
   their existing behavior.
+
+
+## Local plugin release and relink maintenance
+
+- Compare the currently registered directory, published archive and repository
+  source by file content before choosing the candidate. A matching manifest
+  version alone is not an equality check.
+- Validate and package Session Orchestrator and Slipwing from the request
+  worktree. Run the existing SessionTask user-path tests and Slipwing approval,
+  background-no-approval, cancellation and private-state tests.
+- Preserve plugin IDs and permissions. Re-register through the host permission
+  review, then check version, runtime path, scope and ID-bound settings. Do not
+  hot-edit registry JSON or run a second host against the live database.
+- Keep CUA disabled: folder registration enables plugins, so prepare its
+  recovery artifact without registering or executing it. Leave bundled plugins
+  and local Aurora styling untouched.
+- Slipwing 0.1.4: verify compact Chinese-default approval at 500x520 and a narrow
+  viewport, explicit language persistence, and unchanged one-use input/final
+  grants. The source import preserves the existing 0.1.4 behavior.

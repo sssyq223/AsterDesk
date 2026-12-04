@@ -220,3 +220,12 @@ never attaches to a different turn or settled receipt. Missing activity does
 not prove network health. Raw provider errors and retry counters are not exposed
 in this projection. Answer status questions briefly; do not poll or broadcast
 on every retry. Receipt-scoped desktop task cards use the same projection.
+
+
+## 0.7.2-asterdesk.6 — align the distributed source snapshot
+
+The previously distributed 0.7.2-asterdesk.5 archive predates the repository's
+projectPath guidance update despite sharing its version label. Revision 6 gives
+that existing source change a distinct distributable version. It clarifies
+project-bound work from projectless sessions; runtime code and permissions are
+unchanged from revision 5.

@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.star.slipwing-native",
+  "name": "Slipwing Native",
+  "version": "0.1.4",
+  "description": "Original Slipwing CLI for background and authorized foreground automation.",
+  "author": "AsterDesk Contributors",
+  "license": "MPL-2.0",
+  "main": "main.js",
+  "safetyNotes": "Runs the configured local Node and original Slipwing CLI. Can read apps and websites and control real input with a one-use grant. High-risk scripts are trusted code, not an OS sandbox. Does not inherit Computer Use app restrictions. No automatic install, updates or retries.",
+  "i18n": {
+    "zh-CN": {
+      "name": "Slipwing 原版",
+      "description": "直接调用原版 Slipwing，支持后台和经授权的前台自动化。",
+      "safetyNotes": "调用本机配置的 Node 与原版 Slipwing。脚本可读取应用和网页；真实键鼠及发送、删除等操作需要单次授权。脚本不是操作系统沙箱，不继承旧 CUA 的应用限制。不自动安装、升级或重试。"
+    }
+  },
+  "ui": {
+    "panel": "renderer/index.html",
+    "title": {
+      "en": "Slipwing Native",
+      "zh-CN": "Slipwing 原版"
+    },
+    "width": 500,
+    "height": 520
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "slipwing-native.open",
+        "title": "Slipwing: Open Panel",
+        "category": "Productivity"
+      }
+    ],
+    "agentTools": [
+      {
+        "name": "run",
+        "risk": "high",
+        "description": "Run unmodified Slipwing JavaScript (desktop.*, web.*, visible.*). Read guide first. Default background; real input needs explicit consent and allow_input=true. An approval window opens automatically and this call waits; do not ask the user to open settings or replay it. Provide approval_description naming the target and action. Ask before send/delete/pay and use allow_final only for the approved final action; it requires its own confirmation. One bounded run; preparation, approval and execution share at most 40s (approval at most 25s), with additional time reserved for cleanup below the host 60s dispatch limit. Legacy timeout_ms up to 90000 is accepted but capped at 40000. No detached jobs. Stop on uncertain delivery; inspect before retrying.",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "script"
+          ],
+          "properties": {
+            "script": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "background",
+                "watch",
+                "record",
+                "direct"
+              ],
+              "default": "background"
+            },
+            "browser": {
+              "type": "string",
+              "enum": [
+                "clean",
+                "chrome",
+                "space"
+              ],
+              "default": "clean"
+            },
+            "session": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "allow_input": {
+              "type": "boolean",
+              "default": false
+            },
+            "allow_final": {
+              "type": "boolean",
+              "default": false
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 90000,
+              "default": 40000,
+              "description": "Whole-call active budget including preparation and approval; capped at 40000ms. Legacy values through 90000 remain accepted. Cleanup follows cancellation."
+            },
+            "approval_description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Plain-language target and exact action for the approval window; not a permission grant."
+            }
+          }
+        }
+      },
+      {
+        "name": "guide",
+        "risk": "low",
+        "description": "Read the installed original Slipwing guide or API; no desktop input. Jobs, watches, persistent permissions and detached runs are not exposed by this plugin.",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "part": {
+              "type": "string",
+              "enum": [
+                "main",
+                "desktop",
+                "chrome",
+                "human",
+                "jobs",
+                "routines",
+                "watches",
+                "api",
+                "version"
+              ],
+              "default": "main"
+            }
+          }
+        }
+      },
+      {
+        "name": "stop",
+        "risk": "low",
+        "description": "Cancel this plugin's running CLI and its child processes; revoke one-use grants. Panel Start is required to resume.",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    ],
+    "skills": [
+      "skills/slipwing-native.md"
+    ],
+    "settings": [
+      {
+        "key": "enabled",
+        "title": "Enable Slipwing Native",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cliPath",
+        "title": "Slipwing CLI entry (absolute path to bin/workflow.js)",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "nodePath",
+        "title": "Node executable (Node.js 22.13 or newer)",
+        "type": "string",
+        "default": "node"
+      }
+    ]
+  },
+  "permissions": [
+    "ui.panel",
+    "agent.tool.register",
+    "agent.prompt.inject"
+  ],
+  "engines": {
+    "piDesktop": ">=0.14.0"
+  },
+  "activationEvents": [
+    "onStartup",
+    "onCommand:slipwing-native.open"
+  ]
+}
