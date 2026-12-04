@@ -1,0 +1,678 @@
+/*
+ * Aurora scenic theme — local.aurora-scenic / aurora
+ *
+ * Data-only appearance contribution. The host injects this sheet last, right
+ * after the base token sheets, and sets
+ * `data-plugin-theme="plugin:local.aurora-scenic:aurora"` on <html>, so every
+ * rule below is scoped to this exact theme and disappears on any other
+ * selection, disable, or uninstall.
+ *
+ * The backdrop is pure CSS, not a bitmap: a five-stop pastel ramp with the
+ * same washes and star specks as the design mock. Two pseudo-elements under
+ * the shell's content do all of it.
+ *
+ *   ::before  still painting + specks, `filter: blur(--nexus-backdrop-blur)`
+ *   ::after   three drifting washes, one compositor transform, no filter
+ *
+ * The blur is a one-time `filter` on a still layer — the moving layer is never
+ * blurred, so no frame re-rasterises a filter over animated content. That is
+ * also what makes the blur slider visible: the specks and the band edges melt
+ * as it rises.
+ */
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] {
+  color-scheme: light;
+
+  --ds-text-primary: #24203a;
+  --ds-text-secondary: #4d4869;
+  --ds-text-muted: #655f83;
+  --ds-text-faint: #837da0;
+
+  --ds-border-default: rgb(74 60 130 / 16%);
+  --ds-border-subtle: rgb(74 60 130 / 10%);
+  --ds-border-strong: rgb(74 60 130 / 26%);
+  --ds-border-seam: rgb(74 60 130 / 12%);
+
+  --ds-bg-secondary: rgb(255 255 255 / 70%);
+  --ds-bg-tertiary: rgb(255 255 255 / 56%);
+  --ds-bg-inset: rgb(255 255 255 / 78%);
+  --ds-bg-under: rgb(255 255 255 / 62%);
+  /* Two tiers only: a glass film for the dock surfaces, and an opaque plate
+   * for anything that has to hold text on its own (menus, popovers, previews).
+   * The dock pair is deliberately low: `.work-panel-body`, `.work-panel-header`,
+   * the tab strip, and the composer dock all paint it directly, so raising it
+   * flattens the whole right column to white regardless of what the panel
+   * container itself does. */
+  --ds-bg-dock: rgb(255 255 255 / 30%);
+  --ds-bg-dock-raised: rgb(255 255 255 / 38%);
+  --ds-bg-elevated: rgb(255 255 255 / 94%);
+  --ds-bg-elevated-opaque: #ffffff;
+  --ds-bg-hover: rgb(74 60 130 / 8%);
+  --ds-bg-active: rgb(74 60 130 / 14%);
+  --ds-bg-chip: rgb(255 255 255 / 72%);
+  --ds-bg-composer: rgb(255 255 255 / 66%);
+  --ds-bg-sidebar: rgb(255 255 255 / 26%);
+  --ds-bg-sidebar-image: none;
+
+  /* A pure #000 bubble is the heaviest object in a pastel window, and a deep
+   * indigo plate reads as a dark block once it sits over artwork this light. The
+   * user turn therefore takes the same white film the rest of the chrome uses,
+   * a touch more opaque so it still separates from the transcript, with ink dark
+   * enough to hold its own against the backdrop behind it. */
+  --ds-user-message-bg: rgb(255 255 255 / 58%);
+  --ds-user-message-fg: #24203a;
+}
+
+/* The shell and the conversation pane stop painting their own plate so the
+ * backdrop layers below them are what the window shows. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .main-pane {
+  background: transparent;
+}
+
+/* Columns stay a thin glass film so the artwork keeps its saturation. The
+ * separator is kept, but re-inked: the host's `--ds-border-seam` reads as a grey
+ * pencil line over this much colour, so the seam becomes a soft white one that
+ * still separates the panes without cutting into the gradient. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .sidebar::after {
+  background: linear-gradient(
+    to bottom,
+    rgb(255 255 255 / 0%),
+    rgb(255 255 255 / 78%) 12%,
+    rgb(255 255 255 / 78%) 88%,
+    rgb(255 255 255 / 0%)
+  );
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .work-panel::before {
+  background: transparent;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .chat-surface {
+  background: rgb(255 255 255 / 24%);
+  box-shadow: none;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .work-panel {
+  background: rgb(255 255 255 / 22%);
+}
+
+/* The queued-prompt card is the one composer surface painted from
+ * `--ds-bg-elevated-opaque` (queued-prompts.css), the same #fff token every
+ * menu, popover, and dialog uses. That token cannot move — those surfaces carry
+ * menus and dialogs that have to stay readable over the artwork — so the queue
+ * card alone drops to the composer's film and keeps the host's inset ring for
+ * its edge. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-queued-prompts {
+  background: rgb(255 255 255 / 50%);
+  box-shadow: inset 0 0 0 1px rgb(74 60 130 / 12%);
+}
+
+/* Prose tables are striped tiles (prose.css): the header row is an 8% white
+ * tile and every other row a 3.5% one. Both values are calibrated against an
+ * opaque pane, where the two tiles differ by one visible step. Over the artwork
+ * they read as arbitrary white patches — some rows closed, some showing the
+ * gradient through — so the table loses its grid entirely. Give it one glass
+ * plate instead, keep the rows transparent, and let a single hairline under the
+ * header carry the column structure. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .prose-chat .table-wrap {
+  background: rgb(255 255 255 / 46%);
+  box-shadow: inset 0 0 0 1px rgb(74 60 130 / 12%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .prose-chat th {
+  background: transparent;
+  box-shadow: inset 0 -1px rgb(74 60 130 / 16%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .prose-chat
+  tbody
+  tr:nth-child(even)
+  td {
+  background: transparent;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .prose-chat
+  tbody
+  tr:hover
+  td {
+  background: rgb(255 255 255 / 30%);
+}
+
+/* A delegation card is built from two opaque light steps that carry no meaning
+ * over artwork: the group plate paints `--ds-tile` (L .982) and every topology
+ * tile inside it paints `--ds-raised` (L 1, i.e. #ffffff). Both are calibrated
+ * against a white pane, so here they stack into one solid white block -- the
+ * brightest object in the transcript and the only one with no relationship to
+ * the gradient behind it. Repaint both steps as the same white film the rest of
+ * the theme uses, one step apart, so the card keeps its hierarchy (plate, then
+ * tile) without either ever going opaque. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .tool-activity-group.has-subagents {
+  background: rgb(255 255 255 / 30%);
+  box-shadow: inset 0 0 0 1px rgb(74 60 130 / 10%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .subagent-topology-root,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .subagent-topology-agents > .subagent-topology-node {
+  background: rgb(255 255 255 / 44%);
+}
+
+/* The status dot's knockout ring is painted in the tile's own surface so it
+ * reads as a hole rather than a badge. It was fixed to `--ds-raised`, which is
+ * a film now, so the ring follows the same value and the rail behind it stays
+ * faintly visible through it instead of turning into a white halo. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .subagent-topology-status-icon {
+  border-color: rgb(255 255 255 / 44%);
+}
+
+/* -------------------------------------------------------------------------
+ * Subagent dock: the sticky identity header
+ *
+ * .subagent-detail-hero is `position: sticky; top: 0; z-index: 2` and hosts its
+ * plate from --ds-bg-dock. The theme drops that token to 30% so the artwork
+ * shows through the conversation columns, which is right everywhere except
+ * here: as soon as the transcript scrolls, body lines stay readable *through*
+ * the header, so the label and the scrolling text collide instead of the header
+ * covering them. Occluding the scroll is this element's entire job, so any
+ * transparency in it is a correctness bug, not a taste call.
+ *
+ * The fix cannot be more blur. Measured at 88% with a 16px backdrop blur, the
+ * leaked 12% still kept glyph shapes legible, and 96% white killed the ghost by
+ * turning the band into a #fff hole in a pastel shell. So: fully opaque, but
+ * tinted to the shell, then dissolved into the transcript with a short bottom
+ * fade instead of a hairline -- a hairline would just add a second hard edge
+ * for the eye to land on while scrolling.
+ */
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-hero {
+  background: #f0ecfb;
+  box-shadow: none;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .subagent-detail-hero::after {
+  position: absolute;
+  inset: 100% 0 auto 0;
+  height: 14px;
+  content: "";
+  background: linear-gradient(to bottom, #f0ecfb, rgb(240 236 251 / 0%));
+  pointer-events: none;
+}
+
+/* The hero avatar's status dot is knocked out with a ring in --ds-bg-dock; that
+ * token is a film now, so the ring would draw the drifting artwork instead of
+ * the plate it sits on. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-avatar > .subagent-detail-status {
+  border-color: #f0ecfb;
+}
+
+/* Fenced code is the one surface the theme cannot repaint from a token: Shiki
+ * writes the token colours inline from the palette its owner picked, and over a
+ * light base that palette is one-light — near-black ink on a #fafafa plate. On
+ * the pastel shell that plate reads as a bare white patch, which is what made
+ * the block look like it belonged to another window. Keep the host's light
+ * palette but paint the block dark and flip the ink with it: the plate becomes
+ * the same deep indigo as a user turn, and `invert(1) hue-rotate(180deg)` turns
+ * one-light's dark tokens into light ones while preserving their relative hue,
+ * so syntax colouring survives without the theme reaching into the tokens. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+  :is(.code-block, .prose-chat pre) {
+  --code-block-bg: #262138;
+  background: #262138;
+  /* Pre-inversion ink: the block body below is flipped, so this starts dark or a
+   * fence with no grammar (raw text, no token spans) would invert to dark ink on
+   * a dark plate. */
+  color: #23203a;
+  box-shadow: 0 1px 2px rgb(74 60 130 / 14%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+  .code-block
+  pre
+  code {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+  .code-block-head {
+  background: rgb(255 255 255 / 7%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+  :is(.code-block-lang, .code-block .code-copy-btn) {
+  color: rgb(233 228 250 / 74%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+  .code-block
+  .code-copy-btn:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 14%);
+}
+
+/* The toolbar band and the composer dock are both translucent here, so neither
+ * can be trusted to hide what scrolls underneath it. Do what the host's own
+ * scenic mode does (base.css, wallpaper branch): reserve each band as real
+ * layout, so no transcript row can ever paint under the chrome. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .chat-surface
+  > .session-panes {
+  padding-top: var(--ds-toolbar-height);
+  padding-bottom: var(--composer-dock-height, 228px);
+}
+
+/* That reserve already ends the viewport above the dock, so the floating
+ * transcript affordances must stop clearing the dock a second time. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .thread-wrap {
+  --transcript-dock-inset: 0px;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .chat-surface
+  > .session-panes
+  .thread-content {
+  padding-top: 20px;
+  padding-bottom: calc(8px + var(--submitted-turn-runway, 0px));
+}
+
+
+/* Sent-image frames. A square attachment is ringed with `--ds-accent` at 18%,
+ * and the light accent is #172334 — a dark navy — so over this palette that ring
+ * reads as a grey pencil line around every screenshot. The plate behind it was
+ * `--ds-tile`, a solid light grey. Both become glass: a white hairline plus the
+ * same violet shadow the rest of the window uses, over the white tile film that
+ * the token block above already installed. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image.message-attachment-square,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image-slot.message-attachment-square,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image.message-attachment-square:hover {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 76%),
+    0 2px 10px rgb(74 60 130 / 14%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image {
+  background: rgb(255 255 255 / 52%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image:hover {
+  background: rgb(255 255 255 / 66%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 80%);
+}
+
+/* The composer's pending image chips carry a real 1px `--ds-border-default`, and
+ * that token is already re-inked violet above; only the plate behind it has to
+ * stop being an opaque white box. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-image-attachment-open {
+  background: rgb(255 255 255 / 46%);
+}
+
+/* The not-yet-resolved slot and the file chip paint `--ds-tile` / `--ds-tile-deep`
+ * directly. Those tokens also back tool rows and the code-block head, so they stay
+ * as they are and this surface takes the film instead. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-attachment-image-slot {
+  background: rgb(255 255 255 / 52%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-attachment {
+  background: rgb(255 255 255 / 46%);
+}
+/* -------------------------------------------------------------------------
+ * Travelling ribbon edge
+ *
+ * The composer and the user bubble carry no stroke by design (D297), so there is
+ * no border to recolour — the ribbon is painted as its own ring instead.
+ *
+ * Two mechanisms, because a mask ring cannot hold a sub-pixel stroke:
+ *
+ *   @supports (background-clip: border-area)
+ *     The `::before` gives itself the element's own 1px transparent border, fills
+ *     it with the gradient, and clips that fill to the border. The stroke is then
+ *     rasterised by the border path, so it lands on the element's exact outline —
+ *     the same box the radius belongs to — at full coverage on every side.
+ *
+ *   fallback
+ *     The `mask-composite: exclude` ring, inset to 0 so its box is the element's
+ *     box. `inset: -1px` put the band outside the box, where the dock's clip cut
+ *     it away and the antialiased corners faded it; `inset: 1px` visibly inset it.
+ *
+ * The good path needs Chromium 132+; the pinned Electron is 43.6 / Chromium 150,
+ * so it is the path that actually runs here.
+ */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.composer-shell, .message-row.user .message-bubble, .message-edit) {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
+  position: absolute;
+  /* Zero, not -1: the bubble's own opaque fill paints over a negative-index
+   * pseudo-element, which is why the ring was invisible on user turns while it
+   * showed on the half-transparent composer. The ribbon covers only the 1px
+   * frame, so sitting above the fill cannot cover any text. */
+  z-index: 0;
+  inset: 0;
+  content: "";
+  /* Full-saturation stops. The pale versions vanished wherever the artwork
+   * happened to be the same hue -- the right-hand corners sit over pink, so a
+   * pastel pink stroke there was no stroke at all.
+   *
+   * Linear, with the angle animated. A conic sweep piles every hue into the
+   * centre, and on a wide short plate that centre sits only ~90px from each
+   * corner: the corner arc covers thousands of degrees in a couple of dozen
+   * device pixels, so adjacent pixels landed on different stops and the ring
+   * read as a staircase even though the geometry itself was fine. Rotating a
+   * linear ramp keeps all six hues on the band, advances the gradient along the
+   * circumference at a constant rate, and loops because the last stop equals
+   * the first. Panning it instead (background-position) was tried and reverted:
+   * that slides the ramp sideways and lets the whole ring collapse toward
+   * whichever single hue is underneath.
+   *
+   * `background-clip` must come after `background` in the final cascade -- the
+   * shorthand resets it to border-box, and a border-area value that loses that
+   * race silently paints the whole plate instead of a 1px frame.
+   */
+  background: linear-gradient(
+    var(--aurora-ribbon-angle, 115deg),
+    #7c3aed,
+    #2563eb,
+    #059669,
+    #d97706,
+    #db2777,
+    #7c3aed
+  );
+  background-clip: border-box;
+}
+
+/* The stroke *is* the border, so it cannot miss the outline. */
+@supports (background-clip: border-area) {
+  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+    :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
+    border: 1px solid transparent;
+    border-radius: inherit;
+    background-clip: border-area;
+  }
+}
+
+/* Fallback: a mask ring whose box matches the element's box. */
+@supports not (background-clip: border-area) {
+  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+    :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
+    padding: 1px;
+    border-radius: inherit;
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+}
+
+/* Who gets to crawl. `--aurora-ribbon-angle` re-runs the gradient, which is not
+ * a compositor property either, so Chromium repaints on the main thread. A
+ * screenful of user bubbles all doing that is the cost this theme was built to
+ * avoid, but one moving ribbon is what makes the effect readable at all.
+ *
+ * The last user turn is the whole budget. `:not(:has(~ .message-row.user))`
+ * matches only a user row with no user row after it, which is exactly the newest
+ * one in the transcript — no React state, no data attribute, no JS. `.user` is
+ * added by the host at MessageRow.tsx, so this rides a class that already exists.
+ * The composer is the second and last animated surface.
+ *
+ * Everything else keeps the identical ramp exposed through the narrow border
+ * band, so older turns still read as rainbow-edged; they just do not crawl.
+ */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-shell::before,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-row.user:not(:has(~ .message-row.user))
+  .message-bubble::before,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-row.user:not(:has(~ .message-row.user))
+  .message-edit::before {
+  animation: aurora-ribbon 6s linear infinite;
+}
+
+/* The user plate becomes glass through its film alone. It deliberately carries no
+ * `backdrop-filter`: every bubble sits above the drifting `::after` layer, so each
+ * one would resample and re-blur its backdrop on every frame of that 34s loop —
+ * and a screenful of turns means a screenful of those. At 88% the film already
+ * evens the artwork out, so the blur was costing frames for almost no visible
+ * change. Only the composer, a single bounded region, keeps a real blur. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-row.user
+  .message-bubble {
+  /* `--appearance-user-bg` first: Appearance lets the user pick their own bubble
+   * colour, and overriding it with the theme token is what left the plate dark
+   * while the ink stayed whatever Appearance had set. Falling back to the token
+   * keeps the default look, and the mix only adds transparency to whichever wins. */
+  background: color-mix(
+    in oklab,
+    var(--appearance-user-bg, var(--ds-user-message-bg)) 88%,
+    transparent
+  );
+}
+
+/* -------------------------------------------------------------------------
+ * In-transcript editor
+ *
+ * While a user turn is being edited the host drops the bubble's own plate:
+ * messages.css gives .message-bubble:has(.message-edit) radius 0 and a
+ * transparent fill so the form inside is the visible box. The theme's film rule
+ * outranks that reset, so the bubble kept painting an 88% white rectangle with
+ * square corners behind the rounded form -- and the ribbon ring, which inherits
+ * the now-zero radius, drew a rectangular rainbow frame whose corners stuck out
+ * past the plate. Those four coloured slivers are the whole defect.
+ *
+ * So hand the plate back to the form: no film and no ring on the editing
+ * bubble, and the form itself becomes a third ribbon carrier. It has a real
+ * radius to inherit, so the ring lands on the rounded outline the user sees.
+ * It is also a composer in everything but name, so it takes the composer's
+ * frosting -- one bounded region, only while editing. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-row.user .message-bubble:has(.message-edit) {
+  background: transparent;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .message-row.user .message-bubble:has(.message-edit)::before {
+  content: none;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-edit {
+  background: rgb(255 255 255 / 52%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-edit:focus-within {
+  background: rgb(255 255 255 / 60%);
+  /* The host focus ring is an inset 2px band; drawn inside a 1px rainbow
+   * frame it double-lines the plate. The film step plus the ribbon already
+   * say the plate is focused, so the inset band goes. */
+  box-shadow: none;
+}
+
+@property --aurora-ribbon-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes aurora-ribbon {
+  /* A full period of the ramp, so the loop closes seamlessly. */
+  to {
+    --aurora-ribbon-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+    :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
+    animation: none;
+  }
+}
+
+/* Frosted input — the one real `backdrop-filter` left in the theme. It is a
+ * single bounded region rather than a repeated element, so the per-frame resample
+ * against the drifting layer below stays affordable. Radius is 12px instead of
+ * 16px: blur cost scales with it, and at this film opacity the extra four pixels
+ * were invisible over artwork this soft. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-shell {
+  background: rgb(255 255 255 / 52%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-shell:focus-within {
+  background: rgb(255 255 255 / 60%);
+}
+
+/* Still painting. Grown past the shell by the blur radius*2 so the filter does
+ * not reveal an empty edge inside the window. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::before {
+  position: absolute;
+  z-index: -2;
+  inset: calc(var(--nexus-backdrop-blur, 6px) * -2);
+  content: "";
+  background-image:
+    radial-gradient(42% 46% at 20% 26%, rgb(167 139 250 / 62%), transparent 68%),
+    radial-gradient(38% 42% at 74% 18%, rgb(125 211 252 / 58%), transparent 68%),
+    radial-gradient(44% 40% at 58% 76%, rgb(110 231 183 / 50%), transparent 70%),
+    radial-gradient(36% 40% at 88% 62%, rgb(253 186 220 / 55%), transparent 70%),
+    radial-gradient(30% 34% at 34% 88%, rgb(253 230 138 / 50%), transparent 72%),
+    radial-gradient(2px 2px at 15% 22%, rgb(255 255 255 / 95%), transparent),
+    radial-gradient(2.5px 2.5px at 78% 18%, rgb(255 255 255 / 90%), transparent),
+    radial-gradient(2px 2px at 42% 68%, rgb(255 255 255 / 85%), transparent),
+    radial-gradient(3px 3px at 88% 72%, rgb(255 255 255 / 90%), transparent),
+    radial-gradient(2px 2px at 26% 85%, rgb(255 255 255 / 85%), transparent),
+    radial-gradient(2px 2px at 62% 40%, rgb(255 255 255 / 80%), transparent),
+    radial-gradient(2.5px 2.5px at 8% 52%, rgb(255 255 255 / 85%), transparent),
+    linear-gradient(
+      135deg,
+      #d4c4fb,
+      #cde5ff 28%,
+      #d2f8e5 55%,
+      #fff4d2 80%,
+      #ffd6ec
+    );
+  filter: blur(var(--nexus-backdrop-blur, 6px));
+  pointer-events: none;
+}
+
+/* Moving layer: three soft washes on one transform. Never blurred.
+ *
+ * The overhang is only what the keyframes actually need. The widest excursion is
+ * 5% of this layer's own width plus the `1.04` scale floor, so `-16%` still
+ * covers the shell at every point of the loop. It used to be `-30%`, which was
+ * more than twice the required margin: on a 1440×900 window that is ~7.4M pixels
+ * of composited texture at DPR 2 instead of ~4.2M, held forever for a drift that
+ * never reaches it. `will-change` keeps it on its own layer so an unrelated
+ * repaint in the shell cannot flatten it back into the main surface.
+ */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::after {
+  position: absolute;
+  z-index: -1;
+  inset: -16%;
+  content: "";
+  background-image:
+    radial-gradient(34% 38% at 68% 34%, rgb(196 181 253 / 45%), transparent 70%),
+    radial-gradient(40% 34% at 14% 66%, rgb(147 197 253 / 42%), transparent 70%),
+    radial-gradient(30% 32% at 90% 84%, rgb(251 207 232 / 40%), transparent 70%);
+  animation: aurora-drift 34s ease-in-out infinite alternate;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes aurora-drift {
+  from {
+    transform: translate3d(4%, 3%, 0) scale(1.12);
+  }
+  to {
+    transform: translate3d(-5%, -4%, 0) scale(1.04);
+  }
+}
+
+/* Every chrome band paints `--ds-bg-primary` by default; that opaque plate is
+ * what kept the window buttons and the titlebar pure white. They become glass
+ * over the artwork instead, with the icon ink lifted so it still reads. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.main-titlebar, .conversation-topbar, .window-controls, .settings-titlebar) {
+  background: transparent;
+}
+
+/* With the dock open the host repaints the window-control band from a
+ * `:has(> .work-panel)` rule that outranks the one above. Leaving the band
+ * transparent there makes it darker than the dock header beside it — the header
+ * carries the raised film, the band carried nothing — and the three buttons
+ * read as a recessed plate. Follow the host's own continuity rule and paint the
+ * same raised film, which is now 38% instead of the 90% that used to make it a
+ * white block. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .app-shell:has(> .work-panel:not(.is-exiting))
+  > .window-controls {
+  background: var(--ds-bg-dock-raised);
+}
+
+/* The topbar stays fully transparent and is separated from the scrolling
+ * transcript by layout (`session-panes` reserves the toolbar band), so no white
+ * strip or bottom rule is needed to keep scrolled text off the title. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.conversation-topbar .ct-icon-btn, .main-titlebar .title-nav-btn):hover {
+  background: rgb(255 255 255 / 55%);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(
+    .conversation-topbar .ct-icon-btn,
+    .main-titlebar .title-nav-btn,
+    .app-work-panel-toggle,
+    .window-controls button
+  ) {
+  filter: drop-shadow(0 1px 1px rgb(255 255 255 / 70%));
+}
+
+/* Nothing scrolls under the dock any more, so the plate that used to mask
+ * history can go; the composer shell itself is the glass card. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-dock-docked {
+  background: transparent;
+}
+
+/* Settings rides the same canvas: the host's opaque Settings plates are what
+ * would otherwise hide the art, so they become translucent glass here. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-shell,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-shell-full,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-content,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-content-inner,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-titlebar {
+  background: transparent;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-panel {
+  background: rgb(255 255 255 / 74%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::after {
+    animation: none;
+    transform: translate3d(0, 0, 0) scale(1.08);
+  }
+}

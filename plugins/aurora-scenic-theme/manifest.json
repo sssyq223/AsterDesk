@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "local.aurora-scenic",
+  "name": "Aurora Scenic",
+  "version": "1.0.17",
+  "description": "彩虹极光：浅色玻璃质感的主题，纯 CSS 极光背景 + 可毛玻璃界面。",
+  "author": "AsterDesk",
+  "main": "main.js",
+  "contributes": {
+    "themes": [
+      {
+        "id": "aurora",
+        "label": "彩虹极光",
+        "path": "themes/aurora.css",
+        "base": "light",
+        "variables": [
+          {
+            "name": "--nexus-backdrop-blur",
+            "type": "length",
+            "unit": "px",
+            "min": 0,
+            "max": 20,
+            "default": 6
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": [
+    "ui.theme"
+  ],
+  "engines": {
+    "piDesktop": ">=0.1.0"
+  },
+  "activationEvents": [
+    "onStartup"
+  ]
+}
+
