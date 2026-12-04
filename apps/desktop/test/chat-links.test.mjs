@@ -159,6 +159,21 @@ test("splitChatText linkifies embedded refs and keeps literals", () => {
   ]);
 });
 
+test("a URL link stops at the CJK sentence that follows it", () => {
+  // The tail used to be swallowed into the href, so hovering the URL
+  // underlined the whole Chinese sentence after it.
+  const text = 'https://linux.do/t/topic/3273214，看看这个能不能接项目里面"D:\\AsterDesk"，现在CUA会抢鼠标';
+  const segments = splitChatText(text, ROOT);
+  const link = segments.find((s) => s.kind === "target");
+  assert.deepEqual(link.target, { kind: "url", url: "https://linux.do/t/topic/3273214" });
+  assert.equal(link.text, "https://linux.do/t/topic/3273214");
+  assert.equal(segments.map((s) => s.text).join(""), text);
+  assert.equal(segments.filter((s) => s.kind === "target").length, 1);
+  // A trailing ASCII comma is punctuation too, not part of the href.
+  const comma = splitChatText("see https://example.com, then continue", ROOT);
+  assert.equal(comma.find((s) => s.kind === "target").target.url, "https://example.com");
+});
+
 test("splitChatText resolves ./ files against the markdown base directory", () => {
   const segments = splitChatText("see ./0163.md and ../spec/foo.md", ROOT, "docs/adr");
   const files = segments.filter((s) => s.kind === "target" && s.target.kind === "file");

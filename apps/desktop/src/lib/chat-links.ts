@@ -456,8 +456,13 @@ export type ChatTextSegment =
 // resolved when the same leaf happened to sit under the workspace root. The
 // run stops at whitespace, quotes, and the punctuation that ends a sentence,
 // and a trailing dot is trimmed below so `...done.` keeps its period.
+// A URL run stops at CJK punctuation and fullwidth forms, not only at ASCII
+// whitespace and quotes. Without that a Chinese sentence written straight
+// after a link (`https://…/3273214，看看这个`) became one href, so the whole
+// tail carried the link's hover underline and the URL itself was wrong. CJK
+// letters stay allowed so a raw Chinese path can still be one URL.
 const SCAN_RE =
-  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
+  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}\u3000-\u303f\uff00-\uffef\u2010-\u2015\u2018-\u201d\u2026]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?:-\d+)?(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
 
 /**
  * Split plain chat text (user messages) into literal runs and previewable
@@ -486,7 +491,14 @@ export function splitChatText(
     // leave it behind as literal text.
     let token = raw;
     let target = resolveToken(token, root, baseDir);
-    while (!target && token.length > 1 && /[.,;:!?。，；：！？、]$/.test(token)) {
+    // Sentence punctuation is never part of the target. A path fails to resolve
+    // with it, and a URL keeps resolving with anything appended, so the URL
+    // case needs the same trim or `https://x.com,` underlines the comma.
+    while (
+      token.length > 1 &&
+      /[.,;:!?。，；：！？、]$/.test(token) &&
+      (!target || target.kind === "url")
+    ) {
       token = token.slice(0, -1);
       target = resolveToken(token, root, baseDir);
     }
