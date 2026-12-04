@@ -318,7 +318,14 @@ test("uses independently tuned DSH-style readability layers in wallpaper mode", 
 });
 
 test("lets wallpaper color dominate the sidebar glass without losing night-theme contrast", () => {
-  assert.match(tokenStyles, /--ds-wallpaper-nav-tint-raw:[^;]*#181818 30%[^;]*var\(--wallpaper-source-color\)/);
+  // The sample is floored, not used raw: a near-black perimeter used to drag the
+  // nav to L 0.18 and the composer to L 0.23, which reads as a solid black pane
+  // rather than frosted glass over the artwork.
+  assert.match(tokenStyles, /--wallpaper-glass-source-color:\s*oklch\(from var\(--wallpaper-source-color\) max\(0\.40, l\) c h\);/);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint-raw:[^;]*#181818 30%[^;]*var\(--wallpaper-glass-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-composer-tint-raw:[^;]*#212121 76%[^;]*var\(--wallpaper-glass-source-color\)/);
+  // Solid plates stay keyed to the raw sample so they keep matching the artwork.
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor-raw:[^;]*#181818 78%[^;]*var\(--wallpaper-source-color\)/);
   assert.match(tokenStyles, /--ds-wallpaper-ink-primary:\s*var\(--ds-wallpaper-ink-light-primary\);/);
   assert.match(tokenStyles, /--ds-wallpaper-active:\s*rgb\(255 255 255 \/ 16%\);/);
   assert.match(settingsStyles, /settings-nav\.sidebar-surface\s*\{[^}]*backdrop-filter:\s*blur\(10px\) saturate\(110%\);/s);

@@ -238,10 +238,27 @@
    * nothing, and the text sat directly on the artwork.
    */
   --wallpaper-source-color: var(--wallpaper-dominant-color, var(--ds-bg-primary));
+  /*
+   * Glass inherits the artwork's hue but not its darkness.
+   *
+   * The sample is the picture's perimeter, which is often its darkest region:
+   * this wallpaper's edge is rgb(12 15 20) at OKLCH L 0.18, with almost no
+   * chroma left to carry. The nav keeps only 30% of its #181818 base, so the
+   * sample mostly survives: the pane landed at L 0.18 and the composer at
+   * L 0.23 — solid black. Their blur kept running; there was simply no light
+   * left for it to show through, which is why both stopped reading as frosted
+   * glass.
+   *
+   * Flooring the sample's lightness keeps whatever hue the artwork has and
+   * guarantees the glass has something to show. Only the two translucent panes
+   * read this: the opaque floors stay keyed to the raw sample so solid plates
+   * keep matching the artwork behind them.
+   */
+  --wallpaper-glass-source-color: oklch(from var(--wallpaper-source-color) max(0.40, l) c h);
   --ds-wallpaper-surface-floor-raw: color-mix(in oklab, #181818 78%, var(--wallpaper-source-color));
   --ds-wallpaper-inset-floor-raw: color-mix(in oklab, #212121 82%, var(--wallpaper-source-color));
-  --ds-wallpaper-nav-tint-raw: color-mix(in oklab, #181818 30%, var(--wallpaper-source-color));
-  --ds-wallpaper-composer-tint-raw: color-mix(in oklab, #212121 76%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint-raw: color-mix(in oklab, #181818 30%, var(--wallpaper-glass-source-color));
+  --ds-wallpaper-composer-tint-raw: color-mix(in oklab, #212121 76%, var(--wallpaper-glass-source-color));
   --ds-wallpaper-surface-floor: var(--ds-wallpaper-surface-floor-raw);
   --ds-wallpaper-inset-floor: var(--ds-wallpaper-inset-floor-raw);
   --ds-wallpaper-nav-tint: var(--ds-wallpaper-nav-tint-raw);

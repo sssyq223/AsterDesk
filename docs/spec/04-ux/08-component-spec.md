@@ -93,7 +93,9 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   to the active theme surface), Cover preserves aspect ratio while cropping,
   Center uses native pixels, and Stretch is the only mode that may distort. The
   selector persists the choice globally and defaults unknown or absent values
-  to Contain.
+  to Contain. Glass tints inherit the sample's hue but floor its OKLCH lightness
+  at 0.40, because a near-black perimeter mixed straight into the nav and
+  composer formulas produced solid black panes that no longer read as frosted.
   Scene wallpapers load inside an isolated host-owned WebWallGL 2.1 frame. Their
   Workshop preview is a temporary loading placeholder only; after WebWallGL
   reports a rendered frame, the live canvas replaces it. A runtime that cannot
