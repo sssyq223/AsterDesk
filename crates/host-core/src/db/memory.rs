@@ -1,6 +1,7 @@
 use super::*;
 
 mod active;
+mod search;
 mod structured;
 
 pub use structured::{
@@ -754,76 +755,6 @@ impl Database {
             None,
             serde_json::json!({ "scope": scope, "includeGlobal": include_global, "resultCount": results.len() }),
         )?;
-        Ok(results)
-    }
-
-    /// Execute the shared full-text engine with a caller-authorized SQL scope.
-    /// Scope clauses are internal constants; never pass model-provided SQL.
-    fn search_memory_index(
-        &self,
-        query: &str,
-        scope_clause: &str,
-        scope: &str,
-        scope_key: &str,
-        date: &str,
-        limit: usize,
-    ) -> Result<Vec<MemorySearchResult>> {
-        let query = query.trim();
-        if query.is_empty() {
-            return Err(anyhow!("memory search query must not be blank"));
-        }
-        // Model queries are literal terms, not executable FTS expressions. Keep
-        // the existing input bound; discard tokenless terms and duplicate weight.
-        let mut terms = Vec::new();
-        for raw in query.split_whitespace().take(16) {
-            let term = raw.replace('"', "");
-            if !term.chars().any(char::is_alphanumeric) {
-                continue;
-            }
-            let term = format!("\"{term}\"");
-            if !terms
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(&term))
-            {
-                terms.push(term);
-            }
-        }
-        if terms.is_empty() {
-            return Ok(Vec::new());
-        }
-        let limit = limit.clamp(1, MAX_MEMORY_RESULTS) as i64;
-        let sql = format!(
-            "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
-                    m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
-                    m.deleted_at, m.revision, m.topic_key, m.status, m.project_tag,
-                    bm25(memory_records_fts),
-                    snippet(memory_records_fts, -1, '', '', '…', 24)
-             FROM memory_records_fts
-             JOIN memory_records m ON m.rowid = memory_records_fts.rowid
-             WHERE memory_records_fts MATCH ?1 AND m.deleted_at IS NULL AND {scope_clause}
-               AND (?4='' OR (m.scope='daily' AND json_extract(CASE WHEN json_valid(m.scope_key) THEN m.scope_key ELSE '[]' END, '$[1]')=?4))
-             ORDER BY bm25(memory_records_fts), m.pinned DESC, m.updated_at DESC
-             LIMIT ?5"
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let mut search = |fts_query: &str| -> Result<Vec<MemorySearchResult>> {
-            let rows =
-                stmt.query_map(params![fts_query, scope, scope_key, date, limit], |row| {
-                    Ok(MemorySearchResult {
-                        memory: memory_from_row_at(row, 0)?,
-                        score: row.get(17)?,
-                        snippet: row.get(18)?,
-                    })
-                })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-        };
-        let results = search(&terms.join(" AND "))?;
-        // Preserve successful all-term searches. On a miss, one bounded lexical
-        // fallback uses the exact same authorization/date/deletion predicates.
-        // This is partial keyword matching, not semantic similarity.
-        if results.is_empty() && terms.len() > 1 {
-            return search(&terms.join(" OR "));
-        }
         Ok(results)
     }
 

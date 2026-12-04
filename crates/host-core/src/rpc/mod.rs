@@ -3966,7 +3966,7 @@ async fn handle_request(
             if active && params.get("includeDirectory").and_then(Value::as_bool) == Some(true) {
                 result["directory"] = st
                     .db
-                    .active_memory_directory(session_id, None, None, 0, 4)
+                    .active_memory_directory(session_id, None, None, 0, 6)
                     .map_err(|e| rpc_err(-32602, e.to_string(), "INVALID_PARAMS"))?;
             }
             Ok(result)

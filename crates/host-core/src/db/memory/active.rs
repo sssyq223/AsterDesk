@@ -111,9 +111,7 @@ impl Database {
         if offset > i64::MAX as usize {
             return Err(anyhow!("directory offset is too large"));
         }
-        let page_size = limit
-            .clamp(1, 20)
-            .min(if selected_scope.is_none() { 4 } else { 20 });
+        let base_limit = limit.clamp(1, 20);
         let status_clause = if include_archived {
             ""
         } else {
@@ -145,6 +143,14 @@ impl Database {
             Ok(obj)
         };
         for (scope, key, day) in partitions {
+            let group_cap = if selected_scope.is_some() {
+                20
+            } else if scope == "project" || scope == "global" {
+                6
+            } else {
+                4
+            };
+            let page_size = base_limit.min(group_cap);
             let total: i64 = self.conn.query_row(
                 &format!(
                     "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}"
@@ -155,7 +161,12 @@ impl Database {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
                  FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}
-                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?5 OFFSET ?6"
+                 ORDER BY pinned DESC,
+                          CASE status WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END ASC,
+                          CASE WHEN topic_key IS NOT NULL THEN 0 ELSE 1 END ASC,
+                          updated_at DESC,
+                          id
+                 LIMIT ?5 OFFSET ?6"
             ))?;
             let rows = stmt.query_map(
                 params![
@@ -202,7 +213,11 @@ impl Database {
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
                      FROM memory_records WHERE {older_where}
-                     ORDER BY pinned DESC, updated_at DESC, id LIMIT ?4"
+                     ORDER BY pinned DESC,
+                              CASE status WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END ASC,
+                              updated_at DESC,
+                              id
+                     LIMIT ?4"
                 ))?;
                 let rows = stmt.query_map(
                     params![cutoff_day, cross_project, sample_daily_key, 8i64],
