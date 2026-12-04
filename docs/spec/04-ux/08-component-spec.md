@@ -858,7 +858,11 @@ reading surface of the workstation.
 - Max content width: 760px default, user-resizable (D439); assistant rows follow the band. User plates stay `min(82%, 600px)`
 - The transcript keeps one stable scrollbar gutter on the trailing edge. It
   never reserves a matching left gutter, so the minimap and first message do
-  not leave a decorative blank strip beside the session.
+  not leave a decorative blank strip beside the session. The minimap rail
+  anchors to the main pane's leading edge for the same reason: the content
+  band is centred and capped, so hanging the rail off that band's left edge
+  would park the dashes against the first character and leave the gutter
+  beside the pane divider empty.
 - A failed TurnOutcomeCard without a structured assistant error exposes one
   primary **Continue** action and no regenerate action. It appends the current
   locale's continuation prompt to the same session and starts a new turn,

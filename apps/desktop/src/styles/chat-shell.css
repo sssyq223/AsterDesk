@@ -598,15 +598,20 @@
 .minimap-rail {
   position: absolute;
   /*
-   * Align the rail with the transcript column instead of the viewport edge.
-   * Never leave a trailing comma inside `max()`: it invalidates the whole
-   * declaration, `left` falls back to `auto`, and the rail collapses onto the
-   * pane's left edge — half a gutter away from the column it marks.
+   * Anchor the rail to the pane's left edge, so the dashes read as an index
+   * belonging to the divider rather than to the prose.
+   *
+   * The transcript column is centred and capped, so at a wide pane its left
+   * edge can sit hundreds of pixels in from the divider. Hanging the rail off
+   * that column edge parked the dashes immediately beside the first character:
+   * the stack looked like a margin decoration of the text instead of a marker
+   * running down the divider.
+   *
+   * The column keeps a 20px side padding of its own, wider than one dash
+   * (13px), so a rail pinned to the pane edge still cannot cover the text at
+   * any pane width, including the 450px minimum.
    */
-  left: max(
-    0px,
-    calc((100% - min(100%, var(--chat-content-max-width))) / 2)
-  );
+  left: 0;
   top: 16px;
   bottom: 16px;
   z-index: 6;

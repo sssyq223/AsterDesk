@@ -519,7 +519,17 @@ test("conversation minimap stays centered in the pane independently of composer 
     stylesSource,
     /\.minimap-rail \{[\s\S]*?top:\s*16px;[\s\S]*?bottom:\s*16px;[\s\S]*?justify-content:\s*center;/,
   );
-  assert.match(stylesSource, /\.minimap-rail \{[\s\S]*?left:\s*max\(\s*0px,\s*calc\(\(100% - min\(100%, var\(--chat-content-max-width\)\)\) \/ 2\)/,
+  // The rail hangs off the pane's left edge. Anchoring it to the centred
+  // transcript column instead parked the dashes beside the first character
+  // whenever the pane was wider than the capped column. Scope the check to the
+  // rail's own block: the transcript rule below mentions the same width cap.
+  const railRule = stylesSource.match(/\.minimap-rail \{([^}]*)\}/)?.[1] ?? "";
+  assert.notEqual(railRule, "", "minimap rail rule is missing");
+  assert.match(railRule, /left:\s*0;/);
+  assert.doesNotMatch(
+    railRule,
+    /chat-content-max-width/,
+    "the rail must not follow the capped transcript column",
   );
   assert.match(
     stylesSource,
@@ -536,19 +546,16 @@ test("conversation minimap stays centered in the pane independently of composer 
 });
 /*
  * A trailing comma inside a CSS function list invalidates the whole
- * declaration. `left` then falls back to `auto`, whose used value is the flex
- * column's static start edge, so the dashes jump from the centred transcript
- * column to the pane's far left. Pin both the rail's offset and the general
- * syntax rule.
+ * declaration. When `left` was a `max()` call, that comma made the property
+ * fall back to `auto`, whose used value is the flex column's static start
+ * edge: the dashes silently relocated. Pin the rail's offset and the general
+ * syntax rule so neither can drift unnoticed again.
  */
 test("minimap rail's left offset survives CSS parsing", () => {
   const railRule = stylesSource.match(/\.minimap-rail \{([^}]*)\}/)?.[1];
   assert.ok(railRule, "minimap rail rule is missing");
   assert.doesNotMatch(railRule, /,\s*\)/);
-  assert.match(
-    railRule,
-    /left:\s*max\(\s*0px,\s*calc\(\(100% - min\(100%, var\(--chat-content-max-width\)\)\) \/ 2\)\s*\);/,
-  );
+  assert.match(railRule, /left:\s*0;/);
 });
 
 test("no stylesheet leaves a trailing comma inside a CSS function list", () => {
