@@ -92,7 +92,7 @@ impl Database {
                 let scope = input["scope"].as_str().unwrap_or("");
                 let source = input["sourceSessionId"].as_str().unwrap_or("");
                 let partition = input["scopeKey"].as_str();
-                let query = input["query"].as_str().unwrap_or("");
+                let query = input["query"].as_str().unwrap_or("").trim();
                 let deleted = input["includeDeleted"].as_bool().unwrap_or(false);
                 let offset = input["offset"].as_i64().unwrap_or(0).max(0);
                 let date = input["date"].as_str().unwrap_or("");
@@ -107,64 +107,117 @@ impl Database {
                 }
                 // A date filter only narrows daily records; other scopes keep their own
                 // partition semantics.
-                let filter = "FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
+                let base_filter =
+                    "FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
                     WHERE (?1='' OR m.scope=?1) AND (?2='' OR o.session_id=?2)
                     AND (?3 IS NULL OR m.scope_key=?3) AND (?4 OR m.deleted_at IS NULL)
-                    AND (?5='' OR instr(lower(m.title),lower(?5))>0 OR instr(lower(m.content),lower(?5))>0
-                         OR instr(lower(COALESCE(m.topic_key,'')),lower(?5))>0
-                         OR instr(lower(COALESCE(m.project_tag,'')),lower(?5))>0)
-                    AND (?6='' OR (m.scope='daily' AND json_valid(m.scope_key)
-                        AND json_extract(m.scope_key,'$[1]')=?6))
-                    AND (?7='' OR (?7='hot' AND m.status IN ('active','waiting'))
-                         OR (?7='cold' AND m.status IN ('done','abandoned','reference'))
-                         OR m.status=?7)";
-                let total: i64 = self.conn().query_row(
-                    &format!("SELECT COUNT(*) {filter}"),
-                    params![scope, source, partition, deleted, query, date, status],
-                    |r| r.get(0),
-                )?;
-                let mut stmt = self.conn().prepare(&format!(
-                    "SELECT m.id {filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?8"
-                ))?;
-                let ids = stmt
-                    .query_map(
-                        params![scope, source, partition, deleted, query, date, status, offset],
-                        |r| r.get::<_, String>(0),
-                    )?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                let memories = ids
-                    .iter()
-                    .map(|id| self.memory_get(id, true))
-                    .collect::<Result<Vec<_>>>()?
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>();
+                    AND (?5='' OR (m.scope='daily' AND json_valid(m.scope_key)
+                        AND json_extract(m.scope_key,'$[1]')=?5))
+                    AND (?6='' OR (?6='hot' AND m.status IN ('active','waiting'))
+                         OR (?6='cold' AND m.status IN ('done','abandoned','reference'))
+                         OR m.status=?6)";
+                let (total, memories) = if query.is_empty() {
+                    let total: i64 = self.conn().query_row(
+                        &format!("SELECT COUNT(*) {base_filter}"),
+                        params![scope, source, partition, deleted, date, status],
+                        |r| r.get(0),
+                    )?;
+                    let mut stmt = self.conn().prepare(&format!(
+                        "SELECT m.id {base_filter} ORDER BY m.updated_at DESC,m.id LIMIT 50 OFFSET ?7"
+                    ))?;
+                    let ids = stmt
+                        .query_map(
+                            params![scope, source, partition, deleted, date, status, offset],
+                            |r| r.get::<_, String>(0),
+                        )?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let memories = ids
+                        .iter()
+                        .map(|id| self.memory_get(id, true))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    (total, memories)
+                } else {
+                    let mut stmt = self.conn().prepare(&format!(
+                        "SELECT m.id {base_filter} ORDER BY m.updated_at DESC,m.id LIMIT 2000"
+                    ))?;
+                    let ids = stmt
+                        .query_map(
+                            params![scope, source, partition, deleted, date, status],
+                            |r| r.get::<_, String>(0),
+                        )?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let all_records = ids
+                        .iter()
+                        .map(|id| self.memory_get(id, true))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    let ranked =
+                        crate::db::memory::filter_and_rank_memory_records(all_records, query);
+                    let total = ranked.len() as i64;
+                    let page = ranked
+                        .into_iter()
+                        .skip(offset as usize)
+                        .take(50)
+                        .collect::<Vec<_>>();
+                    (total, page)
+                };
                 let cf = "FROM memory_candidates c LEFT JOIN memory_origins o ON o.entity_id=c.id
                     WHERE c.status='pending' AND (?1='' OR c.scope=?1) AND (?2='' OR c.session_id=?2)
-                    AND (?3 IS NULL OR c.scope_key=?3) AND (?4='' OR instr(lower(c.title),lower(?4))>0 OR instr(lower(c.content),lower(?4))>0)
-                    AND (?5='' OR (c.scope='daily' AND json_valid(c.scope_key)
-                        AND json_extract(c.scope_key,'$[1]')=?5))";
-                let candidate_total: i64 = self.conn().query_row(
-                    &format!("SELECT COUNT(*) {cf}"),
-                    params![scope, source, partition, query, date],
-                    |r| r.get(0),
-                )?;
-                let mut stmt = self.conn().prepare(&format!(
-                    "SELECT c.id {cf} ORDER BY c.created_at DESC,c.id LIMIT 50 OFFSET ?6"
-                ))?;
-                let ids = stmt
-                    .query_map(
-                        params![scope, source, partition, query, date, offset],
-                        |r| r.get::<_, String>(0),
-                    )?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                let candidates = ids
-                    .iter()
-                    .map(|id| self.memory_candidate_get(id))
-                    .collect::<Result<Vec<_>>>()?
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>();
+                    AND (?3 IS NULL OR c.scope_key=?3)
+                    AND (?4='' OR (c.scope='daily' AND json_valid(c.scope_key)
+                        AND json_extract(c.scope_key,'$[1]')=?4))";
+                let (candidate_total, candidates) = if query.is_empty() {
+                    let candidate_total: i64 = self.conn().query_row(
+                        &format!("SELECT COUNT(*) {cf}"),
+                        params![scope, source, partition, date],
+                        |r| r.get(0),
+                    )?;
+                    let mut stmt = self.conn().prepare(&format!(
+                        "SELECT c.id {cf} ORDER BY c.created_at DESC,c.id LIMIT 50 OFFSET ?5"
+                    ))?;
+                    let ids = stmt
+                        .query_map(params![scope, source, partition, date, offset], |r| {
+                            r.get::<_, String>(0)
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let candidates = ids
+                        .iter()
+                        .map(|id| self.memory_candidate_get(id))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    (candidate_total, candidates)
+                } else {
+                    let mut stmt = self.conn().prepare(&format!(
+                        "SELECT c.id {cf} ORDER BY c.created_at DESC,c.id LIMIT 500"
+                    ))?;
+                    let ids = stmt
+                        .query_map(params![scope, source, partition, date], |r| {
+                            r.get::<_, String>(0)
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let matched = ids
+                        .iter()
+                        .map(|id| self.memory_candidate_get(id))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .filter(|c| crate::db::memory::candidate_matches_query(c, query))
+                        .collect::<Vec<_>>();
+                    let candidate_total = matched.len() as i64;
+                    let page = matched
+                        .into_iter()
+                        .skip(offset as usize)
+                        .take(50)
+                        .collect::<Vec<_>>();
+                    (candidate_total, page)
+                };
                 let mut origins = Vec::new();
                 for entity in memories
                     .iter()
@@ -296,7 +349,7 @@ impl Database {
                 let scope = input["scope"].as_str().unwrap_or("");
                 let source = input["sourceSessionId"].as_str().unwrap_or("");
                 let partition = input["scopeKey"].as_str();
-                let query = input["query"].as_str().unwrap_or("");
+                let query = input["query"].as_str().unwrap_or("").trim();
                 let date = input["date"].as_str().unwrap_or("");
                 let status = input["status"].as_str().unwrap_or("");
                 if !date.is_empty() {
@@ -321,26 +374,22 @@ impl Database {
                 let mut stmt = self.conn().prepare(
                     "SELECT m.id FROM memory_records m LEFT JOIN memory_origins o ON o.entity_id=m.id
                      WHERE m.deleted_at IS NULL
-                       AND (?8=0 OR m.scope != 'global')
+                       AND (?7=0 OR m.scope != 'global')
                        AND (?1='' OR m.scope=?1) AND (?2='' OR o.session_id=?2)
                        AND (?3 IS NULL OR m.scope_key=?3)
-                       AND (?4='' OR instr(lower(m.title),lower(?4))>0 OR instr(lower(m.content),lower(?4))>0
-                            OR instr(lower(COALESCE(m.topic_key,'')),lower(?4))>0
-                            OR instr(lower(COALESCE(m.project_tag,'')),lower(?4))>0)
-                       AND (?5='' OR (m.scope='daily' AND json_valid(m.scope_key)
-                            AND json_extract(m.scope_key,'$[1]')=?5))
-                       AND (?6='' OR (?6='hot' AND m.status IN ('active','waiting'))
-                            OR (?6='cold' AND m.status IN ('done','abandoned','reference'))
-                            OR m.status=?6)
-                     LIMIT ?7",
+                       AND (?4='' OR (m.scope='daily' AND json_valid(m.scope_key)
+                            AND json_extract(m.scope_key,'$[1]')=?4))
+                       AND (?5='' OR (?5='hot' AND m.status IN ('active','waiting'))
+                            OR (?5='cold' AND m.status IN ('done','abandoned','reference'))
+                            OR m.status=?5)
+                     LIMIT ?6",
                 )?;
-                let ids = stmt
+                let raw_ids = stmt
                     .query_map(
                         params![
                             scope,
                             source,
                             partition,
-                            query,
                             date,
                             status,
                             2000i64,
@@ -349,6 +398,21 @@ impl Database {
                         |r| r.get::<_, String>(0),
                     )?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
+                let ids: Vec<String> = if query.is_empty() {
+                    raw_ids
+                } else {
+                    let records = raw_ids
+                        .iter()
+                        .map(|id| self.memory_get(id, false))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
+                    crate::db::memory::filter_and_rank_memory_records(records, query)
+                        .into_iter()
+                        .map(|m| m.id)
+                        .collect()
+                };
                 let mut count = 0usize;
                 for item in ids {
                     if self.memory_forget(&item)? {

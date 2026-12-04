@@ -350,3 +350,87 @@ fn hot_directory_prioritizes_pinned_active_and_structured_project_cards() {
     assert_eq!(entries[1]["id"], active_topic["id"]);
     assert_eq!(entries.last().unwrap()["id"], waiting["id"]);
 }
+
+#[test]
+fn memory_management_ui_search_uses_cjk_mixed_script_and_alias_matching() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("manage-search.sqlite"));
+
+    let slipwing = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily",
+                "topicKey": "asterdesk/cua-background-input",
+                "projectTag": "AsterDesk",
+                "title": "Slipwing 后台操作实测：不抢鼠标，launch 会抢前台",
+                "content": "desktop.click 用控件名走后台，不抢鼠标。"
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap();
+    let music = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily",
+                "projectTag": "AsterDesk",
+                "title": "网易云切歌：background 点击 \"next\" 控件可用，{x,y} 点击不行",
+                "content": "后台通过控件名切歌稳定。"
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap();
+    let view_image = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily",
+                "status": "done",
+                "projectTag": "AsterDesk",
+                "title": "ViewImage 修复已合入 main，历史坏图已清理",
+                "content": "提交前校验图片格式。"
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap();
+    let edge = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily",
+                "projectTag": "AsterDesk",
+                "title": "原版 Slipwing 接 Edge CDP 跑通小红书（19223）",
+                "content": "CDP 调试端口可用。"
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap();
+
+    for (query, expected_id) in [
+        ("CUA抢鼠标", slipwing["id"].as_str().unwrap()),
+        ("Slipwing抢鼠标", slipwing["id"].as_str().unwrap()),
+        ("ViewImage坏图", view_image["id"].as_str().unwrap()),
+        ("小红书Edge", edge["id"].as_str().unwrap()),
+        ("网易云后台", music["id"].as_str().unwrap()),
+        ("background", music["id"].as_str().unwrap()),
+    ] {
+        let res = db
+            .memory_manage(&json!({"action": "list", "query": query}))
+            .unwrap();
+        let ids: Vec<&str> = res["memories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["id"].as_str())
+            .collect();
+        assert!(
+            ids.contains(&expected_id),
+            "UI search query={query:?} expected {expected_id}, got {ids:?}"
+        );
+    }
+}

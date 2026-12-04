@@ -4,6 +4,7 @@ mod active;
 mod search;
 mod structured;
 
+pub(crate) use search::{candidate_matches_query, filter_and_rank_memory_records};
 pub use structured::{
     build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_minute,
     normalize_project_tag, normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta,

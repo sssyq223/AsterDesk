@@ -507,6 +507,83 @@ impl Database {
     }
 }
 
+/// Filter and rank an already-filtered list of memory records for the Memory
+/// Management UI search box using the same CJK/mixed-script lexical engine and
+/// bilingual alias rules as agent `memory_search` / `memory_recall`.
+pub(crate) fn filter_and_rank_memory_records(
+    records: Vec<MemoryRecord>,
+    query: &str,
+) -> Vec<MemoryRecord> {
+    let query = query.trim();
+    if query.is_empty() {
+        return records;
+    }
+    let units = parse_query_units(query);
+    if units.is_empty() {
+        let lower = query.to_lowercase();
+        return records
+            .into_iter()
+            .filter(|m| {
+                m.title.to_lowercase().contains(&lower)
+                    || m.content.to_lowercase().contains(&lower)
+                    || m.topic_key
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&lower)
+                    || m.project_tag
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&lower)
+            })
+            .collect();
+    }
+    let strict = rank_lexical_candidates(&records, &units, true, false, records.len());
+    if !strict.is_empty() {
+        return strict.into_iter().map(|r| r.memory).collect();
+    }
+    rank_lexical_candidates(&records, &units, false, true, records.len())
+        .into_iter()
+        .map(|r| r.memory)
+        .collect()
+}
+
+/// Check whether a candidate's title/content matches a UI search query using
+/// the same lexical + bilingual alias rules.
+pub(crate) fn candidate_matches_query(candidate: &MemoryCandidate, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    let units = parse_query_units(query);
+    if units.is_empty() {
+        let lower = query.to_lowercase();
+        return candidate.title.to_lowercase().contains(&lower)
+            || candidate.content.to_lowercase().contains(&lower);
+    }
+    let synthetic = MemoryRecord {
+        id: candidate.id.clone(),
+        scope: candidate.scope.clone(),
+        scope_key: candidate.scope_key.clone(),
+        title: candidate.title.clone(),
+        content: candidate.content.clone(),
+        kind: candidate.kind.clone(),
+        source: candidate.source.clone(),
+        confidence: candidate.confidence,
+        pinned: false,
+        created_at: candidate.created_at,
+        updated_at: candidate.updated_at,
+        accessed_at: candidate.updated_at,
+        deleted_at: None,
+        revision: 1,
+        topic_key: None,
+        status: "active".into(),
+        project_tag: None,
+    };
+    score_record(&synthetic, &units, false, true).is_some()
+}
+
 fn rank_lexical_candidates(
     records: &[MemoryRecord],
     units: &[QueryUnit],
