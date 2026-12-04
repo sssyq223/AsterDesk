@@ -58,6 +58,35 @@ function setResizing(surface: HTMLElement | null, on: boolean) {
 }
 
 /**
+ * A mounted surface is first styled at the `.main-pane` default width (760px).
+ * The persisted preference only lands in the layout effect below, and something
+ * in the same commit already forced a style flush (the shell measures its
+ * chrome on mount), so the band started a `transition: width` from that default
+ * and visibly narrowed on every remount — returning from Settings swaps the
+ * whole shell, so the transcript shrank before settling.
+ *
+ * Holding the transition at 0s across the first painted frames keeps the band
+ * at its preference from the very first frame. It is released again so later
+ * toggles keep animating, and dragging is untouched: that path starts from a
+ * settled surface and is owned by `data-chat-resizing`.
+ */
+function holdWidthTransitionUntilSettled(surface: HTMLElement | null): () => void {
+  if (!surface) return () => {};
+  surface.style.setProperty("--chat-width-transition", "0s");
+  let inner = 0;
+  const outer = requestAnimationFrame(() => {
+    inner = requestAnimationFrame(() => {
+      surface.style.removeProperty("--chat-width-transition");
+    });
+  });
+  return () => {
+    cancelAnimationFrame(outer);
+    cancelAnimationFrame(inner);
+    surface.style.removeProperty("--chat-width-transition");
+  };
+}
+
+/**
  * Dual edge handles for the centered conversation band (D439). Both sides
  * change one preferred max-width; the live band is `min(100%, preferred)`.
  */
@@ -71,6 +100,12 @@ export function ConversationWidthHandles() {
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [paneWidth, setPaneWidth] = useState(0);
   const width = dragWidth ?? persisted;
+
+  // Declared before the width effect so it wins the same style recalculation:
+  // the first paint must already be at the persisted preference.
+  useLayoutEffect(() => {
+    return holdWidthTransitionUntilSettled(surfaceOf(hostRef.current));
+  }, []);
 
   useLayoutEffect(() => {
     applyPreferredWidth(surfaceOf(hostRef.current), width);
