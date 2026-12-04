@@ -1770,6 +1770,15 @@ on the required platform, retain its status and identify validation still needed
   still animates; subsequent sidebar changes retain their width transition.
   Source tests and isolated CSS geometry do not replace built-app acceptance.
 
+- Guest paint surface: switch from a browser session to a plain session and back,
+  then sample the destination page compositor frames. The page must keep painting
+  while the dock is off screen and must already be painted on the first frame
+  after return, with no background-coloured rectangle and no multi-second
+  recovery. Reject fixes gained by hiding a guest with visibility, by clipping it
+  to zero area, or by shrinking it to an empty rect: each re-throttles the
+  surface. apps/desktop/test/work-panel-guest-paint-surface.test.mjs locks the
+  contract; the dock's own clip, opacity and hit-testing must still hide the page
+  on the outgoing side.
 
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /

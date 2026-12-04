@@ -137,7 +137,9 @@ app.whenReady().then(async()=>{
  await assert.rejects(cdp.send(wc,'Input.insertText',{text:'blocked while closing'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
  writeFileSync(join(root,'motion-closing.png'),(await win.webContents.capturePage()).toPNG());
  await win.webContents.executeJavaScript('motionShell.remove()');
- check('unmount hides guests before main hide IPC',await win.webContents.executeJavaScript("[...document.querySelectorAll('#work-panel-guest-host webview')].every(e=>getComputedStyle(e).visibility==='hidden')"));
+ const unmount=await win.webContents.executeJavaScript("(()=>{const host=document.querySelector('#work-panel-guest-host');const guests=[...host.querySelectorAll('webview')];return {clip:host.style.clipPath,opacity:host.style.opacity,painted:guests.every(e=>getComputedStyle(e).visibility==='visible'),blocked:guests.every(e=>e.dataset.inputBlocked==='true'),count:guests.length}})()");
+ check('unmount keeps guest paint surfaces attached',unmount.count>0&&unmount.painted);
+ check('unmount hides the dock without detaching guests',unmount.clip.startsWith('inset(')&&unmount.clip!=='none'&&unmount.opacity==='0'&&unmount.blocked);
  check('motion never resizes or reloads the page',await wc.executeJavaScript('motionResizes===0&&instanceMarker==="retained-instance"'));
  check('motion preserves form content',await wc.executeJavaScript('document.querySelector("#field").value')===input);
  const pending=workPanelSurfaces.create({partition:'isolated-cancel'},'page');pending.destroy();await assert.rejects(pending.ready);check('pending attach cancellation',!workPanelSurfaces.snapshot().guests.some(s=>s.id===pending.id));

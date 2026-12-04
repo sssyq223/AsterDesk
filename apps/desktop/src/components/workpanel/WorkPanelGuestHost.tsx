@@ -2,6 +2,9 @@ import { useEffect } from "react";
 import { IPC } from "@asterdesk/shared/protocol";
 import type { WorkPanelGuestSnapshot } from "../../../electron/shared/work-panel-guests";
 
+/** Window during which a returning dock keeps painting the page it came back with. */
+const RESTORE_GRACE_MS = 1500;
+
 let started = false;
 /** Document lifetime, deliberately independent of React tab/session/StrictMode lifetimes. */
 export function startWorkPanelGuestHost(): void {
@@ -18,6 +21,26 @@ export function startWorkPanelGuestHost(): void {
   let frame = 0;
   let managed = false;
   let observed: Element | null = null;
+  /** Last dock frame that could actually hold guests; see syncPresentation. */
+  let dockFrame: string | null = null;
+  let dockOpacity = "1";
+  /** Whether the dock is on screen; gates the restore grace window. */
+  let dockPresented = true;
+  /** Guests the dock was painting while it was last on screen. */
+  const paintedBefore = new Set<string>();
+  let restoreUntil = 0;
+  /** Last non-empty guest geometry; main drops the hole with the panel. */
+  const retained = new Map<string, WorkPanelGuestSnapshot["guests"][number]["bounds"]>();
+
+  /**
+   * Geometry of one guest. Main drops the browser hole whenever the panel
+   * leaves, so its bounds can be empty while the page is still fully painted;
+   * shrinking the element to that rect re-throttles the paint surface.
+   */
+  const geometryOf = (guest: WorkPanelGuestSnapshot["guests"][number]) =>
+    guest.bounds.width > 0 && guest.bounds.height > 0
+      ? guest.bounds
+      : retained.get(guest.id) ?? guest.bounds;
 
   // Layout geometry stays main-owned. Only the local dock clip and opacity are
   // sampled during motion: no IPC round trip and no guest viewport resize.
@@ -35,19 +58,46 @@ export function startWorkPanelGuestHost(): void {
     const rect = viewport?.getBoundingClientRect();
     const opacity = panel ? Number(getComputedStyle(panel).opacity) : 0;
     const moving = Boolean(panel?.getAnimations().some(animation => animation.playState !== "finished" && animation.playState !== "idle"));
-    const presented = !managed || Boolean(rect && rect.width > 0 && rect.height > 0 && opacity > 0);
+    const framed = Boolean(rect && rect.width > 0 && rect.height > 0);
+    const presented = !managed || (framed && opacity > 0);
+    if (presented && !dockPresented) restoreUntil = performance.now() + RESTORE_GRACE_MS;
+    dockPresented = presented;
     const interactive = presented && (!managed || (!moving && panel?.dataset.exiting !== "true"));
-    host.style.clipPath = managed && rect
-      ? `inset(${Math.max(0, rect.top)}px ${Math.max(0, innerWidth - rect.right)}px ${Math.max(0, innerHeight - rect.bottom)}px ${Math.max(0, rect.left)}px)`
-      : "none";
-    host.style.opacity = managed ? String(opacity) : "1";
+    // Keep the last dock frame that could hold guests. Main drops the hole when
+    // the panel leaves, so a missing rect must not collapse the clip to zero
+    // area: any geometry change makes Chromium re-throttle the guests, and the
+    // host opacity below already hides the whole dock.
+    if (managed && rect && framed) {
+      dockFrame = `inset(${Math.max(0, rect.top)}px ${Math.max(0, innerWidth - rect.right)}px ${Math.max(0, innerHeight - rect.bottom)}px ${Math.max(0, rect.left)}px)`;
+      dockOpacity = String(opacity);
+    }
+    host.style.clipPath = managed ? (dockFrame ?? "inset(0px 100% 100% 0px)") : "none";
+    host.style.opacity = managed ? (presented ? dockOpacity : "0") : "1";
     for (const guest of snapshot.guests) {
       const element = elements.get(guest.id);
       if (!element) continue;
-      const visible = presented && guest.visible && guest.bounds.width > 0 && guest.bounds.height > 0;
-      element.style.visibility = visible ? "visible" : "hidden";
-      element.style.pointerEvents = visible && interactive ? "auto" : "none";
-      element.dataset.inputBlocked = String(!visible || !interactive);
+      // An attached guest must never leave the compositor's surface set: main
+      // reports invisible while the panel is gone, and one hidden frame costs
+      // Chromium seconds to repaint. Opacity hides an inactive tab or a dock
+      // that is off screen, while the retained clip and host opacity above keep
+      // that guest out of sight and out of reach.
+      const sized = guest.bounds.width > 0 && guest.bounds.height > 0;
+      const kept = geometryOf(guest);
+      const placed = kept.width > 0 && kept.height > 0;
+      // Main drops the hole with the panel, so a dock that comes back reports
+      // every guest as invisible until the browser view re-measures. Only what
+      // this dock was painting may bridge that gap, and only for one grace
+      // window: after it, main's own visibility is the only thing worth holding.
+      const restored = placed && performance.now() < restoreUntil && paintedBefore.has(guest.id);
+      const painted = !presented || (sized && guest.visible) || restored;
+      if (presented) {
+        if (painted) paintedBefore.add(guest.id);
+        else paintedBefore.delete(guest.id);
+      }
+      element.style.visibility = "visible";
+      element.style.opacity = painted ? "1" : "0";
+      element.style.pointerEvents = painted && interactive ? "auto" : "none";
+      element.dataset.inputBlocked = String(!painted || !interactive);
     }
     if (moving) frame = requestAnimationFrame(syncPresentation);
   };
@@ -58,6 +108,7 @@ export function startWorkPanelGuestHost(): void {
     snapshot = next;
     const live = new Set(next.guests.map(guest => guest.id));
     for (const [id, element] of elements) if (!live.has(id)) { element.remove(); elements.delete(id); }
+    for (const id of paintedBefore) if (!live.has(id)) paintedBefore.delete(id);
     for (const guest of next.guests) {
       let element = elements.get(guest.id);
       if (!element) {
@@ -65,14 +116,18 @@ export function startWorkPanelGuestHost(): void {
         element.setAttribute("partition", guest.partition);
         element.setAttribute("src", guest.src);
         element.setAttribute("data-guest-id", guest.id);
-        Object.assign(element.style, { position: "absolute", display: "flex", border: "0", visibility: "hidden" });
+        Object.assign(element.style, { position: "absolute", display: "flex", border: "0", visibility: "visible" });
         elements.set(guest.id, element);
         host.append(element);
       }
       // Never reassign src, reparent, or unmount on selection. Main owns disposal.
-      const { x, y, width, height } = guest.bounds;
+      // Geometry also stays put while no rect is reported: main drops the hole
+      // with the panel, and resizing a guest re-throttles its paint surface.
+      if (guest.bounds.width > 0 && guest.bounds.height > 0) retained.set(guest.id, guest.bounds);
+      const kept = geometryOf(guest);
       Object.assign(element.style, {
-        left: `${x}px`, top: `${y}px`, width: `${Math.max(1, width)}px`, height: `${Math.max(1, height)}px`,
+        left: `${kept.x}px`, top: `${kept.y}px`,
+        width: `${Math.max(1, kept.width)}px`, height: `${Math.max(1, kept.height)}px`,
         zIndex: guest.layer === "page" ? "2" : "1",
       });
     }
