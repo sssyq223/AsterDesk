@@ -34,8 +34,8 @@
 .memory-manager-search { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
 .memory-manager-search input { min-width: 0; width: 210px; }
 .memory-manager-search button { flex-shrink: 0; white-space: nowrap; }
-.memory-manager-toast { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; max-width: min(520px, calc(100% - 48px)); padding: 8px 14px; border-radius: var(--radius-lg); border: 1px solid var(--ds-border-default); background: var(--ds-bg-elevated, var(--ds-bg-primary)); color: var(--ds-text-primary); box-shadow: var(--shadow-lg); font-size: var(--text-xs); line-height: 1.45; }
-.memory-manager-toast[role="alert"] { border-color: var(--ds-danger); color: var(--ds-danger); }
+.memory-manager-toast { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; max-width: min(520px, calc(100% - 48px)); padding: 8px 14px; border-radius: var(--radius-lg); border: 1px solid var(--ds-border-default); background: var(--ds-bg-elevated, var(--ds-bg-primary)); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--text-xs); line-height: 1.45; }
+.memory-manager-toast[role="alert"] { border-color: var(--ds-error); color: var(--ds-error); }
 .memory-manager-toast-close { flex: 0 0 auto; border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1; padding: 2px 4px; cursor: pointer; border-radius: var(--radius-sm); }
 .memory-manager-toast-close:hover { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
 .memory-manager-body { flex: 1 1 0; display: grid; grid-template-columns: 174px minmax(230px, .85fr) minmax(0, 1.5fr); min-height: 0; overflow: hidden; }
@@ -71,7 +71,7 @@
 .memory-manager-badge[data-status="reference"] { color: var(--ds-accent); }
 .memory-manager-batch-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--ds-border-default); background: var(--ds-bg-secondary); font-size: var(--text-xs); }
 .memory-manager-batch-bar > button { font-size: var(--text-xs); padding: 4px 8px; white-space: nowrap; }
-.memory-manager-danger-confirm { color: var(--ds-danger); border-color: var(--ds-danger); }
+.memory-manager-danger-confirm { color: var(--ds-error); border-color: var(--ds-error); }
 .memory-manager-list-heading-actions { display: flex; align-items: center; gap: 6px; }
 .memory-manager-pages { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 2px; min-height: 52px; padding: 8px; border-top: 1px solid var(--ds-border-default); background: var(--ds-bg-primary); }
 .memory-manager-pages > span { white-space: nowrap; font-size: 11px; color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
