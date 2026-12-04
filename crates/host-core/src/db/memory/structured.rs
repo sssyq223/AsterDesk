@@ -107,6 +107,17 @@ pub fn status_recall_boost(status: &str) -> f64 {
     }
 }
 
+/// Format an epoch-ms timestamp in host local time as `YYYY-MM-DD HH:mm` so
+/// models can read exact memory/session times without decoding raw Unix ms.
+pub fn ms_to_local_minute(ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
 pub fn build_memory_write_guidance(content: &str, status: &str, hot_count: i64) -> Option<String> {
     let mut hints = Vec::new();
     let chars = content.chars().count();

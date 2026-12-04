@@ -7810,11 +7810,9 @@ export class DesktopAgentRuntime {
 
 
   private projectMessagesForLlm(messages: AgentMessage[]) {
-    return stampUserMessagesForLlm(
-      alignRetainedReasoningIdentity(
-        convertToLlm(normalizeToolCallPairs(messages)),
-        this.reasoningReplayIdentity(),
-      ),
+    return alignRetainedReasoningIdentity(
+      convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(messages))),
+      this.reasoningReplayIdentity(),
     );
   }
 

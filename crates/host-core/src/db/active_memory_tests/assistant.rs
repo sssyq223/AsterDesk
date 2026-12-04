@@ -579,4 +579,71 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
         .collect();
     assert!(ids.contains(&proj_hot["id"].as_str().unwrap()));
     assert!(ids.contains(&tagged_hot["id"].as_str().unwrap()));
+
+    // Verify local YYYY-MM-DD HH:mm timestamps are exposed on pulse, directory,
+    // session summaries, and both assistant & ordinary memory reads.
+    let assert_local_minute = |val: &Value, ms_key: &str, local_key: &str| {
+        let ms = val[ms_key].as_i64().unwrap();
+        let local = val[local_key].as_str().unwrap();
+        assert_eq!(local, crate::db::memory::ms_to_local_minute(ms));
+        assert_eq!(local.len(), 16);
+        assert_eq!(&local[4..5], "-");
+        assert_eq!(&local[7..8], "-");
+        assert_eq!(&local[10..11], " ");
+        assert_eq!(&local[13..14], ":");
+    };
+    for item in items {
+        assert_local_minute(item, "updatedAt", "updatedAtLocal");
+    }
+    let assistant_get = db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id": tagged_hot["id"]}),
+            "excluded",
+            None,
+        )
+        .unwrap();
+    assert_local_minute(&assistant_get, "createdAt", "createdAtLocal");
+    assert_local_minute(&assistant_get, "updatedAt", "updatedAtLocal");
+    let assistant_search = db
+        .execute_memory_tool(
+            "memory_search",
+            &json!({"query": "PostMessage"}),
+            "excluded",
+            None,
+        )
+        .unwrap();
+    assert_local_minute(&assistant_search[0], "createdAt", "createdAtLocal");
+    assert_local_minute(&assistant_search[0], "updatedAt", "updatedAtLocal");
+    let ordinary_get = db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id": proj_hot["id"]}),
+            "pilot",
+            project.to_str(),
+        )
+        .unwrap();
+    assert_local_minute(&ordinary_get, "createdAt", "createdAtLocal");
+    assert_local_minute(&ordinary_get, "updatedAt", "updatedAtLocal");
+    let ordinary_recall = db
+        .execute_memory_tool(
+            "memory_recall",
+            &json!({"query": "SQLite v27"}),
+            "pilot",
+            project.to_str(),
+        )
+        .unwrap();
+    assert_local_minute(&ordinary_recall[0], "createdAt", "createdAtLocal");
+    assert_local_minute(&ordinary_recall[0], "updatedAt", "updatedAtLocal");
+    let directory = db
+        .active_memory_directory("excluded", None, None, 0, 10)
+        .unwrap();
+    let dir_entries = directory["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["entries"].as_array().unwrap().iter())
+        .collect::<Vec<_>>();
+    assert!(!dir_entries.is_empty());
+    assert_local_minute(dir_entries[0], "updatedAt", "updatedAtLocal");
 }

@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  convertToLlm,
+  createCompactionSummaryMessage,
+  type Agent,
+  type AgentMessage,
+} from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
+import type { UiMessage } from "@asterdesk/shared";
 import { formatMessageTimestamp, stampUserMessagesForLlm } from "./message-timestamps.js";
+import { DesktopAgentRuntime, type RuntimeProviderConfig } from "./runtime.js";
+import { retainedUserHistoryToMessages } from "./session-context.js";
 
 const FIXED_STAMP = () => "[2026-12-04 20:15]";
 const VALID_TS = Date.parse("2026-12-04T12:15:00.000Z");
@@ -63,5 +72,100 @@ describe("message timestamps for LLM projection", () => {
     const second = stampUserMessagesForLlm(first, FIXED_STAMP);
     expect(second).toEqual(first);
     expect(second[0]).toBe(first[0]);
+  });
+
+  it("does not stamp synthetic compaction or archived-history messages when run before convertToLlm", () => {
+    const olderTs = Date.parse("2026-12-03T15:40:00.000Z");
+    const olderStamp = formatMessageTimestamp(olderTs)!;
+    const summary = createCompactionSummaryMessage("Summary body", 1200, VALID_TS);
+    const archived = retainedUserHistoryToMessages(
+      [{ role: "user", content: "准备怎么解决后台点击抢鼠标的问题？", timestamp: olderTs }],
+      VALID_TS,
+    );
+    const liveUser: AgentMessage = {
+      role: "user",
+      content: "刚才那个结论是什么时候聊的？",
+      timestamp: VALID_TS,
+    };
+
+    const llmMessages = convertToLlm(
+      stampUserMessagesForLlm([summary, ...archived, liveUser], FIXED_STAMP),
+    );
+
+    // Compaction summary keeps its own prefix without a misleading user timestamp.
+    expect(llmMessages[0]).toMatchObject({ role: "user" });
+    const summaryText = (llmMessages[0].content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
+    expect(summaryText).not.toMatch(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]/);
+
+    // Archived user history carries each archived request's own original timestamp,
+    // not the compaction timestamp on top of the wrapper.
+    const archivedBlocks = llmMessages[1].content as Array<{ type: string; text?: string }>;
+    expect(archivedBlocks[0]?.text).not.toMatch(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]/);
+    expect(archivedBlocks[1]?.text).toBe(`[Archived user request 1 ${olderStamp}]\n`);
+
+    // Real user turn receives its exact immutable timestamp.
+    expect(llmMessages[2]).toMatchObject({
+      role: "user",
+      content: "[2026-12-04 20:15]\n刚才那个结论是什么时候聊的？",
+    });
+  });
+
+  it("projects hydrated UiMessage history with immutable createdAt timestamps without mutating agent state", async () => {
+    const provider: RuntimeProviderConfig = {
+      id: "fixture",
+      name: "Fixture",
+      modelId: "fixture-model",
+      apiKey: "fixture",
+      baseUrl: "https://fixture.invalid/v1",
+      supportsReasoning: false,
+      supportedThinkingLevels: ["off"],
+      modelConfig: {
+        source: "generic",
+        name: "Fixture",
+        baseUrl: "https://fixture.invalid/v1",
+        reasoning: false,
+        input: ["text"],
+        contextWindow: 128_000,
+        maxTokens: 4096,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+    };
+    const createdAt = "2026-12-03T15:40:00.000Z";
+    const expectedStamp = formatMessageTimestamp(Date.parse(createdAt))!;
+    const history: UiMessage[] = [
+      { id: "u1", role: "user", content: "准备怎么解决后台点击抢鼠标的问题？", createdAt },
+      { id: "a1", role: "assistant", content: "分三步改。", createdAt: "2026-12-03T15:40:05.000Z", status: "complete" },
+    ];
+    const runtime = new DesktopAgentRuntime({
+      host: { call: vi.fn(), onNotification: vi.fn(() => () => {}) } as never,
+      sessionId: "hydrated-timestamp-fixture",
+      mode: "agent",
+      provider,
+      history,
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+      thinkingLevel: "off",
+      onEvent: vi.fn(),
+    });
+    try {
+      const agent = (runtime as unknown as {
+        agent: Agent & { convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]> };
+      }).agent;
+      expect(agent.state.messages[0]).toMatchObject({
+        role: "user",
+        content: "准备怎么解决后台点击抢鼠标的问题？",
+      });
+      const projected = await agent.convertToLlm(agent.state.messages);
+      expect(projected[0]).toMatchObject({
+        role: "user",
+        content: `${expectedStamp}\n准备怎么解决后台点击抢鼠标的问题？`,
+      });
+      // Agent state remains unmutated after projection.
+      expect(agent.state.messages[0]).toMatchObject({
+        role: "user",
+        content: "准备怎么解决后台点击抢鼠标的问题？",
+      });
+    } finally {
+      await runtime.dispose();
+    }
   });
 });

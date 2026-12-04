@@ -26,6 +26,7 @@ import {
   type ReasoningReplayIdentity,
 } from "./reasoning-replay.js";
 import { replayRetainedUserMessages } from "./compaction-tail.js";
+import { formatMessageTimestamp } from "./message-timestamps.js";
 
 /**
  * Failed, aborted, and deferred assistants are transcript rows, not context.
@@ -98,7 +99,13 @@ export function retainedUserHistoryToMessages(
     },
   ];
   for (const [index, message] of users.entries()) {
-    content.push({ type: "text", text: `[Archived user request ${index + 1}]\n` });
+    const stamp = formatMessageTimestamp(message.timestamp);
+    content.push({
+      type: "text",
+      text: stamp
+        ? `[Archived user request ${index + 1} ${stamp}]\n`
+        : `[Archived user request ${index + 1}]\n`,
+    });
     if (typeof message.content === "string") {
       content.push({ type: "text", text: message.content });
     } else {

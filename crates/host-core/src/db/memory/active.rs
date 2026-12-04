@@ -1,5 +1,11 @@
 use super::*;
 
+fn attach_local_timestamps(mut value: Value, created_at: i64, updated_at: i64) -> Value {
+    value["createdAtLocal"] = serde_json::json!(ms_to_local_minute(created_at));
+    value["updatedAtLocal"] = serde_json::json!(ms_to_local_minute(updated_at));
+    value
+}
+
 impl Database {
     /// Small, keyword-free navigation index. Full records remain behind memory_get.
     pub fn active_memory_directory(
@@ -119,12 +125,14 @@ impl Database {
         let mut remaining_bytes = 10_000usize;
         let mut truncated = false;
         let format_entry = |row: &rusqlite::Row<'_>| -> rusqlite::Result<Value> {
+            let updated_at = row.get::<_, i64>(4)?;
             let mut obj = serde_json::json!({
                 "id": row.get::<_, String>(0)?,
                 "title": row.get::<_, String>(1)?,
                 "preview": row.get::<_, String>(2)?,
                 "kind": row.get::<_, String>(3)?,
-                "updatedAt": row.get::<_, i64>(4)?,
+                "updatedAt": updated_at,
+                "updatedAtLocal": ms_to_local_minute(updated_at),
                 "revision": row.get::<_, i64>(5)?,
                 "status": row.get::<_, String>(6)?,
             });
@@ -312,10 +320,16 @@ impl Database {
             WHERE s.deleted_at IS NULL AND s.id<>?1
             AND (?2='' OR instr(lower(COALESCE(s.title,'')),lower(?2))>0 OR instr(lower(COALESCE(p.path,'')),lower(?2))>0)
             ORDER BY s.updated_at DESC, s.id LIMIT 21 OFFSET ?3")?;
-        let mut entries = stmt.query_map(params![session_id,query,offset], |row| Ok(serde_json::json!({
-            "sessionId":row.get::<_,String>(0)?,"title":row.get::<_,Option<String>>(1)?,
-            "projectPath":row.get::<_,Option<String>>(2)?,"updatedAt":row.get::<_,i64>(3)?,"running":row.get::<_,bool>(4)?
-        })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut entries = stmt
+            .query_map(params![session_id, query, offset], |row| {
+                let updated_at = row.get::<_, i64>(3)?;
+                Ok(serde_json::json!({
+                    "sessionId":row.get::<_,String>(0)?,"title":row.get::<_,Option<String>>(1)?,
+                    "projectPath":row.get::<_,Option<String>>(2)?,"updatedAt":updated_at,
+                    "updatedAtLocal":ms_to_local_minute(updated_at),"running":row.get::<_,bool>(4)?
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         let has_more = entries.len() > 20;
         entries.truncate(20);
         crate::audit::append(
@@ -366,6 +380,7 @@ impl Database {
         )?;
         let entries = stmt
             .query_map(params![canonical, project_name, cap], |row| {
+                let updated_at = row.get::<_, i64>(8)?;
                 let mut obj = serde_json::json!({
                     "id": row.get::<_, String>(0)?,
                     "title": row.get::<_, String>(1)?,
@@ -373,7 +388,8 @@ impl Database {
                     "kind": row.get::<_, String>(3)?,
                     "scope": row.get::<_, String>(4)?,
                     "status": row.get::<_, String>(5)?,
-                    "updatedAt": row.get::<_, i64>(8)?,
+                    "updatedAt": updated_at,
+                    "updatedAtLocal": ms_to_local_minute(updated_at),
                     "revision": row.get::<_, i64>(9)?,
                     "readWith": "memory_get"
                 });
@@ -447,7 +463,11 @@ impl Database {
             )?;
         }
         if tool == "memory_get" {
-            return Ok(serde_json::to_value(&records[0])?);
+            return Ok(attach_local_timestamps(
+                serde_json::to_value(&records[0])?,
+                records[0].created_at,
+                records[0].updated_at,
+            ));
         }
         Ok(serde_json::to_value(
             records
@@ -460,7 +480,10 @@ impl Database {
                         "scopeKey": record.scope_key,
                         "source": record.source,
                         "status": record.status,
+                        "createdAt": record.created_at,
+                        "createdAtLocal": ms_to_local_minute(record.created_at),
                         "updatedAt": record.updated_at,
+                        "updatedAtLocal": ms_to_local_minute(record.updated_at),
                         "revision": record.revision,
                         "preview": record.content.chars().take(600).collect::<String>(),
                         "readWith": "memory_get"
@@ -549,16 +572,25 @@ impl Database {
             }
         };
         if tool_name == "memory_recall" {
-            return Ok(serde_json::to_value(
-                self.memory_recall(
+            let items = self
+                .memory_recall(
                     args.get("query")
                         .and_then(Value::as_str)
                         .unwrap_or_default(),
                     session_id,
                     project_path,
                     args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize,
-                )?,
-            )?);
+                )?
+                .into_iter()
+                .map(|r| {
+                    Ok(attach_local_timestamps(
+                        serde_json::to_value(&r)?,
+                        r.memory.created_at,
+                        r.memory.updated_at,
+                    ))
+                })
+                .collect::<Result<Vec<Value>>>()?;
+            return Ok(Value::Array(items));
         }
         if scope == "global" && tool_name == "memory_save" {
             let candidate = self.memory_candidate_create(
@@ -612,27 +644,55 @@ impl Database {
                         "revision": record.revision
                     }),
                 )?;
-                Ok(serde_json::to_value(record)?)
+                Ok(attach_local_timestamps(
+                    serde_json::to_value(&record)?,
+                    record.created_at,
+                    record.updated_at,
+                ))
             }
-            "memory_search" => Ok(serde_json::to_value(
-                self.memory_search(
-                    args.get("query")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    scope,
-                    &scope_key,
-                    args.get("includeGlobal")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
-                    args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
-                )?,
-            )?),
-            "memory_list" => Ok(serde_json::to_value(self.memory_list(
-                scope,
-                &scope_key,
-                false,
-                args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
-            )?)?),
+            "memory_search" => {
+                let items = self
+                    .memory_search(
+                        args.get("query")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                        scope,
+                        &scope_key,
+                        args.get("includeGlobal")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(true),
+                        args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                    )?
+                    .into_iter()
+                    .map(|r| {
+                        Ok(attach_local_timestamps(
+                            serde_json::to_value(&r)?,
+                            r.memory.created_at,
+                            r.memory.updated_at,
+                        ))
+                    })
+                    .collect::<Result<Vec<Value>>>()?;
+                Ok(Value::Array(items))
+            }
+            "memory_list" => {
+                let items = self
+                    .memory_list(
+                        scope,
+                        &scope_key,
+                        false,
+                        args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
+                    )?
+                    .into_iter()
+                    .map(|r| {
+                        Ok(attach_local_timestamps(
+                            serde_json::to_value(&r)?,
+                            r.created_at,
+                            r.updated_at,
+                        ))
+                    })
+                    .collect::<Result<Vec<Value>>>()?;
+                Ok(Value::Array(items))
+            }
             "memory_save" => {
                 let saved = self.memory_save_with_meta(
                     None,

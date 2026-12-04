@@ -4,9 +4,9 @@ mod active;
 mod structured;
 
 pub use structured::{
-    build_memory_write_guidance, daily_memory_key, is_hot_status, normalize_project_tag,
-    normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta, MemoryMetaPatch,
-    CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES,
+    build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_minute,
+    normalize_project_tag, normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta,
+    MemoryMetaPatch, CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES,
 };
 use structured::{
     ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,
