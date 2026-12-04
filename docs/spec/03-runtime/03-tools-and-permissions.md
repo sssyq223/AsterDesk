@@ -84,6 +84,17 @@ workspace/scratch containment, timeout, and audit rules do not change when a
 tool is loaded. `ToolSearch` itself never executes a workspace operation and
 never bypasses host-core policy.
 
+### Image viewing input contract
+
+`ViewImage` accepts only PNG (`.png`), JPEG (`.jpg` / `.jpeg`), WebP (`.webp`)
+and GIF (`.gif`) files, with case-insensitive extensions and matching binary
+signatures. Unsupported extensions, empty/truncated signatures, and extension /
+content mismatches return text-only tool errors, never image blocks. HTML belongs
+in `BrowserPreview`; SVG and other documents must be rendered to a supported
+raster format before image viewing. Existing path permissions and the 16 MiB
+viewing limit remain unchanged. Signature validation is not full image decoding
+and does not repair previously recorded invalid image blocks in session history.
+
 ## 3. Common Tool Constraints
 
 ### Model-facing guidance

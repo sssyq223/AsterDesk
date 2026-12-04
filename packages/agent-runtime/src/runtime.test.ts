@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { estimateTokens, type Agent } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -2093,6 +2097,57 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     ).toMatchObject({ parallel_tool_calls: false });
     expect(enableParallelToolCalls({ tools: [] }, model)).toEqual({ tools: [] });
     await runtime.dispose();
+  });
+
+  describe("ViewImage file validation", () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=", "base64");
+    async function withImageTool(run: (tool: AgentTool, root: string) => Promise<void>) {
+      const root = await mkdtemp(join(tmpdir(), "asterdesk-view-image-"));
+      const runtime = createRuntime({ projectPath: root, scratchDir: root });
+      try {
+        const { agent } = runtime as unknown as { agent: Agent };
+        const tool = agent.state.tools.find((candidate) => candidate.name === "ViewImage");
+        if (!tool) throw new Error("Missing ViewImage tool");
+        await run(tool, root);
+      } finally {
+        await runtime.dispose();
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+
+    it.each([
+      ["preview.html", Buffer.from("<!doctype html><html>preview</html>")],
+      ["disguised.png", Buffer.from("<!doctype html><html>preview</html>")],
+      ["mismatch.jpg", png],
+      ["vector.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
+      ["unknown.bin", png],
+      ["empty.png", Buffer.alloc(0)],
+      ["truncated.png", png.subarray(0, 4)],
+      ["legacy.bmp", Buffer.from("BMnot-a-supported-image")],
+    ])("rejects non-image ViewImage inputs: %s", async (name, bytes) => {
+      await withImageTool(async (tool, root) => {
+        await writeFile(join(root, name), bytes);
+        const result = await tool.execute("invalid-image", { path: name });
+        expect(result).toMatchObject({ isError: true });
+        expect(result.content).toEqual([expect.objectContaining({ type: "text" })]);
+        expect(result.content.some((block) => block.type === "image")).toBe(false);
+        // An invalid attempt must not poison the next image operation.
+        await writeFile(join(root, "valid.png"), png);
+        const next = await tool.execute("valid-image", { path: "valid.png" });
+        expect(next).not.toHaveProperty("isError", true);
+        expect(next.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
+      });
+    });
+
+    it("preserves PNG bytes, MIME type and uppercase extensions", async () => {
+      await withImageTool(async (tool, root) => {
+        const path = join(root, "pixel.PNG");
+        await writeFile(path, png);
+        const result = await tool.execute("valid-image", { path });
+        expect(result).not.toHaveProperty("isError", true);
+        expect(result.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
+      });
+    });
   });
 
   it("exposes the image generation tool in Agent mode", async () => {

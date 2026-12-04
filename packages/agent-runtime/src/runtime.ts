@@ -1,3 +1,4 @@
+import { validateViewImage } from "./view-image-validation.js";
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
 import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
@@ -431,27 +432,6 @@ export const DEFAULT_IMAGE_MODEL_ID = "openai/gpt-5-image";
 export const DEFAULT_OPENAI_IMAGE_TOOL_MODEL_ID = "gpt-image-2.5-sunburst";
 
 const MAX_VIEW_IMAGE_BYTES = 16 * 1024 * 1024;
-
-function imageMimeType(path: string): string {
-  switch (path.split(".").at(-1)?.toLowerCase()) {
-    case "jpg":
-    case "jpeg":
-      return "image/jpeg";
-    case "webp":
-      return "image/webp";
-    case "gif":
-      return "image/gif";
-    case "bmp":
-      return "image/bmp";
-    case "avif":
-      return "image/avif";
-    case "tif":
-    case "tiff":
-      return "image/tiff";
-    default:
-      return "image/png";
-  }
-}
 
 function pathInside(root: string, candidate: string): boolean {
   const child = relative(root, candidate);
@@ -3321,7 +3301,7 @@ export class DesktopAgentRuntime {
         case IMAGE_GENERATION_TOOL_NAME:
           return "Generate a finished raster image with the configured image-capable provider/model. Use this when the user asks for a finished picture, illustration, mockup, icon, or other bitmap output. Return the generated image in the tool result and save a durable copy in the session scratch directory.";
         case VIEW_IMAGE_TOOL_NAME:
-          return "Load an existing image artifact into the model's visual context. Use it after Bash, Python, Node, or another tool creates an image file that must be inspected. The result contains the actual image, not only metadata; use this before making visual claims.";
+          return "Load an existing PNG, JPEG, WebP or GIF image into the model's visual context. The file extension must match its binary signature; HTML, SVG and other documents are rejected. Use BrowserPreview for HTML. Use it after Bash, Python, Node, or another tool creates an image file that must be inspected. The result contains the actual image, not only metadata; use this before making visual claims.";
         case "memory_search":
           return "Search durable, auditable long-term memory. Results are scope-isolated and exclude forgotten records.";
         case "memory_recall":
@@ -4081,8 +4061,9 @@ export class DesktopAgentRuntime {
               `Image is ${info.size} bytes; the viewing limit is ${MAX_VIEW_IMAGE_BYTES} bytes. Resize it first with Bash or Python.`,
             );
           }
-          const mimeType = imageMimeType(imagePath);
-          const data = (await readFile(imagePath)).toString("base64");
+          const bytes = await readFile(imagePath);
+          const mimeType = validateViewImage(imagePath, bytes);
+          const data = bytes.toString("base64");
           return {
             content: [
               {

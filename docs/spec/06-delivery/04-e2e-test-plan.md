@@ -16440,6 +16440,17 @@ an explicit isolated investigation, not an always-running product feature.
   starting and after launch. Mixed settled tool groups retain their tools icon;
   foreground Bash keeps its terminal icon. Check embedded subagent groups too.
 
+### Image-viewing format validation
+
+- Call the real runtime `ViewImage` tool on an HTML preview, HTML renamed to PNG,
+  SVG, BMP, an unknown extension, empty/truncated data, and a PNG renamed to JPEG.
+  Each call returns a text-only error and no image block.
+- Follow rejection with a valid PNG in the same runtime: it succeeds with the
+  original bytes and `image/png`; uppercase extensions remain supported.
+- Verify PNG/JPEG/WebP/GIF signatures and mismatches at the validator boundary.
+  Coverage: `runtime.test.ts` (`ViewImage file validation`) and
+  `view-image-validation.test.ts`; no paid provider or live Desktop is required.
+
 ### Image-viewing tool labels and icon
 
 - Render running and completed ViewImage calls as standalone rows, collapsed
