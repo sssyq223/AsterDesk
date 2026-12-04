@@ -4750,9 +4750,20 @@
   color: var(--ds-text-primary);
 }
 
+/* Hover must stay in the resting colour's own family. Jumping to the accent
+   made every action flip from the pale user-bubble lavender to a saturated
+   deep tone, which reads as a different button rather than a pressed one.
+   A brightness bump was tried first and was worse: the resting fill is already
+   L .93, so +8% brightness clipped every channel to near-white. Mixing toward
+   the ink keeps the hue and moves 10% of the way, which darkens a pale fill and
+   lightens a dark one — the same gesture in both themes. */
 .permission-card-actions .btn:hover:not(:disabled) {
-  background: var(--ds-accent-hover);
-  color: var(--ds-bg-primary);
+  background: color-mix(
+    in oklab,
+    var(--chat-ui-primary, var(--ds-accent)) 90%,
+    var(--chat-ui-on-primary, var(--ds-bg-primary))
+  );
+  color: var(--chat-ui-on-primary, var(--ds-bg-primary));
   opacity: 1;
 }
 
