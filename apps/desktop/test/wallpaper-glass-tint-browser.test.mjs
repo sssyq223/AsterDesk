@@ -11,7 +11,11 @@ import tailwindcss from "@tailwindcss/vite";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const browser =
   process.env.ASTERDESK_TEST_BROWSER ??
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+  [
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "/usr/bin/chromium",
+    "/usr/bin/google-chrome",
+  ].find(existsSync);
 
 /**
  * Wallpaper mode has to keep reading as frosted glass over the picture.
@@ -96,7 +100,7 @@ document.getElementById("results").textContent = JSON.stringify(rows);
 `;
 
 test("wallpaper glass keeps its material look over a near-black artwork", async () => {
-  assert.ok(existsSync(browser), `test browser missing: ${browser}`);
+  assert.ok(browser && existsSync(browser), "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser");
   const dir = mkdtempSync(join(tmpdir(), "asterdesk-wallpaper-tint-"));
   try {
     const entry = join(dir, "entry.js");
