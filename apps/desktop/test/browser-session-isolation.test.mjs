@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, join, win32 } from 'node:path';
 import { EventEmitter } from 'node:events';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as appearanceColors from '@asterdesk/shared/appearance-colors';
+import * as shared from '@asterdesk/shared';
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture() {
+function fixture(modules = {}) {
   let id = 0;
+  let beforeRequest;
+  const opened = [], openedPaths = [], visibility = [];
+  const requestSession = { setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(_filter, handler) {
+    assert.equal(beforeRequest, undefined, 'shared partition registers a single listener');
+    beforeRequest = handler;
+  } } };
   class Contents extends EventEmitter {
     id = ++id; url = ''; loads = 0; destroyed = false;
     calls = []; focuses = 0; attached = false; detaches = 0;
@@ -31,24 +40,24 @@ function fixture() {
     });
     focus() { this.focuses++; }
     isFocused() { return this.focuses > 0; }
-    session = { setPermissionRequestHandler() {} };
+    session = requestSession;
     navigationHistory = { canGoBack: () => false, canGoForward: () => false };
-    setWindowOpenHandler() {}
+    setWindowOpenHandler(handler) { this.openWindow = handler; }
     isDestroyed() { return this.destroyed; }
     getURL() { return this.url; }
     getTitle() { return this.url; }
     isLoading() { return false; }
-    async loadURL(url) { this.url = url; this.loads++; this.emit('did-navigate'); }
+    async loadURL(url) { this.url = url; this.loads++; this.emit('did-navigate', {}, url); }
     close() { this.destroyed = true; this.emit('destroyed'); }
     stop() {}
   }
-  const electron = { app: {}, shell: {}, WebContentsView: class {
+  const electron = { app: {}, shell: { async openExternal(url) { opened.push(url); }, async openPath(path) { openedPaths.push(path); } }, WebContentsView: class {
     webContents = new Contents(); setBounds() {} setVisible() {} setBackgroundColor() {}
   } };
   const surfaces = { setWindow() {}, create() {
     const wc = new Contents();
     return { native: { webContents: wc }, webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
-      setBounds(bounds) { this.bounds = bounds; }, setVisible(visible) { this.visible = visible; }, destroy() { wc.close(); } };
+      setBounds(bounds) { this.bounds = bounds; }, setVisible(visible) { this.visible = visible; visibility.push([wc.id, visible]); }, destroy() { wc.close(); } };
   } };
   const cache = new Map();
   function load(file) {
@@ -58,21 +67,27 @@ function fixture() {
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
-    const require = name => name === '@asterdesk/shared/appearance-colors' ? appearanceColors : name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
-      ? load(resolve(dirname(file), /\.(ts|json)$/.test(name) ? name : name + '.ts')) : nativeRequire(name);
+    const require = name => modules[name] ?? (name === '@asterdesk/shared/appearance-colors' ? appearanceColors : name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
+      ? load(resolve(dirname(file), /\.(ts|json)$/.test(name) ? name : name + '.ts')) : nativeRequire(name));
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, module, module.exports);
     return module.exports;
   }
   const { BrowserPane } = load(resolve('electron/main/browser-view.ts'));
   const { BrowserHost } = load(resolve('electron/main/browser-host.ts'));
-  const states = [], announcements = [];
+  const states = [], announcements = [], restoreErrors = [];
   const pane = new BrowserPane(state => states.push(state));
-  let root = async () => null;
+  let root = async () => [];
   const host = new BrowserHost({ pane, isPluginLoaded: () => true,
-    getFileRoot: (...args) => root(...args), onState: state => states.push(state),
+    getFileRoots: (...args) => root(...args), onState: state => states.push(state),
+    onNavigationError: error => restoreErrors.push(error),
     onNavigate: (session, url) => announcements.push({ session, url }),
   });
-  return { pane, host, states, announcements, setRoot: fn => { root = fn; } };
+  return { load, pane, host, states, announcements, restoreErrors, opened, openedPaths, visibility, setRoot: fn => { root = fn; },
+    request: (wc, url) => {
+      let decision; beforeRequest({ webContentsId: wc?.id, url, resourceType: 'script' }, value => { decision = value; });
+      return decision;
+    },
+  };
 }
 const local = 'http://127.0.0.1:5173/';
 const linux = 'https://linux.do/';
@@ -194,7 +209,7 @@ test('switching sessions during file-root lookup cannot navigate the new session
   let finish; f.setRoot(() => new Promise(resolve => { finish = resolve; }));
   const loading = f.host.navigate({ url: linux }, undefined, false);
   f.host.setChromeSession('B', tab('B'));
-  finish(null);
+  finish([]);
   await assert.rejects(loading, /session changed/i);
   assert.equal(f.pane.getState(), null);
   f.host.setChromeSession('A', tab('A', local));
@@ -203,7 +218,7 @@ test('switching sessions during file-root lookup cannot navigate the new session
 
 test('explicit unseen tab key creates a new guest rather than loading the active page', async () => {
   const f = fixture(); const a = await agentPage(f, 'A', local);
-  await f.pane.navigateAndWait(linux, null, undefined, tab('B'));
+  await f.pane.navigateAndWait(linux, [], undefined, tab('B'));
   assert.notEqual(f.pane.getWebContents(), a); assert.equal(a.getURL(), local);
 });
 
@@ -315,7 +330,7 @@ test('tool navigation that awaits roots remains owned by A when UI switches to B
   f.host.setChromeSession('A', tab('A', local));
   let finish; f.setRoot(() => new Promise(resolve => { finish = resolve; }));
   const loading = f.host.navigate({ url: local + 'later' }, 'A');
-  f.host.setChromeSession('B', tab('B', linux)); finish(null);
+  f.host.setChromeSession('B', tab('B', linux)); finish([]);
   assert.equal((await loading).url, local + 'later');
   assert.equal(f.pane.getWebContents(), b); assert.equal(a.loads, 2); assert.equal(b.loads, 1);
 });
@@ -331,13 +346,13 @@ test('session cleanup closes named and pending pages, invalidates root waits, an
   assert.notEqual(pending.visible, true);
   let finish; f.setRoot(() => new Promise(resolve => { finish = resolve; }));
   const loading = f.host.navigate({ url: local + 'late' }, 'A');
-  f.host.disposeSession('A'); finish(null);
+  f.host.disposeSession('A'); finish([]);
   await assert.rejects(loading, /closed/);
   assert.equal(a.destroyed, true); assert.equal(pending.destroyed, true);
   assert.equal(f.pane.getWebContents(), b); assert.equal(f.host.controllers.size, 0);
   assert.equal((await f.host.snapshot('B')).url, linux);
   const delayed = f.host.navigate({ url: linux + 'late' }, 'B');
-  f.host.disposeGuest(); finish(null);
+  f.host.disposeGuest(); finish([]);
   await assert.rejects(delayed, /closed/);
   assert.equal(f.pane.entries.size, 0);
 });
@@ -539,10 +554,396 @@ test('new address wins if an older root lookup completes after it', async () => 
   let releaseFirst;
   f.setRoot(() => new Promise(resolve => { releaseFirst = resolve; }));
   const older = f.host.navigate({ url: linux }, undefined, false);
-  f.setRoot(async () => null);
+  f.setRoot(async () => []);
   const url = 'https://example.org/newer';
   await f.host.navigate({ url }, undefined, false);
-  releaseFirst(null);
+  releaseFirst([]);
   await assert.rejects(older, /superseded/);
   assert.equal(f.pane.getState().url, url);
+});
+
+function previewFixture(t, modules) {
+  const f = fixture(modules);
+  const base = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), 'up03-preview-'));
+  t.after(() => { f.host.disposeGuest(); rmSync(base, { recursive: true, force: true }); });
+  const project = join(base, 'project');
+  const linkedProject = join(base, 'linked-project');
+  const data = join(base, 'data');
+  const scratchA = join(data, 'scratch', 'A');
+  const scratchB = join(data, 'scratch', 'B');
+  for (const dir of [project, scratchA, scratchB]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'demo #1.html'), '<h1>Preview</h1>');
+  }
+  symlinkSync(project, linkedProject, process.platform === 'win32' ? 'junction' : 'dir');
+  symlinkSync(scratchB, join(project, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  const scratch = path => ({ path, anchor: data });
+  f.setRoot(async owner => {
+    if (owner === 'A') return [scratch(scratchA)];
+    if (owner === 'B') return [scratch(scratchB)];
+    if (!owner) return [{ path: linkedProject }];
+    throw new Error('Browser calling session is not available');
+  });
+  return { ...f, data, project, linkedProject, scratchA, scratchB };
+}
+
+function fileHref(dir, name = 'demo #1.html') {
+  return pathToFileURL(join(dir, name)).href;
+}
+
+const eventually = () => new Promise(resolve => setImmediate(resolve));
+
+test('BrowserPreview restores its session scratch HTML, and chat paths and Browser navigate load the same file', async t => {
+  const f = previewFixture(t);
+  const relative = 'demo #1.html';
+  const absolute = join(f.scratchA, relative);
+  const expected = fileHref(f.scratchA);
+  f.host.setChromeSession('B', tab('B', linux));
+  await f.host.navigate({ url: linux }, undefined, false);
+  const b = f.pane.getWebContents();
+  const preview = await f.host.previewWorkspaceFile(relative, 'A');
+  assert.deepEqual(preview, { ok: true, location: expected });
+  assert.equal(f.pane.getWebContents(), b, 'background preview does not navigate visible B');
+  assert.equal((await f.host.previewWorkspaceFile(absolute, 'missing')).ok, false);
+  assert.equal((await f.host.previewWorkspaceFile(absolute, 'B')).ok, false);
+  assert.equal((await f.host.previewWorkspaceFile('https://example.test', 'A')).ok, false);
+  // Apply the same location and session delivered by the BrowserPreview event.
+  f.host.rememberLocation('A', preview.location, tab('A', preview.location));
+  f.host.setChromeSession('A', tab('A', preview.location));
+  await eventually();
+  assert.equal(f.pane.getState()?.url, expected);
+  const chatKey = tab('A', absolute);
+  f.pane.disposeTab(chatKey);
+  f.host.rememberLocation('A', absolute, chatKey);
+  f.host.setChromeSession('A', chatKey);
+  await eventually();
+  assert.equal(f.pane.getState()?.url, expected, 'absolute chat link uses the same scoped guest loader');
+  assert.equal((await f.host.navigate({ url: absolute }, undefined, false)).url, expected);
+  assert.equal((await f.host.navigate({ path: relative }, 'A')).url, expected);
+  const a = f.pane.getWebContents();
+  assert.deepEqual(f.request(a, expected), { cancel: false });
+  assert.deepEqual(f.request(b, expected), { cancel: true }, 'the shared partition must not use the last guest’s roots');
+  await assert.rejects(f.host.navigate({ path: absolute }, 'B'), /invalid|existing file/i);
+  await assert.rejects(f.host.navigate({ path: 'missing-without-extension' }, 'A'), /invalid|existing file/i);
+  await assert.rejects(f.host.snapshot('A'), /invalid|existing file/i);
+  await assert.rejects(f.host.navigate({ path: absolute }, 'missing'), /session is not available/i);
+});
+
+test('realpath admits a linked project root and denies an escaping junction for pages, redirects and resources', async t => {
+  const f = previewFixture(t);
+  const target = fileHref(f.linkedProject);
+  const denied = pathToFileURL(join(f.linkedProject, 'escape', 'demo #1.html')).href;
+  assert.equal((await f.host.navigate({ url: `${target}#anchor` }, undefined, false)).url, `${target}#anchor`);
+  const wc = f.pane.getWebContents();
+  const blocked = (event, url) => {
+    let prevented = false; wc.emit(event, { url, isMainFrame: true, preventDefault: () => { prevented = true; } }, url);
+    return prevented;
+  };
+  for (const event of ['will-frame-navigate', 'will-redirect']) {
+    assert.equal(blocked(event, target), false);
+    assert.equal(blocked(event, denied), true);
+  }
+  assert.deepEqual(f.request(wc, target), { cancel: false });
+  assert.deepEqual(f.request(wc, denied), { cancel: true });
+  assert.deepEqual(f.request(undefined, target), { cancel: true });
+  await assert.rejects(f.host.navigate({ url: denied }, undefined, false), /invalid|existing file/i);
+  assert.equal(wc.loads, 1);
+  await assert.rejects(f.host.navigate({ url: fileHref(f.scratchA) }, undefined, false), /invalid|existing file/i);
+  f.setRoot(async () => []);
+  await f.host.navigate({ url: linux }, undefined, false);
+  assert.equal(wc.destroyed, true, 'a live document outside the newly authorized roots is released');
+  const web = f.pane.getWebContents();
+  let prevented = false;
+  web.emit('will-redirect', { url: target, isMainFrame: true, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, 'manual navigation must not reuse its previous roots');
+  assert.deepEqual(f.request(wc, target), { cancel: true }, 'destroyed guests lose their request registration');
+  assert.deepEqual(f.request(web, target), { cancel: true });
+  assert.deepEqual(web.openWindow({ url: 'https://example.test/explicit-link' }), { action: 'deny' });
+  assert.deepEqual(f.opened, ['https://example.test/explicit-link']);
+  // An in-memory history entry can outlive authorization without a network
+  // request, so history traversal must also check the current roots.
+  const traversed = [];
+  web.navigationHistory = { canGoBack: () => true, canGoForward: () => false,
+    getActiveIndex: () => 1, getEntryAtIndex: () => ({ url: target }), goToIndex: index => traversed.push(index) };
+  f.host.action('back');
+  assert.deepEqual(traversed, []);
+  web.navigationHistory.getEntryAtIndex = () => ({ url: linux });
+  f.host.action('back');
+  assert.deepEqual(traversed, [0]);
+});
+
+test('a missing session or revoked root cannot restore a file into a new guest', async t => {
+  const f = previewFixture(t);
+  const target = fileHref(f.scratchA);
+  const key = tab('A', target);
+  f.host.rememberLocation('A', target, key);
+  f.host.setChromeSession('A', key);
+  await eventually();
+  const original = f.pane.getWebContents();
+  assert.equal(original?.url, target);
+  f.setRoot(async () => []);
+  f.host.setChromeSession('A', key);
+  await eventually();
+  assert.equal(original.destroyed, true, 'root revocation closes even a previously loaded local document');
+  assert.equal(f.pane.getWebContents(), null);
+  f.host.setChromeSession('A', key);
+  await eventually();
+  assert.equal(f.pane.getWebContents(), null, 'revoked content cannot be loaded after its guest is gone');
+  assert.match(String(f.restoreErrors.at(-1)), /invalid|existing file/i);
+  f.setRoot(async () => { throw new Error('Browser calling session is not available'); });
+  f.host.setChromeSession('A', key);
+  await eventually();
+  assert.equal(f.pane.getWebContents(), null);
+  assert.match(String(f.restoreErrors.at(-1)), /session is not available/i);
+});
+
+test('a visible workspace overlapping app data never authorizes session scratch', async t => {
+  const f = previewFixture(t);
+  const reserved = join(f.data, 'scratch');
+  const manualRoot = { path: f.data, exclude: reserved };
+  f.setRoot(async owner => owner === 'A' ? [manualRoot, { path: f.scratchA, anchor: f.data }] : [manualRoot]);
+  const inside = join(f.data, 'manual.html');
+  writeFileSync(inside, '<h1>Workspace</h1>');
+  assert.equal((await f.host.navigate({ url: inside }, undefined, false)).url, pathToFileURL(inside).href);
+  await assert.rejects(f.host.navigate({ url: fileHref(f.scratchA) }, undefined, false), /invalid/i);
+  assert.equal((await f.host.previewWorkspaceFile(fileHref(f.scratchB), 'A')).ok, false);
+  assert.equal((await f.host.previewWorkspaceFile(fileHref(f.scratchA), 'A')).ok, true);
+});
+
+test('a replaced session scratch root is denied even if the directory junction itself exists', async t => {
+  const f = previewFixture(t);
+  rmSync(f.scratchA, { recursive: true });
+  symlinkSync(f.scratchB, f.scratchA, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal((await f.host.previewWorkspaceFile('demo #1.html', 'A')).ok, false);
+  await assert.rejects(f.host.navigate({ path: join(f.scratchA, 'demo #1.html') }, 'A'), /invalid|existing file/i);
+});
+
+
+test('retained local guests stay hidden until their current binding is authorized', async t => {
+  const f = previewFixture(t);
+  // Only the host-owned presentation boundary is faked; Pane must perform
+  // real attachment and authorization using its production guest registry.
+  f.pane.setWindow({ isDestroyed: () => false });
+  f.host.setChromeSurface({ pluginId: 'pi.browser', viewId: 'browser', visible: true,
+    bounds: { x: 0, y: 0, width: 800, height: 600 } });
+  f.host.setGuestHole('pi.browser', { x: 0, y: 0, width: 800, height: 600 });
+  const target = fileHref(f.scratchA);
+  const key = tab('A', target);
+  f.host.setChromeSession('A', key);
+  await f.host.navigate({ url: target }, undefined, false);
+  const a = f.pane.getWebContents();
+  assert.ok(f.visibility.some(([id, visible]) => id === a.id && visible));
+  f.host.setChromeSession('B', tab('B'));
+  let release;
+  f.setRoot(() => new Promise(resolve => { release = resolve; }));
+  f.visibility.length = 0;
+  f.host.setChromeSession('A', key);
+  f.host.setGuestHole('pi.browser', { x: 0, y: 0, width: 700, height: 500 });
+  const painted = () => f.visibility.some(([id, visible]) => id === a.id && visible);
+  assert.equal(painted(), false, 'binding and late bounds must not paint an unvalidated local document');
+  assert.equal(f.pane.getWebContents(), null);
+  assert.deepEqual(f.request(a, target), { cancel: true });
+  f.host.openExternal();
+  assert.deepEqual(f.openedPaths, []);
+  release([{ path: f.scratchA, anchor: f.data }]);
+  await eventually();
+  assert.equal(painted(), true);
+  assert.equal(f.pane.getWebContents(), a, 'an authorized returning guest is retained without a reload');
+  assert.equal(a.loads, 1);
+  f.host.openExternal();
+  assert.deepEqual(f.openedPaths, [join(f.scratchA, 'demo #1.html')]);
+
+  // Late grants from A cannot attach A or broaden B's active guest.
+  f.setRoot(owner => owner === 'A' ? new Promise(resolve => { release = resolve; }) : Promise.resolve([]));
+  f.host.setChromeSession('A', key);
+  f.host.setChromeSession('B', tab('B'));
+  const late = release;
+  await f.host.navigate({ url: linux }, undefined, false);
+  const b = f.pane.getWebContents();
+  f.visibility.length = 0;
+  late([{ path: f.scratchA, anchor: f.data }]);
+  await eventually();
+  assert.equal(f.pane.getWebContents(), b);
+  assert.equal(painted(), false);
+  assert.deepEqual(f.request(b, target), { cancel: true });
+});
+
+test('a live web guest refreshes file grants before it can traverse local history', async t => {
+  const f = previewFixture(t);
+  const target = fileHref(f.scratchA);
+  const a = tab('A');
+  f.host.setChromeSession('A', a);
+  await f.host.navigate({ url: target }, undefined, false);
+  await f.host.navigate({ url: linux }, undefined, false);
+  const web = f.pane.getWebContents();
+  const traversed = [];
+  web.navigationHistory = { canGoBack: () => true, canGoForward: () => false,
+    getActiveIndex: () => 1, getEntryAtIndex: () => ({ url: target }), goToIndex: i => traversed.push(i) };
+  f.host.setChromeSession('B', tab('B'));
+  let release;
+  f.setRoot(() => new Promise(resolve => { release = resolve; }));
+  f.host.setChromeSession('A', a);
+  assert.equal(f.pane.getWebContents(), web, 'ordinary web content need not wait for file authorization');
+  f.host.action('back');
+  assert.deepEqual(traversed, []);
+  assert.deepEqual(f.request(web, target), { cancel: true });
+  release([]);
+  await eventually();
+  f.host.action('back');
+  assert.deepEqual(traversed, []);
+  assert.equal(web.loads, 2);
+
+  f.host.setChromeSession('B', tab('B'));
+  f.setRoot(async () => [{ path: f.scratchA, anchor: f.data }]);
+  f.host.setChromeSession('A', a);
+  await eventually();
+  f.host.action('back');
+  assert.deepEqual(traversed, [0], 'file history can be used again after a fresh grant');
+  assert.equal(web.loads, 2);
+});
+
+test('a deleted relative local target cannot turn into a web navigation on restore', async t => {
+  const f = previewFixture(t);
+  const relative = 'site.example/note.txt';
+  const absolute = join(f.scratchA, relative);
+  mkdirSync(dirname(absolute));
+  writeFileSync(absolute, 'preview');
+  const key = tab('A', relative);
+  f.host.setChromeSession('A', key);
+  assert.equal((await f.host.navigate({ url: relative }, undefined, false)).url, pathToFileURL(absolute).href);
+  f.pane.disposeTab(key);
+  rmSync(absolute);
+  f.host.rememberLocation('A', relative, key); // renderer can replay the original tab location
+  f.host.setChromeSession('A', key);
+  await eventually();
+  assert.equal(f.pane.getWebContents(), null);
+  assert.ok(f.restoreErrors.length);
+});
+
+test('explicit HTTPS survives an unavailable local session, without a file grant', async t => {
+  const f = previewFixture(t);
+  const target = fileHref(f.scratchA);
+  const session = 'native-pi:remote';
+  const error = new Error('fixture root service unavailable');
+  f.setRoot(async () => { throw error; });
+  assert.equal((await f.host.navigate({ url: linux }, session)).url, linux);
+  const key = tab(session, linux);
+  f.host.setChromeSession(session, key);
+  await eventually();
+  assert.deepEqual(f.request(f.pane.getWebContents(), target), { cancel: true });
+  assert.equal((await f.host.screenshot({}, session)).path, undefined, 'web-only session cannot write a scratch screenshot');
+  await assert.rejects(f.host.navigate({ path: target }, session), error);
+  f.pane.disposeTab(key);
+  f.host.rememberLocation(session, linux, key);
+  f.host.setChromeSession(session, key);
+  await eventually();
+  assert.equal(f.pane.getState()?.url, linux, 'explicit HTTPS also restores when local file lookup fails');
+  assert.ok(f.restoreErrors.includes(error), 'unexpected lookup errors remain observable');
+});
+
+test('Windows realpath containment preserves canonical directory case, not just the drive spelling', () => {
+  // Model NTFS case-sensitive child directories at the realpath boundary,
+  // without requiring filesystem-policy changes or an elevated fixture.
+  const canonical = new Map([
+    [String.raw`C:\alias`, String.raw`c:\projects\Preview`],
+    [String.raw`C:\alias\inside.html`, String.raw`C:\projects\Preview\inside.html`],
+    [String.raw`C:\alias\escape.html`, String.raw`C:\projects\preview\outside.html`],
+  ]);
+  const f = fixture({ 'node:path': win32, 'node:url': {
+    pathToFileURL: path => pathToFileURL(path, { windows: true }),
+  }, 'node:fs': {
+    realpathSync: { native: path => { assert.ok(canonical.has(path), path); return canonical.get(path); } },
+    statSync: () => ({ isFile: () => true }),
+  } });
+  const { resolveLocalFile } = f.load(resolve('electron/main/browser-file-target.ts'));
+  const roots = [{ path: String.raw`C:\alias` }];
+  assert.equal(resolveLocalFile('inside.html', roots)?.path, String.raw`C:\alias\inside.html`);
+  assert.equal(resolveLocalFile('escape.html', roots), null);
+});
+
+
+test('moving a session revokes its current browser guest and stale file authorization without switching tabs', async t => {
+  const f = previewFixture(t, {
+    '@asterdesk/shared': shared,
+    '../importers': {},
+    '../services/session-memory-enrollment': {},
+    '../services/session-collaboration': {},
+    '../services/session-search': {},
+  });
+  const movedRoot = join(dirname(f.project), 'moved-project');
+  mkdirSync(movedRoot);
+  writeFileSync(join(movedRoot, 'demo #1.html'), '<h1>Moved project</h1>');
+  const oldPage = fileHref(f.project);
+  const oldRoots = [{ path: f.project }];
+  const sessionProjects = new Map([['A', f.project]]);
+  // The manual fallback points to the old project deliberately. The retained
+  // chrome must remain owned by A after the move, not inherit that fallback.
+  const currentRoots = async owner => owner === 'A' ? [{ path: sessionProjects.get('A') }] : oldRoots;
+  f.setRoot(currentRoots);
+  const b = await agentPage(f, 'B', linux);
+  await agentPage(f, 'A', oldPage);
+  const aTab = tab('A', oldPage);
+  await eventually(); // The adopted tab refreshes its file grant before reattaching.
+  const a = f.pane.getWebContents();
+  assert.ok(a);
+  assert.deepEqual(f.request(a, oldPage), { cancel: false });
+  // Electron can emit 'destroyed' after close() returns. Grants must be gone
+  // even if WebContents teardown has not completed yet.
+  const finishClosing = a.close.bind(a);
+  t.after(finishClosing);
+  let closeRequested = false;
+  a.close = () => { closeRequested = true; };
+
+  // Execute the registered public handler with the production BrowserHost
+  // callback; replace only the durable host and other I/O boundaries.
+  const wiring = readFileSync(resolve('electron/main/ipc/register.ts'), 'utf8');
+  const release = wiring.match(/^    releaseBrowserSession: (.+),$/m)?.[1];
+  assert.ok(release);
+  const releaseBrowserSession = new Function('browserHost', `return ${release};`)(f.host);
+  const { registerSessionIpc } = f.load(resolve('electron/main/ipc/session-ipc.ts'));
+  const handlers = new Map();
+  const conflict = Object.assign(new Error('busy'), { data: { errorCode: shared.ErrorCodes.CONFLICT } });
+  let hostReply = async () => { throw conflict; };
+  registerSessionIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => ({ call(method, input) {
+      assert.equal(method, 'session.moveProject');
+      assert.deepEqual(input, { sessionId: 'A', projectPath: movedRoot });
+      return hostReply();
+    } }),
+    getSidecar: () => null,
+    activeTurns: new Map(),
+    sessionProjects,
+    logger: { app() {} },
+    sessionCapabilityContext: async () => ({}),
+    enrichSession: session => session,
+    acquireSessionOperation: async () => () => {},
+    releaseBrowserSession,
+  });
+  const move = () => handlers.get(shared.IPC.invoke.sessionMoveProject)({ sessionId: 'A', projectPath: movedRoot });
+  await assert.rejects(move(), { errorCode: shared.ErrorCodes.AGENT_BUSY });
+  assert.equal(f.pane.getWebContents(), a, 'a rejected move must not revoke the live guest');
+
+  const pendingRoots = [];
+  f.setRoot(() => new Promise(resolve => pendingRoots.push(resolve)));
+  const navigation = f.host.navigate({ path: oldPage }, 'A');
+  const rejected = assert.rejects(navigation, /closed/);
+  const preview = f.host.previewWorkspaceFile(oldPage, 'A');
+  assert.equal(pendingRoots.length, 2);
+  f.setRoot(currentRoots);
+  hostReply = async () => ({ session: { id: 'A', projectPath: movedRoot } });
+  assert.equal((await move()).session.projectPath, movedRoot);
+
+  assert.equal(closeRequested, true, 'successful move closes the old-project guest before replying');
+  assert.equal(f.pane.getWebContents(), null);
+  assert.equal(f.states.at(-1).url, '', 'retained chrome no longer shows the revoked page');
+  assert.deepEqual(f.request(a, oldPage), { cancel: true }, 'file grants are revoked before guest destruction');
+  assert.equal(f.host.ownsChromeSession('A', aTab), true);
+  assert.equal(b.destroyed, false, 'another session keeps its guest');
+  for (const finish of pendingRoots) finish(oldRoots);
+  await rejected;
+  assert.equal((await preview).ok, false);
+  assert.equal(f.pane.getWebContents(), null, 'old authorization cannot recreate a guest');
+  await assert.rejects(f.host.navigate({ url: oldPage }, undefined, false), /invalid/i);
+  assert.equal((await f.host.navigate({ url: fileHref(movedRoot) }, undefined, false)).url, fileHref(movedRoot));
 });

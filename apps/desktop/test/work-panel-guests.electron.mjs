@@ -39,7 +39,7 @@ app.whenReady().then(async()=>{
  plugins.open({pluginId:'fixture',viewId:'panel',locale:'en',theme:'light',htmlPath:join(root,'fixtures','plugin.html'),netDomains:[]});
  plugins.setBounds({x:30,y:70,width:750,height:560});plugins.setVisible('fixture','panel',true);
  pane.setTabId('one');pane.setBounds({x:30,y:160,width:750,height:470});pane.setVisible(true);
- await pane.navigateAndWait(join(root,'fixtures','page.html'),root,5000,'one');
+ await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'one');
  for(let i=0;i<100&&!pane.getWebContents();i++)await delay(30);
  const wc=pane.getWebContents();assert.ok(wc);const firstId=wc.id;let loads=0;result.navigations=[];wc.on('did-finish-load',()=>{loads++;result.navigations.push({kind:'finish',url:wc.getURL()})});wc.on('did-start-navigation',(_e,url,inPlace,isMain)=>{if(isMain)result.navigations.push({kind:'start',url,inPlace})});await wc.executeJavaScript('window.instanceMarker='+JSON.stringify('retained-instance'));
  const plugin=plugins.views.get('fixture/panel');const pluginWc=await plugin.view.ready;
@@ -93,7 +93,7 @@ app.whenReady().then(async()=>{
  await wc.executeJavaScript('window.scrollTo(0,123)');result.beforeHide=await wc.executeJavaScript('({scroll:scrollY,height:innerHeight,focused:document.hasFocus(),active:document.activeElement?.id})');
  pane.setVisible(false);await delay(80);pane.setVisible(true);await delay(80);
  result.afterShow=await wc.executeJavaScript('({scroll:scrollY,height:innerHeight,focused:document.hasFocus(),active:document.activeElement?.id})'); result.afterInput=await wc.executeJavaScript('document.querySelector("#field").value');result.scrollDelta=Math.abs((await wc.executeJavaScript('scrollY'))-result.beforeHide.scroll);check('hide/show retains input',result.afterInput===input);check('hide/show retains scroll',result.scrollDelta<1);
- await pane.navigateAndWait(join(root,'fixtures','page.html'),root,5000,'two');pane.setTabId('one');
+ await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'two');pane.setTabId('one');
  check('tab switch retains WebContents',pane.getWebContents().id===firstId);result.loads=loads;result.marker=await wc.executeJavaScript('window.instanceMarker');check('no page reload',result.marker==='retained-instance');
  check('tab switch retains input',await wc.executeJavaScript('document.querySelector("#field").value')===input);
  await wc.executeJavaScript('scrollTo(0,0)');await delay(80);
@@ -143,7 +143,7 @@ app.whenReady().then(async()=>{
  check('motion never resizes or reloads the page',await wc.executeJavaScript('motionResizes===0&&instanceMarker==="retained-instance"'));
  check('motion preserves form content',await wc.executeJavaScript('document.querySelector("#field").value')===input);
  const pending=workPanelSurfaces.create({partition:'isolated-cancel'},'page');pending.destroy();await assert.rejects(pending.ready);check('pending attach cancellation',!workPanelSurfaces.snapshot().guests.some(s=>s.id===pending.id));
- for(let i=0;i<10;i++)await pane.navigateAndWait(join(root,'fixtures','page.html'),root,5000,'lru-'+i);
+ for(let i=0;i<10;i++)await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'lru-'+i);
  check('browser guest LRU bounded',workPanelSurfaces.snapshot().guests.filter(g=>g.layer==='page').length<=8);
  plugins.closePlugin('fixture');pane.dispose();await delay(100);check('dispose removes all guests',workPanelSurfaces.snapshot().guests.length===0);done(0);
 }).catch(e=>{result.error=String(e.stack);done(1)});

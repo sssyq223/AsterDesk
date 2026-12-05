@@ -137,12 +137,12 @@ test("main, plugins, preview, and updater share the allowlist before openExterna
   assert.doesNotMatch(viewHostSource, /\^https\?:/);
 
   assert.match(browserSource, /parseAllowedExternalUrl\(url\)/);
-  assert.match(browserSource, /isAllowedHttpUrl\(url\)/);
-  assert.match(browserSource, /shell\.openPath\(fileURLToPath\(url\)\)/);
-  assert.doesNotMatch(
-    browserSource,
-    /openExternal\(\): void \{[\s\S]*void shell\.openExternal\(url\);/,
-  );
+  assert.match(browserSource, /event\.isMainFrame && !isAllowedHttpUrl\(event\.url\)/);
+  const guestOpen = browserSource.slice(browserSource.indexOf("  openExternal(tabKey"), browserSource.indexOf("  /** Close every guest."));
+  assert.match(guestOpen, /const file = [^\n]+resolveLocalFile\(url, entry\.fileRoots\)/);
+  assert.match(guestOpen, /if \(file\) void shell\.openPath\(file\.path\)/);
+  assert.match(guestOpen, /const allowed = parseAllowedExternalUrl\(url\)/);
+  assert.doesNotMatch(guestOpen, /shell\.openExternal\(url\)/);
 
   assert.match(updaterSource, /parseAllowedExternalUrl\(RELEASES_URL\)/);
 });

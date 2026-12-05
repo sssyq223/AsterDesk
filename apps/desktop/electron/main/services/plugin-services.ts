@@ -1,5 +1,6 @@
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
 import { join } from "node:path";
+import { isSameBrowserPath } from "../browser-file-target";
 import {
   IPC,
   type ActivationScope,
@@ -29,7 +30,7 @@ import {
   type RuntimeProviderConfig,
 } from "@asterdesk/agent-runtime";
 import { createFsConsentService } from "../plugin-fs-consent";
-import { pluginWorkspaceInfo } from "../workspace-roots";
+import { pluginWorkspaceInfo, projectFolderPaths } from "../workspace-roots";
 import { createDesktopConsentService } from "../plugin-desktop-consent";
 import { PluginRuntime } from "../plugin-runtime";
 import { createSpeechService } from "./speech-service";
@@ -571,19 +572,35 @@ export function createPluginServices({
   const browserHost = new BrowserHost({
     pane: browserPane,
     isPluginLoaded: (pluginId) => Boolean(plugins.getLoaded(pluginId)),
-    getFileRoot: async (sessionId) => {
-      if (!sessionId) return getWorkspacePath();
+    getFileRoots: async (sessionId) => {
+      const scratch = join(dataDir, "scratch");
+      const workspaceRoots = (path: string | null) => {
+        if (!path) return [];
+        const group = projectFolderPaths(path);
+        // Project grouping also compares UI spellings case-insensitively. Only
+        // expand the group if it actually contains this bound platform path.
+        const bound = group.some((root) => isSameBrowserPath(path, root)) ? group : [path];
+        return bound.map((path) => ({ path, exclude: scratch }));
+      };
+      if (sessionId === undefined) return workspaceRoots(getWorkspacePath());
+      // Remote/native-Pi session identifiers are valid browser owners but
+      // cannot be local scratch directory names.
+      if (!/^[a-z0-9_-]+$/i.test(sessionId)) return [];
       const host = getHost();
       if (!host) throw new Error("Browser session host is unavailable");
-      const res = await host.call<{ session: { projectPath?: string } | null }>("session.get", { id: sessionId, summaryOnly: true });
-      if (!res?.session) throw new Error("Browser calling session is not available");
-      // A project-less or missing session must never inherit another project's root.
-      return res.session.projectPath?.trim() || null;
+      const res = await host.call<{ session: { id: string; projectPath?: string | null } | null }>("session.get", { id: sessionId, summaryOnly: true });
+      if (!res?.session) return [];
+      if (res.session.id !== sessionId) throw new Error("Browser session lookup returned a different owner");
+      // A path-less session only gets its own scratch directory. Project
+      // sessions search their bound folders first, never the visible project.
+      return [
+        ...workspaceRoots(res.session.projectPath?.trim() || null),
+        { path: join(scratch, res.session.id), anchor: dataDir },
+      ];
     },
-    getScratchDir: (sessionId) => {
-      if (!sessionId) return null;
-      return join(dataDir, "scratch", sessionId);
-    },
+    onNavigationError: (error, phase) => logger.app("plugin", "warn", "Browser navigation issue", {
+      data: { phase, errorType: error instanceof Error ? error.name : typeof error },
+    }),
     onState: emitBrowserState,
     onNavigate: (sessionId, location) => {
       if (!sessionId) return;

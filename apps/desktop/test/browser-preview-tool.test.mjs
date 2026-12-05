@@ -2,6 +2,7 @@ import { readAppSource, readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 
 const sidecarSource = await readFile(
   new URL("../../../packages/host-runtime/src/agent-sidecar.ts", import.meta.url),
@@ -40,29 +41,56 @@ test("sidecar routes main-local tools before the host-core proxy", () => {
   );
 });
 
-test("main serves BrowserPreview from its originating session workspace", () => {
-  assert.match(mainSource, /s\.setLocalTool\("BrowserPreview"/);
-  // The local tool receives session identity from the sidecar and resolves the
-  // workspace from that durable session, never from the visible shell project.
-  const handler = mainSource.slice(
-    mainSource.indexOf('s.setLocalTool("BrowserPreview"'),
-    mainSource.indexOf("sidecar = s;"),
-  );
+test("main delegates BrowserPreview authorization to the browser host before notifying the renderer", () => {
+  const start = mainSource.indexOf('s.setLocalTool("BrowserPreview"');
+  assert.ok(start >= 0);
+  const handler = mainSource.slice(start, mainSource.indexOf('s.setLocalTool("AssistantProposeTask"', start));
   assert.match(handler, /async \(\{ args, sessionId \}\)/);
-  assert.match(handler, /host\?\.call\("session\.get", \{ id: sessionId, summaryOnly: true \}\)/);
-  assert.match(handler, /res\?\.session\?\.projectPath/);
-  assert.doesNotMatch(handler, /workspace\.get/);
-  assert.match(handler, /browserHost\.previewWorkspaceFile\(sessionId, raw, root\)/);
-  assert.ok(
-    handler.indexOf("resolveLocalFile(raw, root)") <
-      handler.indexOf("sendToRenderer(IPC.event.browserPreview"),
-  );
-  assert.doesNotMatch(handler, /browserPane\.navigate/);
-  assert.match(
-    handler,
-    /sendToRenderer\(IPC\.event\.browserPreview, \{\s*sessionId,\s*path: raw,\s*\}\)/,
-  );
+  assert.doesNotMatch(handler, /session\.get|workspace\.get|resolveLocalFile|browserPane\.navigate/);
+  const validation = handler.indexOf("await browserHost.previewWorkspaceFile(raw, sessionId)");
+  const error = handler.indexOf("if (!preview.ok)");
+  const notify = handler.indexOf("sendToRenderer(IPC.event.browserPreview");
+  assert.ok(validation >= 0 && error > validation && notify > error);
+  assert.match(handler, /sessionId,\s*path: preview\.location/);
   assert.match(protocolSource, /browserPreview: "asterdesk\/browser\/event\/preview"/);
+});
+
+test("the registered BrowserPreview handler forwards the resolved session location only on success", async () => {
+  const source = await readFile(new URL('../electron/main/runtime/sidecar.ts', import.meta.url), 'utf8');
+  const tree = ts.createSourceFile('sidecar.ts', source, ts.ScriptTarget.Latest, true);
+  let callback;
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(tree) === 's.setLocalTool' &&
+        ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === 'BrowserPreview') {
+      callback = node.arguments[1].getText(tree);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert.ok(callback);
+  const compiled = ts.transpileModule(`const handler = ${callback};`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const calls = [], sent = [];
+  const browserHost = { previewWorkspaceFile(path, sessionId) {
+    calls.push([path, sessionId]);
+    return path === 'demo/index.html'
+      ? { ok: true, location: '/session-scratch/demo/index.html' }
+      : { ok: false, content: 'Outside session roots' };
+  } };
+  const handler = new Function('browserHost', 'sendToRenderer', 'IPC', compiled + ';return handler;')(
+    browserHost, (...args) => sent.push(args), { event: { browserPreview: 'preview' } });
+  const sessionId = 'origin';
+  assert.equal((await handler({ args: {}, sessionId })).ok, false);
+  assert.deepEqual(await handler({ args: { path: '../other.html' }, sessionId }), {
+    ok: false, isError: true, content: 'Outside session roots',
+  });
+  assert.deepEqual(sent, []);
+  const result = await handler({ args: { path: 'demo/index.html', sessionId: 'forged' }, sessionId });
+  assert.equal(result.ok, true);
+  assert.match(result.content, /Live reload/);
+  assert.deepEqual(calls, [['../other.html', sessionId], ['demo/index.html', sessionId]]);
+  assert.deepEqual(sent, [['preview', { sessionId, path: '/session-scratch/demo/index.html' }]]);
 });
 
 test("renderer routes browser preview events to the originating session", () => {
@@ -103,6 +131,8 @@ test("agent runtime exposes BrowserPreview in every mode and prompts for it", ()
   // Default system prompt limits preview calls to user-visible HTML work and
   // reuses the live-reloading surface while the page is being refined.
   assert.match(runtimeSource, /user-visible HTML pages/);
+  assert.match(runtimeSource, /workspace-relative path, an absolute path in this session's scratch directory/);
+  assert.match(runtimeSource, /File to preview in this session's workspace or scratch directory/);
   assert.match(runtimeSource, /first meaningful visual edit/);
   assert.match(runtimeSource, /Reuse that preview while iterating/);
   assert.match(

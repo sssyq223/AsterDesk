@@ -1,11 +1,13 @@
 import type { BrowserState } from "@asterdesk/shared";
 import type { BrowserPane } from "./browser-view";
+import { resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
 import { BrowserCdp } from "./browser-cdp";
 import { BrowserActivity, type BrowserActivityContext } from "./browser-activity";
 import { planNavigateTab } from "./browser-tab-plan";
 import type { NavigateTabPlan } from "./browser-tab-plan";
 import { isRemoteFavicon } from "./favicon-data";
 import { inlineFavicon } from "./favicon-inline";
+import { isAllowedHttpUrl } from "./safe-open-external";
 
 export type { NavigateTabPlan, planNavigateTab } from "./browser-tab-plan";
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -71,8 +73,8 @@ function asRect(value: unknown): BrowserRect | null {
 export type BrowserHostDeps = {
   pane: BrowserPane;
   isPluginLoaded: (pluginId: string) => boolean;
-  getFileRoot: (sessionId?: string) => Promise<string | null>;
-  getScratchDir?: (sessionId?: string) => string | null;
+  getFileRoots: (sessionId?: string) => Promise<readonly BrowserFileRoot[]>;
+  onNavigationError?: (error: unknown, phase: "restore" | "file-root-lookup") => void;
   onState: (state: BrowserState) => void;
   /** Agent navigations can materialize a distinct work-panel browser tab. */
   onNavigate?: (sessionId: string | undefined, location: string) => void;
@@ -124,6 +126,7 @@ export class BrowserHost {
   private started = false;
   private guestGeneration = 0;
   private chromeNavigationSequence = 0;
+  private restoreSequence = 0;
   private readonly sessionVersions = new Map<string, number>();
 
   constructor(deps: BrowserHostDeps) {
@@ -178,19 +181,21 @@ export class BrowserHost {
     if (next !== this.chromeSessionId || nextTab !== this.chromeTabId) this.chromeNavigationSequence++;
     this.chromeSessionId = next;
     this.chromeTabId = nextTab;
-    if (this.pane.adoptPending(nextTab ?? undefined, next ?? undefined)) {
-      if (nextTab) this.agentTabId = nextTab;
-      this.pane.setTabId(nextTab ?? undefined);
-      this.started = true;
-      this.applyGuest();
-      return;
-    }
-    // Reconcile even an unchanged chrome ID: an agent may have selected a pending guest.
-    this.pane.setTabId(nextTab ?? (next ? `session:${encodeURIComponent(next)}:browser` : undefined));
+    const adopted = this.pane.adoptPending(nextTab ?? undefined, next ?? undefined);
+    if (adopted && nextTab) this.agentTabId = nextTab;
+    const paneKey = nextTab ?? (next ? `session:${encodeURIComponent(next)}:browser` : undefined);
+    // A pending load adopted immediately after its own authorization still
+    // belongs to that request; do not interrupt it to ask for the same grant.
+    const refresh = this.pane.suspendFileRoots(paneKey, adopted);
+    this.pane.setTabId(paneKey);
     this.started = this.pane.hasPage();
     this.applyGuest();
     const key = nextTab ?? next;
-    if (key) void this.rebindLocation(key, next ?? undefined);
+    if (key && (!adopted || refresh)) {
+      void this.rebindLocation(key, next ?? undefined, refresh).catch((error: unknown) => {
+        this.reportNavigationError(error, "restore");
+      });
+    }
   }
 
   /**
@@ -222,6 +227,9 @@ export class BrowserHost {
     const id = tabId?.trim() || sessionId?.trim();
     const value = location.trim();
     if (!id || !value) return;
+    // A renderer tab can replay its original relative label after the host has
+    // resolved it. Never let that replay replace a remembered file URL.
+    if (!/^file:/i.test(value) && /^file:/i.test(this.locations.get(id) ?? "")) return;
     this.locations.set(id, value);
   }
 
@@ -241,7 +249,10 @@ export class BrowserHost {
     const sequence = announce ? undefined : ++this.chromeNavigationSequence;
     const generation = this.guestGeneration;
     const version = this.sessionVersions.get(owner ?? "");
-    const root = await this.deps.getFileRoot(owner ?? undefined);
+    const authorization = await this.deps.getFileRoots(owner ?? undefined).then(
+      (roots) => ({ roots }),
+      (error: unknown) => ({ error }),
+    );
     if (generation !== this.guestGeneration || version !== this.sessionVersions.get(owner ?? "")) {
       throw new Error("Browser session or guest closed before navigation started");
     }
@@ -257,15 +268,41 @@ export class BrowserHost {
       chromeTabId: this.chromeTabId,
       agentTabId: owner ? this.agentTabs.get(owner) : undefined,
     });
+    const existing = announce ? this.agentTabs.get(owner!) : chromeTab ?? undefined;
+    let roots: readonly BrowserFileRoot[];
+    if ("error" in authorization) {
+      if (!announce || existing) this.pane.updateFileRoots([], existing);
+      if (input.path !== undefined || !isAllowedHttpUrl(target)) throw authorization.error;
+      // Web navigation does not need a local session record. Report lookup
+      // failures, but give this navigation no file grants.
+      this.reportNavigationError(authorization.error, "file-root-lookup");
+      roots = [];
+    } else {
+      roots = authorization.roots;
+    }
+    const resolved = input.path !== undefined ? resolveLocalFile(target, roots) : resolveBrowserTarget(target, roots);
+    if (!resolved) {
+      const error = new Error("Invalid browser target or file outside the authorized preview roots");
+      if (!announce || existing) {
+        this.pane.updateFileRoots(roots, existing);
+        this.pane.rejectNavigation(error, existing);
+      }
+      throw error;
+    }
+    // Web input retains its existing renderer tab identity; local targets are
+    // remembered as file URLs even when supplied in the `url` field.
+    const location = resolved.kind === "file" ? resolved.url : target;
+    if (!background) this.restoreSequence++;
     let key = plan.tab;
     if (plan.announceNewTab) {
-      key = this.pane.beginPendingTab(target, owner ?? undefined, background);
+      key = this.pane.beginPendingTab(location, owner ?? undefined, background);
       this.agentTabs.set(owner!, key);
     }
-    this.rememberLocation(owner ?? undefined, target, key);
+    const locationKey = key ?? owner;
+    if (locationKey) this.locations.set(locationKey, location);
     if (!background) this.started = true;
-    const loading = this.pane.navigateAndWait(target, root, undefined, key, background);
-    if (plan.announceNewTab) this.deps.onNavigate?.(owner ?? undefined, target);
+    const loading = this.pane.navigateAndWait(location, roots, undefined, key, background);
+    if (plan.announceNewTab) this.deps.onNavigate?.(owner ?? undefined, location);
     const state = await loading;
     if (!background && owner === this.chromeSessionId) {
       this.applyGuest();
@@ -323,7 +360,9 @@ export class BrowserHost {
   ): Promise<{ mimeType: string; data: string; path?: string }> {
     const wc = this.requireWebContents(sessionId);
     const shot = await this.controller(wc).screenshot(wc, input);
-    const scratch = this.deps.getScratchDir?.(sessionId);
+    // A web-only session can still capture pixels, but cannot derive a disk
+    // destination from its identifier. Only a verified, live guest gets one.
+    const scratch = this.pane.getAuthorizedScratch(wc);
     if (!scratch) return shot;
     try {
       mkdirSync(scratch, { recursive: true });
@@ -367,15 +406,12 @@ export class BrowserHost {
     return this.controller(wc).automation(wc, input);
   }
 
-  /**
-   * Host `BrowserPreview` facade: plugin must be enabled; the guest loads the
-   * workspace file only when that session's chrome is visible (D142).
-   */
+  /** Validate the tool's local input before it announces a renderer tab.
+   * The tab loads through rebindLocation, never an unowned default guest. */
   async previewWorkspaceFile(
-    sessionId: string,
     path: string,
-    root: string,
-  ): Promise<{ ok: true } | { ok: false; content: string }> {
+    sessionId: string,
+  ): Promise<{ ok: true; location: string } | { ok: false; content: string }> {
     if (!this.deps.isPluginLoaded(BROWSER_PLUGIN_ID)) {
       return {
         ok: false,
@@ -383,16 +419,20 @@ export class BrowserHost {
           "BrowserPreview: the Browser plugin is disabled. Enable pi.browser in Plugins to preview HTML.",
       };
     }
-    this.rememberLocation(sessionId, path);
-    const background =
-      Boolean(this.chromeSessionId) && this.chromeSessionId !== sessionId;
-    if (!background) this.pane.setTabId(undefined);
-    if (!background) {
-      this.started = true;
-      await this.pane.navigateAndWait(path, root);
-      this.applyGuest();
+    const generation = this.guestGeneration;
+    try {
+      const owner = this.requireSession(sessionId);
+      const version = this.sessionVersions.get(owner);
+      const roots = await this.deps.getFileRoots(owner);
+      if (generation !== this.guestGeneration || version !== this.sessionVersions.get(owner)) {
+        return { ok: false, content: "BrowserPreview: the session or browser was closed." };
+      }
+      const file = resolveLocalFile(path, roots);
+      if (file) return { ok: true, location: file.url };
+    } catch (error) {
+      return { ok: false, content: `BrowserPreview: ${error instanceof Error ? error.message : String(error)}` };
     }
-    return { ok: true };
+    return { ok: false, content: "BrowserPreview: path does not resolve to an existing file inside this session's workspace or scratch directory." };
   }
 
   disposeGuest(): void {
@@ -409,13 +449,16 @@ export class BrowserHost {
     this.holePluginId = null;
   }
 
-  /** Release all of a deleted session's guests, including unnamed pending tabs. */
-  disposeSession(sessionId: string): void {
+  /** Release a session's guests and invalidate its pending authorization lookups. */
+  disposeSession(sessionId: string, reason?: "project-move"): void {
     this.activity.clear(sessionId);
     const owner = this.requireSession(sessionId);
+    const keepChrome = reason === "project-move" && this.chromeSessionId === owner;
+    const chromeTab = keepChrome ? this.chromeTabId : null;
     this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
     const key = this.agentTabs.get(owner);
     if (key) this.disposeTab(key);
+    if (chromeTab && chromeTab !== key) this.disposeTab(chromeTab);
     this.pane.disposeSession(owner);
     this.agentTabs.delete(owner);
     this.locations.delete(owner);
@@ -423,9 +466,17 @@ export class BrowserHost {
       if (locationKey.startsWith(`session:${encodeURIComponent(owner)}:`)) this.locations.delete(locationKey);
     }
     if (this.chromeSessionId === owner) {
-      this.chromeSessionId = null;
-      this.chromeTabId = null;
       this.started = false;
+      if (keepChrome) {
+        // Keep the tab selected but empty. Its next manual navigation must
+        // look up the moved session's roots, not use the visible workspace.
+        this.chromeTabId = chromeTab;
+        this.pane.setTabId(chromeTab ?? `session:${encodeURIComponent(owner)}:browser`);
+        this.applyGuest();
+      } else {
+        this.chromeSessionId = null;
+        this.chromeTabId = null;
+      }
     }
   }
 
@@ -465,22 +516,49 @@ export class BrowserHost {
     this.pane.setVisible(true);
   }
 
-  private async rebindLocation(key: string, sessionId?: string): Promise<void> {
+  private async rebindLocation(key: string, sessionId: string | undefined, refresh: boolean): Promise<void> {
+    const restore = ++this.restoreSequence;
+    const hasPage = this.pane.hasPage();
     const location = this.locations.get(key);
-    if (!location) return;
-    // Restoring a tab that already holds its page must not reload it: the live
-    // guest still carries the user's scroll position, form input and script
-    // state, and `navigateAndWait` would throw all of that away.
-    if (this.pane.hasPage()) {
-      this.started = true;
-      this.applyGuest();
-      return;
+    if (!refresh && (hasPage || !location)) return;
+    const generation = this.guestGeneration;
+    const sequence = this.chromeNavigationSequence;
+    const version = this.sessionVersions.get(sessionId ?? "");
+    const current = () => generation === this.guestGeneration && restore === this.restoreSequence &&
+      sequence === this.chromeNavigationSequence && version === this.sessionVersions.get(sessionId ?? "") &&
+      key === (this.chromeTabId ?? this.chromeSessionId);
+    let roots: readonly BrowserFileRoot[];
+    try {
+      roots = await this.deps.getFileRoots(sessionId);
+    } catch (error) {
+      if (!current()) return;
+      roots = [];
+      if (hasPage) {
+        this.pane.updateFileRoots(roots);
+        this.started = this.pane.hasPage();
+        this.applyGuest();
+        throw error;
+      }
+      if (!location || !isAllowedHttpUrl(location)) throw error;
+      this.reportNavigationError(error, "file-root-lookup");
     }
-    const root = await this.deps.getFileRoot(sessionId ?? this.chromeSessionId ?? undefined);
-    if (key !== (this.chromeTabId ?? this.chromeSessionId)) return;
-    this.started = true;
-    await this.pane.navigateAndWait(location, root, undefined, this.chromeTabId ?? undefined);
+    if (!current()) return;
+    if (hasPage) {
+      this.pane.updateFileRoots(roots);
+      this.started = this.pane.hasPage();
+    } else if (location) {
+      const file = resolveLocalFile(location, roots);
+      if (file) this.locations.set(key, file.url);
+      await this.pane.navigateAndWait(file?.url ?? location, roots, undefined, this.chromeTabId ?? undefined);
+      if (!current()) return;
+      this.started = true;
+    }
     this.applyGuest();
+  }
+
+  private reportNavigationError(error: unknown, phase: "restore" | "file-root-lookup"): void {
+    if (this.deps.onNavigationError) this.deps.onNavigationError(error, phase);
+    else console.warn("Browser navigation failed", { phase, errorType: error instanceof Error ? error.name : typeof error });
   }
 
   private requireSession(sessionId?: string): string {

@@ -281,7 +281,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichSession,
     acquireSessionOperation,
     stripWinLongPrefix,
-    releaseBrowserSession: (sessionId) => browserHost.disposeSession(sessionId),
+    releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
   });
   registerSettingsIpc({
     registrar,

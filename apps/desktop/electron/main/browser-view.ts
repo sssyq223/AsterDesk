@@ -1,9 +1,9 @@
-import { app, shell, type BrowserWindow } from "electron";
+import { app, shell, type BrowserWindow, type Session, type WebContents } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import { BrowserHistory } from "./browser-history";
-import { statSync, watch, type FSWatcher } from "node:fs";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { watch, type FSWatcher } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { isAllowedBrowserFileUrl, resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
 import type { BrowserState } from "@asterdesk/shared";
 import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external";
 import { isRemoteFavicon } from "./favicon-data";
@@ -18,7 +18,7 @@ import { inlineFavicon } from "./favicon-inline";
  * the active panel surface or a blocking overlay opens (the view always
  * composites above renderer content).
  *
- * Besides http(s) URLs, the pane renders HTML files inside the workspace
+ * Besides http(s) URLs, the pane renders HTML files inside authorized local roots
  * (agent-generated pages) with live reload: the loaded file's directory is
  * watched so edits to the page or its sibling assets refresh the preview.
  */
@@ -28,59 +28,25 @@ const LIVE_RELOAD_DEBOUNCE_MS = 250;
 // The inert attachment document is not a navigated browser page.
 const GUEST_BOOTSTRAP_PREFIX = "about:blank#asterdesk-guest-";
 
+// Electron keeps only one onBeforeRequest listener per partition. Scope its
+// checks to the requesting guest, including subframes and sibling assets.
+const fileRequests = new WeakMap<Session, Map<number, (url: string) => boolean>>();
 
-
-export function normalizeUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
-    ? trimmed
-    : `http://${trimmed}`;
-  try {
-    const url = new URL(withScheme);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    return url.toString();
-  } catch {
-    return null;
+function protectFileRequests(wc: WebContents, allows: (url: string) => boolean): void {
+  let guests = fileRequests.get(wc.session);
+  if (!guests) {
+    const registered = new Map<number, (url: string) => boolean>();
+    wc.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, respond) => {
+      const id = details.webContentsId ?? details.webContents?.id;
+      respond({ cancel: /^file:/i.test(details.url) && (id === undefined || !registered.get(id)?.(details.url)) });
+    });
+    guests = registered;
+    fileRequests.set(wc.session, guests);
   }
-}
-
-function isWithinRoot(path: string, root: string): boolean {
-  const resolvedRoot = resolve(root);
-  return path === resolvedRoot || path.startsWith(resolvedRoot + sep);
-}
-
-/**
- * Resolve user input to a previewable file inside the workspace: a file://
- * URL, an absolute path, or a workspace-relative path (./demo/index.html,
- * index.html). Returns null unless the target exists as a file within the
- * root — inputs like "localhost:3000/a.html" then fall through to URL
- * handling instead of a broken file load.
- */
-export function resolveLocalFile(raw: string, root: string | null): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || !root) return null;
-  let candidate: string | null = null;
-  if (/^file:/i.test(trimmed)) {
-    try {
-      candidate = fileURLToPath(trimmed);
-    } catch {
-      return null;
-    }
-  } else if (isAbsolute(trimmed)) {
-    candidate = trimmed;
-  } else if (/^\.{1,2}\//.test(trimmed) || /\.[a-zA-Z0-9]+$/.test(trimmed)) {
-    candidate = resolve(root, trimmed);
-  }
-  if (!candidate) return null;
-  const resolved = resolve(candidate);
-  if (!isWithinRoot(resolved, root)) return null;
-  try {
-    if (!statSync(resolved).isFile()) return null;
-  } catch {
-    return null;
-  }
-  return resolved;
+  const registrations = guests;
+  const id = wc.id;
+  registrations.set(id, allows);
+  wc.once("destroyed", () => registrations.delete(id));
 }
 
 /**
@@ -98,11 +64,13 @@ type PaneEntry = {
   pendingSessionId?: string;
   pendingLocation?: string;
   navigationSequence?: number;
-  navigation?: { sequence: number | undefined; target: string; promise: Promise<void> };
+  navigation?: { sequence: number | undefined; target: string; promise: Promise<void>; pending: boolean };
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
   view: WorkPanelSurface;
-  fileRoot: string | null;
+  fileRoots: readonly BrowserFileRoot[];
+  fileRootsSuspended?: boolean;
+  hasFileHistory?: boolean;
   favicon: string;
   watcher: FSWatcher | null;
   watchedDir: string | null;
@@ -201,6 +169,7 @@ export class BrowserPane {
     this.entries.delete(pendingKey);
     if (this.activeKey === pendingKey) this.activeKey = next;
     this.entries.set(next, entry);
+    this.suspendFileRoots(next, true);
     // Publish this entry, not the active one. A CDP connection can go live while
     // the guest is still pending, so its connection flag was reported under a
     // tab id the renderer could not match and got dropped. Re-publishing after
@@ -262,12 +231,12 @@ export class BrowserPane {
     const key = Array.from(this.entries).find(([, candidate]) => candidate === entry)?.[0];
     const tabId = key === undefined ? undefined : this.reportedTabId(key);
     const url = wc.getURL();
-    const bootstrap = url.startsWith(GUEST_BOOTSTRAP_PREFIX);
+    const bootstrap = url.startsWith(GUEST_BOOTSTRAP_PREFIX) || this.isSuspendedFile(entry, url);
     return {
       agentConnected: entry.agentConnected === true,
       url: bootstrap ? "" : url,
       title: bootstrap ? "" : wc.getTitle(),
-      ...(entry.favicon ? { favicon: entry.favicon } : {}),
+      ...(!bootstrap && entry.favicon ? { favicon: entry.favicon } : {}),
       ...(tabId ? { tabId } : {}),
       isLoading: !bootstrap && wc.isLoading(),
       canGoBack: !bootstrap && wc.navigationHistory.canGoBack(),
@@ -281,9 +250,17 @@ export class BrowserPane {
   }
 
   getWebContents(tabKey = this.activeKey) {
-    const wc = this.entries.get(tabKey)?.view.webContents;
-    if (!wc || wc.isDestroyed() || wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX)) return null;
-    return wc;
+    const entry = this.entries.get(tabKey);
+    const wc = entry?.view.webContents;
+    if (!entry || !wc || wc.isDestroyed()) return null;
+    const url = wc.getURL();
+    return url && !url.startsWith(GUEST_BOOTSTRAP_PREFIX) && !this.isSuspendedFile(entry, url) ? wc : null;
+  }
+
+  getAuthorizedScratch(wc: WebContents): string | undefined {
+    if (wc.isDestroyed()) return undefined;
+    const entry = [...this.entries.values()].find((entry) => entry.view.webContents === wc);
+    return entry?.fileRoots.find((root) => root.anchor)?.path;
   }
 
   /** Foreground automation may use focus the user gave the guest, never claim it. */
@@ -322,6 +299,51 @@ export class BrowserPane {
     return false;
   }
 
+  /** Revoke grants synchronously, before a retained guest can be reattached. */
+  suspendFileRoots(tabKey = this.activeKey, preservePendingNavigation = false): boolean {
+    const entry = this.entries.get(tabKey);
+    if (!entry || (preservePendingNavigation && entry.navigation?.pending)) return false;
+    const wc = entry.view.webContents;
+    const url = wc && !wc.isDestroyed() ? wc.getURL() : "";
+    if (!entry.fileRoots.length && !entry.fileRootsSuspended && !entry.hasFileHistory && !/^file:/i.test(url)) return false;
+    entry.fileRoots = [];
+    entry.fileRootsSuspended = true;
+    if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry.view);
+    return true;
+  }
+
+  private isSuspendedFile(entry: PaneEntry, url: string): boolean {
+    return entry.fileRootsSuspended === true && /^file:/i.test(url);
+  }
+
+  /** Replace the guest's grants and release any newly unauthorized file document. */
+  updateFileRoots(roots: readonly BrowserFileRoot[], tabKey = this.activeKey): void {
+    const entry = this.entries.get(tabKey);
+    if (!entry) return;
+    const suspended = entry.fileRootsSuspended;
+    entry.fileRoots = roots;
+    entry.fileRootsSuspended = false;
+    const wc = entry.view.webContents;
+    const url = wc && !wc.isDestroyed() ? wc.getURL() : "";
+    if (/^file:/i.test(url) && !isAllowedBrowserFileUrl(url, roots)) {
+      this.disposeTab(tabKey);
+      if (tabKey === this.activeKey) this.setTabId(tabKey);
+    } else if (suspended && /^file:/i.test(url)) {
+      this.publish(entry);
+      if (this.visible && this.activeEntry() === entry) this.attach();
+    }
+  }
+
+  rejectNavigation(error: Error, tabKey = this.activeKey): void {
+    const entry = this.entries.get(tabKey);
+    if (!entry) return;
+    entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+    entry.failedNavigation = { url: "", error };
+    const wc = entry.view.webContents;
+    if (wc && !wc.isDestroyed()) wc.stop();
+    this.clearLiveReload(entry);
+  }
+
   /**
    * Load a target inside one tab's guest.
    *
@@ -330,50 +352,28 @@ export class BrowserPane {
    * later navigations then reuse that same guest instead of stacking a new tab
    * per URL.
    */
-  navigate(
-    raw: string,
-    fileRoot: string | null = null,
-    tabKey?: string,
-  ): BrowserState | null {
-    const entry = this.bindTo(tabKey);
-    entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
-    entry.failedNavigation = undefined;
-    if (fileRoot) entry.fileRoot = fileRoot;
-    const localPath = resolveLocalFile(raw, entry.fileRoot);
-    entry.favicon = "";
-    if (localPath) {
-      this.watchDirForReload(entry, dirname(localPath));
-      this.load(entry, pathToFileURL(localPath).toString());
-      if (this.visible) this.attach();
-      return this.getState();
-    }
-    const url = normalizeUrl(raw);
-    if (!url) return this.getState();
-    this.clearLiveReload(entry);
-    this.load(entry, url);
-    if (this.visible) this.attach();
-    return this.getState();
-  }
-
   async navigateAndWait(
     raw: string,
-    fileRoot: string | null = null,
+    roots: readonly BrowserFileRoot[] = [],
     timeoutMs = 15_000,
     tabKey?: string,
     background = false,
   ): Promise<BrowserState | null> {
+    this.updateFileRoots(roots, tabKey);
+    const resolved = resolveBrowserTarget(raw, roots);
+    if (!resolved) {
+      const error = new Error("Invalid browser target or file outside the authorized preview roots");
+      this.rejectNavigation(error, tabKey);
+      throw error;
+    }
     const entry = background && tabKey ? this.ensureEntry(tabKey) : this.bindTo(tabKey);
     const retryFailedNavigation = Boolean(entry.failedNavigation);
     entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
     entry.failedNavigation = undefined;
-    if (fileRoot) entry.fileRoot = fileRoot;
-    const localPath = resolveLocalFile(raw, entry.fileRoot);
+    entry.fileRoots = roots;
+    const target = resolved.url;
     entry.favicon = "";
-    const target = localPath
-      ? pathToFileURL(localPath).toString()
-      : normalizeUrl(raw);
-    if (!target) throw new Error("Unsupported or invalid browser navigation URL");
-    if (localPath) this.watchDirForReload(entry, dirname(localPath));
+    if (resolved.kind === "file") this.watchDirForReload(entry, dirname(resolved.path));
     else this.clearLiveReload(entry);
     const sequence = entry.navigationSequence;
     if (this.visible && this.activeEntry() === entry) this.attach();
@@ -400,17 +400,9 @@ export class BrowserPane {
         ". The retained embedded page is not the requested page; this is not evidence of a redirect.",
       ), { code: "BROWSER_NAVIGATION_FAILED" });
       entry.failedNavigation = { url: target, error };
+      this.clearLiveReload(entry);
       wc?.stop();
       if (this.activeEntry() === entry) this.publish();
-      // Fall back only to the original web URL, never an old page or a file/protocol handler.
-      if (!background && this.visible && this.activeEntry() === entry && /^https?:\/\//i.test(target)) {
-        try {
-          await shell.openExternal(target);
-          error.message += " Opened the requested URL in the system default browser. This tool cannot control that external window.";
-        } catch (externalError) {
-          error.message += " System browser fallback also failed: " + String(externalError);
-        }
-      }
       throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -419,16 +411,21 @@ export class BrowserPane {
   }
 
   action(action: "back" | "forward" | "reload" | "stop", tabKey = this.activeKey): void {
-    const wc = this.entries.get(tabKey)?.view.webContents;
-    if (!wc || wc.isDestroyed()) return;
-    if (action === "back" && wc.navigationHistory.canGoBack()) {
-      wc.navigationHistory.goBack();
-    } else if (action === "forward" && wc.navigationHistory.canGoForward()) {
-      wc.navigationHistory.goForward();
-    } else if (action === "reload") {
+    const entry = this.entries.get(tabKey);
+    const wc = entry?.view.webContents;
+    if (!entry || !wc || wc.isDestroyed()) return;
+    const canLoad = (url: string) => !/^file:/i.test(url) || isAllowedBrowserFileUrl(url, entry.fileRoots);
+    const history = wc.navigationHistory;
+    if (action === "back" || action === "forward") {
+      if (!(action === "back" ? history.canGoBack() : history.canGoForward())) return;
+      const index = history.getActiveIndex() + (action === "back" ? -1 : 1);
+      const target = history.getEntryAtIndex(index);
+      if (!target || !canLoad(target.url)) return;
+      history.goToIndex(index);
+    } else if (action === "reload" && canLoad(wc.getURL())) {
       wc.reload();
     } else if (action === "stop") {
-      wc?.stop();
+      wc.stop();
     }
   }
 
@@ -465,13 +462,8 @@ export class BrowserPane {
       void shell.openExternal(allowed);
       return;
     }
-    if (this.isAllowedFileUrl(entry, url)) {
-      try {
-        void shell.openPath(fileURLToPath(url));
-      } catch {
-        // Invalid file URL — leave the preview in place.
-      }
-    }
+    const file = /^file:/i.test(url) && resolveLocalFile(url, entry.fileRoots);
+    if (file) void shell.openPath(file.path);
   }
 
   /** Close every guest. */
@@ -494,6 +486,8 @@ export class BrowserPane {
     const entry = this.entries.get(key);
     if (!entry) return;
     this.entries.delete(key);
+    // Request guards can still run until Electron destroys the WebContents.
+    entry.fileRoots = [];
     this.clearLiveReload(entry);
     this.removeFromWindow(entry.view);
     entry.view.destroy();
@@ -561,11 +555,16 @@ export class BrowserPane {
       if (entry.view.destroyed || sequence !== entry.navigationSequence) {
         throw new Error("Navigation superseded or guest closed");
       }
+      if (/^file:/i.test(target) && !isAllowedBrowserFileUrl(target, entry.fileRoots)) {
+        throw new Error("Local browser file is no longer authorized");
+      }
       if (!force && wc.getURL() === target && !wc.isLoading()) return;
       await wc.loadURL(target);
     });
-    entry.navigation = { sequence, target, promise };
-    void promise.catch((error) => {
+    const navigation = { sequence, target, promise, pending: true };
+    entry.navigation = navigation;
+    void promise.then(() => { navigation.pending = false; }, (error) => {
+      navigation.pending = false;
       if (!entry.view.destroyed && sequence === entry.navigationSequence) {
         entry.failedNavigation = { url: target, error: error instanceof Error ? error : new Error(String(error)) };
       }
@@ -575,6 +574,8 @@ export class BrowserPane {
   private attach(): void {
     const entry = this.activeEntry();
     if (!this.window || this.window.isDestroyed() || !entry) return;
+    const wc = entry.view.webContents;
+    if (wc && !wc.isDestroyed() && this.isSuspendedFile(entry, wc.getURL())) return;
     entry.view.setBounds(this.bounds);
     entry.view.setVisible(true);
   }
@@ -605,7 +606,7 @@ export class BrowserPane {
     entry.reloadTimer = setTimeout(() => {
       entry.reloadTimer = null;
       const wc = entry.view.webContents;
-      if (wc && !wc.isDestroyed() && wc.getURL().startsWith("file:")) {
+      if (wc && !wc.isDestroyed() && isAllowedBrowserFileUrl(wc.getURL(), entry.fileRoots)) {
         wc.reloadIgnoringCache();
       }
     }, LIVE_RELOAD_DEBOUNCE_MS);
@@ -621,22 +622,13 @@ export class BrowserPane {
     entry.watchedDir = null;
   }
 
-  private isAllowedFileUrl(entry: PaneEntry, url: string): boolean {
-    if (!entry.fileRoot) return false;
-    try {
-      return isWithinRoot(resolve(fileURLToPath(url)), entry.fileRoot);
-    } catch {
-      return false;
-    }
-  }
-
   private createEntry(): PaneEntry {
     const view = workPanelSurfaces.create({
       sandbox: true, contextIsolation: true, nodeIntegration: false, partition: PARTITION,
     }, "page");
     const entry: PaneEntry = {
       view,
-      fileRoot: null,
+      fileRoots: [],
       favicon: "",
       watcher: null,
       watchedDir: null,
@@ -651,13 +643,15 @@ export class BrowserPane {
     wc.session.setPermissionRequestHandler((_wc, _permission, callback) => {
       callback(false);
     });
-    wc.on("will-navigate", (event, url) => {
-      if (isAllowedHttpUrl(url)) return;
-      // Relative links inside a previewed page may point at sibling files;
-      // anything escaping the workspace root stays blocked.
-      if (/^file:/i.test(url) && this.isAllowedFileUrl(entry, url)) return;
-      event.preventDefault();
-    });
+    const allowsFile = (url: string) => isAllowedBrowserFileUrl(url, entry.fileRoots);
+    protectFileRequests(wc, allowsFile);
+    const checkNavigation = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
+      if (/^file:/i.test(event.url) ? !allowsFile(event.url) : event.isMainFrame && !isAllowedHttpUrl(event.url)) {
+        event.preventDefault();
+      }
+    };
+    wc.on("will-frame-navigate", checkNavigation);
+    wc.on("will-redirect", checkNavigation);
     const push = () => {
       // A background tab must not overwrite the visible tab's browser state.
       if (this.activeEntry() === entry) this.publish();
@@ -691,13 +685,13 @@ export class BrowserPane {
       // report it now: otherwise the tab keeps showing the old site's icon
       // until some unrelated event happens to fire.
       entry.favicon = "";
+      // A file request authorized before suspension might still commit later.
+      if (/^file:/i.test(url)) entry.hasFileHistory = true;
+      if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry.view);
       push();
-      if (!/^file:/i.test(url)) return;
-      try {
-        this.watchDirForReload(entry, dirname(fileURLToPath(url)));
-      } catch {
-        // Non-path file URL — keep the previous watcher.
-      }
+      const file = url && /^file:/i.test(url) && resolveLocalFile(url, entry.fileRoots);
+      if (file) this.watchDirForReload(entry, dirname(file.path));
+      else this.clearLiveReload(entry);
     });
     wc.on("did-start-loading", push);
     wc.on("did-stop-loading", push);

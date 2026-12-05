@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import ts from 'typescript';
 
@@ -84,22 +85,33 @@ test('child process browser API forwards the structured automation request uncha
   assert.deepEqual(calls,[{method:'browser.automation',args:[request]}]);
 });
 
-test('calling session root lookup fails closed instead of inheriting the visible project', async () => {
+test('file root lookup grants only the confirmed session scratch and its bound project folders', async () => {
   const tree = parse('electron/main/services/plugin-services.ts');
   let expression;
   function visit(node) {
-    if (ts.isPropertyAssignment(node) && node.name.getText(tree) === 'getFileRoot') expression = node.initializer.getText(tree);
+    if (ts.isPropertyAssignment(node) && node.name.getText(tree) === 'getFileRoots') expression = node.initializer.getText(tree);
     ts.forEachChild(node, visit);
   }
   visit(tree); assert.ok(expression);
-  let result = { session: { projectPath: 'A-root' } };
+  let result = { session: { id: 'A', projectPath: 'A-root' } };
   let failure; const calls = [];
   const host = { call: async (...args) => { calls.push(args); if (failure) throw failure; return result; } };
-  const root = new Function('getHost', 'getWorkspacePath', compile(`const result = ${expression};`) + ';return result;')(
-    () => host, () => 'visible-B-root');
-  assert.equal(await root('A'), 'A-root'); assert.equal(calls[0][1].id, 'A');
-  result = { session: {} }; assert.equal(await root('A'), null);
-  result = { session: null }; await assert.rejects(root('missing'), /not available/);
-  failure = new Error('fixture offline'); await assert.rejects(root('A'), /offline/);
-  assert.equal(await root(undefined), 'visible-B-root', 'only the explicit manual UI path may use the visible workspace');
+  const folders = path => path === 'A-root' ? [path, 'A-secondary'] : path === 'unbound' ? ['other-project'] : [path];
+  const roots = new Function('getHost', 'getWorkspacePath', 'projectFolderPaths', 'join', 'isSameBrowserPath', 'dataDir',
+    compile(`const result = ${expression};`) + ';return result;')(
+    () => host, () => 'visible-B-root', folders, join, (left, right) => left === right, 'data');
+  const scratch = { path: join('data', 'scratch', 'A'), anchor: 'data' };
+  const workspace = path => ({ path, exclude: join('data', 'scratch') });
+  assert.deepEqual(await roots('A'), [workspace('A-root'), workspace('A-secondary'), scratch]);
+  assert.deepEqual(calls, [['session.get', { id: 'A', summaryOnly: true }]]);
+  result = { session: { id: 'A', projectPath: 'unbound' } };
+  assert.deepEqual(await roots('A'), [workspace('unbound'), scratch]);
+  result = { session: { id: 'A' } }; assert.deepEqual(await roots('A'), [scratch]);
+  result = { session: { id: 'B' } }; await assert.rejects(roots('A'), /different owner/);
+  result = { session: null }; assert.deepEqual(await roots('missing'), []);
+  const count = calls.length;
+  for (const nonLocal of ['', '..', '../B', 'A\\B', 'native-pi:remote']) assert.deepEqual(await roots(nonLocal), []);
+  assert.equal(calls.length, count);
+  failure = new Error('fixture offline'); await assert.rejects(roots('A'), /offline/);
+  assert.deepEqual(await roots(undefined), [workspace('visible-B-root')]);
 });

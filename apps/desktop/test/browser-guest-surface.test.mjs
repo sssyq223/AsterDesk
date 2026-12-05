@@ -31,6 +31,7 @@ function fixture(){
  const pane={
   adoptPending:()=>false,
   setTabId:()=>{},
+  suspendFileRoots:()=>false,
   hasPage:()=>false,
   getState:()=>({url:'http://127.0.0.1:8000/',title:'SillyTavern',isLoading:false,canGoBack:false,canGoForward:false}),
   setVisible:v=>calls.push(['visible',v]),
@@ -39,7 +40,7 @@ function fixture(){
   navigateAndWait:async()=>null,
   setViewportSize:()=>{},
  };
- const host=new BrowserHost({pane,getFileRoot:async()=>'root',onState:()=>{}});
+ const host=new BrowserHost({pane,getFileRoots:async()=>[],onState:()=>{}});
  return {host,calls};
 }
 

@@ -8,7 +8,6 @@ import {
 } from "@asterdesk/agent-runtime";
 import { loadBuiltinSkillBody } from "../builtin-skills";
 import { registerPluginDevTools } from "../plugin-dev-tools";
-import { resolveLocalFile } from "../browser-view";
 import { modelConfigFromModelsDev } from "../models-dev-catalog";
 import { resolveSystemProxy } from "../network-proxy";
 import { AgentSidecar } from "../agent-sidecar";
@@ -497,7 +496,7 @@ export function createSidecarRuntime({
       ...(modelConfig ? { modelConfig } : {}),
     };
   });
-  // Agent-driven work panel preview (D100): open a workspace HTML file in
+  // Agent-driven work panel preview (D100): open a session-local HTML file in
   // the embedded browser; live reload keeps it current through later edits.
   s.setLocalTool("BrowserPreview", async ({ args, sessionId }) => {
     const raw = String((args as { path?: unknown })?.path ?? "").trim();
@@ -508,30 +507,7 @@ export function createSidecarRuntime({
         content: "BrowserPreview: `path` is required.",
       };
     }
-    let root: string | null = null;
-    try {
-      const res = (await runtimeState.host?.call("session.get", { id: sessionId, summaryOnly: true })) as
-        | { session: { projectPath?: string } | null }
-        | undefined;
-      root = res?.session?.projectPath?.trim() || null;
-    } catch {
-      root = null;
-    }
-    if (!root) {
-      return {
-        ok: false,
-        isError: true,
-        content: "BrowserPreview: no workspace is open.",
-      };
-    }
-    if (!resolveLocalFile(raw, root)) {
-      return {
-        ok: false,
-        isError: true,
-        content: `BrowserPreview: "${raw}" does not resolve to an existing file inside the workspace.`,
-      };
-    }
-    const preview = await browserHost.previewWorkspaceFile(sessionId, raw, root);
+    const preview = await browserHost.previewWorkspaceFile(raw, sessionId);
     if (!preview.ok) {
       return {
         ok: false,
@@ -541,7 +517,7 @@ export function createSidecarRuntime({
     }
     sendToRenderer(IPC.event.browserPreview, {
       sessionId,
-      path: raw,
+      path: preview.location,
     });
     return {
       ok: true,

@@ -9,9 +9,8 @@ import ts from "typescript";
 const nativeRequire = createRequire(import.meta.url);
 function fixture() {
   const opened = [];
-  let externalError;
   const electron = { app: {}, WebContentsView: class {}, shell: {
-    async openExternal(url) { opened.push(url); if (externalError) throw externalError; },
+    async openExternal(url) { opened.push(url); },
   } };
   const cache = new Map();
   function load(file) {
@@ -34,30 +33,30 @@ function fixture() {
     isLoading: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
     loadURL: (url) => handler(url), stop() {},
   };
-  const entry = { view: { webContents: wc, ready: Promise.resolve(wc), destroyed: false }, fileRoot: null, favicon: "", watcher: null, watchedDir: null, reloadTimer: null };
+  const entry = { view: { webContents: wc, ready: Promise.resolve(wc), destroyed: false }, fileRoots: [], favicon: "", watcher: null, watchedDir: null, reloadTimer: null };
   pane.entries.set(pane.activeKey, entry);
   pane.stateFor = (owner) => ({ url: owner.view.webContents.getURL(), title: "Old page", isLoading: false });
   pane.publish = () => {};
   pane.visible = true;
   pane.attach = () => {};
-  return { pane, wc, entry, opened, readState: () => BrowserPane.prototype.stateFor.call(pane, entry), failExternal: (e) => { externalError = e; },
+  return { pane, wc, entry, opened, readState: () => BrowserPane.prototype.stateFor.call(pane, entry),
     loadWith: (fn) => { handler = fn; }, setUrl: (url) => { currentUrl = url; } };
 }
 const target = "http://127.0.0.1:7864/settings/system/";
 
-test("failed target never succeeds as the retained page, and falls back to the original URL", async () => {
+test("failed target stays embedded unless the user explicitly opens the failed URL", async () => {
   const f = fixture(); f.loadWith(async () => { throw new Error("ERR_CONNECTION_REFUSED"); });
   await assert.rejects(f.pane.navigateAndWait(target), (e) => {
     assert.equal(e.code, "BROWSER_NAVIGATION_FAILED");
     assert.match(e.message, /7864\/settings\/system/);
     assert.match(e.message, /not evidence of a redirect/);
-    assert.match(e.message, /system default browser/);
+    assert.doesNotMatch(e.message, /system default browser/);
     return true;
   });
-  assert.deepEqual(f.opened, [target]);
+  assert.deepEqual(f.opened, []);
   assert.throws(() => f.pane.assertNavigationReady(), /ERR_CONNECTION_REFUSED/);
   f.pane.openExternal();
-  assert.deepEqual(f.opened, [target, target]);
+  assert.deepEqual(f.opened, [target]);
 });
 
 test("real successful redirects remain successful and do not open an external browser", async () => {
@@ -69,15 +68,19 @@ test("real successful redirects remain successful and do not open an external br
 
 test("a timed-out navigation is a failure, not a snapshot of the old page", async () => {
   const f = fixture(); f.loadWith(() => new Promise(() => {}));
-  await assert.rejects(f.pane.navigateAndWait(target, null, 5), /Navigation timed out/);
-  assert.deepEqual(f.opened, [target]);
+  await assert.rejects(f.pane.navigateAndWait(target, [], 5), /Navigation timed out/);
+  assert.deepEqual(f.opened, []);
   assert.throws(() => f.pane.assertNavigationReady(), /Navigation timed out/);
 });
 
-test("external browser failure is reported without hiding the original load failure", async () => {
-  const f = fixture(); f.loadWith(async () => { throw new Error("ERR_CONNECTION_REFUSED"); });
-  f.failExternal(new Error("shell unavailable"));
-  await assert.rejects(f.pane.navigateAndWait(target), /ERR_CONNECTION_REFUSED.*shell unavailable/);
+test("missing HTML input is not sent to Chromium as an HTTP URL", async () => {
+  const f = fixture(); const loaded = [];
+  f.loadWith(async url => { loaded.push(url); });
+  for (const path of ["screen.html", "demo/screen.htm#top", "site.example/missing.html", "./demo/screen.html", "file:///invalid%2fpath.html"]) {
+    await assert.rejects(f.pane.navigateAndWait(path), /invalid|existing file/i);
+  }
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(f.opened, []);
 });
 
 test("a superseded request cannot open the old target externally or poison the new page", async () => {
@@ -153,3 +156,11 @@ for (const change of ['switch', 'hide']) {
     if (change === 'switch') assert.equal(f.pane.activeKey, 'session:B:browser');
   });
 }
+
+test("explicit web URLs and normal host addresses still load in the embedded guest", async () => {
+  const f = fixture();
+  for (const [raw, expected] of [["example.test", "http://example.test/"], ["example.test/news", "http://example.test/news"], ["localhost:5173/demo.html", "http://localhost:5173/demo.html"], ["https://example.test/page.html", "https://example.test/page.html"]]) {
+    assert.equal((await f.pane.navigateAndWait(raw)).url, expected);
+  }
+  assert.deepEqual(f.opened, []);
+});

@@ -109,7 +109,7 @@ export type SessionIpcDependencies = {
   enrichSession: (session: any, providers: any, defaults: any) => any;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   stripWinLongPrefix: (path: string) => string;
-  releaseBrowserSession?: (sessionId: string) => void;
+  releaseBrowserSession?: (sessionId: string, reason?: "project-move") => void;
 };
 
 export function registerSessionIpc({
@@ -471,6 +471,8 @@ export function registerSessionIpc({
       if (!result.session) return result;
       const movedProjectPath = result.session.projectPath?.trim() || null;
       sessionProjects.set(sessionId, movedProjectPath);
+      // The retained browser tab may not rebind when only its project changes.
+      releaseBrowserSession?.(sessionId, "project-move");
       // The live pi-agent caches the project instruction root and vendor auth
       // bindings. Drop it after a successful move so the next turn is rebuilt
       // from the moved session's own project instead of the previous one.
