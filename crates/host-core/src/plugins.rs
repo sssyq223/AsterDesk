@@ -54,8 +54,8 @@ pub use registry::PluginManager;
 // Domain modules share a small set of crate-private helpers. Re-exporting them
 // here keeps cross-domain calls explicit without changing the public API.
 pub(crate) use install::{
-    copy_dir_filtered, crc32, decode_curl_output, download_url, download_url_guarded,
-    extract_zip_bytes, find_plugin_root, read_u16, read_u32, safe_join, sha256_hex,
+    copy_dir_filtered, crc32, decode_curl_output, download_url, download_url_guarded, read_u16,
+    read_u32, safe_join, sha256_hex,
 };
 // The GBK fallback only exists on Windows, and so does the test that pins it.
 #[cfg(windows)]

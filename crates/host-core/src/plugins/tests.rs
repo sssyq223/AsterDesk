@@ -672,6 +672,611 @@ fn read_manifest_err(root: &Path) -> String {
         .to_string()
 }
 
+fn identity_manager(data: &Path) -> PluginManager {
+    let market = data.join("plugins/market");
+    fs::create_dir_all(&market).unwrap();
+    fs::write(market.join("catalog.json"), r#"{"plugins":[]}"#).unwrap();
+    PluginManager::new(data, MarketChannel::Official, None)
+}
+
+fn identity_manifest(id: &str, version: &str) -> Value {
+    json!({
+        "schemaVersion": 1, "id": id, "name": "Identity fixture",
+        "version": version, "main": "main.js"
+    })
+}
+
+fn write_identity_package(path: &Path, entry: &str, id: &str, version: &str) -> Vec<u8> {
+    let main = Path::new(entry).with_file_name("main.js");
+    let bytes = make_zip(&[
+        (entry, identity_manifest(id, version).to_string().as_bytes()),
+        (
+            main.to_str().unwrap().replace('\\', "/").as_str(),
+            b"// package code",
+        ),
+    ]);
+    fs::write(path, &bytes).unwrap();
+    bytes
+}
+
+fn identity_market_entry(id: &str, path: &Path, bytes: &[u8]) -> MarketCatalogEntry {
+    MarketCatalogEntry {
+        id: id.into(),
+        name: id.into(),
+        versions: vec![MarketVersion {
+            version: "2.0.0".into(),
+            url: format!("file://{}", path.display()),
+            shasum: sha256_hex(bytes),
+            size_bytes: bytes.len() as u64,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn use_identity_catalog(mgr: &mut PluginManager, entries: Vec<MarketCatalogEntry>) {
+    let catalog = MarketCatalogFile {
+        plugins: entries,
+        ..Default::default()
+    };
+    let path = mgr.data_dir.join("identity-catalog.json");
+    let raw = serde_json::to_vec(&catalog).unwrap();
+    fs::write(&path, &raw).unwrap();
+    fs::write(mgr.catalog_path(), &raw).unwrap();
+    mgr.set_market_channel(
+        MarketChannel::Custom,
+        Some(format!("file://{}", path.display())),
+    );
+}
+
+#[test]
+fn plugin_identity_directory_manifest_preflight_checks_type_and_size() {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let source = dir.path().join("source");
+    let manifest = source.join("manifest.json");
+    fs::create_dir_all(&manifest).unwrap();
+    let install = |mgr: &mut PluginManager| {
+        mgr.install_from_path(source.to_str().unwrap(), InstallOptions::default())
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(install(&mut mgr).contains("regular file"));
+    fs::remove_dir(&manifest).unwrap();
+    fs::File::create(&manifest)
+        .unwrap()
+        .set_len(MAX_PACKAGE_BYTES + 1)
+        .unwrap();
+    assert!(install(&mut mgr).contains("50MB limit"));
+    assert_eq!(
+        fs::read_dir(mgr.data_dir.join("plugins/cache/download"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_identity_directory_manifest_preflight_refuses_symlink_and_fifo() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let source = dir.path().join("source");
+    let manifest = source.join("manifest.json");
+    fs::create_dir_all(&source).unwrap();
+    let other = dir.path().join("outside.json");
+    fs::write(
+        &other,
+        identity_manifest("fixture.link", "1.0.0").to_string(),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(other, &manifest).unwrap();
+    let install = |mgr: &mut PluginManager| {
+        mgr.install_from_path(source.to_str().unwrap(), InstallOptions::default())
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(install(&mut mgr).contains("regular file"));
+    fs::remove_file(&manifest).unwrap();
+    let fifo = std::ffi::CString::new(manifest.as_os_str().as_bytes()).unwrap();
+    // SAFETY: The NUL-terminated path points into this test's private tempdir.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    assert!(install(&mut mgr).contains("regular file"));
+}
+
+#[test]
+fn plugin_identity_marketplace_rejects_manifest_id_mismatch_before_cache_write() {
+    let _guard = lock_market_env();
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let package = dir.path().join("fixture.piplug");
+    let bytes = write_identity_package(&package, "manifest.json", "Identity.Catalog", "2.0.0");
+    let id = "identity.catalog";
+    use_identity_catalog(&mut mgr, vec![identity_market_entry(id, &package, &bytes)]);
+    let cached = mgr
+        .data_dir
+        .join("plugins/cache/download/identity.catalog-2.0.0.piplug");
+    fs::write(&cached, b"untouched cache entry").unwrap();
+    let registry = fs::read(mgr.registry_path()).unwrap();
+    let error = mgr
+        .install_from_market(id, None, true, false, None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("PLUGIN_INTEGRITY") && error.contains("does not match"),
+        "{error}"
+    );
+    assert_eq!(fs::read(cached).unwrap(), b"untouched cache entry");
+    assert_eq!(fs::read(mgr.registry_path()).unwrap(), registry);
+    assert!(mgr.get("Identity.Catalog").is_none());
+}
+
+#[test]
+fn plugin_identity_auto_updates_skip_ineligible_rows_and_continue() {
+    let _guard = lock_market_env();
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let source = dir.path().join("source");
+    let valid = "identity.valid";
+    write_plugin(&source, identity_manifest(valid, "1.0.0"), &[]);
+    let seed = mgr
+        .install_from_path(
+            source.to_str().unwrap(),
+            InstallOptions {
+                auto_update: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .plugin;
+    for (index, id) in [
+        "identity.legacy!",
+        "identity.collision",
+        "Identity.Collision",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        mgr.runtime.insert(
+            index,
+            PluginSummary {
+                id: id.into(),
+                path: None,
+                ..seed.clone()
+            },
+        );
+    }
+    mgr.save().unwrap();
+    let entries = ["identity.legacy!", "identity.collision", valid]
+        .into_iter()
+        .map(|id| {
+            let package = dir.path().join(format!("{id}.piplug"));
+            let bytes = write_identity_package(&package, "manifest.json", id, "2.0.0");
+            identity_market_entry(id, &package, &bytes)
+        })
+        .collect();
+    use_identity_catalog(&mut mgr, entries);
+    let results = mgr.apply_updates(true).unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].plugin.id, valid);
+    assert_eq!(mgr.get(valid).unwrap().version, "2.0.0");
+    for id in ["identity.legacy!", "identity.collision"] {
+        assert_eq!(mgr.get(id).unwrap().version, "1.0.0");
+        assert!(mgr
+            .install_from_market(id, None, true, false, None)
+            .is_err());
+    }
+}
+
+#[test]
+fn plugin_identity_archive_manifest_follows_platform_casing() {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let stage = mgr.data_dir.join("plugins/cache/download");
+    fs::write(stage.join("case-probe"), b"").unwrap();
+    let case_insensitive = stage.join("CASE-PROBE").is_file();
+    for (entry, id) in [
+        ("Manifest.json", "identity.archive"),
+        ("wrapper/Manifest.json", "identity.wrapped"),
+    ] {
+        let package = dir.path().join(format!("{id}.piplug"));
+        write_identity_package(&package, entry, id, "1.0.0");
+        let result = mgr.install_from_package(package.to_str().unwrap(), InstallOptions::default());
+        if case_insensitive {
+            assert_eq!(result.unwrap().plugin.id, id);
+        } else {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("manifest.json missing"));
+        }
+    }
+
+    let package = dir.path().join("mixed-case-wrapper.piplug");
+    fs::write(
+        &package,
+        make_zip(&[
+            (
+                "wrapper/manifest.json",
+                identity_manifest("identity.first", "1.0.0")
+                    .to_string()
+                    .as_bytes(),
+            ),
+            (
+                "Wrapper/manifest.json",
+                identity_manifest("identity.last", "1.0.0")
+                    .to_string()
+                    .as_bytes(),
+            ),
+            ("Wrapper/main.js", b"// wrapper code"),
+        ]),
+    )
+    .unwrap();
+    let result = mgr.install_from_package(package.to_str().unwrap(), InstallOptions::default());
+    if case_insensitive {
+        assert_eq!(result.unwrap().plugin.id, "identity.last");
+        assert!(mgr.get("identity.first").is_none());
+    } else {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("multiple plugin roots"));
+    }
+}
+
+#[test]
+fn plugin_identity_archive_manifest_uses_nearest_existing_stage_parent() {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let cache = mgr.data_dir.join("plugins/cache");
+    let download = cache.join("download");
+    fs::remove_dir(&download).unwrap();
+    fs::write(cache.join("case-probe"), b"").unwrap();
+    let case_insensitive = cache.join("CASE-PROBE").is_file();
+    let package = dir.path().join("mixed-case.piplug");
+    let id = "identity.inherited";
+    write_identity_package(&package, "Manifest.json", id, "1.0.0");
+    let result = mgr.install_from_package(package.to_str().unwrap(), InstallOptions::default());
+    if case_insensitive {
+        assert_eq!(result.unwrap().plugin.id, id);
+    } else {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("manifest.json missing"));
+        assert!(!download.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn plugin_identity_archive_manifest_uses_ntfs_download_case_flag() {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let cache = mgr.data_dir.join("plugins/cache");
+    let download = cache.join("download");
+    fs::write(cache.join("case-probe"), b"").unwrap();
+    if !cache.join("CASE-PROBE").is_file() {
+        eprintln!("Skipping: test requires a case-insensitive parent directory");
+        return;
+    }
+    let output = std::process::Command::new("fsutil.exe")
+        .args(["file", "setCaseSensitiveInfo"])
+        .arg(&download)
+        .arg("enable")
+        .output()
+        .unwrap();
+    if !output.status.success() {
+        eprintln!(
+            "Skipping: cannot set NTFS casing on the test directory: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+    // Keep download empty: a probe must not depend on names inside it.
+    let package = dir.path().join("mixed-case.piplug");
+    write_identity_package(&package, "Manifest.json", "identity.case-flag", "1.0.0");
+    let result = mgr.install_from_package(package.to_str().unwrap(), InstallOptions::default());
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "PLUGIN_INVALID: manifest.json missing in package"
+    );
+    assert_eq!(fs::read_dir(download).unwrap().count(), 0);
+}
+
+#[test]
+fn plugin_identity_rejects_unsafe_ids_before_staging() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let staging = data.join("plugins/cache/download");
+    fs::remove_dir(&staging).unwrap();
+    fs::write(&staging, b"no staging").unwrap();
+    let source = dir.path().join("source");
+    for id in [
+        ".",
+        "..",
+        "...",
+        "single",
+        ".demo.tool",
+        "demo.tool.",
+        "demo..tool",
+        "demo/tool",
+        "demo\\tool",
+        "demo.tool!",
+        "NUL.tool",
+        "COM1.tool",
+        "lpt9.tool",
+        "demo.tool\n",
+    ] {
+        write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+        let error = mgr
+            .install_from_path(source.to_str().unwrap(), InstallOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("PLUGIN_INVALID: id"), "{id:?}: {error}");
+        let error = mgr
+            .load_dev(source.to_str().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("PLUGIN_INVALID: id"), "{id:?}: {error}");
+    }
+    assert_eq!(fs::read(&staging).unwrap(), b"no staging");
+}
+
+#[test]
+fn plugin_identity_conflicts_leave_registry_and_disk_unchanged() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let source = dir.path().join("source");
+    let id = "identity.tool-name";
+    write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+    mgr.install_from_path(source.to_str().unwrap(), InstallOptions::default())
+        .unwrap();
+    let installed = mgr.installed_dir(id).join("manifest.json");
+    let installed_bytes = fs::read(&installed).unwrap();
+    let private = mgr.data_dir_for(id).join("retained.txt");
+    fs::write(&private, b"user data").unwrap();
+    let registry = fs::read(mgr.registry_path()).unwrap();
+    let staging = data.join("plugins/cache/download");
+    fs::remove_dir(&staging).unwrap();
+    fs::write(&staging, b"no staging").unwrap();
+
+    for alias in ["Identity.Tool-Name", "IDENTITY.TOOL-NAME"] {
+        let manifest = identity_manifest(alias, "2.0.0");
+        write_plugin(&source, manifest.clone(), &[]);
+        let pkg = dir.path().join("alias.piplug");
+        fs::write(
+            &pkg,
+            make_zip(&[
+                ("manifest.json", manifest.to_string().as_bytes()),
+                ("main.js", b"export function onLoad() {}"),
+            ]),
+        )
+        .unwrap();
+        let opts = InstallOptions::default();
+        for error in [
+            mgr.install_from_path(source.to_str().unwrap(), opts.clone())
+                .unwrap_err(),
+            mgr.install_from_package(pkg.to_str().unwrap(), opts)
+                .unwrap_err(),
+            mgr.load_dev(source.to_str().unwrap()).unwrap_err(),
+            mgr.install_from_market(alias, None, true, false, None)
+                .unwrap_err(),
+        ] {
+            let error = error.to_string();
+            assert!(
+                error.contains("would share storage") && error.contains(id),
+                "{error}"
+            );
+        }
+        assert!(mgr.get(alias).is_none(), "{alias}");
+    }
+    assert_eq!(fs::read(mgr.registry_path()).unwrap(), registry);
+    assert_eq!(fs::read(installed).unwrap(), installed_bytes);
+    assert_eq!(fs::read(private).unwrap(), b"user data");
+    assert_eq!(fs::read(staging).unwrap(), b"no staging");
+    assert_eq!(
+        fs::read_dir(data.join("plugins/cache/backup"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn plugin_identity_keeps_valid_punctuation_variants_independent() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let source = dir.path().join("source");
+    let ids = [
+        "com.example-plugin",
+        "com.example_plugin",
+        "com.example.plugin",
+    ];
+    for id in ids {
+        write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+        mgr.install_from_path(source.to_str().unwrap(), InstallOptions::default())
+            .unwrap();
+        fs::write(mgr.data_dir_for(id).join("retained.txt"), id).unwrap();
+    }
+    mgr.reload_from_disk().unwrap();
+    for id in ids {
+        assert_eq!(mgr.get(id).unwrap().id, id);
+        assert_eq!(
+            fs::read_to_string(mgr.data_dir_for(id).join("retained.txt")).unwrap(),
+            id
+        );
+    }
+}
+
+#[test]
+fn plugin_identity_exact_upgrade_preserves_existing_data_path_after_reload() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let source = dir.path().join("source");
+    let id = "Identity.Dev_Tool";
+    write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+    let first = mgr
+        .install_from_path(source.to_str().unwrap(), InstallOptions::default())
+        .unwrap();
+    let data_path = data.join("plugins/data").join(id);
+    assert_eq!(mgr.data_dir_for(id), data_path);
+    let private = data_path.join("retained.txt");
+    fs::write(&private, b"user data").unwrap();
+
+    let pkg = dir.path().join("upgrade.piplug");
+    write_identity_package(&pkg, "wrapper/manifest.json", id, "2.0.0");
+    let second = mgr
+        .install_from_package(pkg.to_str().unwrap(), InstallOptions::default())
+        .unwrap();
+    assert!(second.upgraded);
+    mgr.reload_from_disk().unwrap();
+    let installed = mgr.get(id).unwrap();
+    assert_eq!(installed.version, "2.0.0");
+    assert_eq!(installed.path, first.plugin.path);
+    assert_eq!(installed.installed_at, first.plugin.installed_at);
+    assert_eq!(mgr.data_dir_for(id), data_path);
+    assert_eq!(
+        fs::read(data.join("plugins/installed").join(id).join("main.js")).unwrap(),
+        b"// package code"
+    );
+    assert_eq!(fs::read(private).unwrap(), b"user data");
+}
+
+#[test]
+fn plugin_identity_preserves_historical_registry_and_reserves_legacy_storage() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let source = dir.path().join("source");
+    write_plugin(&source, identity_manifest("identity.seed", "1.0.0"), &[]);
+    let seed = mgr.load_dev(source.to_str().unwrap()).unwrap();
+    // Write rows and paths as older hosts did; admission must not retroactively
+    // validate them on startup, but new ids must not take over their storage.
+    let mut rows = Vec::new();
+    for (id, alias) in [
+        ("identity.legacy!name", "identity.legacy_name"),
+        // JS replaces the two UTF-16 units; Rust's directory sanitizer uses
+        // one underscore for the same scalar. This alias is partition-only.
+        ("identity.legacy\u{1f4a1}part", "identity.legacy__part"),
+        ("identity.legacy-dot.", "identity.legacy-dot"),
+    ] {
+        let installed = data.join("plugins/installed").join(sanitize_id(id));
+        write_plugin(&installed, identity_manifest(id, "1.0.0"), &[]);
+        let private = data.join("plugins/data").join(sanitize_id(id));
+        fs::create_dir_all(&private).unwrap();
+        fs::write(private.join("retained.txt"), b"legacy data").unwrap();
+        let row = PluginSummary {
+            id: id.into(),
+            source: "installed".into(),
+            path: Some(installed.to_string_lossy().into_owned()),
+            ..seed.clone()
+        };
+        rows.push((row, alias, private));
+    }
+    fs::write(
+        mgr.registry_path(),
+        serde_json::to_vec(&rows.iter().map(|(row, _, _)| row).collect::<Vec<_>>()).unwrap(),
+    )
+    .unwrap();
+    mgr.reload_from_disk().unwrap();
+    let registry = fs::read(mgr.registry_path()).unwrap();
+    for (row, alias, private) in rows {
+        assert_eq!(mgr.get(&row.id).unwrap().path, row.path);
+        assert_eq!(mgr.manifest_for(&row.id).unwrap().unwrap().id, row.id);
+        for (candidate, message) in [
+            (&*row.id, "PLUGIN_INVALID: id"),
+            (alias, "would share storage"),
+        ] {
+            write_plugin(&source, identity_manifest(candidate, "2.0.0"), &[]);
+            let error = mgr
+                .install_from_path(source.to_str().unwrap(), InstallOptions::default())
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+        assert_eq!(
+            fs::read(private.join("retained.txt")).unwrap(),
+            b"legacy data"
+        );
+    }
+    assert_eq!(fs::read(mgr.registry_path()).unwrap(), registry);
+}
+
+#[test]
+fn plugin_identity_applies_to_bundled_and_dev_registrations() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let dev = dir.path().join("dev");
+    write_plugin(&dev, identity_manifest("identity.dev-tool", "1.0.0"), &[]);
+    mgr.load_dev(dev.to_str().unwrap()).unwrap();
+    let bundled = dir.path().join("bundled");
+    write_plugin(
+        &bundled.join("one"),
+        identity_manifest("Identity.Dev-Tool", "1.0.0"),
+        &[],
+    );
+    write_plugin(
+        &bundled.join("two"),
+        identity_manifest("identity.bundled-tool", "1.0.0"),
+        &[],
+    );
+    mgr.sync_builtin(Some(&bundled)).unwrap();
+    assert!(mgr.get("identity.dev-tool").is_some());
+    assert!(mgr.get("Identity.Dev-Tool").is_none());
+    assert!(mgr.get("identity.bundled-tool").unwrap().bundled);
+    write_plugin(
+        &dev,
+        identity_manifest("Identity.Bundled-Tool", "1.0.0"),
+        &[],
+    );
+    let error = mgr.load_dev(dev.to_str().unwrap()).unwrap_err().to_string();
+    assert!(error.contains("would share storage"), "{error}");
+}
+
+#[test]
+fn plugin_identity_bundled_alias_cannot_take_over_after_a_gap() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("host");
+    let mut mgr = identity_manager(&data);
+    let bundled = dir.path().join("bundled");
+    let source = bundled.join("plugin");
+    let id = "identity.bundled";
+    let alias = "Identity.Bundled";
+    write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+    mgr.sync_builtin(Some(&bundled)).unwrap();
+    let private = mgr.data_dir_for(id);
+    fs::create_dir_all(&private).unwrap();
+    let sentinel = private.join("data.txt");
+    fs::write(&sentinel, b"original private data").unwrap();
+
+    // Reuse the resource path so the old row must not point at the alias.
+    for alias_shipped in [true, false, true] {
+        if alias_shipped {
+            write_plugin(&source, identity_manifest(alias, "2.0.0"), &[]);
+        } else {
+            fs::remove_dir_all(&source).unwrap();
+        }
+        mgr.sync_builtin(Some(&bundled)).unwrap();
+        mgr.reload_from_disk().unwrap();
+        assert!(mgr.get(alias).is_none());
+        let reserved = mgr.get(id).unwrap();
+        assert!(reserved.path.is_none());
+        assert_eq!(reserved.version, "1.0.0");
+        assert_eq!(fs::read(&sentinel).unwrap(), b"original private data");
+    }
+    assert!(mgr.uninstall(id).unwrap());
+    mgr.reload_from_disk().unwrap();
+    mgr.sync_builtin(Some(&bundled)).unwrap();
+    assert!(mgr.get(alias).unwrap().bundled);
+}
+
 #[test]
 fn accepts_and_summarizes_new_contributions() {
     // ASTERDESK_DATA_DIR is process-wide; hold the same lock the market

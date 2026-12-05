@@ -1,3 +1,4 @@
+use super::manifest::{validate_plugin_id, StorageIdentity};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -85,6 +86,7 @@ impl PluginManager {
     /// launch while a stale install cannot hold an app update back.
     pub fn sync_builtin(&mut self, dir: Option<&Path>) -> Result<()> {
         let mut shipped: Vec<PluginSummary> = Vec::new();
+        let mut reserved = BTreeSet::new();
         if let Some(dir) = dir {
             let entries = match fs::read_dir(dir) {
                 Ok(entries) => entries,
@@ -94,10 +96,15 @@ impl PluginManager {
                     for plugin in &mut self.runtime {
                         plugin.bundled = false;
                     }
-                    return self.drop_missing_builtin(&shipped);
+                    self.drop_missing_builtin(&shipped, &reserved);
+                    return Ok(());
                 }
             };
-            for entry in entries.flatten() {
+            // A broken build with two new aliases must resolve the same way
+            // on subsequent launches, independent of directory iteration order.
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by_key(|entry| entry.file_name());
+            for entry in entries {
                 let path = entry.path();
                 if !path.join("manifest.json").exists() {
                     continue;
@@ -109,6 +116,32 @@ impl PluginManager {
                     Err(_) => continue,
                 };
                 let previous = self.runtime.iter().find(|p| p.id == manifest.id);
+                // Reconcile an identity already present in an older registry
+                // without turning startup into an admission check or migration.
+                if previous.is_none() {
+                    if let Err(error) = validate_plugin_id(&manifest.id) {
+                        tracing::warn!(plugin = %manifest.id, %error, "skipping bundled plugin");
+                        continue;
+                    }
+                    let mut conflicts = self.plugin_identity_conflicts(&manifest.id).peekable();
+                    if let Some(other) = conflicts.peek() {
+                        tracing::warn!(plugin = %manifest.id, other = %other.id, "skipping bundled plugin with conflicting storage");
+                        reserved.extend(
+                            conflicts
+                                .filter(|p| p.source == "builtin")
+                                .map(|p| p.id.clone()),
+                        );
+                        continue;
+                    }
+                    let identity = StorageIdentity::of(&manifest.id);
+                    if let Some(other) = shipped
+                        .iter()
+                        .find(|p| p.id != manifest.id && identity.conflicts_with(&p.id))
+                    {
+                        tracing::warn!(plugin = %manifest.id, other = %other.id, "skipping bundled plugin with conflicting storage");
+                        continue;
+                    }
+                }
                 let now = Utc::now().to_rfc3339();
                 let enabled = previous
                     .map(|p| p.enabled)
@@ -151,7 +184,7 @@ impl PluginManager {
         }
 
         self.bundled_ids = shipped.iter().map(|p| p.id.clone()).collect();
-        self.drop_missing_builtin(&shipped)?;
+        self.drop_missing_builtin(&shipped, &reserved);
         for summary in shipped {
             // An install the user made over a bundled plugin is theirs to keep:
             // it stays registered unless this build ships something newer.
@@ -180,12 +213,21 @@ impl PluginManager {
         self.save()
     }
 
-    /// Forget bundled rows this build no longer ships.
-    fn drop_missing_builtin(&mut self, shipped: &[PluginSummary]) -> Result<()> {
-        let keep: Vec<&str> = shipped.iter().map(|p| p.id.as_str()).collect();
-        self.runtime
-            .retain(|p| p.source != "builtin" || keep.contains(&p.id.as_str()));
-        Ok(())
+    /// Forget missing bundled rows, but keep storage reservations until an
+    /// explicit uninstall even if no replacement is shipped in this build.
+    fn drop_missing_builtin(&mut self, shipped: &[PluginSummary], reserved: &BTreeSet<String>) {
+        self.runtime.retain_mut(|p| {
+            if p.source != "builtin" || shipped.iter().any(|plugin| plugin.id == p.id) {
+                return true;
+            }
+            if p.path.is_none() || reserved.contains(&p.id) {
+                // The resource directory may now contain the replacement;
+                // keep the identity and preferences, never load from it.
+                p.path = None;
+                return true;
+            }
+            false
+        });
     }
 
     pub(crate) fn ensure_dirs(&self) -> Result<()> {
@@ -226,6 +268,30 @@ impl PluginManager {
             .iter()
             .map(|plugin| plugin.localized(&self.locale))
             .collect()
+    }
+
+    /// Registry rows reserve storage even when disabled or written by older
+    /// hosts. Exact ids are not aliases of themselves, so a valid reinstall
+    /// keeps its existing directory, unless another raw id already shares it.
+    pub(super) fn ensure_plugin_identity_available(&self, id: &str) -> Result<()> {
+        validate_plugin_id(id)?;
+        if let Some(other) = self.plugin_identity_conflicts(id).next() {
+            bail!(
+                "PLUGIN_INVALID: id {id} would share storage with registered plugin {}",
+                other.id
+            );
+        }
+        Ok(())
+    }
+
+    fn plugin_identity_conflicts<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> impl Iterator<Item = &'a PluginSummary> {
+        let identity = StorageIdentity::of(id);
+        self.runtime
+            .iter()
+            .filter(move |p| p.id != id && identity.conflicts_with(&p.id))
     }
 
     pub fn get(&self, id: &str) -> Option<PluginSummary> {
@@ -304,6 +370,7 @@ impl PluginManager {
     pub fn load_dev(&mut self, plugin_path: &str) -> Result<PluginSummary> {
         let path = PathBuf::from(plugin_path);
         let manifest = Self::read_manifest(&path)?;
+        self.ensure_plugin_identity_available(&manifest.id)?;
         let now = Utc::now().to_rfc3339();
         let summary = PluginSummary {
             id: manifest.id.clone(),

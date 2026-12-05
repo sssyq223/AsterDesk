@@ -1,3 +1,4 @@
+use super::manifest::{parse_manifest, read_package_manifest};
 use super::*;
 
 impl PluginManager {
@@ -11,35 +12,52 @@ impl PluginManager {
             bail!("PLUGIN_INVALID: package path missing");
         }
 
-        let stage = self
-            .data_dir
-            .join("plugins/cache/download")
-            .join(format!("stage-{}", uuid::Uuid::new_v4()));
+        let staging_parent = self.download_cache_dir();
+        // Read the identity without creating a staging directory. For packages,
+        // keep the same bytes and archive entries for extraction after admission.
+        let bytes;
+        let (archive, admitted_id) = if source.is_dir() {
+            let id = read_package_manifest(&source)?.id;
+            self.ensure_plugin_identity_available(&id)?;
+            (None, id)
+        } else {
+            bytes =
+                fs::read(&source).with_context(|| format!("read package {}", source.display()))?;
+            if bytes.len() as u64 > MAX_PACKAGE_BYTES {
+                bail!("PLUGIN_INVALID: package exceeds 50MB limit");
+            }
+            if let Some(expected) = &opts.expected_shasum {
+                if !sha256_hex(&bytes).eq_ignore_ascii_case(expected) {
+                    bail!("PLUGIN_INTEGRITY: checksum mismatch");
+                }
+            }
+            let entries = zip_entries(&bytes)?;
+            let (root, manifest) =
+                zip_manifest(&entries, archive_paths_ignore_case(&staging_parent))?;
+            self.ensure_plugin_identity_available(&manifest.id)?;
+            (Some((entries, root)), manifest.id)
+        };
+
+        let stage = staging_parent.join(format!("stage-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&stage)?;
         let cleanup_stage = stage.clone();
         let result = (|| -> Result<InstallResult> {
-            let extracted_root = if source.is_dir() {
-                copy_dir_filtered(&source, &stage.join("content"))?;
-                stage.join("content")
-            } else {
-                let bytes = fs::read(&source)
-                    .with_context(|| format!("read package {}", source.display()))?;
-                if bytes.len() as u64 > MAX_PACKAGE_BYTES {
-                    bail!("PLUGIN_INVALID: package exceeds 50MB limit");
-                }
-                if let Some(expected) = &opts.expected_shasum {
-                    let actual = sha256_hex(&bytes);
-                    if !actual.eq_ignore_ascii_case(expected) {
-                        bail!("PLUGIN_INTEGRITY: checksum mismatch");
-                    }
-                }
+            let extracted_root = if let Some((entries, root)) = archive {
                 let extract_dir = stage.join("extract");
-                fs::create_dir_all(&extract_dir)?;
-                extract_zip_bytes(&bytes, &extract_dir)?;
-                find_plugin_root(&extract_dir)?
+                extract_zip_entries(&entries, &extract_dir)?;
+                extract_dir.join(root)
+            } else {
+                let content = stage.join("content");
+                copy_dir_filtered(&source, &content)?;
+                content
             };
 
             let manifest = Self::read_manifest(&extracted_root)?;
+            // A directory source can change while it is copied. Never act on
+            // an identity other than the one admitted before staging.
+            if manifest.id != admitted_id {
+                bail!("PLUGIN_INVALID: id changed while staging package");
+            }
             let existing = self.get(&manifest.id);
             let upgraded = existing
                 .as_ref()
@@ -190,6 +208,7 @@ impl PluginManager {
         granted_permissions: Option<Vec<String>>,
         observer: &mut dyn InstallObserver,
     ) -> Result<InstallResult> {
+        self.ensure_plugin_identity_available(plugin_id)?;
         let info = self.market_download_info(plugin_id, version)?;
         let mut report = DownloadReport::new(observer, &info.plugin_id, &info.version);
         let (package_path, shasum) = self.fetch_market_package(&info, &mut report)?;
@@ -266,6 +285,10 @@ impl PluginManager {
 
         let mut results = Vec::new();
         for (id, update, auto_update, current_permissions) in pending {
+            if let Err(error) = self.ensure_plugin_identity_available(&id) {
+                tracing::warn!(plugin = %id, %error, "skipping plugin update");
+                continue;
+            }
             let mut granted = current_permissions;
             for perm in &update.permission_diff {
                 if !granted.iter().any(|p| p == perm) {
@@ -411,14 +434,12 @@ impl PluginManager {
         if report.cancelled() {
             bail!("{}", super::progress::CANCELLED);
         }
-        let cache = self.data_dir.join("plugins/cache/download").join(format!(
+        let staging_parent = self.download_cache_dir();
+        let cache = staging_parent.join(format!(
             "{}-{}.piplug",
             sanitize_id(&info.plugin_id),
             sanitize_id(&info.version)
         ));
-        if let Some(parent) = cache.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let bytes = if let Some(path) = url.strip_prefix("file://") {
             let bytes = fs::read(path).with_context(|| format!("read market package {path}"))?;
             report.bytes(bytes.len() as u64, expected_size.max(bytes.len() as u64));
@@ -456,16 +477,107 @@ impl PluginManager {
         if !actual.eq_ignore_ascii_case(expected_shasum) {
             bail!("PLUGIN_INTEGRITY: checksum mismatch");
         }
+        let (_, manifest) = zip_manifest(
+            &zip_entries(&bytes)?,
+            archive_paths_ignore_case(&staging_parent),
+        )?;
+        if manifest.id != info.plugin_id {
+            bail!(
+                "PLUGIN_INTEGRITY: manifest id {} does not match marketplace id {}",
+                manifest.id,
+                info.plugin_id
+            );
+        }
+        self.ensure_plugin_identity_available(&manifest.id)?;
+        if let Some(parent) = cache.parent() {
+            fs::create_dir_all(parent)?;
+        }
         fs::write(&cache, &bytes)?;
         Ok(cache)
     }
+
+    fn download_cache_dir(&self) -> PathBuf {
+        self.data_dir.join("plugins/cache/download")
+    }
 }
 
-pub(crate) fn extract_zip_bytes(bytes: &[u8], dest: &Path) -> Result<()> {
+fn archive_paths_ignore_case(staging_parent: &Path) -> bool {
+    // New staging directories inherit the lookup mode of their nearest
+    // existing parent. Do not create a probe entry before admission.
+    for dir in staging_parent.ancestors().filter(|dir| dir.is_dir()) {
+        #[cfg(windows)]
+        if let Some(ignore_case) = windows_directory_ignores_case(dir) {
+            return ignore_case;
+        }
+        // If the filesystem offers no native query, use existing names only.
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let names: std::collections::HashSet<_> =
+            entries.flatten().map(|entry| entry.file_name()).collect();
+        for name in &names {
+            let Some(name) = name.to_str() else { continue };
+            let mut alternate = name.to_ascii_uppercase();
+            if alternate == name {
+                alternate.make_ascii_lowercase();
+            }
+            if alternate != name && !names.contains(std::ffi::OsStr::new(&alternate)) {
+                return fs::symlink_metadata(dir.join(alternate)).is_ok();
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn windows_directory_ignores_case(dir: &Path) -> Option<bool> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+
+    const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_CASE_SENSITIVE_INFO: i32 = 23;
+    const FILE_CS_FLAG_CASE_SENSITIVE_DIR: u32 = 1;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandleEx(
+            file: std::os::windows::io::RawHandle,
+            info_class: i32,
+            info: *mut u32,
+            size: u32,
+        ) -> i32;
+    }
+
+    let directory = fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
+        .ok()?;
+    let mut flags = 0;
+    // SAFETY: The live directory handle is valid and FILE_CASE_SENSITIVE_INFO
+    // is a single ULONG. The call writes at most the size of `flags`.
+    let queried = unsafe {
+        GetFileInformationByHandleEx(
+            directory.as_raw_handle(),
+            FILE_CASE_SENSITIVE_INFO,
+            &mut flags,
+            4,
+        )
+    };
+    (queried != 0).then_some(flags & FILE_CS_FLAG_CASE_SENSITIVE_DIR == 0)
+}
+
+struct ZipEntry<'a> {
+    path: PathBuf,
+    is_dir: bool,
+    data: &'a [u8],
+}
+
+fn zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry<'_>>> {
     if bytes.len() < 22 {
         bail!("PLUGIN_INVALID: zip too small");
     }
-    let mut file_count = 0usize;
+    let mut entries = Vec::new();
     let mut total_bytes = 0u64;
     let mut offset = 0usize;
     while offset + 30 <= bytes.len() {
@@ -498,40 +610,72 @@ pub(crate) fn extract_zip_bytes(bytes: &[u8], dest: &Path) -> Result<()> {
         if total_bytes > MAX_PACKAGE_BYTES {
             bail!("PLUGIN_INVALID: package exceeds 50MB limit");
         }
-        file_count += 1;
-        if file_count > MAX_PACKAGE_FILES {
+        if entries.len() >= MAX_PACKAGE_FILES {
             bail!("PLUGIN_INVALID: too many files in package");
         }
-        if name.ends_with('/') {
-            let dir = safe_join(dest, name)?;
-            fs::create_dir_all(dir)?;
+        entries.push(ZipEntry {
+            path: safe_join(Path::new(""), name)?,
+            is_dir: name.ends_with('/'),
+            data,
+        });
+        offset = data_end;
+    }
+    Ok(entries)
+}
+
+fn zip_manifest(entries: &[ZipEntry<'_>], ignore_case: bool) -> Result<(PathBuf, PluginManifest)> {
+    let mut wrapped = None;
+    let mut ambiguous = false;
+    // Later entries replace earlier files during extraction. A root manifest
+    // wins over a wrapper, just as it did when discovering the root on disk.
+    for entry in entries.iter().rev().filter(|entry| !entry.is_dir) {
+        let Some(name) = entry.path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let is_manifest =
+            name == "manifest.json" || (ignore_case && name.eq_ignore_ascii_case("manifest.json"));
+        if !is_manifest {
+            continue;
+        }
+        let Some(parent) = entry.path.parent() else {
+            continue;
+        };
+        match parent.components().count() {
+            0 => return Ok((parent.into(), parse_manifest(entry.data)?)),
+            1 => match wrapped {
+                None => wrapped = Some((parent, entry.data)),
+                Some((root, _)) if root != parent => {
+                    if !ignore_case || !root.as_os_str().eq_ignore_ascii_case(parent.as_os_str()) {
+                        ambiguous = true;
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    if ambiguous {
+        bail!("PLUGIN_INVALID: multiple plugin roots in package");
+    }
+    let (root, raw) =
+        wrapped.ok_or_else(|| anyhow!("PLUGIN_INVALID: manifest.json missing in package"))?;
+    Ok((root.into(), parse_manifest(raw)?))
+}
+
+fn extract_zip_entries(entries: &[ZipEntry<'_>], dest: &Path) -> Result<()> {
+    fs::create_dir_all(dest)?;
+    for entry in entries {
+        let path = dest.join(&entry.path);
+        if entry.is_dir {
+            fs::create_dir_all(path)?;
         } else {
-            let path = safe_join(dest, name)?;
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(path, data)?;
+            fs::write(path, entry.data)?;
         }
-        offset = data_end;
     }
     Ok(())
-}
-
-pub(crate) fn find_plugin_root(extract_dir: &Path) -> Result<PathBuf> {
-    let direct = extract_dir.join("manifest.json");
-    if direct.exists() {
-        return Ok(extract_dir.to_path_buf());
-    }
-    for entry in fs::read_dir(extract_dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            let candidate = entry.path();
-            if candidate.join("manifest.json").exists() {
-                return Ok(candidate);
-            }
-        }
-    }
-    bail!("PLUGIN_INVALID: manifest.json missing in package")
 }
 
 pub(crate) fn copy_dir_filtered(src: &Path, dest: &Path) -> Result<()> {
