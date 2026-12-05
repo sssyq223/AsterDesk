@@ -190,6 +190,32 @@ window.resultPromise = (async () => {
     messages=[...messages,user('second')]; render(); await new Promise(resolve=>setTimeout(resolve,280));
     check(runway()>0 && Math.abs(parseFloat(getComputedStyle(content()).paddingTop)-40)<1.1, 'second submission replaces owner without reviving first top reserve');
   }
+  // Streaming can grow after the last bottom write but before its next frame.
+  // A downward wheel in that gap must not turn a following reader into a
+  // manual reader, including when the final answer replaces the activity area.
+  for (const manual of [false, true]) {
+    viewport=800; key++; visible=true; hasMore=false; running=true;
+    bodyHeight=2400; answerHeight=80;
+    messages=[user('new'),{id:'answer',role:'assistant',content:'progress',timestamp:2}];
+    render(); await frame(); await frame();
+    if (manual) {
+      scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-120,bubbles:true}));
+      scroller().scrollTop-=120; scroller().dispatchEvent(new Event('scroll'));
+    }
+    const beforeGrowth=scroller().scrollTop;
+    answerHeight+=160; render();
+    if (!manual) scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:40,bubbles:true}));
+    await frame(); await frame();
+    check(manual ? Math.abs(scroller().scrollTop-beforeGrowth)<1.1
+      : Math.abs(scroller().scrollHeight-scroller().clientHeight-scroller().scrollTop)<1.1,
+      manual ? 'stream growth preserves deliberate upscroll' : 'downward wheel during stream growth retains follow');
+    bodyHeight-=400; answerHeight+=600; running=false;
+    messages=messages.map(m=>m.id==='answer'?{...m,content:'final answer'}:m);
+    render(); await frame(); await frame();
+    check(manual ? Math.abs(scroller().scrollTop-beforeGrowth)<1.1
+      : Math.abs(scroller().scrollHeight-scroller().clientHeight-scroller().scrollTop)<1.1,
+      manual ? 'final answer preserves deliberate upscroll' : 'final answer follows after activity replacement');
+  }
   // The first short page enters immediately; a deliberately stalled older read
   // cannot revive a mask, wait for three pages, or add top alignment space.
   viewport=800; key++; visible=true; running=false; bodyHeight=0; answerHeight=40;

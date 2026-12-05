@@ -531,7 +531,6 @@ export function useTranscriptScroll({
       if (!isScrollGestureInput(event.type as ScrollInputType, input)) return;
       cancelBottomMotion();
       lastScrollGestureAtRef.current = performance.now();
-      const el = scrollRef.current;
       const towardBottom = (event.type === "wheel" && (event as WheelEvent).deltaY > 0) ||
         (event.type === "keydown" && !(event as KeyboardEvent).shiftKey && ["ArrowDown", "PageDown", "End", " "].includes(input.key ?? ""));
       // Keep whatever answer space the reader leaves visible. Even a wheel at
@@ -545,10 +544,10 @@ export function useTranscriptScroll({
         layoutHeldRef.current = false;
         return;
       }
-      // A downward gesture at the physical end emits no native scroll event.
-      // Do not turn off follow waiting for an event that can never repin it.
-      if (towardBottom && pinnedRef.current && !submittedTurnActiveRef.current && el &&
-          el.scrollHeight - el.scrollTop - el.clientHeight <= TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX) return;
+      // A downward gesture cannot relinquish an existing bottom-follow owner.
+      // Stream growth may have moved the physical end before the queued follow
+      // frame; waiting for a native scroll to repin loses that owner in the gap.
+      if (towardBottom && pinnedRef.current && !submittedTurnActiveRef.current) return;
       cancelFollowScroll();
       cancelSubmittedMotion();
       submittedTurnActiveRef.current = false;
