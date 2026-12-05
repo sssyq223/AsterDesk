@@ -36,6 +36,6 @@ test('real logger persists info diagnostics and redacts credentials while preser
  const text=readFileSync(join(dir,'logs/app/diagnostics.log'),'utf8');assert.ok(!text.includes('supersecretvalue'));assert.ok(!text.includes('abcdefghijklmnop'));const rows=text.trim().split('\n').map(JSON.parse);assert.equal(rows.length,2);assert.equal(rows[1].data.beforeUnits,5070000);assert.equal(rows[1].event,'context.compaction.end');
 });
 test('event persistence wires diagnostics before normal event handling',()=>{
- const seen=[];const {createEventPersistence}=load('../electron/main/runtime/event-persistence.ts',(id)=>id==='./compaction-diagnostics'?{createCompactionDiagnostics:()=>e=>seen.push(e)}:id==='@asterdesk/shared'?{ErrorCodes:{},IPC:{}}:require(id));
+ const seen=[];const {createEventPersistence}=load('../electron/main/runtime/event-persistence.ts',(id)=>id==='./compaction-diagnostics'?{createCompactionDiagnostics:()=>e=>seen.push(e)}:id==='@asterdesk/shared'?{ErrorCodes:{},IPC:{}}:id==='./pending-persistence'?load('../electron/main/runtime/pending-persistence.ts'):require(id));
  const persistence=createEventPersistence({activeTurns:new Map(),approvedExecutionIdsBySession:new Map(),logger:{}});const e=env({type:'compaction_start',reason:'manual'});persistence.persistAgentEvent(e);assert.equal(seen[0],e);
 });

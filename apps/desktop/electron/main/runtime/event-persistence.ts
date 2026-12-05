@@ -5,6 +5,7 @@ import type { InflightCheckpointer } from "@asterdesk/host-runtime";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import { createCompactionDiagnostics } from "./compaction-diagnostics";
+import { createPendingPersistence } from "./pending-persistence";
 
 export type EventPersistenceDependencies = {
   runtimeState: RuntimeState;
@@ -24,6 +25,8 @@ export type EventPersistenceDependencies = {
   addActiveTurnUsage: (sessionId: string, usage: any) => void;
   logger: Logger;
   finishTurn: FinishTurn;
+  /** Live claims owned by SessionCoordination, not copied into this module. */
+  turnFinalizations?: ReadonlyMap<string, Promise<void>>;
   /**
    * Terminal identity, shared with the event fan-out. Persistence is a separate
    * call, so a stale terminal event must be blocked here as well: the caller
@@ -52,13 +55,16 @@ export function createEventPersistence({
   addActiveTurnUsage,
   logger,
   finishTurn,
+  turnFinalizations,
   isStaleTerminalEvent,
   finishApprovedExecution,
   emitAgentEvent,
 }: EventPersistenceDependencies): {
+  drainPendingPersistence: () => Promise<void>;
   subagentTagged: (message: UiMessage, envelope: AgentEventEnvelope) => UiMessage;
   persistAgentEvent: (envelope: AgentEventEnvelope) => UiMessage | undefined;
 } {
+  const { track, drain: drainPendingPersistence } = createPendingPersistence(turnFinalizations);
   const inflightSnapshots = new Map<string, UiMessage>();
   const recordCompactionDiagnostics = createCompactionDiagnostics(logger);
 function subagentTagged(message: UiMessage, envelope: AgentEventEnvelope): UiMessage {
@@ -166,7 +172,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       event.error.code,
       { turnId: envelope.turnId ?? "", terminalEventReceived: true },
     );
-    void turnFinalization
+    track(turnFinalization
       .then(() =>
         executionId
           ? finishApprovedExecution(executionId, "interrupted", event.error.code)
@@ -177,7 +183,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           sessionId: envelope.sessionId,
           data: String(error),
         });
-      });
+      }));
     return;
   }
   if (event.type === "agent_end") {
@@ -209,7 +215,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     // The finalizer's promise can reject — its body attempts the durable end and
     // its release handler no longer swallows a throwing body — so the chain is
     // observed even when no approved execution follows this turn.
-    void turnFinalization
+    track(turnFinalization
       .then(() =>
         executionId
           ? finishApprovedExecution(
@@ -224,11 +230,11 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           sessionId: envelope.sessionId,
           data: String(error),
         });
-      });
+      }));
     if (completionBlocked) return;
     // Persist the completed branch as the active regenerate revision when the
     // latest user turn carries revision metadata (ChatGPT-style history).
-    void (async () => {
+    track((async () => {
       try {
         if (!runtimeState.host) return;
         // The turn's final assistant message may still be in the outbox. Archive
@@ -266,7 +272,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           data: String(error),
         });
       }
-    })();
+    })());
     return;
   }
   if (event.type === "turn_end" && !envelope.parentToolCallId) {
@@ -279,14 +285,14 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     if (preceding) steeringReplies.add(preceding.id);
     for (const message of [preceding, event.message]) {
       if (!message) continue;
-      void persistenceOutbox.enqueue({
+      track(persistenceOutbox.enqueue({
         key: `message:${envelope.sessionId}:${message.id}`,
         sessionId: envelope.sessionId, message, turnId: envelope.turnId ?? turnId,
       }, () => runtimeState.host).catch((error) => {
         logger.app("persistence", "warn", "steering transcript enqueue failed", {
           sessionId: envelope.sessionId, data: String(error),
         });
-      });
+      }));
     }
   }
   if (event.type === "message_end" && event.message.role === "assistant") {
@@ -305,9 +311,13 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
         turnId: envelope.turnId ?? turnId,
         message: event.message,
       });
-      void inflightCheckpointer.flush(sessionId).finally(() => {
+      track(inflightCheckpointer.flush(sessionId).finally(() => {
         inflightCheckpointer.settleIf(sessionId, finalId);
-      });
+      }).catch((error: unknown) => {
+        logger.app("persistence", "warn", "final message checkpoint failed", {
+          sessionId, data: String(error),
+        });
+      }));
     }
     // Empty aborted bubbles are not useful transcript rows. Structured
     // provider failures remain durable assistant messages so their details
@@ -319,7 +329,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       !(event.message.thinking || "").trim();
     const reservedForSteering = steeringReplies.delete(event.message.id);
     if (failed && empty && !event.message.error && !reservedForSteering) return;
-    void persistenceOutbox
+    track(persistenceOutbox
       .enqueue(
         {
           key: `message:${envelope.sessionId}:${event.message.id}`,
@@ -334,12 +344,12 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           sessionId: envelope.sessionId,
           data: String(e),
         }),
-      );
+      ));
   }
   // Runtime settlement refreshes the original Task row through the existing
   // full-message event; persist it as well as updating the live renderer.
   if (event.type === "message_end" && event.message.role === "tool") {
-    void persistenceOutbox
+    track(persistenceOutbox
       .enqueue(
         {
           key: `message:${envelope.sessionId}:${event.message.id}`,
@@ -354,7 +364,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           sessionId: envelope.sessionId,
           data: String(error),
         }),
-      );
+      ));
   }
   if (event.type === "tool_end") {
     const key = activeToolCallKey(envelope.sessionId, event.toolCallId);
@@ -379,12 +389,12 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           })
           .then(() => undefined);
         approvedGoalCompletionWrites.set(executionId, write);
-        void write.catch((error: unknown) => {
+        track(write.catch((error: unknown) => {
           logger.app("persistence", "warn", "approved goal completion audit write failed", {
             sessionId: envelope.sessionId,
             data: { executionId, error: String(error) },
           });
-        });
+        }));
       }
       approvedGoalCompletions.add(executionId);
     }
@@ -413,7 +423,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
         : {}),
       ...(started?.agentName ? { agentName: started.agentName } : {}),
     };
-    void persistenceOutbox
+    track(persistenceOutbox
       .enqueue(
         {
           key: `message:${envelope.sessionId}:${event.toolCallId}`,
@@ -431,11 +441,11 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           toolCallId: (event as any).toolCallId,
           data: String(e),
         }),
-      );
+      ));
     return message;
   }
 }
-  return { subagentTagged, persistAgentEvent };
+  return { subagentTagged, persistAgentEvent, drainPendingPersistence };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
