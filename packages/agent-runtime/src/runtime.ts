@@ -2366,9 +2366,9 @@ export class DesktopAgentRuntime {
           // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
           // such tool, so the whole batch is silently lost as prose.
           nativeToolCallGuidance,
-          // Work panel browser preview (D100): workspace HTML files render
+          // Work panel browser preview (D100): session-local HTML files render
           // in the embedded browser with live reload on file changes.
-          `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
+          `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`demo/index.html\`) or the absolute path in this session's scratch directory to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
           // Shell dialect and scratch variable are selected by host-core.
           commandShellGuidance(this.commandShell, this.scratchDir),
           SHELL_INSTRUCTION_TARGET_GUIDANCE,
@@ -3278,7 +3278,7 @@ export class DesktopAgentRuntime {
     const describe = (toolName: string): string => {
       switch (toolName) {
         case "BrowserPreview":
-          return "Open a workspace HTML file in AsterDesk's built-in browser panel. `path` is workspace-relative (e.g. \"demo/index.html\"). The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
+          return "Open HTML from this session's workspace or scratch directory in AsterDesk's built-in browser panel. Use a workspace-relative path, an absolute path in this session's scratch directory, or a scratch-relative path when there is no workspace. The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
         case "Read":
           return "Read a window from an existing regular text file, never a directory. Returns totalLines, line-numbered content under [path#TAG], and the whole-file 4-hex tag for editing. `truncated` is true only when this window was cut short, not merely because the file continues.";
         case "ReadContext":
@@ -3368,7 +3368,7 @@ export class DesktopAgentRuntime {
         ),
       },
       BrowserPreview: {
-        path: pathParam("File to preview; workspace-relative."),
+        path: pathParam("File to preview in this session's workspace or scratch directory."),
         file_path: aliasParam("path"),
       },
       Glob: {

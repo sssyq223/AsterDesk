@@ -4380,6 +4380,20 @@ on the required platform, retain its status and identify validation still needed
 - **Status**: Unit-covered (`work-panel.test.mjs`, `packaging-footprint.test.mjs`);
   full UI scenario Draft
 
+#### UP-03: Session-local HTML preview and navigation failure
+
+- **Steps**: Preview project HTML; create a no-workspace session and generate HTML
+  under its own scratch; click its chat link and preview its relative path through
+  `BrowserPreview`. Inspect source through the file viewer. Request a missing
+  HTML file and another session scratch file. Exercise an authorized linked root
+  and a child directory link escaping all authorized roots. Switch sessions and
+  restore a saved tab. Finally fail a local HTTP navigation with external-open
+  intercepted rather than launching a real browser.
+- **Expected**: Authorized HTML renders with relative assets and live reload.
+  Missing, cross-session and escaped files fail without inferred HTTP navigation.
+  Restored tabs do not reuse stale authorization. Navigation failure does not
+  invoke external-open; explicit external-open remains supported.
+
 #### E2E-059: Embedded browser preview isolation and overlays
 
 - **Preconditions**: A local dev server is running; a URL or BrowserPreview artifact exists.

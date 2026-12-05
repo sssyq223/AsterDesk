@@ -1460,12 +1460,12 @@ Project drag/drop follows these patterns:
   searches the whole open project — its group's folders, primary first
   (ADR 0263) — and then opens where it resolved: a project file in the bundled
   `pi.file-manager` work-panel view (the host `file:` tab when that view is not
-  available), a session-scratch or attachment file in the host `file:` tab, and
-  a `.html`/`.htm` page of the project's primary folder in the side browser,
-  because the side browser is rooted at that folder. The address handed to
-  the work panel follows the folder that answered: a file of the primary folder
-  travels as a project-relative path, a file of a sibling folder of the same
-  project as an absolute one, exactly as a scratch or attachment file does. A
+  available), a non-HTML session-scratch file or an attachment in the host
+  `file:` tab, and an authorized `.html`/`.htm` page from any project folder or
+  the current session scratch directory in the side browser. HTML previews use
+  the resolved absolute path and fall back to source viewing if Browser is
+  unavailable. For source viewing, a primary-folder file travels as a project-
+  relative path; sibling-folder, scratch and attachment files use absolute paths. A
   chip whose reference matches nothing opens nothing and reports itself; the OS
   default application is no longer what this click does, though that action
   stays reachable from the file view's own context menu.
@@ -1741,6 +1741,15 @@ This does not prevent state changes — it makes them instant.
   pinned, visible transcript (a single `scrollTo`), because a frame requested
   from inside the callback lands after the current frame has already painted
   the grown content unpinned (D287).
+
+### Session-local HTML previews
+
+Chat HTML links inside an authorized project root or the current session scratch
+directory open in the embedded browser, including sessions without a workspace.
+Non-HTML files and attachments retain their existing viewer routing. Source
+inspection remains available through the file viewer. Chat links and browser tools
+share host-owned real-path validation; another session scratch directory is not
+authorized by a file reference.
 
 ## 11. Acceptance criteria
 

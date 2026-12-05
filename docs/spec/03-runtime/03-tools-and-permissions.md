@@ -84,6 +84,19 @@ workspace/scratch containment, timeout, and audit rules do not change when a
 tool is loaded. `ToolSearch` itself never executes a workspace operation and
 never bypasses host-core policy.
 
+### Local HTML preview authorization
+
+`BrowserPreview` and local browser navigation share host-owned authorization for
+the bound project roots and the current session scratch directory. A valid
+session scratch preview does not require a workspace. Roots and target files
+are canonicalized before containment checks: an authorized root may be a directory
+link, but child links must not escape all authorized roots. Unknown sessions do
+not gain scratch access. A missing or unauthorized local-file target fails without
+being inferred as HTTP. Ambiguous scheme-less HTML paths require an explicit
+HTTP(S) scheme when intended as web addresses. Navigation failures never launch the external browser;
+explicit external-open actions retain their existing behavior. Session changes
+and restored tabs revalidate authorization rather than inheriting old roots.
+
 ### Image viewing input contract
 
 `ViewImage` accepts only PNG (`.png`), JPEG (`.jpg` / `.jpeg`), WebP (`.webp`)

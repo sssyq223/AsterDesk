@@ -37,7 +37,8 @@ guest.
    network-interception methods are refused. No DevTools websocket is exposed.
 5. **Host `BrowserPreview` remains a thin facade** (Plan/subagent name
    stability). It errors if `pi.browser` is disabled; otherwise it loads the
-   workspace file into the guest when that session's chrome is visible and
+   authorized project or current-session scratch file into the guest when
+   that session's chrome is visible and
    reveals the plugin view. Plugin CDP stays Agent-only (`plugin_*`).
 6. **Automation is session-owned, not singleton.** The trusted tool invocation
    chooses the conversation's retained agent tab, independently of visible chrome.
@@ -100,6 +101,18 @@ superseded: the panel's launchable surfaces are plugin views.
   even with emulation, so that route stays prohibited. Production synthetic-click
   coverage uses real Host/Pane/CDP modules with protocol-edge stubs; real DOM
   synthetic-activation and packaged desktop acceptance remain separate gates.
+
+### Session-local HTML preview follow-up
+
+- Local preview authorization is shared by chat links and browser tools. The host
+  resolves the bound project roots and current-session scratch, including sessions
+  without a workspace, then validates canonical root and target paths. Unknown
+  sessions gain no scratch access. Authorized directory links remain supported;
+  child links cannot escape all authorized roots.
+- Missing local-file targets fail without inferred HTTP navigation. Navigation
+  failures never launch the system browser, including visible guests. Explicit
+  external-open controls remain unchanged.
+- Guest ownership, plugin authorization and public API remain unchanged.
 
 ## Alternatives considered
 
