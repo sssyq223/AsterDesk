@@ -18,6 +18,7 @@ function ipcHarness() {
   const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", id => ({
     electron: { shell: {} }, "node:fs": fs, "node:path": path, "@asterdesk/shared": shared,
     "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {},
+    "../services/session-memory-enrollment": load("../electron/main/services/session-memory-enrollment.ts", id => assert.fail(id)),
   })[id] ?? assert.fail(id));
   registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },

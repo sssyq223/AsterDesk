@@ -35,6 +35,7 @@ const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
   "../importers": {},
   "../services/session-collaboration": collaboration,
   "../services/session-search": { searchSessionsAcrossSources: async () => ({ hits: [], nextOffset: null }) },
+  "../services/session-memory-enrollment": load("../electron/main/services/session-memory-enrollment.ts", {}),
 });
 const summary = {
   sessionId: "worker-session-id",
