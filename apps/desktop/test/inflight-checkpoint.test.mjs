@@ -27,37 +27,41 @@ test("only assistant messages with visible text are checkpointable", () => {
   );
 });
 
-test("first snapshot is written immediately and a burst collapses to one trailing write", async () => {
+test("first snapshot is written immediately and a burst collapses to one trailing write", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const saved = [];
   const checkpointer = new InflightCheckpointer(async (checkpoint) => {
     saved.push(checkpoint.message.content);
   }, 30);
 
   checkpointer.observe({ sessionId: "s", turnId: "t", message: assistant("a", "h") });
-  await sleep(0);
-  assert.deepEqual(saved, ["h"]);
+  assert.deepEqual(saved, ["h"], "the first snapshot is written synchronously");
+  await checkpointer.flush("s");
 
   checkpointer.observe({ sessionId: "s", turnId: "t", message: assistant("a", "he") });
   checkpointer.observe({ sessionId: "s", turnId: "t", message: assistant("a", "hel") });
   checkpointer.observe({ sessionId: "s", turnId: "t", message: assistant("a", "hell") });
   assert.deepEqual(saved, ["h"], "throttled inside the interval");
 
-  await sleep(60);
-  assert.deepEqual(saved, ["h", "hell"], "newest snapshot wins the trailing write");
+  t.mock.timers.tick(29);
+  assert.deepEqual(saved, ["h"], "no trailing write before the interval boundary");
+  t.mock.timers.tick(1);
+  assert.deepEqual(saved, ["h", "hell"], "newest snapshot wins at the interval boundary");
   checkpointer.dispose();
 });
 
-test("settle drops the pending snapshot once the final row is on its way", async () => {
+test("settle drops the pending snapshot once the final row is on its way", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const saved = [];
   const checkpointer = new InflightCheckpointer(async (checkpoint) => {
     saved.push(checkpoint.message.content);
   }, 30);
 
   checkpointer.observe({ sessionId: "s", message: assistant("a", "h") });
-  await sleep(0);
+  await checkpointer.flush("s");
   checkpointer.observe({ sessionId: "s", message: assistant("a", "he") });
   checkpointer.settle("s");
-  await sleep(60);
+  t.mock.timers.tick(60);
   assert.deepEqual(saved, ["h"]);
   assert.deepEqual(checkpointer.pendingSessions(), []);
   checkpointer.dispose();
@@ -82,7 +86,8 @@ test("flushAll writes every pending session without waiting for the interval", a
   checkpointer.dispose();
 });
 
-test("a failing save does not wedge later checkpoints", async () => {
+test("a failing save does not wedge later checkpoints", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   let fail = true;
   const saved = [];
   const checkpointer = new InflightCheckpointer(async (checkpoint) => {
@@ -91,10 +96,12 @@ test("a failing save does not wedge later checkpoints", async () => {
   }, 10);
 
   checkpointer.observe({ sessionId: "s", message: assistant("a", "h") });
-  await sleep(0);
+  await checkpointer.flush("s");
   fail = false;
   checkpointer.observe({ sessionId: "s", message: assistant("a", "he") });
-  await sleep(40);
+  t.mock.timers.tick(9);
+  assert.deepEqual(saved, [], "retry remains throttled before the boundary");
+  t.mock.timers.tick(1);
   assert.deepEqual(saved, ["he"]);
   checkpointer.dispose();
 });
