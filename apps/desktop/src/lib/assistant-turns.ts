@@ -5,7 +5,6 @@ import type {
   UiMessage,
 } from "@asterdesk/shared";
 import { hostedSearchRounds } from "@asterdesk/shared";
-import { isDelegationStartTool } from "./tool-display";
 import { isDelegationActivityItem } from "@asterdesk/chat-ui/transcript";
 
 export type AssistantActivityItem =
@@ -104,7 +103,7 @@ function collectSubagentRuns(
   const latestCall = chainLatestCalls(messages);
   const runs = new Map<string, SubagentRun>();
   for (const message of messages) {
-    if (message.role !== "tool" || !isDelegationStartTool(message.toolName)) continue;
+    if (message.role !== "tool" || !isDelegationStartActivity({ kind: "tool", message })) continue;
     const key = latestCall(message.toolCallId || message.id);
     let run = runs.get(key);
     if (!run) { run = { items: [], tasks: [] }; runs.set(key, run); }
@@ -135,19 +134,18 @@ function collectSubagentRuns(
   return runs;
 }
 
-// Map each Task call to the last call of its chain (ADR 0279): a resumed
-// delegation is one delegate session continued by a later Task call, so the
-// chain's rows all belong on the latest card, where they read as one
-// continuing conversation rather than a card per call.
+// Every id issued on a chain resolves to its latest accepted call (ADR 0279).
+// A resume may name any earlier run, not just its immediate predecessor.
 function chainLatestCalls(
   messages: readonly UiMessage[],
 ): (toolCallId: string) => string {
-  const callByDelegationId = new Map<string, string>();
-  const childOf = new Map<string, string>();
+  type Chain = { latestCall: string };
+  const chainByDelegationId = new Map<string, Chain>();
+  const chainByCall = new Map<string, Chain>();
+  const childCalls = new Set(messages.flatMap(message =>
+    message.parentToolCallId ? [message.parentToolCallId] : []));
   for (const message of messages) {
-    if (message.role !== "tool" || !isDelegationStartTool(message.toolName)) {
-      continue;
-    }
+    if (message.role !== "tool" || !isDelegationStartActivity({ kind: "tool", message })) continue;
     const toolCallId = message.toolCallId;
     if (!toolCallId) continue;
     const result = message.toolResult;
@@ -159,35 +157,24 @@ function chainLatestCalls(
       details && typeof details === "object" && !Array.isArray(details)
         ? (details as { delegationId?: unknown }).delegationId
         : undefined;
-    if (typeof delegationId === "string" && delegationId) {
-      callByDelegationId.set(delegationId, toolCallId);
-    }
+    const accepted = typeof delegationId === "string" && Boolean(delegationId);
     const args = message.toolArgs;
     const resume =
       args && typeof args === "object" && !Array.isArray(args)
         ? (args as { resume?: unknown }).resume
         : undefined;
-    const prior =
-      typeof resume === "string" && resume.trim()
-        ? callByDelegationId.get(resume.trim())
-        : undefined;
-    if (prior) childOf.set(prior, toolCallId);
-  }
-  const latest = new Map<string, string>();
-  return (toolCallId: string): string => {
-    const cached = latest.get(toolCallId);
-    if (cached) return cached;
-    let current = toolCallId;
-    const seen = new Set<string>([current]);
-    for (;;) {
-      const next = childOf.get(current);
-      if (!next || seen.has(next)) break;
-      seen.add(next);
-      current = next;
+    // Arguments express intent, not acceptance. Keep the original conversation
+    // until a handle or the first child event confirms that this resume started.
+    const prior = (accepted || childCalls.has(toolCallId)) && typeof resume === "string"
+      ? chainByDelegationId.get(resume.trim()) : undefined;
+    const chain = prior ?? { latestCall: toolCallId };
+    chain.latestCall = toolCallId;
+    chainByCall.set(toolCallId, chain);
+    if (typeof delegationId === "string" && delegationId) {
+      chainByDelegationId.set(delegationId, chain);
     }
-    latest.set(toolCallId, current);
-    return current;
-  };
+  }
+  return toolCallId => chainByCall.get(toolCallId)?.latestCall ?? toolCallId;
 }
 
 /**

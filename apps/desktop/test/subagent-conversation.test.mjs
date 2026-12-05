@@ -3,7 +3,7 @@ import { register } from "node:module";
 import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { subagentTranscriptEntries, findSubagentConversation, subagentProcessStepCount } = await import("../src/lib/subagent-transcript.ts");
-const { subagentRunsEqual } = await import("../src/lib/assistant-turns.ts");
+const { buildTranscriptEntries, reuseTranscriptEntries, subagentRunsEqual } = await import("../src/lib/assistant-turns.ts");
 
 const message = (id, role, content, extra = {}) => ({ id, role, content,
   createdAt: "2026-11-13T06:00:00Z", status: "complete", ...extra });
@@ -14,6 +14,74 @@ const task = (id, brief, resume) => message(id, "tool", "started", {
 });
 const child = (id, call, text, extra = {}) => message(id, "assistant", text, {
   parentToolCallId: call, agentName: "explorer", ...extra,
+});
+
+const toolItems = entries => entries.flatMap(entry => entry.kind === "assistant-turn"
+  ? entry.parts.flatMap(part => part.kind === "activity" ? part.items.filter(item => item.kind === "tool") : []) : []);
+
+test("resuming through any earlier id retains every successful round on the latest card", () => {
+  const receipts = [task("one", "First brief"), task("two", "Second brief", "del-one"),
+    task("three", "Third brief", "del-one"), task("four", "Fourth brief", "del-two")];
+  const messages = receipts.flatMap((receipt, index) => [receipt,
+    message(`read-${index}`, "tool", "file contents", { toolName: "Read", parentToolCallId: receipt.toolCallId }),
+    child(`answer-${index}`, receipt.toolCallId, `Report ${index + 1}`)]);
+  for (const receipt of receipts) {
+    const selected = findSubagentConversation(messages, `del-${receipt.id}`);
+    assert.equal(selected.item.message.id, "four");
+    assert.deepEqual(selected.item.delegate.tasks.map(task => task.id), ["one", "two", "three", "four"]);
+    const entries = subagentTranscriptEntries(selected.item.delegate);
+    assert.deepEqual(entries.filter(entry => entry.kind === "message").map(entry => entry.message.content),
+      receipts.map(receipt => receipt.toolArgs.task));
+    assert.deepEqual(entries.filter(entry => entry.kind === "assistant-turn").flatMap(entry =>
+      entry.parts.filter(part => part.kind === "message").map(part => part.message.content)),
+    ["Report 1", "Report 2", "Report 3", "Report 4"]);
+    assert.equal(subagentProcessStepCount(selected.item.delegate, false, false), 4);
+  }
+});
+
+test("a rejected running resume leaves the original card and live conversation owning child history", () => {
+  const first = task("one", "Inspect the files");
+  const progress = child("progress", "one", "Still inspecting", { status: "streaming" });
+  const rejected = { ...task("rejected", "Continue", "del-one"), toolStatus: "error", isError: true,
+    content: "Delegation del-one is still running; call TaskWait first", toolResult: { isError: true } };
+  const messages = [first, progress, rejected];
+  const rows = toolItems(buildTranscriptEntries(messages).entries);
+  assert.equal(rows.find(row => row.message.id === "rejected").delegate, undefined);
+  const selected = findSubagentConversation(messages, "del-one");
+  assert.equal(selected.item.message.id, "one");
+  assert.deepEqual(selected.item.delegate.items.map(item => item.message.id), ["progress"]);
+  assert.deepEqual(selected.item.delegate.tasks.map(task => task.id), ["one"]);
+  const resumed = [...messages, task("two", "Continue after waiting", "del-one"), child("answer", "two", "Done")];
+  assert.deepEqual(findSubagentConversation(resumed, "del-one").item.delegate.tasks.map(task => task.id), ["one", "two"]);
+});
+
+test("a pending resume joins history only after acceptance or its first live child row", () => {
+  const first = task("one", "First brief");
+  const pending = { ...task("two", "Next brief", "del-one"), toolResult: undefined,
+    toolStatus: "running", status: "streaming" };
+  const messages = [first, child("answer", "one", "Earlier report"), pending];
+  assert.equal(findSubagentConversation(messages, "del-one").item.message.id, "one");
+  const streamed = [...messages, child("live", "two", "Continuing", { status: "streaming" })];
+  const selected = findSubagentConversation(streamed, "del-one");
+  assert.equal(selected.item.message.id, "two");
+  assert.deepEqual(selected.item.delegate.tasks.map(task => task.id), ["one", "two"]);
+  assert.deepEqual(selected.item.delegate.items.map(item => item.message.content), ["Earlier report", "Continuing"]);
+});
+
+test("live child updates invalidate reused cards while the parent Task receipt stays unchanged", () => {
+  const receipt = task("one", "Inspect");
+  const initial = buildTranscriptEntries([receipt]).entries;
+  const streamed = child("live", "one", "Checking", { thinking: "Read the file", status: "streaming" });
+  const update = messages => reuseTranscriptEntries(initial, buildTranscriptEntries(messages).entries);
+  const first = update([receipt, streamed]);
+  const firstRun = toolItems(first)[0].delegate;
+  assert.equal(toolItems(first)[0].message, receipt);
+  assert.equal(firstRun.items.at(-1).message.content, "Checking");
+  const nextMessage = { ...streamed, content: "Checking the second file" };
+  const next = reuseTranscriptEntries(first, buildTranscriptEntries([receipt, nextMessage]).entries);
+  assert.notEqual(toolItems(next)[0], toolItems(first)[0]);
+  assert.equal(toolItems(next)[0].delegate.items.at(-1).message.content, "Checking the second file");
+  assert.equal(firstRun.items.at(-1).message.content, "Checking", "earlier stream snapshots stay immutable");
 });
 
 test("both resume entries open one conversation with each brief before its own replies", () => {

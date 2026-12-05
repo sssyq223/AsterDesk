@@ -33,6 +33,9 @@ import {ToolRow} from ${modulePath(join(root, 'src/features/chat/transcript/Tool
 import {useAppStore} from ${modulePath(join(root, 'src/stores/app-store.ts'))};
 import {api} from ${modulePath(join(root, 'src/lib/api.ts'))};
 import {zhCN} from ${modulePath(join(root, '../../packages/i18n/src/locales/zh-CN/index.ts'))};
+import {SubagentPanel} from ${modulePath(join(root, 'src/components/workpanel/SubagentPanel.tsx'))};
+import {buildTranscriptEntries,reuseTranscriptEntries} from ${modulePath(join(root, 'src/lib/assistant-turns.ts'))};
+import {isDelegationActivityItem} from ${modulePath(join(root, 'src/lib/subagent-topology.ts'))};
 ` + String.raw`
 const checks=[],samples=[];
 const check=(ok,message)=>{if(!ok)throw Error(message);checks.push(message)};
@@ -222,6 +225,96 @@ window.resultPromise=(async()=>{
  render([progress,...tools,answer]);await frame();await frame();
  document.documentElement.dataset.theme='light';
  if(header().getAttribute('aria-expanded')==='true')toggle();
+ // Enter through real Task cards and the store event reducer, keeping the dock mounted.
+ const sessionId='delegate-panel-fixture';
+ const receipt=id=>useAppStore.getState().messages.find(message=>message.toolCallId===id);
+ let previousEntries;
+ function LiveCards(){
+  const messages=useAppStore(state=>state.messages);
+  previousEntries=reuseTranscriptEntries(previousEntries,buildTranscriptEntries(messages).entries);
+  return previousEntries.flatMap(entry=>entry.kind==='assistant-turn'?entry.parts.flatMap(part=>
+   part.kind==='activity'?part.items.filter(item=>item.kind==='tool').map(item=><ToolRow key={item.message.id}
+    message={item.message} delegate={item.delegate} variant={isDelegationActivityItem(item)?'topology':'default'}/>):[]):[]);
+ }
+ function LivePanel(){
+  const selection=useAppStore(state=>state.subagentPanel);
+  return selection?<SubagentPanel selection={selection}/>:null;
+ }
+ flushSync(()=>{
+  useAppStore.setState({activeSessionId:sessionId,messages:[],subagentPanel:null,transcriptViews:{},
+   runningSessions:{[sessionId]:true},latestTurnResults:{}});
+  root.render(<I18nextProvider i18n={i18n}><LivePanel/></I18nextProvider>);
+  cardRoot.render(<I18nextProvider i18n={i18n}><LiveCards/></I18nextProvider>);
+ });
+ let tick=Date.now();
+ const emit=async(event,parentToolCallId)=>{
+  flushSync(()=>useAppStore.getState().handleAgentEvent({sessionId,turnId:'delegate-fixture-turn',ts:++tick,event,
+   ...(parentToolCallId?{parentToolCallId,agentName:'explorer'}:{})}));
+  await frame();await frame();
+ };
+ const startTask=async(id,task,resume)=>{
+  await emit({type:'tool_start',toolCallId:id,toolName:'Task',args:{agent:'explorer',task,...(resume?{resume}:{})}});
+  await emit({type:'tool_end',toolCallId:id,result:{details:{delegationId:'del-'+id,status:'running'}},isError:false});
+ };
+ const settleTask=async id=>{
+  const message=receipt(id);
+  await emit({type:'message_end',message:{...message,toolResult:{details:{delegationId:'del-'+id,status:'completed'}}}});
+ };
+ const childMessage=(id,call,content,status='streaming')=>({id,role:'assistant',content,status,
+  createdAt:new Date(tick).toISOString(),parentToolCallId:call,agentName:'explorer'});
+ const readStep=async(call,id)=>{
+  await emit({type:'tool_start',toolCallId:id,toolName:'Read',args:{path:'fixture.ts'}},call);
+  await emit({type:'tool_end',toolCallId:id,result:'fixture contents',isError:false},call);
+ };
+ const panelText=()=>document.querySelector('[data-testid="subagent-panel"]').innerText;
+ const latestCard=()=>[...document.querySelectorAll('#card .subagent-topology-node')].at(-1);
+ await startTask('first','First delegated brief');
+ flushSync(()=>document.querySelector('#card .subagent-topology-node-header').click());await frame();await frame();
+ check(panelText().includes('First delegated brief'),'clicking the real Task card opens its brief');
+ const liveMessage=childMessage('live-child','first','Checking first child');
+ await emit({type:'message_start',message:liveMessage},'first');
+ await readStep('first','first-read');
+ await emit({type:'message_update',message:{...liveMessage,content:'Checking first child and streaming'},deltaText:' and streaming'},'first');
+ check(panelText().includes('Checking first child and streaming'),'mounted panel follows message updates without reopening');
+ check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='2 个步骤','live card counts child progress and its tool');
+ await emit({type:'tool_start',toolCallId:'rejected-resume',toolName:'Task',args:{agent:'explorer',task:'Rejected brief',resume:'del-first'}});
+ check(panelText().includes('Checking first child and streaming'),'pending resume does not detach the live panel history');
+ await emit({type:'tool_end',toolCallId:'rejected-resume',result:{isError:true,content:[{type:'text',text:'Delegation is still running; call TaskWait first'}]},isError:true});
+ check(panelText().includes('Checking first child and streaming'),'rejected running resume keeps original live child history');
+ const failedRow=document.querySelector('#card .tool-row:not(.subagent-topology-node)');
+ flushSync(()=>failedRow.querySelector('button').click());await frame();
+ check(!failedRow.querySelector('.subagent-run'),'failed parent row never borrows a child conversation');
+ const afterRefusal={...liveMessage,content:'Checking first child and streaming after refusal'};
+ await emit({type:'message_update',message:afterRefusal,deltaText:' after refusal'},'first');
+ check(panelText().includes(afterRefusal.content),'child keeps streaming into the same panel after rejected resume');
+ await emit({type:'message_end',message:{...afterRefusal,status:'complete'}},'first');
+ await emit({type:'message_end',message:childMessage('first-final','first','First final report','complete')},'first');
+ await settleTask('first');
+ await startTask('second','Second delegated brief','del-first');
+ check(panelText().includes('First final report')&&panelText().includes('Second delegated brief'),
+  'accepted resume keeps settled history before its first new child event');
+ check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='2 个步骤',
+  'accepted resume retains old steps before new work starts');
+ await readStep('second','second-read');
+ const secondMessage=childMessage('second-child','second','Second final report','complete');
+ await emit({type:'message_end',message:secondMessage},'second');
+ await settleTask('second');
+ await startTask('third','Third delegated brief','del-first');
+ await readStep('third','third-read');
+ const thirdMessage=childMessage('third-child','third','Third live report');
+ await emit({type:'message_start',message:thirdMessage},'third');
+ const positions=['First delegated brief','First final report','Second delegated brief','Second final report','Third delegated brief','Third live report']
+  .map(text=>panelText().indexOf(text));
+ check(positions.every((position,index)=>position>=0&&(!index||position>positions[index-1])),
+  'older-id resume preserves ordered briefs, processes and reports in the open panel');
+ check(document.querySelectorAll('[data-testid="subagent-panel"] .message-row.user').length===3,'rejected brief never becomes a conversation turn');
+ check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='4 个步骤','latest card retains process counts from all successful rounds');
+ const panel=document.querySelector('[data-testid="subagent-panel"]');
+ const oldSecondCard=document.querySelectorAll('#card .subagent-topology-node-header')[1];
+ flushSync(()=>oldSecondCard.click());await frame();await frame();
+ check(document.querySelector('[data-testid="subagent-panel"]')===panel&&panelText().includes('Third live report'),
+  'clicking an older resume card keeps the same latest mounted conversation');
+ flushSync(()=>{root.unmount();cardRoot.unmount()});
  return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples}));
 `);
