@@ -621,6 +621,10 @@ Plan 委派只获得内置读取和搜索工具，强制继承会话权限，不
 `max_tokens` / `max_completion_tokens` / `max_output_tokens` 都会带上它；它只约束该
 委托自身的响应 —— 会话自己的请求仍沿用模型绑定。超过天花板的值属于笔误，会被钳制
 而不会转发给 provider。
+如果 provider 以 `stopReason: "length"` 结束委托的响应，该委托以 `failed` 结算，
+`error.code` 为 `SUBAGENT_OUTPUT_TRUNCATED`。报告先说明触及输出上限的原因，再在
+现有报告长度限制内保留已生成的正文。`TaskWait` 和自动回传都会把这份报告交给父级；
+触及输出上限不会触发自动重试，也不会引入 `truncated` 状态。
 内置的 `explorer` 声明 `Read`、
 `Glob`、`Grep` 和 `Bash`，而 `code-reviewer` 保持只读；`fixer` 与 `ui-designer`
 会在工作区内写入，`ui-designer` 另外声明 `BrowserPreview`，以便在报告前检查渲染结果。

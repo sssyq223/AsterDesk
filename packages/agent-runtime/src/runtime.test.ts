@@ -32,11 +32,11 @@ import {
 import { getGlobalDispatcher } from "undici";
 import { describeProviderFetchFailure } from "./provider-transport-recovery.js";
 /**
- * The delegate loop itself is covered in `subagent.test.ts`; here only the
- * `Task` wiring around it is under test, so `SubagentRun` is replaced by a
- * recorder. Every other export stays real.
+ * Most `Task` wiring tests replace `SubagentRun` with a recorder. Provider
+ * integration tests opt in to the real delegate loop. Other exports stay real.
  */
 const subagentRuns = vi.hoisted(() => ({
+  useReal: false,
   calls: [] as any[],
   result: undefined as any,
   /** When true, run() waits for resolveRun() so tests control settlement. */
@@ -51,12 +51,18 @@ vi.mock("./subagent.js", async (importOriginal) => {
     ...actual,
     SubagentRun: class {
       private signal?: AbortSignal;
-      constructor(options: unknown) {
+      private delegate?: InstanceType<typeof actual.SubagentRun>;
+      constructor(options: ConstructorParameters<typeof actual.SubagentRun>[0]) {
+        if (subagentRuns.useReal) {
+          this.delegate = new actual.SubagentRun(options);
+          return;
+        }
         subagentRuns.calls.push(options);
         // Per-instance: concurrent delegates must abort on their own signal.
-        this.signal = (options as { signal?: AbortSignal }).signal;
+        this.signal = options.signal;
       }
       run() {
+        if (this.delegate) return this.delegate.run();
         if (subagentRuns.deferred) {
           return new Promise((resolve) => {
             const instance = { resolve, settled: false };
@@ -8989,6 +8995,105 @@ describe("DesktopAgentRuntime subagents", () => {
       subagentRuns.deferred = false;
       await runtime.abort();
       await runtime.dispose();
+    }
+  });
+
+  it.each([
+    { kind: "explicit", withToolCall: false },
+    { kind: "implicit", withToolCall: false },
+    { kind: "explicit", withToolCall: true },
+    { kind: "implicit", withToolCall: true },
+  ] as const)("delivers a subagent's model output limit and partial report through $kind waiting (tool call: $withToolCall)", async ({ kind, withToolCall }) => {
+    const partial = "Found the first matching file; the remaining matches are";
+    const message = "The subagent reached the model output limit before finishing. The partial report is preserved below.";
+    const fixture = { ...provider, baseUrl: "https://fixture.invalid/v1", apiStyle: "openai-chat" as const };
+    const delegateProvider = { ...fixture, id: "remote", modelId: "remote-model" };
+    const onEvent = vi.fn<(envelope: AgentEventEnvelope) => void>();
+    const call = vi.fn(async (method: string, _args: unknown) =>
+      method === "tools.execute" ? { ok: true, content: "Read completed." } : undefined,
+    );
+    const runtime = createRuntime({
+      provider: fixture, subagents: [pinned], host: { call },
+      subagentProviders: { "remote/remote-model": delegateProvider },
+      onEvent: (envelope) => onEvent(envelope as AgentEventEnvelope),
+    });
+    let releaseChild!: () => void;
+    const childResponseReady = new Promise<void>((resolve) => { releaseChild = resolve; });
+    type WireRequest = {
+      model: string;
+      messages: Array<{ role: string; content: string | Array<{ text?: string }>; tool_call_id?: string }>;
+    };
+    const parentRequests: WireRequest[] = [];
+    const childRequests: WireRequest[] = [];
+    const toolCall = (id: string, name: string, args: object) => ({
+      tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }],
+    });
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as WireRequest;
+      const isChild = request.model === delegateProvider.modelId;
+      (isChild ? childRequests : parentRequests).push(request);
+      const childFirstReply = isChild && childRequests.length === 1;
+      if (childFirstReply) await childResponseReady;
+      const tool = isChild
+        ? childFirstReply && withToolCall ? toolCall("limit-read", "Read", { path: "match.txt" }) : undefined
+        : parentRequests.length === 1 ? toolCall("limit-task", "Task", { agent: "reviewer", task: "Find the matching files." })
+        : parentRequests.length === 2 && kind === "explicit" ? toolCall("limit-wait", "TaskWait", {})
+        : undefined;
+      const delta = childFirstReply ? { content: partial } : tool ?? { content: "Integrated available evidence." };
+      const chunks = [
+        { delta: { role: "assistant", ...delta }, finish_reason: null },
+        ...(childFirstReply && tool ? [{ delta: tool, finish_reason: null }] : []),
+        { delta: {}, finish_reason: childFirstReply ? "length" : tool ? "tool_calls" : "stop" },
+      ].map((choice) => `data: ${JSON.stringify({
+        id: "fixture", model: request.model, choices: [{ index: 0, ...choice }],
+      })}\n\n`);
+      return new Response(chunks.join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    });
+    subagentRuns.useReal = true;
+    try {
+      const run = runtime.prompt("Delegate a search for matching files.", "limit-user", "limit-events");
+      await vi.waitFor(() => expect(runtime.getStatus().activity?.phase).toBe("waiting-subagents"));
+      releaseChild();
+      await run;
+
+      expect(call).not.toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName: "Read" }));
+      expect(childRequests).toHaveLength(1); // No second model round after a length stop.
+      expect(parentRequests).toHaveLength(3); // No duplicate delivery after TaskWait.
+      const delivered = parentRequests[2].messages.at(-1);
+      expect(delivered).toMatchObject(kind === "explicit"
+        ? { role: "tool", tool_call_id: "limit-wait" }
+        : { role: "user" });
+      const content = delivered?.content;
+      const text = typeof content === "string" ? content : content?.map((part) => part.text).join("\n");
+      expect(text).toContain("— failed");
+      expect(text).toContain(message);
+      expect(text?.split(message, 2)[1]).toContain(partial);
+      const events = onEvent.mock.calls.map(([envelope]) => envelope);
+      const childEvents = events.filter(({ parentToolCallId }) => parentToolCallId === "limit-task");
+      const assistantStarts = childEvents.flatMap(({ event }) =>
+        event.type === "message_start" && event.message.role === "assistant" ? [event.message] : [],
+      );
+      const assistantEnds = childEvents.flatMap(({ event }) =>
+        event.type === "message_end" && event.message.role === "assistant" ? [event.message] : [],
+      );
+      expect(assistantStarts).toHaveLength(1);
+      expect(assistantEnds).toEqual([expect.objectContaining({ id: assistantStarts[0].id, content: partial })]);
+      expect(assistantEnds[0].status).not.toBe("aborted");
+
+      const settlement = events.map(({ event }) => event).find((event) =>
+        event.type === "message_end" && event.message.id === "limit-task",
+      );
+      expect(settlement).toMatchObject({ message: { toolResult: { details: {
+        status: "failed", turns: 1, error: { code: "SUBAGENT_OUTPUT_TRUNCATED", message },
+      } } } });
+    } finally {
+      releaseChild();
+      try {
+        await runtime.dispose();
+      } finally {
+        subagentRuns.useReal = false;
+        fetch.mockRestore();
+      }
     }
   });
 

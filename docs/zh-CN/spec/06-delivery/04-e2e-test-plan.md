@@ -6493,6 +6493,10 @@ IPC 请求无法关闭。
   9. 提示一轮，启动一个委托，让 `TaskWait` 超时使节点仍显示 running，再调用
      `TaskStop`；确认拓扑节点和 `TaskStop` 行都读作 `stopped` 而不是
      `running`。结束本轮并重新加载会话；确认卡片不再标为工作中，也不再持续计时。
+  10. 用测试 provider 返回部分报告，并以 `length` 结束委托响应。分别让父级调用
+      `TaskWait` 或结束自身响应以自动等待。两种情况下，委托均以 `failed` 结算，
+      错误码为 `SUBAGENT_OUTPUT_TRUNCATED`；发给父模型的下一次请求包含输出上限说明，
+      其后是部分报告。子任务不重试，自动回传不重复发送 `TaskWait` 已交付的报告。
 - **预期**：`Task` 立即带着 `delegationId` 返回，父级继续工作；`TaskWait`
   带着每个委托的报告与状态收敛；`TaskList`/`TaskStop` 驱动生命周期；`TaskStop`
   的结果和已结束的一轮都不会留下实时的“子智能体工作中”卡片；内置 `fixer`

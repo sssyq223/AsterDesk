@@ -920,6 +920,12 @@ so the adapter's derived `max_tokens` / `max_completion_tokens` /
 `max_output_tokens` carry it, and it binds that delegate's own responses only —
 the session's requests keep the model binding. A value past the ceiling is a
 typo and is clamped rather than forwarded to the provider.
+If a provider ends the delegate's response with `stopReason: "length"`, the
+run settles as `failed` with `error.code: "SUBAGENT_OUTPUT_TRUNCATED"`. The
+report starts with the output-limit explanation and retains any partial report
+text after it, subject to the existing report bounds. Both `TaskWait` and
+automatic feedback deliver that report to the parent; reaching the output
+limit does not trigger an automatic retry or introduce a `truncated` status.
 The built-in `explorer` declares `Read`,
 `Glob`, `Grep`, and `Bash`, while `code-reviewer` remains read-only;
 `fixer` and `ui-designer` can implement scoped workspace changes and use the

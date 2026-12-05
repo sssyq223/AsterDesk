@@ -10892,6 +10892,14 @@ This test plan spec is accepted when:
       node and the `TaskStop` row both read `stopped` (not `running`). End the
       turn and reload the session; confirm the card is not labelled working
       and does not keep ticking elapsed.
+  11. Use a fixture provider to return partial report text and finish the
+      delegate response with `length`. Run once with the parent calling
+      `TaskWait` and once with it ending its own response to wait implicitly.
+      In both cases the delegation settles as `failed` with
+      `SUBAGENT_OUTPUT_TRUNCATED`, and the next parent model request receives
+      the output-limit explanation followed by the partial report. The child
+      is not retried, and automatic feedback does not duplicate `TaskWait`'s
+      delivery.
 - **Expected**: `Task` returns immediately with a `delegationId` and the parent
   keeps working; `TaskWait` converges with per-delegation reports and statuses;
   `TaskList`/`TaskStop` drive the lifecycle; a `TaskStop` result and a finished
