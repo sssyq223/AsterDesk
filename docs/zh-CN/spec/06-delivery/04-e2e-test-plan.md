@@ -580,6 +580,16 @@ Executable-tree equivalence evidence, if reusing results:
 - **里程碑**：M2
 - **状态**：草案
 
+#### E2E-SESSION-outbox-atomic-empty-snapshot
+
+- **先决条件**：测试专用数据目录中有一条已持久化的待追加消息；不使用正在运行的桌面实例或用户配置目录。
+- **步骤**：1) 在子进程中排空队列，并中断空快照写入。2) 确认先前已提交的字节保持不变。3) 新建 outbox 实例并重放追加，确认提交文件为 `[]`。4) 注入重命名失败，确认调用拒绝且先前提交的字节保留；移除故障后追加新消息并成功排空。5) 通过删除最后一个排队会话重复这些故障；无故障时删除最后一条记录并重新打开，不得重放任何追加。
+- **预期**：空快照和非空快照使用同一原子替换路径。未完成的临时文件不会替换恢复数据；持久化错误可观测，且不会使串行写入链永久失效。
+- **链接规格**：`03-runtime/04-data-storage.md`、ADR 0041
+- **验收**：F（持久化）
+- **里程碑**：M2
+- **状态**：`apps/desktop/test/persistence-outbox-atomic-clear.test.mjs` 提供自动化子进程/文件系统覆盖；现有会话删除与重放规则仍由 `persistence-outbox.test.mjs` 覆盖。打包桌面端的手工冒烟测试仍是独立的候选验收门禁。
+
 #### E2E-SESSION-outbox-duplicate-id-does-not-drop-history
 
 - **先决条件**：两个会话的工具行把同一个 `toolCallId` 当作 `messages.id`（例如 `call_421522`）。第一个会话已经持久化该 id。第二个会话随后又跑了若干回合，助手/工具行排在这条碰撞追加之后。
@@ -5187,6 +5197,7 @@ IPC 请求无法关闭。
 | E——工具和权限 | E2E-008a、E2E-014、E2E-015、E2E-016、E2E-017、E2E-018、E2E-019、E2E-024I、E2E-024K、E2E-040、E2E-049、E2E-074、E2E-093、E2E-097、 E2E-099、E2E-100、E2E-101、E2E-102、E2E-103、E2E-105、E2E-106、E2E-107、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、 E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-145、E2E-147、E2E-PLUGIN-imported-pi-package-skills、E2E-166 |
 | F——坚持 | E2E-020、E2E-021、E2E-036、E2E-037、E2E-038、E2E-040、E2E-042、E2E-047、E2E-048、E2E-051、E2E-054、E2E-056、E2E-061、E2E-062、 E2E-064、E2E-066、E2E-068、E2E-071、E2E-072、E2E-073、E2E-082、E2E-084、E2E-096、E2E-098、E2E-102、E2E-102b、E2E-103、E2E-代理-001、 E2E-061a、E2E-073a、E2E-104、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-112、E2E-118、E2E-119、E2E-120、E2E-121、E2E-123、E2E-142、E2E-146、E2E-148、E2E-151、E2E-171、E2E-005J |
 | F——持久化（项目排序） | E2E-253 |
+| F — 持久化（原子清空 outbox） | E2E-SESSION-outbox-atomic-empty-snapshot |
 | G——插件 | E2E-022、E2E-022A、E2E-022B、E2E-022C、E2E-023、E2E-024、E2E-024B、E2E-024C、E2E-024D、E2E-024AA、E2E-024E、E2E-024W、E2E-024F、E2E-024G、E2E-024H、 E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M、E2E-024N、E2E-024O、E2E-024P、E2E-025、E2E-026、E2E-105、E2E-117、E2E-120、E2E-122、E2E-123、E2E-148、E2E-153、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-imported-pi-package-wrapper、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-global-shortcut-owns-only-its-own-command、E2E-PLUGIN-permission-gate-for-real-time-capabilities、E2E-PLUGIN-background-audio-and-realtime-connection |
 | H——诊断 | E2E-027、E2E-031、E2E-034、E2E-042、E2E-096、E2E-098、E2E-104、E2E-107、E2E-108、E2E-109、E2E-110、E2E-113、E2E-115、E2E-116、 E2E-118、E2E-121、E2E-146、E2E-194、E2E-195 |
 | 安全性 | E2E-028、E2E-029、E2E-030、E2E-024J、E2E-024K、E2E-024M、E2E-049、E2E-068、E2E-086、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、 E2E-110、E2E-112、E2E-113、E2E-115、E2E-116、E2E-117、E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-151、E2E-153 |
