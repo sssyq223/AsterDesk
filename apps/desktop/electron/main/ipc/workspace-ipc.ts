@@ -53,6 +53,7 @@ import type { AgentSidecar } from "../agent-sidecar";
 import { GitProjectWatcher } from "../git-watch";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
+import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ClipboardHistory } from "../clipboard-history";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { IpcRegistrar } from "./types";
@@ -87,6 +88,7 @@ export type WorkspaceIpcDependencies = {
   plugins: PluginRuntime;
   browserHost: BrowserHost;
   clipboardHistory: ClipboardHistory;
+  persistenceOutbox: Pick<PersistenceOutbox, "assertRecoveryReady">;
   logger: Pick<Logger, "app">;
   recordPastedClipboardFiles: (files: ComposerPasteFile[]) => void;
   currentWorkspacePath: () => string | null;
@@ -105,6 +107,7 @@ export function registerWorkspaceIpc({
   plugins,
   browserHost,
   clipboardHistory,
+  persistenceOutbox,
   logger,
   recordPastedClipboardFiles,
   currentWorkspacePath,
@@ -493,6 +496,9 @@ export function registerWorkspaceIpc({
     // Deletion only touches host records, so a project whose folder was moved
     // or deleted on disk stays deletable: deliberately no existence check.
     const projectPath = resolve(requestedPath);
+    // Project removal deletes its sessions too. Unknown recovery rows must not
+    // resurrect them after this destructive operation.
+    await persistenceOutbox.assertRecoveryReady();
     const result = (await host.call("projects.remove", {
       path: projectPath,
     })) as { removed?: boolean; sessionsRemoved?: number };

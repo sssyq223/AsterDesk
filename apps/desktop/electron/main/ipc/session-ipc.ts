@@ -398,6 +398,9 @@ export function registerSessionIpc({
     const timings: Record<string, number> = {};
     const finishStage = () => { const now = performance.now(); timings[`${stage}Ms`] = now - checkpoint; checkpoint = now; };
     try {
+      // An unread or unpreserved outbox may replay this session on restart.
+      // Refuse before host deletion; admission never flushes pending rows.
+      await persistenceOutbox.assertRecoveryReady();
       const res = await host.call("session.delete", { id });
       finishStage(); stage = "browser";
       releaseBrowserSession?.(id);

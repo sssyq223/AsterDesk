@@ -61,10 +61,10 @@ test('IPC deletion records each stage and retains cleanup ordering',async()=>{
  compile('../electron/main/ipc/session-ipc.ts',{'@asterdesk/shared':shared}).registerSessionIpc({
   registrar:{handle:(name,fn)=>handlers.set(name,fn)},getHost:()=>({call:async()=>{calls.push('host');return hostGate.promise}}),
   getSidecar:()=>({clearProjectInstructionRoot(){},clearVendorAuthBindings(){},call:async()=>{calls.push('runtime');return runtimeGate.promise}}),
-  dataDir:'unused',activeTurns:new Map(),sessionProjects:new Map(),persistenceOutbox:{dropSession:async()=>calls.push('outbox')},
+  dataDir:'unused',activeTurns:new Map(),sessionProjects:new Map(),persistenceOutbox:{assertRecoveryReady:async()=>{},dropSession:async()=>calls.push('outbox')},
   releaseBrowserSession:()=>calls.push('browser'),logger:{app:(category,level,message,data)=>logs.push({message,data})},
  });
- const promise=handlers.get(shared.IPC.invoke.sessionDelete)('s');assert.deepEqual(calls,['host']);
+ const promise=handlers.get(shared.IPC.invoke.sessionDelete)('s');await new Promise(setImmediate);assert.deepEqual(calls,['host']);
  hostGate.resolve({ok:true});await new Promise(setImmediate);assert.deepEqual(calls,['host','browser','outbox','runtime']);
  runtimeGate.resolve({ok:true});assert.deepEqual(await promise,{ok:true});
  const timing=logs.find(x=>x.message==='session delete timing').data.data;

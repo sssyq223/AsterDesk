@@ -5,7 +5,7 @@ import type { BrowserPane } from "../browser-view";
 import type { HostProcess } from "../host-process";
 import type { InflightCheckpointer } from "@asterdesk/host-runtime";
 import type { Logger } from "../logger";
-import type { PersistenceOutbox } from "../persistence-outbox";
+import { PersistenceOutboxRecoveryError, type PersistenceOutbox } from "../persistence-outbox";
 import type { PluginPanelHost } from "../plugin-panel-host";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
@@ -150,14 +150,23 @@ export function registerShutdownHandlers({
       // aborted final rows can reach the transcript while host-core is alive;
       // whatever does not make it in time is covered by the last checkpoint
       // (D299). Bounded: a quit must not hang on an unresponsive provider.
-      await settleRunningTurnsForQuit({
-        activeTurns,
-        getHost,
-        getSidecar,
-        inflightCheckpointer,
-        persistenceOutbox,
-        logger,
-      });
+      try {
+        await settleRunningTurnsForQuit({
+          activeTurns,
+          getHost,
+          getSidecar,
+          inflightCheckpointer,
+          persistenceOutbox,
+          logger,
+        });
+      } catch (error) {
+        // Recovery refusal preserves the file; it must not strand resources
+        // after quit. Other settlement failures keep their existing semantics.
+        if (!(error instanceof PersistenceOutboxRecoveryError)) throw error;
+        logger.app("persistence", "error", "outbox recovery blocked during shutdown", {
+          data: { error: String(error), running: activeTurns.size, pendingAppends: persistenceOutbox.size() },
+        });
+      }
       await lanRemoteShutdown;
       await relayRemoteShutdown;
       const hostShutdown = getHost()?.dispose();

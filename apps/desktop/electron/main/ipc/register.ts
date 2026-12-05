@@ -347,6 +347,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     plugins,
     browserHost,
     clipboardHistory,
+    persistenceOutbox,
     logger,
     recordPastedClipboardFiles,
     currentWorkspacePath,
