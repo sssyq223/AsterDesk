@@ -1713,6 +1713,31 @@ storage but compose into one assistant turn until the next user message.
 
 Single message render — either user (plaintext) or assistant (markdown streaming).
 
+#### Single-content render budget (UP-08)
+
+- Before Markdown currency/citation/math normalization or parsing, check the
+  original source length. Above 128 Ki UTF-16 code units, use a plain-text pager.
+  This is display protection, not truncation or model-context compaction.
+- During streaming, retain settled Markdown blocks and stop reparsing a tail
+  above 32 Ki code units. Page that tail as plain text, including an unfinished
+  code fence or giant single line. A protected tail stays plain on completion
+  so a reader is not moved by a late parser/layout transition.
+- Tool code/output blocks above 32 Ki code units use the same pager before
+  highlighting. Each displayed page contains at most 32 Ki code units; adjacent
+  pages reconstruct the original text exactly, without splitting surrogate pairs.
+- Previous/Next controls are localized. Streaming follows the latest page until
+  explicit page/search navigation; appends and completion preserve reader control.
+  While streaming, Latest appears after explicit navigation and resumes latest-page
+  following, even when the reader manually reached the current last page.
+  Replacing the source in the same mounted component resets its reading position.
+- The complete original remains the copy/save/search source. Page source offsets
+  refer to that original; in-app search reveals the hit's page, including a hit
+  spanning an ordinary page boundary. Browser find and native text selection see
+  only the mounted page. Normal Markdown, incremental animation, links, and source
+  mappings below these budgets retain their existing behavior.
+- This does not change ten-conversation-group history pagination, stored output,
+  token budgets, model input, host limits, or compaction.
+
 ### 8.2 Anatomy
 
 **User message:**

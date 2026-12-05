@@ -1,5 +1,35 @@
 # 04. E2E Test Plan
 
+### E2E-UP-08: Single giant-content display protection
+
+- Use synthetic Agent replies and expanded tool outputs, not live providers or
+  the user's running application. Keep history pagination at ten conversation groups.
+- Render a giant single line, an unterminated fence, and many Markdown blocks above
+  128 Ki UTF-16 units. Assert no full-source normalization/parser work and at most
+  32 Ki displayed text units in the plain fallback. Tool output must page before
+  highlighting; retained raw output must be identical.
+- Stream a short normal answer, then cross the 32 Ki tail and 128 Ki whole-source
+  budgets. Settled block identities/animations remain stable until whole-source
+  protection; the pager follows the latest page until Previous/Next or search.
+  Append, complete, and cross thresholds while reading an earlier page: never
+  force the reader back to the latest page. Click Latest after manual page/search
+  navigation, including manually reaching the last page: resume following across
+  later page boundaries. Hide Latest while already following and after completion.
+  Repeat for Markdown and tool output. Replace the source in place and
+  verify its default position resets.
+- Traverse all pages containing CRLF, CJK and surrogate pairs; concatenate them
+  to the exact original. Check each page's original-source offsets. Search an
+  unmounted hit and a hit crossing a page boundary; the production highlighter
+  must find the revealed text. Copy and existing Save actions return the full
+  original, not the selected page. Below-budget Markdown links, emphasis, code,
+  incremental streaming, copy, source mappings and scroll anchors remain unchanged.
+- Repeat localized controls in English/Chinese with keyboard focus and narrow
+  widths. Browser find and native selection intentionally cover mounted text only.
+- Focused automation: render-content-budget.test.mjs (SSR and isolated Chromium
+  using the real components); ASTERDESK_TEST_RENDER_BASELINE=1 runs the same
+  assertions against HEAD's pre-fix components. Packaged-app copy/save and scroll
+  geometry remain separate acceptance. Spec: component spec §8.1 / UP-08.
+
 ### Task progress card and resumption
 
 Automated coverage: shared snapshot contract tests, runtime checkpoint/restart
