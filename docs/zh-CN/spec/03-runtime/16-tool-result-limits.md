@@ -14,7 +14,9 @@
 `Read` 并将整个上下文的 56% 花在 read/search 结果上，其中
 强制压实并使代理重新搜索已经发现的内容。
 
-Read/Glob/Grep 的预算仍比 shell 更紧，因为结果可以按需再取（缩小模式、推进偏移）。48KB 过紧：普通源码的默认窗口就会溢出，于是几乎每次 Read 都报 `truncated`，智能体只好重新搜索已经读过的内容。
+Read/Glob/Grep 的预算比 shell 更紧，因为结果可以按需重新获取。`Read` 又比 `Grep`/`Glob` 更紧：推进 `offset` 只需一次低成本调用，就能取得同一文件的下一窗口；缩小 Grep 模式则是不同的查询，原始结果不会保留。
+
+共享搜索预算曾否决 48KB，因为默认的 2000 行源码窗口已可能溢出，几乎每次 `Read` 都会报告 `truncated`。这一理由仍适用于 Grep 和 Glob，但已不适用于 `Read`：92 个本地会话、70,753 次 `Read` 调用中，结果中位数为 2.3KB，98.2% 小于 16KB，只有 0.27% 超过 48KB。普通源码读取不会因此开始分页；该预算主要去掉 48–128KB 的长尾，避免单次调用把 256K 窗口的 14% 用在一个文件上。超限窗口仍报告 `totalLines` 和下一次 `offset`，代价只是多一次调用，而非数据丢失。
 
 Bash 输出通过了两个独立的上限。 **捕获**层限制了什么
 主机在进程流式传输时保留在内存中，这就是溢出文件
@@ -24,10 +26,12 @@ Bash 输出通过了两个独立的上限。 **捕获**层限制了什么
 
 | 频道 | 限制 | 超过时采取行动 |
 |---|---|---|
-| 读取/Glob/Grep 结果 (`BUDGET_SEARCH`) | 128 KB，4000 行 | 绑定窗口 + `notice` 命名下一步 |
+| Read 结果 (`BUDGET_READ`) | 48 KB，4000 行 | 限定窗口，并由 `notice` 指明下一步 |
+| Glob / Grep 结果 (`BUDGET_SEARCH`) | 128 KB，4000 行 | 限定窗口，并由 `notice` 指明下一步 |
 | Bash 标准输出 (`BUDGET_SHELL`) | 96 KB，4000 行，头 | 截断+标记+溢出 |
 | Bash stderr (`BUDGET_SHELL_ERR`) | 96 KB，4000 行，**尾部** | 截断+标记+溢出 |
-| 任何单行 (`MAX_LINE_CHARS`) | 16,384 个字符 | 剪辑，在 `notice` 中计数 |
+| 任何单行 (`MAX_LINE_CHARS`) | 16,384 个字符 | 裁剪为预览，并在 `notice` 中计数 |
+| 单个 `Read` 行（`BUDGET_READ / 16`，`lineBytes`） | 3,072 字节，含 `N:` 前缀 | 裁剪为预览，并在 `notice` 中计数 |
 | 阅读窗口 | 默认 2000 行（最大 4000），`offset`/`limit`；始终报告 `totalLines` | 分页；仅在本窗口被切断时 `truncated` |
 | Grep 匹配 (`headLimit`) | 默认200 | 以 `truncated: true` 停止 |
 | 全局条目 (`limit`) | 默认 100 个，最大 1000 个 | 以 `truncated: true` 停止 |
@@ -40,8 +44,11 @@ Bash 输出通过了两个独立的上限。 **捕获**层限制了什么
 被剪辑的行不是已显示的行。`Read` 会把每一条在 `MAX_LINE_CHARS` 处剪断的行
 从 `Edit` 契约校验所用的来源集中排除
 （[18-line-anchored-edit-contract](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract) §4.3），
-因此压缩或生成的行必须先被收窄到可见范围内才能编辑。剪辑因此同时限制
-上下文**并**阻止对被剪断部分的盲写，而不是只做到前者。
+因此压缩或生成的行必须先被收窄到可见范围内才能编辑。`Grep` 行为相同：在 `MAX_LINE_CHARS` 处被剪断的命中带有 `clipped: true`，不进入来源集，因为模型从未看到行尾。裁剪同时限制上下文，并阻止对未显示部分进行盲写。
+
+被裁剪的行只显示前 `CLIPPED_LINE_PREVIEW_CHARS` 个字符，后接 `[line cut: N chars / M bytes]` 标记。
+
+`Read` 还叠加了按字节计算的上限：单行连同前缀不能超过窗口预算的 `BUDGET_READ / 16`，窗口以 `lineBytes` 报告实际值。仅按字符限制并不足够：转录、日志或 JSONL 常把整条记录放在一行，2KB 到 12KB 的记录低于 16,384 字符上限，八条就可能占去一个 71 行结果的一半。这里使用预算的固定比例，而不是剩余额度，因此同一行在窗口中的任何位置都显示一致，前面的六条大记录也不会挤掉后续内容。普通源码不受影响：对 706,624 行的扫描平均每行 44 字节，仅 0.018% 超过 1KB。
 
 限制由主机强制执行。 `builtin_tool_defs()` 中的工具描述包含
 逐字数字和范围参数：这个工具看起来无法
@@ -155,7 +162,7 @@ type GlobResult = { matches: string[]; count: number; truncated: boolean; notice
 常见的 `files_with_matches` 和 `files-with-matches` 提供商拼写。
 
 `notice` 是面向模型的散文，而不是稳定的契约：它命名了下一个偏移量，
-停止扫描的预算，或剪切了多少行。成功分页的 Read 不会再让模型去 Grep。
+停止扫描的预算、被裁剪的行数，以及被裁剪行只包含预览这一事实。成功分页的 Read 不会再让模型去 Grep。
 `truncated` 与计数才是稳定信号。UI 的截断芯片跟随 `truncated`。
 
 ## 6. 优先级规则
@@ -183,6 +190,10 @@ type GlobResult = { matches: string[]; count: number; truncated: boolean; notice
 - [x] Bash stderr 在截断时保留其最后几行
 - [x] Grep 在 `headLimit` 和 `truncated: true` 处停止
 - [x] Grep 和 Read 在 16,384 个字符处剪辑行，且被剪辑的行被排除在 `Edit` 来源集之外
+- [x] 被裁剪的行只显示 2,000 字符预览及其大小，使巨大转录记录组成的窗口仍远低于 Read 预算
+- [x] 单个 `Read` 行不超过 `BUDGET_READ / 16` 字节，避免 2–12KB 记录大量占用窗口且无法取得其尾部
+- [x] 普通源码的 `Read` 窗口保持完整：该上限裁剪记录，而不是裁剪一个 900 行源码文件
+- [x] `Read` 在字符边界裁剪宽字符行
 - [x] Read 对多兆字节文件进行分页而不是拒绝它，报告下一个偏移量，并在填满请求窗口时不设 `truncated`
 - [x] 读取拒绝带有 `TOOL_BINARY_CONTENT` 的二进制内容
 - [x] 显式 `path` 到达被忽略的树（`node_modules`，溢出目录）

@@ -94,6 +94,7 @@
 - [15-plugin-center.md](07-plugins/15-plugin-center.md)
 - [16-trusted-extensions.md](07-plugins/16-trusted-extensions.md)
 - [17-computer-use-capture.md](07-plugins/17-computer-use-capture.md)
+- [18-slipwing-native.md](07-plugins/18-slipwing-native.md)
 
 ## 8. Meta
 - [README.md](08-meta/README.md)

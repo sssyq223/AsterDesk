@@ -28,3 +28,4 @@
 | [15-plugin-center.md](/zh-CN/spec/07-plugins/15-plugin-center) | 插件中心（发布侧） |
 | [16-trusted-extensions.md](/zh-CN/spec/07-plugins/16-trusted-extensions) | 受信任扩展（sidecar 内扩展面） |
 | [17-computer-use-capture.md](/zh-CN/spec/07-plugins/17-computer-use-capture) | Computer Use 窗口捕获与坐标验证 |
+| [18-slipwing-native.md](/zh-CN/spec/07-plugins/18-slipwing-native) | 原版 Slipwing CLI 桥接与一次性批准 |
