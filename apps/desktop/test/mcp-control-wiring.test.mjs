@@ -75,7 +75,7 @@ test("native picker handlers and secret-write channels stay out of the MCP catal
   const catalog = new Set(MCP_CONTROL_CATALOG_CHANNEL_KEYS);
   // Interactive chat recovery owns a picker through its helper, outside registration.
   assert.match(workspaceIpc, /const recoverChatRef = createSessionLinkRecovery\(\{[\s\S]*?chooseDirectory:[\s\S]*?dialog\.showOpenDialog\(/);
-  assert.match(workspaceIpc, /IPC\.invoke\.fsResolveRef,[\s\S]*?return recoverChatRef\(ref, input\.sessionId, input\.interactive === true\)/);
+  assert.match(workspaceIpc, /IPC\.invoke\.fsResolveRef,[\s\S]*?assertMainWindowSender\(event\);[\s\S]*?const only = input\.only === "directory" \? "directory" : "file";[\s\S]*?return recoverChatRef\(ref, input\.sessionId, input\.interactive === true, only\)/);
   assert.equal(catalog.has("fsResolveRef"), false, "interactive chat recovery must stay excluded");
   const invokeKeys = new Set(ipcInvokeKeys(protocol));
   for (const key of pickerKeys) {
