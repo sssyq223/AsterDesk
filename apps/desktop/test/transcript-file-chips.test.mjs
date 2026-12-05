@@ -40,10 +40,8 @@ test("a file chip is routed by where the reference resolved, never optimisticall
   // for its siblings, and the file view switches to the folder it is given.
   assert.match(hook, /match\.projectRoot \? match\.projectRoot\.primary : true/);
   assert.match(hook, /inPrimary \? match\.relativePath : match\.absolutePath/);
-  // A workspace HTML page is a page to run, not a file to read (ADR 0163), and
-  // only the primary folder has a workspace-relative address for the browser.
-  assert.match(hook, /inPrimary && isHtmlFilePath\(match\.relativePath\)/);
-  assert.match(hook, /openUrl\(match\.relativePath\)/);
+  // HTML routing, including Browser availability and the absolute address,
+  // is exercised through the shared opener in tool-row-file-refs.test.mjs.
   // A project file prefers the bundled file view; without that plugin the
   // host file tab is the same surface this hook used before.
   assert.match(hook, /FILE_MANAGER_PLUGIN_TAB/);

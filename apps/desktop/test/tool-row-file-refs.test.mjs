@@ -48,6 +48,7 @@ let pendingResolve = null;
 /** The store the hook reads: mutable state plus recorded actions. */
 const state = {
   workspace: { path: "C:/project" },
+  sessions: [],
   activeSessionId: "session-1",
   pluginViews: [],
   openFileInWorkPanel: (...args) => calls.files.push(args),
@@ -82,14 +83,15 @@ const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts"
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function reset({ pluginView = false } = {}) {
+function reset({ pluginView = false, browserView = false } = {}) {
   Object.values(calls).forEach((list) => list.splice(0, list.length));
-  state.pluginViews = pluginView
-    ? [{ pluginId: "pi.file-manager", viewId: "manager" }]
-    : [];
+  state.pluginViews = [];
+  if (pluginView) state.pluginViews.push(workPanelTabs.FILE_MANAGER_PLUGIN_TAB);
+  if (browserView) state.pluginViews.push(workPanelTabs.BROWSER_PLUGIN_TAB);
   nextMatch = null;
   resolveFails = false; subscriptions = 0; pendingResolve = null;
   state.activeSessionId = "session-1"; state.workspace = { path: "C:/project" };
+  state.sessions = [{ id: "session-1", projectPath: "C:/project" }];
 }
 
 /**
@@ -148,17 +150,22 @@ test("without the file view a project file keeps falling back to the host file t
   assert.equal(calls.files[0][0], "src/dir/a.ts");
 });
 
-test("a scratch or attachment file a tool surface names opens on the host file tab", async () => {
-  reset({ pluginView: true });
-  nextMatch = {
+function scratchMatch(relativePath) {
+  return {
     root: "scratch",
-    relativePath: "notes.md",
-    absolutePath: "C:/data/scratch/session-1/notes.md",
+    relativePath,
+    absolutePath: `C:/data/scratch/session-1/${relativePath}`,
     matchedBy: "exact-relative",
   };
+}
+
+test("a non-HTML scratch file opens on the host file tab", async () => {
+  reset({ pluginView: true });
+  nextMatch = scratchMatch("notes.md");
   await click({ kind: "file", path: "notes.md" });
   assert.deepEqual(calls.tabs, [], "a file outside the project root is not the view's to show");
-  assert.equal(calls.files[0][0], "C:/data/scratch/session-1/notes.md");
+  assert.deepEqual(calls.urls, []);
+  assert.deepEqual(calls.files, [["C:/data/scratch/session-1/notes.md", undefined]]);
 });
 
 test("a file from a sibling project folder opens in the view by absolute path", async () => {
@@ -172,13 +179,94 @@ test("a file from a sibling project folder opens in the view by absolute path", 
   assert.equal(calls.tabs[0].location, "C:/project-second/lib/only-here.ts");
 });
 
-test("a primary-folder HTML page stays with the side browser", async () => {
-  reset({ pluginView: true });
+test("a primary-folder HTML page opens by its resolved absolute path", async () => {
+  reset({ pluginView: true, browserView: true });
   nextMatch = projectMatch({ relativePath: "docs/page.html", absolutePath: "C:/project/docs/page.html" });
-  await click({ kind: "file", path: "docs/page.html" });
+  await click({ kind: "file", path: "page.html" });
   assert.deepEqual(calls.tabs, [], "a page to run is not a file to read");
-  assert.deepEqual(calls.urls, [["docs/page.html"]]);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.urls, [["C:/project/docs/page.html"]]);
 });
+
+test("a primary-folder match overlapping scratch keeps its absolute preview target", async () => {
+  reset({ browserView: true });
+  state.workspace = { path: "C:/data" };
+  state.sessions = [{ id: "session-1", projectPath: "C:/data" }];
+  const match = scratchMatch("report.html");
+  // The resolver checks the project first, even though this file is also in scratch.
+  nextMatch = projectMatch({ relativePath: "scratch/session-1/report.html", absolutePath: match.absolutePath });
+  await click({ kind: "file", path: "report.html" });
+  assert.deepEqual(calls.urls, [[match.absolutePath]]);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.tabs, []);
+});
+
+test("a scratch HTML page opens in the side browser without a workspace", async () => {
+  reset({ browserView: true });
+  state.workspace = null;
+  state.sessions = [{ id: "session-1" }];
+  nextMatch = scratchMatch("report.html");
+  await click({ kind: "file", path: "report.html" });
+  assert.deepEqual(calls.resolved, ["report.html"]);
+  assert.deepEqual(calls.owners, ["session-1"]);
+  assert.deepEqual(calls.urls, [["C:/data/scratch/session-1/report.html"]]);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.tabs, []);
+});
+
+test("a sibling-folder HTML page opens in the side browser by absolute path", async () => {
+  reset({ pluginView: true, browserView: true });
+  nextMatch = projectMatch({
+    relativePath: "docs/page.HTM",
+    absolutePath: "C:/project-second/docs/page.HTM",
+    projectRoot: { primary: false },
+  });
+  await click({ kind: "file", path: "docs/page.HTM" });
+  assert.deepEqual(calls.urls, [["C:/project-second/docs/page.HTM"]]);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.tabs, []);
+});
+
+test("scratch HTML still opens as a host file with no workspace and Browser disabled", async () => {
+  reset({ pluginView: true });
+  state.workspace = null;
+  state.sessions = [{ id: "session-1" }];
+  nextMatch = scratchMatch("report.html");
+  await click({ kind: "file", path: "report.html" });
+  assert.deepEqual(calls.urls, []);
+  assert.deepEqual(calls.files, [[nextMatch.absolutePath, undefined]]);
+  assert.deepEqual(calls.tabs, []);
+});
+
+test("sibling HTML keeps the source viewer when Browser is disabled before resolution completes", async () => {
+  reset({ pluginView: true, browserView: true });
+  const match = projectMatch({
+    relativePath: "docs/page.html",
+    absolutePath: "C:/project-second/docs/page.html",
+    projectRoot: { primary: false },
+  });
+  let resolve;
+  pendingResolve = new Promise((res) => { resolve = res; });
+  captureOpener()({ kind: "file", path: "page.html" });
+  state.pluginViews = [workPanelTabs.FILE_MANAGER_PLUGIN_TAB];
+  resolve({ match });
+  await flush();
+  assert.deepEqual(calls.urls, []);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.tabs, [workPanelTabs.fileManagerPluginTab(match.absolutePath)]);
+});
+
+for (const root of ["attachments", "external"]) {
+  test(`an HTML file resolved from ${root} still opens on the host file tab`, async () => {
+    reset({ pluginView: true, browserView: true });
+    const absolutePath = `C:/data/${root}/upload.html`;
+    nextMatch = { root, relativePath: "upload.html", absolutePath, matchedBy: "exact-absolute" };
+    await click({ kind: "file", path: absolutePath });
+    assert.deepEqual(calls.urls, []);
+    assert.deepEqual(calls.files, [[absolutePath, undefined]]);
+    assert.deepEqual(calls.tabs, []);
+  });
+}
 
 test("a reference nothing answers reports itself and opens nothing", async () => {
   reset({ pluginView: true });
@@ -220,13 +308,39 @@ test("file openers do not subscribe every retained link to global navigation", a
 
 test("late file resolutions cannot open a panel or toast in another session", async () => {
   for (const failure of [false, true]) {
-    reset(); let resolve, reject;
-    pendingResolve = new Promise((r,j)=>{resolve=r;reject=j;});
-    const open = captureOpener();open({kind:"file",path:"old.ts"});
+    reset({ browserView: true });
+    let resolve, reject;
+    pendingResolve = new Promise((res, rej) => { resolve = res; reject = rej; });
+    captureOpener()({ kind: "file", path: "old.html" });
     state.activeSessionId = "session-2";
-    if(failure)reject(new Error("late failure"));else resolve({match:projectMatch()});
+    if (failure) reject(new Error("late failure"));
+    else resolve({ match: scratchMatch("old.html") });
     await flush();
-    assert.deepEqual(calls.owners,["session-1"]);
-    assert.equal(calls.tabs.length+calls.files.length+calls.toasts.length,0);
+    assert.deepEqual(calls.owners, ["session-1"]);
+    assert.deepEqual(calls.urls, []);
+    assert.deepEqual(calls.tabs, []);
+    assert.deepEqual(calls.files, []);
+    assert.deepEqual(calls.toasts, []);
   }
 });
+
+for (const binding of ["session project", "active workspace"]) {
+  test(`a late HTML resolution is ignored after the same session's ${binding} changes`, async () => {
+    reset({ pluginView: true, browserView: true });
+    let resolve;
+    pendingResolve = new Promise((res) => { resolve = res; });
+    captureOpener()({ kind: "file", path: "page.html" });
+    if (binding === "session project") {
+      state.sessions = [{ id: "session-1", projectPath: "C:/new-project" }];
+    } else {
+      state.workspace = { path: "C:/new-project" };
+    }
+    resolve({ match: projectMatch({ relativePath: "page.html", absolutePath: "C:/project/page.html" }) });
+    await flush();
+    assert.deepEqual(calls.owners, ["session-1"]);
+    assert.deepEqual(calls.urls, []);
+    assert.deepEqual(calls.tabs, []);
+    assert.deepEqual(calls.files, []);
+    assert.deepEqual(calls.toasts, []);
+  });
+}

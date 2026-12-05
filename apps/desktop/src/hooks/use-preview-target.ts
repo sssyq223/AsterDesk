@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
 import { openHttpUrl } from "../lib/open-http-url";
 import {
+  BROWSER_PLUGIN_TAB,
   FILE_MANAGER_PLUGIN_TAB,
   fileManagerPluginTab,
   hasPluginView,
@@ -45,15 +46,14 @@ function isDotRelative(path: string): boolean {
  * only `openimage.js` in its reply, and the open project answers before the
  * session's own scratch store does.
  *
- * Completion also picks how the file is addressed. A file in the project's
- * **primary** folder travels as a project-relative path, exactly as before; a
- * file in any other folder of the same project group (ADR 0249) can only be
- * named by its absolute path, and the file view switches its own folder to the
- * one that contains it. Scratch and attachment files are absolute too.
+ * For source viewing, a file in the project's primary folder travels as a
+ * project-relative path. A sibling project folder (ADR 0249), scratch file or
+ * attachment uses an absolute path.
  *
- * A workspace `.html` page in the primary folder stays with the side browser
- * (ADR 0163): it is a page to run, not a file to read. A reference that matches
- * nothing says so instead of opening an empty panel.
+ * Project and current-session scratch HTML pages go to the side browser with
+ * the matched absolute path, so the host can classify even overlapping roots.
+ * If the Browser view is unavailable, these pages follow the source-view path.
+ * A reference that matches nothing says so instead of opening an empty panel.
  */
 export function useOpenChatFileRef() {
   const { t } = useTranslation();
@@ -65,9 +65,7 @@ export function useOpenChatFileRef() {
       const state = useAppStore.getState();
       const workspacePath = state.workspace?.path ?? null;
       const sessionId = state.activeSessionId;
-      const { openFileInWorkPanel: openFile, openUrlInWorkPanel: openUrl,
-        openWorkPanelTab: openTab, showToast } = state;
-      const fileViewAvailable = hasPluginView(state.pluginViews, FILE_MANAGER_PLUGIN_TAB);
+      const sessionProjectPath = state.sessions.find((session) => session.id === sessionId)?.projectPath;
       const raw = String(path ?? "").trim();
       if (!raw) return;
       // `./x` and `../x` are the one shape the caller resolves better than the
@@ -85,11 +83,26 @@ export function useOpenChatFileRef() {
         } catch {
           match = null;
         }
-        if (useAppStore.getState().activeSessionId !== sessionId) return;
+        const current = useAppStore.getState();
+        // Moving a session updates its project binding even if the visible
+        // workspace and the active session ID haven't changed yet.
+        if (current.activeSessionId !== sessionId
+          || (current.workspace?.path ?? null) !== workspacePath
+          || current.sessions.find((session) => session.id === sessionId)?.projectPath !== sessionProjectPath) {
+          return;
+        }
+        const { openFileInWorkPanel: openFile, openUrlInWorkPanel: openUrl,
+          openWorkPanelTab: openTab, showToast } = current;
         if (!match) {
           showToast(t("chat.fileRefMissing", { name: raw }), {
             variant: "error",
           });
+          return;
+        }
+        if ((match.root === "workspace" || match.root === "scratch")
+          && isHtmlFilePath(match.absolutePath)
+          && hasPluginView(current.pluginViews, BROWSER_PLUGIN_TAB)) {
+          openUrl(match.absolutePath);
           return;
         }
         if (match.root === "workspace") {
@@ -98,11 +111,7 @@ export function useOpenChatFileRef() {
           // absolute path and the file view switches to that folder (ADR 0263).
           const inPrimary = match.projectRoot ? match.projectRoot.primary : true;
           const target = inPrimary ? match.relativePath : match.absolutePath;
-          if (inPrimary && isHtmlFilePath(match.relativePath)) {
-            openUrl(match.relativePath);
-            return;
-          }
-          if (fileViewAvailable) {
+          if (hasPluginView(current.pluginViews, FILE_MANAGER_PLUGIN_TAB)) {
             openTab(fileManagerPluginTab(target));
             return;
           }
