@@ -313,6 +313,7 @@ test('real session-launch resolver preserves ordinary and assistant policy with 
   runtimeState:{host:{isAvailable:()=>true,async call(method){
    calls.push(method);
    if(method==='commandShells.list')return {configuredId:'bash',effective:shell,fallback:false,choices:[shell]};
+   if(method==='plugins.list')return {plugins:[]};
    if(method==='providers.list')return {providers:[provider]};
    if(method==='providers.getSecret')return {};
    if(method==='agents.active')return {subagents:[]};
@@ -333,8 +334,10 @@ test('real session-launch resolver preserves ordinary and assistant policy with 
  const launch=id=>runtime.resolveAgentRuntimeLaunch(id,{providerId:'fixture',modelId:'model',mode:'agent'},{});
  const ordinary=(await launch('ordinary')).sidecarParams;
  assert.equal(ordinary.assistantCoordinator,false);
+ assert.equal(ordinary.taskProgressEnabled,false);
  const assistant=(await launch('assistant')).sidecarParams;
  assert.equal(assistant.assistantCoordinator,true);
+ assert.equal(assistant.taskProgressEnabled,false);
  assert.equal(assistant.allowSubagents,false);
  assert.equal(await readFile(path,'utf8'),before);
  // Corruption must not silently downgrade an assistant to ordinary execution rights.

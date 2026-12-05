@@ -31,6 +31,7 @@ async function fixture(t, corrupt) {
       return response ?? { isAssistant: ['assistant', 'legacy'].includes(params.sessionId) };
     }
     if (method === 'commandShells.list') return { configuredId: shell.id, effective: shell, fallback: false, choices: [shell] };
+    if (method === 'plugins.list') return { plugins: [] };
     if (method === 'providers.list') return { providers: [provider] };
     if (method === 'providers.getSecret') return {};
     if (method === 'agents.active') return { subagents: [] };
@@ -84,11 +85,13 @@ for (const corrupt of ['controller.json', 'tasks.json', 'restart.json']) {
 
     const ordinary = (await f.launch('ordinary')).sidecarParams;
     assert.equal(ordinary.assistantCoordinator, false);
+    assert.equal(ordinary.taskProgressEnabled, false);
     assert.equal(ordinary.assistantPersona, undefined);
     assert.equal(ordinary.allowSubagents, true);
     assert.deepEqual(ordinary.pluginTools.map(tool => tool.name), [collaborationTool, 'plugin_pi_browser_Browser', 'mcp_execute']);
     const assistant = (await f.launch('assistant')).sidecarParams;
     assert.equal(assistant.assistantCoordinator, true);
+    assert.equal(assistant.taskProgressEnabled, false);
     assert.equal(assistant.assistantPersona, 'Only the assistant');
     assert.equal(assistant.allowSubagents, false);
     assert.deepEqual(assistant.pluginTools.map(tool => tool.name), ['AssistantReminder', 'AssistantStatus', 'AssistantProposeTask', collaborationTool]);

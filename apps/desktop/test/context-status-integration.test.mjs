@@ -26,6 +26,7 @@ function fixture({ blocker, binding = {}, catalogWindow = 312000, statuses = [id
     if (method === 'session.getContext') return { session };
     if (method === 'session.get') return { session: { ...session, ...fresh } };
     if (method === 'settings.get') return {};
+    if (method === 'plugins.list') return { plugins: [] };
     if (method === 'providers.list') return { providers: [provider] };
     if (method === 'commandShells.list') {
       if (blocker === 'shell') throw Object.assign(Error('private shell path'), { errorCode: 'SHELL_NOT_FOUND' });
@@ -103,6 +104,7 @@ test('cold and full launch use the same qualified model and binding window rules
     const f = fixture({ binding });
     const cold = await f.read('fixture');
     const launch = await f.runtime.resolveAgentRuntimeLaunch('fixture', f.session, {});
+    assert.equal(launch.sidecarParams.taskProgressEnabled, false);
     const estimate = estimateRestoredContext(f.session.messages, undefined, launch.sidecarParams.provider);
     assert.equal(cold.status.modelId, 'fixture/m');
     assert.equal(cold.status.contextWindow, expected);

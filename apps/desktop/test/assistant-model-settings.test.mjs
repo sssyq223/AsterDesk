@@ -32,6 +32,7 @@ test('assistant honors explicit session model and thinking without configuration
  const host={isAvailable:()=>true,call:async(method,params)=>{
   if(method==='session.configure'){calls.push([method,params]);return {};}
   if(method==='commandShells.list')return {configuredId:shell.id,effective:shell,fallback:false,choices:[shell]};
+  if(method==='plugins.list')return {plugins:[]};
   if(method==='providers.list')return {providers:[provider]};
   if(method==='providers.getSecret')return {};
   if(method==='agents.active')return {subagents:[]};
@@ -57,6 +58,7 @@ test('assistant honors explicit session model and thinking without configuration
  assert.equal(resolved.providerId,provider.id);
  assert.equal(resolved.modelId,'model');
  assert.equal(resolved.sidecarParams.assistantCoordinator,true);
+ assert.equal(resolved.sidecarParams.taskProgressEnabled,false);
  assert.equal(resolved.sidecarParams.thinkingLevel,'medium');
  assert.equal(configured.permissionMode,'auto');
  for (const level of ['off','high','omit']) {

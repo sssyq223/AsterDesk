@@ -28,6 +28,7 @@ test("launch resolves definition-only pins without granting Task.model selection
       isAvailable: () => true,
       call: async (method) => {
         if (method === "commandShells.list") return { configuredId: "bash", effective: shell, fallback: false, choices: [shell] };
+        if (method === "plugins.list") return { plugins: [] };
         if (method === "providers.list") return { providers };
         if (method === "providers.getSecret") return {};
         if (method === "agents.active") return { subagents: [{ id: "reviewer", path }] };
@@ -55,6 +56,7 @@ test("launch resolves definition-only pins without granting Task.model selection
   }, settings);
   const initial = (await launch()).sidecarParams;
   assert.equal(initial.allowSubagents, true);
+  assert.equal(initial.taskProgressEnabled, false);
   const disabled = (await launch({ allowSubagents: false })).sidecarParams;
   assert.equal(disabled.allowSubagents, false);
   assert.deepEqual(disabled.subagents, initial.subagents);
