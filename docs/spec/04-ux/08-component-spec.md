@@ -1608,6 +1608,10 @@ storage but compose into one assistant turn until the next user message.
 - An upward manual scroll takes priority over a pending follow frame, including
   sub-threshold trackpad movement that remains close to the bottom. Downward
   scrolling re-pins only after the viewport returns within 48px of the bottom.
+  When bottom-follow is already active, a downward gesture preserves that
+  ownership even if stream growth has moved the physical end before the queued
+  follow frame. Final-answer rendering and completion keep following; neither
+  may override a reader who deliberately scrolled upward.
 - Minimap content resize checks only overflow. Message-position measurement is
   reserved for scrolling, marker identity changes, and viewport resize, so a
   streamed content height update does not scan every message twice.
@@ -2478,6 +2482,10 @@ in place:
   run's replies. All entry cards in one resume chain open the same latest
   conversation; unrelated delegates remain separate. Task bubbles are a
   presentation projection, not additional persisted or model-input messages.
+  Only an accepted resume (a returned delegation handle or observed child
+  output) joins this chain. Pending or rejected attempts keep the original
+  card and its live history intact. Resuming through any earlier delegation
+  handle includes every accepted intermediate run in chronological order.
 - The shared Show thinking setting controls reasoning: on, expandable thought
   rows; off, a live latest-line preview only, with no settled thought block.
   Changing the setting never deletes reasoning from stored history.

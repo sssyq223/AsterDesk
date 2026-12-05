@@ -15,6 +15,20 @@
   custom personas, and repeated `prepareNextTurn` boundaries. Live-model adherence
   is a separate manual check; these tests do not claim to prove model behavior.
 
+### E2E-SUBAGENT-resume-history-ownership
+
+- Open a running delegate from its topology card, append progress through the
+  normal store and verify the mounted work panel updates without reopening it.
+- Reject an attempted resume while the original delegate is still running.
+  Its old steps and subsequent live messages remain on the original card and
+  panel; the failed tool row cannot acquire that conversation.
+- Complete and successfully resume twice, naming the first delegation handle
+  for the second continuation. Every accepted brief and tool step remains in
+  chronological order, once each, on the latest card and its work panel.
+- A pending resume with no accepted handle or child output cannot steal history.
+  Automated coverage: `subagent-conversation.test.mjs` and the real
+  store/card/panel journey in `subagent-process-browser.test.mjs`.
+
 ### E2E-UP-08: Single giant-content display protection
 
 - Use synthetic Agent replies and expanded tool outputs, not live providers or
@@ -665,6 +679,21 @@ revocation, and a persisted restart.
   executes the production visibility effects, cleanup callbacks, placement and
   follow callbacks extracted through TypeScript AST, with deterministic geometry
   and animation frames. These checks are not native-app/browser E2E acceptance.
+
+### E2E-TRANSCRIPT-final-answer-follow-ownership
+
+- Start a bottom-followed running turn. Grow the answer before the pending
+  follow frame, then wheel downward while the physical end is temporarily
+  farther away. Following must remain active without requiring another native
+  scroll event to re-pin it.
+- Replace activity content with a larger final answer and finish the turn.
+  The final answer must remain at the readable tail, with no jump button left
+  behind by the downward gesture.
+- Repeat after a deliberate upward scroll. Growth and completion must preserve
+  the reader's position instead of forcing the final answer into view.
+- Automated coverage: `transcript-submission-commit.test.mjs` uses the real React
+  hook, native browser layout, ResizeObserver and animation frames. Existing
+  short-answer runway and retained-pane scenarios must continue passing.
 
 ### E2E-TRANSCRIPT-readable-tail-and-waiting-revisit
 
