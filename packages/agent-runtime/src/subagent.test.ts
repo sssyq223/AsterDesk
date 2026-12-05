@@ -351,8 +351,30 @@ describe("SubagentRun reporting", () => {
       expect(result.report).toContain(partial);
       expect(result.report).toContain("failed");
       expect(prompt).toHaveBeenCalledTimes(1);
-      expect(events.filter((event) => event.type === "assistant.done")).toHaveLength(1);
-      expect(events.some((event) => event.type === "run.error")).toBe(false);
+      expect(events.filter((envelope) => envelope.event.type === "message_end")).toHaveLength(1);
+      expect(events.some((envelope) => envelope.event.type === "error")).toBe(false);
+    });
+
+    it("latches output-limit termination before a later stop can hide it", async () => {
+      const { run } = runWithMessages([
+        terminalMessage({ text: "Partial report", stopReason: "length" }),
+        terminalMessage({ text: "A later response", stopReason: "stop" }),
+      ]);
+      const result = await run.run();
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("SUBAGENT_OUTPUT_TRUNCATED");
+    });
+
+    it("keeps the current output-limit reason ahead of long model fallback history", () => {
+      const { run } = createRun();
+      run.modelFailures = [{ model: "old-model", code: "NETWORK_ERROR", message: "Previous provider failure. ".repeat(MAX_SUBAGENT_REPORT_CHARS) }];
+      const result = run.result("failed", "Partial report tail. ".repeat(MAX_SUBAGENT_REPORT_CHARS), {
+        code: "SUBAGENT_OUTPUT_TRUNCATED",
+        message: "The subagent reached the model output limit before finishing. The partial report is preserved below.",
+      });
+      expect(result.report.length).toBeLessThanOrEqual(MAX_SUBAGENT_REPORT_CHARS);
+      expect(result.report).toContain("model output limit");
+      expect(result.report).toContain("Partial report tail.");
     });
 
     it("fails empty output-limit replies instead of reporting empty completion", async () => {
@@ -369,7 +391,7 @@ describe("SubagentRun reporting", () => {
       const result = await run.run();
       expect(result.status).toBe("completed");
       expect(result.error).toBeUndefined();
-      expect(result.report).toContain("[report clipped]");
+      expect(result.report).toContain("[subagent report truncated]");
     });
 
     it("keeps tool-use followed by a normal final reply completed", async () => {
@@ -389,7 +411,7 @@ describe("SubagentRun reporting", () => {
       ]);
       const result = await run.run();
       expect(result.status).toBe("failed");
-      expect(result.error?.code).toBe("AUTH_FAILED");
+      expect(result.error?.code).toBe("PROVIDER_UNAUTHORIZED");
       expect(result.report).toContain("Invalid API key");
     });
 
@@ -414,7 +436,7 @@ describe("SubagentRun reporting", () => {
       const result = await run.run();
       expect(result.status).toBe("aborted");
       expect(result.error).toBeUndefined();
-      expect(result.report).toContain("Partial output");
+      expect(result.report).toContain("was aborted");
     });
   });
 

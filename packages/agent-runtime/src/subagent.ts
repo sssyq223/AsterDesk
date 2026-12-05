@@ -208,6 +208,7 @@ export class SubagentRun {
   private readonly opts: SubagentRunOptions;
   private currentAssistant?: UiMessage;
   private lastReportText = "";
+  private outputTruncated = false;
   private turns = 0;
   private toolCalls = 0;
   private usage?: MessageUsage;
@@ -294,7 +295,7 @@ export class SubagentRun {
     if (signal?.aborted) {
       return this.result("aborted", "The delegated task was aborted.");
     }
-    if (caughtError) {
+    if (caughtError && !(this.outputTruncated && caughtError.code === "TURN_ABORTED")) {
       if (caughtError.code === "TURN_ABORTED") {
         return this.result("aborted", "The delegated task was aborted.");
       }
@@ -305,6 +306,12 @@ export class SubagentRun {
     }
     if (this.streamError) {
       return this.result("failed", "", this.streamError);
+    }
+    if (this.outputTruncated) {
+      return this.result("failed", this.lastReportText, {
+        code: "SUBAGENT_OUTPUT_TRUNCATED",
+        message: "The subagent reached the model output limit before finishing. The partial report is preserved below.",
+      });
     }
     if (!this.lastReportText.trim()) {
       return this.result("failed", "", {
@@ -447,15 +454,23 @@ export class SubagentRun {
               `The ${name} subagent failed after ${this.turns} turn(s): ${error?.message ?? "unknown error"}.`,
               ...(body ? ["Its last output was:", body] : []),
             ].join("\n\n");
+    const modelFailures = this.modelFailures.map(
+      (failure) => `Model ${failure.model} failed (${failure.code}): ${failure.message}`,
+    );
+    // Keep the current failure at the head and partial output at the tail when bounded.
+    const reportParts = error?.code === "SUBAGENT_OUTPUT_TRUNCATED"
+      ? [
+          `The ${name} subagent failed after ${this.turns} turn(s): ${error.message}`,
+          ...modelFailures,
+          ...(body ? ["Its last output was:", body] : []),
+        ]
+      : [...modelFailures, text];
     return {
       agentName: name,
       modelId: this.provider.modelId,
       thinkingLevel: this.thinkingLevel,
       status,
-      report: boundedReport([
-        ...this.modelFailures.map((failure) => `Model ${failure.model} failed (${failure.code}): ${failure.message}`),
-        text,
-      ].join("\n\n")),
+      report: boundedReport(reportParts.join("\n\n")),
       turns: this.turns,
       toolCalls: this.toolCalls,
       ...(this.usage ? { usage: this.usage } : {}),
@@ -523,6 +538,9 @@ export class SubagentRun {
    * and a delegate finishing must never end the parent's turn.
    */
   private handleEvent(event: AgentEvent): void {
+    // pi-agent-core may emit a synthetic aborted turn after a length-limited
+    // tool-call response. The settled output-limit reply already owns this run.
+    if (this.outputTruncated) return;
     switch (event.type) {
       case "turn_start":
         this.turns += 1;
@@ -591,7 +609,12 @@ export class SubagentRun {
         if (event.message.role !== "assistant") break;
         const message = event.message as AssistantMessage;
         const content = assistantContent(message.content);
-        const stopReason = message.stopReason as string | undefined;
+        const stopReason = (event.message as AssistantMessage).stopReason;
+        if (stopReason === "length") {
+          this.outputTruncated = true;
+          this.runAbortController.abort();
+          this.agent.abort();
+        }
         const failed = stopReason === "error";
         let classifiedError: ReturnType<typeof classifyAgentError> | undefined;
         let retryAttempt: number | undefined;
