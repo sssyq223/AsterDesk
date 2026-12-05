@@ -3302,6 +3302,18 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-05: Plugin command ownership
+
+- **Preconditions**: Two isolated fixture plugins and a shared command ID.
+- **Steps**: Plugin A registers and executes the command. Plugin B attempts to
+  register and unregister the same ID. Execute A again, update A's handler,
+  then unregister it. Reload and unload the fixture plugins.
+- **Expected**: Cross-plugin operations fail without changing A's command.
+  Same-owner update and unregister succeed; missing-command unregister is a
+  no-op. Reload restores the intended command; unload removes only its owner's
+  commands. Existing command IDs and normal command-palette execution remain
+  compatible. No real user plugin or profile is modified.
+
 #### E2E-024: Plugin registers and calls agent tool
 
 - **Preconditions**: Plugin loaded; plugin declares an agent tool.

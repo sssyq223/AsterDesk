@@ -107,6 +107,8 @@ pi.commands.register(def: {
 pi.commands.unregister(id: string): Promise<void>
 ```
 
+命令 ID 保留现有格式，Host 不新增命名空间，也不改名历史 ID。同一插件可以注册或更新自己的命令；其他插件不能覆盖或注销该命令，请求失败时原命令及处理器保持不变。注销不存在的命令仍为空操作。卸载插件只移除其自身命令，重载后可以重新注册。
+
 ### 语音（`speech.adapter.register`）
 ```ts
 pi.speech.registerAdapter(adapter: {

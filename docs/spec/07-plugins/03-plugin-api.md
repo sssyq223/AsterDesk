@@ -144,6 +144,13 @@ pi.commands.register(def: {
 pi.commands.unregister(id: string): Promise<void>
 ```
 
+Command IDs retain their existing format; the Host does not add a new namespace
+or rename historical IDs. A plugin may register or update its own command. A
+different plugin cannot replace that command or unregister it: those requests
+fail without changing the existing command or its handler. Unregistering a
+missing command remains a no-op. Unloading a plugin removes only commands
+owned by that plugin; reloading can register them again.
+
 ### speech (`speech.adapter.register`)
 ```ts
 pi.speech.registerAdapter(adapter: {
