@@ -154,6 +154,7 @@ test("downstream data directories follow the profile instead of the shipped defa
   // The plugin services already receive the resolved directory; the scratch
   // root was the one place that re-derived it.
   const servicesSource = await readMainModule("services/plugin-services.ts");
-  assert.match(servicesSource, /return join\(dataDir, "scratch", sessionId\);/);
+  assert.match(servicesSource, /const scratch = join\(dataDir, "scratch"\);/);
+  assert.match(servicesSource, /path: join\(scratch, res\.session\.id\), anchor: dataDir/);
   assert.doesNotMatch(servicesSource, /join\(homedir\(\), "\.asterdesk"\)/);
 });
