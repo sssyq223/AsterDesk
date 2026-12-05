@@ -1172,6 +1172,15 @@ sweep promotes a leftover checkpoint whose final row never landed: as
 checkpoint. A user Stop does not touch the checkpoint, because the runtime's
 own aborted final row is still on its way and removes it on arrival.
 Electron handshake awaits the outbox drain before a cold `session.get`.
+The Electron recovery outbox (`session-message-outbox.json`) persists every
+snapshot, including the empty array after drain or session deletion, through
+the same serialized temporary-file write and rename. It never truncates the
+committed file to clear it. An interrupted temporary write or failed rename
+leaves the previous committed snapshot available for idempotent replay on
+restart. Write/rename failures reject the persistence call and any awaited
+flush or deletion; a background flush uses the existing unhandled-rejection
+logging path. A subsequent mutation can retry persistence. This does not add an fsync/power-loss guarantee
+or change the existing array format, replay deduplication or deletion policy.
 Renderer-side Stop never rewrites a transcript that has a
 started reply (spec 01 §5.3); its only rewrite is the undo of an unanswered
 prompt, computed from the full durable transcript merged with the live rows.

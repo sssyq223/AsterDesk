@@ -17,7 +17,7 @@ const fixture = async (t) => {
   return { dir, path, before: await readFile(path, "utf8") };
 };
 
-function interruptClear(dir, mode) {
+function interruptClear(dir, mode, operation) {
   const child = `
     const assert = require('node:assert/strict');
     const fs = require('node:fs');
@@ -50,8 +50,9 @@ function interruptClear(dir, mode) {
       const { PersistenceOutbox } = await import(pathToFileURL(process.argv[1]).href);
       const outbox = new PersistenceOutbox(process.argv[2], () => undefined);
       const flush = () => outbox.flush(() => ({ isAvailable: () => true, call: async () => undefined }));
+      const clear = () => process.argv[4] === "delete" ? outbox.dropSession("s") : flush();
       if (mode === 'rename-failure') {
-        await assert.rejects(flush(), /injected rename failure/);
+        await assert.rejects(clear(), /injected rename failure/);
         assert.equal(injected, true);
         assert.equal(fs.readFileSync(path, 'utf8'), before);
         fsp.rename = originalRename;
@@ -59,30 +60,47 @@ function interruptClear(dir, mode) {
         await outbox.enqueue({ key: "s:next", sessionId: "s", message: { id: "next" } }, () => null);
         await flush();
       } else {
-        await flush();
+        await clear();
         throw new Error('interruption was not reached');
       }
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;
-  return spawnSync(process.execPath, ["--no-warnings", "-e", child, source, dir, mode], { encoding: "utf8", timeout: 15000 });
+  return spawnSync(process.execPath, ["--no-warnings", "-e", child, source, dir, mode, operation], { encoding: "utf8", timeout: 15000 });
 }
 
-test("interrupted empty snapshot preserves the previous recovery file and can replay", async (t) => {
-  const f = await fixture(t);
-  const child = interruptClear(f.dir, "interrupt");
-  assert.equal(child.status, 73, child.stderr || child.error?.message);
-  assert.equal(await readFile(f.path, "utf8"), f.before);
-  const recovered = new PersistenceOutbox(f.dir, () => undefined);
-  const calls = [];
-  await recovered.flush(() => ({ isAvailable: () => true, call: async (method, params) => calls.push({ method, params }) }));
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].params.message.id, "m");
-  assert.deepEqual(JSON.parse(await readFile(f.path, "utf8")), []);
-});
+for (const operation of ["flush", "delete"]) {
+  test(`${operation}: interrupted empty snapshot preserves the recovery file and can replay`, async (t) => {
+    const f = await fixture(t);
+    const child = interruptClear(f.dir, "interrupt", operation);
+    assert.equal(child.status, 73, child.stderr || child.error?.message);
+    assert.equal(await readFile(f.path, "utf8"), f.before);
+    const recovered = new PersistenceOutbox(f.dir, () => undefined);
+    const calls = [];
+    await recovered.flush(() => ({ isAvailable: () => true, call: async (method, params) => calls.push({ method, params }) }));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].params.message.id, "m");
+    assert.deepEqual(JSON.parse(await readFile(f.path, "utf8")), []);
+  });
 
-test("empty snapshot rename errors preserve recovery data and allow a later flush", async (t) => {
+  test(`${operation}: empty snapshot rename errors preserve recovery data and allow a later flush`, async (t) => {
+    const f = await fixture(t);
+    const child = interruptClear(f.dir, "rename-failure", operation);
+    assert.equal(child.status, 0, child.stderr || child.error?.message);
+    assert.deepEqual(JSON.parse(await readFile(f.path, "utf8")), []);
+  });
+}
+
+test("deleting the final queued session stays empty after reopening", async (t) => {
   const f = await fixture(t);
-  const child = interruptClear(f.dir, "rename-failure");
-  assert.equal(child.status, 0, child.stderr || child.error?.message);
+  const outbox = new PersistenceOutbox(f.dir, () => undefined);
+  await outbox.dropSession("s");
   assert.deepEqual(JSON.parse(await readFile(f.path, "utf8")), []);
+  const reopened = new PersistenceOutbox(f.dir, () => undefined);
+  const replayed = [];
+  await reopened.flush(() => ({
+    isAvailable: () => true,
+    call: async (_method, params) => replayed.push(params),
+  }));
+  assert.deepEqual(replayed, []);
+  assert.equal(reopened.size(), 0);
 });
