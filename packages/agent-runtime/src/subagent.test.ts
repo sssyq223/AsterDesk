@@ -308,6 +308,116 @@ describe("SubagentRun reporting", () => {
     });
   });
 
+  describe("terminal model output", () => {
+    function terminalMessage(input: { text?: string; stopReason: string; errorMessage?: string }) {
+      return {
+        ...assistantMessage({
+          content: input.text ? [{ type: "text", text: input.text }] : [],
+          stopReason: input.stopReason,
+        }),
+        ...(input.errorMessage ? { errorMessage: input.errorMessage } : {}),
+      };
+    }
+    function runWithMessages(messages: Record<string, unknown>[], signal?: AbortSignal) {
+      const { run, events } = createRun({ signal });
+      const prompt = vi.fn(async () => {
+        for (const message of messages) {
+          run.handleEvent({ type: "message_start", message });
+          run.handleEvent({ type: "message_end", message });
+        }
+      });
+      Object.defineProperty(run, "agent", {
+        value: {
+          prompt,
+          waitForIdle: vi.fn(async () => undefined),
+          abort: vi.fn(),
+          state: { messages: [] },
+        },
+      });
+      return { run: run as typeof run & Pick<SubagentRun, "run">, events, prompt };
+    }
+
+    it("fails at the output limit and preserves the partial report for the parent", async () => {
+      const partial = "I checked the first two modules; remaining modules are";
+      const { run, events, prompt } = runWithMessages([
+        terminalMessage({ text: partial, stopReason: "length" }),
+      ]);
+
+      const result = await run.run();
+
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("SUBAGENT_OUTPUT_TRUNCATED");
+      expect(result.error?.message).toContain("model output limit");
+      expect(result.report).toContain(partial);
+      expect(result.report).toContain("failed");
+      expect(prompt).toHaveBeenCalledTimes(1);
+      expect(events.filter((event) => event.type === "assistant.done")).toHaveLength(1);
+      expect(events.some((event) => event.type === "run.error")).toBe(false);
+    });
+
+    it("fails empty output-limit replies instead of reporting empty completion", async () => {
+      const { run } = runWithMessages([terminalMessage({ stopReason: "length" })]);
+      const result = await run.run();
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("SUBAGENT_OUTPUT_TRUNCATED");
+    });
+
+    it("keeps normal long reports completed when only the display limit clips them", async () => {
+      const { run } = runWithMessages([
+        terminalMessage({ text: "done ".repeat(MAX_SUBAGENT_REPORT_CHARS), stopReason: "stop" }),
+      ]);
+      const result = await run.run();
+      expect(result.status).toBe("completed");
+      expect(result.error).toBeUndefined();
+      expect(result.report).toContain("[report clipped]");
+    });
+
+    it("keeps tool-use followed by a normal final reply completed", async () => {
+      const { run } = runWithMessages([
+        terminalMessage({ text: "Inspecting the source.", stopReason: "toolUse" }),
+        terminalMessage({ text: "Inspection complete.", stopReason: "stop" }),
+      ]);
+      const result = await run.run();
+      expect(result.status).toBe("completed");
+      expect(result.report).toBe("Inspection complete.");
+      expect(result.error).toBeUndefined();
+    });
+
+    it("preserves provider errors rather than rewriting them as output limits", async () => {
+      const { run } = runWithMessages([
+        terminalMessage({ text: "Some notes", stopReason: "error", errorMessage: "Invalid API key" }),
+      ]);
+      const result = await run.run();
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("AUTH_FAILED");
+      expect(result.report).toContain("Invalid API key");
+    });
+
+    it("keeps cancellation ahead of an output-limit reply", async () => {
+      const controller = new AbortController();
+      const { run } = runWithMessages([
+        terminalMessage({ text: "Partial output", stopReason: "length" }),
+      ], controller.signal);
+      Object.defineProperty(run, "agent", {
+        value: {
+          prompt: vi.fn(async () => {
+            const message = terminalMessage({ text: "Partial output", stopReason: "length" });
+            run.handleEvent({ type: "message_start", message });
+            run.handleEvent({ type: "message_end", message });
+            controller.abort();
+          }),
+          waitForIdle: vi.fn(async () => undefined),
+          abort: vi.fn(),
+          state: { messages: [] },
+        },
+      });
+      const result = await run.run();
+      expect(result.status).toBe("aborted");
+      expect(result.error).toBeUndefined();
+      expect(result.report).toContain("Partial output");
+    });
+  });
+
   it("explains an aborted or failed run in the parent's text", () => {
     const { run } = createRun();
     run.turns = 3;
