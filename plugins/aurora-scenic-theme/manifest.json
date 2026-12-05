@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.aurora-scenic",
   "name": "Aurora Scenic",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "彩虹极光：浅色玻璃质感的主题，纯 CSS 极光背景 + 可毛玻璃界面。",
   "author": "AsterDesk",
   "main": "main.js",

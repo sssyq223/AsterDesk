@@ -211,8 +211,6 @@
 :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-avatar > .subagent-detail-status {
   border-color: transparent;
 }
-}
-}
 
 /* Fenced code is the one surface the theme cannot repaint from a token: Shiki
  * writes the token colours inline from the palette its owner picked, and over a
