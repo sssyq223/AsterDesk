@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +9,12 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createEventPersistence } = await import("../electron/main/runtime/event-persistence.ts");
 const { PersistenceOutbox } = await import("../electron/main/persistence-outbox.ts");
 
-test("a settled Task snapshot survives outbox recovery with its original turn and metadata", async () => {
+test("a settled Task snapshot survives corrupt outbox recovery with its original turn and metadata", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-subagent-settlement-"));
   const silent = () => undefined;
   try {
+    const corrupt = Buffer.from('[{"key":"torn"');
+    await writeFile(join(dir, "session-message-outbox.json"), corrupt);
     const persistenceOutbox = new PersistenceOutbox(dir, silent);
     const queued = [];
     const enqueue = persistenceOutbox.enqueue.bind(persistenceOutbox);
@@ -44,6 +46,9 @@ test("a settled Task snapshot survives outbox recovery with its original turn an
     persistAgentEvent({ sessionId: "session", turnId: "original-turn", ts: 1000,
       event: { type: "message_end", message } });
     await Promise.all(queued);
+    const copies = (await readdir(dir)).filter((name) => name.includes(".corrupt-"));
+    assert.equal(copies.length, 1);
+    assert.deepEqual(await readFile(join(dir, copies[0])), corrupt);
     await persistenceOutbox.flush(() => null);
     assert.equal(persistenceOutbox.size(), 1);
     const recovered = new PersistenceOutbox(dir, silent);
@@ -93,4 +98,42 @@ test("settlement replacing an in-flight Task append is written after the initial
     await outbox.flush(() => host);
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+
+test("tool settlement reports a blocked outbox without discarding its in-memory snapshot", async (t) => {
+  const { createRequire, syncBuiltinESMExports } = await import("node:module");
+  const fs = createRequire(import.meta.url)("node:fs/promises");
+  const open = fs.open;
+  fs.open = async (path, ...args) => {
+    if (String(path).includes(".corrupt-")) throw new Error("preservation denied");
+    return open(path, ...args);
+  };
+  syncBuiltinESMExports();
+  t.after(() => { fs.open = open; syncBuiltinESMExports(); });
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR, "settlement-blocked-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const raw = Buffer.from('["unfinished"');
+  const path = join(dir, "session-message-outbox.json");
+  await writeFile(path, raw);
+  const persistenceOutbox = new PersistenceOutbox(dir, () => undefined);
+  let observed;
+  const logged = new Promise((resolve) => { observed = resolve; });
+  const { persistAgentEvent } = createEventPersistence({
+    runtimeState: { host: null }, activeTurns: new Map([["session", "turn"]]),
+    activeToolCalls: new Map(), activeToolCallKey: (session, tool) => `${session}:${tool}`,
+    approvedExecutionIdsBySession: new Map(), approvedExecutionTurns: new Map(),
+    pendingExecutionFinishes: new Map(), planSubmissionTurnIds: new Set(),
+    persistenceOutbox,
+    logger: { app: (...row) => observed(row) },
+  });
+  const message = { id: "task", role: "tool", toolName: "Task", content: "completed" };
+  persistAgentEvent({ sessionId: "session", turnId: "turn", ts: 1000,
+    event: { type: "message_end", message } });
+  const row = await logged;
+  assert.equal(row[2], "tool snapshot persistence enqueue failed");
+  assert.match(row[3].data, /outbox.*blocked/i);
+  assert.equal(persistenceOutbox.size("session"), 1);
+  await assert.rejects(persistenceOutbox.flush(() => null), /outbox.*blocked/i);
+  assert.deepEqual(await readFile(path), raw);
 });

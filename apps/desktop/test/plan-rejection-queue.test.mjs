@@ -35,6 +35,7 @@ const { createHostRuntime } = load("../electron/main/runtime/host.ts", {
   "@asterdesk/shared": shared,
   "../linux-glibc": {},
   "../host-process": {},
+  "../persistence-outbox": await import("../electron/main/persistence-outbox.ts"),
 });
 const { registerAgentIpc } = load("../electron/main/ipc/agent-ipc.ts", {
   "../runtime/context-status": { createContextStatusReader: () => () => assert.fail("unexpected status read") },

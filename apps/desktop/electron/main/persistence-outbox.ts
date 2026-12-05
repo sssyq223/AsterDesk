@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HostProcess } from "./host-process";
 
@@ -13,6 +14,14 @@ type OutboxLogger = (level: "warn" | "error", message: string, data?: unknown) =
 
 const MAX_ENTRIES = 1024;
 
+/** A recovery refusal, not a host failure. Only a fresh load can clear it. */
+export class PersistenceOutboxRecoveryError extends Error {
+  constructor(path: string, cause: unknown) {
+    super(`session persistence outbox disk replacement blocked; preserve and repair ${path}, then restart`, { cause });
+    this.name = "PersistenceOutboxRecoveryError";
+  }
+}
+
 /**
  * Keeps transcript appends away from a dead host pipe. The file is an
  * application-owned outbox, while SQLite remains exclusively host-owned.
@@ -26,6 +35,7 @@ export class PersistenceOutbox {
   private flushing: Promise<void> | null = null;
   private persistChain = Promise.resolve();
   private readonly loaded: Promise<void>;
+  private recoveryError: PersistenceOutboxRecoveryError | null = null;
 
   constructor(dataDir: string, logger: OutboxLogger) {
     this.path = join(dataDir, "session-message-outbox.json");
@@ -53,7 +63,9 @@ export class PersistenceOutbox {
       this.entries.push(entry);
     }
     await this.persist();
-    void this.flush(getHost);
+    void this.flush(getHost).catch((error: unknown) => {
+      this.logger("error", "session persistence background flush failed", String(error));
+    });
   }
 
   async flush(getHost: () => HostProcess | null): Promise<void> {
@@ -70,11 +82,17 @@ export class PersistenceOutbox {
    * host-side stub recreate cannot resurrect it (D318).
    */
   async dropSession(sessionId: string): Promise<void> {
-    await this.loaded;
+    await this.assertRecoveryReady();
     const next = this.entries.filter((entry) => entry.sessionId !== sessionId);
     if (next.length === this.entries.length) return;
     this.entries = next;
     await this.persist();
+  }
+
+  /** Admit destructive host operations only after recovery is known safe. */
+  async assertRecoveryReady(): Promise<void> {
+    await this.loaded;
+    this.assertWritable();
   }
 
   size(sessionId?: string): number {
@@ -85,6 +103,9 @@ export class PersistenceOutbox {
 
   private async flushLoop(getHost: () => HostProcess | null): Promise<void> {
     while (this.entries.length > 0) {
+      // Do not acknowledge/remove pending rows while their recovery file is
+      // unreadable or unpreserved. Enqueue keeps new snapshots in memory.
+      this.assertWritable();
       const current = this.entries[0];
       const currentHost = getHost();
       if (!currentHost || !currentHost.isAvailable()) return;
@@ -128,28 +149,75 @@ export class PersistenceOutbox {
   }
 
   private async load(): Promise<void> {
+    let raw: Buffer;
     try {
-      const raw = await readFile(this.path, "utf8");
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        this.entries = parsed.filter((entry): entry is MessageAppend => {
-          return (
-            entry &&
-            typeof entry.key === "string" &&
-            typeof entry.sessionId === "string" &&
-            "message" in entry
-          );
+      raw = await readFile(this.path);
+    } catch (error: unknown) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        // An I/O failure says nothing about the file's validity. Never replace
+        // an unread file, and do not mislabel it as corrupt.
+        this.recoveryError = new PersistenceOutboxRecoveryError(this.path, error);
+        this.logger("error", "session persistence outbox read failed", {
+          error: String(error),
+          recovery: String(this.recoveryError),
         });
       }
-    } catch (error: any) {
-      if (error?.code !== "ENOENT") {
-        this.logger("warn", "session persistence outbox load failed", String(error));
-      }
+      return;
     }
+
+    let recovered: MessageAppend[] = [];
+    // Parser errors can embed file contents; expose only fixed stage reasons.
+    let reason = "invalid UTF-8";
+    try {
+      const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
+      reason = "invalid JSON";
+      const parsed: unknown = JSON.parse(decoded);
+      reason = "outbox must be an array";
+      if (!Array.isArray(parsed)) throw new Error(reason);
+      recovered = parsed.filter(isMessageAppend);
+      reason = "outbox contains invalid entries";
+      if (recovered.length !== parsed.length) throw new Error(reason);
+      this.entries = recovered;
+      return;
+    } catch {
+      const quarantinePath = `${this.path}.corrupt-${Date.now()}-${randomUUID()}`;
+      try {
+        // Exclusive creation prevents overwriting any previous recovery copy.
+        // Preserve the original bytes, not decoded/re-serialized JSON. A failed
+        // write/sync/close leaves the original authoritative and blocks writes.
+        const file = await open(quarantinePath, "wx", 0o600);
+        try {
+          await file.writeFile(raw);
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+        this.logger("warn", "session persistence outbox quarantined", {
+          path: quarantinePath,
+          reason,
+          recovered: recovered.length,
+        });
+      } catch (preserveError: unknown) {
+        this.recoveryError = new PersistenceOutboxRecoveryError(this.path, preserveError);
+        this.logger("error", "session persistence outbox recovery blocked", {
+          path: this.path,
+          reason,
+          error: String(preserveError),
+        });
+      }
+      // Salvage valid envelopes in their original order. Unusable bytes remain
+      // in the original (on failure) or the quarantine copy (on success).
+      this.entries = recovered;
+    }
+  }
+
+  private assertWritable(): void {
+    if (this.recoveryError) throw this.recoveryError;
   }
 
   private async persist(): Promise<void> {
     const write = this.persistChain.then(async () => {
+      this.assertWritable();
       await mkdir(dirname(this.path), { recursive: true });
       await writeFile(this.tempPath, `${JSON.stringify(this.entries)}\n`, "utf8");
       await rename(this.tempPath, this.path);
@@ -157,6 +225,14 @@ export class PersistenceOutbox {
     this.persistChain = write.catch(() => undefined);
     await write;
   }
+}
+
+function isMessageAppend(entry: unknown): entry is MessageAppend {
+  return typeof entry === "object" && entry !== null && !Array.isArray(entry)
+    && "key" in entry && typeof entry.key === "string"
+    && "sessionId" in entry && typeof entry.sessionId === "string"
+    && "message" in entry
+    && (!("turnId" in entry) || typeof entry.turnId === "string");
 }
 
 function isDuplicateMessageIdError(error: unknown): boolean {

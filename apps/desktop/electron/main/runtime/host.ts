@@ -2,7 +2,7 @@ import { ErrorCodes, IPC, type AgentEventEnvelope, type PlanExecutionFinishStatu
 import { assertLinuxGlibcSupported } from "../linux-glibc";
 import { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
-import type { PersistenceOutbox } from "../persistence-outbox";
+import { PersistenceOutboxRecoveryError, type PersistenceOutbox } from "../persistence-outbox";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
@@ -375,7 +375,16 @@ export function createHostRuntime({
     // flush showed only user prompts (issue #42 / D327). Boot leaves
     // completed checkpoints in place so this drain can land the finished
     // row first; leftovers are then promoted as complete.
-    await persistenceOutbox.flush(() => runtimeState.host);
+    try {
+      await persistenceOutbox.flush(() => runtimeState.host);
+    } catch (error) {
+      // An unreadable/unpreserved outbox must not take a healthy host down.
+      // Enqueues and explicit flushes still reject; never claim it drained.
+      if (!(error instanceof PersistenceOutboxRecoveryError)) throw error;
+      logger.app("persistence", "error", "outbox recovery blocked; host remains available", {
+        data: { error: String(error), pending: persistenceOutbox.size() },
+      });
+    }
     try {
       await h.call("session.recoverInflightMessages");
     } catch (error) {
