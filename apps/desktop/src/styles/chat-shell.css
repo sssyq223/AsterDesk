@@ -840,7 +840,7 @@
  * inheriting a message row's geometry. */
 .sideask-panel-toggle {
   /* Keep SideAsk immediately left of the persistent work-panel toggle in chat. */
-  position: absolute;
+  position: fixed;
   top: 0;
   right: calc(
     var(--main-pane-chrome-end-inset, 12px) + var(--ds-titlebar-button-width)

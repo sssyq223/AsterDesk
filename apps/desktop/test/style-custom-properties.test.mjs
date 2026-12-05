@@ -39,7 +39,6 @@ const RUNTIME = new Map([
   ["--thread-title-scroll-duration", "sidebar thread title marquee duration"],
   ["--composer-dock-height", "composer dock measurement"],
   ["--submitted-turn-runway", "submitted turn measurement"],
-  ["--main-pane-right-space", "main pane measurement"],
   ["--ds-main-pane-min-width", "main pane measurement"],
   ["--ds-preview-action-lane-width", "work panel preview lane measurement"],
   ["--ds-window-controls-edge-inset", "window control placement"],

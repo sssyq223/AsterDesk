@@ -635,21 +635,20 @@
   background: var(--ds-tile);
 }
 
-/* Both chat controls share the space left of the window controls throughout
-   dock resize and exit, including the frame before the dock is unmounted.
-   A two-state `:has()` switch cannot follow that animation. `AppShell`
-   measures the real gap each frame; subtracting it keeps the toggle moving
-   with the dock instead of flashing out to the window controls and back. */
+/* Both chat controls are viewport-positioned but stay anchored to the pane.
+   In the same layout pass, use the pane's animated right edge plus its gutter
+   or the fixed window-control reserve, whichever is farther from the edge. */
 .main-pane {
-  --main-pane-chrome-end-inset: 12px;
+  anchor-name: --main-pane-end;
+  --main-pane-chrome-end-inset: max(
+    var(--main-pane-chrome-end-reserve, 12px),
+    calc(anchor(--main-pane-end right) + 12px)
+  );
 }
 
 :root[data-platform="win32"] .main-pane,
 :root[data-platform="linux"] .main-pane {
-  --main-pane-chrome-end-inset: max(
-    12px,
-    calc(var(--ds-window-controls-width) - var(--main-pane-right-space, 0px))
-  );
+  --main-pane-chrome-end-reserve: var(--ds-window-controls-width);
 }
 
 /* The visibility toggle stays in chat chrome instead of becoming a panel X. */
@@ -657,7 +656,7 @@
   width: var(--ds-titlebar-button-width);
   min-width: var(--ds-titlebar-button-width);
   height: var(--ds-toolbar-height);
-  position: absolute;
+  position: fixed;
   top: 0;
   right: var(--main-pane-chrome-end-inset, 12px);
   /* Sit above the conversation topbar (100), below shell overlays. */

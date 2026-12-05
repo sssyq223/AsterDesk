@@ -255,7 +255,7 @@ const toggleNow = () => document.querySelector('.app-work-panel-toggle');
 // anchored with the same declaration resolves the used length through layout.
 const insetOf = (pane) => {
   const probe = document.createElement('div');
-  probe.style.cssText = 'position:absolute;top:0;right:var(--main-pane-chrome-end-inset, 12px);width:0;height:0;pointer-events:none;';
+  probe.style.cssText = 'position:fixed;top:0;right:var(--main-pane-chrome-end-inset, 12px);width:0;height:0;pointer-events:none;';
   pane.appendChild(probe);
   const value = rect(pane).right - rect(probe).right;
   probe.remove();
@@ -624,35 +624,38 @@ const hoverWashSample = () => {
 const closeWithTrace = async ({ platform }) => {
   const trace = [];
   toggleNow().click();
-  const started = performance.now();
-  while (performance.now() - started < 2500) {
-    await frame();
-    // Observe layout after ResizeObserver has updated the inset before paint.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    const shell = document.querySelector(".app-shell");
-    const dock = dockNow();
-    const right = rect(toggleNow()).right;
-    const controlsProbe = document.createElement("div");
-    controlsProbe.style.cssText = "position:absolute;width:var(--ds-window-controls-width);height:0;pointer-events:none";
-    shell.appendChild(controlsProbe);
-    const controlsWidth = rect(controlsProbe).width;
-    controlsProbe.remove();
-    check(Number.isFinite(controlsWidth) && controlsWidth > 0, "window controls have a measurable width");
-    const boundary = rect(shell).right - (platform === "darwin" ? 12 : controlsWidth);
-    trace.push({ right, dockWidth: dock ? rect(dock).width : 0 });
-    check(right <= boundary + 1, "closing toggle stays outside window controls: " + JSON.stringify(trace));
+  const exit = await waitFor(() => dockNow()?.getAnimations()
+    .find(animation => animation.animationName === 'work-panel-out'), 'the dock starts its CSS exit animation');
+  exit.pause();
+  const duration = exit.effect.getComputedTiming().duration;
+  const dock = dockNow();
+  const controls = document.querySelector('.window-controls');
+  if (platform !== 'darwin') check(controls, 'window controls are mounted while the dock exits');
+  // Seek the real CSS animation in one turn. Each geometry read flushes the
+  // current layout without letting ResizeObserver catch up first.
+  for (const fraction of [0, 0.1, 0.2, 0.35, 0.5, 0.75, 1]) {
+    exit.currentTime = duration * fraction;
+    const toggle = rect(toggleNow());
+    const paneRight = rect(paneNow()).right;
+    const boundary = controls ? rect(controls).left : rect(document.querySelector('.app-shell')).right - 12;
+    trace.push({ right: toggle.right, dockWidth: rect(dock).width, boundary });
+    check(toggle.right <= boundary + 1, 'closing toggle stays outside window controls: ' + JSON.stringify(trace));
+    check(near(toggle.right, Math.min(paneRight - 12, boundary), 1),
+      'closing toggle follows the pane edge up to the control band: ' + JSON.stringify(trace));
+    check(near(rect(document.querySelector('.sideask-panel-toggle')).right, toggle.left, 1),
+      'SideAsk shares the same closing inset');
     if (trace.length > 1) {
-      check(right >= trace[trace.length - 2].right - 1,
-        "closing toggle never rebounds left: " + JSON.stringify(trace));
+      check(toggle.right >= trace[trace.length - 2].right - 1,
+        'closing toggle never rebounds left: ' + JSON.stringify(trace));
     }
-    if (!dock) break;
   }
-  check(!dockNow(), "the closing animation unmounts the dock");
   check(trace.some(sample => sample.dockWidth > 0 && sample.dockWidth < 350),
-    "the trace measures intermediate closing frames");
-  await frame();
+    'the trace measures intermediate closing frames');
+  exit.finish();
+  await waitFor(() => !dockNow(), 'the closing animation unmounts the dock');
   check(near(rect(toggleNow()).right, trace[trace.length - 1].right, 1),
-    "unmounting the dock does not move the toggle");
+    'unmounting the dock does not move the toggle');
+  samples.push({ state: 'closing', platform, trace });
   return trace;
 };
 
