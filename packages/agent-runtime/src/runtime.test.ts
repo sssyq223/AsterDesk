@@ -323,7 +323,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const worker = createRuntime();
     try {
       const prompt = (assistant as any).baseSystemPrompt;
-      expect(prompt).toContain("rely on the linked work card to show live status");
+      expect(prompt).toContain("notifyOnCompletion explicitly enabled");
+      expect(prompt).toContain("rely on the linked work card instead of polling chatter");
+      expect(prompt).toContain("Without that notification, keep following the receipt to a result");
       expect(prompt).toContain("Match your response depth to the task");
       expect(prompt).not.toContain("read the evidence quietly");
       expect(prompt).not.toContain("briefly acknowledge it");
@@ -389,7 +391,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(prompt).toContain("Match your response depth to the task");
       expect(prompt).toContain("verify key assumptions against actual source files");
       expect(prompt).toContain("a proposal awaits user confirmation and is not yet dispatched");
-      expect(prompt).toContain("leave a space or newline after the closing delimiter");
+      expect(prompt).toContain("leave a space or newline after closing Markdown bold near Chinese punctuation");
       expect(prompt).not.toContain("local-first coding agent");
       expect(prompt).not.toContain("BrowserPreview tool");
       expect(prompt).not.toContain("Shell commands run through Bash");
@@ -2232,7 +2234,6 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "ViewImage",
       "asktool",
       "Skill",
-      "UpdateProgress",
       "new_context",
       "ToolSearch",
     ]);
