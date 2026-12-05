@@ -33,6 +33,7 @@ export type ShutdownState = {
 
 export type ShutdownDependencies = {
   stopAssistant?: () => Promise<void>;
+  drainPendingPersistence?: () => Promise<void>;
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
@@ -58,6 +59,7 @@ export type ShutdownDependencies = {
 /** Register the last-window and before-quit resource lifecycle handlers. */
 export function registerShutdownHandlers({
   stopAssistant,
+  drainPendingPersistence,
   hasSingleInstanceLock,
   state,
   getHost,
@@ -151,14 +153,30 @@ export function registerShutdownHandlers({
       // whatever does not make it in time is covered by the last checkpoint
       // (D299). Bounded: a quit must not hang on an unresponsive provider.
       try {
-        await settleRunningTurnsForQuit({
-          activeTurns,
-          getHost,
-          getSidecar,
-          inflightCheckpointer,
-          persistenceOutbox,
-          logger,
-        });
+        try {
+          await settleRunningTurnsForQuit({
+            activeTurns,
+            getHost,
+            getSidecar,
+            inflightCheckpointer,
+            persistenceOutbox,
+            logger,
+          });
+        } finally {
+          // A turn can leave activeTurns while its terminal persistence or
+          // regenerate archive is still running. Keep Host alive for both, even
+          // when recovery refused a flush during active-turn settlement.
+          try {
+            await drainPendingPersistence?.();
+          } catch (error) {
+            logger.app("persistence", "warn", "pending persistence drain failed", {
+              data: error instanceof AggregateError
+                ? error.errors.map(String)
+                : String(error),
+            });
+          }
+        }
+        await persistenceOutbox.flush(getHost);
       } catch (error) {
         // Recovery refusal preserves the file; it must not strand resources
         // after quit. Other settlement failures keep their existing semantics.
@@ -231,7 +249,6 @@ async function settleRunningTurnsForQuit({
   // fallback if the abort below does not produce a final row in time.
   await inflightCheckpointer.flushAll();
   if (sessions.length === 0) {
-    await persistenceOutbox.flush(getHost);
     return;
   }
   const sidecar = getSidecar();
@@ -252,7 +269,6 @@ async function settleRunningTurnsForQuit({
     if (activeTurns.size === 0 && persistenceOutbox.size() === 0) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  await persistenceOutbox.flush(getHost);
   if (activeTurns.size > 0 || persistenceOutbox.size() > 0) {
     logger.app("lifecycle", "warn", "quit before streaming replies settled", {
       data: { running: activeTurns.size, pendingAppends: persistenceOutbox.size() },
