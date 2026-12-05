@@ -176,6 +176,15 @@ host-confirmed transition.
 
 ### 5b.1 Behavior profile
 
+Ordinary parent runtimes in both profiles briefly state the goal once at the
+start of a new user task. Tool results and internal continuation do not require
+another opening, and the opening does not require a next-action sentence.
+Routine progress guidance still counts actual tool calls since the last visible
+update: no routine update before four calls, normally one aggregate update after
+four to eight calls. Existing interruption, silence-timeout, and completion
+exceptions remain unchanged. Initial construction and prompt recomposition use
+the same rule; this is model guidance, not a runtime output filter.
+
 The durable behavior profile is independent from the Agent / Plan / Goal work
 mode and defaults to `safe`. `safe` keeps the line-oriented `Edit` workflow.
 `fast` changes only the model-facing prompt and Agent tool catalog: Agent mode

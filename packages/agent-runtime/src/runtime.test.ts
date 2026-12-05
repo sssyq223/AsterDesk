@@ -263,7 +263,8 @@ function runtimeMatches(
 function expectPhaseCollaboration(prompt: string) {
   for (const rule of [
     "answer in the user's language",
-    "Always give one brief opening: goal and next action",
+    "At the start of a new user task, briefly state the goal once.",
+    "Do not repeat the opening after tool results or internal continuation.",
     "emit tool calls without accompanying visible text",
     "Count actual tool calls since the last visible update",
     "the opening resets this count",
@@ -285,6 +286,7 @@ function expectPhaseCollaboration(prompt: string) {
     "This cadence is prompt guidance, not a timer",
   ]) expect(prompt).toContain(rule);
   for (const obsolete of [
+    "Always give one brief opening: goal and next action",
     "Before each", "Before issuing another batch", "Limit a batch",
     "at most six tool calls", "four tool calls", "every 30 seconds",
     "required intent and milestone sentences", "<visible_progress_checkpoint>",

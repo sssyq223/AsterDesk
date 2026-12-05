@@ -1,5 +1,20 @@
 # 04. E2E Test Plan
 
+### Task opening and tool-continuation cadence
+
+- In Safe and Fast profiles, including a custom persona, inspect the initial
+  ordinary-parent prompt: it requests one brief goal opening only for a new user
+  task, with no mandatory next-action sentence. It explicitly prohibits repeating
+  the opening after tool results or internal continuation.
+- Continue the same task through repeated tool results and prompt recomposition.
+  Preserve that instruction and the existing four-to-eight-call aggregate-update
+  guidance, its exceptions, and immediate final reporting. Do not add per-tool
+  opening nudges. Start a subsequent user task with the same once-per-task rule.
+- Automated contract coverage: the collaboration tests in
+  `packages/agent-runtime/src/runtime.test.ts`, including initial construction,
+  custom personas, and repeated `prepareNextTurn` boundaries. Live-model adherence
+  is a separate manual check; these tests do not claim to prove model behavior.
+
 ### E2E-UP-08: Single giant-content display protection
 
 - Use synthetic Agent replies and expanded tool outputs, not live providers or
