@@ -13,8 +13,8 @@ const browser =
   process.env.ASTERDESK_TEST_BROWSER ??
   [
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "/usr/bin/chromium",
     "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
   ].find(existsSync);
 
 /**
