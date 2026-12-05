@@ -1178,9 +1178,32 @@ the same serialized temporary-file write and rename. It never truncates the
 committed file to clear it. An interrupted temporary write or failed rename
 leaves the previous committed snapshot available for idempotent replay on
 restart. Write/rename failures reject the persistence call and any awaited
-flush or deletion; a background flush uses the existing unhandled-rejection
-logging path. A subsequent mutation can retry persistence. This does not add an fsync/power-loss guarantee
+flush or deletion; a background flush reports an explicit persistence error.
+A subsequent mutation can retry ordinary write/rename failures. This does not add an fsync/power-loss guarantee
 or change the existing array format, replay deduplication or deletion policy.
+
+A damaged recovery outbox must not be silently replaced. Before continuing with
+an empty or filtered queue, preserve the complete original bytes in a unique
+sibling quarantine file without replacing any older copy. This covers malformed
+JSON, an invalid top-level value and invalid entries in an otherwise valid
+array. Quarantine is recovery evidence, not automatic repair of lost messages.
+If preservation fails, retain the original and refuse outbox disk replacement;
+new appends must not report durable success. Log the failure without message
+contents. A missing outbox is normal; other read failures must not be treated as
+an empty file. The application may start while the affected outbox is blocked. The block is
+latched for that instance: repair/preserve the file and restart to retry loading.
+Failed enqueues remain memory-only and are not durable across process exit;
+blocked flush/deletion must not discard pending entries. Quarantine requires
+exclusive creation and successful write, sync and close before replacement is
+allowed; old copies are not automatically replayed or pruned. Mixed arrays keep
+valid envelopes in order after preserving all bytes. Recovery-specific startup
+failures are reported without marking the host unavailable; unrelated startup
+errors still propagate. Session/project deletion checks recovery readiness before
+any destructive Host call, including when failed reads make entries unknown,
+to prevent resurrection on restart. Shutdown logs recovery refusal and still
+releases Host, sidecar, plugin and MCP resources. Normal snapshots retain their
+format and atomic writer.
+
 Renderer-side Stop never rewrites a transcript that has a
 started reply (spec 01 §5.3); its only rewrite is the undo of an unanswered
 prompt, computed from the full durable transcript merged with the live rows.

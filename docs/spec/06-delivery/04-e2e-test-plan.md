@@ -1950,6 +1950,30 @@ on the required platform, retain its status and identify validation still needed
   deletion and replay rules remain covered by `persistence-outbox.test.mjs`.
   Manual packaged-Desktop smoke test remains a separate candidate gate.
 
+#### E2E-SESSION-outbox-corruption-preservation
+
+- **Preconditions**: An isolated test-owned profile and packaged candidate;
+  never corrupt a user profile or stop an existing user process.
+- **Steps**: Seed malformed/truncated bytes, invalid top-level data and an array
+  containing invalid entries. Start recovery, verify byte-identical quarantine,
+  enqueue a new message, drain to Host and reopen. Repeat corruption and ensure
+  every older quarantine remains unchanged. Inject preservation and non-ENOENT
+  read failures; attempt enqueue, flush and deletion. Remove the fault and test
+  the supported recovery path. Also exercise valid snapshots and missing files.
+- **Expected**: Original bytes are preserved before replacement is permitted;
+  quarantine never overwrites an older copy. Failure protects the original,
+  prevents false durable success and remains observable without blocking all app
+  startup. Valid messages retain FIFO/idempotent replay and survive restart.
+- **Specs linked**: `03-runtime/04-data-storage.md`, ADR 0041.
+- **Acceptance**: F (persistence), H (diagnostics).
+- **Milestone**: M2.
+- **Status**: Automated coverage in `persistence-outbox-recovery.test.mjs`,
+  `host-outbox-recovery.test.mjs`, `outbox-delete-recovery.test.mjs`,
+  `outbox-shutdown-recovery.test.mjs` and settlement persistence tests. Deletion
+  must fail before Host mutation; shutdown must still release owned resources.
+  Isolated packaged-candidate revision, base and results belong in the
+  validation report.
+
 #### E2E-SESSION-outbox-duplicate-id-does-not-drop-history
 
 - **Preconditions**: Two sessions whose provider tool rows reuse the same
@@ -9173,6 +9197,7 @@ on the required platform, retain its status and identify validation still needed
 | E — Tools & permissions | E2E-008a, E2E-014, E2E-015, E2E-016, E2E-017, E2E-018, E2E-019, E2E-024I, E2E-024K, E2E-040, E2E-049, E2E-074, E2E-093, E2E-097, E2E-099, E2E-100, E2E-101, E2E-102, E2E-102d, E2E-102e, E2E-102g, E2E-103, E2E-105, E2E-106, E2E-107, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-119, E2E-121, E2E-122, E2E-142, E2E-145, E2E-147, E2E-155, E2E-158, E2E-166, E2E-181, E2E-PLUGIN-imported-pi-package-skills |
 | F — Persistence | E2E-020, E2E-021, E2E-021a, E2E-036, E2E-037, E2E-038, E2E-040, E2E-042, E2E-047, E2E-048, E2E-051, E2E-054, E2E-056, E2E-061, E2E-062, E2E-064, E2E-066, E2E-068, E2E-071, E2E-072, E2E-073, E2E-082, E2E-084, E2E-096, E2E-098, E2E-102, E2E-102b, E2E-102c, E2E-102d, E2E-102g, E2E-102i, E2E-103, E2E-AGENTS-001, E2E-061a, E2E-073a, E2E-104, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-112, E2E-118, E2E-119, E2E-120, E2E-121, E2E-123, E2E-142, E2E-146, E2E-146a, E2E-148, E2E-151, E2E-158, E2E-160, E2E-168, E2E-171, E2E-177, E2E-178, E2E-183, E2E-186, E2E-005J, E2E-PLUGIN-session-orchestrator-real-workers |
 | F — Persistence (atomic outbox clear) | E2E-SESSION-outbox-atomic-empty-snapshot |
+| F — Persistence (outbox corruption) | E2E-SESSION-outbox-corruption-preservation |
 | F — Persistence (project ordering) | E2E-251 |
 | G — Plugins | E2E-022, E2E-022A, E2E-022B, E2E-022C, E2E-023, E2E-024, E2E-024B, E2E-024C, E2E-024D, E2E-024AA, E2E-024E, E2E-024W, E2E-024F, E2E-024G, E2E-024H, E2E-024I, E2E-024J, E2E-024K, E2E-024L, E2E-024M, E2E-024N, E2E-024O, E2E-024P, E2E-025, E2E-026, E2E-105, E2E-117, E2E-120, E2E-122, E2E-123, E2E-024Q, E2E-148, E2E-152, E2E-153, E2E-PLUGIN-imported-pi-package-skills, E2E-PLUGIN-imported-pi-package-wrapper, E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency, E2E-PLUGIN-global-shortcut-owns-only-its-own-command, E2E-PLUGIN-permission-gate-for-real-time-capabilities, E2E-PLUGIN-background-audio-and-realtime-connection, E2E-PLUGIN-fs-root-follows-the-calling-session |
 | H — Diagnostics | E2E-027, E2E-031, E2E-034, E2E-042, E2E-096, E2E-098, E2E-104, E2E-107, E2E-108, E2E-109, E2E-110, E2E-113, E2E-115, E2E-116, E2E-118, E2E-121, E2E-146, E2E-146a, E2E-155, E2E-159, E2E-176, E2E-194, E2E-195 |

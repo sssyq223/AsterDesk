@@ -590,6 +590,16 @@ Executable-tree equivalence evidence, if reusing results:
 - **里程碑**：M2
 - **状态**：`apps/desktop/test/persistence-outbox-atomic-clear.test.mjs` 提供自动化子进程/文件系统覆盖；现有会话删除与重放规则仍由 `persistence-outbox.test.mjs` 覆盖。打包桌面端的手工冒烟测试仍是独立的候选验收门禁。
 
+#### E2E-SESSION-outbox-corruption-preservation
+
+- **前提**：测试独占的隔离配置和候选包；不得破坏用户配置或停止现有用户进程。
+- **步骤**：预置非法或截断字节、错误顶层结构及含无效条目的数组；启动恢复并核对隔离副本字节完全一致；追加新消息，排空到 Host 后重启。再次制造损坏，确认旧副本不变。注入保留失败和非 ENOENT 读取失败，尝试追加、排空、删除；移除故障后验证支持的恢复路径。另测有效快照和文件不存在。
+- **预期**：允许替换前已保留原始字节，不覆盖旧隔离副本。失败时原文件不变，不虚报持久化成功，错误可见但不阻断整个应用启动。有效消息保持 FIFO/幂等重放并在重启后保留。
+- **关联规格**：`03-runtime/04-data-storage.md`、ADR 0041。
+- **验收**：F（持久化）、H（诊断）。
+- **里程碑**：M2。
+- **状态**：自动覆盖见 `persistence-outbox-recovery.test.mjs`、`host-outbox-recovery.test.mjs`、`outbox-delete-recovery.test.mjs`、`outbox-shutdown-recovery.test.mjs` 及结算持久化测试。删除须在 Host 变更前拒绝；退出仍执行资源清理。隔离候选包的实际基线、提交和结果记入验收报告。
+
 #### E2E-SESSION-outbox-duplicate-id-does-not-drop-history
 
 - **先决条件**：两个会话的工具行把同一个 `toolCallId` 当作 `messages.id`（例如 `call_421522`）。第一个会话已经持久化该 id。第二个会话随后又跑了若干回合，助手/工具行排在这条碰撞追加之后。
@@ -5215,6 +5225,7 @@ IPC 请求无法关闭。
 | F——坚持 | E2E-020、E2E-021、E2E-036、E2E-037、E2E-038、E2E-040、E2E-042、E2E-047、E2E-048、E2E-051、E2E-054、E2E-056、E2E-061、E2E-062、 E2E-064、E2E-066、E2E-068、E2E-071、E2E-072、E2E-073、E2E-082、E2E-084、E2E-096、E2E-098、E2E-102、E2E-102b、E2E-103、E2E-代理-001、 E2E-061a、E2E-073a、E2E-104、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-112、E2E-118、E2E-119、E2E-120、E2E-121、E2E-123、E2E-142、E2E-146、E2E-148、E2E-151、E2E-171、E2E-005J |
 | F——持久化（项目排序） | E2E-253 |
 | F — 持久化（原子清空 outbox） | E2E-SESSION-outbox-atomic-empty-snapshot |
+| F — 持久化（outbox 损坏保护） | E2E-SESSION-outbox-corruption-preservation |
 | G——插件 | E2E-022、E2E-022A、E2E-022B、E2E-022C、E2E-023、E2E-024、E2E-024B、E2E-024C、E2E-024D、E2E-024AA、E2E-024E、E2E-024W、E2E-024F、E2E-024G、E2E-024H、 E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M、E2E-024N、E2E-024O、E2E-024P、E2E-025、E2E-026、E2E-105、E2E-117、E2E-120、E2E-122、E2E-123、E2E-148、E2E-153、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-imported-pi-package-wrapper、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-global-shortcut-owns-only-its-own-command、E2E-PLUGIN-permission-gate-for-real-time-capabilities、E2E-PLUGIN-background-audio-and-realtime-connection |
 | H——诊断 | E2E-027、E2E-031、E2E-034、E2E-042、E2E-096、E2E-098、E2E-104、E2E-107、E2E-108、E2E-109、E2E-110、E2E-113、E2E-115、E2E-116、 E2E-118、E2E-121、E2E-146、E2E-194、E2E-195 |
 | 安全性 | E2E-028、E2E-029、E2E-030、E2E-024J、E2E-024K、E2E-024M、E2E-049、E2E-068、E2E-086、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、 E2E-110、E2E-112、E2E-113、E2E-115、E2E-116、E2E-117、E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-151、E2E-153 |
