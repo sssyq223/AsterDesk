@@ -22,8 +22,8 @@ fixed-tab launcher, not at a Cmd/Ctrl+J equivalent that creates no resource.
 
 ## Decision
 
-1. AppShell owns one viewport-fixed toggle in the top-right corner of every
-   non-Settings route. It is the pointer equivalent of `openWorkPanel`: it
+1. AppShell owns one visibility toggle on every non-Settings route. It is the
+   pointer equivalent of `openWorkPanel`: it
    reveals the active session's retained context without creating a tab, and
    collapses a visible panel without deleting tabs. With no active session it
    is disabled. Settings still has no panel and no toggle.
@@ -33,11 +33,13 @@ fixed-tab launcher, not at a Cmd/Ctrl+J equivalent that creates no resource.
 3. The toggle is the sole panel-level collapse control. The work-panel header
    keeps resource close, not a second chevron.
 4. Windows/Linux window controls stay viewport-fixed at the window's right
-   edge so they do not slide with MainPane during the dock animation. While
-   the panel is open, the panel header reserves that control band plus the
-   toggle; the conversation titlebar does not keep a leftover 120px gap at
-   the divider. No host protocol, IPC channel, or native application-menu
-   command is added.
+   edge, and the dock header reserves that band. In split layout, the toggle
+   and SideAsk share an inset anchored to the conversation pane's right edge.
+   CSS resolves that inset in the same layout pass: at least 12px and, on
+   Windows/Linux, far enough to clear the fixed window-control band throughout
+   dock motion, without jumping at unmount. In full-width mode, the same
+   visibility toggle sits beside the dock's restore control. No host
+   protocol, IPC channel, or native application-menu command is added.
 
 ## Consequences
 
@@ -51,14 +53,14 @@ fixed-tab launcher, not at a Cmd/Ctrl+J equivalent that creates no resource.
 
 ### Keep the header chevron and add a closed-state titlebar button
 
-Rejected. Two collapse controls occupy the same corner once the toggle is
-viewport-fixed over the open panel.
+Rejected. The original viewport-edge placement would put two collapse controls
+in the same corner over the open panel. A single toggle still handles both
+reveal and collapse when anchored to the conversation pane.
 
 ### Leave window controls in-flow in MainPane
 
-Rejected for this chrome. Absolute in-pane controls travel with the shrinking
-conversation column while the toggle stays on the viewport, so the native
-min/max/close cluster and the toggle split during the animation.
+Rejected. In-pane window controls would track the conversation edge instead
+of remaining at the window edge during dock motion.
 
 ## References
 

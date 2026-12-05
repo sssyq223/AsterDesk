@@ -118,7 +118,8 @@ recency only breaks ties between equally relevant matches.
   SideAsk control, whether the panel is open or hidden. Its pressed state tracks
   the visible panel and its tooltip says Show or Hide right workspace, retaining
   the keyboard shortcut. Both chat controls share the pane's right-edge inset:
-  the window-control band while the panel is hidden, or a 12px inset while open.
+  at least 12px, increased as needed to clear the fixed window-control band.
+  This clearance holds throughout dock motion and does not jump at unmount.
   Full-width mode removes the conversation pane, so the same visibility toggle
   appears beside the panel's restore control. The panel has no separate overall
   close X; tab close and desktop window close remain distinct. Hiding the panel

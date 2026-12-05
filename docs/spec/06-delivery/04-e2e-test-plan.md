@@ -4216,7 +4216,7 @@ on the required platform, retain its status and identify validation still needed
 
 - **Preconditions**: App running with any workspace state.
 - **Steps**: 1) Relaunch and inspect the titlebar and application menu; confirm
-  the panel starts closed and a viewport-fixed work-panel toggle is present
+  the panel starts closed and a work-panel toggle is present in chat chrome
   (disabled with no session). Press Cmd/Ctrl+J or click the toggle and inspect
   the no-resource New launcher, then press/click again to confirm it
   collapses the
@@ -4233,7 +4233,7 @@ on the required platform, retain its status and identify validation still needed
   5) Close
   active middle and edge tabs and verify neighbor selection. Close the final
   tab and confirm the panel remains open on the New launcher. 6) Use the
-  viewport-fixed work-panel toggle and trigger another artifact. 7) In session A,
+  work-panel toggle and trigger another artifact. 7) In session A,
   leave the panel open with multiple
   tabs and a Browser resource; switch to session B, create a different tab set,
   then switch repeatedly between A and B and select a project without an active
@@ -4246,7 +4246,8 @@ on the required platform, retain its status and identify validation still needed
   then commit a different width again. 8) Record MainChat width
   and native bounds while opening, repeating the same open action, resizing the
   panel, collapsing, reopening, and closing the final resource. Repeat collapse
-  on Windows while watching the entire frameless window. 9) With the panel open,
+  on Windows and Linux while watching the chat controls and the entire frameless
+  window. 9) With the panel open,
   resize the application from each native edge and confirm only the application
   bounds change; the panel remains at its renderer-committed width. Resize from
   the left edge and repeat after toggling the sidebar. 10) Open, resize, and
@@ -4256,8 +4257,8 @@ on the required platform, retain its status and identify validation still needed
   including positive values, and confirm the compatibility seam never changes
   native bounds. 13) Relaunch.
 - **Expected**: Startup shows no panel, welcome chooser, or fixed tool buttons.
-  A viewport-fixed toggle in the window's top-right corner is the pointer
-  equivalent of Cmd/Ctrl+J; there is still no application-menu launcher.
+  The visibility toggle in chat chrome is the pointer equivalent of Cmd/Ctrl+J;
+  there is still no application-menu launcher.
   Cmd/Ctrl+J opens the active session's panel at its
   committed width without creating a resource tab and collapses it again on the
   next press while retaining that context,
@@ -4267,6 +4268,9 @@ on the required platform, retain its status and identify validation still needed
   deduplicate. Opening, collapse, and
   closing animate the panel's width/flex allocation with its bounded
   opacity/slide, so MainChat reflows continuously without a pre-animation jump.
+  The visibility toggle and SideAsk stay together at the pane edge, clear of
+  the fixed window-control band on every Windows/Linux frame. The toggle does
+  not rebound when the dock unmounts.
   Opening the panel, collapsing it, or committing a divider resize updates the
   presentation without a native-window jump. The header is a horizontally
   scrollable tablist with stable `92px–180px` tabs, visible spacing, and a
