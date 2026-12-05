@@ -17,6 +17,56 @@ import {
 const base = { schemaVersion: 1, id: "demo.x", name: "X", version: "0.1.0", main: "main.js" };
 
 describe("validateManifest", () => {
+  it.each([
+    "demo.x", "Acme-Labs_1.Notes_v2.extra", "_.-", "com0.notes", "lpt10.notes", "acme.NUL",
+    `${"a".repeat(300)}.notes`,
+  ])(
+    "accepts and preserves the manifest id %s",
+    (id) => {
+      const result = validateManifest({ ...base, id });
+      expect(result.ok).toBe(true);
+      expect(result.manifest?.id).toBe(id);
+    },
+  );
+
+  it.each([
+    "single",
+    ".acme.notes",
+    "acme.notes.",
+    "acme..notes",
+    "acme/one.notes",
+    "acme\\one.notes",
+    "acme:notes.tools",
+    "acme notes.tools",
+    "acme.notes ",
+    "acme.notes\n",
+    "\u00e9.acme",
+    "\u212a.acme",
+    "CoN.notes",
+    "prn.notes",
+    "AuX.notes",
+    "NUL.notes",
+    "com1.notes.extra",
+    "COM9.notes",
+    "lpt1.notes",
+    "LpT9.notes",
+    "COM\u00b9.notes",
+    "LPT\u00b2.notes",
+    "COM\u00b3.notes",
+  ])("rejects a non-portable manifest id %j", (id) => {
+    expect(validateManifest({ ...base, id })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("manifest.id"),
+    });
+  });
+  it("allows the matching legacy registry id without relaxing other manifest checks", () => {
+    const input = { ...base, id: "legacy" };
+    expect(validateManifest(input, { legacyRegisteredId: "legacy" }).manifest?.id).toBe(input.id);
+    expect(validateManifest(input, { legacyRegisteredId: "elsewhere" }).ok).toBe(false);
+    expect(validateManifest(base, { legacyRegisteredId: "legacy" }).ok).toBe(false);
+    expect(validateManifest({ ...input, main: "../main.js" }, { legacyRegisteredId: "legacy" }).ok).toBe(false);
+  });
+
   it("accepts and resolves English/Chinese panel titles", () => {
     const result = validateManifest({
       ...base,

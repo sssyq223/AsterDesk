@@ -196,23 +196,58 @@ test("re-importing an older ESM package creates a loadable copy without rewritin
   assert.equal(runtime.getAgentExtensions().length, 1);
 });
 
-test("loading an older generated ESM wrapper rewrites it in place and initializes", async (t) => {
+function restoreLegacyWrapper(path) {
+  const manifestPath = join(path, "manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  manifest.main = "main.js";
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+  renameSync(join(path, "main.cjs"), join(path, "main.js"));
+  return manifestPath;
+}
+
+test("restoring an older generated ESM wrapper initializes on the first attempt with existing grants", async (t) => {
   const { source, importRoot, runtime, bodies, paths } = createHarness(t, { packageType: "module" });
   const imported = generateImportedExtensionPlugin(source, importRoot);
-  const oldManifest = JSON.parse(readFileSync(join(imported.path, "manifest.json"), "utf8"));
-  oldManifest.main = "main.js";
-  writeFileSync(join(imported.path, "manifest.json"), JSON.stringify(oldManifest, null, 2) + "\n");
-  renameSync(join(imported.path, "main.cjs"), join(imported.path, "main.js"));
+  const manifestPath = restoreLegacyWrapper(imported.path);
   const originalPkg = readFileSync(join(imported.path, "package.json"), "utf8");
 
-  await runtime.loadFromPath(imported.path);
-  const manifest = runtime.getLoaded(imported.id).manifest;
+  const manifest = await runtime.loadFromPath(imported.path, ["agent.prompt.inject"], {
+    legacyRegisteredId: imported.id,
+  });
   assert.equal(manifest.main, "main.cjs");
+  assert.equal(runtime.getLoaded(imported.id).manifest.main, "main.cjs");
+  assert.equal(JSON.parse(readFileSync(manifestPath, "utf8")).main, "main.cjs");
   assert.ok(existsSync(join(imported.path, "main.cjs")));
   assert.equal(existsSync(join(imported.path, "main.js")), false);
   assert.equal(readFileSync(join(imported.path, "package.json"), "utf8"), originalPkg);
   assertSkillCatalog(runtime, imported, bodies, paths);
-  assert.equal(runtime.getAgentExtensions().length, 1);
+  assert.deepEqual(runtime.getAgentExtensions(), []);
+});
+
+test("a rejected registered wrapper leaves its files and running plugin unchanged", async (t) => {
+  const { source, importRoot, runtime, bodies, paths } = createHarness(t, { packageType: "module" });
+  const imported = generateImportedExtensionPlugin(source, importRoot);
+  const grants = ["agent.prompt.inject"];
+  await runtime.loadFromPath(imported.path, grants, { legacyRegisteredId: imported.id });
+  const running = runtime.getLoaded(imported.id);
+  const manifestPath = restoreLegacyWrapper(imported.path);
+  const wrapperPath = join(imported.path, "main.js");
+  const originalWrapper = readFileSync(wrapperPath, "utf8");
+
+  async function assertUnchanged(legacyRegisteredId, expectedError) {
+    const originalManifest = readFileSync(manifestPath, "utf8");
+    await assert.rejects(runtime.loadFromPath(imported.path, grants, { legacyRegisteredId }), expectedError);
+    assert.equal(readFileSync(manifestPath, "utf8"), originalManifest);
+    assert.equal(readFileSync(wrapperPath, "utf8"), originalWrapper);
+    assert.equal(existsSync(join(imported.path, "main.cjs")), false);
+    assert.equal(runtime.getLoaded(imported.id), running);
+    assertSkillCatalog(runtime, imported, bodies, paths);
+  }
+
+  await assertUnchanged("imported.different-id", /PLUGIN_INVALID: manifest\.id.*registered/);
+  const invalidManifest = { ...JSON.parse(readFileSync(manifestPath, "utf8")), name: "" };
+  writeFileSync(manifestPath, JSON.stringify(invalidManifest));
+  await assertUnchanged(imported.id, /PLUGIN_INVALID: manifest\.name/);
 });
 
 test("loading a customized imported main.js does not rewrite the wrapper", async (t) => {

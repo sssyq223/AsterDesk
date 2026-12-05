@@ -1066,7 +1066,7 @@ export function widenedFsScope(ceiling: PluginFsPolicy, next: PluginFsPolicy): s
  * read a reload performs, plus the identity the review UI needs to name it
  * before its first load.
  */
-export function readDevPluginDeclaration(pluginPath: string): {
+export function readDevPluginDeclaration(pluginPath: string, legacyRegisteredId?: string): {
   manifest: PluginManifest;
   permissions: string[];
   fs: PluginFsPolicy;
@@ -1076,7 +1076,7 @@ export function readDevPluginDeclaration(pluginPath: string): {
     throw new Error("PLUGIN_INVALID: manifest.json missing");
   }
   const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as unknown;
-  const validated = validateManifest(raw);
+  const validated = validateManifest(raw, { legacyRegisteredId });
   if (!validated.ok || !validated.manifest) {
     throw new Error(`PLUGIN_INVALID: ${validated.error}`);
   }
@@ -1703,20 +1703,22 @@ export class PluginRuntime {
   async loadFromPath(
     pluginPath: string,
     grantedPermissions?: string[],
-    options: { development?: boolean } = {},
+    options: {
+      development?: boolean;
+      /** Only for an identity obtained from the registry or carried by its running plugin. */
+      legacyRegisteredId?: string;
+    } = {},
   ): Promise<PluginManifest> {
     const manifestPath = join(pluginPath, "manifest.json");
     if (!existsSync(manifestPath)) {
       throw new Error("PLUGIN_INVALID: manifest.json missing");
     }
-    // Generated no-op `main.js` wrappers fail under package `"type":"module"`.
-    repairImportedExtensionWrapper(pluginPath);
     const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
-    const validated = validateManifest(raw);
+    const validated = validateManifest(raw, { legacyRegisteredId: options.legacyRegisteredId });
     if (!validated.ok || !validated.manifest) {
       throw new Error(`PLUGIN_INVALID: ${validated.error}`);
     }
-    const manifest = validated.manifest;
+    const manifest = repairImportedExtensionWrapper(pluginPath, validated.manifest);
     await this.unload(manifest.id);
 
     const mainPath = resolveInsidePlugin(pluginPath, manifest.main);
@@ -1990,7 +1992,10 @@ export class PluginRuntime {
       }
       // Grants follow the manifest downwards, never upwards: a permission the
       // author removed stops being available on the next reload.
-      const manifest = await this.loadFromPath(dev.path, declared, { development: true });
+      const manifest = await this.loadFromPath(dev.path, declared, {
+        development: true,
+        legacyRegisteredId: pluginId,
+      });
       this.devPlugins.set(pluginId, {
         path: dev.path,
         permissions: dev.permissions,
@@ -2897,7 +2902,10 @@ export class PluginRuntime {
     if (this.loaded.has(pluginId) || !existsSync(loaded.path)) return;
     this.restarting.add(pluginId);
     try {
-      await this.loadFromPath(loaded.path, [...loaded.permissions]);
+      await this.loadFromPath(loaded.path, [...loaded.permissions], {
+        development: loaded.development,
+        legacyRegisteredId: pluginId,
+      });
       this.services.audit?.({
         pluginId,
         api: "plugin.service.restart",

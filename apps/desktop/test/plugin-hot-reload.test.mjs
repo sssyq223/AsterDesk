@@ -67,7 +67,7 @@ test("hot reload can never widen the permissions the user approved", () => {
     "the permission check must precede the load",
   );
   // Grants track the manifest downwards, so a removed permission goes away.
-  assert.match(reload, /this\.loadFromPath\(dev\.path, declared, \{ development: true \}\)/);
+  assert.match(reload, /this\.loadFromPath\(dev\.path, declared, \{\s*development: true,\s*legacyRegisteredId: pluginId,\s*\}\)/);
   // The ceiling stays what the user approved, not what the last reload used.
   assert.match(reload, /permissions: dev\.permissions/);
   // The ceiling covers file scope too, not just permission names: a reload that
@@ -102,7 +102,7 @@ test("every path that loads a dev plugin arms the watcher", () => {
   assert.match(pluginIpcSrc, /if \(loaded\.plugin\?\.id\) plugins\.watchDevPlugin\(loaded\.plugin\.id\)/);
   assert.match(
     pluginIpcSrc,
-    /const loadDevPlugin = async \(\s*path: string,\s*grantedPermissions: string\[\] = \[\],\s*reason: "loadDev" \| "reload",\s*\)/,
+    /const loadDevPlugin = async \(\s*path: string,\s*grantedPermissions: string\[\] = \[\],\s*reason: "loadDev" \| "reload",\s*legacyRegisteredId\?: string,\s*\)/,
   );
   assert.match(sidecarSrc, /plugins\.watchDevPlugin\(manifest\.id\)/);
   assert.match(lifecycleSrc, /if \(plugin\.source === "dev"\) plugins\.watchDevPlugin\(plugin\.id\)/);

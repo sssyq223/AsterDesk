@@ -262,6 +262,7 @@ export function createRuntimeLifecycle({
           try {
             await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
               development: plugin.source === "dev",
+              legacyRegisteredId: plugin.id,
             });
             // Dev plugins keep hot reload across restarts: the folder was picked
             // once, and the edit loop should not have to pick it again.

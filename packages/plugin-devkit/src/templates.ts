@@ -35,14 +35,6 @@ export type ScaffoldResult = {
   files: string[];
 };
 
-/**
- * Plugin ids travel into file paths through host-core's `sanitize_id` and
- * into the package file name; the manifest schema's dotted lowercase shape
- * is what `check` and `pack` enforce, so a scaffold must not produce anything
- * looser.
- */
-const ID_PATTERN = PLUGIN_ID_PATTERN;
-
 export function isTemplateName(value: unknown): value is TemplateName {
   return typeof value === "string" && (TEMPLATE_NAMES as readonly string[]).includes(value);
 }
@@ -93,9 +85,9 @@ export async function scaffold(input: ScaffoldInput): Promise<ScaffoldResult> {
   }
 
   const slug = slugify(dir.split(sep).filter(Boolean).pop() ?? "plugin");
-  const id = (input.id ?? `local.${slug}`).trim();
-  if (!ID_PATTERN.test(id)) {
-    throw new Error(`plugin id "${id}" must match ${ID_PATTERN.source}`);
+  const id = input.id ?? `local.${slug}`;
+  if (typeof id !== "string" || !PLUGIN_ID_PATTERN.test(id)) {
+    throw new Error(`plugin id ${JSON.stringify(id)} is not a portable dotted id (e.g. "acme.notes")`);
   }
   const name = (input.name ?? titleCase(slug)).trim() || titleCase(slug);
   const version = (input.version ?? "0.1.0").trim();

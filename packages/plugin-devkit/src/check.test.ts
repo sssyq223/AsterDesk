@@ -88,15 +88,18 @@ describe("check", () => {
     expect((await check(dir)).warnings.map((w) => w.code)).not.toContain("net.local-domain");
   });
 
-  it("rejects a manifest id outside the schema's dotted lowercase shape", async () => {
+  it.each(["Bad Id/../x", "con.notes"])("rejects a non-portable manifest id %j", async (id) => {
     const dir = join(await tempDir(), "badid");
     await scaffold({ dir, template: "panel-basic" });
     await editManifest(dir, (m) => {
-      m.id = "Bad Id/../x";
+      m.id = id;
     });
     const result = await check(dir);
     expect(result.ok).toBe(false);
-    expect(result.errors.map((e) => e.code)).toContain("manifest.invalid-id");
+    expect(result.errors).toContainEqual({
+      code: "manifest.invalid-id",
+      message: expect.stringContaining("manifest.id"),
+    });
   });
 
   it("treats background audio and websocket access as high risk", () => {

@@ -5,10 +5,15 @@ import {
   readSharedTypesSourceSync,
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
-import test from "node:test";
-import { readFileSync } from "node:fs";
+import { fork } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { register } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { transformWithEsbuild } from "vite";
+import * as shared from "@asterdesk/shared";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -26,6 +31,98 @@ const protocolSrc = readFileSync(
   join(repoRoot, "packages/shared/src/protocol.ts"),
   "utf8",
 );
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const runtimeModule = await import("../electron/main/plugin-runtime.ts");
+const { code: ipcCode } = await transformWithEsbuild(pluginIpcSrc, "plugin-ipc.ts", {
+  loader: "ts", format: "cjs", target: "node22",
+});
+const dependencies = {
+  electron: { dialog: {} },
+  "@asterdesk/shared": shared,
+  "@asterdesk/plugin-devkit": {},
+  "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
+  "../plugin-runtime": runtimeModule,
+  "../plugin-view-host": { PluginViewHost: class {} },
+};
+const ipcModule = { exports: {} };
+new Function("require", "module", "exports", ipcCode)((name) => {
+  assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
+  return dependencies[name];
+}, ipcModule, ipcModule.exports);
+
+function legacyPluginFixture(t) {
+  const path = mkdtempSync(join(tmpdir(), "asterdesk-plugin-identity-"));
+  const legacyId = "legacy-plugin";
+  const writeManifest = (id) => writeFileSync(join(path, "manifest.json"), JSON.stringify({
+    schemaVersion: 1, id, name: "Legacy Plugin", version: "1.0.0", main: "main.js",
+  }));
+  writeManifest(legacyId);
+  writeFileSync(join(path, "main.js"), "module.exports = {};");
+  const reloads = [];
+  const runtime = new runtimeModule.PluginRuntime({
+    hostEntry: join(desktopRoot, "electron/main/plugin-host-process.mjs"),
+    spawnProcess({ entry }) {
+      const child = fork(entry, [], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+      return {
+        postMessage: (message) => { if (child.connected) child.send(message); },
+        onMessage: (handler) => child.on("message", handler),
+        onExit: (handler) => child.on("exit", (exitCode) => handler(exitCode ?? 0)),
+        kill: () => child.kill(),
+      };
+    },
+    onPluginReloaded: (event) => reloads.push(event),
+  });
+  t.after(async () => {
+    await runtime.disposeAll();
+    rmSync(path, { recursive: true, force: true });
+  });
+  const row = { id: legacyId, path, permissions: [], source: "dev" };
+  const handlers = new Map();
+  ipcModule.exports.registerPluginIpc({
+    registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    getHost: () => ({ async call(method, params) {
+      if (method === "plugins.list") return { plugins: [row] };
+      if (method === "plugins.enable") return { plugin: params.id === row.id ? row : null };
+      throw new Error(`Unexpected Host call: ${method}`);
+    } }),
+    plugins: runtime,
+    logger: { app() {} },
+    sendToRenderer() {},
+  });
+  return { runtime, row, reloads, writeManifest, invoke: (key, arg) => handlers.get(shared.IPC.invoke[key])(arg) };
+}
+
+test("a registered legacy development plugin activates and reloads with its exact identity", async (t) => {
+  const { runtime, row, reloads, writeManifest, invoke } = legacyPluginFixture(t);
+  await invoke("pluginEnable", row.id);
+  assert.equal(runtime.getLoaded(row.id)?.manifest.id, row.id);
+  await invoke("pluginReload", row.id);
+  assert.equal(runtime.getLoaded(row.id)?.manifest.id, row.id);
+  await runtime.reloadDevPlugin(row.id);
+  assert.equal(reloads.at(-1)?.ok, true);
+  assert.equal(runtime.getLoaded(row.id)?.manifest.id, row.id);
+
+  writeManifest("other.valid");
+  await runtime.reloadDevPlugin(row.id);
+  assert.equal(reloads.at(-1)?.ok, false);
+  assert.match(reloads.at(-1)?.message, /manifest\.id.*registered/);
+  assert.equal(runtime.getLoaded("other.valid"), undefined);
+  assert.equal(runtime.getLoaded(row.id)?.manifest.id, row.id);
+});
+
+test("an unknown legacy ID and changed registered manifests are rejected before loading", async (t) => {
+  const { runtime, row, writeManifest, invoke } = legacyPluginFixture(t);
+  await assert.rejects(runtime.loadFromPath(row.path, []), /PLUGIN_INVALID: manifest\.id/);
+  assert.throws(() => runtimeModule.readDevPluginDeclaration(row.path), /PLUGIN_INVALID: manifest\.id/);
+  for (const id of ["other-legacy", "other.valid"]) {
+    writeManifest(id);
+    await assert.rejects(invoke("pluginEnable", row.id), /PLUGIN_INVALID: manifest\.id.*registered/);
+    await assert.rejects(invoke("pluginReload", row.id), /PLUGIN_INVALID: manifest\.id.*registered/);
+    await assert.rejects(invoke("pluginReloadConfirm", { id: row.id, grantedPermissions: [] }), /PLUGIN_INVALID: manifest\.id.*registered/);
+    assert.equal(runtime.getLoaded(id), undefined);
+  }
+});
 
 function slice(source, from, to) {
   const start = source.indexOf(from);
@@ -70,7 +167,7 @@ test("an approved load registers the folder with exactly what was accepted", () 
   // Registry row first (it rewrites the declaration), then the load, then the
   // watch whose ceiling is the approval.
   assert.match(loader, /host\.call<\{ plugin: any \}>\("plugins\.loadDev", \{ path \}\)/);
-  assert.match(loader, /await plugins\.loadFromPath\(path, grantedPermissions, \{ development: true \}\)/);
+  assert.match(loader, /await plugins\.loadFromPath\(path, grantedPermissions, \{ development: true, legacyRegisteredId \}\)/);
   assert.match(loader, /if \(loaded\.plugin\?\.id\) plugins\.watchDevPlugin\(loaded\.plugin\.id\)/);
   assert.ok(
     loader.indexOf("plugins.loadDev\"") < loader.indexOf("loadFromPath"),
@@ -92,7 +189,7 @@ test("a widening reload is answered in the renderer, never applied on its own", 
   // asking for more, exactly like a new permission.
   assert.match(reload, /const \{ added, widened \} = beyondApproval\(id, plugin\.path\)/);
   assert.match(reload, /if \(added\.length \|\| widened\.length\) \{/);
-  assert.match(reload, /review: reviewFor\(plugin\.path, "reload", \[\.\.\.added, \.\.\.widened\]\)/);
+  assert.match(reload, /review: reviewFor\(plugin\.path, "reload", \[\.\.\.added, \.\.\.widened\], plugin\.id\)/);
   assert.ok(
     reload.indexOf("beyondApproval(") < reload.indexOf("loadFromPath("),
     "the approval check precedes the load",
@@ -112,7 +209,7 @@ test("a widening reload is answered in the renderer, never applied on its own", 
   // The path comes from the host's own registry, never from the renderer.
   assert.match(confirm, /const listed = await host\.call<\{ plugins: any\[\] \}>\("plugins\.list"\)/);
   assert.doesNotMatch(confirm, /input\?\.path/);
-  assert.match(confirm, /const loaded = await loadDevPlugin\(plugin\.path, granted, "reload"\)/);
+  assert.match(confirm, /const loaded = await loadDevPlugin\(plugin\.path, granted, "reload", plugin\.id\)/);
 });
 
 test("the approval record is what a reload is measured against", () => {
@@ -132,7 +229,7 @@ test("the approval record is what a reload is measured against", () => {
   // refused before a review can offer it.
   const declaration = slice(runtimeSrc, "export function readDevPluginDeclaration", "\n}\n");
   assert.match(declaration, /PLUGIN_INVALID: manifest\.json missing/);
-  assert.match(declaration, /const validated = validateManifest\(raw\)/);
+  assert.match(declaration, /const validated = validateManifest\(raw, \{ legacyRegisteredId \}\)/);
   assert.match(declaration, /if \(!validated\.ok \|\| !validated\.manifest\)/);
 });
 

@@ -62,10 +62,12 @@ export function registerPluginIpc({
     path: string,
     grantedPermissions: string[] = [],
     reason: "loadDev" | "reload",
+    legacyRegisteredId?: string,
   ) => {
     if (!host) throw new Error("host unavailable");
+    if (legacyRegisteredId !== undefined) readDevPluginDeclaration(path, legacyRegisteredId);
     const loaded = await host.call<{ plugin: any }>("plugins.loadDev", { path });
-    await plugins.loadFromPath(path, grantedPermissions, { development: true });
+    await plugins.loadFromPath(path, grantedPermissions, { development: true, legacyRegisteredId });
     if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
     for (const toast of plugins.drainToasts()) {
       sendToRenderer(IPC.event.toast, { message: toast });
@@ -82,8 +84,9 @@ export function registerPluginIpc({
     path: string,
     kind: "load" | "reload",
     addedPermissions: string[] = [],
+    legacyRegisteredId?: string,
   ) => {
-    const declared = readDevPluginDeclaration(path);
+    const declared = readDevPluginDeclaration(path, legacyRegisteredId);
     return {
       kind,
       path,
@@ -102,7 +105,7 @@ export function registerPluginIpc({
    */
   const beyondApproval = (pluginId: string, path: string) => {
     const approval = plugins.devApproval(pluginId);
-    const declared = readDevPluginDeclaration(path);
+    const declared = readDevPluginDeclaration(path, pluginId);
     if (!approval) {
       // Never reviewed in this session: the load itself is the review.
       return { declared, added: declared.permissions, widened: [] as string[] };
@@ -200,12 +203,13 @@ export function registerPluginIpc({
       if (added.length || widened.length) {
         return {
           plugin,
-          review: reviewFor(plugin.path, "reload", [...added, ...widened]),
+          review: reviewFor(plugin.path, "reload", [...added, ...widened], plugin.id),
         };
       }
     }
     await plugins.loadFromPath(plugin.path, plugin.permissions ?? [], {
       development: plugin.source === "dev",
+      legacyRegisteredId: plugin.id,
     });
     if (plugin.source === "dev") plugins.watchDevPlugin(id);
     for (const toast of plugins.drainToasts()) {
@@ -229,7 +233,7 @@ export function registerPluginIpc({
             (permission): permission is string => typeof permission === "string",
           )
         : [];
-      const loaded = await loadDevPlugin(plugin.path, granted, "reload");
+      const loaded = await loadDevPlugin(plugin.path, granted, "reload", plugin.id);
       return { ...loaded, grantedPermissions: granted };
     },
   );
@@ -331,6 +335,7 @@ export function registerPluginIpc({
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
         development: res.plugin.source === "dev",
+        legacyRegisteredId: res.plugin.id,
       });
       if (res.plugin.source === "dev") plugins.watchDevPlugin(id);
     }

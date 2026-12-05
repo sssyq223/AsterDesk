@@ -18,11 +18,8 @@ import {
   type PluginThemeVariableContrib,
 } from "./theme-variables.js";
 
-/**
- * Manifest id shape frozen by docs/spec/07-plugins/02-plugin-manifest-schema.md:
- * a lowercase dotted namespace such as `demo.hello` or `pi.browser`.
- */
-export const PLUGIN_ID_PATTERN = /^[a-z0-9]+(\.[a-z0-9_-]+)+$/;
+/** A dotted package id whose Windows filename base is not a device name. */
+export const PLUGIN_ID_PATTERN = /^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\.)[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i;
 
 /** `author` may be a display string or a contact object (manifest schema §2). */
 export type PluginManifestAuthor =
@@ -1304,10 +1301,14 @@ export const PLUGIN_PERMISSIONS = [
 
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
-export function validateManifest(raw: unknown): {
+export function validateManifest(raw: unknown, options: {
+  /** Trusted registry identity for loading an already admitted legacy plugin. */
+  legacyRegisteredId?: string;
+} = {}): {
   ok: boolean;
   manifest?: PluginManifest;
   error?: string;
+  errorCode?: "manifest.invalid-id";
 } {
   if (!raw || typeof raw !== "object") {
     return { ok: false, error: "manifest must be an object" };
@@ -1315,6 +1316,9 @@ export function validateManifest(raw: unknown): {
   const m = raw as Partial<PluginManifest>;
   if (typeof m.id !== "string" || !m.id) {
     return { ok: false, error: "manifest.id is required" };
+  }
+  if (options.legacyRegisteredId !== undefined && m.id !== options.legacyRegisteredId) {
+    return { ok: false, error: "manifest.id does not match the registered plugin ID" };
   }
   if (typeof m.name !== "string" || !m.name) {
     return { ok: false, error: "manifest.name is required" };
@@ -1438,6 +1442,13 @@ export function validateManifest(raw: unknown): {
         error: `manifest.fs.${mode} needs the fs.${mode} permission`,
       };
     }
+  }
+  if (m.id !== options.legacyRegisteredId && !PLUGIN_ID_PATTERN.test(m.id)) {
+    return {
+      ok: false,
+      errorCode: "manifest.invalid-id",
+      error: "manifest.id must have at least two dot-separated ASCII letter, number, underscore or hyphen segments and must not start with a Windows device name",
+    };
   }
   return { ok: true, manifest: m as PluginManifest };
 }

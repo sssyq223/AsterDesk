@@ -84,10 +84,10 @@ describe("scaffold", () => {
     const result = await scaffold({
       dir,
       template: "panel-basic",
-      id: "demo.custom",
+      id: "Acme-Labs_1.Custom",
       name: "Custom Panel",
     });
-    expect(result.id).toBe("demo.custom");
+    expect(result.id).toBe("Acme-Labs_1.Custom");
     expect((await check(dir)).manifest?.name).toBe("Custom Panel");
   });
 
@@ -97,11 +97,9 @@ describe("scaffold", () => {
     await expect(scaffold({ dir, template: "panel-basic" })).rejects.toThrow(/not empty/);
   });
 
-  it("rejects an unusable plugin id", async () => {
+  it.each(["../escape", "nul.notes", " acme.notes "])("rejects an unusable plugin id %j", async (id) => {
     const dir = join(await tempDir(), "bad");
-    await expect(
-      scaffold({ dir, template: "panel-basic", id: "../escape" }),
-    ).rejects.toThrow(/must match/);
+    await expect(scaffold({ dir, template: "panel-basic", id })).rejects.toThrow(/plugin id/);
   });
 
   it("rejects an unknown template", async () => {

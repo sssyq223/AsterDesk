@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { PluginManifest } from "@asterdesk/plugin-sdk";
 
 export const IMPORTED_PLUGIN_ID_PREFIX = "imported.";
 export const IMPORTED_PLUGIN_MAIN = "main.cjs";
@@ -14,37 +15,25 @@ function isGeneratedImportedWrapper(source: string): boolean {
 
 /**
  * Rewrite a pre-`main.cjs` imported plugin wrapper in place (spec 16 §3.2).
+ * Use the caller's validated manifest and return the manifest it should load.
  * Only the generated no-op is touched; copied package files stay as they are.
  */
-export function repairImportedExtensionWrapper(pluginPath: string): boolean {
-  const manifestPath = join(pluginPath, "manifest.json");
-  if (!existsSync(manifestPath)) return false;
-  let manifest: Record<string, unknown>;
-  try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
-  } catch {
-    return false;
+export function repairImportedExtensionWrapper(pluginPath: string, manifest: PluginManifest): PluginManifest {
+  if (!manifest.id.startsWith(IMPORTED_PLUGIN_ID_PREFIX) || manifest.main !== LEGACY_IMPORTED_PLUGIN_MAIN) {
+    return manifest;
   }
-  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) return false;
-  if (typeof manifest.id !== "string" || !manifest.id.startsWith(IMPORTED_PLUGIN_ID_PREFIX)) {
-    return false;
-  }
-  if (manifest.main !== LEGACY_IMPORTED_PLUGIN_MAIN) return false;
 
   const legacyPath = join(pluginPath, LEGACY_IMPORTED_PLUGIN_MAIN);
   const nextPath = join(pluginPath, IMPORTED_PLUGIN_MAIN);
-  if (!existsSync(legacyPath)) return false;
-  if (!isGeneratedImportedWrapper(readFileSync(legacyPath, "utf8"))) return false;
+  if (!existsSync(legacyPath)) return manifest;
+  if (!isGeneratedImportedWrapper(readFileSync(legacyPath, "utf8"))) return manifest;
   if (existsSync(nextPath) && !isGeneratedImportedWrapper(readFileSync(nextPath, "utf8"))) {
-    return false;
+    return manifest;
   }
 
+  const repaired = { ...manifest, main: IMPORTED_PLUGIN_MAIN };
   writeFileSync(nextPath, IMPORTED_PLUGIN_WRAPPER_SOURCE, "utf8");
-  writeFileSync(
-    manifestPath,
-    `${JSON.stringify({ ...manifest, main: IMPORTED_PLUGIN_MAIN }, null, 2)}\n`,
-    "utf8",
-  );
+  writeFileSync(join(pluginPath, "manifest.json"), `${JSON.stringify(repaired, null, 2)}\n`, "utf8");
   unlinkSync(legacyPath);
-  return true;
+  return repaired;
 }

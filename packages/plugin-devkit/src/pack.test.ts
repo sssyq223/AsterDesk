@@ -55,8 +55,14 @@ describe("pack", () => {
     const dir = join(await tempDir(), "packable");
     await scaffold({ dir, template: "full-demo" });
 
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    const id = "Acme-Labs_1.Notes_v2";
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, id }));
+
     const result = await pack(dir);
-    expect(result.fileName).toBe("local.packable-0.1.0.piplug");
+    expect(result.check.manifest?.id).toBe(id);
+    expect(result.fileName).toBe(`${id}-0.1.0.piplug`);
     expect(result.packagePath).toBe(join(dir, "dist", result.fileName));
 
     const bytes = await readFile(result.packagePath);
@@ -76,7 +82,7 @@ describe("pack", () => {
     expect(result.fileCount).toBe(entries.length);
 
     const manifestEntry = entries.find((entry) => entry.name === "manifest.json")!;
-    expect(JSON.parse(manifestEntry.data.toString("utf8")).id).toBe("local.packable");
+    expect(JSON.parse(manifestEntry.data.toString("utf8")).id).toBe(id);
     const onDisk = await readFile(join(dir, "renderer/index.html"));
     const packed = entries.find((entry) => entry.name === "renderer/index.html")!;
     expect(packed.data.equals(onDisk)).toBe(true);
@@ -112,6 +118,15 @@ describe("pack", () => {
     const result = await pack(dir, { outDir: out });
     expect(result.packagePath).toBe(join(out, "local.outdir-0.1.0.piplug"));
     await expect(readFile(result.packagePath)).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("rejects a reserved manifest id before writing a package", async () => {
+    const dir = join(await tempDir(), "reserved-id");
+    await scaffold({ dir, template: "panel-basic" });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, id: "lpt1.notes" }));
+    await expect(pack(dir)).rejects.toThrow(/plugin check failed: manifest\.id/);
   });
 
   it("refuses to package a plugin that fails check", async () => {

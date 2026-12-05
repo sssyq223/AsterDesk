@@ -4,7 +4,6 @@ import {
   isLocalNetDomain,
   LEGACY_FS_PERMISSIONS,
   PLUGIN_FS_MODES,
-  PLUGIN_ID_PATTERN,
   PLUGIN_PERMISSIONS,
   PLUGIN_VIEW_ICONS,
   validateManifest,
@@ -175,16 +174,9 @@ export async function check(dirInput: string): Promise<CheckResult> {
 
   const validated = validateManifest(parsed);
   if (!validated.ok || !validated.manifest) {
-    return fail("manifest.invalid", validated.error ?? "manifest is invalid");
+    return fail(validated.errorCode ?? "manifest.invalid", validated.error ?? "manifest is invalid");
   }
   const manifest = validated.manifest;
-
-  if (!PLUGIN_ID_PATTERN.test(manifest.id)) {
-    errors.push({
-      code: "manifest.invalid-id",
-      message: `manifest.id "${manifest.id}" must be a lowercase dotted id such as "acme.notes" (${PLUGIN_ID_PATTERN.source})`,
-    });
-  }
 
   if (!(await fileExists(join(dir, manifest.main)))) {
     errors.push({
