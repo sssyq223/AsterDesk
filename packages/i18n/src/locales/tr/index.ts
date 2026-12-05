@@ -1,6 +1,12 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  largeTextPreview: {
+    latest: "En son",
+    previous: "Önceki",
+    next: "Sonraki",
+    page: "Sayfa {{page}} / {{count}}",
+  },
   memoryManager: en.memoryManager,
   app: {
     shellName: "AsterDesk",

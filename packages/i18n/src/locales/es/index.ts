@@ -1,6 +1,12 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  largeTextPreview: {
+    latest: "Más reciente",
+    previous: "Anterior",
+    next: "Siguiente",
+    page: "Página {{page}} de {{count}}",
+  },
   memoryManager: en.memoryManager,
   "app": {
     "shellName": "AsterDesk",

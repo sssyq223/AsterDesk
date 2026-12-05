@@ -1,6 +1,12 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  largeTextPreview: {
+    latest: "最新",
+    previous: "上一頁",
+    next: "下一頁",
+    page: "第 {{page}} 頁，共 {{count}} 頁",
+  },
   memoryManager: {
     scopeDaily: "日期記憶",
     scopeProject: "專案記憶",

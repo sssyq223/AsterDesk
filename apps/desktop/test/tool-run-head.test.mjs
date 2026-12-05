@@ -101,7 +101,7 @@ test("failed run status stays at the far right after exit-code chips", () => {
 });
 
 test("the body is the output, with no card around it", () => {
-  assert.match(transcript, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead\} \/>/);
+  assert.match(transcript, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead\} streaming=\{status === "running" && !failed\} \/>/);
   // No heading, no frame — but the channel keeps a name, so stderr is not told
   // apart by its tint alone.
   assert.match(details, /plain \? \(\s*\/\/[\s\S]*?<span className="sr-only">\{label\}<\/span>/);

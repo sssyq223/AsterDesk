@@ -54,7 +54,7 @@ test("chat prose keeps a refined hierarchy and quieter chrome", () => {
 });
 
 test("markdown renderer still streams by memoized blocks", () => {
-  assert.match(markdownSource, /function useBlocks\(source: string\)/);
+  assert.match(markdownSource, /function useBlocks\(source: string, streaming: boolean\)/);
   assert.match(markdownSource, /const markdownComponents: Components =/);
   assert.match(markdownSource, /className="code-block"/);
   assert.match(markdownSource, /className="table-wrap"/);

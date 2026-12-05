@@ -1,6 +1,12 @@
 import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
+  largeTextPreview: {
+    latest: "最新",
+    previous: "上一页",
+    next: "下一页",
+    page: "第 {{page}} 页，共 {{count}} 页",
+  },
   memoryManager: {
     scopeDaily: "日期记忆",
     scopeProject: "项目记忆",

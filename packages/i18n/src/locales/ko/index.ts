@@ -1,6 +1,12 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  largeTextPreview: {
+    latest: "최신",
+    previous: "이전",
+    next: "다음",
+    page: "{{count}}페이지 중 {{page}}페이지",
+  },
   memoryManager: en.memoryManager,
   app: {
     shellName: "AsterDesk",

@@ -661,7 +661,7 @@ export const ToolRow = memo(function ToolRow({
               kind: "code", role: "command", text: command, lang: "bash", highlight: false,
             }]} />
           ) : null}
-          {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead} /> : null}
+          {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead} streaming={status === "running" && !failed} /> : null}
     </> : undefined}>
       {generatedImages.length > 0 ? (
         <div className="message-attachments tool-generated-images" role="list" aria-label="Generated images">

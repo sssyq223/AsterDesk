@@ -1,4 +1,10 @@
 export const en = {
+  largeTextPreview: {
+    latest: "Latest",
+    previous: "Previous",
+    next: "Next",
+    page: "Page {{page}} of {{count}}",
+  },
   memoryManager: {
     scopeDaily: "Daily memory",
     scopeProject: "Project memory",

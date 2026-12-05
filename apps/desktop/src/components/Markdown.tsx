@@ -24,6 +24,8 @@ import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { lexer } from "marked";
+import { LargeTextPreview } from "./LargeTextPreview";
+import { MAX_SYNC_MARKDOWN_CODE_UNITS, MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS } from "../lib/render-content-limits";
 import { useTranslation } from "react-i18next";
 import type { ThemedToken } from "shiki";
 import "katex/dist/katex.min.css";
@@ -974,26 +976,29 @@ function parseBlocks(source: string): string[] {
  * last are settled (markdown blocks never merge backwards across a completed
  * boundary), so only the tail block is re-lexed each frame.
  */
-function useBlocks(source: string): string[] {
-  const cacheRef = useRef({ consumed: "", blocks: [] as string[] });
+function useBlocks(source: string, streaming: boolean) {
+  const cacheRef = useRef({ consumed: "", blocks: [] as string[], protectedTail: false });
   return useMemo(() => {
     const cache = cacheRef.current;
     let stable: string[] = [];
     let tail = source;
+    let continuedProtection = false;
     if (
       cache.blocks.length > 0 &&
       source.length >= cache.consumed.length &&
       source.startsWith(cache.consumed)
     ) {
+      continuedProtection = cache.protectedTail;
       stable = cache.blocks.slice(0, -1);
       const lastStart =
         cache.consumed.length - cache.blocks[cache.blocks.length - 1].length;
       tail = source.slice(lastStart);
     }
-    const blocks = tail ? [...stable, ...parseBlocks(tail)] : stable;
-    cacheRef.current = { consumed: source, blocks };
-    return blocks;
-  }, [source]);
+    const protectedTail = (streaming || continuedProtection) && tail.length > MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS;
+    const blocks = tail ? [...stable, ...(protectedTail ? [tail] : parseBlocks(tail))] : stable;
+    cacheRef.current = { consumed: source, blocks, protectedTail };
+    return { blocks, protectedTail };
+  }, [source, streaming]);
 }
 
 const Block = memo(function MarkdownBlock({
@@ -1073,7 +1078,10 @@ export const Markdown = memo(function Markdown({
   animateStreaming?: boolean;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
-  const { source: proseSource, offsetKey } = useMemo(() => prepareMarkdownCurrency(source), [source]);
+  const oversized = source.length > MAX_SYNC_MARKDOWN_CODE_UNITS;
+  // Check raw source before any currency, citation, math or block processing.
+  const boundedSource = oversized ? "" : source;
+  const { source: proseSource, offsetKey } = useMemo(() => prepareMarkdownCurrency(boundedSource), [boundedSource]);
   const originalOffset = useMemo(() => markdownCurrencyOffsetMapper(offsetKey), [offsetKey]);
   // Normalize once at the source level: marked's block lexer runs on the raw
   // text and would otherwise split `\[ … \]` display math whose body puts a
@@ -1088,11 +1096,15 @@ export const Markdown = memo(function Markdown({
     () => normalizeLatexMathDelimiters(hideCitationMarkers(proseSource)),
     [proseSource],
   );
-  const blocks = useBlocks(normalizedSource);
+  // Currency escaping can expand bounded raw input; keep the parser bounded too.
+  const exceedsParseBudget = oversized || normalizedSource.length > MAX_SYNC_MARKDOWN_CODE_UNITS;
+  const { blocks, protectedTail } = useBlocks(exceedsParseBudget ? "" : normalizedSource, animateStreaming);
+  const tailStart = protectedTail ? normalizedSource.length - blocks[blocks.length - 1].length : 0;
   let sourceOffset = 0;
   return (
     <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
       {blocks.map((raw, i) => {
+        if (protectedTail && i === blocks.length - 1) return null;
         const start = sourceOffset;
         sourceOffset = start + raw.length;
         const originalRaw = proseSource.slice(start, start + raw.length);
@@ -1110,6 +1122,13 @@ export const Markdown = memo(function Markdown({
           />
         );
       })}
+      {exceedsParseBudget || protectedTail ? (
+        <LargeTextPreview
+          source={source}
+          rangeStart={exceedsParseBudget ? 0 : originalOffset(tailStart)}
+          streaming={animateStreaming}
+        />
+      ) : null}
     </MarkdownBaseDirContext.Provider>
   );
 });

@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { HighlightedCode, useCopy } from "./Markdown";
+import { LargeTextPreview } from "./LargeTextPreview";
+import { MAX_RENDERED_TEXT_PAGE_CODE_UNITS } from "../lib/render-content-limits";
 import { IconCheck, IconCircleAlert, IconCopy, IconInfo } from "./icons";
 import { TooltipButton, cx } from "./ui";
 import { toWorkspaceRel } from "../lib/chat-links";
@@ -168,9 +170,12 @@ function MatchList({ block }: { block: Extract<ToolBlock, { kind: "matches" }> }
   );
 }
 
-function BlockBody({ block }: { block: ToolBlock }) {
+function BlockBody({ block, streaming }: { block: ToolBlock; streaming: boolean }) {
   switch (block.kind) {
     case "code":
+      if (block.text.length > MAX_RENDERED_TEXT_PAGE_CODE_UNITS) {
+        return <LargeTextPreview source={block.text} streaming={streaming} className={cx("tool-row-content", block.tone === "error" && "is-error")} />;
+      }
       return (
         <pre className={cx("tool-row-content", block.tone === "error" && "is-error")}>
           {block.highlight ? (
@@ -240,9 +245,11 @@ function BlockBody({ block }: { block: ToolBlock }) {
 export function ToolDetailBlocks({
   blocks,
   plain = false,
+  streaming = false,
 }: {
   blocks: ToolBlock[];
   plain?: boolean;
+  streaming?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -264,7 +271,7 @@ export function ToolDetailBlocks({
             ) : (
               <BlockHead label={label} copy={blockCopyText(block)} />
             )}
-            <BlockBody block={block} />
+            <BlockBody block={block} streaming={streaming} />
           </section>
         );
       })}
