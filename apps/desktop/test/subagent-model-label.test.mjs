@@ -50,6 +50,19 @@ test("missing providers and unknown models use Composer fallback without guessin
   assert.equal(delegateModelLabel({ toolResult: {} }, providers, {}, t), "");
 });
 
+test("a running Task receipt resolves its label before the child replies", () => {
+  // The launch receipt carries the delegate's own providerId, so the label
+  // resolves through the provider catalog while the child has said nothing
+  // yet. Without it, the row fell back to the wire id until the first
+  // reply supplied a providerId (the model name flipped case mid-run).
+  const catalog = { a: [row("a", "gpt-6.1-sol", "GPT-6.1 Sol")] };
+  const running = message("gpt-6.1-sol", "a");
+  const waiting = { items: [] };
+  assert.equal(delegateModelLabel(running, providers, catalog, t, waiting), "GPT-6.1 Sol • 高");
+  delete running.toolResult.details.providerId;
+  assert.equal(delegateModelLabel(running, providers, catalog, t, waiting), "gpt-6.1-sol • 高");
+});
+
 test("Task results without provider identity use only exact child model metadata", () => {
   const catalogs = { a: [row("a", "same", "First")], b: [row("b", "same", "Second")] };
   const delegate = { items: [{ kind: "answer", message: { modelId: "same", providerId: "b" } }] };

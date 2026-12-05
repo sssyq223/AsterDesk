@@ -938,11 +938,14 @@ A delegate's statuses are `completed`, `failed`,
 `aborted`, `timed_out` and the registry-only `stopped`;
 the terminal ones surface through `TaskWait`, whose text is
 the report (bounded to `MAX_SUBAGENT_REPORT_CHARS`, 12k) and whose details
-carry `delegationId`, `agent`, `modelId`, `thinkingLevel`, `status`, `startedAt`,
+carry `delegationId`, `agent`, `modelId`, `providerId`, `thinkingLevel`,
+`status`, `startedAt`,
 `completedAt` when settled, `turns`, `toolCalls` and, on failure or timeout,
-`error`. The same effective model and thinking fields are included in the
-immediate `Task` result and in lifecycle snapshots so live and restored
-delegation views do not re-derive them from definitions or parent settings.
+`error`. The same effective model, provider and thinking fields are included in
+the immediate `Task` result and in lifecycle snapshots so live and restored
+delegation views do not re-derive them from definitions or parent settings —
+a running row can therefore label the delegate's own model before the child
+emits its first message.
 `startedAt` and `completedAt` are runtime timestamps in milliseconds and are the source of
 truth for renderer delegation duration; the immediate `Task` tool-call
 duration only covers starting the background work.

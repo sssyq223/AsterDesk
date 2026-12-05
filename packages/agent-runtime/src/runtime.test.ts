@@ -8651,6 +8651,9 @@ describe("DesktopAgentRuntime subagents", () => {
       agent: "reviewer",
       status: "running",
       modelId: "remote-model",
+      // The delegate's own provider travels with the launch receipt, so a
+      // viewer can resolve its label before the child says anything.
+      providerId: "remote",
       thinkingLevel: "off",
     });
     const delegationId = (result.details as any).delegationId as string;
@@ -9151,6 +9154,9 @@ describe("DesktopAgentRuntime subagents", () => {
           delegationId,
           agent: "explorer",
           status: "failed",
+          // TaskWait carries the same provider identity as the launch receipt, so
+          // a restored or converged view labels the model the same way.
+          providerId: "local",
           startedAt: expect.any(Number),
           completedAt: expect.any(Number),
         },

@@ -638,6 +638,9 @@ export type DelegationRecord = {
   taskTurnId?: string;
   agentName: string;
   modelId: string;
+  /** Provider that answered for this run, recorded so a viewer can resolve the
+   * delegate's own label instead of inferring one from the parent. */
+  providerId?: string;
   thinkingLevel: SubagentThinkingLevel;
   status: DelegationStatus;
   startedAt: number;
@@ -679,6 +682,7 @@ function delegationSummary(record: DelegationRecord): Record<string, unknown> {
     delegationId: record.delegationId,
     agent: record.agentName,
     modelId: record.modelId,
+    ...(record.providerId ? { providerId: record.providerId } : {}),
     thinkingLevel: record.thinkingLevel,
     status: record.status,
     startedAt: record.startedAt,
@@ -5187,6 +5191,7 @@ export class DesktopAgentRuntime {
           taskTurnId: this.turnId,
           agentName: definition.name,
           modelId: provider.modelId,
+          ...(provider.id ? { providerId: provider.id } : {}),
           thinkingLevel,
           status: "running",
           startedAt,
@@ -5231,6 +5236,7 @@ export class DesktopAgentRuntime {
           inheritedThinkingLevel: this.thinkingLevel,
           onModelChange: (next, level) => {
             record.modelId = next.modelId;
+            record.providerId = next.id;
             record.thinkingLevel = level;
             this.delegationChains.retarget(record.delegateSessionId, {
               modelKey: this.delegationModelKeyFor(next),
@@ -5299,6 +5305,7 @@ export class DesktopAgentRuntime {
             status: "running",
             startedAt,
             modelId: provider.modelId,
+            ...(provider.id ? { providerId: provider.id } : {}),
             thinkingLevel,
             ...(resumedChain ? { resumedFrom: resume } : {}),
           },
@@ -5800,6 +5807,7 @@ export class DesktopAgentRuntime {
           agent: record.agentName,
           status: record.status,
           modelId: record.modelId,
+          ...(record.providerId ? { providerId: record.providerId } : {}),
           thinkingLevel: record.thinkingLevel,
           startedAt: record.startedAt,
           ...(record.completedAt ? { completedAt: record.completedAt } : {}),

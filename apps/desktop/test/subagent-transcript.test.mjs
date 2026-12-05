@@ -180,11 +180,11 @@ test("a Task node shows the effective model after the subagent name", () => {
 test("a Task node and detail header show the effective thinking level", () => {
   assert.match(
     runtimeSource,
-    /modelId: provider\.modelId,\s*\n\s*thinkingLevel,/,
+    /modelId: provider\.modelId,\s*\n\s*\.\.\.\(provider\.id \? \{ providerId: provider\.id \} : \{\}\),\s*\n\s*thinkingLevel,/,
   );
   assert.match(
     runtimeSource,
-    /modelId: record\.modelId,\s*\n\s*thinkingLevel: record\.thinkingLevel,/,
+    /modelId: record\.modelId,\s*\n\s*\.\.\.\(record\.providerId \? \{ providerId: record\.providerId \} : \{\}\),\s*\n\s*thinkingLevel: record\.thinkingLevel,/,
   );
   assert.match(transcriptSource, /function delegateThinkingLevel\(message: UiMessage\)/);
   assert.match(transcriptSource, /value === "off"/);
