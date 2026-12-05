@@ -37,6 +37,14 @@ test("resuming through any earlier id retains every successful round on the late
     ["Report 1", "Report 2", "Report 3", "Report 4"]);
     assert.equal(subagentProcessStepCount(selected.item.delegate, false, false), 4);
   }
+  const cards = toolItems(buildTranscriptEntries(messages).entries);
+  for (let index = 0; index < receipts.length; index++) {
+    const historical = cards.find(item => item.message.id === receipts[index].id);
+    assert.ok(historical?.delegate, `card ${index + 1} retains its own summary`);
+    assert.deepEqual(historical.delegate.tasks.map(row => row.id), receipts.slice(0, index + 1).map(row => row.id));
+    assert.equal(historical.delegate.items.filter(item => item.kind === "tool").length, index + 1);
+    assert.equal(subagentProcessStepCount(historical.delegate, false, false), index + 1);
+  }
 });
 
 test("a rejected running resume leaves the original card and live conversation owning child history", () => {

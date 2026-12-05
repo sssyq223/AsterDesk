@@ -15,7 +15,7 @@ export function findSubagentConversation(messages: UiMessage[], delegationId: st
       if (isDelegationActivityItem(item)) candidates.push({ item, turnActivityItems });
     }
   }
-  return candidates.find(({ item }) => item.delegate?.tasks?.some(task =>
+  return candidates.findLast(({ item }) => item.delegate?.tasks?.some(task =>
     delegationIdForMessage(task) === delegationId)) ?? candidates.find(({ item }) =>
     delegationIdForMessage(item.message) === delegationId) ?? null;
 }

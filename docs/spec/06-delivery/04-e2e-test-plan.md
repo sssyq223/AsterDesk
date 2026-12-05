@@ -25,6 +25,10 @@
 - Complete and successfully resume twice, naming the first delegation handle
   for the second continuation. Every accepted brief and tool step remains in
   chronological order, once each, on the latest card and its work panel.
+- Assert every historical card keeps its own cumulative step count, changed
+  file count and recorded additions/deletions after both resumes. Later edits
+  must not appear on older cards. Clicking an older card still opens the latest
+  complete conversation; also check a settled read-only card's no-change label.
 - A pending resume with no accepted handle or child output cannot steal history.
   Automated coverage: `subagent-conversation.test.mjs` and the real
   store/card/panel journey in `subagent-process-browser.test.mjs`.

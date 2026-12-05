@@ -262,9 +262,14 @@ window.resultPromise=(async()=>{
  };
  const childMessage=(id,call,content,status='streaming')=>({id,role:'assistant',content,status,
   createdAt:new Date(tick).toISOString(),parentToolCallId:call,agentName:'explorer'});
- const readStep=async(call,id)=>{
-  await emit({type:'tool_start',toolCallId:id,toolName:'Read',args:{path:'fixture.ts'}},call);
-  await emit({type:'tool_end',toolCallId:id,result:'fixture contents',isError:false},call);
+ const editStep=async(call,id)=>{
+  const path=id+'.ts';
+  await emit({type:'tool_start',toolCallId:id,toolName:'Edit',args:{path}},call);
+  await emit({type:'tool_end',toolCallId:id,result:{details:{root:'workspace',review:{
+   version:1,snapshotId:'snapshot-'+id,messageId:id,path,operation:'edit',status:'modified',state:'active',
+   additions:4,deletions:1,hunks:[{header:'@@ -1,1 +1,2 @@',lines:[
+    {type:'del',text:'before'},{type:'add',text:'after'},{type:'add',text:'more'}]}],reversible:true,
+  }}},isError:false},call);
  };
  const panelText=()=>document.querySelector('[data-testid="subagent-panel"]').innerText;
  const latestCard=()=>[...document.querySelectorAll('#card .subagent-topology-node')].at(-1);
@@ -273,7 +278,7 @@ window.resultPromise=(async()=>{
  check(panelText().includes('First delegated brief'),'clicking the real Task card opens its brief');
  const liveMessage=childMessage('live-child','first','Checking first child');
  await emit({type:'message_start',message:liveMessage},'first');
- await readStep('first','first-read');
+ await editStep('first','first-edit');
  await emit({type:'message_update',message:{...liveMessage,content:'Checking first child and streaming'},deltaText:' and streaming'},'first');
  check(panelText().includes('Checking first child and streaming'),'mounted panel follows message updates without reopening');
  check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='2 个步骤','live card counts child progress and its tool');
@@ -295,12 +300,12 @@ window.resultPromise=(async()=>{
   'accepted resume keeps settled history before its first new child event');
  check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='2 个步骤',
   'accepted resume retains old steps before new work starts');
- await readStep('second','second-read');
+ await editStep('second','second-edit');
  const secondMessage=childMessage('second-child','second','Second final report','complete');
  await emit({type:'message_end',message:secondMessage},'second');
  await settleTask('second');
  await startTask('third','Third delegated brief','del-first');
- await readStep('third','third-read');
+ await editStep('third','third-edit');
  const thirdMessage=childMessage('third-child','third','Third live report');
  await emit({type:'message_start',message:thirdMessage},'third');
  const positions=['First delegated brief','First final report','Second delegated brief','Second final report','Third delegated brief','Third live report']
@@ -309,11 +314,30 @@ window.resultPromise=(async()=>{
   'older-id resume preserves ordered briefs, processes and reports in the open panel');
  check(document.querySelectorAll('[data-testid="subagent-panel"] .message-row.user').length===3,'rejected brief never becomes a conversation turn');
  check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='4 个步骤','latest card retains process counts from all successful rounds');
+ for(const [index,id] of ['first','second','third'].entries()){
+  const card=document.querySelector('#card .subagent-topology-node[data-message-id="'+receipt(id).id+'"]');
+  check(card?.querySelector('.subagent-topology-node-steps')?.textContent===(index+2)+' 个步骤',id+' historical card retains its own process count');
+  check(card?.querySelector('.subagent-topology-node-files-label')?.textContent===i18n.t('chat.composerChanges.files',{fileCount:index+1}),id+' historical card retains changed files');
+  check(card?.querySelector('.diff-count-add')?.textContent==='+'+((index+1)*4),id+' historical card retains additions');
+  check(card?.querySelector('.diff-count-del')?.textContent==='−'+(index+1),id+' historical card retains deletions');
+ }
  const panel=document.querySelector('[data-testid="subagent-panel"]');
  const oldSecondCard=document.querySelectorAll('#card .subagent-topology-node-header')[1];
  flushSync(()=>oldSecondCard.click());await frame();await frame();
  check(document.querySelector('[data-testid="subagent-panel"]')===panel&&panelText().includes('Third live report'),
   'clicking an older resume card keeps the same latest mounted conversation');
+ for(const header of document.querySelectorAll('#card .subagent-topology-node-header')){
+  flushSync(()=>{useAppStore.setState({subagentPanel:null});});await frame();
+  flushSync(()=>header.click());await frame();await frame();
+  check(panelText().includes('Third live report'),'every historical card reopens the latest complete conversation');
+ }
+ await startTask('readonly','Read-only delegated brief');
+ await emit({type:'tool_start',toolCallId:'readonly-read',toolName:'Read',args:{path:'fixture.ts'}},'readonly');
+ await emit({type:'tool_end',toolCallId:'readonly-read',result:'fixture contents',isError:false},'readonly');
+ await settleTask('readonly');
+ check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='1 个步骤','settled read-only card keeps its step');
+ check(latestCard().querySelector('.subagent-topology-node-files-label')?.textContent===i18n.t('chat.subagentNoFileChanges'),
+  'settled read-only card explicitly reports no recorded file changes');
  flushSync(()=>{root.unmount();cardRoot.unmount()});
  return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples}));

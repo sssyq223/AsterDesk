@@ -314,10 +314,10 @@ test("a resumed delegation continues in the latest Task card (ADR 0279)", () => 
   const activity = turn.parts[0];
   assert.equal(activity.kind, "activity");
   assert.equal(activity.items.length, 2);
-  // …but the chain's rows all live on the latest card, in production order, so
-  // a resumed run reads as one continuing conversation instead of a card that
-  // starts from nothing.
-  assert.equal(activity.items[0].delegate, undefined);
+  // Historical cards retain their own cumulative summary; the latest card
+  // contains the full continuing conversation in production order.
+  assert.deepEqual(activity.items[0].delegate.tasks.map(task => task.id), ["task-1"]);
+  assert.deepEqual(activity.items[0].delegate.items.map(item => item.message.id), ["delegate-1"]);
   assert.equal(activity.items[1].delegate.agentName, "explorer");
   assert.deepEqual(
     activity.items[1].delegate.items.map((item) => item.message.id),

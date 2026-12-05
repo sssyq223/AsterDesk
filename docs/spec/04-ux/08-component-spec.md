@@ -2486,6 +2486,9 @@ in place:
   output) joins this chain. Pending or rejected attempts keep the original
   card and its live history intact. Resuming through any earlier delegation
   handle includes every accepted intermediate run in chronological order.
+  Historical entry cards retain cumulative step and recorded file-change
+  summaries through their own run, excluding later continuations. Opening any
+  entry still selects the latest complete accepted conversation.
 - The shared Show thinking setting controls reasoning: on, expandable thought
   rows; off, a live latest-line preview only, with no settled thought block.
   Changing the setting never deletes reasoning from stored history.

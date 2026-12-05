@@ -131,7 +131,28 @@ function collectSubagentRuns(
       run.items.push({ kind: "answer", message });
     }
   }
-  return runs;
+  // Panels resolve the latest accepted chain, but historical cards still need
+  // the cumulative summary as it stood at their own launch/resume boundary.
+  const cardRuns = new Map<string, SubagentRun>();
+  for (const [key, run] of runs) {
+    const tasks = run.tasks;
+    if (!tasks?.length) {
+      cardRuns.set(key, run);
+      continue;
+    }
+    const calls = new Set<string>();
+    for (const [index, task] of tasks.entries()) {
+      if (!task.toolCallId) continue;
+      calls.add(task.toolCallId);
+      cardRuns.set(task.toolCallId, {
+        ...run,
+        tasks: tasks.slice(0, index + 1),
+        items: run.items.filter(item =>
+          !!item.message.parentToolCallId && calls.has(item.message.parentToolCallId)),
+      });
+    }
+  }
+  return cardRuns;
 }
 
 // Every id issued on a chain resolves to its latest accepted call (ADR 0279).
