@@ -1204,6 +1204,20 @@ to prevent resurrection on restart. Shutdown logs recovery refusal and still
 releases Host, sidecar, plugin and MCP resources. Normal snapshots retain their
 format and atomic writer.
 
+Shutdown also drains event-persistence continuations after settling active turns
+and before the final outbox flush and Host disposal. The existing finalization
+claims remain authoritative; instance-owned tracking covers continuations that
+outlive those claims, including regeneration archival and queued message,
+checkpoint and goal-audit writes. A drain includes work registered while it is
+waiting, rather than only a single initial snapshot. Normal archive eligibility,
+terminal status and approved-execution ordering are unchanged.
+
+A failed drain remains observable. Shutdown still attempts the final outbox
+flush before reporting collected failures; recovery refusal keeps the UP-06
+original-file protection and owned-resource cleanup. This is orderly-shutdown
+coordination, not a new durable task journal or a guarantee against forced
+termination/power loss.
+
 Renderer-side Stop never rewrites a transcript that has a
 started reply (spec 01 §5.3); its only rewrite is the undo of an unanswered
 prompt, computed from the full durable transcript merged with the live rows.

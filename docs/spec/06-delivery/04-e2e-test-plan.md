@@ -1898,6 +1898,24 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M2
 - **Status**: Draft
 
+#### E2E-SESSION-quit-persistence-drain
+
+- **Preconditions**: Isolated candidate package/profile with a loopback provider;
+  only test-owned processes and data may be used.
+- **Steps**: Complete a reply and regenerate it. Hold terminal persistence or
+  branch archival at an explicit boundary after the turn leaves the active set.
+  Request quit, verify Host disposal has not happened, release the gate, and
+  reopen. Also register another write while a drain is waiting, exercise failed
+  persistence and the no-pending fast path, and rerun recovery-refusal cleanup.
+- **Expected**: All tracked work is awaited before the final outbox flush and
+  Host stop. The regenerated branch and terminal state survive restart without
+  duplicate messages. Failures remain observable and the final flush is still
+  attempted; UP-06 recovery refusal still allows owned-resource cleanup.
+- **Acceptance**: F (persistence), H (lifecycle diagnostics).
+- **Specs linked**: `03-runtime/04-data-storage.md`, ADR 0041.
+- **Status**: Targeted regression and exact packaged-candidate verification;
+  executed revision, baseline and instrumentation are recorded in the report.
+
 #### E2E-171: Streaming reply survives quit, crash, and stop
 
 - **Preconditions**: A session whose transcript is longer than one renderer
