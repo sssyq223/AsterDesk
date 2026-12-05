@@ -3409,6 +3409,19 @@ on the required platform, retain its status and identify validation still needed
 - **Acceptance**: G (publisher tooling)
 - **Status**: Documented / devkit covered by unit tests
 
+#### UP-04: Plugin storage identity admission
+
+- **Preconditions**: An isolated plugin registry and data root, with valid local
+  plugin packages and a persisted legacy record.
+- **Steps**: Validate a normal dotted ID, mixed-case/hyphen/underscore IDs and
+  invalid IDs through DevKit. Install a valid plugin, write a data marker, update
+  the exact ID, then reload the Host registry. Attempt a case-only alias; install distinct hyphen
+  and underscore IDs; attempt an ID that aliases a historical storage path.
+- **Expected**: Invalid IDs fail validation; conflicting new identities are
+  rejected before any installed files or plugin data change. Exact-ID updates
+  preserve the marker and storage path. Reload keeps legacy IDs and paths.
+  No automatic rename, data migration or deletion occurs.
+
 #### E2E-024C: Plugin package install and auto-update path
 
 - **Preconditions**: Marketplace catalog has a newer version or local `.piplug`.

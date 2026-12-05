@@ -32,7 +32,7 @@ Schema Version: `1`
 ```ts
 type PluginManifestV1 = {
  schemaVersion: 1;
- id: string; // ^[a-z0-9]+(\.[a-z0-9_-]+)+$
+ id: string; // dotted ASCII package ID; see admission rules below
  name: string;
  version: string; // semver
  description?: string;
@@ -78,6 +78,31 @@ type PluginManifestV1 = {
  enabledByDefault?: boolean;
 };
 ```
+
+### Plugin ID admission and compatibility
+
+Newly admitted manifests use at least two non-empty dot-separated ID segments.
+Each segment contains only ASCII letters, digits, underscore or hyphen. Leading,
+trailing and repeated dots are rejected, as are Windows reserved device names
+in the first segment (case-insensitive). Uppercase letters remain supported;
+IDs are not silently renamed or lowercased. SDK/DevKit validation follows the
+Host admission rule. Contribution IDs keep their own independent contracts.
+
+A different raw ID cannot claim an installed plugin's effective storage identity.
+The Host compares the existing directory and browser-partition identities
+case-insensitively, including Windows trailing-dot directory aliases. Dots,
+hyphens and underscores remain distinct, as in the existing local partition
+formatter. An otherwise valid exact-ID update is allowed unless a different
+registered ID already aliases its storage. Persisted legacy records retain
+their original IDs and storage locations when loaded; strict admission does
+not migrate or delete existing data.
+
+A trusted registered ID may bypass only the new ID grammar during startup,
+enable and reload, and must exactly match the manifest. Other validation and
+existing permission grants still apply. Confirming expanded permissions for a
+legacy development ID re-enters strict Host admission and is rejected if the ID
+no longer conforms; ordinary reload with the existing grants remains supported.
+New installations and development-folder registrations always use strict admission.
 
 ## 3. UI config
 

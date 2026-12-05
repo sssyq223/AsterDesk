@@ -19,6 +19,24 @@ Isolate plugin data from the host's core data to avoid cross-contamination and u
  └── ...
 ```
 
+### Storage identity uniqueness
+
+The Host rejects new plugin registration or installation when a different ID
+would share an existing plugin's effective storage identity. Collision checks
+precede installation replacement or data-directory creation. Directory and
+browser-partition names remain unchanged: comparison normalization is not a
+new storage naming scheme. This prevents case-only directory collisions and
+aliases of historical IDs without relocating legacy plugin data. Valid dotted
+IDs differing by a hyphen or underscore retain separate storage identities.
+Existing conflicts are not automatically renamed or deleted.
+
+A rejected bundled replacement retains the prior identity reservation, with no
+executable path, until explicit removal. Later startup reconciliation must not
+free that storage for a different raw ID. Automatic update batches skip entries
+that no longer satisfy identity admission, without blocking unrelated eligible
+updates; explicit installation remains strict. Marketplace package IDs must
+exactly match the requested catalog identity before a package cache is written.
+
 ## 3. registry.json (logical model)
 
 ```ts

@@ -18,7 +18,7 @@
 ```ts
 type PluginManifestV1 = {
  schemaVersion: 1;
- id: string; // ^[a-z0-9]+(\.[a-z0-9_-]+)+$
+ id: string; // dotted ASCII package ID; see admission rules below
  name: string;
  version: string; // semver
  description?: string;
@@ -62,6 +62,14 @@ type PluginManifestV1 = {
  enabledByDefault?: boolean;
 };
 ```
+
+### 插件 ID 准入与兼容
+
+新准入清单的 ID 至少包含两个非空点分段，每段仅允许 ASCII 字母、数字、下划线或连字符。禁止首尾点、连续点，以及首段使用 Windows 保留设备名（不区分大小写）。继续允许大写，不自动改名或转小写；SDK/DevKit 与 Host 使用一致的准入规则。各类贡献 ID 保持自身独立规则。
+
+不同原始 ID 不得占用已有插件的实际存储身份。Host 按现有目录和浏览器分区身份进行不区分大小写比较，并处理 Windows 尾部点目录别名。点、连字符和下划线与本地现有分区命名一致，仍是不同字符。合法的同 ID 更新正常放行，除非另有已登记 ID 与其存储重叠。已持久化旧记录仍按原始 ID 和原存储路径加载；收紧准入不迁移、不删除旧数据。
+
+启动恢复、启用和重载时，受信任的已登记 ID 只能跳过新增的 ID 格式规则，且必须与清单完全一致。其他清单校验和原有权限授权照常生效。旧式开发插件确认扩展权限时会重新进入严格 Host 准入，不符合新 ID 规则的会被拒绝；保持原有授权的普通重载仍然支持。新安装和开发目录首次注册始终严格校验。
 
 ## 3. 用户界面配置
 
