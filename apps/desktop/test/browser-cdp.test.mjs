@@ -161,7 +161,8 @@ test("a click reports which element it hit", () => {
 test("browser state is bound to the selected work-panel tab", () => {
   assert.match(hostSource, /chromeTabId/);
   assert.match(hostSource, /setChromeSession\(sessionId: string \| undefined, tabId\?: string\)/);
-  assert.match(paneSource, /setTabId\(tabId: string \| undefined\)/);
+  assert.match(paneSource, /setTabId\(tabId: string \| undefined, owner\?: WorkPanelGuestOwner\)/);
+  assert.match(paneSource, /this\.activeOwner = owner \?\? \(changed \? entry\?\.view\.owner : this\.activeOwner\)/);
 });
 
 test("visible guest reasserts native z-order when its bounds change", () => {

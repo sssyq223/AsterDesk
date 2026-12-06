@@ -20,6 +20,12 @@ const [
   store,
   events,
   runtime,
+  compaction,
+  compactionPreparation,
+  compactionPolicy,
+  compactionSummary,
+  checkpointBuilder,
+  compactionCheckpoint,
   compactionTail,
   commands,
   hostRpc,
@@ -40,6 +46,12 @@ const [
   readStoreSource(),
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
+  read("../../../packages/agent-runtime/src/context-compaction.ts"),
+  read("../../../packages/agent-runtime/src/context-compaction-preparation.ts"),
+  read("../../../packages/agent-runtime/src/context-compaction-policy.ts"),
+  read("../../../packages/agent-runtime/src/context-compaction-summary.ts"),
+  read("../../../packages/agent-runtime/src/context-checkpoint-builder.ts"),
+  read("../../../packages/agent-runtime/src/compaction-checkpoint.ts"),
   read("../../../packages/agent-runtime/src/compaction-tail.ts"),
   read("../electron/main/builtin-commands.ts"),
   read("../../../crates/host-core/src/rpc/mod.rs"),
@@ -87,8 +99,9 @@ test("turn_end remains a per-tool-turn boundary rather than a terminal run state
 
 test("the hard boundary is enforced by the host, with a model-side escape hatch", () => {
   assert.match(runtime, /prepareNextTurnWithContext/);
-  assert.match(runtime, /budget\.tokens >= budget\.hardLimit/);
-  assert.match(runtime, /CONTEXT_COMPACTION_FAILED: unable to create a checkpoint/);
+  assert.match(compaction, /budget\.tokens >= budget\.hardLimit/);
+  assert.match(runtime, /return this\.contextCompaction\.prepareNextTurnWithoutExtensions\(turn, signal\)/);
+  assert.match(compaction, /CONTEXT_COMPACTION_FAILED: unable to create a checkpoint/);
   assert.match(
     compactionTail,
     /checkpoint truncated: this message crossed the retained context budget/,
@@ -98,19 +111,19 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(runtime, /failed summary must never install a smaller or synthetic checkpoint/);
   assert.match(runtime, /report a retryable compaction error/);
   // Codex's tool, verbatim and parameterless, plus its two-tier reminder.
-  assert.match(runtime, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
+  assert.match(compactionPolicy, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
   assert.match(
-    runtime,
+    compactionPolicy,
     /"Start a new context window\. Does not clear, reset, or otherwise affect environment state\."/,
   );
   assert.match(runtime, /pendingModelCompaction = true/);
-  assert.match(runtime, /function contextBudgetReminder\(/);
-  assert.match(runtime, /function contextFallbackReminder\(/);
-  assert.match(runtime, /contextReminderClaimed/);
-  assert.match(runtime, /contextFallbackReminderClaimed/);
+  assert.match(compactionPolicy, /function contextBudgetReminder\(/);
+  assert.match(compactionPolicy, /function contextFallbackReminder\(/);
+  assert.match(compaction, /contextReminderClaimed/);
+  assert.match(compaction, /contextFallbackReminderClaimed/);
   // The reminder is a per-turn append, so it never reaches the transcript.
   assert.match(
-    runtime,
+    compaction,
     /systemPrompt: `\$\{context\.systemPrompt\}\\n\\n\$\{reminder\}`/,
   );
   assert.match(hostPermissions, /"new_context"/);
@@ -139,62 +152,69 @@ test("a checkpoint carries a bounded provider-valid recent window", () => {
   // PI's rolling summary is paired with a bounded recent window containing
   // replayable user, assistant and matched tool messages. Active turns also
   // keep their latest user goal when a large result fills that window.
-  assert.match(runtime, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
-  assert.match(runtime, /retainedTailMode: retentionMode/);
-  assert.match(runtime, /private piWindowPreparation\(/);
+  assert.match(compactionPreparation, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
+  assert.match(checkpointBuilder, /retainedTailMode: retentionMode/);
+  assert.match(compactionPreparation, /export function piWindowPreparation\(/);
+  assert.match(checkpointBuilder, /const preparation = prepareContextCompactionInput\(/);
   assert.match(
-    runtime,
+    compactionPreparation,
     /const originalRange = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
   );
-  assert.match(runtime, /const baseTail = selectRecentTail\(originalRange, retainedWindowTokens\)/);
-  assert.match(runtime, /latestUserGoal: true/);
-  assert.match(runtime, /turnPrefixMessages: \[\],\s*isSplitTurn: false/);
+  assert.match(compactionPreparation, /const baseTail = selectRecentTail\(originalRange, retainedWindowTokens\)/);
+  assert.match(compactionPreparation, /latestUserGoal: true/);
+  assert.match(compactionPreparation, /turnPrefixMessages: \[\],\s*isSplitTurn: false/);
   assert.match(compactionTail, /export function selectRecentTail\(/);
   assert.match(compactionTail, /function pruneOrphanToolResults\(/);
   assert.match(compactionTail, /export function truncateMessageToTail\(/);
   assert.match(compactionTail, /const RETAINED_TAIL_ROLES = new Set\(\["user", "assistant", "toolResult"\]\)/);
-  assert.match(runtime, /retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE/);
+  assert.match(checkpointBuilder, /retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE/);
 });
 
 test("the no-summary rollover family stays an internal switch", () => {
   // Codex's second path: a fresh context window with no summary request. It is
   // selectable for development only, so it reaches neither settings nor i18n.
-  assert.match(runtime, /type CompactionStrategy = "summary" \| "fresh_window"/);
-  assert.match(runtime, /ASTERDESK_COMPACTION_STRATEGY === "fresh_window"/);
-  assert.match(runtime, /private buildRolloverCheckpoint\(/);
-  assert.match(runtime, /CONTEXT_ROLLOVER_SUMMARY/);
-  assert.match(runtime, /strategy: "fresh_window" satisfies CompactionStrategy/);
-  assert.match(runtime, /strategy: "summary" satisfies CompactionStrategy/);
+  assert.match(compactionPolicy, /type CompactionStrategy = "summary" \| "fresh_window"/);
+  assert.match(compactionPolicy, /ASTERDESK_COMPACTION_STRATEGY === "fresh_window"/);
+  assert.match(checkpointBuilder, /function buildRolloverCheckpoint\(/);
+  assert.match(checkpointBuilder, /if \(strategy === "fresh_window"\) \{\s*return buildRolloverCheckpoint\(/);
+  assert.match(checkpointBuilder, /CONTEXT_ROLLOVER_SUMMARY/);
+  assert.match(checkpointBuilder, /strategy: "fresh_window" satisfies CompactionStrategy/);
+  assert.match(checkpointBuilder, /strategy: "summary" satisfies CompactionStrategy/);
   assert.doesNotMatch(types, /compactionStrategy/);
   assert.doesNotMatch(enLocale, /compactionStrategy/);
 });
 
 test("compaction prepares in the background and installs at a safe boundary", () => {
-  assert.match(runtime, /maybeStartBackgroundCompaction/);
-  assert.match(runtime, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
-  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO = 0\.95/);
+  assert.match(compaction, /maybeStartBackgroundCompaction/);
+  assert.match(compactionPolicy, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
+  assert.match(compactionPolicy, /BACKGROUND_COMPACTION_RATIO = 0\.95/);
   assert.match(runtime, /background: true/);
-  assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
+  assert.match(compaction, /async installBackgroundCompactionIfReady\(/);
   assert.match(
-    runtime,
-    /let budget = this\.contextBudget\(durableMessages\);[\s\S]*?let hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
+    compaction,
+    /let budget = this\.ports\.budget\(durableMessages\);[\s\S]*?let hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
   );
   assert.match(runtime, /reduceRequestContext\(durableMessages/);
-  assert.match(runtime, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
+  assert.match(compactionSummary, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
+  assert.match(checkpointBuilder, /instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
   // Generation stays separate from installation so a failed build can still
   // fall through to the retained-tail recovery path.
   assert.match(
     runtime,
-    /private async buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,\s*snapshot\?: CompactionSnapshot,?\s*\)/,
+    /private buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,\s*snapshot\?: CompactionSnapshot,?\s*\)/,
   );
-  assert.match(runtime, /private async installCheckpoint\(/);
+  assert.match(compaction, /async installCheckpoint\(/);
+  assert.match(runtime, /return buildContextCheckpoint\(this\.checkpointInput\(snapshot\), signal, retentionMode\)/);
+  assert.match(compaction, /build = await waitForCompaction\(this\.ports\.build\(signal, retentionMode\), signal\)/);
+  assert.match(compaction, /return await this\.installCheckpoint\(build, reason, willRetry, retentionMode\)/);
 });
 
 test("summary compaction avoids inheriting the active turn's expensive reasoning", () => {
   assert.match(
-    runtime,
-    /private async generateCompaction\([\s\S]*?Compaction is a short bookkeeping summary[\s\S]*?\n\s*"off",/,
+    compactionSummary,
+    /export async function generateCompactionText\([\s\S]*?Compaction is a short bookkeeping summary[\s\S]*?\n\s*"off",/,
   );
+  assert.match(runtime, /return generateCompactionText\(binding, preparation, signal\)/);
 });
 
 test("compaction lifecycle keeps the renderer busy until its actual terminal event", () => {
@@ -269,9 +289,9 @@ test("a fallback notice is stripped without discarding its carried summary", () 
   // the notice must be stripped without taking the real summary with it —
   // otherwise older task context is silently lost (#224). Both the normal and
   // the rebuild path share one extraction helper.
-  assert.match(runtime, /function stripCompactionFallbackNotice\(/);
+  assert.match(compactionPreparation, /function stripCompactionFallbackNotice\(/);
   assert.match(
-    runtime,
+    compactionPreparation,
     /const previousSummary = stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary,\s*\)/,
   );
   assert.match(
@@ -285,7 +305,8 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(types, /mark\?: ContextCompactionMark/);
   // The generation counter and the family both ride inside the opaque details
   // value, so the host persists them without a record schema change.
-  assert.match(runtime, /checkpointDetailsWithGeneration/);
+  assert.match(checkpointBuilder, /checkpointDetailsWithGeneration\(details, snapshot\.previousCheckpoint\)/);
+  assert.match(compactionCheckpoint, /generation: previous \? checkpointGeneration\(previous\.details\) \+ 1 : 1/);
   assert.match(runtime, /mark: contextCompactionMark\(checkpoint\)/);
   assert.match(types, /contextGeneration\?: number/);
   assert.match(runtime, /contextGeneration = this\.activeCompaction/);
