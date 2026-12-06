@@ -1,5 +1,23 @@
 # 04. E2E Test Plan
 
+### E2E-RENDERER-bounded-recovery: recover without replay
+
+- Launch a fixture-owned packaged Electron instance with isolated data. Create
+  and select a session, type an unsent draft, and force the main renderer to
+  crash. Observe a replacement renderer and unchanged main/Host processes;
+  reopen the persisted session and verify its transcript remains intact.
+  Existing full-reload semantics apply: bootstrap returns to home and unsent
+  renderer-only drafts/file chips are lost. No additional user turn or resend
+  may occur; active Agent work must not be restarted by recovery.
+- Deterministic lifecycle tests cover a minimum two-second retry interval, five
+  unhealthy crashes including load-then-crash loops, healthy-budget reset,
+  ignored normal exits, one native localized breaker prompt, explicit retry,
+  cancellation, and observable reload/prompt failures.
+- Close, replace, or quit the window before a pending timer/prompt completes;
+  neither may reload a stale window. Independent windows do not share budgets.
+- No application relaunch, GPU fallback, live user-instance crash, or paid model
+  service is part of this acceptance path.
+
 ### E2E-SCRATCH-background-cleanup: responsive deletion and recovery
 
 - Create a fixture-owned session with a large scratch tree. Delete through
