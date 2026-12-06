@@ -1,5 +1,24 @@
 # 04. E2E 测试 Plan
 
+### E2E-SUBAGENT-stop-retirement（UP-11）
+
+- 使用测试自有 provider，从真实运行时与 provider 循环启动父级 Task，将子工具保持在可控的
+  清理边界。连续 Stop 两次：两个调用都等待，子任务仍显示运行中，新 prompt 返回 `AGENT_BUSY`。
+  释放清理后，委托为 `aborted`，运行中 id 清空，原 Task 行结算。
+- 父级和子任务工具都在执行时请求平滑 Stop：父级当前原子工具批次完成，子任务中止，
+  不得再发起父级模型请求或自动继续处理报告；暂存的回合及运行结束事件各投递一次。
+- 成功的子任务报告恢复父级后，使父级停在缓慢的 Bash 调用中，分别覆盖有无另一个运行中子任务。
+  挂起父级当前结果与取消确认，再 abort：清理前不得重放过期终态；父级与子任务都完成清理后，
+  父级仅投递一次 `turn_end`，再投递一次 `agent_end`，不再请求 provider。
+- 后续由用户发起的新回合有意恢复原句柄，验证历史、模型和链身份保留，执行实例重新创建。
+  Stop 到新回合之间不得自动唤醒或恢复。普通 TaskStop 仍报告 `stopped`。
+- 挂起模型授权，在授权返回前分别 Stop、销毁、取消 Task signal 或进入后续回合。
+  不得迟到启动子任务或缓存旧授权。当前恢复历史同步重建，注册前的最终准入检查也必须拒绝已取消请求。
+- 分别挂起子 Bash 的结果与取消确认；TaskStop 和销毁都必须等两者完成。
+  保留原工具错误和正常成功结果。委托不能递归 Task；父级退场不改变后台 Bash/Process 语义。
+- 自动化服务/provider 边界覆盖：`delegation-retirement.test.ts` 与 `runtime.test.ts` 的 subagent 用例，
+  仅模拟网络及 Host。对应规格：`03-runtime/02-agent-runtime.md` §5f；打包 UI 验证单独执行。
+
 ### E2E-PROJECT-remove-atomic（UP-19）
 
 - 仅使用测试自有 SQLite 和文件，不接触用户配置。创建单根存储组、组指令和记忆、项目记忆，

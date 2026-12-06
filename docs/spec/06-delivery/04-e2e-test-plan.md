@@ -1,5 +1,34 @@
 # 04. E2E Test Plan
 
+### E2E-SUBAGENT-stop-retirement (UP-11)
+
+- Start a parent Task through the real runtime/provider loop with fixture-owned
+  providers and a child tool held at a controlled cleanup boundary. Stop twice:
+  both calls wait, the child remains running, and a new prompt returns `AGENT_BUSY`.
+  Release cleanup: expect `aborted`, no running child ids, and one settled Task row.
+- With main and child tools both active, request graceful Stop. The main atomic
+  tool batch finishes, the child is aborted, and no further parent model request
+  or automatic report continuation occurs. Held turn/agent ends publish once.
+- Let a successful child report resume the parent into a slow Bash call, with
+  and without another running child. Abort while the current main result and
+  cancellation acknowledgement are held independently. No stale terminal may
+  replay before cleanup; after main and child cleanup, expect exactly one parent
+  `turn_end` followed by one `agent_end` and no further provider request.
+- In a later user turn, deliberately resume the original handle. Verify preserved
+  history/model/chain identity and a new execution; no automatic wake or resume
+  may occur between Stop and that turn. Ordinary TaskStop still reports `stopped`.
+- Hold model authorization, then Stop, dispose, cancel the Task signal, or start a
+  subsequent turn before granting. No late child launch or cached old grant is allowed.
+  Resume reconstruction is synchronous in this runtime; its final admission check
+  must reject an already-cancelled request as well.
+- Hold a child Bash result and its cancellation acknowledgement independently;
+  TaskStop and dispose must wait for both. Preserve original tool errors and normal
+  successful results. Delegates cannot nest Task; Bash/Process background semantics
+  are not changed by parent retirement.
+- Automated service/provider-boundary coverage: `delegation-retirement.test.ts`
+  plus the subagent cases in `runtime.test.ts`, with mocked network/Host only.
+  Spec: `03-runtime/02-agent-runtime.md` §5f. Packaged UI validation is separate.
+
 ### E2E-PROJECT-remove-atomic (UP-19)
 
 - Use fixture-owned SQLite and files, never a live user profile. Create a single-root

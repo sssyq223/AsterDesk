@@ -55,12 +55,16 @@ interface AgentRuntime {
 }
 ```
 
-`requestGracefulStop()` is a one-shot request for the active runtime. The pi
-loop evaluates it after `turn_end`, once the current assistant response and
-tool batch have completed, and emits a normal `agent_end` before another model
-request. It does not cancel an active provider stream or running tool. An idle
-runtime returns `{ requested: false }`; immediate `abort()` remains the
-separate cancellation path.
+`requestGracefulStop()` closes Task admission immediately while allowing the
+current parent assistant response and atomic tool batch to finish. At that
+boundary it cancels the run and its children through the same retirement path
+as immediate Stop, waiting for child cleanup before terminal delivery. No child
+report may automatically continue the stopped parent. If the parent is already
+suspended on delegates, cancellation starts immediately. An idle runtime returns
+`{ requested: false }`; `abort()` remains the immediate cancellation path.
+A resumed parent phase owns its own terminal events: held ends from an earlier
+delegation suspension are consumed when execution resumes. Stop publishes each
+parent terminal event once, after current parent tools and children finish cleanup.
 
 ### 4.0 Active-turn steering
 
@@ -884,10 +888,23 @@ a stale streaming message flag does not override a terminal tool status.
   without stopping children. Stopping the parent turn aborts the delegates
   that turn was running, so a Stop never leaves a survivor behind and no
   later turn has to collect its report (D602); `TaskStop` cancels them
-  explicitly, while session disposal cleans them up. A stopped parent turn is
-  not `AGENT_BUSY`: `status.isRunning` describes the parent turn only, and a
-  delegation still working while the runtime holds the turn open is what
-  `runningSubagents` and `runningDelegationIds` report. The transcript keeps
+  explicitly, while session disposal cleans them up. Stop closes run-owned Task
+  admission before cancellation and waits for every captured delegate's existing
+  completion, including in-flight tool cleanup. Repeated Stop joins the same
+  retirement. While cleanup is pending, `status.isRunning` stays true and new
+  turns return `AGENT_BUSY`; only actual retirement reopens turn admission.
+  Delayed model authorization must neither cache a grant nor launch a child after
+  Stop, disposal, or a different run taking ownership. A cancelled Task signal
+  also rejects launch/resume, but a successful background launch is not tied to
+  the lifetime of its already-returned Task call. Resume-history reconstruction
+  is synchronous; admission is checked again before registering a resumed run.
+  No stopped execution is kept alive or automatically resumed. A later explicit
+  user turn may deliberately start fresh or resume the preserved chain/history.
+  `TaskStop` retains `stopped`, parent Stop retains `aborted`, and task failures
+  keep their original error/report semantics. Delegates cannot recursively Task;
+  their existing tool/process cleanup remains part of their completion. Managed
+  background Bash/Process ownership and explicit-stop semantics are unchanged.
+  `runningSubagents` and `runningDelegationIds` report actual live delegates. The transcript keeps
   a delegate's `running` node live only while its id is on that list, so a
   Stop can never present a delegate that is still working as finished. A
   report that already settled stays readable by id; the runtime never opens a
