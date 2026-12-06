@@ -486,10 +486,12 @@ test("only positive local renderer prompt completion reaches the resume hook, ne
   const resumed = [];
   const local = Symbol("local");
   let route = local;
-  const registrar = new Function("ipcMain", "traySessions", "getBackendRouter", "ROUTE_LOCAL", "wrap", "getAgentHostBridge", "IPC", compiled)(
+  const host = {};
+  const registrar = new Function("ipcMain", "traySessions", "getBackendRouter", "ROUTE_LOCAL", "wrap", "getAgentHostBridge", "IPC", "getHost", "observeNativeNotificationResolution", "dependencies", compiled)(
     { handle: (channel, fn) => renderer.set(channel, fn) }, { observeInvoke() {} },
     () => ({ route: async () => route }), local, (fn) => fn(),
     () => ({ acceptLocalPrompt: (req, result) => { if (result?.accepted === true && result.turnId) resumed.push(req.sessionId); } }), IPC,
+    () => host, () => {}, {},
   );
   const request = { sessionId: SESSION, content: "continue" };
   let ack = { accepted: true, turnId: "continued" };

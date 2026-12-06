@@ -1,33 +1,38 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Issue #507: packaged installs copy packages/agent-runtime/dist-bundle to
-// resources/agent-runtime via electron-builder extraResources. The esbuild
-// output is ESM (.js entry + import banner), but Node resolves module type
-// from the nearest package.json. Without dist-bundle/package.json declaring
-// "type":"module", sidecar.js loads as CommonJS and dies at startup.
-//
-// Tradeoff: the unit suite asserts the bundle-script contract (source + a
-// real execution of the chained write step in a temp dir) instead of running
-// full esbuild. A full bundle depends on a freshly built packages/shared/dist
-// and takes multi-second CPU time, which is too heavy/flaky for this runner;
-// packaging CI already rebuilds workspace deps before bundling.
-
+// Issue #507: packaged installs copy dist-bundle outside the workspace.
+// Run the real bundler with tiny fixture entries and its installed dependencies:
+// this exercises esbuild, the ESM banner, asset copy and package marker without
+// building/importing the full runtime or requiring packages/shared/dist.
+const runtimeRoot = new URL("../../../packages/agent-runtime/", import.meta.url);
 const desktopPackageJson = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 );
 const agentRuntimePackageJson = JSON.parse(
-  await readFile(
-    new URL("../../../packages/agent-runtime/package.json", import.meta.url),
-    "utf8",
-  ),
+  await readFile(new URL("package.json", runtimeRoot), "utf8"),
 );
 
 const bundleScript = agentRuntimePackageJson.scripts.bundle ?? "";
+
+// The same probe exercises the ESM output, bundled local imports, compile-time
+// runtime flag and CommonJS require shim for both packaged entry points.
+function fixtureEntry(entry) {
+  return `
+import { value } from "./bundle-probe.js";
+export const probe = {
+  entry: ${JSON.stringify(entry)},
+  value,
+  bundled: ASTERDESK_BUNDLED_RUNTIME,
+  basename: require("node:path").basename(import.meta.url),
+};
+`;
+}
 
 test("desktop packaging ships the whole agent-runtime dist-bundle directory", () => {
   const entry = desktopPackageJson.build.extraResources.find(
@@ -44,72 +49,75 @@ test("desktop packaging ships the whole agent-runtime dist-bundle directory", ()
   );
 });
 
-test("agent-runtime bundle emits an ESM sidecar entry", () => {
-  assert.match(bundleScript, /esbuild\b/);
-  assert.match(bundleScript, /--format=esm\b/);
-  assert.match(bundleScript, /--outfile=dist-bundle\/sidecar\.js\b/);
-});
-
-test("agent-runtime bundle writes dist-bundle/package.json with type module", () => {
-  // The write must be chained after esbuild so a successful bundle always
-  // produces the ESM marker that electron-builder will ship beside sidecar.js.
-  assert.match(
-    bundleScript,
-    /&&/,
-    "bundle must chain the package.json write after esbuild so it cannot be skipped on success",
+test("agent-runtime bundler produces a standalone ESM package", async (t) => {
+  const command = bundleScript.match(/^node\s+(\S+)\s*$/);
+  assert.ok(command, "bundle must invoke its Node build entry point");
+  const scriptPath = command[1];
+  const workDir = await mkdtemp(
+    join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "pi-agent-runtime-bundle-"),
   );
-  assert.match(
-    bundleScript,
-    /dist-bundle\/package\.json/,
-    "bundle must write dist-bundle/package.json",
-  );
-  // Accept either JSON ("type":"module") or a JS object literal
-  // ({ type: 'module' }) inside the chained node -e write.
-  assert.match(
-    bundleScript,
-    /(?:["']type["']|type)\s*:\s*["']module["']/,
-    'dist-bundle/package.json must set "type":"module"',
-  );
-});
-
-test("the chained write step produces a package.json Node will treat as ESM", async () => {
-  const writeStep = bundleScript
-    .split("&&")
-    .map((part) => part.trim())
-    .find((part) => part.includes("dist-bundle/package.json"));
-
-  assert.ok(
-    writeStep,
-    "bundle script must contain a chained write step for dist-bundle/package.json",
-  );
-
-  const workDir = await mkdtemp(join(tmpdir(), "pi-agent-runtime-bundle-"));
   try {
-    await mkdir(join(workDir, "dist-bundle"), { recursive: true });
-
-    // Execute the node write command from package.json against a scratch
-    // dist-bundle so the payload (not just the source string) is validated.
-    // Calling node directly keeps this contract test independent of whether
-    // bash/WSL is installed on the Windows test host.
-    const nodeEval = writeStep.match(/\bnode\s+-e\s+"([\s\S]*)"\s*$/);
-    assert.ok(nodeEval, "bundle write step must invoke node -e");
-    execFileSync(process.execPath, ["-e", nodeEval[1].replace(/\\"/g, '"')], {
-      cwd: workDir,
+    const fixtureRoot = join(workDir, "runtime");
+    const script = join(fixtureRoot, scriptPath);
+    await mkdir(dirname(script), { recursive: true });
+    await mkdir(join(fixtureRoot, "src"), { recursive: true });
+    await copyFile(new URL(scriptPath, runtimeRoot), script);
+    await copyFile(new URL("package.json", runtimeRoot), join(fixtureRoot, "package.json"));
+    await symlink(
+      fileURLToPath(new URL("node_modules/", runtimeRoot)),
+      join(fixtureRoot, "node_modules"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    // An explicitly CommonJS parent prevents Node's syntax detection or the
+    // workspace package type from hiding a missing dist-bundle/package.json.
+    await writeFile(join(workDir, "package.json"), '{"type":"commonjs"}\n');
+    for (const directory of ["src", "scripts"]) {
+      await mkdir(join(fixtureRoot, directory), { recursive: true });
+      await writeFile(
+        join(fixtureRoot, directory, "bundle-probe.js"),
+        'export const value = "bundled-local-import";\n',
+      );
+    }
+    await writeFile(join(fixtureRoot, "src/sidecar.ts"), fixtureEntry("sidecar"));
+    await writeFile(join(fixtureRoot, "scripts/exec-worker.mjs"), fixtureEntry("exec-worker"));
+    execFileSync(process.execPath, [scriptPath], {
+      cwd: fixtureRoot,
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: 30_000,
     });
 
-    const written = JSON.parse(
-      await readFile(join(workDir, "dist-bundle/package.json"), "utf8"),
-    );
-    assert.equal(
-      written.type,
-      "module",
-      'dist-bundle/package.json must declare {"type":"module"} so sidecar.js loads as ESM',
-    );
+    // Model extraResources: the installed package has no source or node_modules.
+    const installed = join(workDir, "resources/agent-runtime");
+    await cp(join(fixtureRoot, "dist-bundle"), installed, { recursive: true });
+    await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+
+    await t.test("writes the ESM package marker beside the entries", async () => {
+      const written = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
+      assert.equal(written.type, "module");
+    });
+
+    await t.test("both bundled entries execute as ESM without workspace dependencies", () => {
+      for (const entry of ["sidecar", "exec-worker"]) {
+        const url = pathToFileURL(join(installed, `${entry}.js`)).href;
+        const output = execFileSync(process.execPath, [
+          "--input-type=module",
+          "-e",
+          `const { probe } = await import(${JSON.stringify(url)}); console.log(JSON.stringify(probe));`,
+        ], { cwd: workDir, encoding: "utf8", timeout: 10_000 });
+        assert.deepEqual(JSON.parse(output), {
+          entry,
+          value: "bundled-local-import",
+          bundled: true,
+          basename: `${entry}.js`,
+        });
+      }
+    });
+
+    await t.test("ships a valid QuickJS WASM asset beside the worker", async () => {
+      const wasm = await readFile(join(installed, "quickjs.wasm"));
+      assert.equal(WebAssembly.validate(wasm), true);
+    });
   } finally {
-    // On Windows the bash wrapper can release its cwd handle just after the
-    // child exits. Retry the cleanup so the packaging contract test does not
-    // report a spurious EBUSY after successfully writing package.json.
     await rm(workDir, {
       recursive: true,
       force: true,

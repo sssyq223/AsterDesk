@@ -33,7 +33,8 @@ function fixture() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  const mocks = { "node:child_process": { execFile }, "node:fs/promises": fs, "node:path": win32, "node:crypto": crypto };
+  // Filesystem paths follow the test host; registry keys remain Windows strings.
+  const mocks = { "node:child_process": { execFile }, "node:fs/promises": fs, "node:path": { join }, "node:crypto": crypto };
   new Function("require", "exports", code)(name => { assert.ok(name in mocks, name); return mocks[name]; }, exports);
   return { ...exports, calls, values, fail: () => { failure = true; } };
 }

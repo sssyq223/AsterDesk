@@ -42,10 +42,10 @@ test("Chinese tool labels distinguish completed and running actions", () => {
     assert.match(zhCnCatalog, new RegExp(`tool[^:]+: "${label}"`));
   }
 });
-test("only a run row outside the topology gets the three-control head", () => {
+test("run and script rows outside the topology share the three-control head", () => {
   assert.match(
     transcript,
-    /const runHead = action === "run" && variant !== "topology"/,
+    /const runHead = \(action === "run" \|\| action === "script"\) && variant !== "topology"/,
   );
   assert.match(transcript, /runHead \? " is-run" : ""/);
   assert.match(styles, /\.tool-row-head\.is-run \{[^}]*display: flex/);
@@ -100,8 +100,8 @@ test("failed run status stays at the far right after exit-code chips", () => {
   assert.match(styles, /\.tool-row-outcome > \.tool-row-state \{ order: 2; margin-left: 0; padding-left: 0; \}/);
 });
 
-test("the body is the output, with no card around it", () => {
-  assert.match(transcript, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead\} streaming=\{status === "running" && !failed\} \/>/);
+test("shell output stays unframed while script details retain their headings", () => {
+  assert.match(transcript, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead && action !== "script"\} streaming=\{status === "running" && !failed\} \/>/);
   // No heading, no frame — but the channel keeps a name, so stderr is not told
   // apart by its tint alone.
   assert.match(details, /plain \? \(\s*\/\/[\s\S]*?<span className="sr-only">\{label\}<\/span>/);
@@ -157,7 +157,7 @@ test("long run commands shrink through the prose column without clipping control
   assert.match(rule(".tool-row-content"), /max-width: 100%;/);
   assert.match(rule(".tool-row-content"), /overflow: auto;/);
   assert.match(transcript, /runHead\s*\?\s*command\s*:\s*argSummary/);
-  assert.match(transcript, /role: "command", text: command/);
+  assert.match(transcript, /runHead && command \? \(\s*<ToolDetailBlocks blocks=\{\[\{\s*kind: "code", role: action === "script" \? "input" : "command", text: command, lang: action === "script" \? "javascript" : "bash", highlight: false,/);
 });
 
 test("real running Bash/PowerShell markup preserves long commands and fixed controls", async () => {
