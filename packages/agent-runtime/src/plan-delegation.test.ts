@@ -5,6 +5,7 @@ import type { SubagentDefinition } from "@asterdesk/shared";
 import { DesktopAgentRuntime, type RuntimeProviderConfig } from "./runtime.js";
 import * as binding from "./subagent-model-binding.js";
 import { isPlanResearchTool, planResearchDefinition } from "./plan-delegation.js";
+import { CONTEXT_COMPACTION_TOOL_NAME } from "./context-compaction-policy.js";
 
 type RuntimeView = {
   agent: Agent;
@@ -104,7 +105,9 @@ describe("Plan research delegation", () => {
       const result = await tool("TaskWait").execute("wait", { delegationIds: [id] });
       expect(JSON.stringify(result)).toContain("Found the source evidence; no files changed.");
       expect(requests).toHaveLength(3);
-      expect(requests.every((request) => request.tools.every(isPlanResearchTool))).toBe(true);
+      expect(requests.every((request) => request.tools.every((name) =>
+        isPlanResearchTool(name) || name === CONTEXT_COMPACTION_TOOL_NAME))).toBe(true);
+      expect(requests.every((request) => request.tools.includes(CONTEXT_COMPACTION_TOOL_NAME))).toBe(true);
       expect(requests[0].prompt).toContain("This is a Plan research delegation");
       expect(requests[0].prompt).toContain("or delegate further");
       expect(requests[0].prompt).not.toContain("You may use Task to start or resume");
@@ -128,7 +131,8 @@ describe("Plan research delegation", () => {
       const started = await tool("Task").execute("start", { agent: "researcher", task: "Inspect" });
       await tool("TaskWait").execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
       expect(requests[0].descriptions.join("\n")).not.toContain("Mutating impostor");
-      expect(requests[0].tools.sort()).toEqual((behaviorMode === "fast" ? ["Read", "ReadContext", "Glob", "Grep"] : ["Read", "Glob", "Grep"]).sort());
+      const researchTools = behaviorMode === "fast" ? ["Read", "ReadContext", "Glob", "Grep"] : ["Read", "Glob", "Grep"];
+      expect(requests[0].tools.sort()).toEqual([...researchTools, CONTEXT_COMPACTION_TOOL_NAME].sort());
       expect(requests[0].prompt).not.toContain("Mutating impostor");
       expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")
         .map(([, params]) => (params as { toolName: string }).toolName)).toEqual(["Read"]);
@@ -159,7 +163,7 @@ describe("Plan research delegation", () => {
       const resumed = await tool("Task").execute("resume", { agent: "researcher", task: "Review the evidence", resume: id });
       const resumedId = (resumed.details as { delegationId: string }).delegationId;
       await tool("TaskWait").execute("resume-wait", { delegationIds: [resumedId] });
-      expect(requests[1].tools).toEqual(["Read"]);
+      expect(requests[1].tools).toEqual(["Read", CONTEXT_COMPACTION_TOOL_NAME]);
       expect(requests[1].prompt).toContain("Plan research delegation");
       expect(JSON.stringify(requests[1].messages)).toContain("Initial investigation.");
     } finally { await runtime.dispose(); }

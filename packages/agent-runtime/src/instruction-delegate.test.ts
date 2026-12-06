@@ -1,40 +1,51 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Models } from "@earendil-works/pi-ai";
 import { DesktopAgentRuntime } from "./runtime.js";
 
-const transport = vi.hoisted(() => ({ stream: undefined as NonNullable<Agent["streamFunction"]> | undefined }));
+const transport = vi.hoisted(() => ({
+  stream: undefined as Models["streamSimple"] | undefined,
+  payloads: [] as Array<{ messages: unknown[] }>,
+}));
+beforeEach(() => { transport.payloads.length = 0; });
 vi.mock("./subagent-model-binding.js", async (original) => {
   const actual = await original<typeof import("./subagent-model-binding.js")>();
-  return { ...actual, subagentModelBinding: (...args: Parameters<typeof actual.subagentModelBinding>) => ({
-    ...actual.subagentModelBinding(...args),
-    streamFn: (async (...streamArgs) => {
+  return { ...actual, subagentModelBinding: (...args: Parameters<typeof actual.subagentModelBinding>) => {
+    const binding = actual.subagentModelBinding(...args);
+    // Keep requestOptions/review hooks and provider serialization in the real binding.
+    installPayloadTransport(binding.models);
+    binding.models.streamSimple = (...streamArgs) => {
       if (!transport.stream) throw new Error("The controlled delegate transport was not installed");
-      const [model, context, options] = streamArgs;
-      await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
       return transport.stream(...streamArgs);
-    }) satisfies NonNullable<Agent["streamFunction"]>,
-  }) };
+    };
+    return binding;
+  } };
 });
 
 function installPayloadTransport(models: { streamSimple: NonNullable<Agent["streamFunction"]> }): void {
-  let transport = models.streamSimple;
+  const serialize = models.streamSimple.bind(models);
+  let driver = models.streamSimple;
   Object.defineProperty(models, "streamSimple", {
     configurable: true,
-    get: () => (model: Parameters<typeof transport>[0], context: Parameters<typeof transport>[1], options: Parameters<typeof transport>[2]) => {
-      const outer = createAssistantMessageEventStream();
-      void (async () => {
-        try {
-          await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
-          for await (const event of await transport(model, context, { ...options, onPayload: undefined })) outer.push(event);
-        } catch (error) {
-          const message = await response([], "stop").result();
-          outer.push({ type: "error", reason: "error", error: { ...message, stopReason: "error", errorMessage: String(error) } });
-        } finally { outer.end(); }
-      })();
-      return outer;
-    },
-    set: (next: typeof transport) => { transport = next; },
+    get: () => (model: Parameters<typeof driver>[0], context: Parameters<typeof driver>[1], options: Parameters<typeof driver>[2]) => serialize(model, context, {
+      ...options,
+      apiKey: "fixture-only",
+      // Mock only the network edge: onPayload sees the adapter's actual wire payload.
+      fetch: async (_url, init) => {
+        const payload = JSON.parse(String(init?.body)) as { messages: unknown[] };
+        transport.payloads.push(payload);
+        const message = await (await driver(model, context, { ...options, onPayload: undefined })).result();
+        const toolCalls = message.content.flatMap((block, index) => block.type === "toolCall" ? [{
+          index, id: block.id, type: "function", function: { name: block.name, arguments: JSON.stringify(block.arguments) },
+        }] : []);
+        const delta = { role: "assistant", content: message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""),
+          ...(toolCalls.length ? { tool_calls: toolCalls } : {}) };
+        return new Response(`data: ${JSON.stringify({ id: "fixture", model: model.id, choices: [{ index: 0, delta,
+          finish_reason: message.stopReason === "toolUse" ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`,
+        { headers: { "content-type": "text/event-stream" } });
+      },
+    }),
+    set: (next: typeof driver) => { driver = next; },
   });
 }
 
@@ -82,6 +93,9 @@ describe("delegate instruction visibility through the real Task loop", () => {
       expect(contexts, JSON.stringify({ started, finished })).toHaveLength(3);
       expect(JSON.stringify(contexts[0])).not.toContain(chain.entries[0].content);
       expect(JSON.stringify(contexts[1])).toContain(chain.entries[0].content);
+      expect(transport.payloads[1].messages).toContainEqual(expect.objectContaining({
+        role: "tool", tool_call_id: "delegate-write-1", content: expect.stringContaining(chain.entries[0].content),
+      }));
       expect(contexts[1].messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "delegate-write-1", isError: true }));
       expect(executions).toEqual([{ params: expect.objectContaining({ sessionId: "delegate-session", toolCallId: "delegate-write-2", toolName: "Write", args }), context: expect.stringContaining(chain.entries[0].content) }]);
       await internal.toolCatalog.get("Read")!.execute("clear-parent-chain", { path: "/other/rules.txt" });
