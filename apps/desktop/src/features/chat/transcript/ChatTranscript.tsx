@@ -223,6 +223,9 @@ function TranscriptBody({
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
+  const manualCompactionSince = useAppStore((state) =>
+    sessionId ? state.manualCompactions[sessionId]?.requestedAt : undefined,
+  );
   const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
@@ -559,6 +562,12 @@ function TranscriptBody({
               ? <Fragment key="status:after-tail">{runtimeStatusRow}</Fragment> : null,
             ...afterRows,
           ]}
+          {!readingWindow && manualCompactionSince !== undefined &&
+              !compactions?.some(mark => mark.phase === "running") ? (
+            <div className="transcript-runtime-phase" data-manual-compaction-pending role="status">
+              <RunActivityIndicator activity={{ phase: "compacting", since: manualCompactionSince, reason: "manual" }} />
+            </div>
+          ) : null}
           {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}
           {runtimeStatusDocked ? (assistant ? null : (
             <div

@@ -34,6 +34,7 @@ import {
 import { formatToolValue } from "../../lib/tool-display";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
+import { releaseManualCompaction } from "../runtime/manual-compaction";
 import type { StoreAccess } from "./types";
 
 export type EventsSliceDependencies = StoreAccess & {
@@ -179,6 +180,22 @@ export function createEventsSlice({
         (event.type === "status" ? event.status.currentTurnId : undefined);
       const backgroundCompactionStart =
         event.type === "compaction_start" && event.background === true;
+      const manualCompactionStart =
+        event.type === "compaction_start" && event.reason === "manual" && !event.background;
+      const manualRequest = get().manualCompactions?.[envelope.sessionId];
+      const manualCompactionEnd = event.type === "compaction_end" && event.reason === "manual";
+      const compactionId = event.type === "compaction_end"
+        ? (event.mark?.id ?? event.progress?.id)
+        : event.type === "compaction_start" ? event.progress?.id : undefined;
+      const ownsManualRequest = manualRequest !== undefined &&
+        envelope.ts >= manualRequest.requestedAt &&
+        (!manualRequest.compactionId || !compactionId || manualRequest.compactionId === compactionId);
+      const previousResult = get().latestTurnResults[envelope.sessionId];
+      // A manual operation may reuse the settled conversational turn id. Its
+      // timestamp and progress identity must still belong to this admission.
+      if (manualCompactionStart && (!ownsManualRequest ||
+          (previousResult && envelope.ts <= previousResult.finishedAt))) return;
+      if (manualCompactionEnd && manualRequest && !ownsManualRequest) return;
       // Desktop Main emits the queued turn's user message before the sidecar's
       // `agent_start`. Treat that canonical user boundary as the start of the
       // new turn, otherwise the stale previous turn id filters the row out and
@@ -189,7 +206,7 @@ export function createEventsSlice({
         userMessageStartsTurn ||
         event.type === "agent_start" ||
         event.type === "turn_start" ||
-        (event.type === "compaction_start" && !backgroundCompactionStart);
+        (event.type === "compaction_start" && !backgroundCompactionStart && !manualCompactionStart);
       const terminal = get().latestTurnResults[envelope.sessionId];
       // A confirmed local abort is authoritative even if its terminal event is late.
       const locallyAborted = terminal?.errorCode === "TURN_ABORTED" &&
@@ -216,6 +233,7 @@ export function createEventsSlice({
         event.type === "user_message_persisted" ||
         event.type === "compaction_end" ||
         backgroundCompactionStart ||
+        manualCompactionStart ||
         advancesContextGeneration;
       if (
         !startsTurn &&
@@ -226,7 +244,16 @@ export function createEventsSlice({
       ) {
         return;
       }
+      if (startsTurn && manualRequest) {
+        set(state => releaseManualCompaction(state, envelope.sessionId, "interrupted"));
+        pendingCompactionStatuses.delete(envelope.sessionId);
+        compactingSessions.delete(envelope.sessionId);
+      }
       if (event.type === "compaction_start") {
+        if (manualCompactionStart && manualRequest && compactionId) {
+          set(state => ({ manualCompactions: { ...state.manualCompactions,
+            [envelope.sessionId]: { ...manualRequest, compactionId } } }));
+        }
         if (event.progress) {
           const previous = get().sessionCompactions[envelope.sessionId];
           const marks = withCompactionMark(previous, compactionProgressMark(event.progress));
@@ -381,7 +408,7 @@ export function createEventsSlice({
         pendingCompactionStatuses.delete(envelope.sessionId);
         compactingSessions.delete(envelope.sessionId);
         set((state) => ({
-          ...(event.ok
+          ...(event.ok && (!manualCompactionEnd || ownsManualRequest)
             ? {
                 queuePaused: withoutRecordKey(
                   state.queuePaused,
@@ -437,7 +464,7 @@ export function createEventsSlice({
       if (
         event.type === "agent_start" ||
         event.type === "turn_start" ||
-        (event.type === "compaction_start" && !backgroundCompactionStart)
+        (event.type === "compaction_start" && !backgroundCompactionStart && !manualCompactionStart)
       ) {
         set((state) => ({
           runningSessions: {
@@ -453,8 +480,15 @@ export function createEventsSlice({
             envelope.sessionId,
           ),
         }));
-      } else if (event.type === "compaction_end" && event.reason === "manual") {
+      } else if (manualCompactionStart) {
         set((state) => ({
+          runningSessions: { ...state.runningSessions, [envelope.sessionId]: true },
+        }));
+      } else if (manualCompactionEnd && ownsManualRequest) {
+        set((state) => ({
+          ...(state.manualCompactions?.[envelope.sessionId] !== undefined
+            ? { manualCompactions: withoutRecordKey(state.manualCompactions, envelope.sessionId) }
+            : {}),
           runningSessions: {
             ...state.runningSessions,
             [envelope.sessionId]: false,
@@ -651,7 +685,9 @@ export function createEventsSlice({
           set({ isRunning: true });
           break;
         case "compaction_end":
-          if (event.reason === "manual") set({ isRunning: false });
+          if (manualCompactionEnd && ownsManualRequest) {
+            set({ isRunning: false });
+          }
           if (event.ok) {
             get().showToast(i18n.t("contextCompaction.longThreadWarning"), {
               variant: "warning",

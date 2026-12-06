@@ -65,6 +65,7 @@ export function createInitialState(): AppStateData {
     sessionOutcomes: {},
     queuePaused: {},
     sessionCompactions: {},
+    manualCompactions: {},
     providers: [],
     providerModels: {},
     plugins: [],

@@ -347,6 +347,17 @@ export function useComposerSubmit({
           }
           return;
         }
+        if (command.kind === "builtin" && command.id === "builtin.agent.compact" && !commandBody) {
+          const state = useAppStore.getState();
+          const busy = state.isRunning || (submittedSessionId &&
+            (state.runningSessions[submittedSessionId] || state.manualCompactions[submittedSessionId] !== undefined));
+          // Admission is synchronous; clear the accepted slash draft before
+          // waiting for the foreground operation, preserving busy rejections.
+          const operation = runPaletteCommand(command.id);
+          if (submittedSessionId && !busy) draft.clearDraftForKey(submittedDraftKey);
+          await operation;
+          return;
+        }
         if (!commandBody) {
           try {
             if (command.kind === "builtin") await runPaletteCommand(command.id);

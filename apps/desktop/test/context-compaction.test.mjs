@@ -213,7 +213,7 @@ test("compaction lifecycle keeps the renderer busy until its actual terminal eve
   );
   assert.match(
     store,
-    /case "compaction_end":[\s\S]*event\.reason === "manual"\) set\(\{ isRunning: false \}\)/,
+    /case "compaction_end":[\s\S]*manualCompactionEnd && ownsManualRequest/,
   );
   assert.match(store, /contextCompaction\.recovered/);
 });
@@ -297,7 +297,7 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(store, /withCompactionMark\(/);
   assert.match(
     events,
-    /event\.type === "compaction_end" \|\|\s*backgroundCompactionStart \|\|\s*advancesContextGeneration/,
+    /event\.type === "compaction_end" \|\|\s*backgroundCompactionStart \|\|\s*manualCompactionStart \|\|\s*advancesContextGeneration/,
   );
   assert.match(
     events,
