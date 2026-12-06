@@ -1752,9 +1752,14 @@ visible session's workspace.
 - `asterdesk/workPanel/guests/get()` returns the normal IPC envelope containing
   `{ revision, guests }`. Only the current main-window main frame may invoke it.
 - `asterdesk/workPanel/guests/changed` sends the same snapshot only to that window.
-  Each descriptor contains `{ id, src, partition, bounds, visible, layer }`;
+  Each descriptor contains `{ id, src, partition, bounds, visible, layer, owner? }`;
   `layer` is `plugin` or `page`. These are ephemeral main-issued attachment
   capabilities, not stored tab data or a public plugin/MCP API.
+  `owner` is the main-owned presentation identity `{ sessionId: string | null,
+  tabId: string }`, assigned when browser/plugin chrome selects a tab. A managed
+  renderer paints and accepts input only when that identity matches its current
+  plugin surface. An absent owner cannot authorize painting in a managed panel;
+  this presentation check does not replace main's attachment or tool permissions.
 - Renderer subscribes before the initial read, ignores older/equal revisions,
   mounts each identity once and only changes geometry/visibility thereafter.
   It never chooses preload, preferences or target URL through this channel.

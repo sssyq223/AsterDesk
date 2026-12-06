@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { IPC } from "@asterdesk/shared/protocol";
 import type { WorkPanelGuestSnapshot } from "../../../electron/shared/work-panel-guests";
+import { sameWorkPanelGuestOwner, type WorkPanelGuestOwner } from "../../../electron/shared/work-panel-guests";
 
 /** Window during which a returning dock keeps painting the page it came back with. */
 const RESTORE_GRACE_MS = 1500;
@@ -29,6 +30,8 @@ export function startWorkPanelGuestHost(): void {
   /** Guests the dock was painting while it was last on screen. */
   const paintedBefore = new Set<string>();
   let restoreUntil = 0;
+  let restoreTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastOwner: WorkPanelGuestOwner | undefined;
   /** Last non-empty guest geometry; main drops the hole with the panel. */
   const retained = new Map<string, WorkPanelGuestSnapshot["guests"][number]["bounds"]>();
 
@@ -56,11 +59,29 @@ export function startWorkPanelGuestHost(): void {
       if (observed) observer.observe(observed);
     }
     const rect = viewport?.getBoundingClientRect();
+    const surface = viewport?.querySelector<HTMLElement>(".work-plugin-view-surface");
+    const owner = surface?.dataset.guestTab
+      ? { sessionId: surface.dataset.guestSession || null, tabId: surface.dataset.guestTab }
+      : undefined;
     const opacity = panel ? Number(getComputedStyle(panel).opacity) : 0;
     const moving = Boolean(panel?.getAnimations().some(animation => animation.playState !== "finished" && animation.playState !== "idle"));
     const framed = Boolean(rect && rect.width > 0 && rect.height > 0);
     const presented = !managed || (framed && opacity > 0);
-    if (presented && !dockPresented) restoreUntil = performance.now() + RESTORE_GRACE_MS;
+    if (!presented || !sameWorkPanelGuestOwner(owner, lastOwner)) {
+      clearTimeout(restoreTimer);
+      restoreTimer = undefined;
+      restoreUntil = 0;
+    }
+    if (presented && !dockPresented && owner && sameWorkPanelGuestOwner(owner, lastOwner)) {
+      restoreUntil = performance.now() + RESTORE_GRACE_MS;
+      restoreTimer = setTimeout(() => {
+        restoreTimer = undefined;
+        restoreUntil = 0;
+        syncPresentation();
+      }, RESTORE_GRACE_MS);
+    }
+    // Keep the last shown owner across collapse, never across another body/tab.
+    if (presented) lastOwner = owner;
     dockPresented = presented;
     const interactive = presented && (!managed || (!moving && panel?.dataset.exiting !== "true"));
     // Keep the last dock frame that could hold guests. Main drops the hole when
@@ -88,8 +109,9 @@ export function startWorkPanelGuestHost(): void {
       // every guest as invisible until the browser view re-measures. Only what
       // this dock was painting may bridge that gap, and only for one grace
       // window: after it, main's own visibility is the only thing worth holding.
+      const owned = !managed || Boolean(owner && guest.owner && sameWorkPanelGuestOwner(owner, guest.owner));
       const restored = placed && performance.now() < restoreUntil && paintedBefore.has(guest.id);
-      const painted = !presented || (sized && guest.visible) || restored;
+      const painted = !presented || (owned && ((sized && guest.visible) || restored));
       if (presented) {
         if (painted) paintedBefore.add(guest.id);
         else paintedBefore.delete(guest.id);
@@ -143,7 +165,8 @@ export function startWorkPanelGuestHost(): void {
       return record.type === "childList" && [...record.addedNodes, ...record.removedNodes].some(node =>
         node instanceof Element && (node.matches(".work-panel, .app-shell") || node.querySelector(".work-panel")));
     })) syncPresentation();
-  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "data-exiting"] });
+  }).observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["class", "style", "data-exiting", "data-guest-session", "data-guest-tab"] });
   document.addEventListener("animationstart", event => {
     if (event.target instanceof Element && event.target.matches(".work-panel")) syncPresentation();
   });

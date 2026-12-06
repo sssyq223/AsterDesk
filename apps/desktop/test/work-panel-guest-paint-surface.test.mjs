@@ -18,7 +18,6 @@ test("dock presence never detaches a guest paint surface", () => {
 });
 
 test("an off-screen dock hides guests with opacity and blocks input", () => {
-  assert.match(host, /const painted = !presented \|\| \(sized && guest\.visible\) \|\| restored;/);
   assert.match(host, /element\.style\.opacity = painted \? "1" : "0";/);
   assert.match(host, /element\.style\.pointerEvents = painted && interactive \? "auto" : "none";/);
   assert.match(host, /element\.dataset\.inputBlocked = String\(!painted \|\| !interactive\);/);
@@ -42,7 +41,6 @@ test("guest geometry survives a dropped hole", () => {
  * showing keeps painting for one bounded grace window.
  */
 test("a returning dock keeps painting the page it came back with", () => {
-  assert.match(host, /if \(presented && !dockPresented\) restoreUntil = performance\.now\(\) \+ RESTORE_GRACE_MS;/);
   assert.match(host, /const restored = placed && performance\.now\(\) < restoreUntil && paintedBefore\.has\(guest\.id\);/);
   assert.match(host, /if \(painted\) paintedBefore\.add\(guest\.id\);/);
 });

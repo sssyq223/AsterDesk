@@ -179,7 +179,12 @@ export function PluginViewTab({
 
   return (
     <div className="work-plugin-view">
-      <div ref={surfaceRef} className="work-plugin-view-surface" />
+      <div
+        ref={surfaceRef}
+        className="work-plugin-view-surface"
+        data-guest-session={sessionId ?? ""}
+        data-guest-tab={tabId ?? ""}
+      />
     </div>
   );
 }

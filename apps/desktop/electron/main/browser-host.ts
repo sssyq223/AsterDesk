@@ -187,7 +187,7 @@ export class BrowserHost {
     // A pending load adopted immediately after its own authorization still
     // belongs to that request; do not interrupt it to ask for the same grant.
     const refresh = this.pane.suspendFileRoots(paneKey, adopted);
-    this.pane.setTabId(paneKey);
+    this.pane.setTabId(paneKey, paneKey ? { sessionId: next, tabId: nextTab ?? paneKey } : undefined);
     this.started = this.pane.hasPage();
     this.applyGuest();
     const key = nextTab ?? next;
@@ -471,7 +471,8 @@ export class BrowserHost {
         // Keep the tab selected but empty. Its next manual navigation must
         // look up the moved session's roots, not use the visible workspace.
         this.chromeTabId = chromeTab;
-        this.pane.setTabId(chromeTab ?? `session:${encodeURIComponent(owner)}:browser`);
+        const paneKey = chromeTab ?? `session:${encodeURIComponent(owner)}:browser`;
+        this.pane.setTabId(paneKey, { sessionId: owner, tabId: paneKey });
         this.applyGuest();
       } else {
         this.chromeSessionId = null;

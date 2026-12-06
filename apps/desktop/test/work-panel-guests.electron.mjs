@@ -37,8 +37,9 @@ app.whenReady().then(async()=>{
  workPanelSurfaces.setWindow(win);const pane=new BrowserPane(()=>{});pane.setWindow(win);const plugins=new PluginViewHost();plugins.setWindow(win);
  await win.loadFile(join(root,'host.html'));win.show();
  plugins.open({pluginId:'fixture',viewId:'panel',locale:'en',theme:'light',htmlPath:join(root,'fixtures','plugin.html'),netDomains:[]});
- plugins.setBounds({x:30,y:70,width:750,height:560});plugins.setVisible('fixture','panel',true);
- pane.setTabId('one');pane.setBounds({x:30,y:160,width:750,height:470});pane.setVisible(true);
+ const presentationOwner={sessionId:'A',tabId:'one'};
+ plugins.setBounds({x:30,y:70,width:750,height:560});plugins.setVisible('fixture','panel',true,presentationOwner);
+ pane.setTabId('one',presentationOwner);pane.setBounds({x:30,y:160,width:750,height:470});pane.setVisible(true);
  await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'one');
  for(let i=0;i<100&&!pane.getWebContents();i++)await delay(30);
  const wc=pane.getWebContents();assert.ok(wc);const firstId=wc.id;let loads=0;result.navigations=[];wc.on('did-finish-load',()=>{loads++;result.navigations.push({kind:'finish',url:wc.getURL()})});wc.on('did-start-navigation',(_e,url,inPlace,isMain)=>{if(isMain)result.navigations.push({kind:'start',url,inPlace})});await wc.executeJavaScript('window.instanceMarker='+JSON.stringify('retained-instance'));
@@ -93,7 +94,7 @@ app.whenReady().then(async()=>{
  await wc.executeJavaScript('window.scrollTo(0,123)');result.beforeHide=await wc.executeJavaScript('({scroll:scrollY,height:innerHeight,focused:document.hasFocus(),active:document.activeElement?.id})');
  pane.setVisible(false);await delay(80);pane.setVisible(true);await delay(80);
  result.afterShow=await wc.executeJavaScript('({scroll:scrollY,height:innerHeight,focused:document.hasFocus(),active:document.activeElement?.id})'); result.afterInput=await wc.executeJavaScript('document.querySelector("#field").value');result.scrollDelta=Math.abs((await wc.executeJavaScript('scrollY'))-result.beforeHide.scroll);check('hide/show retains input',result.afterInput===input);check('hide/show retains scroll',result.scrollDelta<1);
- await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'two');pane.setTabId('one');
+ await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'two');pane.setTabId('one',presentationOwner);
  check('tab switch retains WebContents',pane.getWebContents().id===firstId);result.loads=loads;result.marker=await wc.executeJavaScript('window.instanceMarker');check('no page reload',result.marker==='retained-instance');
  check('tab switch retains input',await wc.executeJavaScript('document.querySelector("#field").value')===input);
  await wc.executeJavaScript('scrollTo(0,0)');await delay(80);
@@ -109,7 +110,7 @@ app.whenReady().then(async()=>{
  const motion=await win.webContents.executeJavaScript(\`(async()=>{
    const shell=document.createElement('div');shell.className='app-shell';
    shell.style='position:fixed;left:30px;top:70px;width:750px;height:560px;display:flex;justify-content:flex-end;--motion-duration-normal:200ms;--motion-duration-fast:150ms;--motion-ease-out:ease-out;--motion-ease-in:ease-in';
-   shell.innerHTML='<aside class="work-panel" data-guest-backend="webview" style="--work-panel-width:750px"><div class="work-panel-viewport"><div class="work-panel-main"><div class="work-plugin-view-surface" style="height:100%"></div></div></div></aside>';
+   shell.innerHTML='<aside class="work-panel" data-guest-backend="webview" style="--work-panel-width:750px"><div class="work-panel-viewport"><div class="work-panel-main"><div class="work-plugin-view-surface" data-guest-session="A" data-guest-tab="one" style="height:100%"></div></div></div></aside>';
    document.body.append(shell);window.motionShell=shell;
    const panel=shell.firstElementChild;const host=document.querySelector('#work-panel-guest-host');
    const paint=async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)};

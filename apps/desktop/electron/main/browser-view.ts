@@ -1,5 +1,6 @@
 import { app, shell, type BrowserWindow, type Session, type WebContents } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
+import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
 import { BrowserHistory } from "./browser-history";
 import { watch, type FSWatcher } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -90,6 +91,7 @@ const MAX_LIVE_TABS = 8;
 export class BrowserPane {
   private readonly entries = new Map<string, PaneEntry>();
   private activeKey = DEFAULT_TAB_KEY;
+  private activeOwner?: WorkPanelGuestOwner;
   private pendingSeq = 0;
   private window: BrowserWindow | null = null;
   private visible = false;
@@ -116,13 +118,19 @@ export class BrowserPane {
    * that already holds that tab's page - it never navigates, because the page
    * and its live state have to survive the switch.
    */
-  setTabId(tabId: string | undefined): void {
+  setTabId(tabId: string | undefined, owner?: WorkPanelGuestOwner): void {
     const next = tabId?.trim() || DEFAULT_TAB_KEY;
     const changed = next !== this.activeKey;
     if (changed) {
       this.detach();
       this.activeKey = next;
     }
+    const entry = this.entries.get(next);
+    // Internal re-selection and authorization refreshes do not replace the
+    // presentation identity assigned by the host. A new pending tab is unowned
+    // until the host adopts it under the renderer's session and tab.
+    this.activeOwner = owner ?? (changed ? entry?.view.owner : this.activeOwner);
+    if (entry) entry.view.owner = this.activeOwner;
     this.touch(next);
     if (this.visible) {
       if (this.hasPage()) this.attach();
@@ -470,6 +478,7 @@ export class BrowserPane {
   dispose(): void {
     for (const key of [...this.entries.keys()]) this.disposeTab(key);
     this.activeKey = DEFAULT_TAB_KEY;
+    this.activeOwner = undefined;
     this.visible = false;
   }
 
@@ -531,6 +540,7 @@ export class BrowserPane {
       return existing;
     }
     const entry = this.createEntry();
+    if (key === this.activeKey) entry.view.owner = this.activeOwner;
     // A hidden page still needs a usable viewport for layout and screenshots.
     // This sizes only its own surface and never changes visibility or selection.
     entry.view.setBounds(this.bounds.width > 0 && this.bounds.height > 0

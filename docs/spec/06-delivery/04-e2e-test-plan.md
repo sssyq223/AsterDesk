@@ -1951,6 +1951,21 @@ on the required platform, retain its status and identify validation still needed
   contract; the dock's own clip, opacity and hit-testing must still hide the page
   on the outgoing side.
 
+- Retained browser ownership regression: open a local fixture in conversation
+  A, edit a field, collapse the dock, then switch to B and open a subagent.
+  While main still reports A's chrome and page visible, both old layers must
+  immediately stop painting and accepting input, and the subagent must receive
+  real pointer input. Repeat with another tab and with file/Review/launcher
+  bodies. Returning to A must restore the same document and field value without
+  reloading. A same-owner restore with missing visibility/bounds may retain
+  only previously painted guests for 1.5 seconds; a controlled clock must prove
+  expiry hides them without another IPC event or DOM mutation, and switching
+  body during grace must cancel it. Coverage:
+  `apps/desktop/test/work-panel-guest-ownership.test.mjs` and the isolated
+  `apps/desktop/test/work-panel-guest-ownership.electron.mjs` integration fixture
+  (run with `node test/work-panel-guest-ownership.electron.mjs` from
+  `apps/desktop`; it uses a temporary profile and local fixture pages).
+
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
   mouse events. The intended guest must receive them and the host draft must

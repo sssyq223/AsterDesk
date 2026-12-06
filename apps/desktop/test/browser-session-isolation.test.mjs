@@ -54,10 +54,13 @@ function fixture(modules = {}) {
   const electron = { app: {}, shell: { async openExternal(url) { opened.push(url); }, async openPath(path) { openedPaths.push(path); } }, WebContentsView: class {
     webContents = new Contents(); setBounds() {} setVisible() {} setBackgroundColor() {}
   } };
+  const createdSurfaces = [];
   const surfaces = { setWindow() {}, create() {
     const wc = new Contents();
-    return { native: { webContents: wc }, webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
+    const surface = { native: { webContents: wc }, webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
       setBounds(bounds) { this.bounds = bounds; }, setVisible(visible) { this.visible = visible; visibility.push([wc.id, visible]); }, destroy() { wc.close(); } };
+    createdSurfaces.push(surface);
+    return surface;
   } };
   const cache = new Map();
   function load(file) {
@@ -82,7 +85,7 @@ function fixture(modules = {}) {
     onNavigationError: error => restoreErrors.push(error),
     onNavigate: (session, url) => announcements.push({ session, url }),
   });
-  return { load, pane, host, states, announcements, restoreErrors, opened, openedPaths, visibility, setRoot: fn => { root = fn; },
+  return { load, pane, host, states, announcements, restoreErrors, opened, openedPaths, visibility, createdSurfaces, setRoot: fn => { root = fn; },
     request: (wc, url) => {
       let decision; beforeRequest({ webContentsId: wc?.id, url, resourceType: 'script' }, value => { decision = value; });
       return decision;
@@ -129,6 +132,31 @@ async function agentPage(f, session, url) {
   f.host.setChromeSession(session, tab(session, url));
   return f.pane.getWebContents();
 }
+
+test('browser host publishes the selected session and tab on new and adopted surfaces', async () => {
+  const f = fixture();
+  const a = await agentPage(f, 'A', local);
+  const surfaceA = f.createdSurfaces.find(surface => surface.webContents === a);
+  assert.equal(surfaceA.owner.sessionId, 'A');
+  assert.equal(surfaceA.owner.tabId, tab('A', local));
+  f.host.setChromeSession('B', tab('B'));
+  await f.host.navigate({ url: linux }, undefined, false);
+  const b = f.pane.getWebContents();
+  const surfaceB = f.createdSurfaces.find(surface => surface.webContents === b);
+  assert.equal(surfaceB.owner.sessionId, 'B');
+  assert.equal(surfaceB.owner.tabId, tab('B'));
+  f.host.setChromeSession('A', tab('A', local));
+  assert.equal(f.pane.getWebContents(), a);
+  assert.equal(surfaceA.owner.sessionId, 'A');
+  assert.equal(surfaceB.owner.sessionId, 'B');
+  f.pane.setTabId(tab('A', local));
+  assert.equal(surfaceA.owner.sessionId, 'A', 'internal re-selection preserves ownership');
+  f.host.disposeSession('A', 'project-move');
+  await f.host.navigate({ url: local }, undefined, false);
+  const replacement = f.createdSurfaces.find(surface => surface.webContents === f.pane.getWebContents());
+  assert.equal(replacement.owner.sessionId, 'A');
+  assert.equal(replacement.owner.tabId, tab('A', local));
+});
 
 test('A local page and B Linux DO remain independent across repeated switches', async () => {
   const f = fixture();

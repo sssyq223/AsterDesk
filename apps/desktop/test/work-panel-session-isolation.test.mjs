@@ -50,6 +50,10 @@ test('native IPC ignores stale hides and closes without closing the current chro
  assert.deepEqual(calls,[['dispose','tab-A']]);
  await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'pi.browser',viewId:'browser',sessionId:'B',tabId:'tab-B',visible:false});
  assert.equal(calls.at(-1)[0],'visible');
+ await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'pi.browser',viewId:'browser',sessionId:'B',tabId:'tab-B',visible:true});
+ assert.deepEqual(calls.at(-1),['visible','pi.browser','browser',true,{sessionId:'B',tabId:'tab-B'}]);
+ await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'fixture',viewId:'panel',tabId:'home-tab',visible:true});
+ assert.deepEqual(calls.at(-1),['visible','fixture','panel',true,{sessionId:null,tabId:'home-tab'}]);
 });
 function shellEffect(marker, hook) {
  const source=read('../src/features/app/useAppShellRuntime.tsx');

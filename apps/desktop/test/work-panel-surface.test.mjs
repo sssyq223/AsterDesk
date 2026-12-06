@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, register } from "node:module";
 import { EventEmitter } from "node:events";
 import vm from "node:vm";
 import ts from "typescript";
 
 const nativeRequire = createRequire(import.meta.url);
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const guestContract = await import("../electron/shared/work-panel-guests.ts");
 const code = ts.transpileModule(readFileSync("electron/main/work-panel-surface.ts", "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -38,7 +40,7 @@ function fixture(backend = "webview") {
   const context = vm.createContext({ module: mod, exports: mod.exports, queueMicrotask,
     process: { env: { ASTERDESK_WORK_PANEL_BACKEND: backend } },
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
-    require: name => name === "electron" ? electron : name === "@asterdesk/shared/protocol" ? { IPC: { invoke: { workPanelGuestsGet: "get" }, event: { workPanelGuestsChanged: "changed" } } } : name === "@asterdesk/shared" ? { builtinWindowBackground: scheme => scheme === "dark" ? "#1f1f1f" : "#ffffff" } : name === "./main-state" ? { state: { pluginPanelTheme: "light" } } : nativeRequire(name),
+    require: name => name === "../shared/work-panel-guests" ? guestContract : name === "electron" ? electron : name === "@asterdesk/shared/protocol" ? { IPC: { invoke: { workPanelGuestsGet: "get" }, event: { workPanelGuestsChanged: "changed" } } } : name === "@asterdesk/shared" ? { builtinWindowBackground: scheme => scheme === "dark" ? "#1f1f1f" : "#ffffff" } : name === "./main-state" ? { state: { pluginPanelTheme: "light" } } : nativeRequire(name),
   });
   new vm.Script(code).runInContext(context);
   const registry = mod.exports.workPanelSurfaces, win = window(); registry.setWindow(win);
@@ -46,6 +48,24 @@ function fixture(backend = "webview") {
   const params = surface => ({ src: "about:blank#asterdesk-guest-" + surface.id, partition: surface.preferences.partition });
   return { registry, win, window, contents, handlers, timers, create, params };
 }
+
+test("presentation ownership is published without replacing a live surface", () => {
+  const f = fixture(), s = f.create();
+  const owner = { sessionId: "A", tabId: "tab-A" };
+  const revision = f.registry.snapshot().revision;
+  s.owner = owner;
+  owner.sessionId = "changed";
+  const snapshot = f.registry.snapshot();
+  assert.equal(snapshot.guests[0].id, s.id);
+  assert.equal(snapshot.guests[0].owner.sessionId, "A");
+  assert.equal(snapshot.guests[0].owner.tabId, "tab-A");
+  assert.ok(snapshot.revision > revision);
+  s.owner = { sessionId: "A", tabId: "tab-A" };
+  assert.equal(f.registry.snapshot().revision, snapshot.revision);
+  s.owner = undefined;
+  assert.equal(f.registry.snapshot().guests[0].owner, undefined);
+  s.destroy();
+});
 
 test("only the owning window may attach an issued identity with its exact partition", () => {
   const f = fixture(), s = f.create(), p = f.params(s);

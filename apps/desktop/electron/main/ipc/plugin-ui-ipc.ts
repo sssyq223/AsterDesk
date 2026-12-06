@@ -281,7 +281,11 @@ export function registerPluginUiIpc({
       ) {
         return { ok: true };
       }
-      pluginViews.setVisible(pluginId, viewId, payload?.visible === true);
+      if (payload?.visible === true && tabId) {
+        pluginViews.setVisible(pluginId, viewId, true, { sessionId: sessionId || null, tabId });
+      } else {
+        pluginViews.setVisible(pluginId, viewId, payload?.visible === true);
+      }
       return { ok: true };
     },
   );

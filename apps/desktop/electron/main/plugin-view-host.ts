@@ -1,5 +1,6 @@
 import { session, shell, type BrowserWindow } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
+import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
 import { join } from "node:path";
 import { parseAllowedExternalUrl } from "./safe-open-external";
 import {
@@ -257,7 +258,7 @@ export class PluginViewHost {
    * implicitly detaches whichever was attached before. That keeps a stale view
    * from lingering above the renderer when the user switches tabs quickly.
    */
-  setVisible(pluginId: string, viewId: string, visible: boolean): void {
+  setVisible(pluginId: string, viewId: string, visible: boolean, owner?: WorkPanelGuestOwner): void {
     const key = pluginViewKey(pluginId, viewId);
     if (!visible) {
       if (this.visibleKey === key) this.detachVisible();
@@ -265,6 +266,7 @@ export class PluginViewHost {
     }
     const entry = this.views.get(key);
     if (!entry) return;
+    entry.view.owner = owner;
     if (this.visibleKey && this.visibleKey !== key) this.detachVisible();
     entry.usedAt = ++this.clock;
     if (!this.window || this.window.isDestroyed()) return;

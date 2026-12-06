@@ -4,6 +4,7 @@ import { builtinWindowBackground } from "@asterdesk/shared";
 import { IPC } from "@asterdesk/shared/protocol";
 import { state } from "./main-state";
 import type { WorkPanelGuestSnapshot, WorkPanelGuestDescriptor } from "../shared/work-panel-guests";
+import { sameWorkPanelGuestOwner, type WorkPanelGuestOwner } from "../shared/work-panel-guests";
 
 /** ADR 0303: native fallback is opt-in; policy always remains in main. */
 export const workPanelGuestBackend = process.env.ASTERDESK_WORK_PANEL_BACKEND === "native" ? "native" : "webview";
@@ -23,6 +24,14 @@ export class WorkPanelSurface {
   private resolveReady!: (wc: WebContents) => void;
   private rejectReady!: (error: Error) => void;
   private timer?: ReturnType<typeof setTimeout>;
+  private presentationOwner?: WorkPanelGuestOwner;
+
+  get owner(): WorkPanelGuestOwner | undefined { return this.presentationOwner; }
+  set owner(owner: WorkPanelGuestOwner | undefined) {
+    if (this.disposed || sameWorkPanelGuestOwner(this.presentationOwner, owner)) return;
+    this.presentationOwner = owner ? { ...owner } : undefined;
+    workPanelSurfaces.publish();
+  }
 
   constructor(readonly preferences: WebPreferences, readonly layer: "plugin" | "page") {
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
@@ -164,6 +173,7 @@ class WorkPanelSurfaces {
     return { revision: this.revision, guests: [...this.entries.values()].filter(s => !s.native && !s.disposed).map(s => ({
       id: s.id, src: "about:blank#asterdesk-guest-" + s.id,
       partition: s.preferences.partition!, bounds: s.bounds, visible: s.visible, layer: s.layer,
+      ...(s.owner ? { owner: s.owner } : {}),
     })) };
   }
 

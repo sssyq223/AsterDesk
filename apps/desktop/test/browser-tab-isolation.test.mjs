@@ -25,10 +25,10 @@ test("each browser tab owns its own guest surface", () => {
 test("switching tabs re-attaches a page instead of reloading it", () => {
   // Re-navigating on tab switch is the second way the page state was lost: the
   // guest was still there but got loaded over.
-  assert.match(paneSource, /setTabId\(tabId: string \| undefined\): void \{[\s\S]*?this\.attach\(\);/);
+  assert.match(paneSource, /setTabId\(tabId: string \| undefined, owner\?: WorkPanelGuestOwner\): void \{[\s\S]*?this\.attach\(\);/);
   assert.doesNotMatch(
     paneSource.slice(
-      paneSource.indexOf("setTabId(tabId: string | undefined): void {"),
+      paneSource.indexOf("setTabId(tabId:"),
       paneSource.indexOf("beginPendingTab"),
     ),
     /loadURL|navigateAndWait/,
