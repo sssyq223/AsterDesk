@@ -17021,6 +17021,15 @@ and busy rejection retains the slash draft without another host request.
 
 ## Local plugin release and relink maintenance
 
+- Aurora Scenic composer regression: with production styles and real editor,
+  session anchor and attachment components, select Aurora and paste a session
+  reference. At normal and compact widths, expect a blue title without a pill
+  or chat glyph; copy retains the canonical Markdown, removal retains source
+  offsets, and navigation retains the target. Focus the pending image's remove
+  action: it appears at the thumbnail's top right and receives pointer hits
+  above the ribbon. Open and remove the image; text remains intact. Switching
+  away restores the base presentation. Automated isolated Chromium coverage:
+  `apps/desktop/test/aurora-composer-browser.test.mjs`; no live desktop/profile.
 - Compare the currently registered directory, published archive and repository
   source by file content before choosing the candidate. A matching manifest
   version alone is not an equality check.
