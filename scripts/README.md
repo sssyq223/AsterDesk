@@ -41,13 +41,14 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 
 ## End-to-end
 
-Do not run these from an agent session, and do not trigger the remote jobs by
-hand, unless the request explicitly asks for it (see `AGENTS.md`). The scenarios
+Follow `AGENTS.md` for applicable offline candidate checks and explicit
+authorization of live providers, running user instances and `verify:ui:*`. The scenarios
 they cover are specified in
 [the E2E test plan](../docs/spec/06-delivery/04-e2e-test-plan.md).
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `e2e-exec.mjs` | `node scripts/e2e-exec.mjs` | Standalone bundled sidecar/worker/WASM and concurrent read proxy calls using offline provider/Host fixtures |
 | `e2e-smoke.mjs` | `pnpm test:e2e` | Protocol-level E2E against host-core, plus an optional live model |
 | `e2e-plan.mjs` | `pnpm test:e2e:plan` | Plan state, checkpoint artifact, and approval transitions |
 | `e2e-plan-ui.mjs` | `pnpm test:e2e:plan-ui` | Plan approval through the rendered UI |

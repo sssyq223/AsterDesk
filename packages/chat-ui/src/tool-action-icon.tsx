@@ -13,6 +13,7 @@ import {
   Search,
   Send,
   SquarePlay,
+  Code2,
   Wrench,
 } from "lucide-react";
 import {
@@ -41,6 +42,7 @@ const ACTION_GLYPHS = {
   fork: GitFork,
   delegate: Bot,
   use: Wrench,
+  script: Code2,
 } as const;
 
 /**

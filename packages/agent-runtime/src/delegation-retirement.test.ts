@@ -140,12 +140,13 @@ describe("UP-11 delegation retirement", () => {
     const childDone = deferred<void>();
     const host = vi.fn(async (method: string, params: unknown): Promise<unknown> => {
       const args = params as { toolCallId?: string };
+      if (method === "tools.exec.begin") return { scope: "fixture-scope" };
       if (method === "tools.abort" && args.toolCallId === "child-read") {
         childDone.resolve();
         return { ok: true };
       }
       if (method !== "tools.execute") return undefined;
-      if (args.toolCallId === "main-read") {
+      if (args.toolCallId === "main-read/read/1") {
         parentEntered.resolve();
         await parentDone.promise;
       } else {
@@ -161,7 +162,7 @@ describe("UP-11 delegation retirement", () => {
     internal.agent.streamFunction = (...args) => {
       requests++;
       respond(requests === 1 ? [{ type: "toolCall", id: "graceful-task", name: "Task", arguments: { agent: "explorer", task: "Run fixture command" } }]
-        : requests === 2 ? [{ type: "toolCall", id: "main-read", name: "Read", arguments: { path: "main.txt" } }]
+        : requests === 2 ? [{ type: "toolCall", id: "main-read", name: "exec", arguments: { code: 'text(await tools.Read({path:"main.txt"}));' } }]
         : [{ type: "text", text: "Unexpected continuation." }]);
       const stream = internal.agent.streamFunction!(...args);
       internal.agent.streamFunction = driver;

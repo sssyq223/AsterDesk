@@ -6,6 +6,7 @@ export type ToolAction =
   | "write"
   | "edit"
   | "run"
+  | "script"
   | "fetch"
   | "fork"
   | "delegate"
@@ -29,6 +30,7 @@ const SUMMARY_KEYS: Record<ToolAction, string[]> = {
   write: ["path", "file_path", "filePath"],
   edit: ["path", "file_path", "filePath"],
   run: ["command", "cmd"],
+  script: ["code"],
   fetch: ["url", "query"],
   fork: ["prompt", "task", "description", "name"],
   // `description` is the short label the model writes for the delegation; the
@@ -420,6 +422,7 @@ export function getToolAction(toolName?: string): ToolAction {
   if (normalized === "glob") return "list";
   if (normalized === "run" || normalized === "command") return "run";
   if (normalized === "bash") return "run";
+  if (normalized === "exec") return "script";
   // Delegation (ADR 0062, ADR 0089) is matched on the exact name, minus any
   // provider namespace: a plugin tool called "CreateTask" is not a subagent
   // call and keeps its generic presentation.

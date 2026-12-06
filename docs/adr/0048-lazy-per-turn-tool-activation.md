@@ -23,10 +23,14 @@ for native deferred-tool search when the provider supports it.
 AsterDesk keeps a complete sidecar-local tool registry but sends an active
 subset to the provider:
 
-- Agent's file/shell core starts with `Read`, `Glob`, `Grep`, `Bash`, and
-  `Write`, plus `Edit` in Safe mode or `ReadContext`/`PatchEdit` in Fast mode.
+- Root Agent's file/shell core starts with `exec`, `Bash`, and `Write`, plus
+  `Edit` in Safe mode or `PatchEdit` in Fast mode. Read, ReadContext, Glob and
+  Grep are callable only inside exec and cannot be activated through ToolSearch.
   The 2026-12-06 amendment makes file enumeration and content search available
   without discovery in both behavior profiles, including on later user prompts.
+  The root-only `exec` orchestration and invocation-scoped external-read
+  permission are defined in [Read-only exec orchestration](read-only-exec-orchestration.md).
+  Deferred ancillary discovery remains unchanged.
 - Chat starts with `Read`, `Glob`, and `Grep`.
 - A local `ToolSearch` tool remains active when deferred capabilities exist.
   *(ADR 0061 removed the `CompactContext` tool that this list also kept
@@ -62,8 +66,8 @@ ToolSearch call is required when no such marker is present.
 
 - Simple first turns no longer pay for every optional tool schema.
 - Core coding workflows include file enumeration and content search without
-  an extra discovery call. Two additional search schemas are sent up front;
-  this bounded cost avoids relying on every model to discover basic search.
+  an extra discovery call. Read/search schemas are declared inside exec;
+  this avoids relying on every model to discover basic search.
 - A task that needs an ancillary capability incurs one explicit ToolSearch turn
   before that capability is available.
 - ToolSearch is a normal model tool activity row, so the discovery step is
@@ -73,9 +77,9 @@ ToolSearch call is required when no such marker is present.
   adapter.
 - Plugin descriptions are bounded in the prompt catalog, and large plugin
   registries cannot reintroduce the original schema flood.
-- The search-core amendment changes schema availability only: host permissions,
-  path containment, output budgets, scheduling, and background-process wakeups
-  retain their existing contracts.
+- The exec amendment replaces direct root read/search entries and groups
+  external-read approval by invocation. Path containment, native output budgets
+  and background-process wakeups retain their existing contracts.
 
 ## Alternatives
 

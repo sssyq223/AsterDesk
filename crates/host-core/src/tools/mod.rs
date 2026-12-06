@@ -583,6 +583,8 @@ const BINARY_EXTENSIONS: &[&str] = &[
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolsExecuteParams {
+    #[serde(default)]
+    pub exec_scope: Option<String>,
     pub session_id: String,
     pub turn_id: Option<String>,
     pub tool_call_id: String,

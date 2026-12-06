@@ -26,6 +26,20 @@ function envelope(details) {
 }
 
 const roles = (blocks) => blocks.map((block) => block.role);
+
+test("exec exposes JavaScript, actual text output and nested read outcomes", () => {
+  const code = 'text(await tools.Grep({pattern:"TODO",path:"src"}));';
+  const calls = [{ id: "exec/read/1", name: "Grep", status: "ok", arguments: { path: "src", pattern: "TODO" }, durationMs: 135, startedAt: "2026-12-06T11:12:07.775Z", completedAt: "2026-12-06T11:12:07.909Z" }];
+  const message = { toolName: "exec", toolArgs: { code }, toolStatus: "success",
+    toolResult: { details: { status: "completed", calls, complete: true }, content: [{ type: "text", text: "Search results\n\nCalls: Grep: ok (135 ms)" }] } };
+  const blocks = buildToolPresentation(message);
+  assert.ok(blocks.some(block => block.kind === "code" && block.role === "input" && block.lang === "javascript" && block.text === code));
+  assert.ok(blocks.some(block => block.kind === "code" && block.role === "output" && block.text.includes("Search results")));
+  assert.deepEqual(blocks.find(block => block.kind === "exec-calls")?.calls, calls);
+  const compact = buildToolPresentation(message, { hideSummaryArg: true });
+  assert.ok(!compact.some(block => block.role === "input"));
+  assert.ok(compact.some(block => block.kind === "exec-calls"));
+});
 const byRole = (blocks, role) => blocks.find((block) => block.role === role);
 
 test("yielding a Bash wait never claims command success or leaves a historical spinner", () => {

@@ -1,1 +1,22 @@
 @import "@asterdesk/chat-ui/messages.css";
+
+.exec-call-list {
+  max-height: 360px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.exec-call-item + .exec-call-item {
+  margin-top: 12px;
+}
+
+.exec-call-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}

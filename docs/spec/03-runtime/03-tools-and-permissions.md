@@ -58,9 +58,11 @@ their existing foreground command lifetime. No arbitrary PID control is exposed.
 
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
-The first Agent request includes `Read`, `Glob`, `Grep`, `Bash`, and `Write`
-as its file/shell core, alongside the other always-active runtime tools.
-Safe mode uses `Edit`; Fast mode uses `ReadContext` and `PatchEdit`.
+The first root Agent request includes `exec`, `Bash`, and `Write` as its
+file/shell core, alongside the other always-active runtime tools.
+Safe mode uses `Edit`; Fast mode uses `PatchEdit` and reads with ReadContext
+inside exec. Read, ReadContext, Glob and Grep are not direct model tools and
+cannot be activated through ToolSearch in these sessions.
 File enumeration and content search need no `ToolSearch` call in either
 behavior profile, including on subsequent user prompts.
 Plan and Goal keep their read/inspection core. `Skill` is deliberately not
@@ -85,6 +87,61 @@ still be in the current mode's deferred catalog. The host permission,
 workspace/scratch containment, timeout, and audit rules do not change when a
 tool is loaded. `ToolSearch` itself never executes a workspace operation and
 never bypasses host-core policy.
+
+### 2.2 Read-only JavaScript orchestration
+
+Root Agent mode exposes `exec({ code })` in both Safe and Fast profiles, using
+a fresh QuickJS/WASM worker. Prefer `Promise.all` / `Promise.allSettled` for
+independent reads within one model round. Every read/search, including a single
+operation, uses this entry point. Native implementations remain internal.
+Plan/Goal negotiation, the assistant coordinator and delegates do not expose
+exec. The surface never grants capabilities based on model family or API.
+
+Only currently eligible Read, ReadContext, Glob and Grep are injected under
+`tools`. They resolve to native text results and reject on error. ALL_TOOLS
+lists the names and descriptions; `await describeTool(name)` returns the native
+argument schema. Each nested call runs argument preparation/validation,
+extension hooks, instruction preflight and the existing Host permission/path
+checks. Eligibility is checked again after awaited hooks. Commands, writes,
+plugin tools, recursive exec, Node globals, networking, imports and timers are
+unavailable inside the VM.
+
+Host-issued `tools.exec.begin` / `tools.exec.end` capabilities group external
+read permissions for one invocation. Nested `tools.execute` calls carry an
+opaque `execScope` bound to their durable Agent session and parent call ID.
+Project and scratch reads remain automatic. The first external read in Ask or
+Accept edits mode requests approval for the script and all its external reads;
+concurrent and later reads reuse that decision until completion or cancellation.
+The card shows the script and this lifetime, with Allow once and Deny actions.
+Even a legacy Allow session response cannot persist this grant. Each subsequent
+script needs its own approval. Full access (`auto`) skips approval for both
+the current and later scripts. Path validation and ignore rules still apply.
+Scopes reject mutations, delegate permission overrides, foreign sessions and
+non-Agent modes; they expire after 120 seconds and are cleared on Host shutdown.
+
+Limits: 32 native calls, eight concurrent reads, 64 KiB UTF-8 arguments per
+call, 32,768 source characters, 64 MiB VM heap, two workers per runtime
+process, and a 60-second default / 120-second maximum deadline. A first-line
+`// @options: {"timeout_ms":60000,"max_output_tokens":8192}` may lower the
+deadline or adjust the text budget (four characters per token, default 32,768
+characters, maximum 65,536, including a zero budget). Output truncation is
+explicit. Call summaries are additional bounded diagnostic text. Before
+crossing into the sidecar, the worker rejects output over 65,536 characters
+or 256 items, oversized return/store/argument payloads and over 128 helper/tool
+bridge calls. Image output is rejected.
+
+Script settlement, Stop, timeout and disposal abort unfinished calls. Return
+only after native cleanup and worker exit; cancellation never reports a read
+as successful. The existing tool result `details.calls` contains per-read
+status, bounded arguments, start/end timestamps and elapsed milliseconds
+(including queueing, hooks and permission waits). Caught failures remain
+visible in details and textual summaries. No persisted-data migration is needed;
+the new Host RPC methods and optional execScope field are additive.
+The transcript row is labeled as a script, previews code, and expands to show
+the full source, text output and nested arguments, statuses and timings.
+Opening and copying these details never re-executes tools.
+See the repository guide `packages/agent-runtime/README.md` and
+[the ADR](../../adr/read-only-exec-orchestration.md).
 
 ### Local HTML preview authorization
 

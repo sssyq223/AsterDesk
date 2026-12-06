@@ -1,5 +1,41 @@
 # 04. E2E Test Plan
 
+### E2E-EXEC-read-orchestration: bounded parallel reads through exec
+
+- **Preconditions**: An isolated root Agent session, fixture provider and Host
+  proxy, freshly bundled sidecar/worker/WASM, and controlled read barriers.
+- **Steps**: Request three independent searches. Emit one real exec call with
+  Promise.all, hold all three Host proxy responses until every call is in flight,
+  then release and complete the assistant response. Repeat runtime transport
+  coverage for Responses/Chat Completions and Safe/Fast. Exercise denied reads,
+  extension hooks, unavailable tools, queued cancellation, unawaited work,
+  CPU timeout, excessive output and per-call/concurrency limits.
+  Confirm single reads also use exec, direct read/search schemas stay absent
+  across prompts and ToolSearch cannot activate them. In a real isolated Host,
+  approve or deny three external reads with one card, cancel a pending batch,
+  and retry in a new invocation. Repeat in Full access across two invocations.
+  Expand the script row, inspect/copy source, output and nested calls, collapse
+  and reopen it; no tools may execute from these display actions.
+- **Expected**: Three overlapping reads, one exec result with individual timings
+  and outcomes, then a final answer. Existing native validation, instruction and
+  permission paths remain in use. No writes/commands or host APIs enter the VM.
+  Stop waits for cleanup; failed scripts are tool errors. The bundle works
+  outside the repository without node_modules. Non-Agent/coordinator/delegate
+  tool grants remain unchanged.
+  Project reads do not prompt. External reads share one invocation-only decision;
+  rejection is shared, cancellation revokes it, and the next script asks again.
+  Full access stays automatic across scripts. The approval explains its lifetime
+  and offers no session grant. Script details retain outcomes, arguments and times.
+- **Specs linked**: `03-runtime/03-tools-and-permissions.md` §2.2;
+  `03-runtime/02-agent-runtime.md` §5b.1.
+- **Acceptance**: C (conversation), E (tools & permissions), Security, Quality.
+- **Milestone**: Post-MVP.
+- **Status**: Automated runtime/provider coverage in `src/exec/*.test.ts`;
+  offline process/standalone bundle coverage via `node scripts/e2e-exec.mjs`.
+  Host permission integration is covered in `rpc/exec_read_tests.rs`, and
+  transcript/approval interactions in `test/exec-tool-row-browser.test.mjs`.
+  Real model selection and packaged Electron UI verification remain separate.
+
 ### E2E-SUBAGENT-stop-retirement (UP-11)
 
 - Start a parent Task through the real runtime/provider loop with fixture-owned
@@ -9398,6 +9434,7 @@ on the required platform, retain its status and identify validation still needed
 | Acceptance | Scenarios |
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
+| C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |

@@ -54,6 +54,7 @@ export function searchToolGuidance(tools: ReadonlySet<string>): string | undefin
   if (!["Read", "ReadContext", "Grep", "Glob"].some(name => tools.has(name))) return;
   return [
     "Searching and reading: prefer available native file/search tools over shell text utilities. Scope each search and read only the needed range; do not repeat searches already answered.",
+    ...(tools.has("exec") ? ["In this Agent session these read/search names are callable only inside exec as tools.Read, tools.ReadContext, tools.Glob and tools.Grep. Use exec for a single read too; schemas are in its description. Do not try ToolSearch to activate direct read/search calls."] : []),
     ...(tools.has("Glob") ? ["Use Glob to discover unknown filenames or list directories before Read."] :
       ["Discover unknown filenames with an available bounded listing tool; never Read a directory or guess a path."]),
     ...(tools.has("Grep") ? ["Use Grep to locate content before reading large files; request filenames/counts when content is unnecessary."] : []),

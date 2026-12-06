@@ -229,7 +229,7 @@ export const ToolRow = memo(function ToolRow({
     : null;
   // A run head ellipsizes the command to the prose column. Keep the original
   // for copying and expanded details, including whitespace and long tokens.
-  const runHead = action === "run" && variant !== "topology";
+  const runHead = (action === "run" || action === "script") && variant !== "topology";
   const resultHead = action === "read" || action === "search" || action === "list" || action === "write" || action === "edit";
   const reviewChange =
     action === "edit" || action === "write"
@@ -658,10 +658,10 @@ export const ToolRow = memo(function ToolRow({
           </div> : null}
           {runHead && command ? (
             <ToolDetailBlocks blocks={[{
-              kind: "code", role: "command", text: command, lang: "bash", highlight: false,
+              kind: "code", role: action === "script" ? "input" : "command", text: command, lang: action === "script" ? "javascript" : "bash", highlight: false,
             }]} />
           ) : null}
-          {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead} streaming={status === "running" && !failed} /> : null}
+          {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead && action !== "script"} streaming={status === "running" && !failed} /> : null}
     </> : undefined}>
       {generatedImages.length > 0 ? (
         <div className="message-attachments tool-generated-images" role="list" aria-label="Generated images">

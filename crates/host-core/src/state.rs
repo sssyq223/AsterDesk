@@ -30,6 +30,7 @@ pub struct AppState {
     pub secrets: SecretStore,
     pub workspace: WorkspaceState,
     pub permissions: PermissionManager,
+    pub exec_reads: crate::exec_reads::ExecReadScopes,
     pub plans: PlanManager,
     pub plugins: PluginManager,
     /// MCP servers the user configured directly, without a plugin around them.
@@ -123,6 +124,7 @@ impl AppState {
             secrets,
             workspace: WorkspaceState::default(),
             permissions: PermissionManager::default(),
+            exec_reads: crate::exec_reads::ExecReadScopes::default(),
             plans: PlanManager,
             plugins,
             mcp_servers,
@@ -283,6 +285,7 @@ impl AppState {
 
     pub fn shutdown(&mut self) {
         self.shutting_down = true;
+        self.exec_reads.clear();
         self.processes.shutdown();
         for sender in self.active_bash_cancellations.values() {
             let _ = sender.send(true);

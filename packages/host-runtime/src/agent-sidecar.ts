@@ -53,6 +53,8 @@ export type VendorAuthResolver = (input: {
 // session, so it cannot reach a credential the session was not launched with.
 const HOST_PROXY_ALLOWED = new Set([
   "tools.execute",
+  "tools.exec.begin",
+  "tools.exec.end",
   "tools.abort",
   "tools.list",
   // Read-only opt-in status is required before each turn. Settings mutations
