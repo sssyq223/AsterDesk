@@ -1,4 +1,4 @@
-# Session reference links
+# ADR: Session reference links
 
 - Status: Accepted for implementation
 - Date: 2026-12-06

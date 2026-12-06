@@ -774,6 +774,7 @@ vendor 进来的 `pi.file-manager` 视图在插件自己的隔离页面内完成
 | 预览（最大化） | 卸载 MainChat，面板填充侧边栏之外的客户区。该模式是临时的，退出时恢复之前的面板宽度和侧边栏状态。 |
 | 多个工件 | 标题栏保留可横向滚动的标签条；固定 `+` 菜单列出 Review 和所有当前范围内的插件视图，不重复已打开的资源标签。 |
 | 会话切换 | 目标会话保留的打开状态、选项卡、活动选项卡和浏览器资源自动替换前一个会话的面板上下文；上下文都没有被删除 |
+| Retained browser presentation | Both browser layers carry the main-owned session and tab identity. A managed panel paints and accepts input only from guests matching its current plugin surface; a subagent, file, Review, or launcher body immediately suppresses stale guests, even before a delayed main-process hide arrives. Returning to the same owner may bridge missing visibility/bounds for at most 1.5 seconds; expiry actively refreshes the presentation. Switching owner or body cancels that grace. Live documents, form state, and scroll remain retained. |
 | 调整大小 | 左分隔线遵循锚定指针增量或键盘输入。指针在每个动画帧上更改预览一次，并仅在发布时提交宽度和预留；转义、指针取消或丢失的捕获都可以恢复。本机窗口边缘/角落调整大小仅更改 MainChat；Electron 恢复看门狗会等待稳定边界，因此不会中断慢速手势。 |
 | 没有工作空间 | 每个选项卡呈现自己的“打开项目”空状态 |
 | 打开但无资源 | `Cmd/Ctrl + J` 揭示面板而不创建选项卡，因此主体渲染 New 启动器。点击行会创建或选中单例标签；关闭最后一个标签后仍回到这里。这里的主体不是 `role="tabpanel"`，因为没有选项卡为它命名。 |

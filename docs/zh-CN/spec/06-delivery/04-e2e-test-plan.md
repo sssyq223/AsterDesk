@@ -1,5 +1,26 @@
 # 04. E2E 测试 Plan
 
+### E2E-CHAT-completed-guidance-density
+
+- **Preconditions:** Isolated ordinary desktop transcript fixture; a user request,
+  intermediate work, consecutive steering messages and a final answer. No real
+  provider or user profile.
+- **Steps:** Render the live turn, complete it, focus a guidance action, expand
+  its process, and render it live again. Repeat at a narrow transcript width and
+  with an attachment-only guidance message.
+- **Expected:** Completion preserves message order and right alignment while
+  reducing consecutive guidance bubbles to an 8px gap while collapsed. The
+  timestamp, copy, edit and delete actions sit to the left of their own bubble,
+  inside the transcript, and appear on that row's hover/focus without shifting
+  messages. Expanded history restores normal spacing and actions below each
+  bubble. Live guidance and top-level prompts keep their prior layout.
+  Attachments stay visible.
+- **Specs:** `04-ux/09-interaction-patterns.md` §4.2.
+- **Acceptance:** C / Quality.
+- **Milestone:** Production maintenance.
+- **Status:** Automated React/Chromium journey in `test:e2e:transcript`
+  (`scripts/e2e/turn-process.tsx`); no `verify:ui:*` or real provider.
+
 ### E2E-SUBAGENT-stop-retirement（UP-11）
 
 - 使用测试自有 provider，从真实运行时与 provider 循环启动父级 Task，将子工具保持在可控的
@@ -5309,6 +5330,8 @@ IPC 请求无法关闭。
 
 | 验收 | 应用场景 |
 |---|---|
+| C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
+| C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |
 | A / C — Unicode stdio 成帧 | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |

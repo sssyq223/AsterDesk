@@ -9435,6 +9435,7 @@ on the required platform, retain its status and identify validation still needed
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
@@ -15461,6 +15462,27 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs:** 04-ux/06-settings-ia, 04-ux/08-component-spec,
   04-ux/09-interaction-patterns; ADR turn-process-and-thinking-display.
 
+### E2E-CHAT-completed-guidance-density
+
+- **Preconditions:** Isolated ordinary desktop transcript fixture; a user request,
+  intermediate work, consecutive steering messages and a final answer. No real
+  provider or user profile.
+- **Steps:** Render the live turn, complete it, focus a guidance action, expand
+  its process, and render it live again. Repeat at a narrow transcript width and
+  with an attachment-only guidance message.
+- **Expected:** Completion preserves message order and right alignment while
+  reducing consecutive guidance bubbles to an 8px gap while collapsed. The
+  timestamp, copy, edit and delete actions sit to the left of their own bubble,
+  inside the transcript, and appear on that row's hover/focus without shifting
+  messages. Expanded history restores normal spacing and actions below each
+  bubble. Live guidance and top-level prompts keep their prior layout.
+  Attachments stay visible.
+- **Specs:** `04-ux/09-interaction-patterns.md` §4.2.
+- **Acceptance:** C / Quality.
+- **Milestone:** Production maintenance.
+- **Status:** Automated React/Chromium journey in `test:e2e:transcript`
+  (`scripts/e2e/turn-process.tsx`); no `verify:ui:*` or real provider.
+
 ### E2E-CHAT-reconnect-partial-order
 
 - **Preconditions:** An isolated fixture with a partial assistant answer, provider
@@ -17036,6 +17058,15 @@ and busy rejection retains the slash draft without another host request.
 
 ## Local plugin release and relink maintenance
 
+- Aurora Scenic composer regression: with production styles and real editor,
+  session anchor and attachment components, select Aurora and paste a session
+  reference. At normal and compact widths, expect a blue title without a pill
+  or chat glyph; copy retains the canonical Markdown, removal retains source
+  offsets, and navigation retains the target. Focus the pending image's remove
+  action: it appears at the thumbnail's top right and receives pointer hits
+  above the ribbon. Open and remove the image; text remains intact. Switching
+  away restores the base presentation. Automated isolated Chromium coverage:
+  `apps/desktop/test/aurora-composer-browser.test.mjs`; no live desktop/profile.
 - Compare the currently registered directory, published archive and repository
   source by file content before choosing the candidate. A matching manifest
   version alone is not an equality check.

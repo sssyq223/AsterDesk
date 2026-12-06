@@ -125,7 +125,7 @@ try {
   }
   await writeFile(
     join(temp, "index.html"),
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:"><title>Transcript render regression</title>${css
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:"><title>Transcript render regression</title>${css
       .map((path) => `<link rel="stylesheet" href="${path}">`)
       .join("")}<script src="renderer.js"></script>`,
   );

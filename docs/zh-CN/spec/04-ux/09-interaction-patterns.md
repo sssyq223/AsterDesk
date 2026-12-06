@@ -677,6 +677,14 @@
   TurnOutcomeCard、侧边栏状态和通知界面。
 - 展开处理组显示有序行；每行都保留其
   自己的输出和输入的嵌套公开。
+- In ordinary desktop conversations, user guidance inside a completed turn
+  keeps its right-aligned bubbles and attachments, with an 8px gap between
+  consecutive bubbles while the process is collapsed. The timestamp and copy,
+  edit and delete actions sit immediately to the left of their bubble, inside
+  the transcript width. They appear only for the hovered or focused guidance
+  row and reserve no extra vertical space. Expanding the process restores the
+  normal layout, including actions below each bubble. Live guidance and
+  top-level prompts keep their existing layout.
 - 激活该行首先显示钳位输出，然后显示原始输入。
 - 每个部分在内部滚动并公开其自己的复制操作。
 - 披露 V 形在扩展时旋转。减少运动禁用
