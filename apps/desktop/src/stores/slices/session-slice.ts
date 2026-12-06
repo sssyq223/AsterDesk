@@ -4,6 +4,7 @@ import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
   boundTranscriptToConversationPage,
   preserveTranscriptPaintAhead,
+  transcriptViewMessages,
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
@@ -185,7 +186,8 @@ export function createSessionSlice({
     const release = beginFork(sessionId);
     if (!release || !sessionId) return false;
     try {
-      const message = state.messages.find((candidate) => candidate.id === messageId);
+      const message = transcriptViewMessages(state.messages, state.transcriptViews[sessionId])
+        .find((candidate) => candidate.id === messageId);
       const source = state.sessions.find((session) => session.id === sessionId);
       if (!message || message.role !== "assistant" || !source) {
         throw new Error(i18n.t("chat.forkTargetMissing"));
