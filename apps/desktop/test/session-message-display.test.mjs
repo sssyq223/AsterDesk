@@ -31,7 +31,8 @@ test("ordinary JSON, unknown formats and mismatched origins remain unchanged", (
 test("origin sits inside hover actions, not above bubble; alignment is shared", () => {
  const row=readFileSync(new URL("../src/features/chat/transcript/MessageRow.tsx",import.meta.url),"utf8");
  assert.ok(row.indexOf('<SessionMessageOrigin origin=')>row.indexOf('<div className="message-actions">'));
- assert.match(row, /<LinkifiedText text=\{displayContent\}/);
+ assert.match(row, /<SessionReferenceText text=\{displayContent\}/);
+ assert.match(row, /<LinkifiedText text=\{text\} sourceOffset=\{sourceOffset\}/);
  assert.match(row, /<CopyButton text=\{displayContent\}/);
  const css=readFileSync(new URL("../../../packages/chat-ui/src/messages.css",import.meta.url),"utf8");
  for(const suffix of ["", " .message-line", " .message-actions"]) {

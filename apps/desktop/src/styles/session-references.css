@@ -1,9 +1,9 @@
 .chat-session-reference {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: 4px;
   max-width: 100%;
-  padding-inline: var(--space-1);
+  padding-inline: 4px;
   border-radius: var(--radius-sm);
   color: var(--ds-accent);
   background: var(--ds-tile-deep);
