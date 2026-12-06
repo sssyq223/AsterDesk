@@ -57,6 +57,7 @@ their explicit-authorization requirements. The scenarios are specified in
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
 | `../apps/desktop/test/windows-notification-presentation.electron.mjs` | `node apps/desktop/test/windows-notification-presentation.electron.mjs` | Isolated Windows native-image, taskbar overlay and notification mark-read integration; no native banners or production profile |
+| `../apps/desktop/test/notification-focus.electron.mjs` | `node apps/desktop/test/notification-focus.electron.mjs` | Isolated React/store/IPC notification acknowledgement on native minimize/restore, including preservation of other chats and pending memories; synthetic Host only |
 | `e2e-agent-live.mjs` | `node scripts/e2e-agent-live.mjs` | Live streaming chat through agent-runtime + host-core. Requires `ASTERDESK_TEST_API_KEY`, `ASTERDESK_TEST_BASE_URL`, and `ASTERDESK_TEST_MODEL` (no defaults), so it has no `pnpm` alias |
 
 ## Continuous integration

@@ -43,13 +43,22 @@ repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
 development and isolated profiles do not modify the user's shortcuts. Windows
 notification, volume, and Do Not Disturb settings remain authoritative.
 
-Presentation amendment (2026-12-06): task and interactive Windows banners
-include that icon as a larger body image, since the platform header icon is
-too small to identify at a glance. Completed titles use the conversation name
+Presentation amendment (2026-12-06): task and interactive Windows banners use
+header-only application branding, with no additional body image. The platform
+owns the header icon dimensions. Completed titles use the conversation name
 alone; localized body text supplies status and the next action. Audio remains
 system-owned, including a user's silent sound scheme. Windows unread overlays
-use pre-rendered PNG cells because Electron nativeImage rejects SVG; this
-changes neither durable unread state nor delivery/activation policy.
+use pre-rendered PNG cells because Electron nativeImage rejects SVG.
+
+Read acknowledgement amendment (2026-12-06): returning focus or visibility to
+a loaded current conversation acknowledges its ordinary terminal notifications
+through the existing durable mark-read path. Selecting a chat or receiving a
+result in that focused view also reconciles read state. Other sessions, pending
+transcript loads and pending memories remain unread. Overlapping focus and
+visibility acknowledgements coalesce per record, and a session/focus change
+stops subsequent reads. Assistant reports retain their explicit navigation
+snapshot and existing focus acknowledgement path. Native delivery eligibility,
+durable insertion and activation policy are unchanged.
 
 ## Consequences
 

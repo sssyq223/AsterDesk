@@ -4112,9 +4112,9 @@ Sidebar footer                                        Popover (360px max)
   name, never color alone.
 - Native notification accessibility and activation semantics use the platform
   API; the renderer does not recreate native banners.
-- Windows task and interactive banners include a larger application image
-  beside the message; the system still owns the small header icon, banner
-  typography, spacing and controls. Completed titles contain the conversation
+- Windows task and interactive banners use header-only application branding,
+  without a second image beside the message. The system owns the header icon
+  size, banner typography, spacing and controls. Completed titles contain the conversation
   name without repeating the response status from the localized body. Plugin
   banners keep their header-only branding. Sound remains the Windows system
   notification sound, with no independent app playback.
@@ -4122,6 +4122,13 @@ Sidebar footer                                        Popover (360px max)
   raster overlay for `1`–`99` and `99+`, including while minimized. Reading or clearing the last unread
   record removes the overlay. Overlay rendering never changes notification
   persistence, read state, or native banner eligibility.
+- Returning to a visible focused, fully loaded conversation reads its ordinary
+  terminal notifications and clears their taskbar/sidebar unread state without
+  another sidebar click. The same reconciliation follows chat navigation and
+  new inbox results. Other conversations, pending transcript selections and
+  pending memory confirmations stay unread. A failed acknowledgement remains
+  unread and can retry on the next focus/reconciliation. Assistant reports keep
+  their existing explicit-navigation snapshot and focus acknowledgement rules.
 
 ### 20.6 Constraints
 

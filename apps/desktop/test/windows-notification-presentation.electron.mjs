@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
     if ([1, 10, 99, 100].includes(count)) writeFileSync(join(root, 'badge-' + count + '.png'), png);
   }
   check('all 100 numeric PNG cells decode, differ, and reach the native taskbar API', overlays.length === 100 && hashes.size === 100);
-  check('notification body icon resolves and decodes', !nativeImage.createFromPath(applicationIconPath()).isEmpty());
+  check('application header branding resource resolves and decodes', !nativeImage.createFromPath(applicationIconPath()).isEmpty());
   const packaged = JSON.parse(${JSON.stringify(readFileSync(join(desktop, "package.json"), "utf8"))});
   check('Windows packages include the badge sprite', packaged.build.win.extraResources.some(r => r.from === 'build/taskbar-badges.png' && r.to === 'taskbar-badges.png'));
   let unreadCount = 1;

@@ -901,11 +901,22 @@ grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
 Electron host. Production Windows startup ensures the owned Start Menu shortcut
 has the current executable, application icon and AppUserModelID. Development and
 isolated profiles skip this registration. Windows task and interactive requests
-include the window's icon resource as a larger body image in addition to the
-platform-owned small header icon. Completed titles contain the conversation
+use the platform-owned header icon without adding a separate body image.
+Completed titles contain the conversation
 name; the localized body carries the response status and click instruction.
 Requests enable the system notification sound, subject to OS settings; the app
 does not independently play audio or override the Windows sound scheme.
+
+When the loaded current chat is visible and focused, the renderer acknowledges
+its ordinary terminal notifications through the existing mark-read IPC. This
+runs on focus/visibility restoration, completed navigation and inbox changes;
+reselecting the sidebar row is not required. Pending transcript selection,
+other chats and pending memories remain unread. Concurrent visible-view
+acknowledgements coalesce per notification, recheck the viewed chat before each
+subsequent write, and leave failed writes unread for a later retry. Assistant
+report navigation retains its pre-load snapshot; its existing focus path may
+acknowledge reports only in the loaded visible chat. No new IPC fields or
+durable insertion rules are introduced.
 
 Windows taskbar overlays use a packaged raster sprite for unread counts `1`
 through `99`, capped at `99+`. Electron nativeImage does not decode SVG. Reading
