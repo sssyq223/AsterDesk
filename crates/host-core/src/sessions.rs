@@ -3123,17 +3123,12 @@ pub fn configure_session_with_thinking(
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
     let started = std::time::Instant::now();
-    let n = db
-        .conn()
-        .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
-        .execute(params![id])?;
+    let removed = delete_session_records(db, id)?;
     let database_ms = started.elapsed().as_millis() as u64;
-    if n > 0 {
-        compaction_progress::clear(db, id)?;
+    if removed {
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.
-        invalidate_transcript_layout(id);
-        transcripts::remove_session_files(db.data_dir(), id);
+        cleanup_deleted_session_files(db, id);
     }
     tracing::info!(
         session_id = id,
@@ -3141,7 +3136,27 @@ pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
         transcript_cleanup_ms = (started.elapsed().as_millis() as u64).saturating_sub(database_ms),
         "session delete storage timing"
     );
+    Ok(removed)
+}
+
+/// Delete only durable session data inside the caller's transaction. Bulk
+/// removal must commit before calling `cleanup_deleted_session_files`.
+pub(crate) fn delete_session_records(db: &Database, id: &str) -> Result<bool> {
+    let n = db
+        .conn()
+        .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
+        .execute(params![id])?;
+    if n > 0 {
+        compaction_progress::clear(db, id)?;
+    }
     Ok(n > 0)
+}
+
+/// Transcript ownership stays here, shared with ordinary session deletion.
+/// Unlike scratch data, transcripts have no orphan/age cleanup policy.
+pub(crate) fn cleanup_deleted_session_files(db: &Database, id: &str) {
+    invalidate_transcript_layout(id);
+    transcripts::remove_session_files(db.data_dir(), id);
 }
 
 pub fn normalize_session_title(title: &str) -> Result<String> {
