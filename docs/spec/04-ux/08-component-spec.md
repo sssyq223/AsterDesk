@@ -393,8 +393,8 @@ combined model × reasoning selection (§11).
 
 - No search field in topbar (deferred)
 - Notification history is the bounded D117 inbox; scheduled reminders,
-  durable permission-request history, and notification preferences remain out
-  of scope. Interactive prompt notifications are native-only and do not enter
+  and durable permission-request history remain out of scope. Sound preferences
+  are available in Settings > Notifications. Interactive prompt notifications are native-only and do not enter
   the inbox.
 
 ---
@@ -4114,8 +4114,8 @@ Sidebar footer                                        Popover (360px max)
   API; the renderer does not recreate native banners.
 - Native banners use the platform header application icon only. Task,
   interactive, and plugin notices omit a separate body image so the message
-  receives the full content width; notification sound and activation remain
-  unchanged.
+  receives the full content width. Audio follows Settings > Notifications;
+  activation retains the existing native path.
 
 ### 20.6 Constraints
 
@@ -4124,7 +4124,8 @@ Sidebar footer                                        Popover (360px max)
   are intentionally silent.
 - At most 200 newest rows are retained globally. There is no pagination,
   scheduled notification source, durable permission-notification source,
-  preferences page, notification permission prompt, or cloud sync. Interactive
+  notification permission prompt, or cloud sync. Sound preferences live in the
+  separate Settings > Notifications destination. Interactive
   prompt banners are transient native surfaces outside the inbox.
 
 ---

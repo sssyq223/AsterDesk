@@ -869,6 +869,18 @@ export const ko = {
     dismiss: "닫기",
   },
   settings: {
+    notifications: "알림",
+    notificationSound: "알림 소리",
+    notificationSoundDesc: "사용자 지정 오디오는 시스템 알림 소리와 별도로 재생됩니다. 시스템 및 앱 음량 설정은 그대로 적용됩니다.",
+    notificationSound_system: "시스템 설정 따르기",
+    notificationSound_custom: "사용자 지정 오디오",
+    notificationSound_off: "없음",
+    notificationSoundChoose: "오디오 선택",
+    notificationSoundFormats: "MP3, WAV 또는 OGG · 최대 5 MB · 처음 10초",
+    notificationSoundFiles: "오디오 파일",
+    notificationSoundPreview: "미리 듣기",
+    notificationSoundPlaying: "재생 중…",
+    notificationSoundError: "소리를 불러오거나 재생하거나 저장할 수 없습니다. 최대 5 MB의 유효한 오디오 파일을 선택하세요.",
     appearanceColors: {
       userMessageColor: "사용자 메시지",
       shellColor: "셸 색상",

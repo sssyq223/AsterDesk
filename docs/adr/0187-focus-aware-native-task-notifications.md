@@ -38,10 +38,16 @@ Host deduplication and private-assistant report eligibility remain authoritative
 Plugin-native notifications remain on their separate permission-gated path.
 
 Windows notifications use the same icon resource as the application window and
-request the system notification sound (`silent: false`). Production startup
+request the system notification sound (`silent: false`) by default. The optional
+profile-local sound preference can silence native audio or replace it with a
+Main-owned custom player; see [notification sound preferences](notification-sound-preferences.md).
+Production startup
 repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
 development and isolated profiles do not modify the user's shortcuts. Windows
-notification, volume, and Do Not Disturb settings remain authoritative.
+notification settings remain authoritative for native delivery. System mode
+honors OS notification sounds and Do Not Disturb. Custom audio is ordinary
+application playback, independent of notification-sound/Do Not Disturb policy,
+and remains subject to system/application output volume and device mute.
 
 ## Consequences
 

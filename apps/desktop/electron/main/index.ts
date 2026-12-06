@@ -8,6 +8,7 @@ import {
   Tray,
 } from "electron";
 import { createNativeNotificationDelivery } from "./native-notification-delivery";
+import { createNotificationSoundRuntime } from "./notification-sound-runtime";
 import { taskNotificationNotice } from "./task-notification-copy";
 import type { AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
@@ -265,6 +266,7 @@ const {
 } = workPanelRuntime;
 
 const desktopServices = createDesktopServices({
+  prepareNotificationSound: () => notificationSound.prepare(),
   getLogger: () => logger,
   getMainWindow: () => state.mainWindow,
 });
@@ -534,7 +536,11 @@ const refreshTaskbarBadge = createTaskbarBadgeRefresher({
   getHost: () => state.host,
 });
 
+const notificationSound = createNotificationSoundRuntime({
+  dataDir, getHost: () => state.host, getWindow: () => state.mainWindow, getLocale: () => state.updaterLocale,
+});
 const nativeNotifications = createNativeNotificationDelivery({
+  prepareSound: notificationSound.prepare,
   supported: () => SystemNotification.isSupported(),
   allowed: notice => shouldShowNativeNotification({
     ...notice,
@@ -553,7 +559,7 @@ const nativeNotifications = createNativeNotificationDelivery({
     window.focus();
     sendToRenderer(IPC.event.notificationActivated, { id, sessionId });
   },
-  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event === "notification.activation-failed" ? "warn" : "info", event, { data }),
+  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event === "notification.activation-failed" || event === "notification.sound-failed" ? "warn" : "info", event, { data }),
 });
 
 /** Deliver native outcomes independently before forwarding UI events. */
@@ -1020,6 +1026,10 @@ function registerIpc() {
     getRelayRemote: () => state.relayRemote,
     getBackendRouter: () => startupState.backendRouter,
     showNativeNotification: nativeNotifications.show,
+    chooseNotificationSound: notificationSound.choose,
+    previewNotificationSound: notificationSound.preview,
+    applyNotificationSound: notificationSound.applySettings,
+    stopNotificationSoundPreview: notificationSound.stopPreview,
     getNotificationViewingSessionId: () => state.notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
       state.notificationViewingSessionId = sessionId;

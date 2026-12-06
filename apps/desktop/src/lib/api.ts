@@ -34,6 +34,7 @@ import type {
   AskToolResolution,
   AgentInstructionFile,
   AppSettings,
+  NotificationSound,
   CommandShellCatalog,
   AppVersionInfo,
   BrowserAction,
@@ -144,6 +145,7 @@ import {
   resolveFontScale,
   normalizeChatContentMaxWidth,
   validateNetworkProxy,
+  validateNotificationSound,
   validateSpeechSettings,
   validateSmartStopRequest,
   type SmartStopRequest,
@@ -403,6 +405,9 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
 }
 
 export function validateSettingsWrite(settings: AppSettings): AppSettings {
+  if (settings.notificationSound !== undefined) {
+    settings = { ...settings, notificationSound: validateNotificationSound(settings.notificationSound) };
+  }
   if (settings.showThinking !== undefined && typeof settings.showThinking !== "boolean") {
     throw Object.assign(new Error("showThinking is invalid"), { errorCode: "INVALID_PARAMS" });
   }
@@ -711,6 +716,10 @@ export const api = {
     invoke<SidebarPersistenceState>(IPC.invoke.sidebarPreferencesSave, patch),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
+  chooseNotificationSound: () => invoke<NotificationSound | null>(IPC.invoke.notificationSoundChoose),
+  previewNotificationSound: (sound: NotificationSound) =>
+    invoke(IPC.invoke.notificationSoundPreview, validateNotificationSound(sound)),
+  stopNotificationSound: () => invoke(IPC.invoke.notificationSoundStop),
   setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean, assistantName?: string) => {
     if (assistantPersona.length > 8000) throw new Error("Assistant role must be at most 8000 characters");
     if (assistantName !== undefined && (assistantName.length > 40 || /[\u0000-\u001f\u007f]/.test(assistantName))) throw new Error("Assistant name must be a single line of at most 40 characters");

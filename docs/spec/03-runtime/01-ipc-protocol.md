@@ -901,7 +901,29 @@ grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
 Electron host. Production Windows startup ensures the owned Start Menu shortcut
 has the current executable, application icon and AppUserModelID. Development and
 isolated profiles skip this registration. Native requests use the window's icon
-resource and enable the system notification sound, subject to OS settings.
+resource and enable the system notification sound by default, subject to OS
+settings. Optional `AppSettings.notificationSound` is `{ mode: "system" | "off" }`
+or `{ mode: "custom", assetId, name }`. None and custom silence native sound;
+custom plays once after a native show acknowledgement through a Main-owned
+sandboxed player. Missing/corrupt assets or unavailable settings remain silent.
+Custom audio is independent of OS notification-sound/Do Not Disturb policy and
+still respects system/app volume and device mute. Plugin-native permission
+checks remain unchanged and use the same sound policy after authorization.
+
+Additive main-window-only Electron capabilities (not host RPC or remote tools):
+
+- `asterdesk/notification/sound/choose()` opens a native file picker and returns
+  a managed custom sound preference or `null`; it never accepts a source path.
+- `asterdesk/notification/sound/preview(preference)` validates a profile-local
+  content-addressed asset and resolves when playback stops; it does not save.
+- `asterdesk/notification/sound/stop()` cancels the pending/current preview;
+  it cannot stop a newer automatic notification that replaced the preview.
+
+Existing `settings.set` validates the optional preference at the Electron
+boundary before persisting through the host-owned settings KV. Audio imports
+are limited to MP3/WAV/OGG and 5 MiB, verified by signature/hash, and playback
+is limited to ten seconds. A replacement sound, setting write, preview exit,
+error, or shutdown releases the decoder. No protocol/schema version changes.
 
 The viewing-session hint controls interactive suppression only. Window creation,
 renderer reload, and renderer process loss clear the hint. A bounded process-local

@@ -860,6 +860,18 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    notifications: "Notifications",
+    notificationSound: "Son de notification",
+    notificationSoundDesc: "Le son personnalisé est indépendant des sons de notification du système. Le volume du système et de l’application reste appliqué.",
+    notificationSound_system: "Suivre le système",
+    notificationSound_custom: "Son personnalisé",
+    notificationSound_off: "Aucun",
+    notificationSoundChoose: "Choisir un son",
+    notificationSoundFormats: "MP3, WAV ou OGG · Jusqu’à 5 Mo · 10 premières secondes",
+    notificationSoundFiles: "Fichiers audio",
+    notificationSoundPreview: "Écouter",
+    notificationSoundPlaying: "Lecture…",
+    notificationSoundError: "Impossible de charger, lire ou enregistrer le son. Choisissez un fichier audio valide de 5 Mo maximum.",
     appearanceColors: {
       userMessageColor: "Messages utilisateur",
       shellColor: "Couleur de la coque",

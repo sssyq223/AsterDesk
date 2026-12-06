@@ -40,22 +40,23 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
 - A compact navigation directory with short, parallel labels and icons, in this
   exact order:
   1. **General / 常规** — Lucide `SlidersHorizontal` (appearance)
-  2. **AI** — Lucide `Sparkles` (permissions, defaults, command shell)
-  3. **Shortcuts / 快捷键** — Lucide `Keyboard` (keyboard shortcuts)
-  4. **Instructions / 指令** — Lucide `FileText` (global and project instruction files)
-  5. **Models / 模型** — Lucide `Bot` (providers and default model)
-  6. **Skills / 技能** — Lucide `BookOpen` (reusable agent instructions)
-  7. **MCP** — Lucide `Server` (agent connections)
-  8. **Subagents / 子智能体** — Lucide `Bot` (built-in and personal parallel agents)
-  9. **Import / 导入** — Lucide `Download` (bring sessions and model configuration in from other tools)
-  10. **Projects / 项目** — Lucide `Archive` (durable project index)
-  11. **Remote Hosts / 远程主机** — Lucide `Globe` (SSH bootstrap and pairing inventory; developer mode only)
-  12. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
+  2. **Notifications / 通知** — Lucide `Bell` (sound selection and preview)
+  3. **AI** — Lucide `Sparkles` (permissions, defaults, command shell)
+  4. **Shortcuts / 快捷键** — Lucide `Keyboard` (keyboard shortcuts)
+  5. **Instructions / 指令** — Lucide `FileText` (global and project instruction files)
+  6. **Models / 模型** — Lucide `Bot` (providers and default model)
+  7. **Skills / 技能** — Lucide `BookOpen` (reusable agent instructions)
+  8. **MCP** — Lucide `Server` (agent connections)
+  9. **Subagents / 子智能体** — Lucide `Bot` (built-in and personal parallel agents)
+  10. **Import / 导入** — Lucide `Download` (bring sessions and model configuration in from other tools)
+  11. **Projects / 项目** — Lucide `Archive` (durable project index)
+  12. **Remote Hosts / 远程主机** — Lucide `Globe` (SSH bootstrap and pairing inventory; developer mode only)
+  13. **Info / 信息** — Lucide `Info` (versions, logs, updates, developer)
   Icons are decorative (`aria-hidden` via the SVG default) and stay monochrome
   with the rail label; do not reuse refresh/rotate glyphs here.
 - The directory remains a flat searchable list in the same exact order. For
   scanability, the destinations are shown in four titled visual clusters:
-  `Preferences` / `偏好` (General, AI, Shortcuts), `Agent` / `智能体`
+  `Preferences` / `偏好` (General, Notifications, AI, Shortcuts), `Agent` / `智能体`
   (Instructions, Models, Skills, MCP, Subagents), `Workspace` / `工作区`
   (Import, Projects), and `System` / `系统` (Remote Hosts, Info). Headings are
   muted, non-interactive labels and use whitespace for separation; no divider
@@ -143,6 +144,22 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   application-window behavior rather than agent behavior.
 - File-open target, menu-bar behavior, and bottom-panel behavior are not
   rendered until their host-backed settings schemas and runtime effects exist.
+
+### Notifications (`notifications` tab)
+
+- Sound selection is Follow system, Custom audio, or None. Missing settings
+  preserve Follow system. None only mutes audio; banners, unread state, inbox
+  persistence and activation are unchanged, including plugin permission checks.
+- Custom audio opens a native MP3/WAV/OGG picker (up to 5 MiB), imports an
+  immutable profile-local copy, shows its display name, and provides Choose audio
+  and Preview actions. Playback is capped at the first ten seconds. Canceling
+  selection retains the current preference. Leaving the page cancels an active
+  preview or ignores a late picker response. Errors are localized inline alerts.
+- Custom playback is independent of OS notification sound/Do Not Disturb policy;
+  system/application output volume and device mute still apply. The description
+  explains the independent sound behavior. System mode retains OS sound policy.
+- The destination, sound label and mode labels participate in Settings search.
+  Source paths/audio bytes are never stored in settings or sent to a provider.
 
 ### 全局 AI (`ai` tab)
 - **Permissions** card: the global permission-mode control

@@ -988,6 +988,18 @@ export const en = {
     dismiss: "Dismiss",
   },
   settings: {
+    notifications: "Notifications",
+    notificationSound: "Notification sound",
+    notificationSoundDesc: "Custom audio plays independently of system notification sounds. System and app volume still apply.",
+    notificationSound_system: "Follow system",
+    notificationSound_custom: "Custom audio",
+    notificationSound_off: "None",
+    notificationSoundChoose: "Choose audio",
+    notificationSoundFormats: "MP3, WAV or OGG · Up to 5 MB · First 10 seconds",
+    notificationSoundFiles: "Audio files",
+    notificationSoundPreview: "Preview",
+    notificationSoundPlaying: "Playing…",
+    notificationSoundError: "Couldn't load, play, or save the sound. Choose a valid audio file of up to 5 MB.",
     appearanceColors: {
       userMessageColor: "User messages",
       shellColor: "Shell colour",

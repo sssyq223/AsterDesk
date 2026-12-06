@@ -14,6 +14,7 @@ import { registerMcpIpc } from "./mcp-ipc";
 import type { McpOAuthManager } from "../mcp-oauth";
 import { searchMcpMarket } from "../mcp-registry-catalog";
 import { registerNotificationIpc } from "./notification-ipc";
+import { registerNotificationSoundIpc } from "./notification-sound-ipc";
 import { registerPluginIpc } from "./plugin-ipc";
 import { registerPluginUiIpc } from "./plugin-ui-ipc";
 import { registerWallpaperEngineIpc } from "./wallpaper-engine-ipc";
@@ -262,6 +263,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     refreshTaskbarBadge,
     showNativeNotification: dependencies.showNativeNotification,
   });
+  registerNotificationSoundIpc({
+    registrar,
+    choose: dependencies.chooseNotificationSound,
+    preview: dependencies.previewNotificationSound,
+    stop: dependencies.stopNotificationSoundPreview,
+  });
   registerManualContinuationIpc({
     registrar, getHost, getViewingSessionId: getNotificationViewingSessionId,
     drain: dependencies.drainSessionCollaboration,
@@ -285,6 +292,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
   registerSettingsIpc({
     registrar,
+    applyNotificationSound: dependencies.applyNotificationSound,
     getHost,
     getSidecar,
     dataDir,

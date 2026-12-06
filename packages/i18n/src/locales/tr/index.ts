@@ -869,6 +869,18 @@ export const tr = {
     dismiss: "Kapat",
   },
   settings: {
+    notifications: "Bildirimler",
+    notificationSound: "Bildirim sesi",
+    notificationSoundDesc: "Özel ses, sistem bildirim seslerinden bağımsız çalınır. Sistem ve uygulama ses düzeyi geçerlidir.",
+    notificationSound_system: "Sistemi izle",
+    notificationSound_custom: "Özel ses",
+    notificationSound_off: "Yok",
+    notificationSoundChoose: "Ses seç",
+    notificationSoundFormats: "MP3, WAV veya OGG · En fazla 5 MB · İlk 10 saniye",
+    notificationSoundFiles: "Ses dosyaları",
+    notificationSoundPreview: "Önizle",
+    notificationSoundPlaying: "Çalınıyor…",
+    notificationSoundError: "Ses yüklenemedi, çalınamadı veya kaydedilemedi. En fazla 5 MB boyutunda geçerli bir ses dosyası seçin.",
     appearanceColors: {
       userMessageColor: "Kullanıcı mesajları",
       shellColor: "Kabuk rengi",

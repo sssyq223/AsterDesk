@@ -860,6 +860,18 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    notifications: "Notificaciones",
+    notificationSound: "Sonido de notificación",
+    notificationSoundDesc: "El audio personalizado se reproduce de forma independiente a los sonidos de notificación del sistema. Se respeta el volumen del sistema y de la aplicación.",
+    notificationSound_system: "Seguir al sistema",
+    notificationSound_custom: "Audio personalizado",
+    notificationSound_off: "Ninguno",
+    notificationSoundChoose: "Elegir audio",
+    notificationSoundFormats: "MP3, WAV u OGG · Hasta 5 MB · Primeros 10 segundos",
+    notificationSoundFiles: "Archivos de audio",
+    notificationSoundPreview: "Escuchar",
+    notificationSoundPlaying: "Reproduciendo…",
+    notificationSoundError: "No se pudo cargar, reproducir o guardar el sonido. Elige un archivo de audio válido de hasta 5 MB.",
     appearanceColors: {
       userMessageColor: "Mensajes del usuario",
       shellColor: "Color del armazón",

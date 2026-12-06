@@ -984,6 +984,18 @@ export const zhTW = {
     dismiss: "關閉",
   },
   settings: {
+    notifications: "通知",
+    notificationSound: "通知鈴聲",
+    notificationSoundDesc: "自選鈴聲獨立於系統通知提示音播放，仍受系統和應用程式音量控制。",
+    notificationSound_system: "跟隨系統",
+    notificationSound_custom: "自選鈴聲",
+    notificationSound_off: "無",
+    notificationSoundChoose: "選擇音訊",
+    notificationSoundFormats: "MP3、WAV 或 OGG · 最大 5 MB · 播放前 10 秒",
+    notificationSoundFiles: "音訊檔案",
+    notificationSoundPreview: "試聽",
+    notificationSoundPlaying: "播放中…",
+    notificationSoundError: "無法載入、播放或儲存鈴聲，請選擇有效的音訊檔案（最大 5 MB）。",
     appearanceColors: {
       userMessageColor: "使用者訊息",
       shellColor: "介面色調",

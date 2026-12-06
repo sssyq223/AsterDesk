@@ -16,6 +16,7 @@ import type {
 import { ClipboardHistory } from "../clipboard-history";
 import { parseAllowedExternalUrl } from "../safe-open-external";
 import type { Logger } from "../logger";
+import type { PreparedNotificationSound } from "../notification-sound";
 
 const PLUGIN_NOTIFICATION_TIMEOUT_MS = 2_000;
 const MAX_CLIPBOARD_IMAGE_PIXELS = 64_000_000;
@@ -24,9 +25,11 @@ const MAX_UNKNOWN_CLIPBOARD_IMAGE_BYTES = 8 * 1024 * 1024;
 export function createDesktopServices({
   getLogger,
   getMainWindow,
+  prepareNotificationSound,
 }: {
   getLogger: () => Logger;
   getMainWindow: () => BrowserWindow | null;
+  prepareNotificationSound?: () => Promise<PreparedNotificationSound>;
 }) {
   let pluginNotificationPermission: PluginNotificationPermission = "unknown";
   const pluginNativeNotifications = new Set<SystemNotification>();
@@ -38,7 +41,7 @@ export function createDesktopServices({
       return pluginNotificationPermission;
     };
 
-  const showPluginNativeNotification = (
+  const showPluginNativeNotification = async (
     input: PluginNativeNotificationInput,
   ): Promise<PluginNativeNotificationResult> => {
     if (!SystemNotification.isSupported()) {
@@ -48,9 +51,17 @@ export function createDesktopServices({
     const title =
       String(input.title ?? "Plugin").trim().slice(0, 100) || "Plugin";
     const body = String(input.body ?? "").trim().slice(0, 240);
+    let sound: PreparedNotificationSound = { silent: false };
+    if (prepareNotificationSound) {
+      try { sound = await prepareNotificationSound(); }
+      catch {
+        sound = { silent: true };
+        getLogger().app("diagnostics", "warn", "notification.sound-failed");
+      }
+    }
 
     return new Promise((resolve) => {
-      const notification = new SystemNotification({ title, body, silent: false });
+      const notification = new SystemNotification({ title, body, silent: sound.silent });
       pluginNativeNotifications.add(notification);
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
@@ -69,7 +80,13 @@ export function createDesktopServices({
         resolve({ shown, permission });
       };
 
-      notification.once("show", () => finish("granted", true));
+      notification.once("show", () => {
+        if (settled) return;
+        finish("granted", true);
+        if (sound.play) void Promise.resolve().then(sound.play).catch(() => {
+          getLogger().app("diagnostics", "warn", "notification.sound-failed");
+        });
+      });
       notification.once("close", () => pluginNativeNotifications.delete(notification));
       notification.once("click", () => {
         const window = getMainWindow();

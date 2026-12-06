@@ -860,6 +860,18 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    notifications: "Benachrichtigungen",
+    notificationSound: "Benachrichtigungston",
+    notificationSoundDesc: "Eigene Audiodateien werden unabhängig von Systembenachrichtigungstönen abgespielt. System- und App-Lautstärke gelten weiterhin.",
+    notificationSound_system: "System verwenden",
+    notificationSound_custom: "Eigene Audiodatei",
+    notificationSound_off: "Keiner",
+    notificationSoundChoose: "Audiodatei wählen",
+    notificationSoundFormats: "MP3, WAV oder OGG · Bis 5 MB · Erste 10 Sekunden",
+    notificationSoundFiles: "Audiodateien",
+    notificationSoundPreview: "Anhören",
+    notificationSoundPlaying: "Wiedergabe…",
+    notificationSoundError: "Der Ton konnte nicht geladen, abgespielt oder gespeichert werden. Wählen Sie eine gültige Audiodatei bis 5 MB.",
     appearanceColors: {
       userMessageColor: "Benutzernachrichten",
       shellColor: "Shell-Farbe",

@@ -7,6 +7,7 @@
 
 export type SettingsTabId =
   | "general"
+  | "notifications"
   | "ai"
   | "shortcuts"
   | "instructions"
@@ -77,6 +78,13 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "memoryManager.recordsTitle",
       "memoryManager.manageRecords",
     ],
+  },
+  {
+    id: "notifications",
+    labelKey: "settings.notifications",
+    titleKey: "settings.notifications",
+    group: "preferences",
+    keywordKeys: ["settings.notificationSound", "settings.notificationSound_system", "settings.notificationSound_custom", "settings.notificationSound_off"],
   },
   {
     id: "ai",

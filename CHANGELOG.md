@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Settings > Notifications with system sound, a custom local audio file,
+  or None. Imported sounds support preview and survive moving the original file.
+
 - Batch independent reads and searches through the Agent's isolated `exec`
   tool, with parallel calls, per-read outcomes and timings, bounded output,
   and cancellation that waits for cleanup. Root Agent reads/searches use this

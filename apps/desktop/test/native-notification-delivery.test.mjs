@@ -24,6 +24,7 @@ function fixture(options = {}) {
     activate: input => { activations.push(input); },
     log: (event, data) => logs.push({ event, data }),
     timeoutMs: 10,
+    prepareSound: options.prepareSound,
   });
   return { ...delivery, handles, logs, activations };
 }
@@ -34,6 +35,46 @@ test("a focused current task uses header branding only and retains sound", async
   assert.equal(Object.hasOwn(f.handles[0].options, "icon"), false);
   assert.equal(f.handles[0].options.silent, false);
   assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
+});
+
+test("custom audio silences the system sound and only plays once after native acknowledgement", async () => {
+  let sounds = 0;
+  const f = fixture({ event: null, prepareSound: async () => ({ silent: true, play: async () => { sounds++; } }) });
+  const pending = f.show(notice);
+  assert.equal(f.show(notice), pending);
+  await Promise.resolve();
+  assert.equal(f.handles[0].options.silent, true);
+  assert.equal(sounds, 0);
+  f.handles[0].emit("show");
+  await pending;
+  await Promise.resolve();
+  assert.equal(sounds, 1);
+  await f.show(notice);
+  assert.equal(sounds, 1);
+});
+
+test("off mode, failed deliveries and sound errors never add a system sound or fail delivery", async () => {
+  const quiet = fixture({ prepareSound: async () => ({ silent: true }) });
+  assert.deepEqual(await quiet.show(notice), { shown: true });
+  assert.equal(quiet.handles[0].options.silent, true);
+  let sounds = 0;
+  const failed = fixture({ event: "failed", prepareSound: async () => ({ silent: true, play: async () => { sounds++; } }) });
+  assert.equal((await failed.show(notice)).shown, false);
+  assert.equal(sounds, 0);
+  const broken = fixture({ prepareSound: async () => { throw new Error("private path"); } });
+  assert.equal((await broken.show(notice)).shown, true);
+  assert.equal(broken.handles[0].options.silent, true);
+  assert.ok(broken.logs.some(x => x.event === "notification.sound-failed"));
+  assert.ok(!JSON.stringify(broken.logs).includes("private path"));
+});
+
+test("a late native acknowledgement after timeout cannot replay custom audio", async () => {
+  let sounds = 0;
+  const f = fixture({ event: null, prepareSound: async () => ({ silent: true, play: async () => { sounds++; } }) });
+  assert.equal((await f.show(notice)).reason, "delivery-timeout");
+  f.handles[0].emit("show");
+  await Promise.resolve();
+  assert.equal(sounds, 0);
 });
 
 test("concurrent sources and read/event replays cannot produce duplicate banners or sounds", async () => {

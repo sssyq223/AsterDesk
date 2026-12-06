@@ -985,6 +985,18 @@ export const zhCN = {
     dismiss: "关闭",
   },
   settings: {
+    notifications: "通知",
+    notificationSound: "通知铃声",
+    notificationSoundDesc: "自选铃声独立于系统通知提示音播放，仍受系统和应用音量控制。",
+    notificationSound_system: "跟随系统",
+    notificationSound_custom: "自选铃声",
+    notificationSound_off: "无",
+    notificationSoundChoose: "选择音频",
+    notificationSoundFormats: "MP3、WAV 或 OGG · 最大 5 MB · 播放前 10 秒",
+    notificationSoundFiles: "音频文件",
+    notificationSoundPreview: "试听",
+    notificationSoundPlaying: "播放中…",
+    notificationSoundError: "无法加载、播放或保存铃声，请选择有效的音频文件（最大 5 MB）。",
     appearanceColors: {
       userMessageColor: "用户消息",
       shellColor: "界面色调",
