@@ -1,0 +1,180 @@
+import { estimateContextTokens, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ContextCompactionSettings } from "@asterdesk/shared";
+import { DEFAULT_CONTEXT_WINDOW } from "./provider-binding.js";
+import { estimateDurableContextTokens } from "./request-context-reduction.js";
+
+/**
+ * Minimum tokens held back from the context window for system/tool prompt
+ * overhead on small windows. Larger windows follow Codex's 90% auto-compact
+ * limit; the floor keeps our estimate-only guard safe when the fixed prompt is
+ * a material share of a 32K or smaller window.
+ */
+const COMPACTION_RESERVE_FLOOR_TOKENS = 16_384;
+/** Codex's default `auto_compact_token_limit`: 90% of the model window. */
+const COMPACTION_AUTO_LIMIT_RATIO = 0.9;
+/**
+ * Retained-tail target as a share of the safe budget, bounded so a 32K window
+ * still keeps a usable tail and a 1M window does not carry the whole session
+ * forward. A single fixed token count cannot serve both.
+ */
+const COMPACTION_KEEP_RECENT_RATIO = 0.1;
+const COMPACTION_MIN_KEEP_RECENT_TOKENS = 4_000;
+const COMPACTION_MAX_KEEP_RECENT_TOKENS = 32_000;
+
+/**
+ * Automatic protection is on unless a caller explicitly disables it. The token
+ * thresholds carried by the legacy settings shape are ignored: they are derived
+ * from the active model's context window in `contextBudget`, because no single
+ * configured number fits both a 32K and a 1M window.
+ */
+export function compactionEnabled(value?: Partial<ContextCompactionSettings>): boolean {
+  return value?.enabled !== false;
+}
+
+/**
+ * The two compaction families Codex has. `summary` spends a model request on a
+ * structured summary of the boundary range; `fresh_window` rolls the context
+ * over without summarizing it, the way Codex's token-budget compaction calls
+ * `start_new_context_window()`.
+ *
+ * This is not a user-facing setting — Codex does not expose it either, and a
+ * user cannot judge the trade-off from the UI. It exists so the no-summary
+ * family is implemented and reachable, not configurable.
+ */
+export type CompactionStrategy = "summary" | "fresh_window";
+
+export function resolveCompactionStrategy(
+  option?: CompactionStrategy,
+): CompactionStrategy {
+  if (option) return option;
+  return process.env.ASTERDESK_COMPACTION_STRATEGY === "fresh_window"
+    ? "fresh_window"
+    : "summary";
+}
+
+export const CONTEXT_COMPACTION_TOOL_NAME = "new_context";
+export const CONTEXT_COMPACTION_TOOL_DESCRIPTION =
+  "Start a new context window. Does not clear, reset, or otherwise affect environment state.";
+/** Codex's `NEW_CONTEXT_WINDOW_MESSAGE`, one per family. */
+export const CONTEXT_COMPACTION_TOOL_REPLY: Record<CompactionStrategy, string> = {
+  fresh_window:
+    "A new context window will start without summarizing conversation history.",
+  summary:
+    "A new context window will start with a summary of the conversation history.",
+};
+
+/**
+ * Two-tier budget reminder, matching Codex's `TokenBudgetReminder` and
+ * `AutoCompactFallbackPrompt`. Codex reads both thresholds and both texts from
+ * per-model metadata; we have no such feed, so the thresholds are derived from
+ * the same hard limit the compaction guard uses and the texts are ours.
+ */
+export const CONTEXT_REMINDER_MIN_TOKENS = 8_000;
+export const CONTEXT_REMINDER_MAX_TOKENS = 32_000;
+export const CONTEXT_REMINDER_RATIO = 0.15;
+/** Close enough to the boundary that the next turn is likely to cross it. */
+export const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
+/**
+ * Prepare at 95% of the 90% auto-compact limit (85.5% of a large raw window);
+ * a ready checkpoint installs at the next safe provider boundary.
+ */
+export const BACKGROUND_COMPACTION_RATIO = 0.95;
+/** A failed background summary already used the provider's bounded retries. */
+export const BACKGROUND_COMPACTION_RETRY_BASE_MS = 5_000;
+/** Cap only the backoff exponent; later durable boundaries may still retry. */
+export const BACKGROUND_COMPACTION_MAX_BACKOFF_STEP = 2;
+
+export function contextBudgetReminder(remaining: number): string {
+  return [
+    "<context_budget>",
+    `About ${remaining.toLocaleString("en-US")} tokens of working context remain before this conversation is compacted.`,
+    "Start closing out: write anything durable to files, and prefer targeted reads over broad exploration.",
+    `You may call ${CONTEXT_COMPACTION_TOOL_NAME} to start the new window yourself once the current step is at a clean stopping point.`,
+    "</context_budget>",
+  ].join("\n");
+}
+
+export function contextFallbackReminder(): string {
+  return [
+    "<context_budget>",
+    "The working context is at its limit: the next request compacts this conversation automatically.",
+    "Write down now, in this turn, whatever must survive — file paths, decisions, and the exact next step — because unsummarized detail will not be available afterwards.",
+    "</context_budget>",
+  ].join("\n");
+}
+
+/**
+ * Context thresholds derived from the active model's window.
+ *
+ * `hardLimit` is the safety boundary: the next provider request must not be
+ * issued while the durable context is at or above it. A checkpoint may be
+ * prepared beforehand and installed at a safe provider boundary.
+ */
+export type ContextBudget = {
+  /** Estimated tokens in the reconstructed model context. */
+  tokens: number;
+  /** Point where an uncompacted provider request is no longer allowed. */
+  hardLimit: number;
+  /** Tokens reserved for the request's own prompt and output. */
+  requestHeadroom: number;
+  /** Approximate recent-context tokens a checkpoint should retain. */
+  keepRecentTokens: number;
+};
+
+export function contextBudget(
+  model: { contextWindow: number },
+  messages: AgentMessage[],
+  scope: "durable" | "request" = "durable",
+): ContextBudget {
+  const contextWindow = Math.max(
+    1,
+    Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW),
+  );
+  const reserveFloor = Math.min(
+    COMPACTION_RESERVE_FLOOR_TOKENS,
+    Math.max(1, Math.floor(contextWindow * 0.5)),
+  );
+  // Codex clamps automatic compaction to 90% of the model window rather
+  // than subtracting the model's maximum possible output. A 128K output cap
+  // is a capability ceiling, not the amount every response reserves; using
+  // it here made a 315K model compact at 75%. Our estimator does not include
+  // every fixed system/tool token, so the 16K floor remains for small models.
+  const codexAutoCompactLimit = Math.max(
+    1,
+    Math.floor(contextWindow * COMPACTION_AUTO_LIMIT_RATIO),
+  );
+  const hardLimit = Math.max(
+    1,
+    Math.min(codexAutoCompactLimit, contextWindow - reserveFloor),
+  );
+  const requestHeadroom = Math.max(0, contextWindow - hardLimit);
+  const keepRecentTokens = Math.min(
+    Math.max(
+      COMPACTION_MIN_KEEP_RECENT_TOKENS,
+      Math.min(
+        COMPACTION_MAX_KEEP_RECENT_TOKENS,
+        Math.floor(hardLimit * COMPACTION_KEEP_RECENT_RATIO),
+      ),
+    ),
+    Math.max(1, Math.floor(hardLimit * 0.5)),
+  );
+  return {
+    tokens:
+      scope === "durable"
+        ? estimateDurableContextTokens(messages)
+        : estimateContextTokens(messages).tokens,
+    hardLimit,
+    requestHeadroom,
+    keepRecentTokens,
+  };
+}
+
+export function retainedUserMessageBudget(budget: ContextBudget): number {
+  return Math.max(
+    1,
+    Math.min(
+      budget.keepRecentTokens,
+      Math.floor(budget.hardLimit * 0.5),
+    ),
+  );
+}

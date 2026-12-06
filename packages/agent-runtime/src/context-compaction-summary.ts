@@ -1,0 +1,156 @@
+import { BACKGROUND_CONTEXT, compact, withAbortSignal, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Api, Model, Models, Usage } from "@earendil-works/pi-ai";
+import { toJsonValue } from "./agent-messages.js";
+import { withCompactionRequestHeaders } from "./compaction-request.js";
+import { validateCompactionResponse } from "./compaction-cache.js";
+import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { addSummaryUsage, compactionSummaryInputLimit, compactionSummaryOutputBudget, COMPACTION_SUMMARY_RETRY_POLICY, estimateSummaryPromptTokens, planSummaryChunks } from "./compaction-summary-input.js";
+import type { ShapedPreparation } from "./context-compaction-preparation.js";
+export type CompactionBinding = { models: Models; model: Model<Api>; provider: RuntimeProviderConfig; sessionId: string };
+
+export const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
+  "Rewrite the previous summary into a compact current checkpoint.",
+  "Treat the previous summary as durable history: preserve its important decisions, rationale, outcomes, unresolved blockers, and direction cumulatively; do not reset the story on a later compaction.",
+  "Preserve the user's goals, explicit constraints, important decisions, unresolved blockers, exact paths, URLs, branch names, commit IDs, package names, API names, filenames, error messages, and the next actionable steps.",
+  "Under the Critical Context section, include a Reference Projects / Sources list containing every explicitly named repository, open-source project, comparison target, or external source from the user messages or previous summary. Copy each name and URL/path literally. Never replace named references with a count or a generic phrase such as 'three open-source projects'. If a reference is uncertain, keep the user's literal wording rather than omitting it.",
+  "Remove completed low-level narration, duplicate facts, stale tool output, transient errors that were resolved, and details no longer relevant to the current task, but do not remove a named reference merely because its work is unfinished or its status is uncertain.",
+  "Before finalizing, verify that every named reference from the previous summary is still present verbatim and that every pending verification or next step retains its exact subject.",
+  "Do not grow the summary merely by copying routine narration; prefer a concise structured replacement that fits the current context window.",
+].join(" ");
+
+export function summaryInputLimit(
+  model: Model<Api>,budget: {
+  hardLimit: number;
+  requestHeadroom: number;
+}): number {
+  return compactionSummaryInputLimit({
+    hardLimit: budget.hardLimit,
+    requestHeadroom: budget.requestHeadroom,
+    modelMaxTokens: model.maxTokens,
+  });
+}
+
+export function compactionSummaryWouldExceedBudget(
+  model: Model<Api>,
+  preparation: ShapedPreparation,
+  budget: { hardLimit: number; requestHeadroom: number },
+): boolean {
+  return estimateSummaryPromptTokens(preparation) >= summaryInputLimit(model, budget);
+}
+
+/**
+ * Fit the summary input under the provider budget without rewriting it.
+ * Summary compaction must never silently remove tool output or reasoning from
+ * a durable checkpoint. If the complete request cannot fit, the caller lets
+ * the provider retry it (or reports a compaction failure) instead.
+ */
+export function fitSummaryInputToBudget(
+  model: Model<Api>,
+  preparation: ShapedPreparation,
+  budget: { hardLimit: number; requestHeadroom: number },
+): ShapedPreparation | undefined {
+  if (!compactionSummaryWouldExceedBudget(model, preparation, budget)) {
+    return preparation;
+  }
+  return undefined;
+}
+
+export function planSummaryRequests(
+  model: Model<Api>,
+  preparation: ShapedPreparation,
+  budget: { hardLimit: number; requestHeadroom: number },
+): AgentMessage[][] | undefined {
+  const reserveTokens = Math.max(
+    Math.ceil((preparation.previousSummary?.length ?? 0) / 4),
+    compactionSummaryOutputBudget({
+      requestHeadroom: budget.requestHeadroom,
+      modelMaxTokens: model.maxTokens,
+    }),
+  );
+  return planSummaryChunks(preparation, {
+    summaryInputLimit: summaryInputLimit(model, budget),
+    reserveTokens,
+  });
+}
+
+export async function generateCompactionText(
+  binding: CompactionBinding,
+  preparation: ShapedPreparation,
+  signal: AbortSignal,
+): Promise<Awaited<ReturnType<typeof compact>>> {
+  const models = withCompactionRequestHeaders(binding.models, binding.provider, binding.sessionId);
+  const completeSimple: Models["completeSimple"] = async (model, context, options) => {
+    signal.throwIfAborted();
+    const response = await models.completeSimple(model, context, options);
+    signal.throwIfAborted();
+    // Leave transient errors/abort to pi's existing retry/result handling.
+    if (response.stopReason !== "error" && response.stopReason !== "aborted") {
+      validateCompactionResponse(response, signal);
+    }
+    return response;
+  };
+  const validatedModels = new Proxy(models, {
+    get: (target, property, receiver) => property === "completeSimple"
+      ? completeSimple : Reflect.get(target, property, receiver),
+  });
+  return compact(
+    preparation,
+    // The summary is a provider request like any other turn, but
+    // pi-agent-core builds its options itself and never reaches `streamFn`,
+    // so the headers have to ride on the collection.
+    validatedModels,
+    binding.model,
+    COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+    // Compaction is a short bookkeeping summary, not a user-facing answer.
+    // Reusing the turn's high/xhigh reasoning level made context recovery
+    // spend minutes thinking before it could resume the actual task.
+    "off",
+    // Without a policy pi-ai returns the first failed response as-is, which
+    // made a single dropped stream or 503 discard the whole summary (#543).
+    // pi's classifier decides what is transient; the waits honour `signal`.
+    COMPACTION_SUMMARY_RETRY_POLICY,
+    undefined,
+    withAbortSignal(signal, BACKGROUND_CONTEXT),
+  );
+}
+
+export async function generateChunkedCompaction(
+  generate: (preparation: ShapedPreparation, signal: AbortSignal) => ReturnType<typeof generateCompactionText>,
+  preparation: ShapedPreparation,
+  chunks: AgentMessage[][],
+  signal: AbortSignal,
+): Promise<Awaited<ReturnType<typeof compact>>> {
+  let summary = preparation.previousSummary;
+  let usage: Usage | undefined;
+  let details: unknown;
+  for (const [index, messages] of chunks.entries()) {
+    signal.throwIfAborted();
+    const last = index === chunks.length - 1;
+    const step = await generate(
+      {
+        ...preparation,
+        messagesToSummarize: messages,
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        previousSummary: summary,
+        fileOps: last ? preparation.fileOps : { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() },
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!step.ok) return step;
+    summary = step.value.summary;
+    usage = addSummaryUsage(usage, step.value.usage);
+    if (last) details = step.value.details;
+  }
+  return {
+    ok: true,
+    value: {
+      summary: summary ?? "",
+      tokensBefore: preparation.tokensBefore,
+      usage,
+      retainedTail: preparation.retainedTail,
+      details: toJsonValue(details),
+    },
+  };
+}

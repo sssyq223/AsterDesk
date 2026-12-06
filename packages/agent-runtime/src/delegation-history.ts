@@ -21,6 +21,8 @@
  * and api/replay details depend on the binding.
  */
 
+import type { AgentMessage, MessageEntry } from "@earendil-works/pi-agent-core";
+import { delegateEntry, delegateEntryId, newerDelegateContext, parseDelegateContext, type DelegateContext } from "./delegate-context.js";
 import type {
   AssistantMessage,
   Message,
@@ -219,6 +221,7 @@ export function chainRowsToMessages(
   rows: readonly UiMessage[],
   provider: RuntimeProviderConfig,
   model: Model<Api>,
+  record?: (message: Message, row: UiMessage, carrier?: boolean) => void,
 ): Message[] {
   const api = apiBindingForProviderModel(provider).api;
   const deepSeekCompletionsReplay =
@@ -243,6 +246,7 @@ export function chainRowsToMessages(
         timestamp,
       };
       messages.push(userMessage);
+      record?.(userMessage, row);
     } else if (row.role === "assistant") {
       toolCarrier = undefined;
       // Failed provider responses stay transcript-only: replaying one would
@@ -272,6 +276,7 @@ export function chainRowsToMessages(
         timestamp,
       };
       messages.push(assistant);
+      record?.(assistant, row);
       toolCarrier = assistant;
     } else if (row.role === "tool") {
       if (!row.toolCallId || !row.toolName) continue;
@@ -287,6 +292,7 @@ export function chainRowsToMessages(
           timestamp,
         };
         messages.push(toolCarrier);
+        record?.(toolCarrier, row, true);
       }
       toolCarrier.content.push({
         type: "toolCall",
@@ -295,7 +301,9 @@ export function chainRowsToMessages(
         arguments: isRecord(row.toolArgs) ? row.toolArgs : {},
       });
       toolCarrier.stopReason = "toolUse";
-      messages.push(toolResultFromUi(row, timestamp));
+      const result = toolResultFromUi(row, timestamp);
+      messages.push(result);
+      record?.(result, row);
     }
   }
 
@@ -579,4 +587,55 @@ export function formatResumableList(chains: readonly ResumableChain[]): string {
     lines.push(`  Files read: ${files}`);
   }
   return lines.join("\n");
+}
+
+/** Rebuild every run brief and entry identity before applying a private checkpoint. */
+export function restoreDelegateContext(options: {
+  transcript: readonly UiMessage[]; chain: DelegationChain;
+  provider: RuntimeProviderConfig; model: Model<Api>; sessionId: string;
+}): { entries: MessageEntry[]; checkpoint?: import("@asterdesk/shared").ContextCompactionRecord } | undefined {
+  const { transcript, chain, provider, model, sessionId } = options;
+  const entries: MessageEntry[] = [];
+  let checkpoint: DelegateContext | undefined;
+  const receipts: UiMessage[] = [];
+  for (const call of chain.toolCallIds) {
+    const receipt = transcript.find((row) => row.toolName === "Task" && row.toolCallId === call && !row.parentToolCallId);
+    const details = isRecord(receipt?.toolResult) && isRecord(receipt.toolResult.details) ? receipt.toolResult.details : undefined;
+    const runIndex = chain.toolCallIds.indexOf(call);
+    if (!receipt || details?.delegationId !== chain.delegationIds[runIndex] ||
+      (runIndex === 0 ? details.resumedFrom !== undefined :
+        typeof details.resumedFrom !== "string" || !chain.delegationIds.slice(0, runIndex).includes(details.resumedFrom))) {
+      throw new Error("Delegate receipt chain identity does not match");
+    }
+    const args = isRecord(receipt.toolArgs) ? receipt.toolArgs : undefined;
+    if (typeof args?.agent !== "string" || normalizeSubagentName(args.agent) !== chain.agentName ||
+      (runIndex > 0 && (typeof args.resume !== "string" || args.resume.trim() !== details.resumedFrom))) {
+      throw new Error("Delegate receipt arguments do not match its chain");
+    }
+    const task = typeof args?.task === "string" ? args.task : call === chain.toolCallIds[0] ? chain.originalTask : undefined;
+    if (!task) return;
+    if (receipt) receipts.push(receipt);
+    entries.push(delegateEntry(entries, delegateEntryId(call, "input"), {
+      role: "user", content: [{ type: "text", text: task }], timestamp: timestampMs(receipt?.createdAt) || 1,
+    }));
+    const pending: Array<{ id: string; message: AgentMessage }> = [];
+    chainRowsToMessages(selectChainRows(transcript, { toolCallIds: [call], agentName: chain.agentName }), provider, model,
+      (message, row, carrier) => pending.push({ message,
+        id: delegateEntryId(call, message.role === "toolResult" ? "tool" : "assistant",
+          message.role === "toolResult" ? row.toolCallId : carrier ? "tool-carrier:" + row.toolCallId : row.id, sessionId),
+      }));
+    for (const { id, message } of pending) {
+      if (message.role === "assistant" && !message.content.length) continue;
+      entries.push(delegateEntry(entries, id, message));
+    }
+  }
+  for (const receipt of receipts) {
+    const details = isRecord(receipt.toolResult) && isRecord(receipt.toolResult.details) ? receipt.toolResult.details : undefined;
+    if (!details || !("delegateContext" in details)) continue;
+    const parsed = parseDelegateContext(details.delegateContext, chain.delegateSessionId, entries);
+    if (parsed) checkpoint = newerDelegateContext(checkpoint, parsed);
+    else throw new Error("Invalid delegate checkpoint for " + chain.delegateSessionId);
+  }
+  if (!checkpoint && !selectChainRows(transcript, chain).length) return;
+  return { entries, ...(checkpoint ? { checkpoint: checkpoint.checkpoint } : {}) };
 }

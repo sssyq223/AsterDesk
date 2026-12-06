@@ -902,8 +902,9 @@ a stale streaming message flag does not override a terminal tool status.
   Delayed model authorization must neither cache a grant nor launch a child after
   Stop, disposal, or a different run taking ownership. A cancelled Task signal
   also rejects launch/resume, but a successful background launch is not tied to
-  the lifetime of its already-returned Task call. Resume-history reconstruction
-  is synchronous; admission is checked again before registering a resumed run.
+  the lifetime of its already-returned Task call. Resume-history reconstruction reads canonical rows when history previews are
+  incomplete; admission is checked after each asynchronous read and again before
+  registering a resumed run.
   No stopped execution is kept alive or automatically resumed. A later explicit
   user turn may deliberately start fresh or resume the preserved chain/history.
   `TaskStop` retains `stopped`, parent Stop retains `aborted`, and task failures
@@ -987,6 +988,29 @@ emits its first message.
 `startedAt` and `completedAt` are runtime timestamps in milliseconds and are the source of
 truth for renderer delegation duration; the immediate `Task` tool-call
 duration only covers starting the background work.
+
+**Delegate context compaction (UP-12).** Parent and child actors use the same
+resolved enablement/strategy, budget rules, checkpoint builder, summary prompts,
+and asynchronous compaction controller. Each actor owns its raw entries,
+checkpoint generation, request/cache lineage and cancellation state. Budgets
+follow the child's effective model window, including a smaller fallback model;
+provider calls at the first request, loop boundary and fallback are guarded.
+Background summaries install only at a safe boundary after persistence, with
+cancellation, binding/configuration and generation checked again after awaits.
+A failed summary does not discard old history to force continuation.
+
+A child checkpoint is private `Task.toolResult.details.delegateContext`
+metadata, not a parent session checkpoint or a new visible message. The original
+Task receipt and covered child rows must be durable before its checkpoint is
+acknowledged and activated. Raw history remains intact. Parent model replay,
+Task/TaskWait/TaskList results and visible Task text exclude this metadata.
+Explicit resume restores the newest valid checkpoint from the durable chain,
+retains later rows, and reads canonical rows if a history preview was truncated.
+Stable entry IDs and the original delegation root survive process restart;
+missing legacy checkpoints fall back to full history. Stop cancels compaction,
+prevents late activation/provider continuation, and retains the UP-11 retirement
+contract; no stopped delegate wakes automatically. Children share the parent's
+file workspace unless a separate worktree was explicitly assigned.
 
 **Delegate lifetime (D328).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still

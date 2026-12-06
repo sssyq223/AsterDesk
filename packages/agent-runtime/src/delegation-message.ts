@@ -1,4 +1,6 @@
 import type { ToolTokenUsage, UiMessage } from "@asterdesk/shared";
+import { isRecord } from "./agent-messages.js";
+import { publicDelegateResult } from "./delegate-context.js";
 
 /** Refresh the original Task row without repeating the tool or its token usage. */
 export function settledDelegationMessage(
@@ -9,9 +11,10 @@ export function settledDelegationMessage(
     content: [
       { type: "text", text: `Delegation ${summary.delegationId}: ${summary.status}.` },
     ],
-    details: summary,
+    details: { ...summary, ...(isRecord(message.toolResult) && isRecord(message.toolResult.details) && message.toolResult.details.delegateContext
+      ? { delegateContext: message.toolResult.details.delegateContext } : {}) },
   };
-  return { ...message, content: JSON.stringify(result), toolResult: result };
+  return { ...message, content: JSON.stringify(publicDelegateResult(result)), toolResult: result };
 }
 
 /** Retain the original, already completed Task call when its delegate starts. */
@@ -35,7 +38,7 @@ export function taskMessageSnapshot({
   return {
     id: toolCallId,
     role: "tool",
-    content: JSON.stringify(result),
+    content: JSON.stringify(publicDelegateResult(result)),
     createdAt: new Date(startedAt).toISOString(),
     toolCallId,
     toolName,

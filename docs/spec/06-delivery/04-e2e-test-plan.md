@@ -1,5 +1,28 @@
 # 04. E2E Test Plan
 
+### E2E-SUBAGENT-shared-context-compaction (UP-12 / UP-15)
+
+- Use fixture-owned providers, Host data and processes, never a live user profile.
+  Drive a real Task through enough tool turns to trigger child compaction while
+  the parent continues independently. Exercise both cached and text summaries.
+- Assert identical shared policy/prompts and conservative mixed-language summary
+  estimation; child budgets use its own model window. Retained tail/tool pairs,
+  raw history and actual usage calibration survive, without summary metadata
+  entering parent replay, TaskWait/TaskList or visible messages.
+- Hold background summary generation at a hard boundary and Stop. Repeat while
+  checkpoint persistence is pending and while disabling or changing models.
+  Stop must release waits; late work must not activate or make another request.
+  A smaller fallback must fit its own window or report failure without discarding
+  old history. Keep existing tool cleanup and no-auto-resume behavior.
+- Settle, close/reopen the Host and runtime, and explicitly resume twice. Check
+  stable chain/entry identity, newest checkpoint generation, later messages and
+  fresh Task receipt ownership. Repeat with truncated history previews, empty
+  summaries, legacy receipts and failed canonical reads. Never silently install
+  foreign, stale or malformed checkpoints.
+- Service coverage: shared controller/builder, real child/runtime, Task snapshot
+  restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
+  the built runtime and Host with an isolated local provider fixture.
+
 ### E2E-SUBAGENT-stop-retirement (UP-11)
 
 - Start a parent Task through the real runtime/provider loop with fixture-owned
@@ -19,8 +42,8 @@
   may occur between Stop and that turn. Ordinary TaskStop still reports `stopped`.
 - Hold model authorization, then Stop, dispose, cancel the Task signal, or start a
   subsequent turn before granting. No late child launch or cached old grant is allowed.
-  Resume reconstruction is synchronous in this runtime; its final admission check
-  must reject an already-cancelled request as well.
+  Hold canonical history hydration too; every post-await and final admission
+  check must reject an already-cancelled request.
 - Hold a child Bash result and its cancellation acknowledgement independently;
   TaskStop and dispose must wait for both. Preserve original tool errors and normal
   successful results. Delegates cannot nest Task; Bash/Process background semantics

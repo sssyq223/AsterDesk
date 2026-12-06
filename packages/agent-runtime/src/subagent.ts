@@ -1,3 +1,9 @@
+import { SubagentContext } from "./subagent-context.js";
+import { delegateEntry, delegateEntryId } from "./delegate-context.js";
+import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
+import { Type } from "@earendil-works/pi-ai";
+import type { ContextCompactionRecord } from "@asterdesk/shared";
+import type { MessageEntry, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 /**
  * Subagents: bounded delegate agent loops spawned by the `Task` tool (ADR 0062).
  *
@@ -153,6 +159,12 @@ export type SubagentRunOptions = {
    * turn; these messages are everything that came before it.
    */
   initialMessages?: AgentMessage[];
+  initialEntries?: MessageEntry[];
+  initialCheckpoint?: ContextCompactionRecord;
+  compactionPolicy?: Readonly<{ enabled: boolean; strategy: CompactionStrategy }>;
+  persistCheckpoint?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
+  onCheckpointInstalled?: () => void;
+  preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
 };
 
 /**
@@ -206,6 +218,8 @@ export { addUsage };
 export class SubagentRun {
   private readonly agent: Agent;
   private readonly opts: SubagentRunOptions;
+  private readonly context: SubagentContext;
+  private binding: ReturnType<typeof subagentModelBinding>;
   private currentAssistant?: UiMessage;
   private lastReportText = "";
   private outputTruncated = false;
@@ -227,12 +241,8 @@ export class SubagentRun {
   };
   private readonly runAbortController = new AbortController();
 
-  private observeModelContext(stream: NonNullable<Agent["streamFunction"]>): NonNullable<Agent["streamFunction"]> {
-    if (!this.opts.onModelContext && !this.opts.requestOptions) return stream;
-    return (model, context, options) => {
-      this.opts.onModelContext?.(context);
-      return stream(model, context, this.opts.requestOptions?.(context, options ?? {}, model) ?? options);
-    };
+  private async guardContinuation(): Promise<void> {
+    await this.context.prepare({} as PrepareNextTurnContext);
   }
 
   constructor(opts: SubagentRunOptions) {
@@ -240,16 +250,23 @@ export class SubagentRun {
     this.provider = opts.provider;
     this.thinkingLevel = opts.thinkingLevel;
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);
-    const binding = this.modelBinding();
+    const binding = this.binding = this.modelBinding();
     this.agent = new Agent({
-      streamFn: this.observeModelContext(binding.streamFn),
+      streamFn: binding.streamFn,
       getApiKey: binding.getApiKey,
-      convertToLlm,
+      convertToLlm: (messages) => this.context.project(messages),
+      prepareNextTurnWithContext: (turn) => this.context.prepare(turn),
       afterToolCall: async (context) => this.afterToolCall(context),
       initialState: {
         systemPrompt: opts.systemPrompt,
         model: binding.model,
-        tools: opts.tools,
+        tools: [...opts.tools, {
+          name: CONTEXT_COMPACTION_TOOL_NAME, label: "Context", description: CONTEXT_COMPACTION_TOOL_DESCRIPTION,
+          parameters: Type.Object({}), execute: async () => {
+            this.context.controller.pendingModelCompaction = true;
+            return { content: [{ type: "text" as const, text: CONTEXT_COMPACTION_TOOL_REPLY[opts.compactionPolicy?.strategy ?? "summary"] }], details: {} };
+          },
+        }],
         thinkingLevel: binding.agentThinkingLevel,
         messages: opts.initialMessages ? [...opts.initialMessages] : [],
       },
@@ -257,6 +274,18 @@ export class SubagentRun {
       // while each tool's executionMode keeps mutations and shell commands
       // ordered.
       toolExecution: "parallel",
+    });
+    const initialEntries = opts.initialEntries ?? (opts.initialMessages ?? []).reduce<MessageEntry[]>((entries, message, i) => {
+      entries.push(delegateEntry(entries, opts.parentToolCallId + ":legacy:" + i, message)); return entries;
+    }, []);
+    this.context = new SubagentContext({
+      owner: opts.parentToolCallId, sessionId: opts.sessionId, agent: this.agent,
+      entries: initialEntries, checkpoint: opts.initialCheckpoint,
+      enabled: opts.compactionPolicy?.enabled ?? compactionEnabled(),
+      strategy: opts.compactionPolicy?.strategy ?? resolveCompactionStrategy(),
+      binding: () => ({ model: this.binding.model, models: this.binding.models, provider: this.provider, sessionId: opts.sessionId }),
+      signal: this.runSignal(), persist: opts.persistCheckpoint, installed: opts.onCheckpointInstalled,
+      preserveToolResultText: opts.preserveToolResultText,
     });
     this.agent.subscribe((event) => this.handleEvent(event));
   }
@@ -273,12 +302,16 @@ export class SubagentRun {
     signal?.addEventListener("abort", onAbort, { once: true });
     let caughtError: ReturnType<typeof classifyAgentError> | undefined;
     try {
-      await this.agent.prompt(this.opts.task);
+      this.context.input(this.opts.task, Date.now());
+      await this.guardContinuation();
+      // The guarded context already contains this run's input exactly once.
+      await this.agent.prompt([]);
       await this.agent.waitForIdle();
-      while (!signal?.aborted) {
+      while (!this.runSignal().aborted) {
         if (this.pendingProviderRetry) {
           await this.retryPendingProviderFailure();
         } else if (this.streamError && this.useNextModel()) {
+          await this.guardContinuation();
           await this.agent.continue();
           await this.agent.waitForIdle();
         } else {
@@ -289,6 +322,7 @@ export class SubagentRun {
       caughtError = classifyAgentError(error);
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      await this.context.close();
       this.finalizeCurrentAssistant();
     }
 
@@ -328,6 +362,11 @@ export class SubagentRun {
       thinkingLevel: this.thinkingLevel,
       sessionId: this.opts.sessionId,
       maxTokens: this.opts.definition.maxTokens,
+      requestOptions: (context, options, model) => {
+        this.opts.onModelContext?.(context);
+        return this.opts.requestOptions?.(context, options, model) ?? options;
+      },
+      onRequest: (model, context, options) => this.context.capture(model, context, options),
     }, this.retryState);
   }
 
@@ -335,6 +374,7 @@ export class SubagentRun {
   private useNextModel(): boolean {
     if (this.runSignal().aborted || !this.streamError || this.streamError.code === "TURN_ABORTED") return false;
     if (["INTERNAL", "UNKNOWN_ERROR", "NETWORK_CONFIGURATION_ERROR"].includes(this.streamError.code)) return false;
+    if (this.streamError.code === "CONTEXT_COMPACTION_FAILED") return false;
     if (!this.opts.fallbackModels?.length) return false;
     const failed = this.agent.state.messages.at(-1);
     // Only a provider's terminal assistant error permits fallback. Host/tool
@@ -353,13 +393,14 @@ export class SubagentRun {
       const identity = `${next.provider.id}/${next.provider.modelId}`;
       if (this.attemptedModels.has(identity)) continue;
       this.attemptedModels.add(identity);
+      this.context.invalidate();
       this.provider = next.provider;
       const requested = this.opts.definition.thinkingLevel ?? this.opts.inheritedThinkingLevel ?? this.opts.thinkingLevel;
       this.thinkingLevel = requested === "omit" ? "omit" : clampThinkingLevel(this.provider, requested);
-      const binding = this.modelBinding();
+      const binding = this.binding = this.modelBinding();
       this.agent.state.model = binding.model;
       this.agent.state.thinkingLevel = binding.agentThinkingLevel;
-      this.agent.streamFunction = this.observeModelContext(binding.streamFn);
+      this.agent.streamFunction = binding.streamFn;
       this.agent.getApiKey = binding.getApiKey;
       this.agent.state.messages = this.agent.state.messages.slice(0, -1);
       this.streamError = undefined;
@@ -430,7 +471,8 @@ export class SubagentRun {
               this.retryState.headers,
             );
       await delayWithAbort(delayMs, this.runSignal());
-      if (this.opts.signal?.aborted) return;
+      if (this.runSignal().aborted) return;
+      await this.guardContinuation();
       await this.agent.continue();
       await this.agent.waitForIdle();
     } finally {
@@ -541,6 +583,16 @@ export class SubagentRun {
     // pi-agent-core may emit a synthetic aborted turn after a length-limited
     // tool-call response. The settled output-limit reply already owns this run.
     if (this.outputTruncated) return;
+    if (event.type === "message_end") {
+      const message = event.message;
+      if (message.role === "toolResult") {
+        this.context.record(message, delegateEntryId(this.opts.parentToolCallId, "tool", message.toolCallId));
+      } else if (message.role === "assistant") {
+        this.context.usage(message);
+        this.context.record(message, delegateEntryId(this.opts.parentToolCallId, "assistant", this.currentAssistant?.id ?? randomUUID()));
+      }
+    }
+    if (event.type === "turn_end") this.context.background();
     switch (event.type) {
       case "turn_start":
         this.turns += 1;
@@ -623,13 +675,16 @@ export class SubagentRun {
             typeof (message as { errorMessage?: unknown }).errorMessage === "string"
               ? ((message as { errorMessage?: string }).errorMessage as string)
               : "provider stream failed";
+          if (raw.includes("CONTEXT_COMPACTION_FAILED")) {
+            this.streamError = { code: "CONTEXT_COMPACTION_FAILED", message: raw };
+          }
           classifiedError = withProviderFetchFailure(
             classifyProviderError(raw, this.retryState.status), this.retryState.failure,
           );
-          retryAttempt = this.claimProviderRetry(classifiedError, "stream");
+          retryAttempt = this.streamError?.code === "CONTEXT_COMPACTION_FAILED" ? undefined : this.claimProviderRetry(classifiedError, "stream");
           if (retryAttempt !== undefined) {
             this.pendingProviderRetry = classifiedError;
-          } else {
+          } else if (this.streamError?.code !== "CONTEXT_COMPACTION_FAILED") {
             this.streamError = {
               code: classifiedError.code,
               message: classifiedError.message,

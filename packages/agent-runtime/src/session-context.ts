@@ -1,3 +1,10 @@
+import type { ContextCompactionRecord } from "@asterdesk/shared";
+import type { CompactionEntry, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { Usage } from "@earendil-works/pi-ai";
+import { timestampMs, toJsonValue, isRecord } from "./agent-messages.js";
+import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
+import { COMPACTION_RETAINED_TAIL_SHAPE, replayRetainedTail } from "./compaction-tail.js";
+import type { CompactionRetentionMode } from "./context-compaction-preparation.js";
 /**
  * Project pi session entries into the model context.
  *
@@ -283,3 +290,70 @@ export function buildSessionContext(
     ),
   };
 }
+
+
+function compactionRetentionMode(details: unknown): CompactionRetentionMode {
+  // Checkpoints written before the task-boundary fix did not record whether
+  // their retained users belonged to an in-progress turn. Treat those
+  // records as active, but still reduce them to one latest user message so a
+  // restart cannot restore a sequence of executable-looking old requests.
+  return isRecord(details) && details.retainedTailMode === "completed_turn"
+    ? "completed_turn"
+    : "active_turn";
+}
+
+function retainedTailForContext(
+  value: unknown,
+  details?: unknown,
+): AgentMessage[] | undefined {
+  if (
+    isRecord(details) &&
+    details.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE
+  ) {
+    return replayRetainedTail(value);
+  }
+  if (!Array.isArray(value)) return undefined;
+  const messages = value
+    .filter(isRecord)
+    .filter((message) => message.role === "user") as unknown as AgentMessage[];
+  if (compactionRetentionMode(details) === "completed_turn") return [];
+  const latestUser = messages.at(-1);
+  return latestUser ? [latestUser] : [];
+}
+
+export function restoredContextEntries(
+  fullEntries: MessageEntry[], checkpoint?: ContextCompactionRecord,
+): Entry[] {
+    const entries: Entry[] = [...fullEntries];
+    if (!checkpoint) return entries;
+    const throughIndex = entries.findIndex(
+      (entry) => entry.id === checkpoint.throughMessageId,
+    );
+    if (throughIndex < 0) return entries;
+    const compactionEntry: CompactionEntry = {
+      type: "compaction",
+      id: checkpoint.id,
+      seq: throughIndex + 1,
+      parentId: checkpoint.throughMessageId,
+      timestamp: timestampMs(checkpoint.createdAt),
+      summary: checkpoint.summary,
+      tokensBefore: checkpoint.tokensBefore,
+      // pi 0.84 dereferences `retainedTail` unconditionally when it finds a
+      // previous compaction entry, so a checkpoint restored without a usable
+      // tail has to read as empty rather than absent.
+      retainedTail:
+        (retainedTailForContext(checkpoint.retainedTail, checkpoint.details) ??
+        []).map(clearPreCompactionUsage),
+      details: toJsonValue(checkpoint.details),
+      // Desktop-owned checkpoints are not pi extension-hook compactions.
+      fromHook: false,
+      usage: checkpoint.usage as Usage | undefined,
+    };
+    entries.splice(throughIndex + 1, 0, compactionEntry);
+    // Inserting mid-path breaks the seq/position correspondence the rest of
+    // this file maintains. Renumber into fresh objects: `fullEntries`
+    // holds the live entries and must not be mutated through the copy.
+    return checkpointUsageEntries(entries, checkpoint).map((entry, seq) =>
+      entry.seq === seq ? entry : { ...entry, seq },
+    );
+  }

@@ -1,0 +1,375 @@
+import { randomUUID } from "node:crypto";
+import { convertToLlm, type AgentMessage, type Entry } from "@earendil-works/pi-agent-core";
+import type { Context, SimpleStreamOptions, Usage } from "@earendil-works/pi-ai";
+import type { ContextCompactionRecord, SubagentThinkingLevel } from "@asterdesk/shared";
+import { cloneSnapshot } from "./clone-snapshot.js";
+import { isRecord, nowIso } from "./agent-messages.js";
+import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
+import { contextBudget, retainedUserMessageBudget, type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
+import { prepareContextCompactionInput, type CompactionRetentionMode, type ShapedPreparation } from "./context-compaction-preparation.js";
+import { COMPACTION_MEMORY_DECAY_INSTRUCTIONS, fitSummaryInputToBudget, planSummaryRequests, generateCompactionText, generateChunkedCompaction, type CompactionBinding } from "./context-compaction-summary.js";
+import { COMPACTION_RETAINED_TAIL_SHAPE } from "./compaction-tail.js";
+import { CachedSummaryFallback, generateCachedCompaction, planCachedSummary, type CompactionRequestSnapshot } from "./compaction-cache.js";
+import { addSummaryUsage } from "./compaction-summary-input.js";
+import { compactionRequestOptions } from "./compaction-request.js";
+import { omitThinkingModel } from "./thinking-level.js";
+import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
+import { buildSessionContext, normalizeToolCallPairs } from "./session-context.js";
+import { stampUserMessagesForLlm } from "./message-timestamps.js";
+
+export type CheckpointBuildSuccess = {
+  ok: true;
+  checkpoint: ContextCompactionRecord;
+  entries: Entry[];
+  budget: ContextBudget;
+  preparation: ShapedPreparation;
+};
+
+export type CheckpointBuildFailure = {
+  ok: false;
+  entries: Entry[];
+  budget: ContextBudget;
+  preparation?: ShapedPreparation;
+  message: string;
+  tokensBefore?: number;
+  /**
+   * False when the failure must be reported as-is instead of falling back to a
+   * retained-tail checkpoint: the build was cancelled, or the transcript has no
+   * durable boundary to anchor any checkpoint to.
+   */
+  recoverable: boolean;
+};
+
+export type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
+
+export type ContextCheckpointInput = {
+  entries: Entry[];
+  budget?: ContextBudget;
+  throughMessageId?: string;
+  previousCheckpoint?: ContextCompactionRecord;
+  request?: CompactionRequestSnapshot;
+  binding: CompactionBinding;
+  enabled: boolean;
+  strategy: CompactionStrategy;
+  thinkingLevel?: SubagentThinkingLevel;
+  /** Actor-owned metadata, captured once, never a callback into live state. */
+  details?: Record<string, unknown>;
+  requestOptions?: (context: Context, options: SimpleStreamOptions, model: CompactionBinding["model"]) => SimpleStreamOptions;
+  generateText?: typeof generateCompactionText;
+};
+
+/** Keep the Models collection/ports by identity, but snapshot all mutable data. */
+function snapshotCheckpointInput(input: ContextCheckpointInput): ContextCheckpointInput {
+  const { resolveAuth, ...providerData } = input.binding.provider;
+  return {
+    ...input,
+    entries: cloneSnapshot(input.entries),
+    budget: input.budget && { ...input.budget },
+    previousCheckpoint: input.previousCheckpoint && cloneSnapshot(input.previousCheckpoint),
+    request: input.request && cloneSnapshot(input.request),
+    details: input.details && cloneSnapshot(input.details),
+    binding: {
+      ...input.binding,
+      model: cloneSnapshot(input.binding.model),
+      provider: { ...cloneSnapshot(providerData), ...(resolveAuth ? { resolveAuth } : {}) },
+    },
+  };
+}
+
+export function checkpointDetails(preparation: ShapedPreparation) {
+  return {
+    readFiles: [...preparation.fileOps.read].sort(),
+    modifiedFiles: [
+      ...new Set([
+        ...preparation.fileOps.written,
+        ...preparation.fileOps.edited,
+      ]),
+    ].sort(),
+    ...(preparation.retainedUserMessages?.length
+      ? { retainedUserMessages: preparation.retainedUserMessages }
+      : {}),
+  };
+}
+
+export function createContextCheckpoint(
+  snapshot: Pick<ContextCheckpointInput, "previousCheckpoint" | "binding" | "details">,
+  preparation: ShapedPreparation,
+  throughMessageId: string,
+  summary: string,
+  usage?: Usage,
+  details?: unknown,
+): ContextCompactionRecord {
+  return {
+    id: randomUUID(),
+    summary,
+    firstKeptMessageId: preparation.firstKeptEntryId,
+    throughMessageId,
+    tokensBefore: Math.ceil(preparation.tokensBefore),
+    ...(usage ? { usage } : {}),
+    retainedTail: preparation.retainedTail,
+    details: {
+      ...checkpointDetailsWithGeneration(details, snapshot.previousCheckpoint),
+      ...snapshot.details,
+    },
+    providerId: snapshot.binding.provider.id,
+    modelId: snapshot.binding.provider.modelId,
+    createdAt: nowIso(),
+  };
+}
+
+export function retainedReasoningForCheckpoint(
+  model: CompactionBinding["model"],preparation: ShapedPreparation): {
+  retainedReasoning?: ReturnType<typeof harvestRetainedReasoning>;
+} {
+  const compat = model.compat as
+    | { requiresReasoningContentOnAssistantMessages?: boolean }
+    | undefined;
+  if (!compat?.requiresReasoningContentOnAssistantMessages) return {};
+  const retainedReasoning = harvestRetainedReasoning(
+    preparation.messagesToSummarize,
+  );
+  return retainedReasoning.length > 0 ? { retainedReasoning } : {};
+}
+
+export function reasoningReplayIdentity(model: CompactionBinding["model"]): ReasoningReplayIdentity {
+  const requiresCompletionsReasoningReplay =
+    model.api === "openai-completions" &&
+    (
+      model.compat as
+        | { requiresReasoningContentOnAssistantMessages?: boolean }
+        | undefined
+    )?.requiresReasoningContentOnAssistantMessages === true;
+  return {
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    requiresCompletionsReasoningReplay,
+  };
+}
+
+/**
+ * Stands in for the summary a rollover deliberately does not generate. The
+ * host rejects an empty checkpoint summary, and a silent placeholder would
+ * leave the model guessing why its context changed, so the rollover says so.
+ */
+const CONTEXT_ROLLOVER_SUMMARY = [
+  "[context rollover: a new context window was started without summarizing conversation history]",
+  "Earlier messages in this session are not part of this request. The complete transcript is still available to the user, and the environment is unchanged.",
+  "Ask before assuming anything about work that is not visible here.",
+].join("\n\n");
+
+export async function buildContextCheckpoint(input: ContextCheckpointInput, signal: AbortSignal, retentionMode: CompactionRetentionMode): Promise<CheckpointBuild> {
+  const snapshot = snapshotCheckpointInput(input);
+  const { binding, enabled, strategy, throughMessageId, request: requestSnapshot } = snapshot;
+  const identity = reasoningReplayIdentity(binding.model);
+  const generate = (preparation: ShapedPreparation, signal: AbortSignal) =>
+    (snapshot.generateText ?? generateCompactionText)(binding, preparation, signal);
+  const entries = snapshot.entries;
+  const summaryModel = snapshot.thinkingLevel === "omit" ? omitThinkingModel(binding.model) : binding.model;
+  const context = buildSessionContext(entries, identity);
+  const budget = snapshot.budget ?? contextBudget(binding.model, context.messages);
+  const preparation = prepareContextCompactionInput(
+    enabled, entries,
+    budget,
+    retainedUserMessageBudget(budget),
+    retentionMode,
+    throughMessageId,
+  );
+  if (!preparation.ok || !preparation.value) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      message: preparation.ok
+        ? "No new context is available to compact"
+        : preparation.error.message,
+      recoverable: true,
+    };
+  }
+
+  if (strategy === "fresh_window") {
+    return buildRolloverCheckpoint(
+      snapshot, entries,
+      budget,
+      preparation.value,
+      throughMessageId,
+    );
+  }
+
+  const cached = await planCachedSummary({
+    snapshot: requestSnapshot,
+    model: summaryModel,
+    messages: alignRetainedReasoningIdentity(convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(context.messages))), identity),
+    preparation: preparation.value,
+    instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+    contextWindow: budget.hardLimit + budget.requestHeadroom,
+  });
+  const summaryInput = fitSummaryInputToBudget(binding.model, preparation.value, budget);
+  const chunks = summaryInput
+    ? undefined
+    : planSummaryRequests(binding.model, preparation.value, budget);
+  if (!cached.plan && !summaryInput && !chunks) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      preparation: preparation.value,
+      tokensBefore: preparation.value.tokensBefore,
+      message: "Compaction summary input exceeds the safe model budget",
+      recoverable: true,
+    };
+  }
+
+  let result: Awaited<ReturnType<typeof generateCompactionText>>;
+  let summaryRequestFallbackReason = cached.fallbackReason;
+  let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
+  const textSummary = async () => {
+    signal.throwIfAborted();
+    if (summaryInput) return generate(summaryInput, signal);
+    if (chunks) return generateChunkedCompaction(generate, preparation.value!, chunks, signal);
+    throw new Error("Compaction summary input exceeds the safe model budget");
+  };
+  try {
+    if (!cached.plan) result = await textSummary();
+    else try {
+      result = await generateCachedCompaction({
+          plan: cached.plan,
+          preparation: preparation.value,
+          model: summaryModel,
+          models: binding.models,
+          signal,
+          requestOptions: (requestContext, options) => (snapshot.requestOptions ?? ((_context, options) => options))(requestContext,
+            compactionRequestOptions({
+              provider: binding.provider,
+              sessionId: binding.sessionId,
+              model: summaryModel,
+              context: requestContext,
+              options,
+            }),
+            summaryModel,
+          ),
+        });
+    } catch (error) {
+      if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
+      // One representation downgrade only. Auth/rate-limit/transient failures
+      // retain their existing bounded retry semantics; abort never falls back.
+      summaryRequestMode = "text_fallback";
+      summaryRequestFallbackReason = error.reason;
+      result = await textSummary();
+      if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      preparation: preparation.value,
+      tokensBefore: preparation.value.tokensBefore,
+      message: error instanceof Error ? error.message : String(error),
+      recoverable: !signal.aborted && !(error instanceof Error && error.name === "AbortError"),
+    };
+  }
+  if (!result.ok) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      preparation: preparation.value,
+      tokensBefore: preparation.value.tokensBefore,
+      message: result.error.message,
+      recoverable: result.error.code !== "aborted",
+    };
+  }
+
+  if (!throughMessageId) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      preparation: preparation.value,
+      tokensBefore: result.value.tokensBefore,
+      message: "Compaction has no durable transcript boundary",
+      recoverable: false,
+    };
+  }
+  // Keep the model-authored summary verbatim. Request safety checks are
+  // separate from storage; never silently discard its middle to fit a cap.
+  const summary = result.value.summary;
+  return {
+    ok: true,
+    entries,
+    budget,
+    preparation: preparation.value,
+    checkpoint: createContextCheckpoint(
+      snapshot, preparation.value,
+      throughMessageId,
+      summary,
+      result.value.usage,
+      {
+        ...checkpointDetails(preparation.value as ShapedPreparation),
+        ...(isRecord(result.value.details) ? result.value.details : {}),
+        strategy: "summary" satisfies CompactionStrategy,
+        summaryPolicy: "full_summary",
+        summaryRequestMode,
+        ...(summaryRequestFallbackReason ? { summaryRequestFallbackReason } : {}),
+        summaryOriginalChars: result.value.summary.length,
+        summaryStoredChars: summary.length,
+        retainedTailMode: retentionMode,
+        retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE,
+        retainedTailCount: preparation.value.retainedTail.length,
+        ...((preparation.value as ShapedPreparation).retainedUserMessages?.length
+          ? {
+              retainedUserMessageCount:
+                (preparation.value as ShapedPreparation).retainedUserMessages
+                  ?.length,
+            }
+          : {}),
+        ...retainedReasoningForCheckpoint(binding.model, preparation.value),
+      },
+    ),
+  };
+}
+
+function buildRolloverCheckpoint(
+  snapshot: ContextCheckpointInput,
+  entries: Entry[],
+  budget: ContextBudget,
+  preparation: ShapedPreparation,
+  throughMessageId?: string,
+): CheckpointBuild {
+  if (!throughMessageId) {
+    return {
+      ok: false,
+      entries,
+      budget,
+      preparation,
+      tokensBefore: preparation.tokensBefore,
+      message: "Compaction has no durable transcript boundary",
+      recoverable: false,
+    };
+  }
+  // Codex clears history outright. Retaining nothing is the point of this
+  // family: it buys the whole window back instead of a summary's worth.
+  const rollover: ShapedPreparation = {
+    ...preparation,
+    retainedTail: [],
+    retainedUserMessages: [],
+  };
+  return {
+    ok: true,
+    entries,
+    budget,
+    preparation: rollover,
+    checkpoint: createContextCheckpoint(
+      snapshot, rollover,
+      throughMessageId,
+      CONTEXT_ROLLOVER_SUMMARY,
+      undefined,
+      {
+        ...checkpointDetails(rollover),
+        strategy: "fresh_window" satisfies CompactionStrategy,
+        retainedTailMode: "completed_turn" satisfies CompactionRetentionMode,
+      },
+    ),
+  };
+}

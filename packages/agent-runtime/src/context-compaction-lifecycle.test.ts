@@ -1,0 +1,231 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Agent, type MessageEntry, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import type { ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
+import { DesktopAgentRuntime } from "./runtime.js";
+import { SubagentContext } from "./subagent-context.js";
+import { TrustedExtensionRunner } from "./extensions/runner.js";
+import { ContextCompactionController } from "./context-compaction.js";
+import { buildProviderModel, createProviderModels, type RuntimeProviderConfig } from "./provider-binding.js";
+import { genericModelConfig } from "./model-capabilities.js";
+import { delegateEntry, parseDelegateContext, newerDelegateContext, validDelegateContext, MAX_DELEGATE_CONTEXT_BYTES } from "./delegate-context.js";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+function response(): Response {
+  return new Response('data: {"id":"summary","choices":[{"index":0,"delta":{"role":"assistant","content":"Complete fixture summary"},"finish_reason":null}]}\n\ndata: {"id":"summary","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+    { headers: { "content-type": "text/event-stream" } });
+}
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const close of cleanups.splice(0)) await close(); vi.restoreAllMocks(); });
+
+function actor(kind: "main" | "child", options: { summary?: () => Promise<Response>; persist?: () => Promise<void> } = {}) {
+  const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "model", apiKey: "fixture-only",
+    apiStyle: "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
+    supportedThinkingLevels: ["off"], modelConfig: { ...genericModelConfig("model", "https://fixture.invalid/v1"), contextWindow: 32_000, maxTokens: 4_000 } };
+  const model = buildProviderModel(provider);
+  const entries: MessageEntry[] = [];
+  entries.push(delegateEntry(entries, "input", { role: "user", content: "Preserve goal", timestamp: 1 }));
+  entries.push(delegateEntry(entries, "evidence", { role: "assistant", content: [{ type: "text", text: "x".repeat(62_000) }],
+    api: model.api, provider: model.provider, model: model.id, stopReason: "stop", usage, timestamp: 2 }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => options.summary?.() ?? Promise.resolve(response()));
+  const writes: ContextCompactionRecord[] = [];
+  if (kind === "child") {
+    const agent = new Agent({ initialState: { model, messages: [] }, streamFn: () => { throw new Error("Unexpected foreground request"); } });
+    const child = new SubagentContext({ owner: "task", sessionId: "fixture-session", agent, entries,
+      enabled: true, strategy: "summary", signal: new AbortController().signal,
+      binding: () => ({ model, provider, models: createProviderModels(provider, model), sessionId: "fixture-session" }),
+      persist: async (checkpoint) => { await options.persist?.(); writes.push(checkpoint); } });
+    cleanups.push(() => child.close());
+    return { controller: child.controller, entries: child.entries, model, provider, writes,
+      checkpoint: () => child.checkpoint, stop: () => child.close(), changeConfig: () => child.invalidate() };
+  }
+  const history: UiMessage[] = [{ id: "input", role: "user", content: "Preserve goal", createdAt: "2026-10-01T00:00:00Z" },
+    { id: "evidence", role: "assistant", content: "x".repeat(62_000), status: "complete", createdAt: "2026-10-01T00:00:01Z" }];
+  const runtime = new DesktopAgentRuntime({ sessionId: "fixture-session", mode: "agent", provider, thinkingLevel: "off", history,
+    commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+    host: { onNotification: () => () => {}, call: async <T = unknown>(method: string, params?: unknown) => {
+      if (method === "session.appendCompaction") {
+        await options.persist?.(); writes.push((params as { compaction: ContextCompactionRecord }).compaction);
+      }
+      return undefined as T;
+    } }, onEvent: () => {} });
+  const internal = runtime as unknown as { contextCompaction: ContextCompactionController; fullEntries: MessageEntry[];
+    activeCompaction?: ContextCompactionRecord; model: typeof model };
+  cleanups.push(() => runtime.dispose());
+  return { runtime, controller: internal.contextCompaction, entries: internal.fullEntries, model: internal.model, provider, writes,
+    checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings() };
+}
+const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTurnContext;
+
+describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
+  it("releases a hard-boundary Stop even when summary transport ignores abort and rejects late", async () => {
+    const entered = deferred<void>(), summary = deferred<Response>();
+    const f = actor(kind, { summary: () => { entered.resolve(); return summary.promise; } });
+    f.controller.maybeStartBackgroundCompaction();
+    await entered.promise;
+    f.entries.push(delegateEntry(f.entries, "large-new-goal", { role: "user", content: "g".repeat(16_000), timestamp: 3 }));
+    const signal = new AbortController();
+    const done = f.controller.prepareNextTurnWithoutExtensions(turn, signal.signal);
+    const rejected = expect(done).rejects.toThrow();
+    signal.abort();
+    await f.stop(); await rejected;
+    expect(f.checkpoint()).toBeUndefined();
+    summary.reject(new Error("late transport rejection"));
+    await Promise.resolve(); await Promise.resolve();
+    expect(f.writes).toHaveLength(0);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["model", "config", "generation"] as const)("fences a pending or ready draft after %s changes", async (change) => {
+    for (const ready of [false, true]) {
+      const entered = deferred<void>(), summary = deferred<Response>();
+      const f = actor(kind, { summary: () => { entered.resolve(); return summary.promise; } });
+      f.controller.maybeStartBackgroundCompaction();
+      await entered.promise;
+      const job = f.controller.backgroundCompaction!;
+      if (ready) { summary.resolve(response()); await job.promise; }
+      if (change === "model") f.model.contextWindow = 24_000;
+      else if (change === "config") f.changeConfig();
+      else job.generation = -1;
+      const install = f.controller.installBackgroundCompactionIfReady(true);
+      if (!ready) summary.resolve(response());
+      expect(await install).toBe(false);
+      await job.promise;
+      expect(f.writes).toHaveLength(0);
+      expect(f.checkpoint()).toBeUndefined();
+      await f.stop();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("fences caller cancellation that lands during persistence without a separate actor Stop", async () => {
+    const entered = deferred<void>(), release = deferred<void>();
+    const f = actor(kind, { persist: async () => { entered.resolve(); await release.promise; } });
+    f.controller.maybeStartBackgroundCompaction();
+    await f.controller.backgroundCompaction!.promise;
+    const signal = new AbortController();
+    const done = f.controller.prepareNextTurnWithoutExtensions(turn, signal.signal);
+    const rejected = expect(done).rejects.toThrow();
+    await entered.promise;
+    signal.abort(); release.resolve();
+    await rejected;
+    expect(f.checkpoint()).toBeUndefined();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases foreground Stop when the summary ignores abort", async () => {
+    const entered = deferred<void>(), summary = deferred<Response>();
+    const f = actor(kind, { summary: () => { entered.resolve(); return summary.promise; } });
+    const done = f.controller.runCompaction("manual", false);
+    await entered.promise;
+    await f.stop();
+    expect(await done).toBe(false);
+    summary.resolve(response());
+    await Promise.resolve(); await Promise.resolve();
+    expect(f.checkpoint()).toBeUndefined();
+    expect(f.writes).toHaveLength(0);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["stop", "model", "config"] as const)("does not activate or recover after %s during checkpoint persistence", async (change) => {
+    const entered = deferred<void>(), release = deferred<void>();
+    const f = actor(kind, { persist: async () => { entered.resolve(); await release.promise; } });
+    f.controller.maybeStartBackgroundCompaction();
+    await f.controller.backgroundCompaction!.promise;
+    const install = f.controller.installBackgroundCompactionIfReady(true);
+    await entered.promise;
+    let stopped: Promise<void> | undefined;
+    if (change === "stop") stopped = f.stop();
+    else if (change === "model") f.model.contextWindow = 8_000;
+    else f.changeConfig();
+    release.resolve();
+    expect(await install).toBe(false);
+    await stopped;
+    expect(f.checkpoint()).toBeUndefined();
+    expect(f.writes).toHaveLength(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("main extension-delayed compaction ownership", () => {
+  it.each(["stop", "config", "model"] as const)("does not start a summary after %s while session_before_compact awaits", async (change) => {
+    const entered = deferred<void>(), release = deferred<void>(), providerStarted = deferred<void>(), providerRelease = deferred<Response>();
+    const f = actor("main", { summary: () => { providerStarted.resolve(); return providerRelease.promise; } });
+    if (!f.runtime) throw new Error("Expected main runtime fixture");
+    const extensionHost = f.runtime as unknown as { extensionRunner: TrustedExtensionRunner;
+      createExtensionBridge: () => ConstructorParameters<typeof TrustedExtensionRunner>[0]["bridge"] };
+    const runner = new TrustedExtensionRunner({ specs: [], bridge: extensionHost.createExtensionBridge() });
+    vi.spyOn(runner, "hasHandlers").mockImplementation((event) => event === "session_before_compact");
+    vi.spyOn(runner, "emit").mockImplementation(async (event) => {
+      if (event === "session_before_compact") { entered.resolve(); await release.promise; }
+      return undefined;
+    });
+    extensionHost.extensionRunner = runner;
+    const done = f.runtime.compactManually().then(() => "completed" as const, () => "rejected" as const);
+    try {
+      await entered.promise;
+      if (change === "stop") await f.runtime.abort();
+      else if (change === "config") f.runtime.setCompactionSettings();
+      else f.model.contextWindow = 24_000;
+      release.resolve();
+      const outcome = await Promise.race([done, providerStarted.promise.then(() => "provider-started" as const)]);
+      expect(outcome).toBe("rejected");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(f.checkpoint()).toBeUndefined();
+      expect(f.writes).toHaveLength(0);
+      await f.runtime.waitForSettlement();
+      expect(f.runtime.getStatus().isRunning).toBe(false);
+    } finally {
+      release.resolve(); providerRelease.resolve(response());
+      await f.runtime.abort(); await done;
+    }
+  });
+});
+
+describe("delegate persistence contract", () => {
+  const entries = [delegateEntry([], "boundary", { role: "user", content: "goal", timestamp: 1 })];
+  const envelope = () => ({ version: 1, delegateSessionId: "root", checkpoint: { id: "checkpoint", summary: "", throughMessageId: "boundary",
+    tokensBefore: 0, createdAt: "2026-10-01T00:00:00Z", details: { generation: 1 } } });
+  it("restores an empty summary with a safe integer count", () => {
+    expect(parseDelegateContext(envelope(), "root", entries)?.checkpoint.summary).toBe("");
+  });
+  it.each([0.5, -1, Number.MAX_SAFE_INTEGER + 1])("rejects invalid tokensBefore %s", (tokens) => {
+    const value = envelope(); value.checkpoint.tokensBefore = tokens;
+    expect(parseDelegateContext(value, "root", entries)).toBeUndefined();
+  });
+  it.each(["2026-02-30T00:00:00Z", "2026-10-01T24:00:00Z", "2026-10-01"])("rejects a host-invalid checkpoint date %s", (date) => {
+    const value = envelope(); value.checkpoint.createdAt = date;
+    expect(validDelegateContext(value, "root")).toBe(false);
+  });
+  it("selects checkpoint generations from details instead of treating every record as generation one", () => {
+    const older = { ...envelope(), version: 1 as const };
+    older.checkpoint.details.generation = 8;
+    const newer = { ...envelope(), version: 1 as const };
+    newer.checkpoint.details.generation = 9;
+    newer.checkpoint.createdAt = "2026-09-30T00:00:00Z";
+    expect(newerDelegateContext(older, newer)).toBe(newer);
+  });
+
+  it("rejects oversized opaque child metadata before acknowledging persistence or activating", async () => {
+    const f = actor("child");
+    f.controller.maybeStartBackgroundCompaction();
+    const job = f.controller.backgroundCompaction!;
+    await job.promise;
+    if (!job.result?.ok) throw new Error("fixture summary failed");
+    job.result.checkpoint.details = { generation: 1, opaque: "x".repeat(MAX_DELEGATE_CONTEXT_BYTES) };
+    expect(await f.controller.installBackgroundCompactionIfReady(true)).toBe(false);
+    expect(f.writes).toHaveLength(0);
+    expect(f.checkpoint()).toBeUndefined();
+  });
+
+  it("rejects an oversized UTF-8 envelope", () => {
+    const value = envelope(); value.checkpoint.summary = "é".repeat(MAX_DELEGATE_CONTEXT_BYTES / 2);
+    expect(validDelegateContext(value, "root")).toBe(false);
+  });
+});

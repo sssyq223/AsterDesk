@@ -12,6 +12,7 @@ import {
 import { mergeProviderHeaders, withProviderHeaders } from "./provider-headers.js";
 import { agentThinkingLevel as agentThinkingLevelFor, omitThinkingModel as withOmittedThinking } from "./thinking-level.js";
 import { captureProviderResponse, carriesRetryDelayHeaders, createProviderRetryStream } from "./provider-retry.js";
+import type { Context, SimpleStreamOptions, Model, Api } from "@earendil-works/pi-ai";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { SubagentThinkingLevel } from "@asterdesk/shared";
 import type { ClassifiedAgentError } from "./agent-errors.js";
@@ -30,6 +31,8 @@ export function subagentModelBinding(opts: {
   thinkingLevel: SubagentThinkingLevel;
   sessionId: string;
   maxTokens?: number;
+  requestOptions?: (context: Context, options: SimpleStreamOptions, model: Model<Api>) => SimpleStreamOptions;
+  onRequest?: (model: Model<Api>, context: Context, options: SimpleStreamOptions) => void;
 }, retry: SubagentProviderRetryState) {
   // A definition may cap the delegate's own output (issue #171). The
   // catalog's published limit keeps applying otherwise, so this is an
@@ -52,12 +55,13 @@ export function subagentModelBinding(opts: {
   const requestKey = providerRequestKey(opts.provider);
   return {
     model,
+    models,
     agentThinkingLevel,
     streamFn: (m, context, options) => {
       retry.headers = undefined;
       retry.status = undefined;
       retry.failure = undefined;
-      const requestOptions = withProviderHeaders(
+      const transportOptions = withProviderHeaders(
         withOpenCodeSessionHeaders(
           {
             ...options,
@@ -83,6 +87,8 @@ export function subagentModelBinding(opts: {
           opts.provider.headers,
         ),
       );
+      const requestOptions = opts.requestOptions?.(context, transportOptions, m) ?? transportOptions;
+      opts.onRequest?.(omitThinking ? omitThinkingModel : m, context, requestOptions);
       return createProviderRetryStream(
         m,
         context,
@@ -102,6 +108,7 @@ export function subagentModelBinding(opts: {
     getApiKey: async () => requestKey || undefined,
   } satisfies Pick<AgentOptions, "streamFn" | "getApiKey"> & {
     model: typeof model;
+    models: typeof models;
     agentThinkingLevel: typeof agentThinkingLevel;
   };
 }
