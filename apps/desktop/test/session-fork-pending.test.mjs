@@ -10,6 +10,9 @@ const { createSessionSlice } = await import("../src/stores/slices/session-slice.
 const { createSessionRuntime } = await import("../src/stores/runtime/session-runtime.ts");
 const { createSessionCoordination } = await import("../src/stores/runtime/session-coordination.ts");
 const { createInitialState } = await import("../src/stores/slices/initial-state.ts");
+const { createTranscriptReadingRuntime } = await import("../src/stores/runtime/transcript-reading-runtime.ts");
+const { transcriptViewMessages } = await import("../src/lib/transcript-reading.ts");
+const { api } = await import("../src/lib/api.ts");
 await i18n.init({ lng: "en", resources: { en: { translation: {
   chat: { forkPending: "Creating branch", forkTargetMissing: "Missing reply" },
   errors: { AGENT_BUSY: "Session running", sessionNotFound: "Missing session" },
@@ -38,13 +41,20 @@ function mainFixture() {
 }
 function fixture(main = mainFixture()) {
   const toasts = [], reads = [];
+  let readResponse = input => ({ session: child(input.id) });
+  let reading;
   let state = { ...createInitialState(), activeSessionId: "source", messages: [row("answer")],
     sessions: [{ id: "source", title: "Source", mode: "agent" }, { id: "other", title: "Other", mode: "agent" }],
     navStack: [{ page: "chat", sessionId: "source" }], navIndex: 0,
     showToast: (message, options) => toasts.push([message, options]),
     restorePendingPlan: async () => {}, acknowledgeSessionOutcome: async () => {},
   };
-  const access = { get: () => state, set: update => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; } };
+  const access = { get: () => state, set: update => {
+    const previous = state;
+    state = { ...state, ...(typeof update === "function" ? update(state) : update) };
+    reading?.reconcile(state, previous);
+  } };
+  reading = createTranscriptReadingRuntime(access, (id, options) => api.getSession(id, options));
   const runtime = createSessionRuntime(access);
   const withoutRecordKey = (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
   const deps = { ...access, runtime, withoutRecordKey, decorateSessions: sessions => sessions };
@@ -52,14 +62,85 @@ function fixture(main = mainFixture()) {
   const slice = createSessionSlice({ ...deps, ...coordination, persistCurrentSidebar() {} });
   globalThis.window = { piDesktop: { invoke: async (channel, input) => {
     if (channel === shared.IPC.invoke.sessionFork) return { ok: true, data: await main.invoke(input) };
-    if (channel === shared.IPC.invoke.sessionGet) { reads.push(input); return { ok: true, data: { session: child(input.id) } }; }
+    if (channel === shared.IPC.invoke.sessionGet) { reads.push(input); return { ok: true, data: await readResponse(input) }; }
     if (channel === shared.IPC.invoke.assistantSnapshot) return { ok: true, data: { sessions: [] } };
     throw new Error(`Unexpected IPC ${channel}`);
   } } };
   return { main, slice, runtime, toasts, reads, state: access.get, set: access.set,
+    reading: reading.actions, respondToRead: fn => { readResponse = fn; },
+    visible: () => transcriptViewMessages(state.messages, state.transcriptViews[state.activeSessionId]),
     navigate: () => { runtime.beginNavigationIntent(); access.set({ activeSessionId: "other", messages: [], error: "other session error", errorCode: "OTHER_ERROR" }); } };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+async function openOldReply(f, search = false) {
+  f.set({ retainedSessionIds: ["source"], sessionHistory: { source: { messageStart: 100, hasMoreBefore: true, contentLimited: true } } });
+  f.respondToRead(() => ({ session: {
+    id: "source", messages: [{ ...row("old-prompt"), role: "user" }, row("old-answer")],
+    messageStart: 20, messageEnd: 22, hasMoreBefore: true, hasMoreAfter: true,
+  } }));
+  if (search) await f.reading.navigateTranscript({ sessionId: "source", messageId: "old-answer", query: "answer" });
+  else await f.reading.loadTranscriptPage("source", "before");
+  assert.ok(f.visible().some(message => message.id === "old-answer"));
+  assert.ok(!f.state().messages.some(message => message.id === "old-answer"));
+}
+
+test("paging or searching to an old reply can fork it without hydrating the live cache", async () => {
+  for (const search of [false, true]) {
+    const f = fixture(), wait = deferred();
+    await openOldReply(f, search);
+    const live = f.state().messages, view = f.state().transcriptViews.source;
+    f.main.respond(() => wait.promise);
+    const pending = f.slice.forkAssistantMessage("old-answer");
+    await tick();
+    assert.equal(f.main.calls.length, 1);
+    assert.deepEqual(f.main.calls[0], ["session.fork", {
+      sessionId: "source", title: "nav.branchTitle", throughMessageId: "old-answer", ...tail,
+    }]);
+    await f.slice.forkAssistantMessage("old-answer");
+    assert.equal(f.main.calls.length, 1, "history clicks share the same pending fork claim");
+    assert.equal(f.state().messages, live);
+    assert.equal(f.state().transcriptViews.source, view);
+    if (search) f.navigate();
+    wait.resolve({ session: child() });
+    await pending;
+    assert.ok(f.state().sessions.some(session => session.id === "child"));
+    assert.equal(f.state().activeSessionId, search ? "other" : "child");
+    assert.deepEqual(f.state().pendingForkSessionIds, {});
+    assert.equal(f.reads.length, 1, "forking by identity must not read the full source history");
+  }
+});
+
+test("SideAsk forks the displayed historical reply and submits only to the child", async () => {
+  const f = fixture(), prompts = [];
+  await openOldReply(f);
+  const live = f.state().messages;
+  f.set({ sendPrompt: async (...args) => { prompts.push(args); return true; } });
+  assert.equal(await f.slice.sideAskAssistantMessage("old-answer", "why?", "selected text"), true);
+  assert.equal(f.main.calls[0][1].throughMessageId, "old-answer");
+  assert.deepEqual(f.main.calls[0][1].sideAskParent, {
+    sessionId: "source", messageId: "old-answer", question: "why?", selectedText: "selected text", title: "Source",
+  });
+  assert.deepEqual(prompts, [["why?", undefined, "child"]]);
+  assert.equal(f.state().activeSessionId, "source");
+  assert.equal(f.state().messages, live);
+  assert.equal(f.state().sideAskPanelTarget.childId, "child");
+  assert.deepEqual(f.state().pendingForkSessionIds, {});
+});
+
+test("history forks still reject non-assistant, released and other-session targets", async () => {
+  for (const kind of ["user", "released", "other-session", "running"]) {
+    const f = fixture();
+    await openOldReply(f);
+    if (kind === "released") f.reading.returnToLatestTranscript("source");
+    if (kind === "other-session") f.navigate();
+    if (kind === "running") f.set({ runningSessions: { source: true } });
+    await f.slice.forkAssistantMessage(kind === "user" ? "old-prompt" : "old-answer");
+    assert.equal(f.main.calls.length, 0);
+    assert.equal(f.toasts.at(-1)[0], kind === "running" ? "Session running" : "Missing reply");
+    assert.deepEqual(f.state().pendingForkSessionIds, {});
+  }
+});
 
 test("same-source sidebar, message and SideAsk clicks share one deferred RPC and visible pending state", async () => {
   for (const first of ["sidebar", "message"]) {

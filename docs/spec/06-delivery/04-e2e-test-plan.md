@@ -5445,6 +5445,10 @@ on the required platform, retain its status and identify validation still needed
   Click Fork. 3) Confirm the activated child ends at that response and append a
   prompt. 4) Reopen the source and inspect it. 5) Append a prompt to the child,
   restart, and inspect source and child. 6) Repeat while the source is running.
+  7) In a conversation longer than the latest ten conversation groups, load
+  an earlier completed reply by upward paging, then Fork it. Repeat after a
+  search jump to that reply and with SideAsk. Double-click Fork; navigate to
+  another conversation while the fork request is pending.
 - **Expected**: The completed-assistant toolbar contains Copy, Fork, and
   Regenerate only — no Delete and no Edit (D137 moved Edit to user turns). Fork
   is disabled during a source turn. It activates a separately titled session
@@ -5452,13 +5456,23 @@ on the required platform, retain its status and identify validation still needed
   Source text, version history, token metadata, later turns, runtime, and cache
   state remain unchanged. Continuing the child affects only that child and
   reseeds from its own remapped transcript.
+  Historical Fork and SideAsk accept the displayed assistant ID even when it
+  is absent from the latest-message cache, without fetching the full source.
+  The host receives that exact cutoff ID and bounded child-response options.
+  SideAsk submits only to the child. Repeated clicks create one child, later
+  navigation keeps focus, and released views or other-session/non-assistant
+  targets cannot initiate a fork.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/06-host-rpc-protocol.md`,
   `04-ux/08-component-spec.md`, `08-meta/decisions-log.md` (D134, D137)
 - **Acceptance**: C (chat stream/sessions), F (persistence), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`sessions::tests::message_scoped_fork_stops_at_selected_assistant_response`,
-  `session-fork.test.mjs`, `transcript-style.test.mjs`); full restart UI scenario Draft
+  `session-fork.test.mjs`, `session-fork-pending.test.mjs`,
+  `transcript-style.test.mjs`); the history/search-to-fork and SideAsk journeys
+  run the production reading runtime, session slice, IPC adapter and child
+  publication with synthetic IPC reads and Host replies. SideAsk records prompt
+  submission at the store boundary; full restart UI scenario Draft
 
 #### E2E-071b: Forked session retains messages after the first AI turn completes
 
