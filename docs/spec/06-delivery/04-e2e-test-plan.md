@@ -5039,13 +5039,13 @@ on the required platform, retain its status and identify validation still needed
   close/reopen the popover and restart the app. 8) Select the other session
   from its terminal-marked sidebar row. 9) Generate a host fixture with 205
   eligible terminal turns. 10) Use Mark all read, then Clear.
-- **Expected**: A's visible-current completion creates no row or terminal sidebar mark. Exactly two rows
-  exist, newest first: the unfocused A completion and background B failure,
+- **Expected**: Exactly three durable task rows exist, newest first: the
+  unfocused A completion, background B failure, and focused-current A completion,
   with localized labels, snapshotted session titles, and B's stable code.
   Abort/repeated terminal calls create no row. The former footer Help shortcut
   is absent; the 32px footer bell and its upward-opening popover replace it.
   Badge and Unread show the exact unread count without opening implicitly
-  reading rows. Read state and both
+  reading rows. Read state and all three
   records survive restart. Row selection marks it read and activates its bound
   project/session. The fixture retains exactly the newest 200 rows. Mark all
   preserves rows with zero unread. Selecting the other session clears its
@@ -5076,6 +5076,8 @@ on the required platform, retain its status and identify validation still needed
   menu shortcut. 9) Reload or detach the renderer while a turn completes.
   10) Deliver the same notification ID twice, then a new turn ID. 11) Enable OS
   notification sound and listen to a completion; repeat with OS sound disabled.
+  12) Complete an unread task while covered/minimized, then mark it read via
+  the inbox. Repeat with 10, 99 and more than 99 unread results; clear the inbox.
 - **Expected**: Focused-current A, focused-background B, unfocused
   current A and the minimized failure each create one durable row and one
   localized native notification. Clicking restores, shows, and focuses the
@@ -5084,12 +5086,18 @@ on the required platform, retain its status and identify validation still needed
   currently selected session. Abort shows neither surface. OS suppression does
   not lose the durable row or surface a misleading app error. Every inspected
   Windows system surface identifies `AsterDesk`; no stock Electron application
-  name or identity is exposed. The icon matches the application icon. Delivery
+  name or identity is exposed. A larger body image matches the application icon;
+  the small system header icon remains platform-owned. The completed title is
+  the conversation name, with status and click instruction in the body. Delivery
   does not require a renderer listener. Duplicate IDs produce one native request;
   new outcomes remain independent. The system sound is requested once per native
   notification and honors OS audio/Do Not Disturb settings. Unconfirmed delivery
   appears in diagnostics without exposing message bodies. Isolated/development
   runs must not change production shortcuts.
+  Windows taskbar badges show the Host unread count as `1`–`99` / `99+` using
+  non-empty native PNG images; marking the last unread item read or clearing
+  removes the badge. Out-of-order reads and window/Host replacement do not
+  repaint a stale badge. No independent app audio bypasses the Windows scheme.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/09-interaction-patterns.md`,
   `08-meta/decisions-log.md` (D117/D141)
@@ -16984,12 +16992,25 @@ and busy rejection retains the slash draft without another host request.
 - Diagnostic teardown flushes the last geometry with an explicitly marked
   reused end sample; it must not measure the incoming session as the old one.
 
-### Native notification single-icon layout
+### Native notification application image and unread overlay
 
-- Deliver task, interactive, and plugin notifications on Windows. The system
-  header displays the registered application icon once; the message area has
-  no duplicate large icon. Sound, deduplication and click activation retain
-  their existing behavior.
+- Deliver task and interactive notifications on Windows. The header displays
+  the registered small application icon, and the message area displays the
+  larger canonical application image. Missing icon resources fall back to
+  header branding without dropping the notification. Plugin banners keep
+  their existing header-only layout. The system owns all banner controls and
+  sizing; no reply control is displayed without a supported reply workflow.
+- Complete a task while covered or minimized, observe an unread number on the
+  taskbar, then mark it read through notification IPC and observe the number
+  clear. Verify all 100 raster cells, including `99+`, are distinct non-empty
+  native images. Replay native IDs and confirm sound/activation deduplication.
+- Automated Windows native-image and actual taskbar API coverage:
+  `node apps/desktop/test/windows-notification-presentation.electron.mjs`.
+  Targeted regressions: `taskbar-badge.test.mjs`,
+  `native-notification-delivery.test.mjs` and `notification-main.test.mjs`.
+  The isolated Electron fixture uses a temporary profile and hidden window,
+  without production shortcuts, native banners or providers. Packaged banner
+  appearance, audible sound and click activation still need manual acceptance.
 
 
 ## E2E-SESSION-REFERENCE — Title-based conversation handoff

@@ -2454,7 +2454,7 @@ sklm: {
     "emptyBody": "Les discussions terminées et échouées s'afficheront ici.",
     "emptyUnreadTitle": "Vous êtes tous rattrapés.",
     "emptyUnreadBody": "Il n'y a aucune notification non lue.",
-    "completedTitle": "{{sessionTitle}} terminé",
+    "completedTitle": "{{sessionTitle}}",
     "completedBody": "La discussion s'est terminée avec succès.",
     "failedTitle": "{{sessionTitle}} a besoin d'attention",
     "failedBody": "La conversation n'a pas abouti.",

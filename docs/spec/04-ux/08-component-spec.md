@@ -4086,10 +4086,10 @@ Sidebar footer                                        Popover (360px max)
   popover also refreshes the bounded list from host-core. A
   `notification.activated` event from Electron follows the same session
   activation path as a row click.
-- Completion/failure enters the durable inbox unless the main window is
-  visible/focused and the exact finishing session is the current chat. A
-  focused background session still enters the inbox without a native banner;
-  an unfocused current session enters the inbox and receives a native banner.
+- Eligible completion/failure records enter the durable inbox regardless of
+  window focus, including the current chat. Main requests a native banner for
+  each new task outcome independently of renderer visibility; OS policy may
+  suppress its display or sound.
   Clicking the banner restores/shows and focuses the main window before
   emitting `notification.activated` for the matching session.
 - Aborted turns, interactive permission/ask/Plan prompts, scheduled reminders,
@@ -4112,16 +4112,22 @@ Sidebar footer                                        Popover (360px max)
   name, never color alone.
 - Native notification accessibility and activation semantics use the platform
   API; the renderer does not recreate native banners.
-- Native banners use the platform header application icon only. Task,
-  interactive, and plugin notices omit a separate body image so the message
-  receives the full content width; notification sound and activation remain
-  unchanged.
+- Windows task and interactive banners include a larger application image
+  beside the message; the system still owns the small header icon, banner
+  typography, spacing and controls. Completed titles contain the conversation
+  name without repeating the response status from the localized body. Plugin
+  banners keep their header-only branding. Sound remains the Windows system
+  notification sound, with no independent app playback.
+- Windows taskbar unread numbers use black numerals on a light gray circular
+  raster overlay for `1`–`99` and `99+`, including while minimized. Reading or clearing the last unread
+  record removes the overlay. Overlay rendering never changes notification
+  persistence, read state, or native banner eligibility.
 
 ### 20.6 Constraints
 
-- The list contains only `task.completed` and `task.failed` records produced
-  from unseen terminal agent turns. Visible-current results and `aborted` turns
-  are intentionally silent.
+- Terminal inbox records use `task.completed` and `task.failed`, independent
+  of window focus. `aborted` turns do not create task outcomes. The displayed
+  list retains its existing filtering of ordinary successful completions.
 - At most 200 newest rows are retained globally. There is no pagination,
   scheduled notification source, durable permission-notification source,
   preferences page, notification permission prompt, or cloud sync. Interactive

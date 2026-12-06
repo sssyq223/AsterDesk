@@ -2491,7 +2491,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     emptyBody: "완료되거나 실패한 채팅이 여기에 표시됩니다.",
     emptyUnreadTitle: "모두 확인했습니다",
     emptyUnreadBody: "읽지 않은 알림이 없습니다.",
-    completedTitle: "{{sessionTitle}} 완료됨",
+    completedTitle: "{{sessionTitle}}",
     completedBody: "채팅이 성공적으로 완료되었습니다.",
     failedTitle: "{{sessionTitle}} 확인 필요",
     failedBody: "채팅이 정상적으로 완료되지 않았습니다.",

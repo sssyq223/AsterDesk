@@ -79,7 +79,7 @@ test("durable completion records feed the taskbar badge while native popups stay
   assert.match(mainSource, /createNotification,/);
   assert.match(mainSource, /refreshTaskbarBadge/);
   assert.match(taskbarBadgeSource, /notification\.list/);
-  assert.match(taskbarBadgeSource, /setTaskbarBadge\(window, unreadCount\)/);
+  assert.match(taskbarBadgeSource, /setTaskbarBadge\(window, unreadCount, onError\)/);
   assert.match(mainSource, /IPC\.event\.notificationChanged/);
   assert.match(appSource, /api\.onNotificationChanged/);
   assert.match(appSource, /setNotificationViewingSession\(viewingSessionId\)/);

@@ -1,4 +1,5 @@
-import { nativeImage, type BrowserWindow } from "electron";
+import { app, nativeImage, type BrowserWindow, type NativeImage } from "electron";
+import { join } from "node:path";
 
 type TaskbarBadgeHost = {
   call: <T>(method: string, params?: unknown) => Promise<T>;
@@ -7,33 +8,19 @@ type TaskbarBadgeHost = {
 export type TaskbarBadgeRefresherDependencies = {
   getWindow: () => BrowserWindow | null;
   getHost: () => TaskbarBadgeHost | null;
+  onError?: (reason: string) => void;
 };
 
 const MAX_DISPLAYED_COUNT = 99;
-
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&apos;";
-    }
-  });
-}
+const BADGE_SIZE = 32;
+let badgeSheet: NativeImage | undefined;
 
 /**
  * Windows does not expose a native numeric app badge through Electron's
  * cross-platform app API. Overlay icons are the taskbar-native equivalent and
  * are also what makes the count visible while the window is minimized.
  */
-export function setTaskbarBadge(window: BrowserWindow | null, count: number): void {
+export function setTaskbarBadge(window: BrowserWindow | null, count: number, onError?: (reason: string) => void): void {
   if (process.platform !== "win32" || !window || window.isDestroyed()) return;
 
   try {
@@ -44,20 +31,26 @@ export function setTaskbarBadge(window: BrowserWindow | null, count: number): vo
 
     const displayedCount = Math.min(Math.max(1, Math.floor(count)), MAX_DISPLAYED_COUNT);
     const label = count > MAX_DISPLAYED_COUNT ? "99+" : String(displayedCount);
-    const fontSize = label.length >= 3 ? 12 : 16;
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-        <circle cx="16" cy="16" r="15" fill="#d92d20" stroke="#ffffff" stroke-width="2"/>
-        <text x="16" y="16" dy="0.36em" text-anchor="middle"
-          font-family="Segoe UI, Arial, sans-serif" font-size="${fontSize}px"
-          font-weight="700" fill="#ffffff">${escapeXml(label)}</text>
-      </svg>`;
-    const overlay = nativeImage.createFromDataURL(
-      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-    );
+    // nativeImage decodes raster formats, not SVG. Pre-rendered cells keep
+    // the overlay synchronous and independent of a renderer/font lifetime.
+    if (!badgeSheet || badgeSheet.isEmpty()) {
+      const directory = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "build");
+      badgeSheet = nativeImage.createFromPath(join(directory, "taskbar-badges.png"));
+    }
+    if (badgeSheet.isEmpty()) {
+      onError?.("badge-image-unavailable");
+      return;
+    }
+    const index = count > MAX_DISPLAYED_COUNT ? MAX_DISPLAYED_COUNT : displayedCount - 1;
+    const overlay = badgeSheet.crop({ x: index * BADGE_SIZE, y: 0, width: BADGE_SIZE, height: BADGE_SIZE });
+    if (overlay.isEmpty()) {
+      onError?.("badge-cell-empty");
+      return;
+    }
     window.setOverlayIcon(overlay, `${label} completed task${label === "1" ? "" : "s"}`);
   } catch {
-    // Taskbar decoration is best effort and must never affect the chat runtime.
+    // Decoration failures remain observable without affecting the chat runtime.
+    onError?.("native-overlay-failed");
   }
 }
 
@@ -65,6 +58,7 @@ export function setTaskbarBadge(window: BrowserWindow | null, count: number): vo
 export function createTaskbarBadgeRefresher({
   getWindow,
   getHost,
+  onError,
 }: TaskbarBadgeRefresherDependencies): () => Promise<void> {
   let refreshSerial = 0;
 
@@ -80,14 +74,15 @@ export function createTaskbarBadgeRefresher({
         "notification.list",
         { unreadOnly: true, limit: 1 },
       );
-      if (serial !== refreshSerial || host !== getHost()) return;
+      if (serial !== refreshSerial || host !== getHost() || window !== getWindow()) return;
       const unreadCount =
         typeof result?.unreadCount === "number" && Number.isFinite(result.unreadCount)
           ? result.unreadCount
           : 0;
-      setTaskbarBadge(window, unreadCount);
+      setTaskbarBadge(window, unreadCount, onError);
     } catch {
       // A host restart can race this best-effort decoration refresh.
+      onError?.("unread-count-unavailable");
     }
   };
 }
