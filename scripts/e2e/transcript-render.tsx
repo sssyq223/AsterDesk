@@ -587,18 +587,20 @@ globalThis.toolRunLayoutProbe = async () => {
           assert(summary.scrollWidth > summary.clientWidth, "long command is not constrained");
           assert(getComputedStyle(summary).textOverflow === "ellipsis", "summary lacks ellipsis");
           assert(head.right <= column.right + 4.5, "run head exceeds prose width");
-          for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-head-copy", ".tool-row-caret"]) {
+          for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-caret"]) {
             const box = get(selector).getBoundingClientRect();
             assert(box.width > 0 && box.left >= head.left && box.right <= head.right, `${selector} squeezed off row`);
           }
           assert(host.scrollWidth <= width + 4, "transcript overflows its viewport");
-          click(".tool-row-head-copy");
-          assert(copied === command, "head copy truncated the command");
+          assert(get(".tool-row-header").getAttribute("aria-expanded") === "false",
+            "command details must start collapsed");
           copied = "";
           click(".tool-row-header");
           assert(get(".tool-row-body .tool-row-content").textContent === command, "details lost whitespace or command suffix");
           click(".tool-row-body .tool-row-copy");
           assert(copied === command, "detail copy truncated the command");
+          assert(get(".tool-row-header").getAttribute("aria-expanded") === "true",
+            "copying command details must not toggle the disclosure");
           assert(host.scrollWidth <= width + 4, "expanded command overflows viewport");
           const status = get(".run-activity-indicator .working-indicator-label");
           assert(status.scrollWidth > status.clientWidth, "runtime status is not constrained");
