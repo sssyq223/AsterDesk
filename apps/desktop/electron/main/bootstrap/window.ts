@@ -39,6 +39,7 @@ import {
 import { readWindowState, writeWindowState } from "../window-preferences";
 import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
+import { installRendererRecovery } from "../renderer-recovery";
 
 export type WindowLifecycleState = {
   mainWindow: BrowserWindow | null;
@@ -491,6 +492,13 @@ export async function createWindow({
   });
   window.webContents.on("render-process-gone", () => {
     windowState.notificationViewingSessionId = null;
+    if (windowState.mainWindow === window) resetMenuRendererReady(window);
+  });
+  const rendererRecovery = installRendererRecovery({
+    window, getLocale, logger,
+    isCurrent: () => windowState.mainWindow === window,
+    isQuitting: () => windowState.quitting,
+    isCloseAllowed: () => windowsAllowedToClose.has(window),
   });
 
   // Devtools shortcut, gated on developer mode. Frameless windows get no
@@ -905,6 +913,7 @@ export async function createWindow({
       windowState.quitting ||
       windowsAllowedToClose.has(window)
     ) {
+      rendererRecovery.dispose();
       return;
     }
     event.preventDefault();
@@ -936,6 +945,7 @@ export async function createWindow({
       // already chose to quit in the close-behavior dialog above.
       windowState.quitConfirmed = true;
       windowsAllowedToClose.add(window);
+      rendererRecovery.dispose();
       app.quit();
     })();
   });
