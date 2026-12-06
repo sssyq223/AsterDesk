@@ -4,10 +4,10 @@ import {
   BrowserWindow,
   ipcMain,
   nativeTheme,
-  Notification as SystemNotification,
   Tray,
 } from "electron";
-import { createNativeNotificationDelivery } from "./native-notification-delivery";
+import { createDesktopNotifications } from "./desktop-notifications";
+import { createNotificationSoundRuntime } from "./notification-sound-runtime";
 import { taskNotificationNotice } from "./task-notification-copy";
 import type { AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
@@ -125,7 +125,6 @@ import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers, type ShutdownState } from "./bootstrap/shutdown";
 import { stripWinLongPrefix } from "./path-utils";
-import { createTaskbarBadgeRefresher } from "./taskbar-badge";
 import { describeError, isHostUnavailable } from "./main-error-utils";
 import { PluginScopeCache } from "./plugin-scope-cache";
 
@@ -265,6 +264,7 @@ const {
 } = workPanelRuntime;
 
 const desktopServices = createDesktopServices({
+  prepareNotificationSound: () => notificationSound.prepare(),
   getLogger: () => logger,
   getMainWindow: () => state.mainWindow,
 });
@@ -529,20 +529,15 @@ function setCurrentWorkspacePath(path: string | null): void {
   }
 }
 
-const refreshTaskbarBadge = createTaskbarBadgeRefresher({
+const notificationSound = createNotificationSoundRuntime({
+  dataDir, getHost: () => state.host, getWindow: () => state.mainWindow, getLocale: () => state.updaterLocale,
+});
+const { nativeNotifications, refreshTaskbarBadge } = createDesktopNotifications({
   getWindow: () => state.mainWindow,
   getHost: () => state.host,
-});
-
-const nativeNotifications = createNativeNotificationDelivery({
-  supported: () => SystemNotification.isSupported(),
-  allowed: notice => shouldShowNativeNotification({
-    ...notice,
-    viewingSessionId: state.notificationViewingSessionId,
-    windowVisible: !!state.mainWindow && !state.mainWindow.isDestroyed() && state.mainWindow.isVisible(),
-    windowFocused: !!state.mainWindow && !state.mainWindow.isDestroyed() && state.mainWindow.isFocused(),
-  }),
-  create: options => new SystemNotification(options),
+  prepareSound: notificationSound.prepare,
+  getViewingSessionId: () => state.notificationViewingSessionId,
+  onBadgeError: reason => logger.app("diagnostics", "warn", "taskbar.badge.failed", { data: { reason } }),
   activate: async ({ id, sessionId }) => {
     await ensureWindow();
     const window = state.mainWindow;
@@ -553,15 +548,15 @@ const nativeNotifications = createNativeNotificationDelivery({
     window.focus();
     sendToRenderer(IPC.event.notificationActivated, { id, sessionId });
   },
-  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event === "notification.activation-failed" ? "warn" : "info", event, { data }),
+  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event.endsWith("failed") ? "warn" : "info", event, { data }),
 });
 
 /** Deliver native outcomes independently before forwarding UI events. */
 function sendToRenderer(channel: string, payload: unknown) {
   if (channel === IPC.event.notificationChanged) {
-    void refreshTaskbarBadge();
     const notification = (payload as { notification?: AppNotification })?.notification;
     if (notification) {
+      void refreshTaskbarBadge.observe(notification);
       const notice = taskNotificationNotice(notification, state.updaterLocale);
       if (notice) void nativeNotifications.show(notice);
     }
@@ -1020,9 +1015,15 @@ function registerIpc() {
     getRelayRemote: () => state.relayRemote,
     getBackendRouter: () => startupState.backendRouter,
     showNativeNotification: nativeNotifications.show,
+    chooseNotificationSound: notificationSound.choose,
+    previewNotificationSound: notificationSound.preview,
+    applyNotificationSound: notificationSound.applySettings,
+    stopNotificationSoundPreview: notificationSound.stopPreview,
+    dismissNativeInteractiveNotification: nativeNotifications.dismissInteractive,
     getNotificationViewingSessionId: () => state.notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
       state.notificationViewingSessionId = sessionId;
+      nativeNotifications.dismissViewedInteractive();
     },
     getPluginLauncherWindow: () => state.pluginLauncherWindow,
     togglePluginLauncher,

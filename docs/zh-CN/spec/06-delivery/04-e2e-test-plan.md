@@ -16,6 +16,51 @@
 - 服务测试覆盖共享控制器/构建器、真实子任务/运行时、Task 快照跨重启、sidecar 反向 RPC；
   打包验收另用构建产物和隔离的本地 provider fixture。
 
+### E2E-EXEC-read-orchestration：通过 exec 进行有界并行读取
+
+- **前置条件**：隔离的根 Agent 会话、测试提供方和 Host 代理、重新打包的
+  sidecar／worker／WASM，以及可控的读取同步点。
+- **步骤**：请求三个独立搜索。通过 `Promise.all` 发起一次真实的 exec 调用，
+  等三个 Host 代理调用全部启动后再放行，并完成助手回复。在 Responses 和
+  Chat Completions 两种接口、Safe 和 Fast 两种配置下重复运行时测试。覆盖读取被拒、
+  扩展钩子、工具不可用、取消排队、未等待的调用、CPU 超时、输出过量及单次调用和并发上限。
+  验证单次读取也走 exec，直接读取和搜索的工具定义不会随提示出现，`ToolSearch` 也不能激活它们。
+  在真实的隔离 Host 中，用一张审批卡批准或拒绝三个项目外读取，取消待审批批次，再发起新调用重试。
+  在完全访问模式下连续执行两次。展开脚本行，查看和复制源代码、输出及内部调用，再收起并重新展开。
+- **预期**：三个读取的执行时间重叠，汇总为一个 exec 结果，保留各调用的结果和时间，随后返回最终回复。
+  继续使用原生校验、指令和权限流程。虚拟机不能写文件、执行命令或访问 Host API。
+  Stop 等待清理完成，脚本失败显示为工具错误。独立包可在仓库之外、没有 `node_modules` 时运行。
+  非 Agent、协调器和委派执行的工具授权保持不变。项目内读取免审批；项目外读取共用一次仅本脚本有效的决定，
+  拒绝对本脚本内的调用同样生效。取消会撤销授权，下一次脚本重新询问。完全访问模式跨脚本免审批。
+  审批卡说明授权期限，不提供会话级授权。脚本详情保留结果、参数和时间，查看或复制详情不会触发工具执行。
+- **关联规格**：`03-runtime/03-tools-and-permissions.md` §2.2；`03-runtime/02-agent-runtime.md` §5b.1。
+- **验收**：C（对话）、E（工具和权限）、安全、质量。
+- **里程碑**：MVP 之后。
+- **状态**：`src/exec/*.test.ts` 覆盖运行时和提供方，`node scripts/e2e-exec.mjs` 覆盖离线独立进程和打包。
+  `rpc/exec_read_tests.rs` 覆盖 Host 权限集成，`test/exec-tool-row-browser.test.mjs` 覆盖会话界面和审批交互。
+  真实模型选用工具和打包后的 Electron 界面另行验证。
+
+### E2E-CHAT-completed-guidance-density
+
+- **Preconditions:** Isolated ordinary desktop transcript fixture; a user request,
+  intermediate work, consecutive steering messages and a final answer. No real
+  provider or user profile.
+- **Steps:** Render the live turn, complete it, focus a guidance action, expand
+  its process, and render it live again. Repeat at a narrow transcript width and
+  with an attachment-only guidance message.
+- **Expected:** Completion preserves message order and right alignment while
+  reducing consecutive guidance bubbles to an 8px gap while collapsed. The
+  timestamp, copy, edit and delete actions sit to the left of their own bubble,
+  inside the transcript, and appear on that row's hover/focus without shifting
+  messages. Expanded history restores normal spacing and actions below each
+  bubble. Live guidance and top-level prompts keep their prior layout.
+  Attachments stay visible.
+- **Specs:** `04-ux/09-interaction-patterns.md` §4.2.
+- **Acceptance:** C / Quality.
+- **Milestone:** Production maintenance.
+- **Status:** Automated React/Chromium journey in `test:e2e:transcript`
+  (`scripts/e2e/turn-process.tsx`); no `verify:ui:*` or real provider.
+
 ### E2E-SUBAGENT-stop-retirement（UP-11）
 
 - 使用测试自有 provider，从真实运行时与 provider 循环启动父级 Task，将子工具保持在可控的
@@ -5326,6 +5371,8 @@ IPC 请求无法关闭。
 | 验收 | 应用场景 |
 |---|---|
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
+| C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
+| C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |
 | A / C — Unicode stdio 成帧 | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |

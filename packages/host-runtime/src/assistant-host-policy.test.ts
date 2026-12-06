@@ -20,6 +20,16 @@ function fixture() {
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
+  it.each(["tools.exec.begin", "tools.exec.end"])("forwards %s for ordinary sessions and rejects assistant scope escalation", async (method) => {
+    const ordinary = fixture();
+    const params = { sessionId: "ordinary", toolCallId: "script", code: "return 1;", scope: "fixture-scope" };
+    expect((await ordinary.request(method, params, "ordinary")).result.ok).toBe(true);
+    expect(ordinary.call).toHaveBeenCalledWith(method, params);
+    const assistant = fixture();
+    const result = await assistant.request(method, { ...params, sessionId: "assistant" });
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(assistant.call).not.toHaveBeenCalled();
+  });
   it.each(["assistant", "ordinary"])("blocks desktop-only assistant restart from %s reverse RPC", async sessionId => {
     const f = fixture();
     const result = await f.request("session.assistant.restart", { sessionId, requestId: "reset-test", confirmed: true });

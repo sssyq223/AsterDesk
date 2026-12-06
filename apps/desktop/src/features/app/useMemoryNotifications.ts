@@ -7,6 +7,9 @@ import { useAppStore } from "../../stores/app-store";
 export function useMemoryNotifications(): void {
   const { t } = useTranslation();
   const notifications = useAppStore((state) => state.notifications);
+  const activeSessionId = useAppStore((state) => state.activeSessionId);
+  const page = useAppStore((state) => state.page);
+  const selectingSessionId = useAppStore((state) => state.selectingSessionId);
   const announced = useRef(new Set<string>());
   useEffect(() => {
     let active = true;
@@ -20,7 +23,14 @@ export function useMemoryNotifications(): void {
       finally { loading = false; if (active && queued) { queued = false; void refresh(); } }
     };
     const acknowledgeVisible = () => {
-      void useAppStore.getState().acknowledgeVisibleAssistantReports().catch(() => undefined);
+      if (!active) return;
+      const state = useAppStore.getState();
+      void Promise.all([
+        state.acknowledgeVisibleSessionNotifications(),
+        state.acknowledgeVisibleAssistantReports(),
+      ]).catch(() => {
+        console.warn("Visible notification acknowledgement failed");
+      });
     };
     const onFocus = () => {
       acknowledgeVisible();
@@ -39,7 +49,7 @@ export function useMemoryNotifications(): void {
         if (result && typeof result === "object" && "status" in result && result.status === "pending_confirmation") void refresh();
       } catch { /* The periodic reconciliation also covers legacy envelopes. */ }
     });
-    void refresh();
+    void refresh().then(acknowledgeVisible);
     const timer = window.setInterval(onFocus, 30000);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -51,6 +61,11 @@ export function useMemoryNotifications(): void {
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
+  useEffect(() => {
+    void useAppStore.getState().acknowledgeVisibleSessionNotifications().catch(() => {
+      console.warn("Visible notification acknowledgement failed");
+    });
+  }, [notifications, activeSessionId, page, selectingSessionId]);
   useEffect(() => {
     const fresh = notifications.filter((item) => item.kind === "memory.pending" && !item.readAt && !announced.current.has(item.id));
     if (!fresh.length) return;

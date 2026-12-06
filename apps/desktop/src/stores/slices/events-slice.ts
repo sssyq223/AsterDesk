@@ -52,7 +52,7 @@ export type EventsSliceDependencies = StoreAccess & {
   notifyInteractivePrompt: (
     sessionId: string,
     kind: "ask" | "permission" | "plan",
-    payload?: { question?: string; toolName?: string },
+    payload?: { question?: string; toolName?: string; requestId?: string },
   ) => void;
   triggerAutoTitleSummarization: (sessionId: string) => Promise<void>;
   flushPendingSessionConfiguration: (sessionId: string) => Promise<void>;
@@ -607,7 +607,9 @@ export function createEventsSlice({
             );
           }
           void get().restorePendingPlan(envelope.sessionId);
-          notifyInteractivePrompt(envelope.sessionId, "plan");
+          notifyInteractivePrompt(envelope.sessionId, "plan", {
+            requestId: event.proposalId ?? checkpoint?.id,
+          });
         }
         if (event.state !== "awaiting_approval") {
           void get().refreshQueuedPrompts(envelope.sessionId);
@@ -659,6 +661,7 @@ export function createEventsSlice({
             }),
           }));
           notifyInteractivePrompt(envelope.sessionId, "permission", {
+            requestId: event.request.requestId,
             toolName: event.request.toolName,
           });
         } else if (event.type === "asktool_request") {
@@ -666,6 +669,7 @@ export function createEventsSlice({
             pendingAsks: enqueueAsk(state.pendingAsks, event.request),
           }));
           notifyInteractivePrompt(envelope.sessionId, "ask", {
+            requestId: event.request.requestId,
             question: event.request.questions?.[0]?.question,
           });
         } else if (event.type === "agent_end") {
@@ -876,6 +880,7 @@ export function createEventsSlice({
             }),
           }));
           notifyInteractivePrompt(envelope.sessionId, "permission", {
+            requestId: event.request.requestId,
             toolName: event.request.toolName,
           });
           break;
@@ -884,6 +889,7 @@ export function createEventsSlice({
             pendingAsks: enqueueAsk(state.pendingAsks, event.request),
           }));
           notifyInteractivePrompt(envelope.sessionId, "ask", {
+            requestId: event.request.requestId,
             question: event.request.questions?.[0]?.question,
           });
           break;

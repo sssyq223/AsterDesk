@@ -389,6 +389,10 @@ function mutationTerminationAdvice(
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
 import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
+import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
+import { EXEC_GUIDANCE } from "./exec/tool.js";
+import { ExecPermissions } from "./exec/permissions.js";
+import { createSessionExecTool } from "./exec/session.js";
 /** Stands in for a persisted tool row that never recorded a result. */
 const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
 
@@ -869,6 +873,7 @@ const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
 const PATH_MUTATING_TOOLS = new Set(["Write", "Edit", "PatchEdit"]);
 const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", ASK_TOOL_NAME]);
 const AGENT_CORE_TOOL_NAMES = new Set([
+  EXEC_TOOL_NAME,
   "Read",
   "ReadContext",
   "Write",
@@ -2150,14 +2155,14 @@ export class DesktopAgentRuntime {
     );
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const nativeToolCallGuidance =
-      "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. To run several tools at once, emit several real tool calls in one assistant message.";
+      "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. When exec is available, all file reads and searches run inside exec as tools.Read, tools.ReadContext, tools.Glob or tools.Grep; independent calls use Promise.all or Promise.allSettled. Other tools retain their native interfaces.";
     const defaultSystemPrompt = this.assistantCoordinator
       ? [ASSISTANT_COORDINATOR_PROMPT, nativeToolCallGuidance].join("\n\n")
       : [
           DEFAULT_RUNTIME_SYSTEM_PROMPT,
           // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
           "Collaboration: answer in the user's language. At the start of a new user task, briefly state the goal once. Do not repeat the opening after tool results or internal continuation. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
-          "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
+          EXEC_GUIDANCE,
           "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
           behaviorPrompt(this.behaviorMode),
           ...(this.behaviorMode === "fast"
@@ -3559,6 +3564,7 @@ export class DesktopAgentRuntime {
               toolCallId,
               toolName: hostToolName,
               args: hostParams,
+              ...(this.execPermissions?.scope(toolCallId) ? { execScope: this.execPermissions.scope(toolCallId) } : {}),
               mode: this.mode,
               ...(isShellStart || isBash
                 ? {
@@ -4176,10 +4182,24 @@ export class DesktopAgentRuntime {
         executionMode: executionModeForTool(tool.name),
       });
     }
+    if (this.mode === "agent" && !this.assistantCoordinator) {
+      this.toolCatalog = catalog;
+      const execTool = createSessionExecTool({
+        permissions: this.execPermissions ??= new ExecPermissions(this.host, this.sessionId),
+        tools: () => [...this.toolCatalog.values()].filter((tool) => EXEC_READ_TOOL_NAMES.has(tool.name)),
+        context: () => ({ systemPrompt: this.agent.state.systemPrompt, messages: this.agent.state.messages, tools: this.activeTools() }),
+        model: () => this.model,
+        allowed: () => this.mode === "agent" && !this.assistantCoordinator && !this.disposed && !this.runCancelled,
+        before: (context) => this.beforeToolCall(context),
+        after: (context) => this.afterToolCall(context),
+        onFailure: (callId) => { this.failedHostToolCalls.add(callId); },
+      });
+      catalog.set(EXEC_TOOL_NAME, execTool);
+    }
     this.toolCatalog = catalog;
     this.deferredToolNames = new Set(
       [...this.toolCatalog.keys()].filter(
-        (name) => !this.isCoreTool(name) && name !== TOOL_SEARCH_NAME,
+        (name) => !this.execOwnsReadTool(name) && !this.isCoreTool(name) && name !== TOOL_SEARCH_NAME,
       ),
     );
     for (const name of this.activeDeferredToolNames) {
@@ -4257,13 +4277,19 @@ export class DesktopAgentRuntime {
     );
   }
 
+  private execPermissions?: ExecPermissions;
+
+  private execOwnsReadTool(name: string): boolean {
+    return this.mode === "agent" && !this.assistantCoordinator && EXEC_READ_TOOL_NAMES.has(name);
+  }
+
   private activeTools(): AgentTool[] {
     return [...this.toolCatalog.entries()]
       .filter(
-        ([name]) =>
+        ([name]) => !this.execOwnsReadTool(name) && (
           this.isCoreTool(name) ||
           name === TOOL_SEARCH_NAME ||
-          this.activeDeferredToolNames.has(name),
+          this.activeDeferredToolNames.has(name)),
       )
       .map(([, tool]) => tool);
   }

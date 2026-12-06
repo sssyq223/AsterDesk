@@ -223,10 +223,10 @@ function Interaction({ item, queued, busy, connected, workspace, resolve, onErro
   onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />;
  const plan = request.kind === 'plan' || request.kind === 'goal';
  const allowed = request.allowedDecisions || [];
- const decisions = plan ? ['reject','approve'] : ['deny','allow-session','allow-once'].filter(d => allowed.includes(d));
+ const decisions = plan ? ['reject','approve'] : ['deny','allow-session','allow-once'].filter(d => allowed.includes(d) && !(request.toolName === 'exec' && d === 'allow-session'));
  const decisionLabels: Record<string,string> = {reject:'拒绝',approve:'批准执行',deny:'拒绝','allow-session':'允许本次对话','allow-once':'允许一次'};
  const risk = request.risk === 'low' || request.risk === 'medium' ? request.risk : 'high';
- return <PermissionCardView permission={request} risk={risk} queued={queued} workspace={workspace} t={(key, vars) => key === 'permission.title' && plan ? request.kind === 'goal' ? '批准目标执行' : '批准执行计划' : translate(key, vars)}
+ return <PermissionCardView permission={request.toolName === 'exec' ? {...request, reason:'允许此脚本在结束前读取项目外路径。下一次脚本仍需审批，完全访问模式除外。'} : request} risk={risk} queued={queued} workspace={workspace} t={(key, vars) => key === 'permission.title' && plan ? request.kind === 'goal' ? '批准目标执行' : '批准执行计划' : translate(key, vars)}
   prompt={[request.title,request.summary || request.question,request.toolName ? `允许 ${request.toolName} 运行吗？` : '',request.artifact?.relativePath ? `文件：${request.artifact.relativePath}` : ''].filter(Boolean).join('\n')}
   details={<>{request.argsPreview !== undefined ? <pre>{typeof request.argsPreview === 'string' ? request.argsPreview : JSON.stringify(request.argsPreview,null,2)}</pre> : null}{plan ? <div className="approval-modes">{(request.allowedPermissionModes || ['ask']).map(value => <label key={value}><input type="radio" name={'mode-' + request.id} value={value} checked={value === mode} disabled={disabled} onChange={() => setMode(value)} />{{ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'}[value] || value}</label>)}</div> : null}</>}
   countdown={!connected ? '连接已断开' : expired ? '已过期' : Number.isFinite(expiry) ? `剩余 ${Math.ceil((expiry - now) / 1000)} 秒` : '等待处理'}

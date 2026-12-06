@@ -180,6 +180,13 @@ host-confirmed transition.
 
 ### 5b.1 Behavior profile
 
+Root Agent Safe and Fast sessions expose reads and searches exclusively through
+`exec`, including single operations. Independent reads/searches use one script
+with `Promise.all` or `Promise.allSettled`. Native read implementations remain
+internal and ToolSearch cannot activate direct read/search entries.
+This does not change delegate grants, path validation, write/command ordering,
+or Plan/Goal negotiation. See [tools §2.2](03-tools-and-permissions.md#22-read-only-javascript-orchestration).
+
 Ordinary parent runtimes in both profiles briefly state the goal once at the
 start of a new user task. Tool results and internal continuation do not require
 another opening, and the opening does not require a next-action sentence.
@@ -1357,9 +1364,10 @@ registered schema into every provider request. Each new user prompt starts with
 the mode's core set plus any deferred tools that can be restored from successful
 activation evidence still present in the effective session context:
 
-- Agent file/shell core: `Read`, `Glob`, `Grep`, `Bash`, and `Write`, plus
-  `Edit` in Safe mode or `ReadContext`/`PatchEdit` in Fast mode; file searches
-  are available directly on the first and subsequent user prompts
+- Root Agent file/shell core: `exec`, `Bash`, and `Write`, plus `Edit` in Safe
+  mode or `PatchEdit` in Fast mode. Reads/searches (including Fast ReadContext)
+  are callable inside exec on the first and subsequent prompts. Delegates retain
+  their native tool surface.
 - Agent: `Skill` whenever the skill catalog is non-empty (D404, ADR 0230) — the
   `# Skills` section and a user-typed `/skill-id` both ask the model to call
   it, and a tool that is missing from the schema cannot be called at all

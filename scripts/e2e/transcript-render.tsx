@@ -565,21 +565,31 @@ globalThis.toolRunLayoutProbe = async () => {
           });
           flushSync(() => root.render(
             <I18nextProvider i18n={i18n}>
-              <div key={`${width}-${mode}-${toolStatus}`} className="message-row assistant">
-                <div className="message-col">
-                  {mode === "direct" ? <ToolRow message={tool} /> : mode === "embedded" ? (
-                    <div className="turn-process open"><div className="turn-process-body">
-                      <ActivityGroup items={[{ kind: "tool", message: tool }]} isActive embedded />
-                    </div></div>
-                  ) : <ActivityGroup items={[{ kind: "tool", message: tool }]} isActive />}
+              {/* Production transcript rails contain the disclosure hover overhang. */}
+              <div className="thread-content">
+                <div key={`${width}-${mode}-${toolStatus}`} className="message-row assistant">
+                  <div className="message-col">
+                    {mode === "direct" ? <ToolRow message={tool} /> : mode === "embedded" ? (
+                      <div className="turn-process open"><div className="turn-process-body">
+                        <ActivityGroup items={[{ kind: "tool", message: tool }]} isActive embedded />
+                      </div></div>
+                    ) : <ActivityGroup items={[{ kind: "tool", message: tool }]} isActive />}
+                  </div>
                 </div>
-              </div>
-              <div className="transcript-runtime-status">
-                <RunActivityIndicator activity={{ phase: "waiting-subagents", since: Date.now(),
-                  subagentCount: 1, agents: [{ delegationId: "waiting", name: command, lastToolName: "Bash" }] } as AgentActivity} />
+                <div className="transcript-runtime-status">
+                  <RunActivityIndicator activity={{ phase: "waiting-subagents", since: Date.now(),
+                    subagentCount: 1, agents: [{ delegationId: "waiting", name: command, lastToolName: "Bash" }] } as AgentActivity} />
+                </div>
               </div>
             </I18nextProvider>,
           ));
+          if (mode !== "direct") {
+            assert(get(".tool-activity-header").getAttribute("aria-expanded") === "false",
+              "activity details must start collapsed");
+            assert(!host.querySelector(".tool-row-summary"),
+              "collapsed activity must not mount tool details before first expansion");
+            click(".tool-activity-header");
+          }
           const summary = get(".tool-row-summary");
           const column = get(".message-col").getBoundingClientRect();
           const head = get(".tool-row-head").getBoundingClientRect();
@@ -587,27 +597,33 @@ globalThis.toolRunLayoutProbe = async () => {
           assert(summary.scrollWidth > summary.clientWidth, "long command is not constrained");
           assert(getComputedStyle(summary).textOverflow === "ellipsis", "summary lacks ellipsis");
           assert(head.right <= column.right + 4.5, "run head exceeds prose width");
-          for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-head-copy", ".tool-row-caret"]) {
+          for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-caret"]) {
             const box = get(selector).getBoundingClientRect();
             assert(box.width > 0 && box.left >= head.left && box.right <= head.right, `${selector} squeezed off row`);
           }
-          assert(host.scrollWidth <= width + 4, "transcript overflows its viewport");
-          click(".tool-row-head-copy");
-          assert(copied === command, "head copy truncated the command");
+          assert(host.scrollWidth <= width + 4,
+            `${width}/${mode}/${toolStatus}: transcript overflows its viewport (${host.scrollWidth}px)`);
+          assert(get(".tool-row-header").getAttribute("aria-expanded") === "false",
+            "command details must start collapsed");
           copied = "";
           click(".tool-row-header");
           assert(get(".tool-row-body .tool-row-content").textContent === command, "details lost whitespace or command suffix");
           click(".tool-row-body .tool-row-copy");
           assert(copied === command, "detail copy truncated the command");
-          assert(host.scrollWidth <= width + 4, "expanded command overflows viewport");
+          assert(get(".tool-row-header").getAttribute("aria-expanded") === "true",
+            "copying command details must not toggle the disclosure");
+          assert(host.scrollWidth <= width + 4,
+            `${width}/${mode}/${toolStatus}: expanded command overflows viewport (${host.scrollWidth}px)`);
           const status = get(".run-activity-indicator .working-indicator-label");
           assert(status.scrollWidth > status.clientWidth, "runtime status is not constrained");
           assert(getComputedStyle(status).textOverflow === "ellipsis", "runtime status lacks ellipsis");
           if (mode === "group") {
             click(".tool-activity-header");
-            const preview = get(".tool-activity-preview");
-            assert(preview.getBoundingClientRect().right <= column.right + 0.5, "activity preview exceeds prose width");
-            assert(getComputedStyle(preview).textOverflow === "ellipsis", "activity preview lacks ellipsis");
+            assert(get(".tool-activity-header").getAttribute("aria-expanded") === "false",
+              "activity details must collapse after inspection");
+            const label = get(".tool-activity-label");
+            assert(label.getBoundingClientRect().right <= column.right + 0.5, "activity label exceeds prose width");
+            assert(getComputedStyle(label).textOverflow === "ellipsis", "activity label lacks ellipsis");
           }
           snapshots.push({ width, mode, toolStatus, summaryWidth: summary.clientWidth });
         }

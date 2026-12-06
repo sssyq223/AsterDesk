@@ -71,6 +71,18 @@ export type ToolMatchGroup = {
 };
 export type ToolFieldRow = { label: string; value: string };
 
+export type ExecCallDisplay = {
+  id: string;
+  name: string;
+  status: "running" | "ok" | "error" | "cancelled";
+  arguments?: unknown;
+  argumentsChars?: number;
+  durationMs?: number;
+  startedAt?: string;
+  completedAt?: string;
+  error?: string;
+};
+
 type BlockBase = {
   role: ToolBlockRole;
   /** Raw key for generic payload entries; overrides the role heading. */
@@ -78,6 +90,7 @@ type BlockBase = {
 };
 
 export type ToolBlock =
+  | (BlockBase & { kind: "exec-calls"; calls: ExecCallDisplay[]; hidden: number })
   | (BlockBase & {
       kind: "code";
       text: string;
@@ -600,6 +613,31 @@ function resultBlocks(
   }
 
   switch (action) {
+    case "script": {
+      const source = stringAt(args, "code");
+      if (source !== null && !options.hideSummaryArg) blocks.push(codeBlock("input", source, "javascript"));
+      const envelope = asRecord(message.toolResult);
+      const output = envelope ? envelopeText(envelope) : typeof message.toolResult === "string" ? message.toolResult : message.content;
+      if (output) blocks.push(codeBlock("output", output));
+      if (Array.isArray(details?.calls)) {
+        const calls: ExecCallDisplay[] = details.calls.slice(0, 32).flatMap((value) => {
+          const call = asRecord(value);
+          if (!call || typeof call.name !== "string" || typeof call.id !== "string" ||
+              !["running", "ok", "error", "cancelled"].includes(String(call.status))) return [];
+          return [{ id: call.id, name: call.name, status: call.status as ExecCallDisplay["status"],
+            ...(call.arguments !== undefined ? { arguments: call.arguments } : {}),
+            ...(typeof call.argumentsChars === "number" ? { argumentsChars: call.argumentsChars } : {}),
+            ...(typeof call.durationMs === "number" && Number.isFinite(call.durationMs) ? { durationMs: call.durationMs } : {}),
+            ...(typeof call.startedAt === "string" ? { startedAt: call.startedAt } : {}),
+            ...(typeof call.completedAt === "string" ? { completedAt: call.completedAt } : {}),
+            ...(typeof call.error === "string" ? { error: call.error } : {}),
+          }];
+        });
+        if (calls.length) blocks.push({ kind: "exec-calls", role: "details", calls, hidden: Math.max(0, details.calls.length - 32) });
+      }
+      mapped = true;
+      break;
+    }
     case "read": {
       const content = stringAt(details, "content");
       if (content !== null) {
@@ -759,7 +797,7 @@ export function buildToolPresentation(
   // body must not print it back as an argument the moment a command prints
   // nothing (D226).
   const headHasCommand =
-    action === "run" &&
+    (action === "run" || action === "script") &&
     options.hideSummaryArg === true &&
     getToolSummaryKey(message.toolName, args) !== null;
   const wantArgs =

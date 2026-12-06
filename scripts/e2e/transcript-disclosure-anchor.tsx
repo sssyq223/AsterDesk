@@ -69,10 +69,14 @@ function geometry(scroller: HTMLElement, title: HTMLElement): Geometry {
   };
 }
 
-/** Two ticks: one for the observer-driven layout, one for the follow frame. */
+/** Wait for the rendered layout, real disclosure motion and follow frame. */
 async function settle() {
   for (let tick = 0; tick < 3; tick += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+  for (let tick = 0; tick < 2; tick += 1) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
 }
 
@@ -178,6 +182,9 @@ globalThis.transcriptDisclosureProbe = async () => {
       root.render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>),
     );
     roots.push(root);
+    // Chromium can suspend compositor animations for offscreen fixtures even
+    // with background throttling disabled. Exercise the visible reader path.
+    container.scrollIntoView({ block: "start" });
     return container;
   };
 
@@ -280,7 +287,10 @@ globalThis.transcriptDisclosureProbe = async () => {
     processTitle.click();
     await settle();
     const processExpanded = geometry(processScroller, processTitle);
-    assert(processExpanded.scrollHeight > processBefore.scrollHeight + 100, "process did not expand");
+    assert(processExpanded.scrollHeight > processBefore.scrollHeight + 100,
+      `process did not expand: ${JSON.stringify({ processBefore, processExpanded,
+        expanded: processTitle.getAttribute("aria-expanded"),
+        animations: document.getAnimations().map(animation => ({ state: animation.playState, time: animation.currentTime })) })}`);
     assert(Math.abs(processExpanded.titleTop - processBefore.titleTop) < 2, "process expansion moved its title");
     processTitle.click();
     await settle();

@@ -14,6 +14,9 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 mod admission;
 #[cfg(test)]
 mod admission_tests;
+#[cfg(test)]
+mod exec_read_tests;
+mod exec_reads;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
@@ -4400,6 +4403,9 @@ async fn handle_request(
         )),
 
         "tools.list" => Ok(json!({ "tools": tools::builtin_tool_defs() })),
+        "tools.exec.begin" | "tools.exec.end" => {
+            exec_reads::scope_request(&state, method, &params).await
+        }
         "tools.execute" => {
             let call_started = std::time::Instant::now();
             let mut p: ToolsExecuteParams = serde_json::from_value(params.clone())
@@ -4527,6 +4533,32 @@ async fn handle_request(
                     .ok_or_else(|| rpc_err(1007, "session not found", "SESSION_NOT_FOUND"))?
             };
 
+            let exec_scope = exec_reads::resolve_scope(&state, &p, &durable_mode).await?;
+            // Serialize only external approval within this invocation; native reads
+            // regain concurrency immediately after its shared decision is known.
+            let external = if exec_scope.is_some() {
+                let st = state.lock().await;
+                session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
+                let ws = resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?;
+                let scratch = scratch::session_dir(&st.data_dir, &p.session_id);
+                requires_external_path_permission(
+                    ws.as_deref(),
+                    scratch.as_deref(),
+                    &p.tool_name,
+                    &p.args,
+                )
+            } else {
+                false
+            };
+            let mut exec_decision = if external {
+                match &exec_scope {
+                    Some(scope) => Some(scope.decision.lock().await),
+                    None => None,
+                }
+            } else {
+                None
+            };
+
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
             let cancellation_receiver = if shell_start {
@@ -4634,6 +4666,14 @@ async fn handle_request(
                                 plan_safe_actions: p.plan_safe_actions.as_deref(),
                             },
                         );
+                    if external_path_permission && auto.is_none() {
+                        if let Some(decision) = exec_decision.as_deref().copied().flatten() {
+                            auto = Some(if decision { PermissionDecision::AllowOnce } else { PermissionDecision::Deny });
+                        }
+                    }
+                    if exec_scope.as_ref().is_some_and(|scope| !scope.active()) {
+                        auto = Some(PermissionDecision::Deny);
+                    }
                     // Write/Edit targeting the session scratch dir never touch
                     // the user's project — skip the prompt (D114). The lexical
                     // pre-check only decides prompting; execution still goes
@@ -4683,10 +4723,10 @@ async fn handle_request(
                         let (req, rx) = st.permissions.create_request_with_risk_and_shell(
                             crate::permissions::PermissionRequestParams {
                                 session_id: &p.session_id,
-                                tool_call_id: &p.tool_call_id,
-                                tool_name: &p.tool_name,
-                                args_preview: p.args.clone(),
-                                reason,
+                                tool_call_id: exec_scope.as_ref().map_or(p.tool_call_id.as_str(), |s| s.call.as_str()),
+                                tool_name: if exec_scope.is_some() { "exec" } else { &p.tool_name },
+                                args_preview: exec_scope.as_ref().map_or_else(|| p.args.clone(), |s| json!({"code":s.code,"firstExternalRead":{"toolName":p.tool_name,"args":p.args}})),
+                                reason: if exec_scope.is_some() { "Allows all read-only external-path accesses by this exec script until it ends" } else { reason },
                                 declared_risk: p.declared_risk.as_deref(),
                                 command_shell_id: command_shell_id.as_deref(),
                             },
@@ -4776,6 +4816,12 @@ async fn handle_request(
                 // Everything up to here is approval: the auto-decision path costs
                 // microseconds, the prompt path costs however long the user took.
                 let permission_wait_ms = call_started.elapsed().as_millis() as u64;
+                let final_decision = if exec_scope.as_ref().is_some_and(|scope| !scope.active()) {
+                    PermissionDecision::Deny
+                } else { final_decision };
+                if let Some(mut decision) = exec_decision.take() {
+                    *decision = Some(!matches!(final_decision, PermissionDecision::Deny));
+                }
 
                 if matches!(final_decision, PermissionDecision::Deny) {
                     let _ = cancel_pending_permission(&state, &p).await;
@@ -4834,7 +4880,7 @@ async fn handle_request(
                     return Ok(denied_result);
                 }
 
-                if matches!(final_decision, PermissionDecision::AllowSession) {
+                if exec_scope.is_none() && matches!(final_decision, PermissionDecision::AllowSession) {
                     let mut st = state.lock().await;
                     st.session_grants
                         .entry(p.session_id.clone())

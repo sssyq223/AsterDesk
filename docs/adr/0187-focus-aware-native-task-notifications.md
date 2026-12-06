@@ -37,11 +37,57 @@ The runtime's existing focus-independent durable insertion policy is unchanged.
 Host deduplication and private-assistant report eligibility remain authoritative.
 Plugin-native notifications remain on their separate permission-gated path.
 
-Windows notifications use the same icon resource as the application window and
-request the system notification sound (`silent: false`). Production startup
+Windows notification shortcuts use the application window ICO, while notification
+header identity uses a dedicated PNG derived from the same canonical logo. Requests
+enable the system notification sound (`silent: false`) by default. The optional
+profile-local sound preference can silence native audio or use a Main-owned
+custom player; see [notification sound preferences](notification-sound-preferences.md).
+Production startup
 repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
 development and isolated profiles do not modify the user's shortcuts. Windows
-notification, volume, and Do Not Disturb settings remain authoritative.
+notification settings remain authoritative for native delivery. System mode
+honors OS notification sounds and Do Not Disturb. Custom audio is ordinary
+application playback, independent of notification-sound/Do Not Disturb policy,
+and remains subject to system/application output volume and device mute.
+
+Presentation amendment (2026-12-06): task and interactive Windows banners use
+header-only application branding, with no additional body image. The platform
+owns the header icon dimensions. Completed titles use the conversation name
+alone; localized body text supplies status and the next action. Audio follows
+Settings > Notifications; Follow system retains the OS sound policy. Windows unread overlays
+use pre-rendered PNG cells because Electron nativeImage rejects SVG.
+
+Read acknowledgement amendment (2026-12-06): returning focus or visibility to
+a loaded current conversation acknowledges its ordinary terminal notifications
+through the existing durable mark-read path. Selecting a chat or receiving a
+result in that focused view also reconciles read state. Other sessions, pending
+transcript loads and pending memories remain unread. Overlapping focus and
+visibility acknowledgements coalesce per record, and a session/focus change
+stops subsequent reads. Assistant reports retain their explicit navigation
+snapshot and existing focus acknowledgement path. Native delivery eligibility,
+durable insertion and activation policy are unchanged.
+
+Attention lifecycle amendment (2026-12-06): the Windows taskbar counts new
+background unread announcements until the user returns to the visible focused
+application, independently of durable inbox read state. Historical totals do not
+repopulate attention after refresh or restart. Main retains interactive native
+handles by request/proposal ID and dismisses the exact handle after a successful
+answer, or when its conversation becomes visible and focused. Failed answers
+and stale Host replies do not dismiss requests. Existing IPC and approval
+contracts are preserved. This separates application attention from durable inbox
+state and avoids clearing unread work in other conversations.
+
+Header resource amendment (2026-12-06): shortcut ICO extraction produced a much
+smaller visible header mark than the packaged reference notification. Register a
+tightly framed 256px PNG through Win32 `AppUserModelId` display metadata, following
+Microsoft’s notification identity pattern. Cache the PNG by content hash under
+the profile to outlive portable extraction; update only owned `DisplayName` and
+`IconUri` values, preserving activation metadata. Registration precedes delivery,
+fails back to shortcut branding with diagnostics, and is skipped for development
+and isolated profiles. Keep window/taskbar icons, notification body templates,
+activation, request identity, read semantics and audio unchanged. The OS remains
+authoritative for the final rendered size; actual banner acceptance is separate
+from resource/registry verification.
 
 ## Consequences
 

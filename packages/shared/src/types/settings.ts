@@ -2,6 +2,7 @@
 import type { CommandShellId } from "../command-shells.js";
 import type { KeybindingOverrides } from "../keyboard-shortcuts.js";
 import type { NetworkProxySettings } from "../network-proxy.js";
+import type { NotificationSound } from "../notification-sound.js";
 import type { ContextCompactionSettings } from "./sessions.js";
 import type { Mode } from "./common.js";
 import type { GlobalPermissionMode } from "./permissions.js";
@@ -25,6 +26,8 @@ export type AgentBehaviorMode = "safe" | "fast";
 export type CloseBehavior = "ask" | "tray" | "quit";
 
 export type AppSettings = {
+  /** Absent preserves the system notification sound. Custom assets are profile-local. */
+  notificationSound?: NotificationSound;
   /** Local-profile assistant style/background; empty uses the built-in role. */
   assistantPersona?: string;
   /** User-defined notification display name; empty uses the localized personal-assistant label. */

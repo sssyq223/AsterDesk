@@ -30,6 +30,7 @@ function installPayloadTransport(models: { streamSimple: NonNullable<Agent["stre
 
 function fixture(failure = false) {
   const call = vi.fn(async (method: string, _params: unknown, _timeoutMs?: number) => {
+    if (method === "tools.exec.begin") return { scope: "fixture-scope" };
     if (method === "project.instructions.resolve") {
       if (failure) throw new Error("resolver unavailable");
       return rules;
@@ -241,13 +242,14 @@ describe("instruction visibility before mutations", () => {
     const args = { path: "/external/repo/new.ts", content: "exact source" };
     const contexts: string[] = [];
     call.mockImplementation(async (method, params) => {
+      if (method === "tools.exec.begin") return { scope: "fixture-scope" };
       if (method === "project.instructions.resolve") return (params as { path: string }).path === args.path ? rules : { entries: [] };
       return { ok: true, content: projectInstructionsPrompt(rules) ?? "" };
     });
     internal.models.streamSimple = (_model, context) => {
       contexts.push(JSON.stringify(context));
       const n = contexts.length;
-      if (n === 1) return response([{ type: "toolCall", id: "unrelated", name: "Read", arguments: { path: "/external/quoted.txt" } }], "toolUse");
+      if (n === 1) return response([{ type: "toolCall", id: "unrelated", name: "exec", arguments: { code: 'text(await tools.Read({path:"/external/quoted.txt"}));' } }], "toolUse");
       if (n <= 3) return response([{ type: "toolCall", id: "write-" + n, name: "Write", arguments: args }], "toolUse");
       return response([{ type: "text", text: "done" }], "stop");
     };

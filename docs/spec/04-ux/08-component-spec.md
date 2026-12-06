@@ -393,8 +393,8 @@ combined model × reasoning selection (§11).
 
 - No search field in topbar (deferred)
 - Notification history is the bounded D117 inbox; scheduled reminders,
-  durable permission-request history, and notification preferences remain out
-  of scope. Interactive prompt notifications are native-only and do not enter
+  and durable permission-request history remain out of scope. Sound preferences
+  are available in Settings > Notifications. Interactive prompt notifications are native-only and do not enter
   the inbox.
 
 ---
@@ -1830,6 +1830,12 @@ Single message render — either user (plaintext) or assistant (markdown streami
    image thumbnail resolves and opens the same way. A chip whose reference
    matches nothing opens nothing and reports itself; the OS default application
    is no longer what this click does.
+  In the local Aurora Scenic theme, session references in the composer and
+  transcript use the blue Markdown file-link color with no pill background or
+  chat glyph. The composer retains its existing remove action and canonical
+  Markdown source. Pending image removal stays at the thumbnail's top-right
+  corner, above the theme ribbon, and remains reachable by pointer and keyboard.
+  These appearance overrides apply only while that plugin theme is selected.
   HTTP(S) URLs remain inline text links. Plain clicks — including markdown
   links, autolinked URLs, inline-code URLs, and remote images — follow the
   persisted Link open destination setting (Work panel browser by default, or
@@ -4080,10 +4086,10 @@ Sidebar footer                                        Popover (360px max)
   popover also refreshes the bounded list from host-core. A
   `notification.activated` event from Electron follows the same session
   activation path as a row click.
-- Completion/failure enters the durable inbox unless the main window is
-  visible/focused and the exact finishing session is the current chat. A
-  focused background session still enters the inbox without a native banner;
-  an unfocused current session enters the inbox and receives a native banner.
+- Eligible completion/failure records enter the durable inbox regardless of
+  window focus, including the current chat. Main requests a native banner for
+  each new task outcome independently of renderer visibility; OS policy may
+  suppress its display or sound.
   Clicking the banner restores/shows and focuses the main window before
   emitting `notification.activated` for the matching session.
 - Aborted turns, interactive permission/ask/Plan prompts, scheduled reminders,
@@ -4106,19 +4112,45 @@ Sidebar footer                                        Popover (360px max)
   name, never color alone.
 - Native notification accessibility and activation semantics use the platform
   API; the renderer does not recreate native banners.
-- Native banners use the platform header application icon only. Task,
-  interactive, and plugin notices omit a separate body image so the message
-  receives the full content width; notification sound and activation remain
-  unchanged.
+- Windows task and interactive banners use header-only application branding,
+  without a second image beside the message. The system owns the header icon
+  size, banner typography, spacing and controls. Completed titles contain the conversation
+  name without repeating the response status from the localized body. Plugin
+  banners keep their header-only branding. Windows notification identity uses a
+  dedicated tightly framed PNG from the canonical logo instead of relying on a
+  downscaled shortcut ICO for the header. Window/taskbar artwork is unchanged;
+  the OS still chooses the final display size. The PNG is cached persistently
+  for portable builds and registration is repaired on production startup. Audio
+  follows Settings > Notifications; activation retains the existing native path.
+- Windows taskbar attention numbers use black numerals on a light gray circular
+  raster overlay for `1`–`99` and `99+`. Only newly announced unread records
+  received while unfocused contribute. Returning to the visible focused app
+  clears attention across sessions, including on Settings; historical unread
+  records never repopulate it on refresh or restart. Reading/clearing records
+  also removes their attention. The notification center retains its independent
+  durable unread state. Overlay rendering never changes notification persistence
+  or native banner eligibility.
+- Interactive native banners use the permission/question request ID or plan
+  proposal ID. A successful answer closes only that request and fences late
+  replays; failed answers retain it. Viewing its focused conversation also
+  dismisses the banner, including after navigation without a new focus event.
+- Returning to a visible focused, fully loaded conversation reads its ordinary
+  terminal notifications and clears their taskbar/sidebar unread state without
+  another sidebar click. The same reconciliation follows chat navigation and
+  new inbox results. Other conversations, pending transcript selections and
+  pending memory confirmations stay unread. A failed acknowledgement remains
+  unread and can retry on the next focus/reconciliation. Assistant reports keep
+  their existing explicit-navigation snapshot and focus acknowledgement rules.
 
 ### 20.6 Constraints
 
-- The list contains only `task.completed` and `task.failed` records produced
-  from unseen terminal agent turns. Visible-current results and `aborted` turns
-  are intentionally silent.
+- Terminal inbox records use `task.completed` and `task.failed`, independent
+  of window focus. `aborted` turns do not create task outcomes. The displayed
+  list retains its existing filtering of ordinary successful completions.
 - At most 200 newest rows are retained globally. There is no pagination,
   scheduled notification source, durable permission-notification source,
-  preferences page, notification permission prompt, or cloud sync. Interactive
+  notification permission prompt, or cloud sync. Sound preferences live in the
+  separate Settings > Notifications destination. Interactive
   prompt banners are transient native surfaces outside the inbox.
 
 ---

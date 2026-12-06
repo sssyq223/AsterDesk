@@ -5,7 +5,7 @@ import type { StoreGet } from "../slices/types";
 export type InteractivePromptNotifier = (
   sessionId: string,
   kind: "ask" | "permission" | "plan",
-  payload?: { question?: string; toolName?: string },
+  payload?: { question?: string; toolName?: string; requestId?: string },
 ) => void;
 
 export function createInteractivePromptNotifier(
@@ -31,7 +31,7 @@ export function createInteractivePromptNotifier(
     }
     void api
       .showNativeNotification({
-        id: crypto.randomUUID(),
+        id: payload?.requestId || crypto.randomUUID(),
         sessionId,
         kind: "interactive",
         title,

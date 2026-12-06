@@ -1,4 +1,4 @@
-import { IPC } from "@asterdesk/shared";
+import { IPC, validateNotificationSound } from "@asterdesk/shared";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeConfiguredDataDir } from "../data-paths";
@@ -26,6 +26,7 @@ export type SettingsIpcDependencies = {
   } | null) => void;
   applyDeveloperMode: (settings?: { developerMode?: unknown } | null) => void;
   resolveEffectiveCommandShell: () => Promise<unknown>;
+  applyNotificationSound?: (input: unknown) => void;
 };
 
 /** Register app settings and command-shell channels. */
@@ -43,6 +44,7 @@ export function registerSettingsIpc({
   applyApplicationMenuSettings,
   applyDeveloperMode,
   resolveEffectiveCommandShell,
+  applyNotificationSound,
 }: SettingsIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -101,7 +103,13 @@ export function registerSettingsIpc({
   handle(IPC.invoke.settingsSet, async (settings: unknown) => {
     if (!host) throw new Error("host unavailable");
     const validatedSettings = validateSettingsWrite(settings);
+    if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
+      validatedSettings.notificationSound = validateNotificationSound(validatedSettings.notificationSound);
+    }
     const result = await host.call("settings.set", validatedSettings);
+    if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
+      applyNotificationSound?.(validatedSettings.notificationSound);
+    }
     await applyNetworkProxyFromAppSettings(validatedSettings);
     if (sidecar) {
       try {

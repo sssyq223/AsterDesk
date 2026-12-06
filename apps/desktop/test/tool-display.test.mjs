@@ -12,6 +12,16 @@ import {
   isDelegationStartTool,
 } from "../src/lib/tool-display.ts";
 
+test("exec is a JavaScript script with a full, copyable source summary", () => {
+  const code = 'const values = await Promise.all([tools.Grep({pattern:"TODO"})]);\ntext(values);';
+  assert.equal(getToolAction("exec"), "script");
+  assert.equal(getToolSummaryKey("exec", { code }), "code");
+  assert.equal(getToolSummaryValue("exec", { code }), code);
+  assert.ok(getToolSummary("exec", { code }).includes("Promise.all"));
+  assert.equal(getToolAction("exec_command"), "run");
+  assert.equal(getToolSummaryValue("exec_command", { command: "echo ok" }), "echo ok");
+});
+
 test("Bash task controls have actions without opaque argument summaries", () => {
   for (const action of ["wait", "status", "stop"]) {
     assert.equal(getBashTaskAction("Bash", { action, taskId: "opaque" }), action);

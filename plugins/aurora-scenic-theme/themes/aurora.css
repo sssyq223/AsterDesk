@@ -318,6 +318,44 @@
   background: rgb(255 255 255 / 46%);
 }
 
+/* Session handoffs read like Markdown links against the glass. Keep their
+ * existing title, source mapping and removal control; only the pill paint and
+ * chat glyph disappear in this theme. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :is(.composer-session-reference, .chat-session-reference) {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ds-file-link);
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-session-reference {
+  height: auto;
+  margin: 0;
+  font: inherit;
+  vertical-align: baseline;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .chat-session-reference {
+  display: inline;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-session-reference > .composer-chip-icon,
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .chat-session-reference > svg {
+  display: none;
+}
+
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .chat-session-reference:is(:hover, :focus-visible) {
+  color: var(--ds-file-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* The not-yet-resolved slot and the file chip paint `--ds-tile` / `--ds-tile-deep`
  * directly. Those tokens also back tool rows and the code-block head, so they stay
  * as they are and this surface takes the film instead. */
@@ -412,8 +450,15 @@
  */
 :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
   :is(.composer-shell, .message-row.user .message-bubble, .message-edit)
-  :is(button, [role="button"], input, textarea, select, a[href], [contenteditable="true"]) {
+  :is(button, [role="button"], input, textarea, select, a[href], [contenteditable="true"]):not(.composer-image-attachment-remove) {
   position: relative;
+  z-index: 1;
+}
+
+/* The thumbnail owns this absolute corner control. Raise it over the ribbon
+ * without replacing its positioning with normal-flow relative positioning. */
+:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  .composer-image-attachment-remove {
   z-index: 1;
 }
 

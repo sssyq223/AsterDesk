@@ -8,6 +8,7 @@ import { toWorkspaceRel } from "../lib/chat-links";
 import { useOpenPreviewTarget } from "../hooks/use-preview-target";
 import { useAppStore } from "../stores/app-store";
 import type { ToolBlock, ToolChip } from "../lib/tool-presentation";
+import { ExecCallDetails, execCallsCopyText } from "./ExecCallDetails";
 
 /*
  * Renderer for the structured tool presentation (D192). Blocks arrive with a
@@ -55,6 +56,8 @@ function localizeDynamicLabel(label: string, translate: (key: string) => string)
 
 function blockCopyText(block: ToolBlock): string {
   switch (block.kind) {
+    case "exec-calls":
+      return execCallsCopyText(block.calls);
     case "code":
       return block.text;
     case "diff":
@@ -172,6 +175,8 @@ function MatchList({ block }: { block: Extract<ToolBlock, { kind: "matches" }> }
 
 function BlockBody({ block, streaming }: { block: ToolBlock; streaming: boolean }) {
   switch (block.kind) {
+    case "exec-calls":
+      return <><ExecCallDetails calls={block.calls} /><MoreNote hidden={block.hidden} /></>;
     case "code":
       if (block.text.length > MAX_RENDERED_TEXT_PAGE_CODE_UNITS) {
         return <LargeTextPreview source={block.text} streaming={streaming} className={cx("tool-row-content", block.tone === "error" && "is-error")} />;

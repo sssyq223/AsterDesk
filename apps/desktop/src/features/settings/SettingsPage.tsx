@@ -10,6 +10,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useTranslation } from "react-i18next";
 import {
   IconArchive,
+  IconBell,
   IconBookOpen,
   IconModel,
   IconChevronLeft,
@@ -38,6 +39,7 @@ import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShor
 import { LanguageRow } from "../../components/settings/LanguageRow";
 import { ModelConfigPage } from "../../components/settings/ModelConfigPage";
 import { NetworkProxySection } from "../../components/settings/NetworkProxySection";
+import { NotificationSoundSection } from "../../components/settings/NotificationSoundSection";
 import { PluginScenicThemesDestination } from "../../components/settings/PluginScenicThemesDestination";
 import { RemoteDevicesPage } from "../../components/settings/RemoteDevicesPage";
 import { RemoteHostsPage } from "../../components/settings/RemoteHostsPage";
@@ -212,6 +214,7 @@ export function SettingsPage() {
     const iconFor: Record<SettingsTab, ReactNode> = {
       // Semantic Lucide glyphs for the settings destinations.
       general: <IconSliders size={14} />,
+      notifications: <IconBell size={14} />,
       ai: <IconSparkles size={14} />,
       shortcuts: <IconKeyboard size={14} />,
       instructions: <IconFileText size={14} />,
@@ -404,6 +407,12 @@ export function SettingsPage() {
               </SettingsCard>
 
               {platform !== "darwin" && <CloseBehaviorSection />}
+            </div>
+          )}
+
+          {tab === "notifications" && settings && (
+            <div className="settings-stack">
+              <NotificationSoundSection settings={settings} saveSettings={saveSettings} />
             </div>
           )}
 

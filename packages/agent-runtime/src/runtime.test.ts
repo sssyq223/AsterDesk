@@ -121,6 +121,13 @@ import type {
   UiMessage,
 } from "@asterdesk/shared";
 
+/** Direct Host-definition contracts are independent of the model-facing exec surface. */
+function internalTool(runtime: DesktopAgentRuntime, name: string): AgentTool {
+  const tool = (runtime as unknown as { toolCatalog: Map<string, AgentTool> }).toolCatalog.get(name);
+  if (!tool) throw new Error(`Missing internal tool ${name}`);
+  return tool;
+}
+
 const provider: RuntimeProviderConfig = {
   id: "local",
   name: "Local",
@@ -423,7 +430,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(names).toContain("ReadContext");
     expect(names).toContain("PatchEdit");
     expect(names).not.toContain("Edit");
-    expect(activeNames).toContain("ReadContext");
+    expect(activeNames).not.toContain("ReadContext");
     expect(activeNames).toContain("PatchEdit");
     expect(activeNames).not.toContain("Edit");
     expect((runtime as any).agent.state.systemPrompt).toContain(
@@ -1075,9 +1082,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         .mockResolvedValueOnce({ ok: true, content: "file contents" }),
     };
     const runtime = createRuntime({ host });
-    const read = (runtime as any).agent.state.tools.find(
-      (tool: any) => tool.name === "Read",
-    );
+    const read = internalTool(runtime, "Read");
 
     await read.execute("tool-1", { path: "packages/api/handler.ts" });
 
@@ -1108,9 +1113,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         .mockResolvedValueOnce({ ok: true, content: "done" }),
     };
     const runtime = createRuntime({ host });
-    let tool = (runtime as any).agent.state.tools.find(
-      (candidate: any) => candidate.name === toolName,
-    );
+    let tool = internalTool(runtime, toolName);
     if (!tool) {
       const search = (runtime as any).agent.state.tools.find(
         (candidate: any) => candidate.name === "ToolSearch",
@@ -1149,9 +1152,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         .mockResolvedValueOnce({ ok: true, content: "B contents" }),
     };
     const runtime = createRuntime({ host });
-    const read = (runtime as any).agent.state.tools.find(
-      (tool: any) => tool.name === "Read",
-    );
+    const read = internalTool(runtime, "Read");
 
     await read.execute("tool-a", { path: "packages/a/file.ts" });
     expect((runtime as any).agent.state.systemPrompt).toContain("Use A rules.");
@@ -1172,9 +1173,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         .mockResolvedValue({ ok: true, content: "done" }),
     };
     const runtime = createRuntime({ host, projectPath: "/workspace/project" });
-    const read = (runtime as any).agent.state.tools.find(
-      (tool: any) => tool.name === "Read",
-    );
+    const read = internalTool(runtime, "Read");
 
     await read.execute("tool-a", { path: "packages/api/handler.ts" });
     await read.execute("tool-b", { path: "packages/api/handler.ts" });
@@ -1208,9 +1207,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         entries: [{ source: "AGENTS.md", content: "Use root rules." }],
       },
     });
-    const read = (runtime as any).agent.state.tools.find(
-      (tool: any) => tool.name === "Read",
-    );
+    const read = internalTool(runtime, "Read");
 
     await read.execute("tool-a", { path: "packages/api/handler.ts" });
     await read.execute("tool-b", { path: "packages/api/handler.ts" });
@@ -1245,9 +1242,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         entries: [{ source: "AGENTS.md", content: "Use root rules." }],
       },
     });
-    const read = (runtime as any).agent.state.tools.find(
-      (tool: any) => tool.name === "Read",
-    );
+    const read = internalTool(runtime, "Read");
 
     await read.execute("tool-a", { path: "packages/a/file.ts" });
     expect((runtime as any).agent.state.systemPrompt).toContain("Use A rules.");
@@ -1336,7 +1331,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
           const bash = tools.find(tool => tool.name === "Bash")!;
           expect(bash.description).not.toMatch(/Use (Edit|PatchEdit|Write)/);
           expect(bash.description.length).toBeLessThan(250);
-          expect(tools.find(tool => tool.name === "Read")!.description).toContain("totalLines");
+          expect(internalTool(runtime, "Read").description).toContain("totalLines");
         }
       } finally { await runtime.dispose(); }
     }
@@ -2109,10 +2104,11 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
   });
 
   it.each(["safe", "fast"] as const)(
-    "uses initial search tools without discovery in %s Agent mode",
+    "uses exec reads without discovery across prompts in %s Agent mode",
     async (behaviorMode) => {
       const executed: string[] = [];
       const call = vi.fn(async (method: string, params?: unknown) => {
+        if (method === "tools.exec.begin") return { scope: "fixture-scope" };
         if (method === "memory.settings.get") return { active: false };
         if (method === "tools.execute" && params && typeof params === "object" && "toolName" in params) {
           const name = String(params.toolName);
@@ -2151,9 +2147,9 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
         const toolUse = phase !== 2;
         const message = assistantMessage({
           content: phase === 0
-            ? [{ type: "toolCall", id: `glob-${requests.length}`, name: "Glob", arguments: { pattern: "**/*.ts" } }]
+            ? [{ type: "toolCall", id: `glob-${requests.length}`, name: "exec", arguments: { code: 'text(await tools.Glob({pattern:"**/*.ts"}));' } }]
             : phase === 1
-              ? [{ type: "toolCall", id: `grep-${requests.length}`, name: "Grep", arguments: { pattern: "needle", path: "fixture.ts" } }]
+              ? [{ type: "toolCall", id: `grep-${requests.length}`, name: "exec", arguments: { code: 'text(await tools.Grep({pattern:"needle",path:"fixture.ts"}));' } }]
               : [{ type: "text", text: "Found needle in fixture.ts." }],
           stopReason: toolUse ? "toolUse" : "stop",
         }) as AssistantMessage;
@@ -2169,29 +2165,36 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
         await runtime.prompt("Repeat the file search in this conversation.");
         expect(requests).toHaveLength(6);
         for (const request of [requests[0], requests[3]]) {
-          expect(request.names).toEqual(expect.arrayContaining(["Read", "Glob", "Grep", "Bash", "ToolSearch"]));
+          expect(request.names).toEqual(expect.arrayContaining(["exec", "Bash", "ToolSearch"]));
           expect(request.names).not.toContain("plugin_demo_validate");
           expect(request.names).not.toContain("BrowserPreview");
           expect(request.names).toContain(behaviorMode === "fast" ? "PatchEdit" : "Edit");
           expect(request.names).not.toContain(behaviorMode === "fast" ? "Edit" : "PatchEdit");
-          expect(request.names.includes("ReadContext")).toBe(behaviorMode === "fast");
+          for (const name of ["Read", "ReadContext", "Glob", "Grep"]) expect(request.names).not.toContain(name);
           expect(request.prompt).not.toMatch(/^- (Glob|Grep):/m);
           expect(request.prompt).toContain("plugin_demo_validate");
+          expect(request.prompt).toContain("including a single operation");
         }
         for (const index of [1, 4]) {
           expect(requests[index].results.at(-1)).toMatchObject({
-            name: "Glob", isError: false, text: expect.stringContaining("fixture.ts"),
+            name: "exec", isError: false, text: expect.stringContaining("fixture.ts"),
           });
         }
         for (const index of [2, 5]) {
           expect(requests[index].results.at(-1)).toMatchObject({
-            name: "Grep", isError: false, text: expect.stringContaining("fixture.ts:1:needle"),
+            name: "exec", isError: false, text: expect.stringContaining("fixture.ts:1:needle"),
           });
         }
         expect(executed).toEqual(["Glob", "Grep", "Glob", "Grep"]);
         expect(agent.state.messages.at(-1)).toMatchObject({
           role: "assistant", content: [{ type: "text", text: "Found needle in fixture.ts." }],
         });
+        const search = agent.state.tools.find((tool) => tool.name === "ToolSearch")!;
+        for (const name of ["Read", "ReadContext", "Glob", "Grep"]) {
+          expect(await search.execute(`discover-${name}`, { query: name })).toMatchObject({
+            details: { matches: [], activated: [] },
+          });
+        }
       } finally {
         await runtime.dispose();
       }
@@ -2322,18 +2325,16 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     const names = tools.map((tool) => tool.name);
 
     expect(names).toEqual([
-      "Read",
       "Bash",
       "Process",
       "Edit",
       "Write",
-      "Glob",
-      "Grep",
       "GenerateImage",
       "ViewImage",
       "asktool",
       "Skill",
       "new_context",
+      "exec",
       "ToolSearch",
     ]);
     expect(names).not.toContain("A2A");
@@ -2630,7 +2631,7 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
     const agentTools = agent.state.tools.map((tool: any) => tool.name);
     expect(agentTools).toEqual(
       expect.arrayContaining([
-        "Read",
+        "exec",
         "Write",
         "Edit",
         "Bash",

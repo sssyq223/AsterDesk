@@ -4,6 +4,7 @@ mod artifacts;
 mod assistant_identity;
 mod audit;
 mod db;
+mod exec_reads;
 mod keyboard;
 mod mcp_servers;
 mod network_proxy;

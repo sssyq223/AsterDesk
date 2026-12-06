@@ -20,7 +20,9 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| notification-sound-preferences | [Profile-local notification sound preferences](notification-sound-preferences.md) | Accepted |
 | session-reference-links | [Session reference links](session-reference-links.md) | Accepted for implementation |
+| read-only-exec-orchestration | [Read-only exec orchestration](read-only-exec-orchestration.md) | Accepted |
 | target-path-instruction-preflight | [Target-path instruction preflight](target-path-instruction-preflight.md) | Accepted (supersedes parts of ADR 0037 / 0044) |
 | browser-bounded-automation | [Bounded browser interactions and target-local device metrics](browser-bounded-automation.md) | Accepted for implementation |
 | subagent-model-fallback | [Ordered subagent model fallback](subagent-model-fallback.md) | Accepted for implementation |
