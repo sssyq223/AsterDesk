@@ -565,7 +565,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(runtime.requestGracefulStop()).toEqual({ requested: true });
     expect(await agent.shouldStopAfterTurn({})).toBe(true);
-    expect(await agent.shouldStopAfterTurn({})).toBe(false);
+    expect(await agent.shouldStopAfterTurn({})).toBe(true); // Cancellation stays terminal until a new user run.
 
     agent.state.isStreaming = false;
     expect(runtime.requestGracefulStop()).toEqual({ requested: false });
@@ -5273,14 +5273,17 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       args: { action, sessionId: c.target ?? "worker", kind: c.kind ?? "task",
         notifyOnCompletion: Object.hasOwn(c, "notify") ? c.notify : true },
     });
-    internal.runCancelled = c.cancelled === true;
+    if (c.cancelled) await runtime.abort();
     await internal.handleAgentEvent({ type: "tool_execution_end", toolCallId: "dispatch", isError: c.error === true,
       result: { content: [], isError: c.payloadError === true, details: {
         accepted: c.accepted !== false, action, sessionId: "worker", messageId: c.messageId ?? "receipt", status: c.status ?? "running",
       } },
     });
     expect(Boolean(internal.pendingAssistantDispatch)).toBe(c.allowed === true);
-    expect(await internal.agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: c.error === true }] })).toBe(c.allowed === true);
+    // Cancellation does not arm quiet dispatch, but must stop the parent loop.
+    // Returning false here would re-enter the provider loop after Stop.
+    expect(await internal.agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: c.error === true }] })).toBe(c.allowed === true || c.cancelled === true);
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
     internal.runCancelled = false;
     const message = assistantMessage({ content: [] });
     await internal.handleAgentEvent({ type: "message_start", message });
@@ -9740,7 +9743,8 @@ describe("DesktopAgentRuntime subagents", () => {
         error: expect.objectContaining({ code: "PROVIDER_RATE_LIMITED" }),
       }),
     );
-    expect(events.some((event) => event.type === "agent_end")).toBe(true);
+    await runtime.waitForSettlement();
+    expect(onEvent.mock.calls.some(([envelope]) => envelope.event.type === "agent_end")).toBe(true);
     expect(runtime.getStatus().isRunning).toBe(false);
 
     await vi.waitFor(() => {
@@ -10210,14 +10214,15 @@ describe("DesktopAgentRuntime subagents", () => {
           );
         });
 
-        // A pause has to be recoverable, or the parent pays to rebuild the child
-        // from nothing every time the user stops.
+        // Only a deliberately started later turn may resume the stopped chain.
         subagentRuns.deferred = false;
-        const resumed = await tool.execute("task-2", {
-          agent: "explorer",
-          task: "Continue.",
-          resume: delegationId,
+        let resumed!: Awaited<ReturnType<AgentTool["execute"]>>;
+        vi.spyOn((runtime as unknown as { agent: Agent }).agent, "prompt").mockResolvedValue(undefined).mockImplementationOnce(async () => {
+          resumed = await tool.execute("task-2", {
+            agent: "explorer", task: "Continue.", resume: delegationId,
+          });
         });
+        await runtime.prompt("Continue the stopped delegate.");
 
         expect((resumed.details as any).error).toBeUndefined();
         expect((resumed.details as any).resumedFrom).toBe(delegationId);

@@ -17,6 +17,7 @@ import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, ASSISTANT_SESS
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
+import { DelegationLifecycle } from "./delegation-lifecycle.js";
 import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -2056,6 +2057,7 @@ export class DesktopAgentRuntime {
   private resumablePromptStale = false;
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
   private runCancelled = false;
+  private readonly delegationLifecycle = new DelegationLifecycle();
   /**
    * Permission scope of the delegate currently executing one tool call,
    * keyed by actor and tool call id (ADR 0089). The host reads it on `tools.execute` and
@@ -2558,12 +2560,15 @@ export class DesktopAgentRuntime {
       // Explicit graceful Stop finishes at the next assistant/tool boundary.
       // Queuing and immediate steering never set this flag.
       shouldStopAfterTurn: async (turn) => {
-        // A cancelled delegation wait is a boundary, not another model request.
-        if ((this.runCancelled || this.disposed) &&
-            turn.toolResults.some(result => result.toolName === SUBAGENT_WAIT_TOOL_NAME)) return true;
+        // Every cancelled tool turn is terminal. Re-entering the loop would
+        // synthesize another aborted assistant/turn_end after this boundary.
+        if (this.runCancelled || this.disposed) return true;
         if (this.gracefulStopRequested) {
-          this.gracefulStopRequested = false;
           this.pendingAssistantDispatch = undefined;
+          // The current atomic tool turn has finished. Stop the owned children
+          // now and close the run before report delivery can continue the parent.
+          // abort joins children only, so this callback never waits on itself.
+          await this.abort();
           return true;
         }
         const dispatch = this.pendingAssistantDispatch;
@@ -4669,7 +4674,9 @@ export class DesktopAgentRuntime {
    */
   private async resolveSubagentModel(
     key: string,
+    admitted: () => boolean,
   ): Promise<RuntimeProviderConfig | undefined> {
+    if (!admitted()) return undefined;
     const cached = this.subagentOverrideProviders[key];
     if (cached) return cached;
     try {
@@ -4677,6 +4684,8 @@ export class DesktopAgentRuntime {
         "provider.resolveSubagentModel",
         { key },
       );
+      // A late grant is neither a launch nor a grant for a later run.
+      if (!admitted()) return undefined;
       if (result && typeof result === "object" && "modelId" in result) {
         const provider = result as RuntimeProviderConfig;
         const pinned = this.subagentProviders[key];
@@ -5004,7 +5013,10 @@ export class DesktopAgentRuntime {
       // Set in `rebuildToolCatalog`, which owns every execution mode; repeated
       // here so the intent survives a tool built outside that path.
       executionMode: "parallel",
-      execute: async (toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
+        const admitted = this.delegationLifecycle.capture(signal);
+        const cancelled = () => this.subagentToolError(toolCallId, "Delegation cancelled: this execution turn no longer admits tasks.");
+        if (!admitted()) return cancelled();
         // Defense in depth: stale/direct calls, including resume, cannot spawn.
         if (!this.allowSubagents) {
           return this.subagentToolError(
@@ -5069,12 +5081,13 @@ export class DesktopAgentRuntime {
               : this.subagentOverrideProviders[modelOverride];
             if (!provider) {
               try {
-                provider = await this.resolveSubagentModel(modelOverride);
+                provider = await this.resolveSubagentModel(modelOverride, admitted);
               } catch {
                 // Resolution failed; fall through to the error below.
               }
             }
           }
+          if (!admitted()) return cancelled();
           if (!provider) {
             const available = this.availableSubagentModelKeys();
             const hint = available.length
@@ -5094,6 +5107,7 @@ export class DesktopAgentRuntime {
             );
           }
         }
+        if (!admitted()) return cancelled();
         // Model resolution may await: re-check the live mode before starting anything.
         if (this.getMode() === "goal" || !this.allowSubagents) {
           return this.subagentToolError(toolCallId, "Delegation is no longer available in this turn.");
@@ -5140,6 +5154,7 @@ export class DesktopAgentRuntime {
         const initialMessages = resumedChain
           ? this.seedResumedDelegate(resumedChain, provider)
           : undefined;
+        if (!admitted()) return cancelled();
         if (resume && !initialMessages) {
           // The chain resolved but has nothing left to replay. Drop it so the
           // prompt stops advertising an id that can never be continued, and
@@ -5162,11 +5177,9 @@ export class DesktopAgentRuntime {
                 provider,
                 definition.thinkingLevel ?? this.thinkingLevel,
               );
-        // Only TaskStop, session disposal, and a parent fatal error abort a
-        // delegate (D352). A user Stop ends the parent run alone, so a later
-        // turn can still list, wait for or stop these children. The Task tool
-        // call returns immediately; tying the background run to that call's
-        // signal would kill it when the parent loop idled.
+        // Parent Stop, TaskStop, disposal and fatal errors abort this execution.
+        // Do not bind its lifetime to the Task call's signal: that call returns
+        // immediately while this run remains owned by the parent turn.
         const abortSignal = controller.signal;
         let resolveCompletion: () => void = () => {};
         const completion = new Promise<void>((resolve) => {
@@ -5430,11 +5443,10 @@ export class DesktopAgentRuntime {
     );
   }
 
-  /** Abort every running delegation when the session is disposed or the parent fails. */
-  private abortRunningDelegations(): void {
-    for (const record of this.runningDelegations()) {
-      record.abort();
-    }
+  /** Close admission, cancel all children, and join their actual cleanup. */
+  private abortRunningDelegations(): Promise<void> {
+    return this.delegationLifecycle.retire(this.runningDelegations())
+      .then(() => this.settleHeldRunEnd());
   }
 
   private currentTurnDelegations(): DelegationRecord[] {
@@ -5477,11 +5489,8 @@ export class DesktopAgentRuntime {
 
   /**
    * D328 keeps a parent idle turn open only for the delegates that turn will
-   * actually deliver a report from. A survivor of an earlier, stopped turn is
-   * not one of them: D352 leaves it registered so a later `TaskWait` can still
-   * read it, but counting it here held every following turn open forever. The
-   * suppressed `agent_end` never came back, so the turn timer ran on with
-   * nothing left that could ever wake it.
+   * actually deliver a report from. Historical records remain readable, but
+   * neither stopped executions nor their reports automatically wake a parent.
    */
   private keepTurnOpenForDelegates(): boolean {
     return (
@@ -8786,6 +8795,10 @@ export class DesktopAgentRuntime {
     this.forwardAgentEventToExtensions(event);
     switch (event.type) {
       case "agent_start":
+        // A resumed parent owns new end events. The swallowed ends belonged to
+        // its earlier delegation wait and must never be replayed for this phase.
+        this.turnEndHeldForDelegates = false;
+        this.agentEndHeldForDelegates = false;
         if (this.steeringContinuation) break;
         if (
           this.providerRetryInProgress ||
@@ -9475,16 +9488,11 @@ export class DesktopAgentRuntime {
           this.suppressGoalRunEnd
         )
           break;
-        if (this.keepTurnOpenForDelegates()) {
+        if (this.keepTurnOpenForDelegates() || this.delegationLifecycle.settlement) {
           this.turnEndHeldForDelegates = true;
           break;
         }
-        const subagentUsage = this.turnSubagentUsage;
-        this.turnSubagentUsage = undefined;
-        this.emit({
-          type: "turn_end",
-          ...(subagentUsage ? { subagentUsage } : {}),
-        });
+        this.emitTurnEnd();
         break;
       case "agent_end":
         // Input admitted after pi's last queue poll still belongs to this turn.
@@ -9498,7 +9506,7 @@ export class DesktopAgentRuntime {
           this.suppressGoalRunEnd
         )
           break;
-        if (this.keepTurnOpenForDelegates()) {
+        if (this.keepTurnOpenForDelegates() || this.delegationLifecycle.settlement) {
           this.agentEndHeldForDelegates = true;
           break;
         }
@@ -9506,6 +9514,10 @@ export class DesktopAgentRuntime {
         this.retainPendingSteering();
         this.autonomousExecution = false;
         this.clearAgentActivity();
+        // Child retirement may finish after turn_end but before agent_end.
+        // Keep that held turn end until this phase can publish both in order.
+        if (this.turnEndHeldForDelegates) this.emitTurnEnd();
+        this.agentEndHeldForDelegates = false;
         this.reportMutationTermination();
         // Keep one authoritative occupancy snapshot after the turn settles.
         // A background checkpoint may remain prepared across this idle gap;
@@ -9643,15 +9655,19 @@ export class DesktopAgentRuntime {
 
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>): Promise<{ turnId: string }> {
-    if (this.activeRun) {
+    if (this.activeRun || this.delegationLifecycle.settlement) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
+    if (this.disposed) throw new Error("runtime disposed");
+    this.delegationLifecycle.begin();
     this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
     this.activeRun = run;
     try {
       return await run;
     } finally {
+      this.delegationLifecycle.close();
+      await this.delegationLifecycle.settlement;
       if (this.activeRun === run) {
         this.activeRun = undefined;
         this.imageRetentionRun = undefined;
@@ -9848,7 +9864,11 @@ export class DesktopAgentRuntime {
   ): Promise<{ turnId: string }> {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
+    const admitted = this.delegationLifecycle.capture();
     await this.refreshActiveMemory();
+    if (!admitted()) {
+      throw Object.assign(new Error("turn aborted before it started"), { errorCode: "TURN_ABORTED" });
+    }
     // Refresh time and unfinished task progress at each new user prompt.
     this.agent.state.systemPrompt = this.composeSystemPrompt();
     this.assertNotRunning();
@@ -10218,10 +10238,13 @@ export class DesktopAgentRuntime {
       return { requested: false };
     }
     this.acceptingSteering = false;
+    this.delegationLifecycle.close();
     this.gracefulStopRequested = true;
     return { requested: true };
   }
   async abort(): Promise<void> {
+    this.delegationLifecycle.close();
+
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
@@ -10236,8 +10259,8 @@ export class DesktopAgentRuntime {
     // The parent stops waiting here, so its wait must stop advertising too.
     // The activity outlived Stop otherwise: status stayed `running` and the
     // turn looked alive with nobody left to end it.
+    const retirement = this.abortRunningDelegations();
     this.endDelegationWait();
-    this.abortRunningDelegations();
     this.agent.abort();
     this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
@@ -10245,32 +10268,26 @@ export class DesktopAgentRuntime {
     this.steeringWaitAbort?.abort();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
-    this.settleHeldRunEnd();
+    await retirement;
   }
 
-  /**
-   * Close the run whose end frames this turn dropped to stay open.
-   *
-   * `turn_end`/`agent_end` are one-shot, so a drop is permanent: the hold is
-   * gone the moment the run is cancelled, but nothing re-sends the frames. The
-   * renderer therefore kept the turn running with nobody left to close it, and
-   * its clock counted on until an unrelated turn happened to end.
-   */
-  private settleHeldRunEnd(): void {
-    const turnEndHeld = this.turnEndHeldForDelegates;
-    const agentEndHeld = this.agentEndHeldForDelegates;
+  private emitTurnEnd(): void {
     this.turnEndHeldForDelegates = false;
+    const subagentUsage = this.turnSubagentUsage;
+    this.turnSubagentUsage = undefined;
+    this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}) });
+  }
+
+  /** Replay only the completed parent phase held open for child retirement. */
+  private settleHeldRunEnd(): void {
+    // Until this phase actually ends, the main loop owns terminal delivery.
+    if (!this.agentEndHeldForDelegates) return;
     this.agentEndHeldForDelegates = false;
-    if (!agentEndHeld) return;
     this.acceptingSteering = false;
     this.retainPendingSteering();
     this.autonomousExecution = false;
     this.clearAgentActivity();
-    if (turnEndHeld) {
-      const subagentUsage = this.turnSubagentUsage;
-      this.turnSubagentUsage = undefined;
-      this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}) });
-    }
+    if (this.turnEndHeldForDelegates) this.emitTurnEnd();
     const { currentTurnId: _settledTurnId, ...settledStatus } = this.getStatus();
     this.emit({ type: "status", status: { ...settledStatus, isRunning: false } });
     this.emit({ type: "agent_end", messageIds: [] });
@@ -10280,6 +10297,7 @@ export class DesktopAgentRuntime {
     // SDK abort is a signal, not a completion. Do not acknowledge until the
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
+    await this.delegationLifecycle.settlement;
     await this.pendingCommands.settle();
   }
 
@@ -10332,13 +10350,12 @@ export class DesktopAgentRuntime {
       sessionId: this.sessionId,
       ...(this.compactionPresentation.current ? { compactionProgress: this.compactionPresentation.current } : {}),
       isRunning:
+        this.delegationLifecycle.settlement !== undefined ||
         this.agent.state.isStreaming ||
         this.compactionInProgress ||
         this.agentActivity !== undefined,
-      // Subagents outlive a stopped parent turn without keeping the session
-      // busy: a later turn must be able to list, wait for or stop them. The
-      // ids travel beside the count so the transcript can keep showing a
-      // survivor as running instead of inferring its end from the turn.
+      // Cancellation is not completion: keep each child visible until its
+      // execution and owned tool cleanup actually settle.
       ...(runningDelegations.length > 0
         ? {
             runningSubagents: runningDelegations.length,
@@ -10374,15 +10391,14 @@ export class DesktopAgentRuntime {
   }
 
   async dispose(): Promise<void> {
+    // Close admission before any asynchronous extension teardown can yield.
+    this.disposed = true;
+    const retirement = this.abort();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
+    await retirement;
     if (runner) await runner.dispose().catch(() => undefined);
     this.streamSink.dispose();
-    this.disposed = true;
-    this.acceptingSteering = false;
-    this.runCancelled = true;
-    this.resolvePendingAskTools();
-    this.abortRunningDelegations();
     this.delegationWaitTargets = undefined;
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
