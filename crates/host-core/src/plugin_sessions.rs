@@ -258,6 +258,7 @@ fn parse_message(
         parent_tool_call_id: None,
         agent_name: None,
         hosted_search: None,
+        provider_replay: None,
         session_message: None,
     })
 }

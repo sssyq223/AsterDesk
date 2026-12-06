@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
+mod provider_replay;
 mod task_snapshot;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
@@ -224,6 +225,11 @@ pub struct UiMessage {
     /// as an additive `hostedSearch` transcript block; no SQL migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosted_search: Option<Value>,
+    /// Opaque provider replay metadata for this assistant turn, preserved
+    /// verbatim as an additive `providerReplay` transcript block; no SQL
+    /// migration. The runtime owns provider identity and block validation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_replay: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -411,6 +417,11 @@ pub(crate) fn ui_to_record(message: &UiMessage) -> (MessageRecord, Option<String
         }
         blocks.push(Value::Object(block));
     }
+    if let Some(block) =
+        provider_replay::canonical_block(&message.role, message.provider_replay.as_ref())
+    {
+        blocks.push(block);
+    }
     let text = if message.role == "tool" {
         let mut block = serde_json::Map::new();
         block.insert("type".into(), json!("tool_call"));
@@ -550,6 +561,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             }
             fields
         });
+    let provider_replay = provider_replay::metadata_from_blocks(&blocks);
     let is_error = record.is_error.then_some(true);
     let attachments = blocks
         .iter()
@@ -623,6 +635,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             parent_tool_call_id,
             agent_name,
             hosted_search: hosted_search.clone(),
+            provider_replay,
         }
     } else {
         let content = blocks
@@ -665,6 +678,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             parent_tool_call_id,
             agent_name,
             hosted_search,
+            provider_replay,
         }
     }
 }
@@ -1018,6 +1032,11 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bo
 }
 
 fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessage {
+    // Bounded display projections omit provider replay: it is runtime-only
+    // opaque data that can carry raw provider signatures.
+    if let Some(blocks) = record.blocks.as_array_mut() {
+        blocks.retain(|block| !provider_replay::is_block(block));
+    }
     // Cap canonical blocks before concatenating text or cloning tool payloads.
     let truncated = cap_record_blocks_for_display(&mut record, limit);
     let mut message = record_to_ui(record);
@@ -2307,6 +2326,7 @@ fn fit_strict_message(mut message: UiMessage, budget: usize) -> (UiMessage, usiz
         message.session_message = None;
         message.attachments = None;
         message.hosted_search = None;
+        message.provider_replay = None;
         message.error = None;
         message.thinking = None;
         message.tool_args = None;
@@ -5280,6 +5300,7 @@ mod tests {
             parent_tool_call_id: None,
             agent_name: None,
             hosted_search: None,
+            provider_replay: None,
             session_message: None,
         }
     }
@@ -5848,6 +5869,7 @@ mod tests {
             parent_tool_call_id: None,
             agent_name: None,
             hosted_search: None,
+            provider_replay: None,
             session_message: None,
         };
         append_message(&db, &session.id, &tool, None).unwrap();
@@ -6337,6 +6359,7 @@ mod tests {
             parent_tool_call_id: None,
             agent_name: None,
             hosted_search: None,
+            provider_replay: None,
             session_message: None,
         };
         append_message(&db, &session.id, &assistant, None).unwrap();
@@ -6436,6 +6459,7 @@ mod tests {
                     }
                 ]
             })),
+            provider_replay: None,
             session_message: None,
         };
         append_message(&db, &session.id, &assistant, None).unwrap();
@@ -6498,6 +6522,175 @@ mod tests {
         );
         // The additive block must not disturb text reconstruction.
         assert_eq!(detail.messages[0].content, "answer with sources");
+    }
+
+    #[test]
+    fn assistant_provider_replay_survives_reopen_and_child_attribution() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("pi.sqlite");
+        let db = Database::open(&db_path).unwrap();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        // Unknown provider fields stay opaque: host-core never interprets them.
+        let replay = json!({
+            "providerId": "anthropic",
+            "modelId": "claude-test",
+            "blocks": [
+                {
+                    "type": "thinking",
+                    "thinking": "opaque reasoning",
+                    "signature": "sig-unknown-to-host"
+                },
+                {
+                    "type": "provider_future_block",
+                    "payload": { "nested": [1, true, null] }
+                }
+            ]
+        });
+        // Incoming JSON, not a Rust literal: the optional field must survive
+        // deserialization and the canonical block write.
+        let child: UiMessage = serde_json::from_value(json!({
+            "id": "assistant-child-replay",
+            "role": "assistant",
+            "content": "subagent answer",
+            "createdAt": "2025-05-01T00:00:01Z",
+            "status": "complete",
+            "parentToolCallId": "tool-call-1",
+            "agentName": "researcher",
+            "providerReplay": replay,
+        }))
+        .unwrap();
+        append_message(&db, &session.id, &child, None).unwrap();
+
+        let records = transcripts::read_transcript(db.data_dir(), &session.id).unwrap();
+        assert_eq!(records.len(), 1);
+        let blocks = records[0].blocks.as_array().unwrap();
+        let replay_block = blocks
+            .iter()
+            .find(|block| block.get("type").and_then(Value::as_str) == Some("providerReplay"))
+            .expect("provider replay must be persisted as a canonical block");
+        assert_eq!(
+            replay_block,
+            &json!({ "type": "providerReplay", "replay": replay })
+        );
+
+        drop(db);
+        let reopened = Database::open(&db_path).unwrap();
+        let records = transcripts::read_transcript(reopened.data_dir(), &session.id).unwrap();
+        assert_eq!(records.len(), 1);
+        assert!(records[0]
+            .blocks
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|block| block.get("type").and_then(Value::as_str) == Some("providerReplay")));
+        let detail = get_session(&reopened, &session.id).unwrap().unwrap();
+        let child = &detail.messages[0];
+        assert_eq!(child.parent_tool_call_id.as_deref(), Some("tool-call-1"));
+        assert_eq!(child.agent_name.as_deref(), Some("researcher"));
+        assert_eq!(child.content, "subagent answer");
+        assert_eq!(child.provider_replay, Some(replay.clone()));
+
+        // Canonical getMessage keeps the opaque payload byte-for-byte.
+        let message = get_session_message(&reopened, &session.id, "assistant-child-replay")
+            .unwrap()
+            .unwrap();
+        assert_eq!(message.provider_replay, Some(replay.clone()));
+        assert_eq!(message.content, "subagent answer");
+
+        // Canonical getContext reconstructs the same opaque payload, including
+        // the subagent attribution.
+        let context = get_session_context(&reopened, &session.id)
+            .unwrap()
+            .unwrap();
+        let context_child = context
+            .messages
+            .iter()
+            .find(|message| message.id == "assistant-child-replay")
+            .unwrap();
+        assert_eq!(context_child.provider_replay, Some(replay.clone()));
+        assert_eq!(
+            context_child.parent_tool_call_id.as_deref(),
+            Some("tool-call-1")
+        );
+        // A capped transcript page omits the runtime-only field; the canonical
+        // read above still carries it and no visible text is lost.
+        let page = get_session_with_options(
+            &reopened,
+            &session.id,
+            SessionReadOptions {
+                content_limit: Some(128),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(page.messages[0].provider_replay, None);
+        assert_eq!(page.messages[0].content, "subagent answer");
+        // Omission is a display projection, not truncation of visible text.
+        assert!(!page.messages[0].display_truncated);
+    }
+
+    #[test]
+    fn provider_replay_is_assistant_only_and_missing_metadata_degrades_to_none() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let user: UiMessage = serde_json::from_value(json!({
+            "id": "user-replay",
+            "role": "user",
+            "content": "question",
+            "createdAt": "2025-05-01T00:00:00Z",
+            "providerReplay": { "blocks": [{ "type": "text", "text": "runtime only" }] },
+        }))
+        .unwrap();
+        append_message(&db, &session.id, &user, None).unwrap();
+        let records = transcripts::read_transcript(db.data_dir(), &session.id).unwrap();
+        assert!(records[0]
+            .blocks
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|block| { block.get("type").and_then(Value::as_str) != Some("providerReplay") }));
+        assert_eq!(
+            get_session_message(&db, &session.id, "user-replay")
+                .unwrap()
+                .unwrap()
+                .provider_replay,
+            None
+        );
+
+        // A row without the optional field is unchanged, and None is not
+        // serialized into the wire shape.
+        let plain = role_msg("assistant-plain", "assistant", "plain answer");
+        assert_eq!(plain.provider_replay, None);
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("providerReplay")
+            .is_none());
+        append_message(&db, &session.id, &plain, None).unwrap();
+        let stored = get_session_message(&db, &session.id, "assistant-plain")
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.provider_replay, None);
+        assert_eq!(stored.content, "plain answer");
+
+        // A legacy/malformed block without `replay` reads as absent.
+        let mut empty = ui_to_record(&role_msg("assistant-empty", "assistant", "x")).0;
+        empty.blocks = json!([
+            { "type": "providerReplay" },
+            { "type": "text", "text": "x" }
+        ]);
+        assert_eq!(record_to_ui(empty).provider_replay, None);
+
+        // Unknown keys around a valid payload are ignored by the canonical read.
+        let mut extra = ui_to_record(&role_msg("assistant-extra", "assistant", "y")).0;
+        extra.blocks = json!([
+            { "type": "providerReplay", "replay": { "blocks": [] }, "futureKey": true },
+            { "type": "text", "text": "y" }
+        ]);
+        assert_eq!(
+            record_to_ui(extra).provider_replay,
+            Some(json!({ "blocks": [] }))
+        );
     }
 
     #[test]

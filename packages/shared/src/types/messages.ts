@@ -84,6 +84,8 @@ export type UiMessage = {
   /** Provider/model that produced this assistant turn, when known. */
   modelId?: string;
   providerId?: string;
+  /** Provider-native replay metadata; never used as display content. */
+  providerReplay?: AssistantProviderReplay;
   /** Token usage for the assistant turn, when the provider reported it. */
   usage?: MessageUsage;
   /** Elapsed model streaming time used to calculate output throughput. */
@@ -163,6 +165,28 @@ export type HostedSearchReplayBlock = {
   isError?: boolean;
   wire?: unknown;
 };
+
+/** Versioned, source-bound assistant content for exact provider replay. */
+export type AssistantProviderReplay = {
+  version: 1;
+  providerId: string;
+  api: string;
+  model: string;
+  content: AssistantProviderReplayBlock[];
+};
+
+export type AssistantProviderReplayBlock =
+  | { type: "text"; text: string; textSignature?: string }
+  | { type: "thinking"; thinking: string; thinkingSignature?: string; redacted?: boolean }
+  | {
+      type: "toolCall";
+      id: string;
+      name: string;
+      arguments: Record<string, unknown>;
+      thoughtSignature?: string;
+      namespace?: string;
+    }
+  | HostedSearchReplayBlock;
 
 /** One provider search round, in the order the provider issued it. */
 export type HostedSearchRound = {
