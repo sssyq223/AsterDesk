@@ -5,6 +5,7 @@ import test from 'node:test';
 import ts from 'typescript';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const editor=await import('../src/features/chat/composer/editor.ts');
+const sessionClipboard=await import('../src/features/chat/composer/session-reference-clipboard.ts');
 const {serializeComposerFileReferences}=await import('@asterdesk/shared');
 const source=readFileSync(new URL('../src/features/chat/composer/hooks/useComposerAttachments.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -23,6 +24,7 @@ function fixture({home=false}={}){
   '../../../../lib/composer-draft-cache':{HOME_DRAFT_KEY:'home',writeComposerDraft:(id,value)=>cache.set(id,value),deleteComposerDraft:id=>cache.delete(id)},
   '../../../../lib/composer-drop':{},
   '../editor':{...editor,readEditorValue:()=>text,editorSelectionRange:()=>({start:7,end:7})},
+  '../session-reference-clipboard':sessionClipboard,
  };
  const exports={};new Function('require','exports','window',code)(id=>{assert.ok(modules[id],id);return modules[id];},exports,{setTimeout:f=>{f();return 0;}});
  const controller=exports.useComposerAttachments({inputBlocked:false,activeSessionId:state.activeSessionId,draftKey:home?'home':'session',largePasteThreshold:10,t:k=>k,draft});

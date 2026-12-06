@@ -16,6 +16,10 @@ function load(path, dependencies, globals = {}) {
   }, exports, ...Object.values(globals));
   return exports;
 }
+const sessionChips = load("features/chat/composer/session-reference-chip.ts", { "@asterdesk/shared": shared });
+const sessionClipboard = (editor) => load("features/chat/composer/session-reference-clipboard.ts", {
+  "@asterdesk/shared": shared, "./editor": editor,
+});
 function hooks() {
   let index = 0;
   const cells = [], effects = [];
@@ -45,7 +49,8 @@ function fixture(home = false, failFirstMaterialization = false) {
     replaceFileReferences(refs) { this.fileReferencesRef.current = refs; },
     applyEditorDraft(text, refs) { paints++; editor.text = text; this.valueRef.current = text; this.fileReferencesRef.current = refs; },
   };
-  const editorModule = load("features/chat/composer/editor.ts", { "@asterdesk/shared": { fileReferenceLabel: (path, name) => name ?? path, formatFileInsert: (p) => p } });
+  const editorModule = load("features/chat/composer/editor.ts", { "@asterdesk/shared": { fileReferenceLabel: (path, name) => name ?? path, formatFileInsert: (p) => p }, "./session-reference-chip": sessionChips });
+  const liveEditor = { ...editorModule, readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection };
   const fetchGate = defer();
   const { useComposerAttachments } = load("features/chat/composer/hooks/useComposerAttachments.ts", {
     react,
@@ -60,7 +65,8 @@ function fixture(home = false, failFirstMaterialization = false) {
     "../../../../lib/composer-paste-file": { readComposerPasteFile: async (file) => ({ name: file.name, mimeType: file.type, data: await file.arrayBuffer() }) },
     "../../../../lib/composer-draft-cache": { HOME_DRAFT_KEY: "__home__", readComposerDraft: (key) => cache.get(key), writeComposerDraft: (key, value) => cache.set(key, value), deleteComposerDraft: (key) => cache.delete(key) },
     "../../../../lib/composer-drop": {},
-    "../editor": { ...editorModule, readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection },
+    "../editor": liveEditor,
+    "../session-reference-clipboard": sessionClipboard(liveEditor),
   }, { window: { setTimeout: (fn) => timers.push(fn) }, URL: { createObjectURL: () => `blob:test-${++sequence}` }, fetch: () => fetchGate.promise });
   const options = { inputBlocked: false, activeSessionId: home ? null : "a", draftKey: home ? "__home__" : "a", largePasteThreshold: 1000, t: (key) => key, draft };
   const render = () => { react.begin(); return useComposerAttachments(options); };
@@ -231,7 +237,7 @@ function composerFixture() {
   const saves = [], timers = [], sent = [], errors = [];
   const store = { activeSessionId: "a", runningSessions: {}, workspace: { path: "C:/work" }, showToast: (message) => errors.push(message) };
   const editor = { text: "send-time text", selection: { start: 0, end: 0 }, focus() {} };
-  const editorModule = { ...load("features/chat/composer/editor.ts", { "@asterdesk/shared": shared }),
+  const editorModule = { ...load("features/chat/composer/editor.ts", { "@asterdesk/shared": shared, "./session-reference-chip": sessionChips }),
     readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection,
     paintEditorValue: (el, text) => { el.text = text; }, repaintEditorPreservingSelection: (_el, fn) => fn(), setEditorCaret() {},
   };
@@ -241,6 +247,7 @@ function composerFixture() {
     "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => "a" },
     "../../../../lib/composer-draft-cache": cache,
     "../editor": editorModule, "../image-attachments": images,
+    "../session-reference-clipboard": sessionClipboard(editorModule),
     "../../../../lib/api": { api: { getDroppedFilePath: () => null, pasteFiles: async (id, payload) => {
       const gate = defer(); saves.push({ ...gate, id, payload }); return gate.promise;
     } } },

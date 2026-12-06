@@ -62,6 +62,7 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
     "../../../lib/chat-links": { splitChatText: () => [] },
     "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
     "../../../components/Markdown": { Markdown: "markdown" },
+    "../../sessions/SessionReferenceText": { SessionReferenceText: "session-reference-text" },
     "../../../components/ChatTimestamp": { ChatTimestamp: "timestamp" },
     "@asterdesk/chat-ui/transcript": { MessageFrame: "frame" },
     "./AssistantTimeMarker": { AssistantTimeMarker: "marker", useConversationMessageSpacing: () => false },
