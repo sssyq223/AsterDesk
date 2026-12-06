@@ -432,6 +432,7 @@ dependencies = [
  "base64",
  "chrono",
  "dirs",
+ "errno",
  "globset",
  "hex",
  "ignore",

@@ -750,7 +750,7 @@ fn permission_parent_param(params: &Value) -> Result<Option<String>, JsonRpcErro
 /// `session.delete` and `projects.remove` so removing a project cleans up
 /// exactly the same side data as deleting one session.
 fn drop_session_side_data(st: &AppState, id: &str) {
-    scratch::remove_session_dir(&st.data_dir, id);
+    st.scratch_cleanup.remove_session_dir(id);
     review::remove_session(&st.data_dir, id);
     st.hashline.drop_session(id);
 }
@@ -6008,6 +6008,9 @@ async fn handle_request(
 
 #[cfg(test)]
 mod assistant_restart_tests;
+
+#[cfg(test)]
+mod scratch_cleanup_tests;
 
 #[cfg(test)]
 mod tests {

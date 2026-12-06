@@ -26,6 +26,7 @@ const PLUGIN_DELETE_RATE_LIMIT: usize = 20;
 pub struct AppState {
     pub data_dir: std::path::PathBuf,
     pub db: Database,
+    pub scratch_cleanup: crate::scratch::Cleanup,
     pub secrets: SecretStore,
     pub workspace: WorkspaceState,
     pub permissions: PermissionManager,
@@ -117,6 +118,7 @@ impl AppState {
         let user_subagents = UserSubagentRegistry::new(data_dir);
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
+            scratch_cleanup: crate::scratch::Cleanup::start(data_dir)?,
             db,
             secrets,
             workspace: WorkspaceState::default(),

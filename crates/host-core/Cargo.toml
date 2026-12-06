@@ -42,6 +42,7 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
+errno = "0.3"
 libc = "0.2"
 
 [dev-dependencies]

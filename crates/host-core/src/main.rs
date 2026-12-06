@@ -96,9 +96,19 @@ async fn main() -> anyhow::Result<()> {
         }
         if let Ok(list) = sessions::list_sessions(&st.db) {
             let live: std::collections::HashSet<String> = list.into_iter().map(|s| s.id).collect();
-            scratch::sweep(&data_dir, &live);
+            scratch::sweep(&st.scratch_cleanup, &live);
             review::sweep(&data_dir, &live);
         }
     }
-    rpc::serve(state).await
+    let result = rpc::serve(state.clone()).await;
+    // Stop between entries, retaining the backlog on disk. Joining happens
+    // outside AppState: the worker never owns or acquires the shared lock.
+    let worker = state.lock().await.scratch_cleanup.stop();
+    if let Some(worker) = worker {
+        match tokio::task::spawn_blocking(move || worker.join()).await {
+            Ok(Ok(())) => {}
+            _ => tracing::warn!("scratch cleanup worker shutdown failed"),
+        }
+    }
+    result
 }
