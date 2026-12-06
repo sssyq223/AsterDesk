@@ -56,7 +56,6 @@ import {
   withGitBranch,
 } from "./workspace-roots";
 import { shouldShowNativeNotification } from "./notification-policy";
-import { applicationIconPath } from "./notification-branding";
 import { PersistenceOutbox } from "./persistence-outbox";
 import { AgentSidecar } from "./agent-sidecar";
 import { Logger, ignoreBrokenStdio } from "./logger";
@@ -538,7 +537,6 @@ const refreshTaskbarBadge = createTaskbarBadgeRefresher({
 
 const nativeNotifications = createNativeNotificationDelivery({
   supported: () => SystemNotification.isSupported(),
-  icon: applicationIconPath,
   allowed: notice => shouldShowNativeNotification({
     ...notice,
     viewingSessionId: state.notificationViewingSessionId,

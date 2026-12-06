@@ -29,10 +29,10 @@ function fixture(options = {}) {
   return { ...delivery, handles, logs, activations };
 }
 
-test("a focused current task includes a readable app icon and retains the system sound", async () => {
+test("a focused current task uses header-only branding and retains the system sound", async () => {
   const f = fixture({ icon: "C:\\AsterDesk\\resources\\app-icon.ico" });
   assert.deepEqual(await f.show(notice), { shown: true });
-  assert.equal(f.handles[0].options.icon, "C:\\AsterDesk\\resources\\app-icon.ico");
+  assert.equal(Object.hasOwn(f.handles[0].options, "icon"), false);
   assert.equal(f.handles[0].options.silent, false);
   assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
 });

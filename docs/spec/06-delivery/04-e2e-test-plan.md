@@ -5078,6 +5078,11 @@ on the required platform, retain its status and identify validation still needed
   notification sound and listen to a completion; repeat with OS sound disabled.
   12) Complete an unread task while covered/minimized, then mark it read via
   the inbox. Repeat with 10, 99 and more than 99 unread results; clear the inbox.
+  13) Minimize with A already selected, complete a task in A and restore the
+  same chat without clicking its sidebar row. Repeat with an unread result in B
+  and a pending memory in A. Switch between Settings and a loaded chat, then
+  hold transcript selection pending while a result arrives. Inject a failed
+  mark-read response, restore service and refocus to retry.
 - **Expected**: Focused-current A, focused-background B, unfocused
   current A and the minimized failure each create one durable row and one
   localized native notification. Clicking restores, shows, and focuses the
@@ -5086,8 +5091,8 @@ on the required platform, retain its status and identify validation still needed
   currently selected session. Abort shows neither surface. OS suppression does
   not lose the durable row or surface a misleading app error. Every inspected
   Windows system surface identifies `AsterDesk`; no stock Electron application
-  name or identity is exposed. A larger body image matches the application icon;
-  the small system header icon remains platform-owned. The completed title is
+  name or identity is exposed. Banners use only the application header icon,
+  whose dimensions remain platform-owned, with no extra body image. The completed title is
   the conversation name, with status and click instruction in the body. Delivery
   does not require a renderer listener. Duplicate IDs produce one native request;
   new outcomes remain independent. The system sound is requested once per native
@@ -5098,13 +5103,25 @@ on the required platform, retain its status and identify validation still needed
   non-empty native PNG images; marking the last unread item read or clearing
   removes the badge. Out-of-order reads and window/Host replacement do not
   repaint a stale badge. No independent app audio bypasses the Windows scheme.
+  Restoring the loaded chat reads its ordinary result and clears the last
+  numeric overlay without sidebar selection; B and pending memory confirmations
+  remain unread. Settings, an unfocused/hidden window and pending transcript
+  selection do not acknowledge results. Overlapping focus/visibility updates do
+  not duplicate a visible-view write; switching chats during a pending write
+  leaves the remaining old-chat results unread. Failed writes remain unread and
+  retry on a later focus. Explicit assistant-report navigation retains its
+  pre-load report snapshot.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/09-interaction-patterns.md`,
   `08-meta/decisions-log.md` (D117/D141)
 - **Acceptance**: C (turn completion), Quality
 - **Milestone**: M5
 - **Status**: Main delivery, localization, branding and IPC integration are covered
-  by targeted Node tests; packaged Windows appearance, audible sound and Action
+  by targeted Node tests. `visible-notification-ack.test.mjs` covers read guards,
+  dedupe, session races and failed writes; `notification-focus.electron.mjs`
+  exercises the real React hook, store, notification IPC and native window
+  minimize/restore with a synthetic Host and isolated profile. Packaged Windows
+  appearance, audible sound and Action
   Center activation remain manual acceptance; full UI scenario Draft
 
 #### E2E-065b: Notification inbox stays actionable during refresh
