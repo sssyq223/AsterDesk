@@ -1,5 +1,43 @@
 # 04. E2E Test Plan
 
+### E2E-PROJECT-remove-atomic (UP-19)
+
+- Use fixture-owned SQLite and files, never a live user profile. Create a single-root
+  stored group, group instructions/memory, project memory and two sessions with
+  transcripts, revisions, checkpoints, compaction progress, scratch and review data.
+- Start a turn in one session and call the real `projects.remove` RPC: expect
+  1008 / `CONFLICT`, with every DB row, file byte and hashline cache unchanged.
+- Inject failure on the second session delete using a SQLite trigger. Expect
+  `INTERNAL` and complete rollback, including the first session, group and memory;
+  no transcript or side-data cleanup may occur. Also inject a deferred foreign-key
+  constraint that fails at commit, proving cleanup cannot precede successful commit.
+- On success, observe intact files from a trigger during the last project write,
+  then verify all targeted DB records/files/caches are gone after the RPC; scratch
+  may finish recursive removal on its existing worker. Preserve the project folder
+  and its user files. Repeat removal: `{ removed: false, sessionsRemoved: 0 }`.
+- Personal-assistant and multi-root refusals preserve all records, files and caches.
+  Existing project-removal coverage verifies unrelated projects remain untouched.
+- Automated Host contract coverage: `rpc::project_remove_tests` plus the existing
+  `rpc::tests::projects_remove_*` tests. This does not claim the packaged UI journey.
+
+### E2E-RENDERER-bounded-recovery: recover without replay
+
+- Launch a fixture-owned packaged Electron instance with isolated data. Create
+  and select a session, type an unsent draft, and force the main renderer to
+  crash. Observe a replacement renderer and unchanged main/Host processes;
+  reopen the persisted session and verify its transcript remains intact.
+  Existing full-reload semantics apply: bootstrap returns to home and unsent
+  renderer-only drafts/file chips are lost. No additional user turn or resend
+  may occur; active Agent work must not be restarted by recovery.
+- Deterministic lifecycle tests cover a minimum two-second retry interval, five
+  unhealthy crashes including load-then-crash loops, healthy-budget reset,
+  ignored normal exits, one native localized breaker prompt, explicit retry,
+  cancellation, and observable reload/prompt failures.
+- Close, replace, or quit the window before a pending timer/prompt completes;
+  neither may reload a stale window. Independent windows do not share budgets.
+- No application relaunch, GPU fallback, live user-instance crash, or paid model
+  service is part of this acceptance path.
+
 ### E2E-SCRATCH-background-cleanup: responsive deletion and recovery
 
 - Create a fixture-owned session with a large scratch tree. Delete through

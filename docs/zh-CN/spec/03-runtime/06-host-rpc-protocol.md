@@ -200,6 +200,11 @@ type ToolBudgetHealth = {
   项目文件夹。幂等：未知路径返回 `{ removed: false, sessionsRemoved: 0 }`。作为已存储
   多文件夹项目组根目录的路径会被拒绝，以便该组保留有效的 Primary 根目录；而只要其中仍有会话
   在运行，调用就会被拒绝（1008 / `CONFLICT`），因此运行中的轮次绝不会丢失它正在写入的转录本。
+  含个人助手的项目同样拒绝删除（1008 / `CONFLICT`）。所有校验均在宿主状态锁内、任何修改前完成。
+  单个 SQLite 事务删除单根存储组（含组记忆和指令）、所属会话及级联记录、压缩进度、项目行和项目记忆。
+  数据库错误（包括提交失败）回滚全部记录，不触碰文件或缓存。仅在提交成功后，通过现有所有者清理
+  转录本、scratch、review 和 hashline 状态；scratch 沿用自有后台线程。返回值仍为
+  `{ removed, sessionsRemoved }`。
 
 ### 秘密
 - `secrets.set`

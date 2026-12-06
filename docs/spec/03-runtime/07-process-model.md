@@ -100,6 +100,19 @@ errors remain readable instead of becoming replacement characters.
 | Node agent crash | abort active turns and live approval waiters/queue entries, keep pending sessions in their contract mode, preserve already-approved Agent mode in Rust, restart sidecar, and never replay an execution |
 | Electron main crash | full app exit |
 
+Main-renderer recovery is window-owned and bounded. Unexpected renderer exits
+reload only the current, live main window, with at least two seconds between
+automatic attempts. Closing, quitting, replacement, and normal renderer teardown
+cancel recovery. A successful page load alone does not clear the crash budget:
+rapid load-then-crash loops must also trip the breaker. After five consecutive
+unhealthy crashes, stop automatic reloads and show a localized native recovery
+prompt. Explicit retry is allowed only while the same window remains eligible.
+Timers and pending prompt results must not reload a closed or replaced window.
+Recovery does not relaunch the application, change GPU settings, restart Host or
+Agent, or replay user messages. Existing reload semantics remain: bootstrap
+opens the empty home view, persisted sessions can be reopened, and renderer-only
+unsent drafts/file chips are lost rather than written to durable storage.
+
 Broken stdout/stderr (`EPIPE`/`EIO`) is not a main-process crash. Main ignores
 those writes so a Linux AppImage or GUI launch without a live TTY keeps
 supervising host/sidecar instead of showing Electron's uncaught exception
