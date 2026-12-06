@@ -79,7 +79,7 @@ test("a stored quit preference still quits while the tray is resident", () => {
   // The close path itself quits directly rather than relying on that handler.
   assert.match(
     mainSource,
-    /windowsAllowedToClose\.add\(window\);\s*\n\s*app\.quit\(\);/,
+    /windowsAllowedToClose\.add\(window\);\s*\n\s*rendererRecovery\.dispose\(\);\s*\n\s*app\.quit\(\);/,
   );
 });
 
