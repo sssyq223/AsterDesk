@@ -899,9 +899,20 @@ before readiness and before any window is created. The ID matches the NSIS
 package identity so notification attribution, notification settings, taskbar
 grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
 Electron host. Production Windows startup ensures the owned Start Menu shortcut
-has the current executable, application icon and AppUserModelID. Development and
-isolated profiles skip this registration. Native requests use the window's icon
-resource and enable the system notification sound by default, subject to OS
+has the current executable, application icon and AppUserModelID. Before sending
+notifications, production startup also registers `DisplayName` and `IconUri` under
+the current user’s owned `Software\Classes\AppUserModelId\net.aiuo.asterdesk`
+key. `IconUri` points to a dedicated, tightly framed 256px PNG derived from the
+canonical logo, cached by content hash in the profile so portable extraction
+paths cannot invalidate old notifications. Matching metadata is not rewritten;
+changed artwork uses a new cache URI. Other registry values, including activation
+registration, are preserved. Failure is logged and retains shortcut fallback.
+Development and isolated profiles skip both registration paths. Window/taskbar
+ICO resources remain unchanged. Windows task and interactive requests use the
+platform-owned header without adding a separate body image.
+Completed titles contain the conversation
+name; the localized body carries the response status and click instruction.
+Requests enable the system notification sound by default, subject to OS
 settings. Optional `AppSettings.notificationSound` is `{ mode: "system" | "off" }`
 or `{ mode: "custom", assetId, name }`. None and custom silence native sound;
 custom plays once after a native show acknowledgement through a Main-owned
@@ -924,6 +935,35 @@ boundary before persisting through the host-owned settings KV. Audio imports
 are limited to MP3/WAV/OGG and 5 MiB, verified by signature/hash, and playback
 is limited to ten seconds. A replacement sound, setting write, preview exit,
 error, or shutdown releases the decoder. No protocol/schema version changes.
+
+When the loaded current chat is visible and focused, the renderer acknowledges
+its ordinary terminal notifications through the existing mark-read IPC. This
+runs on focus/visibility restoration, completed navigation and inbox changes;
+reselecting the sidebar row is not required. Pending transcript selection,
+other chats and pending memories remain unread. Concurrent visible-view
+acknowledgements coalesce per notification, recheck the viewed chat before each
+subsequent write, and leave failed writes unread for a later retry. Assistant
+report navigation retains its pre-load snapshot; its existing focus path may
+acknowledge reports only in the loaded visible chat. No new IPC fields or
+durable insertion rules are introduced.
+
+Windows taskbar overlays use a packaged raster sprite for background attention
+counts `1` through `99`, capped at `99+`. Electron nativeImage does not decode SVG.
+Only newly announced unread IDs contribute; returning to the visible focused app
+clears taskbar attention without marking other conversations read. Startup and
+passive inbox refresh never replay historical unread totals. Reading/clearing
+notifications reconciles pending attention IDs with the Host unread list. An
+asynchronous count may only update the same live window and Host that initiated the read, and older reads never overwrite newer results.
+Missing raster resources and native overlay failures are reported in diagnostics
+without blocking the chat runtime or exposing notification bodies.
+
+Interactive notification IDs match permission/question request IDs or plan proposal
+IDs. Main observes successful existing resolution replies and closes only their
+native handle; failures and stale Host replies preserve it. Focus/viewing-session
+updates dismiss a visible current request without changing approval semantics.
+Pending custom audio rechecks that request's resolution, visibility and dismissal
+after media I/O, so an already handled request cannot start a late chime.
+No IPC fields, Host methods, or persisted formats are added.
 
 The viewing-session hint controls interactive suppression only. Window creation,
 renderer reload, and renderer process loss clear the hint. A bounded process-local

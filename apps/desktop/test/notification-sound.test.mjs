@@ -83,6 +83,18 @@ test("default/system/off modes preserve defaults and do not load or play custom 
   }
 });
 
+test("an interactive request retired during audio I/O cannot start a late chime", () => fixture(async ({ directory, source }) => {
+  const notificationSound = await importNotificationSound(source, directory);
+  let eligible = true, plays = 0;
+  const service = createNotificationSoundService({ directory, getSettings: async () => ({ notificationSound }), player: { play: async () => { plays++; }, stop() {} } });
+  const prepared = await service.prepare();
+  const pending = prepared.play(() => eligible);
+  eligible = false;
+  await pending;
+  assert.equal(plays, 0);
+  service.dispose();
+}));
+
 test("unrelated settings saves do not interrupt audio; a changed sound preference does", async () => {
   let stops = 0;
   const service = createNotificationSoundService({ directory: "unused", getSettings: async () => ({ notificationSound: { mode: "off" } }), player: { play: async () => {}, stop: () => { stops++; } } });

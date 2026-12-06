@@ -5075,13 +5075,13 @@ on the required platform, retain its status and identify validation still needed
   close/reopen the popover and restart the app. 8) Select the other session
   from its terminal-marked sidebar row. 9) Generate a host fixture with 205
   eligible terminal turns. 10) Use Mark all read, then Clear.
-- **Expected**: A's visible-current completion creates no row or terminal sidebar mark. Exactly two rows
-  exist, newest first: the unfocused A completion and background B failure,
+- **Expected**: Exactly three durable task rows exist, newest first: the
+  unfocused A completion, background B failure, and focused-current A completion,
   with localized labels, snapshotted session titles, and B's stable code.
   Abort/repeated terminal calls create no row. The former footer Help shortcut
   is absent; the 32px footer bell and its upward-opening popover replace it.
   Badge and Unread show the exact unread count without opening implicitly
-  reading rows. Read state and both
+  reading rows. Read state and all three
   records survive restart. Row selection marks it read and activates its bound
   project/session. The fixture retains exactly the newest 200 rows. Mark all
   preserves rows with zero unread. Selecting the other session clears its
@@ -5113,6 +5113,13 @@ on the required platform, retain its status and identify validation still needed
   10) Deliver the same notification ID twice, then a new turn ID. 11) Enable OS
   notification sound and listen to a completion in Follow system mode; repeat
   with OS sound disabled. Custom/None behavior is covered separately below.
+  12) Complete an unread task while covered/minimized, then mark it read via
+  the inbox. Repeat with 10, 99 and more than 99 unread results; clear the inbox.
+  13) Minimize with A already selected, complete a task in A and restore the
+  same chat without clicking its sidebar row. Repeat with an unread result in B
+  and a pending memory in A. Switch between Settings and a loaded chat, then
+  hold transcript selection pending while a result arrives. Inject a failed
+  mark-read response, restore service and refocus to retry.
 - **Expected**: Focused-current A, focused-background B, unfocused
   current A and the minimized failure each create one durable row and one
   localized native notification. Clicking restores, shows, and focuses the
@@ -5121,19 +5128,37 @@ on the required platform, retain its status and identify validation still needed
   currently selected session. Abort shows neither surface. OS suppression does
   not lose the durable row or surface a misleading app error. Every inspected
   Windows system surface identifies `AsterDesk`; no stock Electron application
-  name or identity is exposed. The icon matches the application icon. Delivery
+  name or identity is exposed. Banners use only the application header icon,
+  whose dimensions remain platform-owned, with no extra body image. The completed title is
+  the conversation name, with status and click instruction in the body. Delivery
   does not require a renderer listener. Duplicate IDs produce one native request;
   new outcomes remain independent. The system sound is requested once per native
   notification and honors OS audio/Do Not Disturb settings. Unconfirmed delivery
   appears in diagnostics without exposing message bodies. Isolated/development
   runs must not change production shortcuts.
+  Windows taskbar badges show the Host unread count as `1`–`99` / `99+` using
+  non-empty native PNG images; marking the last unread item read or clearing
+  removes the badge. Out-of-order reads and window/Host replacement do not
+  repaint a stale badge. No independent app audio bypasses the Windows scheme.
+  Restoring the loaded chat reads its ordinary result and clears the last
+  numeric overlay without sidebar selection; B and pending memory confirmations
+  remain unread. Settings, an unfocused/hidden window and pending transcript
+  selection do not acknowledge results. Overlapping focus/visibility updates do
+  not duplicate a visible-view write; switching chats during a pending write
+  leaves the remaining old-chat results unread. Failed writes remain unread and
+  retry on a later focus. Explicit assistant-report navigation retains its
+  pre-load report snapshot.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/09-interaction-patterns.md`,
   `08-meta/decisions-log.md` (D117/D141)
 - **Acceptance**: C (turn completion), Quality
 - **Milestone**: M5
 - **Status**: Main delivery, localization, branding and IPC integration are covered
-  by targeted Node tests; packaged Windows appearance, audible sound and Action
+  by targeted Node tests. `visible-notification-ack.test.mjs` covers read guards,
+  dedupe, session races and failed writes; `notification-focus.electron.mjs`
+  exercises the real React hook, store, notification IPC and native window
+  minimize/restore with a synthetic Host and isolated profile. Packaged Windows
+  appearance, audible sound and Action
   Center activation remain manual acceptance; full UI scenario Draft
 
 #### E2E-NOTIFICATIONS-sound-preferences: Choose and silence application notification sounds
@@ -17054,12 +17079,52 @@ and busy rejection retains the slash draft without another host request.
 - Diagnostic teardown flushes the last geometry with an explicitly marked
   reused end sample; it must not measure the incoming session as the old one.
 
-### Native notification single-icon layout
+### Native notification application image and unread overlay
 
-- Deliver task, interactive, and plugin notifications on Windows. The system
-  header displays the registered application icon once; the message area has
-  no duplicate large icon. Sound, deduplication and click activation retain
-  their existing behavior.
+- Verify the dedicated header PNG is 256px, tightly frames the canonical logo,
+  and ships as `notification-icon.png`. The window/taskbar ICO is unchanged.
+  Production startup caches it outside portable extraction and registers only
+  `DisplayName`/`IconUri` for the owned AppUserModelID. Repeat startup unchanged,
+  change the resource, remove the cached PNG and repeat; metadata is idempotent,
+  changed content uses a new URI and missing cache repairs itself. Other registry
+  values survive. Missing resources/registration failure retain shortcut fallback
+  with diagnostics. Development and isolated profiles do not register production
+  metadata. Cover non-ASCII paths and direct argument handling without a shell.
+- `python scripts/test-notification-icon.py` verifies generation/framing;
+  `windows-notification-identity.test.mjs` covers cache and failure behavior plus
+  a real temporary Windows registry identity, removed in test teardown.
+  `notification-main.test.mjs` covers production/isolated startup eligibility,
+  and `windows-notification-presentation.electron.mjs` checks PNG decoding and
+  packaging. Compare the actual installed header at the same Windows scaling;
+  a `show` event alone does not prove the visible icon size. No body image,
+  unsupported reply controls or independent audio is introduced.
+
+- Deliver task and interactive notifications on Windows. The header displays
+  the registered small application icon, without an additional image in the
+  message area. Plugin banners keep their existing header-only layout. The system
+  owns all banner controls and sizing; no reply control is displayed without a supported reply workflow.
+- Complete a task while covered or minimized, observe an unread number on the
+  taskbar, then mark it read through notification IPC and observe the number
+  clear. Verify all 100 raster cells, including `99+`, are distinct non-empty
+  native images. Replay native IDs and confirm sound/activation deduplication.
+- Seed five historical unread records. Return to the app, including Settings,
+  and verify the taskbar attention clears while other conversations remain unread.
+  Minimize again: old records must not repaint the number; one new background
+  completion contributes one. Late inbox reads cannot restore attended numbers.
+- Receive a background permission request twice, answer it, and verify only its
+  banner closes without duplicate sound. A failed answer retains it; a late
+  replay cannot recreate it. Repeat for a question and plan proposal. Switch
+  to the requested conversation while focused and verify dismissal without a
+  second native focus event.
+- Automated Windows native-image and actual taskbar API coverage:
+  `node apps/desktop/test/windows-notification-presentation.electron.mjs`.
+  Targeted regressions: `taskbar-badge.test.mjs`,
+  `native-notification-delivery.test.mjs`, `notification-approval-flow.test.mjs`
+  and `notification-main.test.mjs`. `notification-focus.electron.mjs` covers real
+  window minimize/restore and preservation of other conversations’ unread state.
+  The isolated Electron fixture uses a temporary profile and hidden window,
+  without production shortcuts, native banners or providers. Packaged banner
+  appearance, audible sound and click activation still need manual acceptance.
 
 
 ## E2E-SESSION-REFERENCE — Title-based conversation handoff

@@ -7,7 +7,7 @@ import {
   type NotificationSound,
 } from "@asterdesk/shared";
 
-export type PreparedNotificationSound = { silent: boolean; play?: () => Promise<void> };
+export type PreparedNotificationSound = { silent: boolean; play?: (eligible?: () => boolean) => Promise<void> };
 export type NotificationAudioPlayer = { play(dataUrl: string): Promise<void>; stop(): void };
 
 async function readAudio(path: string): Promise<Buffer> {
@@ -96,9 +96,9 @@ export function createNotificationSoundService(deps: {
     deps.player.stop();
   }
 
-  async function play(input: unknown, expectedGeneration = generation, owner?: object) {
+  async function play(input: unknown, expectedGeneration = generation, owner?: object, eligible?: () => boolean) {
     const data = await readNotificationSound(input, deps.directory);
-    if (disposed || generation !== expectedGeneration || (owner && previewOwner !== owner)) return;
+    if (disposed || generation !== expectedGeneration || (owner && previewOwner !== owner) || (eligible && !eligible())) return;
     if (!owner) previewOwner = undefined;
     await deps.player.play(data);
   }
@@ -112,7 +112,7 @@ export function createNotificationSoundService(deps: {
       : validateNotificationSound(settings.notificationSound);
     lastPreference = JSON.stringify(sound);
     if (sound.mode === "system") return { silent: false };
-    return { silent: true, ...(sound.mode === "custom" ? { play: () => play(sound, version) } : {}) };
+    return { silent: true, ...(sound.mode === "custom" ? { play: (eligible?: () => boolean) => play(sound, version, undefined, eligible) } : {}) };
   }
 
   return {

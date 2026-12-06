@@ -47,12 +47,44 @@ export function createCatalogSlice({
   | "openNotification"
   | "openAssistantSession"
   | "acknowledgeSessionOutcome"
+  | "acknowledgeVisibleSessionNotifications"
   | "acknowledgeVisibleAssistantReports"
 > {
   // Presentation dedupe only; the existing notification inbox owns durable state.
   const seenReportIds = new Set<string>();
+  const acknowledgingVisibleIds = new Set<string>();
   // One bounded revision fences list snapshots against newer requests and mutations.
   let notificationRevision = 0;
+
+  const visibleSessionId = (): string | null => {
+    const state = get();
+    if (state.page !== "chat" || !state.activeSessionId || state.selectingSessionId) return null;
+    if (typeof document === "undefined" || document.visibilityState !== "visible" ||
+      (typeof document.hasFocus === "function" && !document.hasFocus())) return null;
+    return state.activeSessionId;
+  };
+
+  const acknowledgeVisible = async (notifications: AppNotification[]): Promise<void> => {
+    const sessionId = visibleSessionId();
+    if (!sessionId) return;
+    // Snapshot only results already present when this view was acknowledged.
+    const unread = notifications.filter(
+      item => item.kind !== "memory.pending" && !item.readAt && item.sessionId === sessionId,
+    );
+    for (const item of unread) {
+      if (visibleSessionId() !== sessionId) return;
+      if (acknowledgingVisibleIds.has(item.id)) continue;
+      acknowledgingVisibleIds.add(item.id);
+      try {
+        await get().markNotificationRead(item.id);
+      } finally {
+        acknowledgingVisibleIds.delete(item.id);
+      }
+    }
+    set((state) => state.sessionOutcomes[sessionId] && !state.notifications.some(
+      item => item.sessionId === sessionId && item.kind !== "memory.pending" && !item.readAt,
+    ) ? { sessionOutcomes: withoutRecordKey(state.sessionOutcomes, sessionId) } : {});
+  };
   return {
     refreshProviders: async () => {
       const generation = catalogRuntime.beginProviderRefresh();
@@ -205,12 +237,7 @@ export function createCatalogSlice({
       ++notificationRevision;
       const current = get();
       const previous = current.notifications.find((item) => item.id === notification.id);
-      const viewingActiveSession =
-        current.page === "chat" &&
-        current.activeSessionId === notification.sessionId &&
-        typeof document !== "undefined" &&
-        document.visibilityState === "visible" &&
-        (typeof document.hasFocus !== "function" || document.hasFocus());
+      const viewingActiveSession = visibleSessionId() === notification.sessionId;
       const autoAckReport = Boolean(
         viewingActiveSession && notification.assistantReport && !notification.readAt,
       );
@@ -239,7 +266,9 @@ export function createCatalogSlice({
         };
       });
       if (autoAckReport) {
-        void get().markNotificationRead(notification.id).catch(() => {});
+        void get().acknowledgeVisibleAssistantReports().catch(() => {
+          console.warn("Visible notification acknowledgement failed");
+        });
       }
       if (announceReport) {
         get().showToast(i18n.t("notifications.assistantReport"), {
@@ -345,22 +374,12 @@ export function createCatalogSlice({
       }
     },
 
-    acknowledgeVisibleAssistantReports: async () => {
-      const state = get();
-      if (state.page !== "chat" || !state.activeSessionId) return;
-      if (
-        typeof document === "undefined" ||
-        document.visibilityState !== "visible" ||
-        (typeof document.hasFocus === "function" && !document.hasFocus())
-      ) {
-        return;
-      }
-      const unreadReports = state.notifications.filter(
-        (item) => item.assistantReport && !item.readAt && item.sessionId === state.activeSessionId,
-      );
-      for (const item of unreadReports) {
-        await get().markNotificationRead(item.id);
-      }
-    },
+    acknowledgeVisibleSessionNotifications: () => acknowledgeVisible(
+      get().notifications.filter(item => !item.assistantReport),
+    ),
+
+    acknowledgeVisibleAssistantReports: () => acknowledgeVisible(
+      get().notifications.filter(item => Boolean(item.assistantReport)),
+    ),
   };
 }

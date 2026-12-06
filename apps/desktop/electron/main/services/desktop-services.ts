@@ -83,7 +83,7 @@ export function createDesktopServices({
       notification.once("show", () => {
         if (settled) return;
         finish("granted", true);
-        if (sound.play) void Promise.resolve().then(sound.play).catch(() => {
+        if (sound.play) void Promise.resolve().then(() => sound.play?.()).catch(() => {
           getLogger().app("diagnostics", "warn", "notification.sound-failed");
         });
       });

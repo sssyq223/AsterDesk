@@ -2477,7 +2477,7 @@ sklm: {
     "emptyBody": "Los chats finalizados y fallidos se aparece aquí.",
     "emptyUnreadTitle": "Estás al día.",
     "emptyUnreadBody": "No hay notificaciones no leídas.",
-    "completedTitle": "{{sessionTitle}} finalizado",
+    "completedTitle": "{{sessionTitle}}",
     "completedBody": "El chat finalizó exitosamente.",
     "failedTitle": "{{sessionTitle}} necesita atención",
     "failedBody": "El chat no finalizó exitosamente.",

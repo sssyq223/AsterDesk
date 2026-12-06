@@ -31,6 +31,7 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 | `export-linux-asar.mjs` | `node scripts/export-linux-asar.mjs` | Copy the Linux `linux-unpacked/resources/app.asar` into the versioned release asset used for system-Electron repackaging |
 | `check-linux-host-glibc.mjs` | `node scripts/check-linux-host-glibc.mjs [bin]` | Fail a Linux host-core binary whose needed glibc is above 2.35 |
 | `make-icon.py` | `python3 scripts/make-icon.py` | Derive the package PNG, the macOS tray template, and the iconset/ICNS from the canonical PNG |
+| `make-taskbar-badges.py` | `python scripts/make-taskbar-badges.py` | Render the Windows `1`–`99` / `99+` PNG sprite with Pillow and the installed Segoe UI Bold font; ships raster images only |
 | `publish-screenshots.py` | `python3 scripts/publish-screenshots.py` | Publish documentation screenshots |
 
 ## Development
@@ -55,6 +56,8 @@ they cover are specified in
 | `e2e-electron-boot.mjs` | `pnpm test:e2e:boot` | Electron boot probe |
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
+| `../apps/desktop/test/windows-notification-presentation.electron.mjs` | `node apps/desktop/test/windows-notification-presentation.electron.mjs` | Isolated Windows native-image, taskbar overlay and notification mark-read integration; no native banners or production profile |
+| `../apps/desktop/test/notification-focus.electron.mjs` | `node apps/desktop/test/notification-focus.electron.mjs` | Isolated React/store/IPC notification acknowledgement and taskbar attention on native minimize/restore, plus exact interactive banner dismissal on focus/navigation; synthetic Host and native banners, preserving other chats and pending memories |
 | `e2e-agent-live.mjs` | `node scripts/e2e-agent-live.mjs` | Live streaming chat through agent-runtime + host-core. Requires `ASTERDESK_TEST_API_KEY`, `ASTERDESK_TEST_BASE_URL`, and `ASTERDESK_TEST_MODEL` (no defaults), so it has no `pnpm` alias |
 
 ## Continuous integration
@@ -86,3 +89,13 @@ the publish job assembles the GitHub Release. Tag builds Developer ID-sign,
 notarize, and staple macOS artifacts; `workflow_dispatch` may set
 `sign_macos: false` only for unsigned debug artifacts. See the [release
 runbook](../docs/spec/06-delivery/06-release-runbook.md).
+
+## Windows notification header artwork
+
+`python scripts/make-notification-icon.py` derives the tightly framed 256px
+`apps/desktop/build/notification-icon.png` from the canonical `icon_1024.png`.
+`make-icon.py` also invokes it when regenerating platform resources. This PNG
+is dedicated to notification identity; shortcut/window ICO files remain separate.
+Run `python scripts/test-notification-icon.py` to verify framing and generation,
+and the desktop `windows-notification-identity.test.mjs` for native registration,
+cache lifetime, failure handling and isolated temporary-registry coverage.

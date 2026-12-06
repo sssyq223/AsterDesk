@@ -8,6 +8,7 @@ truth. This script preserves that file and emits:
   apps/desktop/build/icon.icns      - via `iconutil` (macOS only)
   apps/desktop/build/icon.ico       - multi-size Windows application icon
   apps/desktop/build/icon.png       - 512px Windows/Linux package icon
+  apps/desktop/build/notification-icon.png - tightly framed Windows header PNG
   apps/desktop/build/tray-icon-mac.png - transparent macOS template icon
 
 Run: python3 scripts/make-icon.py
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -40,6 +42,7 @@ def main() -> None:
         )
 
     BUILD.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "make-notification-icon.py")], check=True)
     windows_icon = BUILD / "icon.ico"
     master.save(
         windows_icon,

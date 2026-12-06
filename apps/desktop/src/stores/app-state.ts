@@ -380,7 +380,9 @@ export type AppState = {
   openAssistantSession: () => Promise<string | undefined>;
   /** Drop a session's sidebar outcome badge and read its task notifications. */
   acknowledgeSessionOutcome: (sessionId: string) => Promise<void>;
-  /** Mark unread assistant reports as read when the user is actively viewing that session in a focused window. */
+  /** Read terminal notifications for the loaded chat in a visible focused window; preserve pending memories. */
+  acknowledgeVisibleSessionNotifications: () => Promise<void>;
+  /** Read assistant reports on focus; explicit navigation retains its pre-load report snapshot. */
   acknowledgeVisibleAssistantReports: () => Promise<void>;
   restorePendingPlan: (sessionId: string) => Promise<PendingPlanRefreshResult>;
   refreshPlanCheckpoints: () => Promise<void>;

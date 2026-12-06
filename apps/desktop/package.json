@@ -216,6 +216,14 @@
         {
           "from": "build/icon.ico",
           "to": "app-icon.ico"
+        },
+        {
+          "from": "build/notification-icon.png",
+          "to": "notification-icon.png"
+        },
+        {
+          "from": "build/taskbar-badges.png",
+          "to": "taskbar-badges.png"
         }
       ]
     },

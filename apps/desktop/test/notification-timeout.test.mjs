@@ -6,9 +6,9 @@ import { stripTypeScriptTypes } from "node:module";
 import vm from "node:vm";
 
 // Execute the Main-owned delivery service with native and timer boundaries
-// replaced. Tracking its retained set makes timeout ownership observable.
+// replaced. Track native-handle ownership without assuming a Set or Map layout.
 function fixture() {
-  const instances = [], retained = [], timers = new Map();
+  const instances = [], retained = new Set(), timers = new Map();
   class Notification extends EventEmitter {
     static isSupported() { return true; }
     constructor() { super(); instances.push(this); }
@@ -17,13 +17,20 @@ function fixture() {
   const source = stripTypeScriptTypes(readFileSync(new URL("../electron/main/native-notification-delivery.ts", import.meta.url), "utf8"))
     .replace("export function createNativeNotificationDelivery", "function createNativeNotificationDelivery");
   const context = {
-    Set: class extends Set { constructor(...args) { super(...args); retained.push(this); } },
+    Set: class extends Set {
+      add(value) { if (value instanceof Notification) retained.add(value); return super.add(value); }
+      delete(value) { retained.delete(value); return super.delete(value); }
+    },
+    Map: class extends Map {
+      set(key, value) { if (key instanceof Notification) retained.add(key); return super.set(key, value); }
+      delete(key) { retained.delete(key); return super.delete(key); }
+    },
     setTimeout: fn => { const id = timers.size + 1; timers.set(id, fn); return id; },
     clearTimeout: id => timers.delete(id), console: { warn() {} } };
   vm.runInNewContext(source + "\nthis.create = createNativeNotificationDelivery;", context);
   const delivery = context.create({ supported: () => true, allowed: () => true,
     create: () => new Notification(), activate() {}, log() {} });
-  return { instances, retained: retained[0], timers,
+  return { instances, retained, timers,
     show: () => delivery.show({ id: "n", sessionId: "s", kind: "task", title: "Fixture", body: "" }) };
 }
 

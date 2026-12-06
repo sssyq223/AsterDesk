@@ -33,6 +33,9 @@ sound service. System mode keeps `silent: false`; None and custom use
 failed/unconfirmed notices and late acknowledgements do not play. The existing
 native ID fence and all plugin permission checks remain in place. History is
 never replayed at startup.
+When integrated with request retirement, asynchronous settings/media reads also
+recheck the interactive request's live eligibility before constructing a banner
+or starting audio. Resolving/viewing the request cannot leave a delayed chime.
 
 A short-lived hidden sandboxed BrowserWindow performs local decoding. It has no
 preload or Node integration, an in-memory session, denied permissions/popups/

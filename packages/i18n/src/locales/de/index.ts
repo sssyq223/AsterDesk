@@ -2477,7 +2477,7 @@ sklm: {
     "emptyBody": "Abgeschlossene und fehlgeschlagene Chats werden hier auftauchen.",
     "emptyUnreadTitle": "Sie sind alle auf dem Laufenden.",
     "emptyUnreadBody": "Es sind keine ungelesenen Benachrichtigungen vorhanden.",
-    "completedTitle": "{{sessionTitle}} beendet",
+    "completedTitle": "{{sessionTitle}}",
     "completedBody": "Der Chat wurde erfolgreich beendet.",
     "failedTitle": "{{sessionTitle}} benötigt Aufmerksamkeit",
     "failedBody": "Der Chat wurde nicht erfolgreich beendet.",

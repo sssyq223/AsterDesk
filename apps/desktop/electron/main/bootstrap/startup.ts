@@ -1,4 +1,4 @@
-import { ensureWindowsNotificationShortcut } from "../notification-branding";
+import { ensureWindowsNotificationAssets, ensureWindowsNotificationShortcut } from "../notification-branding";
 import { app, BrowserWindow, Menu, safeStorage } from "electron";
 import {
   APP_NAME,
@@ -166,9 +166,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     if (!hasSingleInstanceLock) return;
     applyDevelopmentBranding();
     const notificationIdentity = ensureWindowsNotificationShortcut(deps.isolatedProfile);
+    const notificationAssets = await ensureWindowsNotificationAssets(deps.isolatedProfile);
     if (notificationIdentity !== "skipped") {
-      logger.app("diagnostics", notificationIdentity === "failed" ? "warn" : "info", "notification.identity", {
-        data: { status: notificationIdentity },
+      logger.app("diagnostics", notificationIdentity === "failed" || notificationAssets === "failed" ? "warn" : "info", "notification.identity", {
+        data: { status: notificationIdentity, assets: notificationAssets },
       });
     }
     // Serve declared theme assets before the renderer can ask for one; the

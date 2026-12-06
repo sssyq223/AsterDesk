@@ -2515,7 +2515,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     emptyBody: "Biten ve başarısız sohbetler burada görünür.",
     emptyUnreadTitle: "Hepsi tamam",
     emptyUnreadBody: "Okunmamış bildirim yok.",
-    completedTitle: "{{sessionTitle}} bitti",
+    completedTitle: "{{sessionTitle}}",
     completedBody: "Sohbet başarıyla bitti.",
     failedTitle: "{{sessionTitle}} ilgi bekliyor",
     failedBody: "Sohbet başarıyla bitmedi.",

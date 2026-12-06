@@ -49,12 +49,13 @@ for (const locale of ["en", "zh-CN"]) {
     const notify = createInteractivePromptNotifier(() => ({ sessions: [{ id: "session", title: "Example" }] }));
     notify("session", "ask", { question: "Which folder?" });
     notify("session", "ask", { question: "  " });
-    notify("session", "permission", { toolName: "Bash" });
+    notify("session", "permission", { toolName: "Bash", requestId: "permission-request" });
     notify("session", "permission");
     notify("session", "plan");
     assert.equal(delivered[0].body, "Which folder?");
     assert.equal(delivered[1].body, catalog.notifications.askBodyFallback);
     assert.equal(delivered[2].body, i18n.t("notifications.permissionBody", { toolName: "Bash" }));
+    assert.equal(delivered[2].id, "permission-request");
     assert.equal(delivered[3].body, catalog.notifications.permissionBodyFallback);
     assert.equal(delivered[4].body, catalog.notifications.planApprovalBody);
     assert.ok(delivered.every((item) => item.sessionId === "session" && item.kind === "interactive"));
