@@ -37,7 +37,8 @@ test("streaming state stays inside the chat render boundary", () => {
 });
 
 test("chat configuration errors use the shared recovery destination", () => {
-  assert.match(chatSurface, /assistantErrorRecovery\(errorCode, errorRetriable, isRunning\)/);
+  assert.match(chatSurface, /assistantErrorRecovery\(errorCode\)/);
+  assert.doesNotMatch(chatSurface, /retryLastPrompt|canRetry/);
   assert.match(chatSurface, /store\.setSettingsTab\(errorSettingsTab\)/);
   assert.match(chatSurface, /store\.setPage\("settings"\)/);
 });

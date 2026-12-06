@@ -43,9 +43,13 @@ test("assistant error messages expose readable provider details without an autom
   assert.match(component, /message\.providerId/);
   assert.match(component, /message\.modelId/);
   assert.match(component, /copyErrorDetails/);
-  assert.match(component, /const retryAssistantMessage = useAppStore/);
-  assert.match(component, /assistantErrorRecovery\(error\.code, error\.retriable, isRunning\)/);
-  assert.match(component, /errors\.action\.retry/);
+  // A failed turn is continued by the user's own next message: the card no
+  // longer replays the prompt, because that replay truncated the transcript
+  // from the last user message.
+  assert.doesNotMatch(component, /retryAssistantMessage/);
+  assert.doesNotMatch(component, /errors\.action\.retry/);
+  assert.match(component, /assistantErrorRecovery\(error\.code\)/);
+  assert.match(component, /errors\.action\.openSettings/);
   assert.doesNotMatch(component, /errors\.action\.continue/);
   assert.doesNotMatch(component, /chat\.continueCurrentTaskPrompt/);
   const transcriptStore = await readStoreSource();

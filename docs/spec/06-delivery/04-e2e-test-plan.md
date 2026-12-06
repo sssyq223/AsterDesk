@@ -6934,11 +6934,10 @@ on the required platform, retain its status and identify validation still needed
     lifecycle event with `retryAttempt: 20` and `providerStatus: 429`; no
     twenty-first retry occurs after the twenty-one provider attempts. The structured
     assistant error card remains the only failure
-    surface, exposing one localized **Retry** action and no **Regenerate**
-    action; the generic TurnOutcomeCard is omitted. Activating **Retry**
-    appends the localized continuation prompt (`Continue the user's unfinished
-    task.` / `继续用户未完成的任务`) to the same session and starts the next turn
-    without discarding the failed turn.
+    surface, exposing no **Retry** action and no **Regenerate** action; the
+    generic TurnOutcomeCard is omitted. The failed turn is continued by the
+    user's own next message, which starts the next turn without discarding the
+    failed turn.
   - The subagent uses the same twenty-retry budget and one visible child bubble;
     its final report is failed only after the budget is exhausted, while
     intermediate 429s never become a parent-visible error report.
@@ -10159,14 +10158,14 @@ This test plan spec is accepted when:
 - Trigger a retriable provider/model failure in the transcript in light and dark themes.
 - Expect the assistant error to use a restrained inline surface with a thin error rail. The localized summary, stable code, and details disclosure share one compact header; the card does not render a second bottom action row.
 - Confirm the details remain expanded on first render, keep the redacted provider response and provider/model IDs, and expose an icon-only copy control with an accessible label/tooltip. On a narrow window, the header actions wrap without horizontal overflow.
-- Expect the compact assistant error card itself to expose one localized **Continue** action beside the details disclosure. Click it and expect the app to append the localized continuation prompt (`Continue the current task` / `继续当前任务`) to the same session and start the next turn without truncating the failed turn.
+- Expect the compact assistant error card itself to expose no replay affordance: no localized **Continue** action beside the details disclosure. Continuing is the user's own next message (for example `继续`), and the failed turn is never re-sent or truncated.
 - For a terminal `PROVIDER_RATE_LIMITED` (including HTTP 429), expect the
   structured assistant error card to remain the only failure surface: it
-  exposes exactly one localized **Continue** action and no **Regenerate**
-  action, while the generic TurnOutcomeCard is omitted.
-- Click **Continue** and expect the app to append the localized continuation
-  prompt (`Continue the user's unfinished task.` / `继续用户未完成的任务`) to the
-  same session and start the next turn without truncating the failed turn.
+  exposes no **Continue** action and no **Regenerate** action, while the generic
+  TurnOutcomeCard is omitted.
+- Send the user's own next message and expect the app to start the next turn in
+  the same session without truncating the failed turn; no control replays the
+  previous prompt.
 
 
 ### US-UI-61 Assistant context summary + retry (D103, D184, D244, D347)

@@ -54,7 +54,9 @@ for (const locale of ["en", "zh-CN"]) {
       assert.ok(html.includes(catalog.chat.errorKind[kind]));
       assert.ok(html.includes(renderToStaticMarkup(React.createElement("strong", {}, catalog.errors[code]))));
       assert.equal(html.includes(catalog.errors.action.openSettings), settings);
-      assert.equal(html.includes(`>${catalog.errors.action.retry}</button>`), retriable);
+      // A failed turn is continued by the user's own next message; the card no
+      // longer offers a replay that truncated the transcript.
+      assert.equal(html.includes(`>${catalog.errors.action.retry}</button>`), false);
     });
   }
 }

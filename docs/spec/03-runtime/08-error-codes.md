@@ -431,7 +431,7 @@ wrong contract, so no artifact is written and no approval row is created.
 |---|---|
 | auth/config (`PROVIDER_SECRET_MISSING`, `MODEL_NOT_CONFIGURED`) | assistant error message with settings CTA |
 | permission denials | inline tool card state |
-| retriable provider/network | assistant error message with diagnostic details and the existing manual Retry action; the session-scoped failed-turn recovery card is a fallback only when no structured assistant error is present |
+| retriable provider/network | assistant error message with diagnostic details and no replay action; the failed turn keeps its completed work and is continued by the user's own next message; the session-scoped failed-turn recovery card is an informational fallback only when no structured assistant error is present |
 | internal/host unavailable | degraded banner + recovery tip |
 
 Message-bound provider failures never use a toast or floating global banner.
@@ -452,18 +452,18 @@ content. While a transient provider failure retries, the activity indicator's
 reason popover shows the localized summary, the stable code, and — for a
 network failure — the transport errno (`NETWORK_ERROR · ENOTFOUND`), so the
 failing layer is visible during the retry loop as well as in the log record.
-The assistant error card and bottom error notice share recovery eligibility.
-The existing Open settings button routes network configuration failures to
-General (which owns proxy settings), and provider/model/auth/billing failures
-to Agent. Configuration failures do not also offer request replay, even if
-an older error record marks them retriable. Other retriable failures expose
-the existing Retry action only while idle; terminal unknown/internal errors
-do not gain speculative recovery actions. Layout, button styling, and labels
-are unchanged.
+The assistant error card and bottom error notice share recovery eligibility, and
+neither offers request replay. The existing Open settings button routes network
+configuration failures to General (which owns proxy settings), and
+provider/model/auth/billing failures to Agent. Terminal unknown/internal errors
+do not gain speculative recovery actions either. Layout, button styling, and
+labels are unchanged.
 
-Manual Retry retains the current transcript action: it resubmits the preceding
-user prompt through the existing revision/edit path. It does not synthesize
-a continuation prompt. The session-scoped failed-turn outcome card remains
+A failed turn is continued by the user's own next message. Neither surface
+resubmits the preceding prompt: that replay truncated the transcript from the
+last user message through the revision/edit path, which erased a whole session
+when the failed turn was its only one. Completed tool results and file changes
+stay in the transcript, and the session-scoped failed-turn outcome card remains
 informational and yields to a structured inline assistant error.
 
 ## 6. i18n key convention

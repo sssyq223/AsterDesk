@@ -27,7 +27,6 @@ function fixture(surface, code, retriable, isRunning) {
     messages: [{ role: "user", content: "Task" }], pendingPermissions: [], pendingAsks: [],
     error: "Failure", errorCode: code, errorRetriable: retriable, isRunning,
     retryAssistantMessage: id => calls.push(["retryMessage", id]),
-    retryLastPrompt: () => calls.push(["retryLast"]),
     setSettingsTab: tab => calls.push(["tab", tab]),
     setPage: page => calls.push(["page", page]),
   };
@@ -70,13 +69,14 @@ for (const surface of ["card", "notice"]) {
       assert.deepEqual(f.calls, [["tab", tab], ["page", "settings"]]);
     });
   }
-  test(`${surface}: transient failure uses the existing retry action only while idle`, () => {
+  test(`${surface}: a failed turn offers no replay, only the next user message`, () => {
     const f = fixture(surface, "TIMEOUT", true, false);
-    f.buttons.find(button => button.props.children === "errors.action.retry").props.onClick();
-    assert.deepEqual(f.calls, surface === "card" ? [["retryMessage", "failed-message"]] : [["retryLast"]]);
+    // Neither error surface replays the prompt any more: that replay truncated
+    // the transcript from the last user message, which erased a session whose
+    // failed turn was its only one. Continuing is the user's own next message.
+    assert.equal(f.buttons.some(button => button.props.children === "errors.action.retry"), false);
+    assert.deepEqual(f.calls, []);
     assert.equal(f.buttons.some(button => button.props.children === "errors.action.openSettings"), false);
-    const busy = fixture(surface, "TIMEOUT", true, true);
-    assert.equal(busy.buttons.some(button => button.props.children === "errors.action.retry"), false);
   });
   test(`${surface}: terminal errors do not invent a replay or settings action`, () => {
     for (const code of ["INTERNAL", "UNKNOWN_ERROR", "TURN_ABORTED"]) {
