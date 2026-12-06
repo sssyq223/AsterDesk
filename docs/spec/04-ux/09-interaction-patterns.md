@@ -816,11 +816,13 @@ task/interactive visibility policy or durable completion-record creation.
   users must not see duplicate failure summaries for one turn. Completed turns
   do not add a success card; their existing transcript and message-scoped
   review cards remain the completion evidence.
-- Failure copy states that the existing work remains available. The applicable
-  failure surface has exactly one **Continue** action and no **Regenerate**
-  action. Continue appends the current locale's continuation prompt (`Continue
-  the user's unfinished task.` / `继续用户未完成的任务`) to the same session and
-  starts a new turn without truncating the failed turn or its completed work.
+- Failure copy states that the existing work remains available. No failure
+  surface offers a replay affordance: there is no **Retry** button that re-sends
+  the previous user message and no **Continue** action. A failed turn is
+  continued by the user's own next message (for example `继续`), so continuing
+  never truncates the failed turn, its completed tool results, or its
+  transcript. Regenerate stays available only on an assistant message, as an
+  explicit single-message revision.
 - Aborted turns do not render a failure card. Starting a new turn clears the
   previous card, and background-session results remain scoped until that
   session is selected.
@@ -829,7 +831,8 @@ task/interactive visibility policy or durable completion-record creation.
 
 - If connection drops mid-stream: show error state on partial message
 - Partial message is preserved — not deleted
-- User sees "Stream interrupted" with retry option
+- The interrupted message keeps its error state and completed work; the user
+  continues by sending the next message, never by replaying the previous prompt
 
 ## 3. Abort running agent
 

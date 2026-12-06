@@ -290,7 +290,6 @@ export type AppState = {
     content: string,
     attachments?: UiMessage["attachments"],
   ) => Promise<boolean>;
-  retryLastPrompt: () => Promise<void>;
   clearError: () => void;
   activateMessageRevision: (rootUserId: string, revisionIndex: number) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;

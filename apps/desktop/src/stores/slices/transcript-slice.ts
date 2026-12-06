@@ -49,7 +49,6 @@ export function createTranscriptSlice({
   | "compactContext"
   | "retryAssistantMessage"
   | "editUserMessage"
-  | "retryLastPrompt"
   | "clearError"
   | "activateMessageRevision"
   | "deleteMessage"
@@ -252,73 +251,6 @@ export function createTranscriptSlice({
         return false;
       }
     }, false),
-
-    retryLastPrompt: async () => withTranscriptAction(async () => {
-      const state = get();
-      if (state.isRunning) return;
-      const sessionId = state.activeSessionId;
-      if (!sessionId) return;
-      if (state.pendingPlans[sessionId]?.status === "pending") return;
-      let userIndex = -1;
-      for (let i = state.messages.length - 1; i >= 0; i -= 1) {
-        const candidate = state.messages[i];
-        if (
-          candidate.role === "user" &&
-          (candidate.content.trim() || candidate.attachments?.length)
-        ) {
-          userIndex = i;
-          break;
-        }
-      }
-      if (userIndex < 0) return;
-      const prompt = state.messages[userIndex].content;
-      const promptAttachments = promptAttachmentsFromMessage(
-        state.messages[userIndex].attachments,
-      );
-      const kept = state.messages.slice(0, userIndex);
-      const truncateFromMessageId = state.messages[userIndex].id;
-      set((current) => ({
-        ...invalidateTranscriptReading(current, sessionId),
-        messages: kept,
-        isRunning: true,
-        error: null,
-        errorCode: null,
-        errorRetriable: null,
-        runningSessions: { ...current.runningSessions, [sessionId]: true },
-        latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
-        sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
-      }));
-      try {
-        await api.prompt({
-          sessionId,
-          content: prompt,
-          viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
-          attachments: promptAttachments,
-          truncateFromMessageId,
-        });
-      } catch (error) {
-        try { await refreshActionPage(sessionId); } catch { /* keep the bounded page */ }
-        set((current) => ({
-          runningSessions: { ...current.runningSessions, [sessionId]: false },
-          latestTurnResults: {
-            ...current.latestTurnResults,
-            [sessionId]: {
-              status: "failed",
-              turnId: `${sessionId}:${Date.now()}`,
-              finishedAt: Date.now(),
-              errorCode: (error as { code?: string })?.code,
-            },
-          },
-          sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-          ...(current.activeSessionId === sessionId ? {
-            isRunning: false,
-            error: error instanceof Error ? error.message : String(error),
-            errorCode: (error as { code?: string })?.code ?? null,
-            errorRetriable: false,
-          } : {}),
-        }));
-      }
-    }, undefined),
 
     clearError: () => set({ error: null, errorCode: null, errorRetriable: null }),
 

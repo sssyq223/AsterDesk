@@ -64,14 +64,14 @@ export const ChatSurface = memo(function ChatSurface() {
       (state.sessionHistory[state.selectingSessionId]?.messageStart ?? 0) > 0
     );
   });
-  // Only the error layer's retry affordance needs the run state here; each pane
-  // reads its own session's flag.
-  const isRunning = useAppStore((state) => state.isRunning);
+  // The notice only offers the owning settings page. It no longer replays the
+  // prompt: that replay truncated the transcript from the last user message,
+  // which erased the whole session when the failed turn was its only one. A
+  // failed turn is continued by the user's own next message.
   const workspace = useAppStore((state) => state.workspace);
   const error = useAppStore((state) => state.error);
   const errorCode = useAppStore((state) => state.errorCode);
-  const errorRetriable = useAppStore((state) => state.errorRetriable);
-  const { settingsTab: errorSettingsTab, canRetry } = assistantErrorRecovery(errorCode, errorRetriable, isRunning);
+  const { settingsTab: errorSettingsTab } = assistantErrorRecovery(errorCode);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
       ? state.sessions.find((session) => session.id === state.activeSessionId)
@@ -250,17 +250,6 @@ export const ChatSurface = memo(function ChatSurface() {
                 {t("errors.action.openSettings")}
               </button>
             )}
-            {canRetry ? (
-              <button
-                type="button"
-                className="chat-error-action"
-                onClick={() =>
-                  void useAppStore.getState().retryLastPrompt()
-                }
-              >
-                {t("errors.action.retry")}
-              </button>
-            ) : null}
             <TooltipButton
               type="button"
               tooltip={t("errors.action.dismiss")}

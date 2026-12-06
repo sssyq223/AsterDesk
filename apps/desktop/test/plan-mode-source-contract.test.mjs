@@ -102,7 +102,7 @@ test("reject or interruption returns editable planning without changing durable 
   assert.match(hostPlanEventBlock, /event\.kind \?\? checkpoint\?\.kind/);
   assert.match(hostPlanEventBlock, /planExecutionWasActive/);
   assert.match(transcriptSliceSource, /state\.pendingPlans\[sessionId\]\?\.status === "pending"/);
-  assert.match(transcriptSliceSource, /state\.pendingPlans\[sessionId\]\?\.status === "pending"\) return;/);
+  assert.match(transcriptSliceSource, /state\.pendingPlans\[sessionId\]\?\.status === "pending"\) return false;/);
   const sendPromptBlock =
     queueSource.slice(queueSource.indexOf("sendPrompt: async"));
   assert.match(sendPromptBlock, /get\(\)\.pendingPlans\[sessionId\]\?\.status === "pending"/);

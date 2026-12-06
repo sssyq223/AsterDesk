@@ -176,8 +176,6 @@ function assistantErrorKindIcon(kind: AssistantErrorKind) {
 
 export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const { t } = useTranslation();
-  const retryAssistantMessage = useAppStore((state) => state.retryAssistantMessage);
-  const isRunning = useAppStore((state) => state.isRunning);
   const [open, setOpen] = useState(false);
   const detailsToggleRef = useRef<HTMLButtonElement | null>(null);
   const notifyDisclosureAnchor = useDisclosureAnchorNotifier();
@@ -218,7 +216,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
       billing: "Billing or quota",
     }[kind],
   });
-  const { settingsTab, canRetry } = assistantErrorRecovery(error.code, error.retriable, isRunning);
+  const { settingsTab } = assistantErrorRecovery(error.code);
   // The transport errno is what separates DNS, TLS and socket failures for the user.
   const networkCode = (() => {
     const details = error.details;
@@ -259,15 +257,6 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
             <IconChevronRight size={12} aria-hidden />
             {open ? t("chat.hideErrorDetails") : t("chat.showErrorDetails")}
           </button>
-          {canRetry ? (
-            <button
-              type="button"
-              className="copy-btn"
-              onClick={() => void retryAssistantMessage(message.id)}
-            >
-              {t("errors.action.retry")}
-            </button>
-          ) : null}
           {settingsTab ? (
             <button
               type="button"

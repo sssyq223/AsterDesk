@@ -844,7 +844,7 @@ reading surface of the workstation.
 | ChatTranscript (scrollable, flex-1)  |
 |   MessageBubble (user/assistant)     |
 |   ToolCallCard                       |
-|   TurnOutcomeCard (one Continue)     |
+|   TurnOutcomeCard (informational)    |
 |   InlineReviewCard · M App.tsx +8 −2 |
 |   PermissionCard                     |
 |   ...                                |
@@ -865,17 +865,19 @@ reading surface of the workstation.
   band is centred and capped, so hanging the rail off that band's left edge
   would park the dashes against the first character and leave the gutter
   beside the pane divider empty.
-- A failed TurnOutcomeCard without a structured assistant error exposes one
-  primary **Continue** action and no regenerate action. It appends the current
-  locale's continuation prompt to the same session and starts a new turn,
-  preserving the failed turn and completed work in the transcript. When the
-  failed turn already has a structured assistant error, that inline error card
-  owns the summary, details, and **Continue** action; the TurnOutcomeCard is not
-  rendered, so the same failure is not presented twice. Continue remains
-  available after a terminal parent error (including HTTP 429) even if leftover
-  subagents were still running; those delegates are aborted and must not leave
-  the session `AGENT_BUSY` (D352). A user Stop aborts that turn's running
-  delegates as well, so a stopped turn leaves no work behind either (D602).
+- A failed TurnOutcomeCard without a structured assistant error is informational:
+  it names the failure and the completed work that remains, and offers no
+  Continue or regenerate action. When the failed turn already has a structured
+  assistant error, that inline error card owns the summary and details; the
+  TurnOutcomeCard is not rendered, so the same failure is not presented twice.
+  A failed turn is continued by the user's own next message: no surface
+  resubmits the preceding prompt, because that replay truncated the transcript
+  from the last user message and erased a whole session when the failed turn was
+  its only one. A terminal parent error (including HTTP 429) still settles the
+  turn even if leftover subagents were running; those delegates are aborted and
+  must not leave the session `AGENT_BUSY` (D352). A user Stop aborts that turn's
+  running delegates as well, so a stopped turn leaves no work behind either
+  (D602).
 - Scroll behavior: auto-scroll to bottom on new message while pinned; the first
   upward manual movement pauses auto-scroll without a snap-back; send / retry /
   regenerate re-pins and positions the latest content during the layout phase,
@@ -1012,11 +1014,11 @@ retain their semantic green/red values.
 - Empty-home task entry starts in the always-visible bottom composer. There is
   no starter-card or contextual quick-action layer between the hero and
   composer.
-- The failed-turn recovery card is a labelled `role="status"` region with
-  one explicit **Continue** action. It uses icon geometry plus text, never color
-  alone. Continue sends the current locale's continuation prompt as a new user
-  turn in the same session; no Regenerate action is present. Completed turns do
-  not render this card.
+- The failed-turn recovery card is a labelled `role="status"` region with no
+  action: no **Continue** action, no **Retry**, and no **Regenerate**. It uses
+  icon geometry plus text, never color alone. The user continues by sending
+  their own next message in the same session; no surface resubmits the
+  preceding prompt. Completed turns do not render this card.
 
 ### 4.6 MVP constraints
 
@@ -1999,7 +2001,7 @@ Single message render — either user (plaintext) or assistant (markdown streami
 | Streaming | transparent like a completed turn — no left rail, no reserved inset, no whole-turn `--ds-tile` (D323); content grows. The tile belongs only to a subagent/delegation card (D319) |
 | Thinking streaming | disclosure open; answer bubble omitted until answer text exists |
 | Complete | transparent full-width markdown; no streaming chrome |
-| Error | compact assistant error card in transcript; localized summary and stable code share one header with the details disclosure; details still opens to redacted provider response, provider/model IDs, and copy action; the card offers a localized Continue action that resends the continuation prompt; configuration failures show Open settings. The session-scoped failed-turn recovery card is a fallback for terminal failures without a structured assistant error, so both cards never render for one turn |
+| Error | compact assistant error card in transcript; localized summary and stable code share one header with the details disclosure; details still opens to redacted provider response, provider/model IDs, and copy action; the card offers no replay or Continue action, so a failed turn is continued by the user's own next message; configuration failures show Open settings. The session-scoped failed-turn recovery card is an informational fallback for terminal failures without a structured assistant error, so both cards never render for one turn |
 
 ### 8.4a Context compaction row
 

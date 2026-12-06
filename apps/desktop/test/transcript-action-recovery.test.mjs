@@ -88,12 +88,6 @@ test('late edit failure leaves another session messages and error untouched',asy
 test('stale action id never expands history',async()=>{
  const f=fixture();assert.equal(await prepareTranscriptAction(f,f.runtime,'gone'),null);assert.equal(f.writes.length,0);
 });
-test('retry last prompt failure refreshes page and does not leak errors across sessions',async t=>{
- const f=fixture();
- mock(t,'prompt',async()=>{f.set({activeSessionId:'other',messages:[msg('other')],error:'other error',isRunning:true});throw Error('old error')});
- mock(t,'getSession',async(_id,options)=>{assert.equal(options.conversationLimit,10);return page});
- await f.slice.retryLastPrompt();assert.equal(f.get().error,'other error');assert.equal(f.get().messages[0].id,'other');assert.equal(f.get().isRunning,true);
-});
 
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
 const ordinary=messages=>({messages,messageStart:20,messageEnd:120,hasMoreBefore:true,hasMoreAfter:false,focus:null,loading:null});
@@ -108,7 +102,7 @@ function readingFixture(read){
  return f;
 }
 
-for(const action of ['edit','retryAssistant','retryLast']){
+for(const action of ['edit','retryAssistant']){
  test(`${action}: stop then rewrite retires ordinary history atomically and rejects a delayed old page`,async t=>{
   const stale=deferred(),promptDone=deferred(),requested=deferred();let reads=0;
   const f=readingFixture(async(_id,options)=>{
@@ -126,7 +120,7 @@ for(const action of ['edit','retryAssistant','retryLast']){
   let prompts=0,input;
   mock(t,'prompt',async value=>{prompts++;input=value;requested.resolve();await promptDone.promise});
   const invoke=()=>action==='edit'?f.slice.editUserMessage('old','same prompt'):
-   action==='retryAssistant'?f.slice.retryAssistantMessage('reply'):f.slice.retryLastPrompt();
+   f.slice.retryAssistantMessage('reply');
   const first=invoke(),second=invoke();
   await requested.promise;
   assert.equal(prompts,1,'two concurrent clicks send only one synthetic API request');
