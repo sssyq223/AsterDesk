@@ -79,12 +79,18 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
   });
-  it.each(["session.get","session.getContext","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
+  it.each(["session.get","session.getContext","session.getMessage","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
     "preserves own-session maintenance: %s",async method=>{
-      const f=fixture();const params=(method==="session.get" || method==="session.getContext")?{id:"assistant"}:{sessionId:"assistant"};
+      const f=fixture();const params=(method==="session.get" || method==="session.getContext" || method==="session.getMessage")?{id:"assistant"}:{sessionId:"assistant"};
       expect((await f.request(method,params)).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith(method,params);
     },
   );
+  it("blocks canonical message reads targeting the assistant under a forged sessionId", async () => {
+    const f = fixture();
+    const result = await f.request("session.getMessage", { id: "assistant", sessionId: "worker", messageId: "task" }, "worker");
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+  });
   it("blocks context reads targeting the assistant under a forged sessionId", async () => {
     const f = fixture();
     const result = await f.request("session.getContext", { id: "assistant", sessionId: "worker" }, "worker");

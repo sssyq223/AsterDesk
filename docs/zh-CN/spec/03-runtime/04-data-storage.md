@@ -87,6 +87,19 @@ commit 不会删除历史审查证据。
 
 ### 2.1 转录文件 (D119)
 
+相同 Task 回执可从 running 更新为终态，也可在 running 状态仅更新私有字段
+`toolResult.details.delegateContext`。版本 1 为
+`{version: 1, delegateSessionId, checkpoint}`；身份为持久 `resumedFrom` 链的原始根，
+不是新目录或会话。检查点复用 `ContextCompactionRecord`，封装不超过 32 MiB，代数为
+正安全整数，tokensBefore 为非负安全整数，createdAt 为 RFC3339 时间；使用前必须确认
+边界 ID 属于子任务重建条目。
+
+仅元数据刷新保留可见文本、未知原始字段、行身份和顺序及 SQLite 消息数。完全相同的重放
+幂等；替换要求代数递增且时间不倒退。无效、跨链、冲突或终态后的新安装会报错，不返回
+虚假确认。running 到终态携带最新有效检查点，不能重新打开已结算 Task。每次续跑有自己的
+回执，并继承链代数。运行时先持久化覆盖的子消息，再刷新回执，等待确认后才启用检查点；
+有界历史预览省略私有数据时补读原消息。不新增数据库迁移或转录行。
+
 `sessions/<sessionId>.jsonl` — 第一行是会话标头，然后是一行
 每条消息； `seq` 由行顺序隐含：
 

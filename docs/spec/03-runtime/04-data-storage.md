@@ -108,6 +108,26 @@ duplicates cannot reopen or append a completed delegation. Other tool results
 retain their existing duplicate-write behavior. This applies to namespaced
 tool IDs after cross-session collisions as well.
 
+A matching running Task receipt may also refresh only its private
+`toolResult.details.delegateContext` field. Version 1 contains
+`{version: 1, delegateSessionId, checkpoint}`; the session ID is the original
+root of the stored `resumedFrom` chain, not a new directory or session. The
+checkpoint uses the existing `ContextCompactionRecord` shape. Envelope size is
+at most 32 MiB; its generation is a positive safe integer, tokensBefore is a
+nonnegative safe integer, and createdAt is an RFC3339 timestamp. Boundary IDs
+must resolve against the child's reconstructed entries before use.
+
+Metadata-only refresh preserves visible text, unknown raw fields, original
+row identity/order and SQLite message count. Exact replay is idempotent;
+a replacement needs a greater generation and nondecreasing timestamp. Invalid,
+foreign, conflicting or post-settlement installs fail rather than acknowledge
+an unrecorded checkpoint. Running-to-terminal settlement carries forward the
+newest valid checkpoint; it cannot reopen a settled Task. Each resumed run has
+its own receipt and inherits the chain generation. The runtime persists covered
+child rows before refreshing the receipt, awaits acknowledgement before
+activation, and reads a canonical message when the bounded history projection
+omits private data. No database migration or extra transcript row is required.
+
 `sessions/<sessionId>.jsonl` — first line is a session header, then one line
 per message; `seq` is implied by line order:
 

@@ -1,7 +1,7 @@
 /** Host-owned identity lookup. Never accept assistant flags from tool arguments. */
 export type AssistantSessionResolver = (sessionId: string) => Promise<boolean>;
 const maintenance = new Set([
-  "session.get", "session.getContext", "session.appendMessage", "session.appendCompaction", "session.setCompactionProgress", "session.replaceMessages",
+  "session.get", "session.getContext", "session.getMessage", "session.appendMessage", "session.appendCompaction", "session.setCompactionProgress", "session.replaceMessages",
   "memory.settings.get", "provider.resolveAuth", "plans.pending", "app.health",
 ]);
 const unboundReads = new Set(["app.health", "workspace.get"]);
@@ -17,7 +17,7 @@ export async function enforceAssistantHostPolicy(
   source: unknown,
 ): Promise<void> {
   const sourceId = typeof source === "string" ? source.trim() : "";
-  const readsHistory = method === "session.get" || method === "session.getContext";
+  const readsHistory = method === "session.get" || method === "session.getContext" || method === "session.getMessage";
   const targetId = readsHistory && typeof params.id === "string" ? params.id.trim()
     : typeof params.sessionId === "string" ? params.sessionId.trim() : "";
   // Only process-level health/workspace setup can omit provenance. Session reads cannot.

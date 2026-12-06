@@ -113,6 +113,26 @@ describe("session process isolation over real stdio", () => {
     expect(notifications.size).toBe(0);
   });
 
+  it("reads canonical Task receipts only inside the owning session", async () => {
+    const { pool, snapshot, calls } = fixture();
+    pool.setAssistantSessionResolver(async () => false);
+    await snapshot("A");
+    const proxy = (params: Record<string, unknown>, sourceSessionId = "A") =>
+      pool.call<{ result?: unknown; error?: { code: number; data?: unknown } }>("test.proxy", {
+        sessionId: "A", request: { method: "session.getMessage", params, sourceSessionId },
+      });
+    for (const [params, source] of [
+      [{ id: "B", messageId: "task" }, "A"],
+      [{ id: "B", sessionId: "A", messageId: "task" }, "A"],
+      [{ id: "A", messageId: "task" }, "B"],
+    ] as const) {
+      expect(await proxy(params, source)).toMatchObject({ error: { data: { errorCode: "PERMISSION_DENIED" } } });
+    }
+    expect(calls).not.toHaveBeenCalled();
+    expect(await proxy({ id: "A", messageId: "task" })).toMatchObject({ result: { ok: true } });
+    expect(calls).toHaveBeenCalledExactlyOnceWith("session.getMessage", { id: "A", messageId: "task" });
+  });
+
   it("scopes identical instruction ids to their worker and preserves anonymous legacy requests", async () => {
     const { pool, snapshot, calls } = fixture();
     const waiting = new Map<string, () => void>();

@@ -60,6 +60,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "memory.settings.get",
   "session.get",
   "session.getContext",
+  "session.getMessage",
   "session.appendMessage",
   "session.appendCompaction", "session.setCompactionProgress",
   "session.replaceMessages",
@@ -549,7 +550,7 @@ export class AgentSidecar {
           const request = params.request !== null && typeof params.request === "object"
             ? params.request as Record<string, unknown> : undefined;
           const targets = [params.sessionId, request?.sessionId];
-          if (["session.get", "session.getContext", "session.rename"].includes(method)) targets.push(params.id);
+          if (["session.get", "session.getContext", "session.getMessage", "session.rename"].includes(method)) targets.push(params.id);
           if ((source !== undefined && source !== this.sessionId) ||
               targets.some((target) => target !== undefined && target !== this.sessionId) ||
               (this.sessionId === null && method !== "app.health" && method !== "workspace.get" && method !== "network.resolveProxy")) {
