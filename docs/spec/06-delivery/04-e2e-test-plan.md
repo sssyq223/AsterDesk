@@ -17011,6 +17011,24 @@ and busy rejection retains the slash draft without another host request.
 
 ### Native notification application image and unread overlay
 
+- Verify the dedicated header PNG is 256px, tightly frames the canonical logo,
+  and ships as `notification-icon.png`. The window/taskbar ICO is unchanged.
+  Production startup caches it outside portable extraction and registers only
+  `DisplayName`/`IconUri` for the owned AppUserModelID. Repeat startup unchanged,
+  change the resource, remove the cached PNG and repeat; metadata is idempotent,
+  changed content uses a new URI and missing cache repairs itself. Other registry
+  values survive. Missing resources/registration failure retain shortcut fallback
+  with diagnostics. Development and isolated profiles do not register production
+  metadata. Cover non-ASCII paths and direct argument handling without a shell.
+- `python scripts/test-notification-icon.py` verifies generation/framing;
+  `windows-notification-identity.test.mjs` covers cache and failure behavior plus
+  a real temporary Windows registry identity, removed in test teardown.
+  `notification-main.test.mjs` covers production/isolated startup eligibility,
+  and `windows-notification-presentation.electron.mjs` checks PNG decoding and
+  packaging. Compare the actual installed header at the same Windows scaling;
+  a `show` event alone does not prove the visible icon size. No body image,
+  unsupported reply controls or independent audio is introduced.
+
 - Deliver task and interactive notifications on Windows. The header displays
   the registered small application icon, without an additional image in the
   message area. Plugin banners keep their existing header-only layout. The system

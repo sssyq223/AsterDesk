@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Improve Windows notification header artwork with a tightly framed PNG and
+  explicit native identity registration, keeping window/taskbar icons unchanged
+  and retaining header-only notification layout.
+
 - Clear Windows taskbar attention when returning to AsterDesk without consuming
   other conversations’ unread records. Retire permission, question and plan
   notification banners when their request is answered or viewed, preventing

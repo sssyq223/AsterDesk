@@ -37,8 +37,9 @@ The runtime's existing focus-independent durable insertion policy is unchanged.
 Host deduplication and private-assistant report eligibility remain authoritative.
 Plugin-native notifications remain on their separate permission-gated path.
 
-Windows notifications use the same icon resource as the application window and
-request the system notification sound (`silent: false`). Production startup
+Windows notification shortcuts use the application window ICO, while notification
+header identity uses a dedicated PNG derived from the same canonical logo. Requests
+enable the system notification sound (`silent: false`). Production startup
 repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
 development and isolated profiles do not modify the user's shortcuts. Windows
 notification, volume, and Do Not Disturb settings remain authoritative.
@@ -69,6 +70,18 @@ answer, or when its conversation becomes visible and focused. Failed answers
 and stale Host replies do not dismiss requests. Existing IPC and approval
 contracts are preserved. This separates application attention from durable inbox
 state and avoids clearing unread work in other conversations.
+
+Header resource amendment (2026-12-06): shortcut ICO extraction produced a much
+smaller visible header mark than the packaged reference notification. Register a
+tightly framed 256px PNG through Win32 `AppUserModelId` display metadata, following
+Microsoft’s notification identity pattern. Cache the PNG by content hash under
+the profile to outlive portable extraction; update only owned `DisplayName` and
+`IconUri` values, preserving activation metadata. Registration precedes delivery,
+fails back to shortcut branding with diagnostics, and is skipped for development
+and isolated profiles. Keep window/taskbar icons, notification body templates,
+activation, request identity, read semantics and audio unchanged. The OS remains
+authoritative for the final rendered size; actual banner acceptance is separate
+from resource/registry verification.
 
 ## Consequences
 

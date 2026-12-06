@@ -4116,8 +4116,12 @@ Sidebar footer                                        Popover (360px max)
   without a second image beside the message. The system owns the header icon
   size, banner typography, spacing and controls. Completed titles contain the conversation
   name without repeating the response status from the localized body. Plugin
-  banners keep their header-only branding. Sound remains the Windows system
-  notification sound, with no independent app playback.
+  banners keep their header-only branding. Windows notification identity uses a
+  dedicated tightly framed PNG from the canonical logo instead of relying on a
+  downscaled shortcut ICO for the header. Window/taskbar artwork is unchanged;
+  the OS still chooses the final display size. The PNG is cached persistently
+  for portable builds and registration is repaired on production startup. Sound
+  remains the Windows system notification sound, with no independent app playback.
 - Windows taskbar attention numbers use black numerals on a light gray circular
   raster overlay for `1`–`99` and `99+`. Only newly announced unread records
   received while unfocused contribute. Returning to the visible focused app

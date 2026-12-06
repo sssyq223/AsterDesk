@@ -37,6 +37,12 @@ The failure had two independent parts that were easy to conflate:
 4. Treat icon-cache resets as a refresh step only. They cannot repair a
    missing shell identity or an invalid shortcut property.
 
+Notification header amendment (2026-12-06): keep this ICO/window/taskbar chain.
+The Windows notification identity additionally registers a dedicated PNG via
+`DisplayName`/`IconUri` under the current user’s owned AppUserModelId registry key,
+as described in ADR 0187. That header resource must not replace window icons or
+shortcut ICO metadata, add body imagery, or overwrite COM activation values.
+
 ## Verification checklist
 
 Run these checks after changing packaging or shortcut creation:

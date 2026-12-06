@@ -89,3 +89,13 @@ the publish job assembles the GitHub Release. Tag builds Developer ID-sign,
 notarize, and staple macOS artifacts; `workflow_dispatch` may set
 `sign_macos: false` only for unsigned debug artifacts. See the [release
 runbook](../docs/spec/06-delivery/06-release-runbook.md).
+
+## Windows notification header artwork
+
+`python scripts/make-notification-icon.py` derives the tightly framed 256px
+`apps/desktop/build/notification-icon.png` from the canonical `icon_1024.png`.
+`make-icon.py` also invokes it when regenerating platform resources. This PNG
+is dedicated to notification identity; shortcut/window ICO files remain separate.
+Run `python scripts/test-notification-icon.py` to verify framing and generation,
+and the desktop `windows-notification-identity.test.mjs` for native registration,
+cache lifetime, failure handling and isolated temporary-registry coverage.

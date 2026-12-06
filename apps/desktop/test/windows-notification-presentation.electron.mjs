@@ -14,7 +14,7 @@ const { build } = createRequire(require.resolve("vite/package.json"))("esbuild")
 const desktop = fileURLToPath(new URL("..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "asterdesk-notification-presentation-"));
 mkdirSync(join(root, "build"));
-for (const resource of ["icon.ico", "taskbar-badges.png"]) {
+for (const resource of ["icon.ico", "notification-icon.png", "taskbar-badges.png"]) {
   copyFileSync(join(desktop, "build", resource), join(root, "build", resource));
 }
 const source = path => JSON.stringify(join(desktop, path).replaceAll("\\", "/"));
@@ -26,7 +26,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { IPC } from '@asterdesk/shared';
 import { setTaskbarBadge, createTaskbarBadgeRefresher } from ${source("electron/main/taskbar-badge.ts")};
-import { applicationIconPath } from ${source("electron/main/notification-branding.ts")};
+import { applicationIconPath, notificationHeaderIconPath } from ${source("electron/main/notification-branding.ts")};
 import { registerNotificationIpc } from ${source("electron/main/ipc/notification-ipc.ts")};
 const root = ${JSON.stringify(root)}, result = { checks: [] };
 app.setPath('userData', join(root, 'profile'));
@@ -67,8 +67,11 @@ app.whenReady().then(async () => {
   }
   check('all 100 numeric PNG cells decode, differ, and reach the native taskbar API', overlays.length === 100 && hashes.size === 100);
   check('application header branding resource resolves and decodes', !nativeImage.createFromPath(applicationIconPath()).isEmpty());
+  const headerIcon = nativeImage.createFromPath(notificationHeaderIconPath());
+  check('notification header uses a full-resolution dedicated PNG', !headerIcon.isEmpty() && headerIcon.getSize().width === 256 && headerIcon.getSize().height === 256);
   const packaged = JSON.parse(${JSON.stringify(readFileSync(join(desktop, "package.json"), "utf8"))});
   check('Windows packages include the badge sprite', packaged.build.win.extraResources.some(r => r.from === 'build/taskbar-badges.png' && r.to === 'taskbar-badges.png'));
+  check('Windows packages include the notification header PNG', packaged.build.win.extraResources.some(r => r.from === 'build/notification-icon.png' && r.to === 'notification-icon.png'));
   let unreadCount = 1;
   const host = { call: async (method) => {
     if (method === 'notification.list') return { notifications: unreadCount ? [{ id: 'isolated-result' }] : [], unreadCount };

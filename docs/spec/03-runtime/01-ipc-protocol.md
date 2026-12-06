@@ -899,9 +899,17 @@ before readiness and before any window is created. The ID matches the NSIS
 package identity so notification attribution, notification settings, taskbar
 grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
 Electron host. Production Windows startup ensures the owned Start Menu shortcut
-has the current executable, application icon and AppUserModelID. Development and
-isolated profiles skip this registration. Windows task and interactive requests
-use the platform-owned header icon without adding a separate body image.
+has the current executable, application icon and AppUserModelID. Before sending
+notifications, production startup also registers `DisplayName` and `IconUri` under
+the current user’s owned `Software\Classes\AppUserModelId\net.aiuo.asterdesk`
+key. `IconUri` points to a dedicated, tightly framed 256px PNG derived from the
+canonical logo, cached by content hash in the profile so portable extraction
+paths cannot invalidate old notifications. Matching metadata is not rewritten;
+changed artwork uses a new cache URI. Other registry values, including activation
+registration, are preserved. Failure is logged and retains shortcut fallback.
+Development and isolated profiles skip both registration paths. Window/taskbar
+ICO resources remain unchanged. Windows task and interactive requests use the
+platform-owned header without adding a separate body image.
 Completed titles contain the conversation
 name; the localized body carries the response status and click instruction.
 Requests enable the system notification sound, subject to OS settings; the app
