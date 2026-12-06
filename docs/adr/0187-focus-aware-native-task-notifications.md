@@ -60,6 +60,16 @@ stops subsequent reads. Assistant reports retain their explicit navigation
 snapshot and existing focus acknowledgement path. Native delivery eligibility,
 durable insertion and activation policy are unchanged.
 
+Attention lifecycle amendment (2026-12-06): the Windows taskbar counts new
+background unread announcements until the user returns to the visible focused
+application, independently of durable inbox read state. Historical totals do not
+repopulate attention after refresh or restart. Main retains interactive native
+handles by request/proposal ID and dismisses the exact handle after a successful
+answer, or when its conversation becomes visible and focused. Failed answers
+and stale Host replies do not dismiss requests. Existing IPC and approval
+contracts are preserved. This separates application attention from durable inbox
+state and avoids clearing unread work in other conversations.
+
 ## Consequences
 
 - Current and background completions can notify even during renderer reload or

@@ -918,13 +918,21 @@ report navigation retains its pre-load snapshot; its existing focus path may
 acknowledge reports only in the loaded visible chat. No new IPC fields or
 durable insertion rules are introduced.
 
-Windows taskbar overlays use a packaged raster sprite for unread counts `1`
-through `99`, capped at `99+`. Electron nativeImage does not decode SVG. Reading
-or clearing notifications reconciles the overlay with the Host unread count;
-zero clears it. An asynchronous count may only update the same live window and
-Host that initiated the read, and older reads never overwrite newer results.
+Windows taskbar overlays use a packaged raster sprite for background attention
+counts `1` through `99`, capped at `99+`. Electron nativeImage does not decode SVG.
+Only newly announced unread IDs contribute; returning to the visible focused app
+clears taskbar attention without marking other conversations read. Startup and
+passive inbox refresh never replay historical unread totals. Reading/clearing
+notifications reconciles pending attention IDs with the Host unread list. An
+asynchronous count may only update the same live window and Host that initiated the read, and older reads never overwrite newer results.
 Missing raster resources and native overlay failures are reported in diagnostics
 without blocking the chat runtime or exposing notification bodies.
+
+Interactive notification IDs match permission/question request IDs or plan proposal
+IDs. Main observes successful existing resolution replies and closes only their
+native handle; failures and stale Host replies preserve it. Focus/viewing-session
+updates dismiss a visible current request without changing approval semantics.
+No IPC fields, Host methods, or persisted formats are added.
 
 The viewing-session hint controls interactive suppression only. Window creation,
 renderer reload, and renderer process loss clear the hint. A bounded process-local

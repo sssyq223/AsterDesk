@@ -37,6 +37,7 @@ import type { IpcRegistrar } from "./types";
 import type { createAssistantController } from "../services/assistant-controller";
 import type { createTraySessions } from "../tray-sessions";
 import { readTaskProgressActivation } from "../task-progress-plugin";
+import { observeNativeNotificationResolution } from "../native-notification-resolution";
 
 export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
@@ -55,6 +56,7 @@ export type RegisterIpcDependencies = {
   drainSessionCollaboration: () => Promise<void>;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
+  dismissNativeInteractiveNotification?: (requestId: string) => void;
   activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
   disabledBuiltinSubagents: () => Promise<string[]>;
   mcpOAuth?: McpOAuthManager;
@@ -171,7 +173,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   const ipcHandlers = new Map<string, (...args: any[]) => Promise<any>>();
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     const handler = async (...args: any[]) => {
+      const invokingHost = getHost();
       const result = await fn(...args);
+      if (invokingHost === getHost()) {
+        observeNativeNotificationResolution(channel, args, result, dependencies.dismissNativeInteractiveNotification);
+      }
       traySessions.observeInvoke(channel);
       return result;
     };
@@ -185,7 +191,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
         const router = getBackendRouter?.();
         if (router) {
           const outcome = await router.route(channel, args);
-          if (outcome !== ROUTE_LOCAL) return outcome.value;
+          if (outcome !== ROUTE_LOCAL) {
+            if (router === getBackendRouter?.()) {
+              observeNativeNotificationResolution(channel, args, outcome.value, dependencies.dismissNativeInteractiveNotification);
+            }
+            return outcome.value;
+          }
         }
         const result = await handler(...args);
         // A continue/retry is an ordinary renderer prompt. Only a positive ACK

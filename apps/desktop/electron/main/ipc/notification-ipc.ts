@@ -62,6 +62,7 @@ export function registerNotificationIpc({
       const sessionId =
         typeof input.sessionId === "string" ? input.sessionId.trim() : "";
       setViewingSessionId(sessionId || null);
+      void refreshTaskbarBadge?.();
       return { ok: true };
     },
   );

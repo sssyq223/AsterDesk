@@ -3,18 +3,22 @@ import test from "node:test";
 import { EventEmitter } from "node:events";
 import { createNativeNotificationDelivery } from "../electron/main/native-notification-delivery.ts";
 import { shouldShowNativeNotification } from "../electron/main/notification-policy.ts";
+import { observeNativeNotificationResolution } from "../electron/main/native-notification-resolution.ts";
+import { IPC } from "@asterdesk/shared";
 
 const notice = { id: "n1", sessionId: "s1", kind: "task", title: "Done", body: "Open the result" };
 function fixture(options = {}) {
   const handles = [], logs = [], activations = [];
+  const view = { viewingSessionId: "s1", windowVisible: true, windowFocused: options.focused !== false };
   const delivery = createNativeNotificationDelivery({
     supported: () => options.supported !== false,
     icon: () => options.icon,
-    allowed: input => shouldShowNativeNotification({ ...input, viewingSessionId: "s1", windowVisible: true, windowFocused: true }),
+    allowed: input => shouldShowNativeNotification({ ...input, ...view }),
     create: input => {
       if (options.constructThrows) throw new Error("failed");
       const handle = new EventEmitter();
       handle.options = input;
+      handle.close = () => { handle.closed = true; handle.emit("close"); };
       handle.show = () => {
         if (options.showThrows) throw new Error("failed");
         if (options.event !== null) handle.emit(options.event ?? "show");
@@ -26,7 +30,7 @@ function fixture(options = {}) {
     log: (event, data) => logs.push({ event, data }),
     timeoutMs: 10,
   });
-  return { ...delivery, handles, logs, activations };
+  return { ...delivery, handles, logs, activations, view };
 }
 
 test("a focused current task uses header-only branding and retains the system sound", async () => {
@@ -34,6 +38,7 @@ test("a focused current task uses header-only branding and retains the system so
   assert.deepEqual(await f.show(notice), { shown: true });
   assert.equal(Object.hasOwn(f.handles[0].options, "icon"), false);
   assert.equal(f.handles[0].options.silent, false);
+  assert.equal(f.handles[0].options.id, notice.id);
   assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
 });
 
@@ -89,4 +94,49 @@ test("unsupported and invalid inputs do not construct a notification", async () 
   assert.equal((await f.show(notice)).reason, "unsupported");
   assert.equal((await f.show({ ...notice, title: " " })).reason, "invalid-input");
   assert.equal(f.handles.length, 0);
+});
+
+test("resolving a permission closes exactly its native request and fences a late replay", async () => {
+  const f = fixture({ focused: false });
+  await f.show({ ...notice, kind: "interactive", id: "permission" });
+  await f.show({ ...notice, kind: "interactive", id: "other-request" });
+  f.dismissInteractive("permission");
+  assert.equal(f.handles[0].closed, true);
+  assert.equal(f.handles[1].closed, undefined);
+  assert.equal((await f.show({ ...notice, kind: "interactive", id: "permission" })).shown, false);
+  f.dismissInteractive("resolved-before-show");
+  assert.equal((await f.show({ ...notice, kind: "interactive", id: "resolved-before-show" })).shown, false);
+  assert.equal(f.handles.length, 2);
+});
+
+test("restoring the displayed session closes its interactive prompt while preserving other sessions", async () => {
+  const f = fixture({ focused: false });
+  await f.show({ ...notice, kind: "interactive", id: "current" });
+  await f.show({ ...notice, kind: "interactive", id: "other", sessionId: "s2" });
+  await f.show({ ...notice, id: "completed" });
+  f.view.windowFocused = true;
+  f.dismissViewedInteractive();
+  assert.equal(f.handles[0].closed, true);
+  assert.equal(f.handles[1].closed, undefined);
+  assert.equal(f.handles[2].closed, undefined);
+});
+
+test("successful permission, question and plan replies dismiss their request; failures preserve it", async () => {
+  for (const [channel, field] of [[IPC.invoke.toolResolvePermission, "requestId"], [IPC.invoke.askToolResolve, "requestId"], [IPC.invoke.plansResolve, "proposalId"]]) {
+    const f = fixture({ focused: false });
+    await f.show({ ...notice, kind: "interactive", id: "approval" });
+    observeNativeNotificationResolution(channel, [{ [field]: "approval" }], { ok: false }, f.dismissInteractive);
+    assert.equal(f.handles[0].closed, undefined);
+    observeNativeNotificationResolution(channel, [{ [field]: "approval" }], { ok: true }, f.dismissInteractive);
+    assert.equal(f.handles[0].closed, true);
+  }
+});
+
+test("a prompt acknowledged after focus changes closes immediately instead of lingering", async () => {
+  const f = fixture({ focused: false, event: null });
+  const pending = f.show({ ...notice, kind: "interactive" });
+  f.view.windowFocused = true;
+  f.handles[0].emit("show");
+  await pending;
+  assert.equal(f.handles[0].closed, true);
 });

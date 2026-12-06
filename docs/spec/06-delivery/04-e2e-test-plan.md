@@ -17012,19 +17012,28 @@ and busy rejection retains the slash draft without another host request.
 ### Native notification application image and unread overlay
 
 - Deliver task and interactive notifications on Windows. The header displays
-  the registered small application icon, and the message area displays the
-  larger canonical application image. Missing icon resources fall back to
-  header branding without dropping the notification. Plugin banners keep
-  their existing header-only layout. The system owns all banner controls and
-  sizing; no reply control is displayed without a supported reply workflow.
+  the registered small application icon, without an additional image in the
+  message area. Plugin banners keep their existing header-only layout. The system
+  owns all banner controls and sizing; no reply control is displayed without a supported reply workflow.
 - Complete a task while covered or minimized, observe an unread number on the
   taskbar, then mark it read through notification IPC and observe the number
   clear. Verify all 100 raster cells, including `99+`, are distinct non-empty
   native images. Replay native IDs and confirm sound/activation deduplication.
+- Seed five historical unread records. Return to the app, including Settings,
+  and verify the taskbar attention clears while other conversations remain unread.
+  Minimize again: old records must not repaint the number; one new background
+  completion contributes one. Late inbox reads cannot restore attended numbers.
+- Receive a background permission request twice, answer it, and verify only its
+  banner closes without duplicate sound. A failed answer retains it; a late
+  replay cannot recreate it. Repeat for a question and plan proposal. Switch
+  to the requested conversation while focused and verify dismissal without a
+  second native focus event.
 - Automated Windows native-image and actual taskbar API coverage:
   `node apps/desktop/test/windows-notification-presentation.electron.mjs`.
   Targeted regressions: `taskbar-badge.test.mjs`,
-  `native-notification-delivery.test.mjs` and `notification-main.test.mjs`.
+  `native-notification-delivery.test.mjs`, `notification-approval-flow.test.mjs`
+  and `notification-main.test.mjs`. `notification-focus.electron.mjs` covers real
+  window minimize/restore and preservation of other conversations’ unread state.
   The isolated Electron fixture uses a temporary profile and hidden window,
   without production shortcuts, native banners or providers. Packaged banner
   appearance, audible sound and click activation still need manual acceptance.

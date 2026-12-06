@@ -49,7 +49,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false });
   const overlays = [];
   let onOverlay;
-  const target = { isDestroyed: () => win.isDestroyed(), setOverlayIcon: (image, label) => {
+  const target = { isDestroyed: () => win.isDestroyed(), isVisible: () => win.isVisible(), isMinimized: () => win.isMinimized(), isFocused: () => win.isFocused(), on: (...args) => win.on(...args), once: (...args) => win.once(...args), removeListener: (...args) => win.removeListener(...args), setOverlayIcon: (image, label) => {
     overlays.push({ image, label });
     win.setOverlayIcon(image, label);
     onOverlay?.(); onOverlay = undefined;
@@ -71,11 +71,11 @@ app.whenReady().then(async () => {
   check('Windows packages include the badge sprite', packaged.build.win.extraResources.some(r => r.from === 'build/taskbar-badges.png' && r.to === 'taskbar-badges.png'));
   let unreadCount = 1;
   const host = { call: async (method) => {
-    if (method === 'notification.list') return { notifications: [], unreadCount };
+    if (method === 'notification.list') return { notifications: unreadCount ? [{ id: 'isolated-result' }] : [], unreadCount };
     assert.equal(method, 'notification.markRead'); unreadCount = 0; return { ok: true };
   } };
   const refresh = createTaskbarBadgeRefresher({ getWindow: () => target, getHost: () => host });
-  await refresh();
+  await refresh.observe({ id: 'isolated-result' });
   check('completion unread count produces an actual native image', !overlays.at(-1).image.isEmpty());
   const handlers = new Map();
   registerNotificationIpc({ registrar: { handle: (channel, handler) => handlers.set(channel, handler) }, getHost: () => host,

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Clear Windows taskbar attention when returning to AsterDesk without consuming
+  other conversations’ unread records. Retire permission, question and plan
+  notification banners when their request is answered or viewed, preventing
+  stale approval reminders and repeated alerts.
+
 - Restore Windows taskbar unread numbers in neutral black, including the `99+`
   cap, and acknowledge the loaded conversation when its window regains focus,
   without requiring another sidebar click. Notifications use a concise

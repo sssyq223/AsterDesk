@@ -68,6 +68,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from '@asterdesk/shared';
 contextBridge.exposeInMainWorld('notificationFixture', {
   list: () => ipcRenderer.invoke(IPC.invoke.notificationList),
+  view: sessionId => ipcRenderer.invoke(IPC.invoke.notificationSetViewingSession, { sessionId }),
   markRead: id => ipcRenderer.invoke(IPC.invoke.notificationMarkRead, { id }),
   onNotification: handler => { const listener = (_event, payload) => handler(payload.notification); ipcRenderer.on(IPC.event.notificationChanged, listener); return () => ipcRenderer.removeListener(IPC.event.notificationChanged, listener); },
 });
@@ -77,9 +78,10 @@ import assert from 'node:assert/strict';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { IPC } from '@asterdesk/shared';
 import { registerNotificationIpc } from ${source("electron/main/ipc/notification-ipc.ts")};
-import { createTaskbarBadgeRefresher } from ${source("electron/main/taskbar-badge.ts")};
+import { createDesktopNotifications } from ${source("electron/main/desktop-notifications.ts")};
 const root = ${JSON.stringify(root)}, result = { checks: [], readIds: [] };
 app.setPath('userData', join(root, 'profile')); app.setPath('sessionData', join(root, 'profile'));
 app.setAppUserModelId('net.aiuo.asterdesk.focus-test.' + process.pid);
@@ -100,10 +102,20 @@ app.whenReady().then(async () => {
     notifications = notifications.map(item => item.id === input.id ? { ...item, readAt: 'now' } : item);
     result.readIds.push(input.id); return { ok: true };
   } };
-  const target = { isDestroyed: () => win.isDestroyed(), setOverlayIcon: (image, label) => { overlay = label; win.setOverlayIcon(image, label); } };
-  const refresh = createTaskbarBadgeRefresher({ getWindow: () => target, getHost: () => host });
+  const target = { isDestroyed: () => win.isDestroyed(), isVisible: () => win.isVisible(), isMinimized: () => win.isMinimized(), isFocused: () => win.isFocused(), on: (...args) => win.on(...args), once: (...args) => win.once(...args), removeListener: (...args) => win.removeListener(...args), setOverlayIcon: (image, label) => { overlay = label; win.setOverlayIcon(image, label); } };
+  let viewingSessionId = 'a';
+  const handles = [];
+  const { nativeNotifications, refreshTaskbarBadge: refresh } = createDesktopNotifications({
+    getWindow: () => target, getHost: () => host, getViewingSessionId: () => viewingSessionId,
+    activate: () => {}, log: () => {}, onBadgeError: reason => { throw Error(reason); },
+    createNotification: options => {
+      const handle = Object.assign(new EventEmitter(), { options,
+        show() { this.emit('show'); }, close() { this.closed = true; this.emit('close'); } });
+      handles.push(handle); return handle;
+    },
+  });
   registerNotificationIpc({ registrar: { handle: (channel, handler) => ipcMain.handle(channel, (_event, input) => handler(input)) },
-    getHost: () => host, setViewingSessionId: () => {}, refreshTaskbarBadge: refresh, showNativeNotification: async () => ({ shown: false }) });
+    getHost: () => host, setViewingSessionId: id => { viewingSessionId = id; }, refreshTaskbarBadge: refresh, showNativeNotification: nativeNotifications.show });
   await win.loadFile(join(root, 'index.html')); await evaluate('window.ready');
   win.show(); win.focus();
   await evaluate('fixture.waitFor(() => document.hasFocus() && document.visibilityState === "visible")');
@@ -111,9 +123,11 @@ app.whenReady().then(async () => {
   const restore = () => { win.restore(); win.show(); win.focus(); };
   const push = (id, sessionId, kind = 'task.completed', extra = {}) => {
     const item = { id, sessionId, kind, sessionTitle: sessionId, turnId: id, createdAt: '2026-12-06T10:00:00Z', ...extra };
-    notifications.unshift(item); win.webContents.send(IPC.event.notificationChanged, { notification: item });
+    notifications.unshift(item); void refresh.observe(item); win.webContents.send(IPC.event.notificationChanged, { notification: item });
   };
   await minimize();
+  await nativeNotifications.show({ id: 'approval-a', sessionId: 'a', kind: 'interactive', title: 'Approval', body: 'Approve the command' });
+  await nativeNotifications.show({ id: 'approval-b', sessionId: 'b', kind: 'interactive', title: 'Approval', body: 'Approve other work' });
   push('a-completed', 'a'); push('b-completed', 'b'); push('memory', 'a', 'memory.pending');
   push('b-report', 'b', 'task.completed', { assistantReport: { taskMessageId: 'task', callbackMessageId: 'callback' } });
   await evaluate('fixture.waitFor(() => fixture.get().notifications.length === 4)');
@@ -121,8 +135,12 @@ app.whenReady().then(async () => {
   restore();
   await evaluate('fixture.waitFor(() => fixture.get().notifications.find(item => item.id === "a-completed")?.readAt)');
   await refresh();
-  check('restoring the same chat acknowledges its result without sidebar selection', notifications.find(item => item.id === 'a-completed').readAt && overlay.startsWith('3 '));
-  check('background chat, report and pending memory remain unread', notifications.filter(item => !item.readAt).length === 3);
+  check('restoring the same chat acknowledges its result without sidebar selection', notifications.find(item => item.id === 'a-completed').readAt && overlay === '');
+  check('returning clears taskbar attention while background chat, report and pending memory remain unread', notifications.filter(item => !item.readAt).length === 3);
+  check('restoring the current conversation closes its native approval only', handles[0].closed && !handles[1].closed);
+  await evaluate('window.notificationFixture.view("b")');
+  check('switching the focused conversation retires its approval without another focus event', handles[1].closed);
+  await evaluate('window.notificationFixture.view("a")');
   await evaluate('fixture.set({ page: "settings" })');
   push('a-next', 'a');
   await evaluate('fixture.waitFor(() => fixture.get().notifications.some(item => item.id === "a-next"))');

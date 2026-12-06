@@ -79,7 +79,7 @@ test("durable completion records feed the taskbar badge while native popups stay
   assert.match(mainSource, /createNotification,/);
   assert.match(mainSource, /refreshTaskbarBadge/);
   assert.match(taskbarBadgeSource, /notification\.list/);
-  assert.match(taskbarBadgeSource, /setTaskbarBadge\(window, unreadCount, onError\)/);
+  assert.match(taskbarBadgeSource, /setTaskbarBadge\(window, pending\.size, onError\)/);
   assert.match(mainSource, /IPC\.event\.notificationChanged/);
   assert.match(appSource, /api\.onNotificationChanged/);
   assert.match(appSource, /setNotificationViewingSession\(viewingSessionId\)/);
@@ -115,7 +115,7 @@ test("task and interactive native notifications keep separate visibility rules",
 });
 
 test("native notifications retain live objects through OS activation", () => {
-  assert.match(deliverySource, /retained\.add\(handle\)/);
+  assert.match(deliverySource, /retained\.set\(handle,/);
   for (const event of ["close", "failed", "click"]) {
     assert.match(deliverySource, new RegExp(`handle\\.once\\("${event}"`));
   }

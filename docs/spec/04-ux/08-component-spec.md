@@ -4118,10 +4118,18 @@ Sidebar footer                                        Popover (360px max)
   name without repeating the response status from the localized body. Plugin
   banners keep their header-only branding. Sound remains the Windows system
   notification sound, with no independent app playback.
-- Windows taskbar unread numbers use black numerals on a light gray circular
-  raster overlay for `1`–`99` and `99+`, including while minimized. Reading or clearing the last unread
-  record removes the overlay. Overlay rendering never changes notification
-  persistence, read state, or native banner eligibility.
+- Windows taskbar attention numbers use black numerals on a light gray circular
+  raster overlay for `1`–`99` and `99+`. Only newly announced unread records
+  received while unfocused contribute. Returning to the visible focused app
+  clears attention across sessions, including on Settings; historical unread
+  records never repopulate it on refresh or restart. Reading/clearing records
+  also removes their attention. The notification center retains its independent
+  durable unread state. Overlay rendering never changes notification persistence
+  or native banner eligibility.
+- Interactive native banners use the permission/question request ID or plan
+  proposal ID. A successful answer closes only that request and fences late
+  replays; failed answers retain it. Viewing its focused conversation also
+  dismisses the banner, including after navigation without a new focus event.
 - Returning to a visible focused, fully loaded conversation reads its ordinary
   terminal notifications and clears their taskbar/sidebar unread state without
   another sidebar click. The same reconciliation follows chat navigation and
