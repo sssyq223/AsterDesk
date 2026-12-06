@@ -7,6 +7,9 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { RetryPolicy, Usage } from "@earendil-works/pi-ai";
 import { DEFAULT_MAX_TOKENS } from "./provider-binding.js";
+import { estimatePromptTextTokens } from "./compaction-token-estimate.js";
+
+export { estimatePromptTextTokens } from "./compaction-token-estimate.js";
 
 /**
  * Sizing and retry policy for the automatic summary request (ADR 0282).
@@ -70,19 +73,19 @@ export type CompactionSummaryInput = Pick<
 
 /**
  * Tokens the summary request(s) will carry for this input, using pi's own
- * serialization and the four-characters-per-token heuristic the rest of the
- * runtime uses. A split turn issues two requests (history, then turn prefix);
+ * serialization and the cached-summary path's conservative non-ASCII estimate.
+ * A split turn issues two requests (history, then turn prefix);
  * the larger one is the one that has to fit.
  */
 export function estimateSummaryPromptTokens(input: CompactionSummaryInput): number {
-  const historyChars =
-    serializeConversation(convertToLlm(input.messagesToSummarize)).length +
-    (input.previousSummary?.length ?? 0);
-  const turnPrefixChars =
+  const history =
+    serializeConversation(convertToLlm(input.messagesToSummarize)) +
+    (input.previousSummary ?? "");
+  const turnPrefix =
     input.isSplitTurn && input.turnPrefixMessages.length > 0
-      ? serializeConversation(convertToLlm(input.turnPrefixMessages)).length
-      : 0;
-  return Math.ceil(Math.max(historyChars, turnPrefixChars) / 4);
+      ? serializeConversation(convertToLlm(input.turnPrefixMessages))
+      : "";
+  return Math.max(estimatePromptTextTokens(history), estimatePromptTextTokens(turnPrefix));
 }
 
 /**
@@ -159,6 +162,14 @@ export function compactionSummaryInputLimit(input: {
   );
 }
 
+/** Room for the previous summary and later chunks' model-generated summaries. */
+export function compactionSummaryReserveTokens(input: {
+  previousSummary?: string;
+  outputBudget: number;
+}): number {
+  return Math.max(0, estimatePromptTextTokens(input.previousSummary ?? ""), input.outputBudget);
+}
+
 /**
  * Split a summary range into contiguous, bounded requests. Each later request
  * receives the rolling summary produced by the previous chunk.
@@ -172,10 +183,15 @@ export function planSummaryChunks(
     ...(input.isSplitTurn ? input.turnPrefixMessages : []),
   ];
   if (range.length === 0) return undefined;
+  // Also protect callers that estimated the carried summary with chars/4.
+  const reserveTokens = compactionSummaryReserveTokens({
+    previousSummary: input.previousSummary,
+    outputBudget: options.reserveTokens,
+  });
   const budget = Math.max(
     1,
     Math.floor(
-      (options.summaryInputLimit - Math.max(0, options.reserveTokens)) *
+      (options.summaryInputLimit - reserveTokens) *
         COMPACTION_SUMMARY_CHUNK_MARGIN,
     ),
   );
@@ -183,7 +199,14 @@ export function planSummaryChunks(
   let current: AgentMessage[] = [];
   let tokens = 0;
   for (const message of range) {
-    const cost = Math.max(1, Math.ceil(estimateTokens(message)));
+    // Size what the guard actually sends, including separators. Keep pi's raw
+    // estimate as a floor: existing image/oversized-tool-output policy must not
+    // become more permissive just because serialization caps tool results.
+    const cost = Math.max(
+      1,
+      Math.ceil(estimateTokens(message)),
+      estimatePromptTextTokens(serializeConversation(convertToLlm([message])) + "\n\n"),
+    );
     if (current.length > 0 && tokens + cost > budget) {
       chunks.push(current);
       if (chunks.length >= COMPACTION_SUMMARY_MAX_CHUNKS) return undefined;

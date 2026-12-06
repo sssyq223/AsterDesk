@@ -567,6 +567,12 @@ re-estimation, host-core append, `compaction_end`, transcript row, warning:
 
 - `summary` (the default) requests a summary from the model;
 - `fresh_window` requests nothing and installs a checkpoint with an empty
+- Both summary families use the same conservative text-size heuristic: four
+  ASCII UTF-16 code units per token and one non-ASCII code unit per token.
+  Traditional summary preflight, chunk sizing, rolling-summary reserves and
+  bounded summary truncation measure the serialized prompt with this rule.
+  Token-budget chunking preserves whole message/tool-call groups. Provider input
+  usage calibration remains separate; the heuristic is not a model tokenizer.
   retained tail and a fixed marker text saying the history was reset without
   being summarized.
 

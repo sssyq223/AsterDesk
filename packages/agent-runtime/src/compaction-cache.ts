@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { imageContextJsonSize } from "./image-context-size.js";
+import { estimateTextSizeTokens } from "./compaction-token-estimate.js";
 import {
   BACKGROUND_CONTEXT,
   compact,
@@ -154,7 +155,7 @@ export async function planCachedSummary(input: {
   // Newly appended images have no measured cost yet: keep their full byte
   // estimate and conservative per-image allowance, including without usage.
   const estimatedInput = (hasMeasuredInput ? measuredInput : 0) + Math.max(
-    Math.ceil((length - nonAscii) / 4) + nonAscii + imageCount * 16_384,
+    estimateTextSizeTokens({ length, nonAscii }) + imageCount * 16_384,
     estimatedContext.messages.reduce((total, message) => total + estimateTokens(message), 0),
   );
   if (!Number.isFinite(input.contextWindow) || maxTokens <= 0 ||

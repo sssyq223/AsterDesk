@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  convertToLlm,
   estimateTokens,
+  serializeConversation,
   type AgentMessage,
 } from "@earendil-works/pi-agent-core";
 import {
   addSummaryUsage,
   compactionSummaryInputLimit,
+  compactionSummaryReserveTokens,
   COMPACTION_REDUCED_TOOL_RESULT_CHARS,
   COMPACTION_SUMMARY_MAX_CHUNKS,
   COMPACTION_SUMMARY_MAX_RETRIES,
@@ -13,6 +16,7 @@ import {
   COMPACTION_SUMMARY_REQUEST_TIMEOUT_MS,
   COMPACTION_SUMMARY_RETRY_BASE_MS,
   COMPACTION_SUMMARY_RETRY_POLICY,
+  estimatePromptTextTokens,
   estimateSummaryPromptTokens,
   planSummaryChunks,
   reduceSummaryInput,
@@ -115,6 +119,133 @@ describe("estimateSummaryPromptTokens", () => {
     // The turn prefix only counts when pi will actually summarize it.
     const unsplit = input(history, { isSplitTurn: false, turnPrefixMessages: prefix });
     expect(estimateSummaryPromptTokens(unsplit)).toBe(estimateSummaryPromptTokens(input(history)));
+  });
+});
+
+// Independent oracle for the existing cached-summary heuristic: UTF-16
+// non-ASCII code units cost one token; ASCII costs one token per four units.
+function conservativeTextTokens(text: string): number {
+  const nonAscii = text.length - text.replace(/[^\x00-\x7f]/g, "").length;
+  return Math.ceil((text.length - nonAscii) / 4) + nonAscii;
+}
+
+function serializedTokens(messages: AgentMessage[], previousSummary = ""): number {
+  return conservativeTextTokens(serializeConversation(convertToLlm(messages)) + previousSummary);
+}
+
+describe("non-ASCII summary sizing", () => {
+  it.each(["", "a", "abcd", "abcde", "abc中", "café", "😀", "\ud800"])(
+    "matches the cached-summary text heuristic for %j", (text) => {
+      expect(estimatePromptTextTokens(text)).toBe(conservativeTextTokens(text));
+    },
+  );
+
+  it("reserves previous-summary text or the output budget, whichever is larger", () => {
+    expect(compactionSummaryReserveTokens({ outputBudget: 800 })).toBe(800);
+    expect(compactionSummaryReserveTokens({ previousSummary: "a".repeat(4_000), outputBudget: 800 })).toBe(1_000);
+    expect(compactionSummaryReserveTokens({ previousSummary: "旧".repeat(4_000), outputBudget: 800 })).toBe(4_000);
+  });
+
+  it("keeps pi's existing tool-result cap and counts the non-ASCII serialized prefix", () => {
+    const message = toolResult("中".repeat(400_000));
+    const original = JSON.stringify(message);
+    expect(estimateSummaryPromptTokens(input([message]))).toBe(serializedTokens([message]));
+    expect(estimateSummaryPromptTokens(input([message]))).toBeGreaterThan(2_000);
+    expect(estimateSummaryPromptTokens(input([message]))).toBeLessThan(2_100);
+    expect(JSON.stringify(message)).toBe(original);
+  });
+
+  it("carries full mixed-language tool arguments and thinking through planned chunks", () => {
+    const messages = Array.from({ length: 8 }, (_, index) => assistant([
+      { type: "thinking", thinking: "確認した根拠".repeat(20) },
+      { type: "toolCall", id: `write-${index}`, name: "Write", arguments: {
+        path: `資料-${index}.md`, content: "English 中文 日本語 한국어 ".repeat(60),
+      } },
+    ]));
+    const original = JSON.stringify(messages);
+    const chunks = planSummaryChunks(input(messages), { summaryInputLimit: 2_400, reserveTokens: 400 });
+    expect(chunks).toBeDefined();
+    expect(chunks!.length).toBeGreaterThan(1);
+    expect(chunks!.flat().every((message, index) => message === messages[index])).toBe(true);
+    expect(chunks!.flat()).toEqual(messages);
+    for (const chunk of chunks!) expect(serializedTokens(chunk)).toBeLessThan(2_000);
+    expect(JSON.stringify(messages)).toBe(original);
+  });
+
+  it.each([
+    ["Han", "保留完整上下文".repeat(800)],
+    ["kana", "ひらがなカタカナ".repeat(800)],
+    ["Hangul", "컨텍스트보존".repeat(800)],
+    ["mixed", "English context 中文 and 日本語 한국어 café 😀\n".repeat(800)],
+  ])("counts %s in the real serialized prompt", (_label, text) => {
+    const messages = [user(text)];
+    expect(estimateSummaryPromptTokens(input(messages))).toBe(serializedTokens(messages));
+  });
+
+  it("counts non-ASCII previous summaries and split-turn prefixes separately", () => {
+    const messages = [user("history")];
+    const previousSummary = "旧摘要".repeat(2_000);
+    const prefix = [user("現在の依頼".repeat(1_000))];
+    expect(estimateSummaryPromptTokens(input(messages, {
+      previousSummary, isSplitTurn: true, turnPrefixMessages: prefix,
+    }))).toBe(Math.max(serializedTokens(messages, previousSummary), serializedTokens(prefix)));
+  });
+
+  it("splits mixed-language history into bounded, contiguous requests without changing source", () => {
+    const messages = Array.from({ length: 12 }, (_, index) =>
+      user(`note ${index}: ${"中文 context 日本語 한국어 ".repeat(60)}`),
+    );
+    const previousSummary = "前の摘要".repeat(100);
+    const original = JSON.stringify(messages);
+    const preparation = input(messages.slice(0, 8), {
+      previousSummary, isSplitTurn: true, turnPrefixMessages: messages.slice(8),
+    });
+    const chunks = planSummaryChunks(preparation, {
+      summaryInputLimit: 2_400, reserveTokens: 400,
+    });
+    expect(chunks).toBeDefined();
+    expect(chunks!.length).toBeGreaterThan(1);
+    expect(chunks!.flat()).toEqual(messages);
+    expect(chunks!.flat().every((message, index) => message === messages[index])).toBe(true);
+    for (const chunk of chunks!) {
+      expect(serializedTokens(chunk, previousSummary)).toBeLessThan(2_400);
+    }
+    expect(JSON.stringify(messages)).toBe(original);
+  });
+
+  it("reserves the complete previous summary even when the caller underestimates it", () => {
+    const previousSummary = "旧".repeat(9_000);
+    const messages = Array.from({ length: 8 }, () => user("x".repeat(1_200)));
+    const chunks = planSummaryChunks(input(messages, { previousSummary }), {
+      summaryInputLimit: 10_000, reserveTokens: 2_250,
+    });
+    expect(chunks).toBeDefined();
+    expect(chunks!.flat()).toEqual(messages);
+    for (const chunk of chunks!) {
+      expect(serializedTokens(chunk, previousSummary)).toBeLessThan(10_000);
+    }
+  });
+
+  it.each([
+    ["user text", user("中".repeat(9_000))],
+    ["long tool arguments", assistant([{ type: "toolCall", id: "edit", name: "Write",
+      arguments: { path: "说明.md", content: "保留".repeat(4_500) } }])],
+  ])("refuses oversized %s without truncating or mutating it", (_label, message) => {
+    const original = JSON.stringify(message);
+    expect(planSummaryChunks(input([message]), {
+      summaryInputLimit: 10_000, reserveTokens: 1_000,
+    })).toBeUndefined();
+    expect(JSON.stringify(message)).toBe(original);
+    expect(estimateSummaryPromptTokens(input([message]))).toBe(serializedTokens([message]));
+  });
+
+  it("retains the raw-message safety floor for oversized tool output", () => {
+    const message = toolResult("x".repeat(200_000));
+    const original = JSON.stringify(message);
+    expect(planSummaryChunks(input([message]), {
+      summaryInputLimit: 10_000, reserveTokens: 1_000,
+    })).toBeUndefined();
+    expect(JSON.stringify(message)).toBe(original);
   });
 });
 

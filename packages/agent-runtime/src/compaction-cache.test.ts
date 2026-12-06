@@ -157,6 +157,41 @@ describe("cache-friendly compaction request", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("preserves measured non-ASCII input calibration and sizes only newly appended text", async () => {
+    const context: Context = { systemPrompt: "系统规则".repeat(5_000), messages: [
+      { role: "user", content: "中文日本語한국어".repeat(10_000), timestamp: 1 },
+    ] };
+    const snapshot = captureCompactionRequest(model, context, {});
+    const base = { snapshot, messages: context.messages, contextWindow: 20_000 };
+    expect(await plan(base)).toEqual({ fallbackReason: "insufficient_capacity" });
+    snapshot.inputTokens = 1_000;
+    const measured = await plan(base);
+    expect(measured.plan).toBeDefined();
+    expect(measured.plan!.context.messages.slice(0, -1)).toEqual(context.messages);
+
+    const appended = response({ content: [{ type: "toolCall", id: "write", name: "Write",
+      arguments: { path: "資料.md", content: "中文".repeat(8_000) } }] });
+    const original = JSON.stringify(snapshot);
+    expect(await plan({ ...base, messages: [...context.messages, appended] }))
+      .toEqual({ fallbackReason: "insufficient_capacity" });
+    expect(JSON.stringify(snapshot)).toBe(original);
+  });
+
+  it("preserves the exact conservative non-ASCII capacity boundary", async () => {
+    const context: Context = { systemPrompt: "规则", messages: [
+      { role: "user", content: "English 中文 café 😀", timestamp: 1 },
+    ] };
+    const base = { snapshot: captureCompactionRequest(model, context, {}), messages: context.messages };
+    const initial = await plan(base);
+    expect(initial.plan).toBeDefined();
+    const json = JSON.stringify(initial.plan!.context);
+    const nonAscii = json.length - json.replace(/[^\x00-\x7f]/g, "").length;
+    const boundary = Math.ceil((json.length - nonAscii) / 4) + nonAscii +
+      initial.plan!.options.maxTokens! + 2_048;
+    expect(await plan({ ...base, contextWindow: boundary })).toEqual({ fallbackReason: "insufficient_capacity" });
+    expect((await plan({ ...base, contextWindow: boundary + 1 })).plan).toBeDefined();
+  });
+
   it("counts 258K input, system/tools and reserved output only once in a 312K window", async () => {
     const largeModel = { ...model, contextWindow: 312_000, maxTokens: 32_000 };
     const context: Context = { systemPrompt: "s".repeat(8_000),
