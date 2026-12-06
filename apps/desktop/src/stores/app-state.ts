@@ -227,7 +227,7 @@ export type AppState = {
   returnToLatestTranscript: (sessionId: string) => void;
   selectSession: (
     id: string,
-    opts?: { record?: boolean; /** Exact IDs captured by an explicit report open, never all session reports. */ assistantReportIds?: string[]; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
+    opts?: { record?: boolean; /** Fail dead references before changing the visible session. */ requireExisting?: boolean; /** Exact IDs captured by an explicit report open, never all session reports. */ assistantReportIds?: string[]; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
   ) => Promise<void>;
   newSession: (options?: { projectPath?: string | null }) => Promise<void>;
   /** In-memory source-session claims shared by sidebar, message Fork and SideAsk. */

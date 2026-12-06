@@ -60,6 +60,18 @@ function response(content: AssistantMessage["content"], stopReason: "stop" | "to
 }
 
 describe("instruction visibility before mutations", () => {
+  it("forwards a referenced transcript to the host permission gate without treating it as source instructions", async () => {
+    const { runtime, internal, call } = fixture(true);
+    const args = { path: "asterdesk://session/source?title=Previous%20task", offset: 0, limit: 8 };
+    try {
+      await internal.toolCatalog.get("Read")!.execute("reference-read", args);
+      expect(call.mock.calls.some(([method]) => method === "project.instructions.resolve")).toBe(false);
+      expect(call.mock.calls.filter(([method]) => method === "tools.execute")).toEqual([
+        ["tools.execute", expect.objectContaining({ sessionId: "A", toolName: "Read", args })],
+      ]);
+    } finally { await runtime.dispose(); }
+  });
+
   it("defers a first Write without losing its original arguments or changing execution permission", async () => {
     const { runtime, internal, call } = fixture();
     const args = { path: "/external/repo/new.ts", content: "unchanged exact source" };

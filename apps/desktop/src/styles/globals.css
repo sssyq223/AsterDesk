@@ -32,6 +32,7 @@
 @import "./providers.css";
 @import "./model-config.css";
 @import "./chat-links.css";
+@import "./session-references.css";
 @import "./composer-autocomplete.css";
 @import "./plugins.css";
 @import "./extensions.css";

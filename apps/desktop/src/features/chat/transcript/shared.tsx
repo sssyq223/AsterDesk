@@ -601,12 +601,12 @@ export function collectImageGallery(
 }
 
 /** Plain user text: @paths become composer-like chips; URLs stay text links. */
-export function LinkifiedText({ text, attachments }: { text: string; attachments?: readonly MessageAttachment[] }) {
+export function LinkifiedText({ text, attachments, sourceOffset = 0 }: { text: string; attachments?: readonly MessageAttachment[]; sourceOffset?: number }) {
   const { t } = useTranslation();
   const openTarget = useOpenPreviewTarget();
   const openFileRef = useOpenChatFileRef();
   const segments = useVerifiedChatText(text, attachments);
-  let offset = 0;
+  let offset = sourceOffset;
   return (
     <>
       {segments.map((segment, index) => {

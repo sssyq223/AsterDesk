@@ -21,6 +21,7 @@ import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-as
 import { hasRunningAssistantWork } from "../lib/assistant-work-links";
 import { unreadAssistantReports } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
+import { SidebarSessionLinks } from "../features/sessions/SidebarSessionLinks";
 import { visibleAfterSessionDeletion } from "../lib/session-deletion";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
@@ -77,7 +78,6 @@ import {
   IconBranch,
   IconChevronLeft,
   IconCheck,
-  IconCopy,
   IconCircleAlert,
   IconChat,
   IconChevronRight,
@@ -1450,25 +1450,6 @@ export function Sidebar({
     await forkSessionAction(session.id);
   };
 
-  const copyConversationId = async (session: SessionSummary) => {
-    try {
-      await navigator.clipboard.writeText(session.id);
-      showToast(t("chat.copied"));
-    } catch (error) {
-      reportError(error);
-    }
-    closeMenus();
-  };
-
-  const openSessionPath = async (session: SessionSummary) => {
-    closeMenus(false);
-    try {
-      await api.openSessionScratchPath(session.id);
-    } catch (error) {
-      reportError(error);
-    }
-  };
-
   const toggleProjectPin = (entry: ProjectEntry) => {
     toggleProjectPinned(entry.path);
     closeMenus();
@@ -2157,28 +2138,8 @@ export function Sidebar({
                 {t(pendingForkSessionIds[session.id] ? "chat.forkPending" : "nav.createBranch")}
               </button>
             ) : null}
-            {settings?.developerMode === true ? (
-              <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-action="copy-conversation-id"
-                  onClick={() => void copyConversationId(session)}
-                >
-                  <IconCopy size={14} />
-                  {t("nav.copyConversationId")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-action="open-session-path"
-                  onClick={() => void openSessionPath(session)}
-                >
-                  <IconFolder size={14} />
-                  {t("nav.openSessionPath")}
-                </button>
-              </>
-            ) : null}
+            <SidebarSessionLinks session={session} developerMode={settings?.developerMode === true}
+              closeMenus={closeMenus} reportError={reportError} />
             {session.source !== "pi-native" ? (
               <button
                 type="button"

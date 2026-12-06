@@ -1,5 +1,6 @@
 import { useComposerSubmit } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerSubmit";
 import { verifyComposerSubmission } from "./composer-submission";
+import { verifySessionReferences } from "./session-references";
 import { ComposerImageAttachments } from "../../apps/desktop/src/features/chat/composer/ComposerImageAttachments";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -649,9 +650,11 @@ globalThis.composerPasteProbe = async () => {
     assert(readEditorValue(controller.ref.current!) === "retry draft" && controller.fileReferences[0]?.path === imageReference.path,
       "fast rejection before React commits must restore the text and attachments");
     await verifyComposerSubmission(imageReference.path, i18n);
+    await verifySessionReferences(i18n);
     return {
       ok: true,
       fullComposerSubmissionAndOverflow: true,
+      sessionReferenceJourney: true,
       mixedShortText: true,
       multilineAndUndoRedo: true,
       crossBreakAndChipSelection: true,

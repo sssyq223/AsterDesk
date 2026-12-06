@@ -19,6 +19,8 @@ import {
 } from "react";
 import type { Components, Options } from "react-markdown";
 import { ChatMarkdown } from "@asterdesk/chat-ui/markdown";
+import { parseSessionLink, SESSION_LINK_SCHEME } from "@asterdesk/shared";
+import { SessionReferenceAnchor } from "../features/sessions/SessionReferenceAnchor";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
@@ -547,6 +549,7 @@ function Anchor({
   const showToast = useAppStore((s) => s.showToast);
 
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
+  const sessionLink = href ? parseSessionLink(href) : null;
   /*
     A local destination only reaches this component encoded: micromark rewrites
     the backslashes of a Windows path, the URL transform would blank the scheme,
@@ -558,7 +561,7 @@ function Anchor({
   */
   const localFilePath = decodeLocalFileHref(href);
   const localFileTarget =
-    href && !/^https?:\/\//i.test(href)
+    !sessionLink && href && !/^https?:\/\//i.test(href)
       ? localFilePath ?? toWorkspaceRel(safeDecodeUri(href), root, baseDir)
       : null;
   const anchorClassName = [
@@ -663,6 +666,7 @@ function Anchor({
       openFileRef(localFileTarget, baseDir);
     }
   };
+  if (sessionLink) return <SessionReferenceAnchor link={sessionLink} {...rest}>{children}</SessionReferenceAnchor>;
   return (
     <>
       <a
@@ -854,7 +858,7 @@ const sanitizeSchema = {
   // stay stripped.
   protocols: {
     ...defaultSchema.protocols,
-    href: [...(defaultSchema.protocols?.href ?? []), LOCAL_FILE_HREF_SCHEME],
+    href: [...(defaultSchema.protocols?.href ?? []), LOCAL_FILE_HREF_SCHEME, SESSION_LINK_SCHEME],
     src: [...(defaultSchema.protocols?.src ?? []), LOCAL_FILE_HREF_SCHEME],
   },
   attributes: {

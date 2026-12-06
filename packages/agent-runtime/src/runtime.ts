@@ -1,4 +1,5 @@
 import { validateViewImage } from "./view-image-validation.js";
+import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-read.js";
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
 import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
@@ -2665,6 +2666,7 @@ export class DesktopAgentRuntime {
         ...(this.assistantCoordinator ? [] : [DELEGATION_ROUTING_PROMPT]),
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
         editingToolGuidance(currentTools) ?? "",
+        SESSION_LINK_READ_GUIDANCE,
         ...(currentTools.has("Bash") && currentTools.has("Write") ? [
           "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
         ] : []),
@@ -3626,7 +3628,8 @@ export class DesktopAgentRuntime {
       ) => {
         if (this.assistantCoordinator && !assistantToolAllowed(toolName)) throw new Error("PERMISSION_DENIED: assistant management tools only");
         const outcomeKey = instructionOwner === undefined ? toolCallId : instructionOwner + "\u0000" + toolCallId;
-        const preflight = await this.loadPathInstructions(toolName, params, instructionOwner, signal);
+        const preflight = isSessionLinkRead(toolName, params) ? undefined
+          : await this.loadPathInstructions(toolName, params, instructionOwner, signal);
         if (preflight) {
           this.failedHostToolCalls.add(outcomeKey);
           return {

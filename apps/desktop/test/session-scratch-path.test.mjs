@@ -11,7 +11,7 @@ const [protocolSource, apiSource, mainSource, sidebarSource, english, chinese] =
     read("../../../packages/shared/src/protocol.ts"),
     read("../src/lib/api.ts"),
     readMainSource(),
-    read("../src/components/Sidebar.tsx"),
+    read("../src/features/sessions/SidebarSessionLinks.tsx"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
   ]);
@@ -44,26 +44,15 @@ test("main opens only a resolved session scratch directory", () => {
   assert.doesNotMatch(handler, /input\.path/);
 });
 
-test("developer-mode conversation overflow copies the id then opens scratch", () => {
+test("conversation actions copy links and IDs; only scratch opening needs developer mode", () => {
+  assert.match(sidebarSource, /data-action="copy-session-link"/);
+  assert.match(sidebarSource, /formatSessionLink\(session.id/);
   assert.match(sidebarSource, /data-action="copy-conversation-id"/);
-  assert.match(sidebarSource, /navigator\.clipboard\.writeText\(session\.id\)/);
-  assert.match(sidebarSource, /data-action="open-session-path"/);
-  assert.match(sidebarSource, /api\.openSessionScratchPath\(session\.id\)/);
-  assert.doesNotMatch(sidebarSource, /data-action="copy-session-path"/);
-  assert.doesNotMatch(sidebarSource, /data-action="open-session-folder"/);
-  assert.doesNotMatch(sidebarSource, /copySessionPath/);
-
-  const copyIndex = sidebarSource.indexOf('data-action="copy-conversation-id"');
-  const openIndex = sidebarSource.indexOf('data-action="open-session-path"');
-  const deleteIndex = sidebarSource.indexOf('data-action="delete-session"');
-  assert.ok(copyIndex > 0 && openIndex > copyIndex && deleteIndex > openIndex);
-
-  const developerBlock = sidebarSource.slice(
-    sidebarSource.indexOf("settings?.developerMode === true"),
-    deleteIndex,
-  );
-  assert.match(developerBlock, /copy-conversation-id/);
-  assert.match(developerBlock, /open-session-path/);
+  assert.match(sidebarSource, /copy\(session.id\)/);
+  assert.match(sidebarSource, /navigator.clipboard.writeText\(text\)/);
+  assert.match(sidebarSource, /developerMode \? <button[\s\S]*?data-action="open-session-path"/);
+  assert.match(sidebarSource, /api.openSessionScratchPath\(session.id\)/);
+  assert.ok(sidebarSource.indexOf('data-action="copy-conversation-id"') < sidebarSource.indexOf('{developerMode ?'));
 });
 
 test("conversation overflow labels are localized", () => {

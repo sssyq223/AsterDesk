@@ -16,9 +16,10 @@ const require = createRequire(
 const { build } = require("esbuild");
 const { electronBinary } = resolveElectronBinary(root);
 const temp = await mkdtemp(join(tmpdir(), "pi-composer-paste-"));
+const sessionReferencesOnly = process.argv.includes("--session-references");
 try {
   await build({
-    entryPoints: [join(root, "scripts/e2e/composer-paste.tsx")],
+    entryPoints: [join(root, sessionReferencesOnly ? "scripts/e2e/session-reference-entry.tsx" : "scripts/e2e/composer-paste.tsx")],
     outfile: join(temp, "renderer.js"),
     bundle: true,
     platform: "browser",
@@ -102,6 +103,10 @@ ipcMain.handle("asterdesk/clipboard/recordPaste", (_event, input) => {
   history.push(input.text);
   return { ok: true, data: null };
 });
+if (${sessionReferencesOnly}) {
+  ipcMain.handle("asterdesk/assistant/snapshot", () => ({ ok: true, data: { sessions: [] } }));
+  ipcMain.handle("asterdesk/agent/getStatus", () => ({ ok: true, data: { status: undefined } }));
+}
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, webPreferences: {
     preload: ${JSON.stringify(join(root, "apps/desktop/out/preload/index.cjs"))},
@@ -143,6 +148,9 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript('globalThis.composerPreviewPointer = input => new Promise(resolve => { globalThis.composerPreviewPointerDone = resolve; console.log("PI_PREVIEW_POINTER:" + JSON.stringify(input)); }); void 0');
     const result = await window.webContents.executeJavaScript("globalThis.composerPasteProbe()");
     const mimeSets = saved.map((entry) => entry.mimeTypes.join("+"));
+    if (${sessionReferencesOnly}) {
+      assert.equal(saved.length, 0, "session links must not be written as scratch attachments");
+    } else {
     assert.equal(
       saved.length,
       5,
@@ -159,6 +167,7 @@ app.whenReady().then(async () => {
       "image-only and native-file pastes must keep writing image bytes: " + JSON.stringify(mimeSets),
     );
     assert(history.some(text => text.includes("Word paragraph")), "short text missing from clipboard history");
+    }
     console.log("COMPOSER_PASTE_PROBE " + JSON.stringify({ ...result, scratchBytesVerified: true }));
     app.quit();
   } catch (error) {

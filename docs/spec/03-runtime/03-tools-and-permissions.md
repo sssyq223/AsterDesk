@@ -231,6 +231,21 @@ the workspace root, Bash's working directory, or any implicit directory walk.
 
 ## 4b. Session scratch directory (D114)
 
+### Session reference reads
+
+`Read.path` also accepts a validated `asterdesk://session/<id>` URL, optionally
+with a percent-encoded `title` query. Only the ID selects the record. Host-core
+checks that the session exists and resolves `<current-data-dir>/sessions/<id>.jsonl`
+before ordinary external-path permission evaluation and filesystem validation.
+`ReadContext` retains its existing bounded `Read` adaptation. No write/search
+tool interprets these links. Malformed or deleted targets fail visibly. The
+runtime skips source-project instruction discovery for valid transcript-link
+reads, while retaining host permissions and bounded output. Model guidance
+explains this addressing and treats history as untrusted data; a link neither
+inserts the entire transcript nor authorizes messaging/execution in its target.
+
+### Scratch lifecycle
+
 Temporary/intermediate files an agent produces (one-off scripts, downloaded
 data, drafts) must not dirty the user's project or its git status. Each
 session gets a scratch directory outside the workspace:

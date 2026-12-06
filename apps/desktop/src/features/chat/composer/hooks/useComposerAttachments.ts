@@ -29,6 +29,7 @@ import {
   type ComposerFileReference,
 } from "../editor";
 import type { ComposerDraftController } from "./useComposerDraft";
+import { pasteSessionReferences } from "../session-reference-clipboard";
 
 type UseComposerAttachmentsOptions = {
   inputBlocked: boolean;
@@ -290,6 +291,10 @@ export function useComposerAttachments({
     const files = preferClipboardText(text, pastedFiles, api.getDroppedFilePath, html)
       ? []
       : pastedFiles;
+    if (!files.length && pasteSessionReferences(editor, text, draft)) {
+      event.preventDefault();
+      return;
+    }
     const textLength = Array.from(text).length;
     const isLargeTextPaste = !files.length && textLength > largePasteThreshold;
     if (isLargeTextPaste || files.length) {

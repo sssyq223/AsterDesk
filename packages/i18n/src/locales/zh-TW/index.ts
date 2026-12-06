@@ -306,6 +306,7 @@ export const zhTW = {
     branchTitle: "{{title}}（分支）",
     deleteTask: "刪除",
     deleteTaskConfirm: "確認刪除？",
+    copySessionLink: "複製對話連結",
     copyConversationId: "複製對話 ID",
     openSessionPath: "開啟會話路徑",
     timeGroupYesterday: "昨天",

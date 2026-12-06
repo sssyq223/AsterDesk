@@ -10,6 +10,7 @@ import type {
 } from "react";
 import type { useComposerAutocomplete } from "../../../hooks/use-composer-autocomplete";
 import { editorSelectionRange, readEditorValue } from "./editor";
+import { copySessionReferenceSelection } from "./session-reference-clipboard";
 import { ComposerImagePreview } from "./ComposerImagePreview";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
 
@@ -85,6 +86,13 @@ export function ComposerInput({
           autoCapitalize="off"
           translate="no"
           onPaste={onPaste}
+          onCopy={(event) => {
+            if (copySessionReferenceSelection(event.currentTarget, event.clipboardData, false, onInput)) event.preventDefault();
+          }}
+          onCut={(event) => {
+            if (inputBlocked) { event.preventDefault(); return; }
+            if (copySessionReferenceSelection(event.currentTarget, event.clipboardData, true, onInput)) event.preventDefault();
+          }}
           onBeforeInput={(event) => {
             const native = event.nativeEvent as InputEvent;
             if (

@@ -20,7 +20,9 @@ const css=cssFile(join(root,'src/styles/globals.css'));
 const editorSource=readFileSync(join(root,'src/features/chat/composer/editor.ts'),'utf8');
 const editorJs=ts.transpileModule(editorSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 // Import only formatting helpers; selection/DOM routines below are the real editor module.
-const script=`const exports={};const require=()=>({});\n${editorJs}\n`+String.raw`
+const sharedJs=ts.transpileModule(readFileSync(resolve(root,'../../packages/shared/src/session-link.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const chipJs=ts.transpileModule(readFileSync(join(root,'src/features/chat/composer/session-reference-chip.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const script=`const load=(source,require)=>{const exports={};new Function('exports','require',source)(exports,require);return exports;};const shared=load(${JSON.stringify(sharedJs)},()=>({}));const chips=load(${JSON.stringify(chipJs)},()=>shared);const exports={};const require=spec=>spec==='./session-reference-chip'?chips:shared;\n${editorJs}\n`+String.raw`
 const results={};
 const editor=document.getElementById('editor');editor.focus();editor.textContent='before middle after';
 const selection=window.getSelection();selection.setBaseAndExtent(editor.firstChild,7,editor.firstChild,13);

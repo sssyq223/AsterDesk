@@ -16,6 +16,7 @@ import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { splitChatText } from "../../../lib/chat-links";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
+import { SessionReferenceText } from "../../sessions/SessionReferenceText";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
 import {
   IconChevronLeft,
@@ -260,7 +261,8 @@ export const MessageRow = memo(function MessageRow({
                         {message.command}
                       </code>
                     ) : (
-                      <LinkifiedText text={displayContent} attachments={message.attachments} />
+                      <SessionReferenceText text={displayContent} renderText={(text, sourceOffset) =>
+                        <LinkifiedText text={text} sourceOffset={sourceOffset} attachments={message.attachments} />} />
                     )}
                   </CollapsibleMessageText>
                 ) : null}

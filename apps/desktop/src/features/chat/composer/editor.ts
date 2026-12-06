@@ -3,6 +3,7 @@ import {
   formatFileInsert,
 } from "@asterdesk/shared";
 import type { ComposerFileReference } from "./model";
+import { appendSessionReferenceNodes } from "./session-reference-chip";
 
 export { type ComposerFileReference } from "./model";
 
@@ -90,10 +91,10 @@ function isChipElement(node: Node): boolean {
   );
 }
 
-/** Rendered length of a node in draft-string characters (chip = 1 char). */
+/** Draft-string length: file chips use one token; session chips retain a URL. */
 function editorNodeLength(node: Node): number {
   if (node.nodeType === Node.TEXT_NODE) return (node.nodeValue ?? "").length;
-  if (isChipElement(node)) return 1;
+  if (isChipElement(node)) return (node as HTMLElement).dataset.sessionLink?.length ?? 1;
   if (node.nodeType === Node.ELEMENT_NODE) {
     const element = node as HTMLElement;
     if (element.tagName === "BR") return 1;
@@ -115,6 +116,10 @@ export function readEditorValue(el: HTMLElement): string {
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const element = node as HTMLElement;
     if (isChipElement(element)) {
+      if (element.dataset.sessionLink) {
+        out += element.dataset.sessionLink;
+        return;
+      }
       const token = element.dataset.token ?? "";
       out += isChipTokenChar(token) ? token : "";
       return;
@@ -156,7 +161,7 @@ export function editorIndexAt(
         if (child.nodeType === Node.TEXT_NODE) {
           total += (child.nodeValue ?? "").length;
         } else if (isChipElement(child) || (child as HTMLElement).tagName === "BR") {
-          total += 1;
+          total += editorNodeLength(child);
         } else if (child.nodeType === Node.ELEMENT_NODE) {
           walk(child as HTMLElement);
         }
@@ -202,11 +207,11 @@ function editorCaretPoint(el: HTMLElement, target: number): { node: Node; offset
         }
         remaining -= length;
       } else if (isChipElement(child) || (child as HTMLElement).tagName === "BR") {
-        if (point === null && remaining <= 1) {
+        if (point === null && remaining <= length) {
           point = { node: parent, offset: remaining === 0 ? index : index + 1 };
           return true;
         }
-        remaining -= 1;
+        remaining -= length;
       } else if (child.nodeType === Node.ELEMENT_NODE && descend(child)) {
         return true;
       }
@@ -308,7 +313,7 @@ function buildChipElement(
   reference: ComposerFileReference,
   token: string,
   removeLabel: string,
-  onRemove: (token: string) => void,
+  onRemove: (token: string, index?: number) => void,
   onExpandText: (token: string) => void,
 ): HTMLElement {
   const chip = document.createElement("span");
@@ -368,18 +373,18 @@ export function paintEditorValue(
   value: string,
   referenceByToken: Map<string, ComposerFileReference>,
   removeLabelFor: (name: string) => string,
-  onRemove: (token: string) => void,
+  onRemove: (token: string, index?: number) => void,
   onExpandText: (token: string) => void,
 ): void {
   // The shared composer often switches between two empty drafts. Preserve its
   // text node (and native selection) when there are no chips to rebind.
-  if (referenceByToken.size === 0 && el.childNodes.length === 1 &&
+  if (referenceByToken.size === 0 && !value.includes("asterdesk://session/") && el.childNodes.length === 1 &&
       el.firstChild?.nodeType === Node.TEXT_NODE && el.firstChild.nodeValue === value) return;
   el.replaceChildren();
   let textBuffer = "";
   const flush = () => {
     if (textBuffer) {
-      el.appendChild(document.createTextNode(textBuffer));
+      appendSessionReferenceNodes(el, textBuffer, removeLabelFor, onRemove);
       textBuffer = "";
     }
   };

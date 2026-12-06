@@ -2886,6 +2886,7 @@ pub fn builtin_tool_defs() -> Value {
             "description": format!(
                 "Read a window of an existing regular text file inside the workspace or the session scratch directory. \
                  Read never accepts a directory; activate and use Glob when a directory must be listed or the file name is uncertain. \
+                 For a referenced conversation, pass its asterdesk://session/<id> link URL as path; the host resolves the current transcript and still checks external-file permissions. \
                  Returns at most {} lines ({}KB) starting at `offset`; a line over {} characters, or over {} bytes of the window, is cut to its first {} characters and marked `[line cut: ...]`; `lineBytes` reports that allowance. \
                  `content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. \
                  `totalLines` is always reported so you know the file scale upfront. \
@@ -2903,7 +2904,7 @@ pub fn builtin_tool_defs() -> Value {
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Existing regular file only, never a directory; workspace-relative or absolute inside the scratch directory" },
+                    "path": { "type": "string", "description": "Existing regular file only; workspace-relative, an explicit absolute path subject to permissions, or an asterdesk://session/<id> reference URL" },
                     "offset": { "type": "integer", "description": "0-based line to start at (default 0)", "minimum": 0 },
                     "limit": { "type": "integer", "description": format!("Lines to read (default {}, max {})", DEFAULT_READ_LINES, BUDGET_READ.max_lines), "minimum": 1 }
                 },

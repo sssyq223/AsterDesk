@@ -67,7 +67,7 @@ export type ComposerDraftController = {
   referenceByToken: Map<string, ComposerFileReference>;
   fileReferencesRef: { current: ComposerFileReference[] };
   referenceByTokenRef: { current: Map<string, ComposerFileReference> };
-  removeChipByTokenRef: { current: (token: string) => void };
+  removeChipByTokenRef: { current: (token: string, index?: number) => void };
   updateCursor: (next: number) => void;
   handleInput: (source: string, caret: number) => string;
   readLiveDraft: () => string;
@@ -176,7 +176,7 @@ export function useComposerDraft({
   const referenceByTokenRef = useRef(referenceByToken);
   referenceByTokenRef.current = referenceByToken;
   const imagePreview = useComposerImagePreview({ references: fileReferences, value, sessionId: referenceSessionId, editorRef: ref });
-  const removeChipByTokenRef = useRef<(token: string) => void>(() => {});
+  const removeChipByTokenRef = useRef<(token: string, index?: number) => void>(() => {});
   const expandTextReferenceRef = useRef<(token: string) => void>(() => {});
   const pendingEditorCaretRef = useRef<number | null>(
     initialDraft?.text ? initialDraft.text.length : null,
@@ -202,7 +202,7 @@ export function useComposerDraft({
       nextValue,
       references,
       (name) => t("chat.removeFileReference", { name }),
-      (token) => removeChipByTokenRef.current(token),
+      (token, index) => removeChipByTokenRef.current(token, index),
       (token) => expandTextReferenceRef.current(token),
     );
     editorValueRef.current = nextValue;
@@ -307,13 +307,13 @@ export function useComposerDraft({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateCursor is stable
   }, []);
 
-  const removeChipByToken = (token: string) => {
+  const removeChipByToken = (token: string, sourceIndex?: number) => {
     const element = ref.current;
     if (!element) return;
     const source = readEditorValue(element);
-    const index = source.indexOf(token);
+    const index = sourceIndex ?? source.indexOf(token);
     if (index === -1) return;
-    const next = source.slice(0, index) + source.slice(index + 1);
+    const next = source.slice(0, index) + source.slice(index + token.length);
     invalidatePromptEnhancement();
     // Leave the DOM value stale so the layout effect removes the chip.
     pendingEditorCaretRef.current = index;

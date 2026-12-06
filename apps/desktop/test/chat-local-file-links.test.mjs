@@ -21,6 +21,16 @@ const markdownSource = await readFile(
   "utf8",
 );
 
+test("only validated session links survive chat URL sanitization", () => {
+  const url = "asterdesk://session/abc?title=Task";
+  assert.equal(chatUrlTransform(url), url);
+  for (const invalid of ["asterdesk://session/../secrets", "asterdesk://elsewhere/abc", "asterdesk://session/abc?path=secret"])
+    assert.equal(chatUrlTransform(invalid), "");
+  const tree = { type: "root", children: [{ type: "paragraph", children: [{ type: "link", url, children: [{ type: "text", value: "Task" }] }] }] };
+  linkifyMdastTree(tree, "D:/project");
+  assert.equal(tree.children[0].children[0].url, url);
+});
+
 /*
  * The reported message linked a scratch-directory script with
  * `[打开清理脚本](C:\Users\...\Reset-Assistant.cmd)`. It painted as underlined
@@ -181,7 +191,7 @@ test("the renderer wires the transform, the scheme, and the path tooltip", () =>
   assert.match(markdownSource, /urlTransform=\{chatUrlTransform\}/);
   assert.match(
     markdownSource,
-    /href: \[\.\.\.\(defaultSchema\.protocols\?\.href \?\? \[\]\), LOCAL_FILE_HREF_SCHEME\]/,
+    /href: \[\.\.\.\(defaultSchema\.protocols\?\.href \?\? \[\]\), LOCAL_FILE_HREF_SCHEME, SESSION_LINK_SCHEME\]/,
   );
   assert.match(markdownSource, /const localFilePath = decodeLocalFileHref\(href\);/);
   assert.match(markdownSource, /title=\{anchorTitle\}/);

@@ -546,6 +546,11 @@ export function createSessionSlice({
         // still starts in the same turn and can publish independently.
         if (contextSource) void readEntryContext();
         let detail: Awaited<typeof detailPromise> | undefined;
+        if (opts?.requireExisting) {
+          detail = await detailPromise;
+          if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) return;
+          if (!detail.session) throw new Error(i18n.t("sessionCollaboration.sessionMissing"));
+        }
         const retainedMessages =
           runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id];
         // Change marker: cold sessions reveal their pane before the bounded

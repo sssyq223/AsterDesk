@@ -184,6 +184,7 @@ export const de = {
     "branchTitle": "{{title}} (Verzweigung)",
     "deleteTask": "Löschen",
     "deleteTaskConfirm": "Löschen?",
+    copySessionLink: "Unterhaltungslink kopieren",
     "copyConversationId": "Gesprächs-ID kopieren",
     "openSessionPath": "Sitzungspfad öffnen",
     "timeGroupYesterday": "Gestern",

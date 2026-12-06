@@ -311,6 +311,7 @@ export const en = {
     returnToSideAskSource: "Return to original reply",
     deleteTask: "Delete",
     deleteTaskConfirm: "Delete?",
+    copySessionLink: "Copy conversation link",
     copyConversationId: "Copy conversation ID",
     openSessionPath: "Open session path",
     timeGroupYesterday: "Yesterday",

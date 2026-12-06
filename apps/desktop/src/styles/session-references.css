@@ -1,0 +1,22 @@
+.chat-session-reference {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--ds-accent);
+  background: var(--ds-tile-deep);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.chat-session-reference > svg {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.chat-session-reference:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}

@@ -1,3 +1,5 @@
+import { parseSessionLink } from "@asterdesk/shared";
+
 /**
  * Detection and resolution of file/URL references in chat content so the
  * transcript can preview them: HTML in the work-panel browser, other files
@@ -290,6 +292,7 @@ export function displayPathFor(target: string, root?: string | null): string {
  * made those links inert.
  */
 export function chatUrlTransform(value: string): string {
+  if (parseSessionLink(value)) return value;
   const url = String(value ?? "");
   const colon = url.indexOf(":");
   if (colon < 0) return url;
@@ -578,7 +581,7 @@ export function linkifyMdastTree(
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
       if (child.type === "link" || child.type === "image" || child.type === "definition") {
-        encodeLocalLinkNode(child, source);
+        if (!parseSessionLink(child.url ?? "")) encodeLocalLinkNode(child, source);
         if (!nextSkip && child.type === "link") compactExplicitLabel(child);
       }
       // Inline code that holds nothing but a path is a file reference, not

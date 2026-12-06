@@ -235,6 +235,16 @@ destination, chat as the home surface, tools and permissions inline.
   delete remain separate actions. Rename edits the task label only; archive
   never removes the transcript. Open folder is a project action, not a
   conversation action.
+  Copy conversation ID is available outside developer mode. Host-owned
+  conversations also offer Copy conversation link: a local
+  `asterdesk://session/<id>?title=<encoded-title>` Markdown reference. Pasting
+  it into the composer displays a removable title chip; copy/cut, draft
+  recovery and send preserve its canonical text. Sent user and assistant
+  links navigate inside AsterDesk after an existence check; missing references
+  show an error without replacing the current session. Titles are copy-time
+  snapshots. Native Pi sessions retain copy-ID only. Opening session scratch
+  remains a developer action, separate from reading a transcript. Links are
+  scoped to the current host/data store and do not register an OS URL handler.
 - **Sort**: user-facing modes are Recently updated, Created date, Oldest
   first, and Name. Pinned rows precede unpinned rows. Project groups switch
   to `manual` by dragging a title or using ArrowUp/ArrowDown on that

@@ -184,6 +184,7 @@ export const es = {
     "branchTitle": "{{title}} (rama)",
     "deleteTask": "Eliminar",
     "deleteTaskConfirm": "¿Eliminar?",
+    copySessionLink: "Copiar enlace de conversación",
     "copyConversationId": "Copiar ID de conversación",
     "openSessionPath": "Abrir ruta de sesión",
     "timeGroupYesterday": "Ayer",

@@ -32,6 +32,35 @@ function fixture({warm=false,cached=false,missingSummary=false}={}) {
   }}};
   return {...access,runtime,slice,page,context,calls,frames,finish:(extra={})=>page.resolve({session:{...summary,messages:rows,...extra}})};
 }
+test("dead reference preserves the previous session and reports the missing target",async()=>{
+  const f=fixture();
+  f.set({activeSessionId:"previous",messages:rows});
+  const pending=f.slice.selectSession("a",{skipModelPin:true,requireExisting:true});
+  assert.equal(f.get().activeSessionId,"previous");
+  f.page.resolve({session:null});
+  await assert.rejects(pending);
+  assert.equal(f.get().activeSessionId,"previous");
+  assert.equal(f.get().messages,rows);
+});
+
+test("a stale reference read cannot navigate over a newer user action",async()=>{
+  const f=fixture();
+  f.set({activeSessionId:"previous"});
+  const pending=f.slice.selectSession("a",{skipModelPin:true,requireExisting:true});
+  f.runtime.beginNavigationIntent();
+  f.set({activeSessionId:"newer"});
+  f.finish(); await pending;
+  assert.equal(f.get().activeSessionId,"newer");
+});
+
+test("a live reference opens the target through the ordinary session service",async()=>{
+  const f=fixture();
+  const pending=f.slice.selectSession("a",{skipModelPin:true,requireExisting:true});
+  f.finish(); await pending;
+  assert.equal(f.get().activeSessionId,"a");
+  assert.equal(f.get().messages[0].content,"answer");
+});
+
 test("cold selection starts page and context together; ready context publishes atomically with rows",async()=>{
   const f=fixture(), pending=f.slice.selectSession("a",{skipModelPin:true});
   assert.ok(f.calls.includes(IPC.invoke.agentGetStatus)); assert.ok(f.calls.includes(IPC.invoke.sessionGet));

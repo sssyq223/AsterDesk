@@ -9368,6 +9368,7 @@ on the required platform, retain its status and identify validation still needed
 
 | Acceptance | Scenarios |
 |---|---|
+| C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
@@ -16939,6 +16940,33 @@ and busy rejection retains the slash draft without another host request.
   no duplicate large icon. Sound, deduplication and click activation retain
   their existing behavior.
 
+
+## E2E-SESSION-REFERENCE — Title-based conversation handoff
+
+- **Preconditions:** isolated Electron test profile and temporary host store;
+  two host-owned conversations, developer mode off, no real providers.
+- **Steps:** copy a source conversation link from its row menu; paste it amid
+  text in the destination composer; copy/cut it, switch drafts, restore it,
+  reject one send and then accept another. Inspect user and assistant message
+  projections. Navigate to a live target, delete the target, retry navigation,
+  and supersede a delayed lookup with another user navigation. Pass the URL to
+  `Read` in Ask mode, first denying and then allowing the permission request.
+- **Expected:** the composer and both message projections display the title;
+  canonical links survive draft/copy/send, without scratch-file writes. Repeated
+  references remove independently. Missing/stale targets never replace the
+  current conversation. Host-core uses its current data root, shows the resolved
+  transcript in the external-path permission card and reads only the bounded
+  requested range after approval. Invalid IDs, path traversal, extra query
+  fields and malformed titles are rejected. Native Pi copy-ID remains intact.
+- **Specs:** [UI IA](../04-ux/01-ui-ia.md),
+  [Tools and permissions](../03-runtime/03-tools-and-permissions.md#session-reference-reads).
+- **Acceptance:** readable handoff from copy to send; explicit permission
+  boundaries; durable drafts and backward-compatible text storage.
+- **Milestone:** production maintenance, outside MVP milestone tracking.
+- **Status:** automated isolated Electron journey in
+  `node scripts/e2e-composer-paste.mjs --session-references`, with Host RPC tests
+  in `rpc/session_links.rs` and session-service tests in
+  `session-entry-context.test.mjs`. No live-provider calls or `verify:ui:*`.
 
 ## Local plugin release and relink maintenance
 

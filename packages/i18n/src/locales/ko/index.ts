@@ -193,6 +193,7 @@ export const ko = {
     branchTitle: "{{title}} (브랜치)",
     deleteTask: "삭제",
     deleteTaskConfirm: "삭제할까요?",
+    copySessionLink: "대화 링크 복사",
     copyConversationId: "대화 ID 복사",
     openSessionPath: "세션 경로 열기",
     timeGroupYesterday: "어제",

@@ -193,6 +193,7 @@ export const tr = {
     branchTitle: "{{title}} (dal)",
     deleteTask: "Sil",
     deleteTaskConfirm: "Silinsin mi?",
+    copySessionLink: "Sohbet bağlantısını kopyala",
     copyConversationId: "Konuşma kimliğini kopyala",
     openSessionPath: "Oturum yolunu aç",
     timeGroupYesterday: "Dün",

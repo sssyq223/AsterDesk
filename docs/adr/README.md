@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| session-reference-links | [Session reference links](session-reference-links.md) | Accepted for implementation |
 | target-path-instruction-preflight | [Target-path instruction preflight](target-path-instruction-preflight.md) | Accepted (supersedes parts of ADR 0037 / 0044) |
 | browser-bounded-automation | [Bounded browser interactions and target-local device metrics](browser-bounded-automation.md) | Accepted for implementation |
 | subagent-model-fallback | [Ordered subagent model fallback](subagent-model-fallback.md) | Accepted for implementation |

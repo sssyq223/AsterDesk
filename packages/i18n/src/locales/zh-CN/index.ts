@@ -306,6 +306,7 @@ export const zhCN = {
     returnToSideAskSource: "返回原回复并定位",
     deleteTask: "删除",
     deleteTaskConfirm: "确认删除？",
+    copySessionLink: "复制会话链接",
     copyConversationId: "复制对话 ID",
     openSessionPath: "打开会话路径",
     timeGroupYesterday: "昨天",

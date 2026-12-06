@@ -17,6 +17,7 @@ mod admission_tests;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
+mod session_links;
 mod sidebar_preferences;
 
 use crate::agent_capabilities::CapabilityLevel;
@@ -4401,7 +4402,7 @@ async fn handle_request(
         "tools.list" => Ok(json!({ "tools": tools::builtin_tool_defs() })),
         "tools.execute" => {
             let call_started = std::time::Instant::now();
-            let p: ToolsExecuteParams = serde_json::from_value(params.clone())
+            let mut p: ToolsExecuteParams = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             if matches!(
                 p.tool_name.as_str(),
@@ -4610,6 +4611,7 @@ async fn handle_request(
                     // isolated when the renderer switches between project tabs.
                     // The session's project remains the containment root for all
                     // known sessions.
+                    session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
                     let ws = resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?;
                     let scratch = scratch::session_dir(&st.data_dir, &p.session_id);
                     let external_path_permission = requires_external_path_permission(
@@ -5190,7 +5192,8 @@ async fn handle_request(
                         })
                 })
                 .unwrap_or_else(|| "ask".into());
-            let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
+            let mut args = params.get("args").cloned().unwrap_or_else(|| json!({}));
+            session_links::resolve_read_args(&st, tool_name, &mut args)?;
             let workspace_path = resolve_tool_workspace_for_call(&st, session_id, &args)?;
             let scratch_path = scratch::session_dir(&st.data_dir, session_id);
             let external_path_permission = requires_external_path_permission(
