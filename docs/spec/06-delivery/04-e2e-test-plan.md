@@ -16834,6 +16834,21 @@ projection and SSR coverage: `assistant-turns.test.mjs` and
 persistence/fork/truncation tests. This does not assert the absence of unrelated
 transcript scroll jumps.
 
+Manual admission coverage uses the real palette/store command with only the host
+API deferred. At both widths, check immediate pending feedback before any event,
+a single real progress row replacing it, completed history remaining visible,
+foreground waiting, no-event success, API failure, busy/duplicate rejection,
+session switching and a newer conversational turn while the old API is pending.
+Old start/end events and API replies must never settle or pause a newer request.
+An API settlement missing its end event must stop its own running progress row.
+`manual-compaction-feedback.test.mjs` covers request identity, old timestamps,
+progress identity, queue pause and session-owned cleanup without real providers.
+It also admits a new user message before `agent_start` and supersedes an active
+manual row: the old API must not pause the new turn, and its row must stop.
+The real draft and submit hooks also submit `/compact` through command resolution:
+the accepted draft clears before the API returns, later typing survives completion,
+and busy rejection retains the slash draft without another host request.
+
 ### Session switching with long message disclosures
 
 - Switch between large saved sessions, including one with a loaded embedded

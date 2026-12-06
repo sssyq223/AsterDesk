@@ -22,6 +22,7 @@ import { settleStoppedAssistantMetrics } from "../../lib/context-usage";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { prepareTranscriptAction } from "../runtime/transcript-action";
+import { releaseManualCompaction } from "../runtime/manual-compaction";
 import type { StoreAccess } from "./types";
 
 export type TranscriptSliceDependencies = StoreAccess & {
@@ -58,6 +59,7 @@ export function createTranscriptSlice({
 > {
   // Hold before the first await: repeated clicks must not reuse a truncated id.
   const pendingTranscriptActions = new Set<string>();
+  let manualRequestId = 0;
   const withTranscriptAction = async <T>(action: () => Promise<T>, fallback: T): Promise<T> => {
     const id = get().activeSessionId;
     if (!id || pendingTranscriptActions.has(id)) return fallback;
@@ -92,37 +94,46 @@ export function createTranscriptSlice({
     compactContext: async () => {
       const state = get();
       const sessionId = state.activeSessionId;
-      if (!sessionId || state.isRunning) return;
+      if (!sessionId) return;
+      if (state.isRunning || state.runningSessions[sessionId] ||
+          state.manualCompactions?.[sessionId] !== undefined) {
+        state.showToast(i18n.t("errors.AGENT_BUSY"), { variant: "info" });
+        return;
+      }
+      const request = { requestId: ++manualRequestId, requestedAt: Date.now() };
+      let failed = false;
       set((current) => ({
         isRunning: true,
-        runningSessions: {
-          ...current.runningSessions,
-          [sessionId]: true,
-        },
+        runningSessions: { ...current.runningSessions, [sessionId]: true },
+        manualCompactions: { ...current.manualCompactions, [sessionId]: request },
       }));
       try {
         await api.compact({ sessionId });
       } catch (error) {
+        // A matching terminal event already reported the failure, or newer work
+        // owns this session. The old transport reply cannot pause that work.
+        if (get().manualCompactions?.[sessionId]?.requestId !== request.requestId) return;
+        failed = true;
         const code = (error as { code?: string })?.code;
-        set((current) => ({
-          isRunning:
-            current.activeSessionId === sessionId ? false : current.isRunning,
-          runningSessions: {
-            ...current.runningSessions,
-            [sessionId]: false,
-          },
-          ...(code === "CONTEXT_COMPACTION_FAILED"
-            ? { queuePaused: { ...current.queuePaused, [sessionId]: "context-compaction-failed" as const } }
-            : {}),
-        }));
-        if (code !== "CONTEXT_COMPACTION_FAILED") {
-          get().showToast(
-            error instanceof Error
-              ? error.message
-              : i18n.t("contextCompaction.failed"),
-            { variant: "error" },
-          );
+        if (code === "CONTEXT_COMPACTION_FAILED") {
+          set((current) => ({
+            queuePaused: { ...current.queuePaused, [sessionId]: "context-compaction-failed" as const },
+          }));
         }
+        get().showToast(
+          error instanceof Error ? error.message : i18n.t("contextCompaction.failed"),
+          { variant: "error" },
+        );
+      } finally {
+        set((current) => {
+          const owner = current.manualCompactions?.[sessionId];
+          if (owner?.requestId !== request.requestId) return {};
+          return {
+            ...releaseManualCompaction(current, sessionId, failed ? "failed" : "interrupted"),
+            isRunning: current.activeSessionId === sessionId ? false : current.isRunning,
+            runningSessions: { ...current.runningSessions, [sessionId]: false },
+          };
+        });
       }
     },
 

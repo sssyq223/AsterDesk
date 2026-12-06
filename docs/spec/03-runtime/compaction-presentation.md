@@ -37,6 +37,20 @@ While the turn is running, these rows remain visible with its duration disclosur
 collapsed, alongside streamed text, tools and decisions; settled turns fold their
 internal rows with that disclosure.
 
+Manual `/compact` remains a foreground awaited operation, including reuse of any
+prepared background summary. Admission immediately clears its submitted draft
+and displays a session-scoped pending indicator before the runtime start event.
+A busy rejection shows feedback and preserves the draft. Runtime progress replaces
+the admission indicator with the existing compaction row, without a duplicate.
+Manual progress may carry the previous settled conversational turn ID; accepting
+it must preserve that turn's terminal result rather than reopen the conversation.
+Old progress must not take ownership of a newer running turn. Manual completion
+or request settlement releases the pending/busy state only for its owning session
+and operation, even if no start/end event arrives. Failure preserves queue pause
+and error feedback. A delayed API response must not settle a newer turn.
+A new user-message boundary relinquishes the old admission before `agent_start`
+arrives. Superseding work interrupts only the old request's running row, so an
+outstanding API failure cannot pause the new turn or leave a live progress row.
 A completed mark (no `phase`) anchored to a user message immediately followed
 by an assistant turn is inserted at `parts[0]` of that turn. A completed mark
 anchored to the last message part or last activity item of a turn moves to

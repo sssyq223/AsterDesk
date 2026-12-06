@@ -691,7 +691,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // visible even when the duration disclosure is collapsed, so the
                 // progress anchor tracks the work instead of disappearing.
                 const showStep = part.kind === "compaction"
-                  ? isActive || open
+                  ? isActive || open || part.mark.phase === "running"
                   : open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));
