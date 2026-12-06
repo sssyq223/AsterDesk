@@ -15,7 +15,8 @@ type NativeHandle = {
 export function createNativeNotificationDelivery(deps: {
   supported(): boolean;
   allowed(notice: NativeNotice): boolean;
-  create(options: { title: string; body: string; silent: boolean }): NativeHandle;
+  icon?(): string | undefined;
+  create(options: { title: string; body: string; silent: boolean; icon?: string }): NativeHandle;
   activate(notice: NativeNotice): void | Promise<void>;
   log(event: string, data: { id: string; kind: string; reason?: string }): void;
   timeoutMs?: number;
@@ -52,9 +53,10 @@ export function createNativeNotificationDelivery(deps: {
     };
     let notification: NativeHandle | undefined;
     try {
-      // Windows already brands the header through the registered app identity.
-      // An explicit icon adds a second large image beside the message.
-      notification = deps.create({ title: notice.title, body: notice.body, silent: false });
+      // The system header icon is tiny; an app image makes task outcomes
+      // recognizable in the body without recreating the native banner.
+      const icon = deps.icon?.();
+      notification = deps.create({ title: notice.title, body: notice.body, silent: false, ...(icon ? { icon } : {}) });
       const handle = notification;
       retained.add(handle);
       handle.once("show", () => finish(true));

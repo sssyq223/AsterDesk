@@ -900,8 +900,20 @@ package identity so notification attribution, notification settings, taskbar
 grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
 Electron host. Production Windows startup ensures the owned Start Menu shortcut
 has the current executable, application icon and AppUserModelID. Development and
-isolated profiles skip this registration. Native requests use the window's icon
-resource and enable the system notification sound, subject to OS settings.
+isolated profiles skip this registration. Windows task and interactive requests
+include the window's icon resource as a larger body image in addition to the
+platform-owned small header icon. Completed titles contain the conversation
+name; the localized body carries the response status and click instruction.
+Requests enable the system notification sound, subject to OS settings; the app
+does not independently play audio or override the Windows sound scheme.
+
+Windows taskbar overlays use a packaged raster sprite for unread counts `1`
+through `99`, capped at `99+`. Electron nativeImage does not decode SVG. Reading
+or clearing notifications reconciles the overlay with the Host unread count;
+zero clears it. An asynchronous count may only update the same live window and
+Host that initiated the read, and older reads never overwrite newer results.
+Missing raster resources and native overlay failures are reported in diagnostics
+without blocking the chat runtime or exposing notification bodies.
 
 The viewing-session hint controls interactive suppression only. Window creation,
 renderer reload, and renderer process loss clear the hint. A bounded process-local

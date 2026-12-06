@@ -9,6 +9,7 @@ function fixture(options = {}) {
   const handles = [], logs = [], activations = [];
   const delivery = createNativeNotificationDelivery({
     supported: () => options.supported !== false,
+    icon: () => options.icon,
     allowed: input => shouldShowNativeNotification({ ...input, viewingSessionId: "s1", windowVisible: true, windowFocused: true }),
     create: input => {
       if (options.constructThrows) throw new Error("failed");
@@ -28,12 +29,18 @@ function fixture(options = {}) {
   return { ...delivery, handles, logs, activations };
 }
 
-test("a focused current task uses header branding only and retains sound", async () => {
+test("a focused current task includes a readable app icon and retains the system sound", async () => {
+  const f = fixture({ icon: "C:\\AsterDesk\\resources\\app-icon.ico" });
+  assert.deepEqual(await f.show(notice), { shown: true });
+  assert.equal(f.handles[0].options.icon, "C:\\AsterDesk\\resources\\app-icon.ico");
+  assert.equal(f.handles[0].options.silent, false);
+  assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
+});
+
+test("missing icon resources still allow delivery with system header branding", async () => {
   const f = fixture();
   assert.deepEqual(await f.show(notice), { shown: true });
   assert.equal(Object.hasOwn(f.handles[0].options, "icon"), false);
-  assert.equal(f.handles[0].options.silent, false);
-  assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
 });
 
 test("concurrent sources and read/event replays cannot produce duplicate banners or sounds", async () => {

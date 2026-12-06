@@ -56,6 +56,7 @@ import {
   withGitBranch,
 } from "./workspace-roots";
 import { shouldShowNativeNotification } from "./notification-policy";
+import { applicationIconPath } from "./notification-branding";
 import { PersistenceOutbox } from "./persistence-outbox";
 import { AgentSidecar } from "./agent-sidecar";
 import { Logger, ignoreBrokenStdio } from "./logger";
@@ -532,10 +533,12 @@ function setCurrentWorkspacePath(path: string | null): void {
 const refreshTaskbarBadge = createTaskbarBadgeRefresher({
   getWindow: () => state.mainWindow,
   getHost: () => state.host,
+  onError: reason => logger.app("diagnostics", "warn", "taskbar.badge.failed", { data: { reason } }),
 });
 
 const nativeNotifications = createNativeNotificationDelivery({
   supported: () => SystemNotification.isSupported(),
+  icon: applicationIconPath,
   allowed: notice => shouldShowNativeNotification({
     ...notice,
     viewingSessionId: state.notificationViewingSessionId,

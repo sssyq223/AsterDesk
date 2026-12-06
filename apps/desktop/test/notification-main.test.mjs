@@ -24,7 +24,7 @@ for (const locale of ["zh-CN", "en"]) {
   test(`${locale}: Main formats outcomes, reports and safe failures from the UI catalogs`, () => {
     const labels = i18n.catalogs[locale].notifications;
     const completed = taskNotificationNotice(task, locale);
-    assert.ok(completed.title.includes(task.sessionTitle));
+    assert.equal(completed.title, task.sessionTitle);
     assert.equal(completed.body, labels.completedBody);
     assert.equal(completed.kind, "task");
     assert.equal(completed.sessionId, "s");

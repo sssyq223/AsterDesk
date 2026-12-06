@@ -43,6 +43,14 @@ repairs the owned Start Menu shortcut's target, icon, and AppUserModelID;
 development and isolated profiles do not modify the user's shortcuts. Windows
 notification, volume, and Do Not Disturb settings remain authoritative.
 
+Presentation amendment (2026-12-06): task and interactive Windows banners
+include that icon as a larger body image, since the platform header icon is
+too small to identify at a glance. Completed titles use the conversation name
+alone; localized body text supplies status and the next action. Audio remains
+system-owned, including a user's silent sound scheme. Windows unread overlays
+use pre-rendered PNG cells because Electron nativeImage rejects SVG; this
+changes neither durable unread state nor delivery/activation policy.
+
 ## Consequences
 
 - Current and background completions can notify even during renderer reload or
