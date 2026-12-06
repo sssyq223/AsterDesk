@@ -1,5 +1,6 @@
 import { SubagentContext } from "./subagent-context.js";
 import { delegateEntry, delegateEntryId } from "./delegate-context.js";
+import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { Type } from "@earendil-works/pi-ai";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
@@ -119,6 +120,7 @@ export type SubagentToolOutcome = {
 
 export type SubagentRunOptions = {
   definition: SubagentDefinition;
+  toolCallIdentity?: ToolCallIdentity;
   sessionId: string;
   /** Parent durable turn; child rows are attributed to the same turn. */
   turnId?: string;
@@ -248,6 +250,9 @@ export class SubagentRun {
 
   constructor(opts: SubagentRunOptions) {
     this.opts = opts;
+    this.retryState.toolCallIdentity = opts.toolCallIdentity ?? new ToolCallIdentity();
+    this.retryState.toolCallIdentity.reserve(opts.initialMessages ?? []);
+    this.retryState.toolCallIdentity.reserve(opts.initialEntries?.map((entry) => entry.message) ?? []);
     this.provider = opts.provider;
     this.thinkingLevel = opts.thinkingLevel;
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);

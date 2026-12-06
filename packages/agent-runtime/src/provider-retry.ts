@@ -10,6 +10,7 @@ import {
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
+import { createToolResponseNormalizer, ToolCallIdentity } from "./tool-call-identity.js";
 import {
   classifyAgentError,
   type ClassifiedAgentError,
@@ -128,6 +129,8 @@ export type ProviderResponseSnapshot = {
 };
 
 export type ProviderRetryController = {
+  /** Session-owned execution ids, shared with delegates and retained across compaction. */
+  toolCallIdentity?: ToolCallIdentity;
   /** Claim one retry in the shared logical-turn budget. */
   claim: (
     error: ClassifiedAgentError,
@@ -397,8 +400,8 @@ type StreamFactory = (
 /**
  * pi-ai returns setup failures as an error event rather than throwing. This
  * adapter consumes only those pre-stream failures, retries them through the
- * shared controller, and forwards every event from a started stream unchanged
- * so runtime mid-stream recovery can replace the visible assistant safely.
+ * shared controller. Started streams retain recovery semantics while tool ids
+ * and terminal batches are normalized before pi or persistence observes them.
  */
 export function createProviderRetryStream(
   model: Model<Api>,
@@ -407,9 +410,8 @@ export function createProviderRetryStream(
   createStream: StreamFactory,
   controller: ProviderRetryController,
 ): AssistantMessageEventStream {
-  // Keep the context in the signature: it prevents callers from accidentally
-  // building a retry stream around a different request than the provider call.
-  void context;
+  const identity = controller.toolCallIdentity ?? new ToolCallIdentity();
+  identity.reserve(context.messages);
   const outer = createAssistantMessageEventStream();
   const sleep = controller.sleep ?? delayWithAbort;
 
@@ -436,6 +438,7 @@ export function createProviderRetryStream(
         streamIdleTimeoutMs(),
         () => attemptAbort.abort(),
       );
+      const toolResponse = createToolResponseNormalizer(identity);
       let sawStart = false;
       let retry:
         | { error: ClassifiedAgentError; attempt: number }
@@ -477,7 +480,8 @@ export function createProviderRetryStream(
           controller.status?.() === 429
             ? { ...event, error: normalizeRateLimitMessage(event.error) }
             : event;
-        outer.push(forwardedEvent);
+        const normalizedEvent = toolResponse.event(forwardedEvent);
+        if (normalizedEvent) outer.push(normalizedEvent);
       }
 
       if (opaqueLimitRejection) {
@@ -495,7 +499,7 @@ export function createProviderRetryStream(
           result.stopReason === "error" && controller.status?.() === 429
             ? normalizeRateLimitMessage(result)
             : result;
-        outer.end(finalResult);
+        outer.end(toolResponse.message(finalResult));
         return;
       }
 

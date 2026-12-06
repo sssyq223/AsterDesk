@@ -39,6 +39,7 @@ import {
 } from "@asterdesk/shared";
 import { isRecord, timestampMs, usageToPi } from "./agent-messages.js";
 import { restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
+import { repairToolCallHistory } from "./tool-call-history.js";
 import {
   apiBindingForProviderModel,
   type RuntimeProviderConfig,
@@ -318,9 +319,8 @@ export function chainRowsToMessages(
 
   // A call-only turn with no text is a legitimate carrier; an assistant that
   // ended with neither text nor calls carries nothing to the model.
-  return messages.filter(
-    (message) =>
-      message.role !== "assistant" || message.content.length > 0,
+  return repairToolCallHistory(messages).filter(
+    (message): message is Message => message.role === "user" || message.role === "assistant" || message.role === "toolResult",
   );
 }
 

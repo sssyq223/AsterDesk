@@ -140,12 +140,37 @@ describe("provider replay public runtime lifecycle", () => {
       const assistant = context.messages.find((message) => message.role === "assistant");
       expect(assistant?.content).toContainEqual({ type: "text", text: row.content });
       expect(JSON.stringify(context.messages)).not.toContain("genuine-");
+      expect(context.messages.filter((message) => message.role === "toolResult")).toHaveLength(1);
       observed = true;
       return [{ type: "text", text: "continued" }];
     });
     await f.runtime.prompt("Continue", undefined, "fallback-turn");
     await f.runtime.waitForSettlement();
     expect(observed).toBe(true);
+  });
+
+  it("restores repeated historical ids as separate nearest batches in parent and child projections", async () => {
+    const rows: UiMessage[] = [1, 2].flatMap((n) => [
+      { id: `assistant-${n}`, role: "assistant" as const, content: `batch ${n}`, createdAt: new Date(n * 2).toISOString() },
+      { id: `tool-${n}`, role: "tool" as const, content: "", toolCallId: "repeated", toolName: "TaskList", toolArgs: {}, toolResult: `result ${n}`, createdAt: new Date(n * 2 + 1).toISOString() },
+    ]);
+    const raw = structuredClone(rows);
+    const check = (messages: Array<{ role: string; content: unknown; toolCallId?: string }>) => {
+      const results = messages.filter((message) => message.role === "toolResult");
+      expect(results).toHaveLength(2);
+      expect(new Set(results.map((message) => message.toolCallId)).size).toBe(2);
+      expect(results.map((message) => message.content)).toEqual([
+        [{ type: "text", text: "result 1" }], [{ type: "text", text: "result 2" }],
+      ]);
+    };
+    check(chainRowsToMessages(rows, provider, buildProviderModel(provider)));
+    const f = fixture(rows);
+    let observed = false;
+    drive(f.agent, (context) => { check(context.messages); observed = true; return [{ type: "text", text: "done" }]; });
+    await f.runtime.prompt("Continue", undefined, "historical");
+    await f.runtime.waitForSettlement();
+    expect(observed).toBe(true);
+    expect(rows).toEqual(raw);
   });
 
   it("joins child tool rows before restoring signed order and rejects stale child arguments", () => {
@@ -163,6 +188,10 @@ describe("provider replay public runtime lifecycle", () => {
     const fallback = chainRowsToMessages([row, { ...tool, toolArgs: { path: "changed" } }], provider, buildProviderModel(provider));
     expect(JSON.stringify(fallback)).not.toContain("text-id");
     expect(JSON.stringify(fallback)).not.toContain("call-id");
+    const duplicated = chainRowsToMessages([row, tool, { ...tool, id: "duplicate" }], provider, buildProviderModel(provider));
+    expect(duplicated.filter((message) => message.role === "toolResult")).toHaveLength(1);
+    expect(duplicated.flatMap((message) => message.role === "assistant" ? message.content.filter((block) => block.type === "toolCall") : [])).toHaveLength(1);
+    expect(JSON.stringify(duplicated)).not.toContain("call-id");
   });
 
   it("captures a real child response and restores its signature on explicit Task resume after restart", async () => {

@@ -4,6 +4,7 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { timestampMs, toJsonValue, isRecord } from "./agent-messages.js";
 import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
 import { COMPACTION_RETAINED_TAIL_SHAPE, replayRetainedTail } from "./compaction-tail.js";
+import { repairToolCallHistory } from "./tool-call-history.js";
 import type { CompactionRetentionMode } from "./context-compaction-preparation.js";
 /**
  * Project pi session entries into the model context.
@@ -125,100 +126,9 @@ export function retainedUserHistoryToMessages(
   ];
 }
 
-type ToolCallBlock = Extract<
-  Extract<AgentMessage, { role: "assistant" }>["content"][number],
-  { type: "toolCall" }
->;
-
-type PendingToolTurn = {
-  assistant: Extract<AgentMessage, { role: "assistant" }>;
-  calls: Map<string, ToolCallBlock>;
-  results: Array<Extract<AgentMessage, { role: "toolResult" }>>;
-};
-
-/**
- * Responses-style APIs reject a function_call_output when its function_call
- * is not present in the same request. A compaction boundary, an interrupted
- * tool, or an older persisted transcript can leave exactly that shape behind.
- * Keep only complete assistant-call/result groups before handing context to
- * the provider. This is deliberately provider-neutral: Chat Completions and
- * Anthropic also accept the resulting normal message sequence.
- */
+/** Repair model-only call/result occurrences without mutating the durable transcript. */
 export function normalizeToolCallPairs(messages: AgentMessage[]): AgentMessage[] {
-  const normalized: AgentMessage[] = [];
-  let pending: PendingToolTurn | undefined;
-
-  const callParts = (id: string): string[] =>
-    id.split("|").filter((part) => part.length > 0);
-  const callsMatch = (left: string, right: string): boolean => {
-    if (left === right) return true;
-    const rightParts = new Set(callParts(right));
-    return callParts(left).some((part) => rightParts.has(part));
-  };
-
-  const flushPending = () => {
-    const current = pending;
-    if (!current) return;
-    pending = undefined;
-    const content = current.assistant.content.filter((block) => {
-      if (block.type !== "toolCall") return true;
-      return current.results.some((result) =>
-        callsMatch(block.id, result.toolCallId),
-      );
-    });
-    const validResults = current.results.filter((result) => {
-      return [...current.calls.keys()].some((id) =>
-        callsMatch(id, result.toolCallId),
-      );
-    });
-    if (validResults.length > 0) {
-      normalized.push({
-        ...current.assistant,
-        content,
-        stopReason: "toolUse",
-      });
-      normalized.push(...validResults);
-    } else if (content.some((block) => block.type !== "toolCall")) {
-      normalized.push({
-        ...current.assistant,
-        content: content.filter((block) => block.type !== "toolCall"),
-        stopReason: "stop",
-      });
-    }
-  };
-
-  for (const message of messages) {
-    if (message.role === "assistant") {
-      const calls = message.content.filter(
-        (block): block is ToolCallBlock => block.type === "toolCall",
-      );
-      if (calls.length > 0) {
-        flushPending();
-        pending = {
-          assistant: message,
-          calls: new Map(calls.map((call) => [call.id, call])),
-          results: [],
-        };
-      } else {
-        flushPending();
-        normalized.push(message);
-      }
-      continue;
-    }
-    if (message.role === "toolResult") {
-      if (!pending) continue;
-      if ([...pending.calls.keys()].some((id) =>
-        callsMatch(id, message.toolCallId),
-      )) {
-        pending.results.push(message);
-      }
-      continue;
-    }
-    flushPending();
-    normalized.push(message);
-  }
-  flushPending();
-  return normalized;
+  return repairToolCallHistory(messages);
 }
 
 export function buildContextEntries(pathEntries: readonly Entry[]): Entry[] {

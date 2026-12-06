@@ -17,8 +17,10 @@ import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { SubagentThinkingLevel } from "@asterdesk/shared";
 import type { ClassifiedAgentError } from "./agent-errors.js";
 import type { ProviderFetchFailure } from "./provider-transport-recovery.js";
+import type { ToolCallIdentity } from "./tool-call-identity.js";
 
 export type SubagentProviderRetryState = {
+  toolCallIdentity?: ToolCallIdentity;
   headers?: Record<string, string>;
   status?: number;
   failure?: ProviderFetchFailure;
@@ -98,6 +100,7 @@ export function subagentModelBinding(opts: {
             ? models.stream(omitThinkingModel, context, retryOptions)
             : models.streamSimple(m, context, retryOptions),
         {
+          toolCallIdentity: retry.toolCallIdentity,
           claim: (error, phase) => retry.claim(error, phase),
           headers: () => retry.headers,
           status: () => retry.status,

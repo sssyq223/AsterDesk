@@ -1,6 +1,7 @@
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
 import { restoredContextEntries } from "./session-context.js";
+import { ToolCallIdentity } from "./tool-call-identity.js";
 import { buildContextCheckpoint, createContextCheckpoint, checkpointDetails, retainedReasoningForCheckpoint,
   type ContextCheckpointInput, type CheckpointBuild, type CheckpointBuildSuccess } from "./context-checkpoint-builder.js";
 import { generateCompactionText, summaryInputLimit, compactionSummaryWouldExceedBudget,
@@ -2094,6 +2095,7 @@ export class DesktopAgentRuntime {
     compact: (...args) => this.runCompaction(...args),
   });
 
+  private readonly toolCallIdentity = new ToolCallIdentity();
   constructor(opts: AgentRuntimeOptions) {
     this.sessionId = opts.sessionId;
     this.hostTurnId = opts.turnId;
@@ -2144,6 +2146,7 @@ export class DesktopAgentRuntime {
     const runtimeApiKey = providerRequestKey(this.provider);
 
     this.transcriptHistory = [...(opts.history ?? [])];
+    this.toolCallIdentity.reserve(this.transcriptHistory);
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
     this.activeCompaction = opts.compaction;
     this.compactionPresentation = new CompactionPresentation(
@@ -2299,6 +2302,7 @@ export class DesktopAgentRuntime {
               ? this.models.stream(omitThinkingModel(m), context, retryOptions)
               : this.models.streamSimple(m, context, retryOptions),
           {
+            toolCallIdentity: this.toolCallIdentity,
             claim: (error, phase) => this.claimProviderRetry(error, phase),
             headers: () => this.providerRetryHeaders,
             status: () => this.providerResponseStatus,
@@ -5145,6 +5149,7 @@ export class DesktopAgentRuntime {
         );
         new SubagentRun({
           definition,
+          toolCallIdentity: this.toolCallIdentity,
           sessionId: this.sessionId,
           turnId: this.turnId,
           parentToolCallId: toolCallId,
