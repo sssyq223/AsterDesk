@@ -1,5 +1,36 @@
 @import "@asterdesk/chat-ui/readability.css";
 
+/* Completed in-turn guidance is a compact bubble stack. Live guidance and
+ * top-level prompts retain their existing row padding and action runway. */
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user {
+  position: relative;
+  padding-block: 0;
+  content-visibility: visible;
+}
+
+/* Float actions above the bubble instead of reserving an invisible row below
+ * it. Removing paint containment on the nested row keeps the toolbar visible. */
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user .message-actions {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 100%;
+  z-index: 2;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--ds-bg-elevated-opaque);
+  pointer-events: none;
+}
+
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:hover,
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:focus-within {
+  z-index: 2;
+}
+
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:hover .message-actions,
+.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:focus-within .message-actions {
+  pointer-events: auto;
+}
+
 .app-shell:has(.app-scenic-backdrop[data-active="true"]) .thread-content {
   --chat-tool-ink: var(--wallpaper-text-primary);
   --chat-tool-heading: var(--wallpaper-text-primary);

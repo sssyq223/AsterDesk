@@ -9398,6 +9398,7 @@ on the required platform, retain its status and identify validation still needed
 | Acceptance | Scenarios |
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
+| C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
@@ -15423,6 +15424,25 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Renderer fixtures alone do not prove settings persistence.
 - **Specs:** 04-ux/06-settings-ia, 04-ux/08-component-spec,
   04-ux/09-interaction-patterns; ADR turn-process-and-thinking-display.
+
+### E2E-CHAT-completed-guidance-density
+
+- **Preconditions:** Isolated ordinary desktop transcript fixture; a user request,
+  intermediate work, consecutive steering messages and a final answer. No real
+  provider or user profile.
+- **Steps:** Render the live turn, complete it, focus a guidance action, expand
+  its process, and render it live again. Repeat at a narrow transcript width and
+  with an attachment-only guidance message.
+- **Expected:** Completion preserves message order and right alignment while
+  reducing consecutive guidance bubbles to an 8px gap. Hidden action rows and
+  per-message padding reserve no height. Hover/focus actions remain usable
+  without shifting messages. Expanded history stays compact; live guidance and
+  top-level prompts keep their prior layout. Attachments stay visible.
+- **Specs:** `04-ux/09-interaction-patterns.md` §4.2.
+- **Acceptance:** C / Quality.
+- **Milestone:** Production maintenance.
+- **Status:** Automated React/Chromium journey in `test:e2e:transcript`
+  (`scripts/e2e/turn-process.tsx`); no `verify:ui:*` or real provider.
 
 ### E2E-CHAT-reconnect-partial-order
 

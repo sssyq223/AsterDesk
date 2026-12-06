@@ -1037,6 +1037,12 @@ session-scoped, and the original question metadata is retained unchanged.
   TurnOutcomeCard surface, plus sidebar state and notification surfaces.
 - Expanding the processing group reveals the ordered rows; each row retains its
   own nested disclosure for output and input.
+- In ordinary desktop conversations, user guidance inside a completed turn
+  keeps its right-aligned bubbles and attachments, with an 8px gap between
+  consecutive bubbles. Per-message padding and hidden action toolbars do not
+  reserve extra vertical space. Actions remain available on hover and keyboard
+  focus without moving messages. Live guidance and top-level prompts keep
+  their existing layout; expanding a completed process keeps the compact rhythm.
 - Activating the row reveals clamped output first and raw input second.
 - Each section scrolls internally and exposes its own copy action.
 - The disclosure chevron rotates on expansion. Reduced-motion disables

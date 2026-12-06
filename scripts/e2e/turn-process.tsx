@@ -10,6 +10,8 @@ import { buildTranscriptEntries } from "../../apps/desktop/src/lib/assistant-tur
 import { TranscriptSearchContext } from "../../apps/desktop/src/lib/transcript-search-context";
 import type { TranscriptSearchTarget } from "../../apps/desktop/src/lib/transcript-reading";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
+import { api } from "../../apps/desktop/src/lib/api";
+import { loadReferencedImage } from "../../apps/desktop/src/lib/referenced-image-cache";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -37,6 +39,7 @@ export async function turnProcessProbe() {
     interpolation: { escapeValue: false },
   });
   const container = document.createElement("div");
+  container.className = "thread-content";
   document.body.append(container);
   const initialSettings = useAppStore.getState().settings;
   const settings: AppSettings = {
@@ -328,6 +331,80 @@ export async function turnProcessProbe() {
     check(visible(container.querySelector(".thinking-prose")) &&
       container.querySelector(".thinking > button")?.getAttribute("aria-expanded") === "true",
       "reopening the settled process retains the manual reasoning expansion");
+
+    // A real live -> completed turn keeps guidance visible, but removes the
+    // per-message padding and invisible action row from the completed stack.
+    const guidance = [
+      message("request", "user", "Inspect the workspace"), intro, read,
+      message("guide-one", "user", "Check the old cards too", { steering: true }),
+      message("guide-two", "user", "Package it for testing", { steering: true }),
+      message("guide-three", "user", "Any update?", { steering: true }),
+      answer,
+    ];
+    const bubble = (id: string) => row(id)?.querySelector<HTMLElement>(".message-bubble");
+    const bubbleGap = () => {
+      const first = bubble("guide-one");
+      const second = bubble("guide-two");
+      assert(first && second, "guidance bubbles missing");
+      return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+    };
+    render(guidance, true, null, "guidance-rhythm");
+    const liveGap = bubbleGap();
+    check(liveGap > 40, "live guidance retains its existing action-row spacing");
+    render(guidance, false, null, "guidance-rhythm");
+    check(Math.abs(bubbleGap() - 8) < 1,
+      "settled guidance bubbles use the compact 8px process gap");
+    check(visible(row("guide-three")) && answerVisible("answer", answer.content),
+      "completed guidance and final answer remain visible in order");
+    const actions = row("guide-two")?.querySelector<HTMLElement>(".message-actions");
+    const action = actions?.querySelector<HTMLButtonElement>("button");
+    assert(actions && action, "guidance action missing");
+    action.focus();
+    getComputedStyle(actions).opacity;
+    await Promise.all(actions.getAnimations().map((animation) => animation.finished));
+    check(document.activeElement === action && getComputedStyle(actions).opacity === "1",
+      "compact guidance actions remain visible on keyboard focus");
+    check(Math.abs(bubbleGap() - 8) < 1, "focusing actions does not shift compact messages");
+    action.blur();
+    click(header());
+    check(visible(row("intro")) && Math.abs(bubbleGap() - 8) < 1,
+      "expanding the completed process preserves compact guidance spacing");
+    render(guidance, true, null, "guidance-rhythm");
+    check(Math.abs(bubbleGap() - liveGap) < 1,
+      "a running turn restores the unchanged guidance layout");
+
+    const readImage = api.fsReadImageDataUrl;
+    try {
+      api.fsReadImageDataUrl = async () => ({ kind: "image",
+        dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5f8AAAAASUVORK5CYII=" });
+      await loadReferencedImage(useAppStore.getState().workspace?.path ?? null, "guidance.png", "image/png");
+    } finally {
+      api.fsReadImageDataUrl = readImage;
+    }
+    container.style.width = "360px";
+    const attachmentGuidance = [...guidance.slice(0, -1),
+      message("guide-image", "user", "", { steering: true,
+        attachments: [{ kind: "image", name: "guidance.png", ref: "guidance.png", mimeType: "image/png" }],
+      }), answer];
+    render(attachmentGuidance, false, null, "narrow-guidance");
+    check(Math.abs(bubbleGap() - 8) < 1,
+      "narrow completed guidance preserves the compact gap");
+    const image = row("guide-image")?.querySelector<HTMLElement>(".message-attachment-image");
+    check(visible(image ?? null) && !bubble("guide-image"),
+      "attachment-only completed guidance keeps its image without an empty bubble");
+    const imageElement = image!.querySelector("img");
+    assert(imageElement, "guidance image missing");
+    await imageElement.decode();
+    const imageBounds = image!.getBoundingClientRect();
+    const lastBubbleBounds = bubble("guide-three")!.getBoundingClientRect();
+    check(Math.abs(imageBounds.top - lastBubbleBounds.bottom - 8) < 1 &&
+      Math.abs(imageBounds.right - lastBubbleBounds.right) < 1,
+      "attachment-only guidance follows the same compact right-aligned stack");
+    const requestActions = row("request")?.querySelector<HTMLElement>(".message-actions");
+    check(getComputedStyle(row("request")!).paddingTop === "12px" &&
+      requestActions && getComputedStyle(requestActions).position === "static",
+      "top-level user prompt retains its existing padding and action row");
+    container.style.removeProperty("width");
 
     const saved: Partial<AppSettings>[] = [];
     const SettingsControl = () => {
