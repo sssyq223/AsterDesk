@@ -1,5 +1,20 @@
 # 04. E2E 测试 Plan
 
+### E2E-PROJECT-remove-atomic（UP-19）
+
+- 仅使用测试自有 SQLite 和文件，不接触用户配置。创建单根存储组、组指令和记忆、项目记忆，
+  以及两个带转录本、修订、检查点、压缩进度、scratch 和 review 数据的会话。
+- 启动其中一个会话的回合，通过真实 `projects.remove` RPC 删除：返回 1008 / `CONFLICT`，
+  所有数据库行、文件字节和 hashline 缓存保持不变。
+- 用 SQLite trigger 在第二个会话删除时注入失败：返回 `INTERNAL`，第一个会话、组和记忆等
+  全部回滚，不能提前清理任何文件或缓存。再用延迟外键约束注入提交失败，证明清理只在提交成功后发生。
+- 成功路径中，在最后一次项目写入的 trigger 内确认文件仍完整；RPC 返回后检查目标记录、文件和
+  缓存均已清理。scratch 递归删除可由现有后台线程完成。项目目录和用户文件保留。
+  再次删除返回 `{ removed: false, sessionsRemoved: 0 }`。
+- 个人助手和多根组拒绝路径保留全部数据；现有项目删除测试覆盖其他项目不受影响。
+- 自动化宿主契约覆盖：`rpc::project_remove_tests` 与现有 `rpc::tests::projects_remove_*`；
+  不将其视为打包 UI 交互验收。
+
 ### E2E-RENDERER-bounded-recovery：恢复但不重发消息
 
 - 用隔离数据启动测试自有的打包 Electron 实例。创建并选中会话、输入未发送草稿，

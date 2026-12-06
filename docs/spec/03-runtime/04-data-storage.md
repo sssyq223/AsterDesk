@@ -1157,7 +1157,7 @@ path to preserve keep-last semantics. This does not introduce a cross-resource
 crash transaction: an abrupt process or machine failure between file persistence
 and the SQLite commit still requires index reconciliation; ordinary error rollback
 and successful reopen are covered by regression tests.
-| project delete (`projects.remove`) | remove each owned session's files after its row delete | one tx per session (`DELETE FROM sessions`, cascades) plus the project row and its `projectMemory` kv entry; the project folder on disk is never touched |
+| project delete (`projects.remove`) | only after the entire DB transaction commits: remove owned transcript/revision/checkpoint files, quarantine scratch via its owned worker, remove review data and invalidate session caches | read-only preflight, then one tx for the single-root stored group and group memory/instructions, all owned sessions and cascades, compaction progress, project row and `projectMemory`; any DB/commit failure rolls back everything and leaves files/caches intact; the project folder on disk is never touched |
 | orphaned session restore (boot / `session.appendMessage`, D318) | leave the live JSONL in place | reinsert the missing `sessions` row and rebuild index rows from the file; if the file is also gone, append inserts a stub row under the existing id so the outbox can drain |
 
 Rules: user message durable (fsync'd file line) before the turn starts;

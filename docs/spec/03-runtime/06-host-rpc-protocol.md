@@ -252,6 +252,14 @@ type ToolBudgetHealth = {
   multi-folder project group is refused so the group keeps a valid primary root,
   and the call is refused (1008 / `CONFLICT`) while any attached session has a
   running turn, so a live turn never loses the transcript it is writing.
+  Projects containing a personal assistant are also refused (1008 / `CONFLICT`).
+  All guards run before mutation under the host state lock. One SQLite transaction
+  removes the single-root stored group (including its memory and instructions),
+  owned sessions and cascades, compaction progress, project row, and project memory.
+  A database error, including commit failure, rolls back all these records without
+  touching files or caches. Only after commit are transcript files, scratch, review,
+  and hashline state cleaned via their existing owners; scratch uses its owned
+  background worker. The response remains `{ removed, sessionsRemoved }`.
 - `project.memory.get({ path })` — returns the durable memory for the canonical
   project path, or an empty record when no memory has been saved
 - `project.memory.set({ path, entries })` — normalizes and stores visual memory
