@@ -143,6 +143,24 @@ Provider-specific metadata is not display content and must not replace the
 canonical text, tool results or raw history. Compaction policies, retained-tail
 selection, cancellation and child ownership remain unchanged.
 
+### 4.3 Tool-call identity and history pairing (UP-14)
+
+A provider call ID is not a globally unique execution identity. A later model
+response may legitimately reuse it, including with the same arguments. Each new
+execution must remain independently observable and must not overwrite an older
+tool row. Duplicate delivery within one response must not repeat a side effect.
+Main sessions and delegated runs share the same identity and recovery rules.
+
+Model-history projection keeps each call adjacent to exactly one matching result,
+removes duplicate snapshots and orphan results, and distinguishes a still-open
+call from a later execution reusing its ID. Responses composite IDs are paired
+by their wire call ID, not by arbitrary overlap with the item-ID component.
+Repairs do not rewrite canonical user history or invent provider signatures;
+valid source-bound replay metadata and original block order remain intact.
+Malformed calls must produce an observable, bounded failure rather than execute
+invented arguments or corrupt subsequent requests. Restart, explicit Task resume
+and compaction must preserve these invariants without replaying completed tools.
+
 ## 5. Prompt flow
 
 1. load the durable session and reject a missing session

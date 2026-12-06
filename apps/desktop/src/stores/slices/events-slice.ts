@@ -109,6 +109,23 @@ export function createEventsSlice({
       flushingStreamUpdates = false;
     }
   });
+  // Same-execution replays must stay idempotent: a redelivered tool event
+  // cannot append a second row, revive a completed one, or reset its start.
+  const transcriptRowsForSession = (sessionId: string): UiMessage[] => {
+    const state = get();
+    return state.activeSessionId === sessionId
+      ? state.messages
+      : runtime.sessionTranscriptCache.get(sessionId) ??
+        state.retainedTranscripts[sessionId] ??
+        [];
+  };
+  const findToolCallRow = (
+    sessionId: string,
+    toolCallId: string,
+  ): UiMessage | undefined =>
+    transcriptRowsForSession(sessionId).find(
+      (message) => message.toolCallId === toolCallId,
+    );
 
   return {
     handlePlansChanged: (event) => {
@@ -617,15 +634,19 @@ export function createEventsSlice({
       }
 
       if (event.type === "tool_start") {
-        runtime.recordToolStart(event.toolCallId, {
-          toolName: event.toolName,
-          args: event.args,
-          createdAt: new Date(envelope.ts).toISOString(),
-          ...(envelope.parentToolCallId
-            ? { parentToolCallId: envelope.parentToolCallId }
-            : {}),
-          ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
-        });
+        // Keep the first start timestamp when the same execution is redelivered.
+        if (!runtime.getToolStart(event.toolCallId) &&
+            !findToolCallRow(envelope.sessionId, event.toolCallId)) {
+          runtime.recordToolStart(event.toolCallId, {
+            toolName: event.toolName,
+            args: event.args,
+            createdAt: new Date(envelope.ts).toISOString(),
+            ...(envelope.parentToolCallId
+              ? { parentToolCallId: envelope.parentToolCallId }
+              : {}),
+            ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
+          });
+        }
       } else if (event.type === "tool_end") {
         // A tool result never opens or activates a work-panel tab: Review is a
         // user-opened surface (panel toggle or New launcher), so an agent edit
@@ -649,7 +670,18 @@ export function createEventsSlice({
       }
 
       if (envelope.sessionId !== get().activeSessionId) {
-        runtime.cacheBackgroundTranscriptEvent(envelope);
+        const toolCallRow =
+          event.type === "tool_start" || event.type === "tool_end"
+            ? findToolCallRow(envelope.sessionId, event.toolCallId)
+            : undefined;
+        // A background replay for an execution already tracked must not
+        // replace its cached row with a fresh running/completed projection.
+        if (
+          !(event.type === "tool_start" && toolCallRow) &&
+          !(event.type === "tool_end" && toolCallRow?.toolCompletedAt !== undefined)
+        ) {
+          runtime.cacheBackgroundTranscriptEvent(envelope);
+        }
         if (event.type === "tool_end") {
           runtime.removeToolStart(event.toolCallId);
         }
@@ -783,6 +815,9 @@ export function createEventsSlice({
           }
           break;
         case "tool_start":
+          // A replayed start belongs to the row already tracking this execution;
+          // it must not duplicate it or revive a completed row.
+          if (findToolCallRow(envelope.sessionId, event.toolCallId)) break;
           set((state) => ({
             messages: [
               ...state.messages,
@@ -823,6 +858,12 @@ export function createEventsSlice({
           }));
           break;
         case "tool_end":
+          // A redelivered end must not rebuild completion metadata from a start
+          // record that the first delivery already removed.
+          if (findToolCallRow(envelope.sessionId, event.toolCallId)?.toolCompletedAt !== undefined) {
+            runtime.removeToolStart(event.toolCallId);
+            break;
+          }
           set((state) => {
             const toolStart = runtime.getToolStart(event.toolCallId);
             runtime.removeToolStart(event.toolCallId);

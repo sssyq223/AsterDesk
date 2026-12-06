@@ -1,5 +1,21 @@
 # 04. E2E Test Plan
 
+### E2E-TOOL-identity-pairing (UP-14)
+
+- Use isolated Host data, bundled runtime and a loopback provider; never attach to
+  the user's running app or a paid provider.
+- Return reused IDs in separate main/child responses, with changed and identical
+  arguments. Assert each intended execution happens once, retains a distinct
+  durable row, and has exactly one matching result in the next request.
+- Exercise duplicate response snapshots, duplicate result delivery, composite
+  Responses IDs and malformed call batches. Rejection must be observable and
+  must not invent executable calls or corrupt the next request.
+- Reopen Host/runtime and explicitly resume a Task. Preserve old tool results,
+  valid UP-13 replay signatures/order and child ownership; do not execute history.
+- Cover retained-tail/compaction boundaries with focused runtime tests. Canonical
+  history is unchanged by model projection repairs. Report adapter or UI coverage
+  gaps separately from real Host/runtime E2E results.
+
 ### E2E-PROVIDER-original-replay (UP-13)
 
 - Use isolated Host data, runtime processes and a loopback provider fixture; never
