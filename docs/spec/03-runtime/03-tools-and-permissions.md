@@ -58,15 +58,17 @@ their existing foreground command lifetime. No arbitrary PID control is exposed.
 
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
-Following pi's coding-agent default, the first Agent request activates only
-`Read`, `Bash`, `Edit`, and `Write`; `Glob` and `Grep` are loaded on demand.
+The first Agent request includes `Read`, `Glob`, `Grep`, `Bash`, and `Write`
+as its file/shell core, alongside the other always-active runtime tools.
+Safe mode uses `Edit`; Fast mode uses `ReadContext` and `PatchEdit`.
+File enumeration and content search need no `ToolSearch` call in either
+behavior profile, including on subsequent user prompts.
 Plan and Goal keep their read/inspection core. `Skill` is deliberately not
 deferred: a `/skill-id` invocation instructs the model to call it, and a tool
 absent from the schema cannot be called at all, so it ships with the first
 request whenever the skill catalog is non-empty (D404, ADR 0230). The runtime
 also registers capabilities without sending their full schemas up front:
 
-- `Glob` and `Grep` in Agent mode
 - `BrowserPreview`
 - `PluginCheck`, `PluginScaffold`, and `PluginPack`
 - plugin-declared agent tools
@@ -167,13 +169,13 @@ On POSIX, a literal backslash in a filename remains a backslash so the result
 can be passed back to `Read` or `Edit`; Windows path separators are normalized
 to `/`.
 
-Agent mode keeps `Glob`/`Grep` deferred under D185. Fast Agent mode keeps
-`ReadContext` and `PatchEdit` in the initial tool set so the structured
-workflow does not depend on a discovery round. Each new user prompt clears
-their live activation and restores only eligible successful markers still in
-context; when no such marker exists, directory discovery activates `Glob`
-through `ToolSearch` for that prompt instead of guessing a file name or calling
-`Read` on a directory.
+Agent mode keeps `Glob` and `Grep` in the initial tool set in both Safe and
+Fast profiles (D185, ADR 0048, amended 2026-12-06). Fast mode also keeps
+`ReadContext` and `PatchEdit` available without discovery. Directory discovery
+uses `Glob` directly instead of guessing a file name or calling `Read` on a
+directory. Deferred activation resets and restoration apply only to the
+remaining on-demand tools; search permissions, output budgets, and execution
+scheduling are unchanged.
 
 The runtime accepts one alias per canonical argument name and folds it away
 before the host sees the call (D273):

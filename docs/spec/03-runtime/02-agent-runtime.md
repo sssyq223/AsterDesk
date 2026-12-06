@@ -1310,7 +1310,9 @@ registered schema into every provider request. Each new user prompt starts with
 the mode's core set plus any deferred tools that can be restored from successful
 activation evidence still present in the effective session context:
 
-- Agent: `Read`, `Bash`, `Edit`, and `Write` (matching pi's coding-agent core)
+- Agent file/shell core: `Read`, `Glob`, `Grep`, `Bash`, and `Write`, plus
+  `Edit` in Safe mode or `ReadContext`/`PatchEdit` in Fast mode; file searches
+  are available directly on the first and subsequent user prompts
 - Agent: `Skill` whenever the skill catalog is non-empty (D404, ADR 0230) — the
   `# Skills` section and a user-typed `/skill-id` both ask the model to call
   it, and a tool that is missing from the schema cannot be called at all
@@ -1323,8 +1325,8 @@ activation evidence still present in the effective session context:
   for the active execution, and is the evidence gate for completion
 - both modes: `ToolSearch` when at least one deferred capability exists
 
-In Agent mode, `Glob` and `Grep` join `BrowserPreview`, plugin tools,
-and plugin-development helpers in the deferred set. Both contract modes keep
+In Agent mode, `BrowserPreview`, plugin tools, and plugin-development helpers
+remain in the deferred set. Both contract modes keep
 their read/inspection core available, while the kind's submit tool
 (`SubmitPlan` or `SubmitGoal`) is exposed only during the planning state, and
 only for the active kind. `CompleteGoal` is an execution-scoped exception: it

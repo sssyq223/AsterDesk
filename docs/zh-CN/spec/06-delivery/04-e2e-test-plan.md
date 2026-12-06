@@ -545,32 +545,28 @@ Executable-tree equivalence evidence, if reusing results:
 
 #### E2E-008a：首轮工具按需加载
 
-- **先决条件**：Agent 模式；提供商已配置； `BrowserPreview` 或
-  启用插件工具可用；请求捕获可以检查第一个和
-  后续提供商有效负载。
-- **步骤**： 1) 创建一个新会话并发送一个简单的提示。 2) 检查
-  第一个提供商请求的工具列表。 3) 要求代理创建或编辑
-  HTML 页面并观察工具活动。 4) 之后启动第二个用户提示
-  预览任务完成。
-- **预期**：第一个请求仅包含模式核心工具（Agent：
-  `Working…`/thinking/tool/answer/`03-runtime/02-agent-runtime.md`/`03-runtime/10-session-state-machine.md`；聊天：`BrowserPreview`/Agent/Agent)
-和本地 `ToolSearch`；延迟模式是
-  仅由有界 `# On-demand tools` 目录表示。代理打电话
-  `ToolSearch` 在 `BrowserPreview` 之前（或选定的 plugin/`ToolSearch` 工具）
-  当需要该功能并且匹配模式可用时
-  下一个模型回合。对于用户可见的 HTML 可交付成果，`BrowserPreview` 是
-  创建或第一次有意义的视觉编辑后调用一次，然后重复使用
-  在页面优化时通过实时重新加载。已生成，仅供测试，并且
-  非可视 HTML 文件不会触发预览调用。加载的集合不
-  泄漏到下一个提示的第一个请求中。工具激活标记幸存
-  在不授予主机权限或工作区逃逸的情况下重新加载脚本。
+- **先决条件**：分别使用 Agent 的 Safe 与 Fast 模式；提供商已配置；
+  `BrowserPreview` 或已启用的插件工具可用；可以捕获首个及后续提供商请求。
+- **步骤**：1) 新建会话，要求按模式查找文件，再搜索其内容。2) 检查首个请求的
+  工具列表及 `Glob`/`Grep` 调用。3) 要求创建或编辑 HTML 页面并观察工具发现。
+  4) 发送第二个用户提示，重复文件搜索。两种行为模式均重复验证。
+- **预期**：首个请求包含 Agent 文件与命令核心（`Read`/`Glob`/`Grep`/`Bash`/
+  `Write`，加上 Safe 的 `Edit` 或 Fast 的 `ReadContext`/`PatchEdit`）、
+  其他始终可用的运行时工具及本地 `ToolSearch`。`Glob`/`Grep` 可直接执行，结果回传
+  模型，第二个用户提示也无需发现；它们不出现在按需目录中。延迟工具只在有界的
+  `# On-demand tools` 目录中显示紧凑描述。需要 `BrowserPreview` 或指定插件工具
+  时，代理先调用 `ToolSearch`，匹配的 schema 在下一个模型回合可用。
+  用户可见的 HTML 在创建或首次有效视觉编辑后调用一次 `BrowserPreview`，后续优化
+  复用实时重载；生成、测试专用或无视觉内容的 HTML 不触发预览。第二个用户提示仅能
+  从有效上下文中恢复成功且仍被当前模式与目录允许的延迟激活证据；失败、中断或缺少
+  结果的记录不能恢复。恢复不会授予主机权限或允许工作区逃逸。
 - **链接规格**：`03-runtime/02-agent-runtime.md` §7.1，
-  `03-runtime/03-tools-and-permissions.md` §2.1、ADR 0048、
-  `08-meta/decisions-log.md` (D185)
+  `03-runtime/03-tools-and-permissions.md` §2.1、ADR 0048、ADR 0225、
+  `08-meta/decisions-log.md` (D185, D400)
 - **验收**：C（第一轮和流）+ E（工具执行）
 - **里程碑**：M5
-- **状态**：单位覆盖（`agent-runtime` 延迟工具测试）；真人模特
-  请求捕获和完整的 Electron 旅程待处理
+- **状态**：运行时集成覆盖（`agent-runtime` 延迟工具测试，使用确定性模型流和 Host
+  RPC 桩）；真实模型请求捕获及完整 Electron 旅程待验证
 
 #### E2E-008b：随应用打包的浏览器插件 chrome 与 CDP
 
@@ -989,11 +985,10 @@ Executable-tree equivalence evidence, if reusing results:
 #### E2E-013：只读工具在项目中工作
 
 - **前提条件**：项目目录打开。
-- **步骤**： 1) 要求代理读取项目中的文件。 2）观察结果。
-- **预期**：`Read` 在项目范围内立即返回。在 Agent 模式下，
-  代理在使用之前通过 `ToolSearch` 激活 `Glob` 或 `Grep`；
-  Plan 在第一次请求时保持其 read/search 内核可用。所有结果
-  保持在项目范围内。
+- **步骤**：1) 要求代理用 `Glob` 查找文件、用 `Grep` 搜索内容，再读取命中文件。
+  2) 观察结果。
+- **预期**：Agent 的 Safe 与 Fast 模式以及 Plan 均从首个请求起提供 `Read`、
+  `Glob` 和 `Grep`，无需先调用 `ToolSearch`。所有结果保持在项目范围内。
 - **链接规格**：`03-runtime/03-tools-and-permissions.md`
 - **验收**：E（Read/Glob/Grep 工作），D（基于项目的工具）
 - **里程碑**：M3
@@ -1083,7 +1078,7 @@ Executable-tree equivalence evidence, if reusing results:
 
 - **先决条件**：Agent 或 Plan 模式；项目开放；主机工具目录是
   可在 macOS、Linux 或 Windows 上使用。
-- **步骤**：1) 延迟时激活 Agent/Plan 并检查其架构。
+- **步骤**：1) 检查初始即可用的 `Glob`/`Grep` schema。
   2) 使用工作区相关的 `path`、`include`、`headLimit` 进行搜索
   `outputMode: "filesWithMatches"` 或 `"count"`，首先是一个目录，然后
   然后是一个显式文件。 3) 使用目录调用 `Read` 并遵循其

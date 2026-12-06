@@ -1823,18 +1823,22 @@ on the required platform, retain its status and identify validation still needed
 
 #### E2E-008a: First-turn tools load on demand
 
-- **Preconditions**: Agent mode; provider configured; `BrowserPreview` or an
-  enabled plugin tool is available; request capture can inspect the first and
-  subsequent provider payloads.
-- **Steps**: 1) Create a fresh session and send a simple prompt. 2) Inspect
-  the first provider request's tool list. 3) Ask the agent to create or edit an
-  HTML page and observe the tool activity. 4) Start a second user prompt after
-  the preview task completes.
-- **Expected**: The first request contains only the mode core tools (Agent:
-  `Read`/`Bash`/`Edit`/`Write`; Chat: `Read`/`Glob`/`Grep`)
-  and local `ToolSearch`; deferred schemas are
-  represented only by a bounded `# On-demand tools` catalog. The agent calls
-  `ToolSearch` before `BrowserPreview` (or the selected plugin/`Skill` tool)
+- **Preconditions**: Agent mode in both Safe and Fast profiles; provider
+  configured; `BrowserPreview` or an enabled plugin tool is available; request
+  capture can inspect the first and subsequent provider payloads.
+- **Steps**: 1) Create a fresh session and ask the agent to locate files by
+  pattern, then search their contents. 2) Inspect the first provider request's
+  tool list and the resulting `Glob`/`Grep` calls. 3) Ask the agent to create or
+  edit an HTML page and observe discovery. 4) Start a second user prompt and
+  repeat the file search. Repeat for both behavior profiles.
+- **Expected**: The first request includes the Agent file/shell core
+  (`Read`/`Glob`/`Grep`/`Bash`/`Write`, plus Safe `Edit` or Fast
+  `ReadContext`/`PatchEdit`), the other always-active runtime tools, and local
+  `ToolSearch`. `Glob`/`Grep` execute directly, return results to the model, and
+  remain available on the second user prompt without discovery. Their names
+  are absent from the on-demand catalog. Deferred schemas are represented only
+  by a bounded `# On-demand tools` catalog. The agent calls
+  `ToolSearch` before `BrowserPreview` (or the selected plugin tool)
   when the capability is needed, and the matching schema is available on the
   next model turn. For a user-visible HTML deliverable, `BrowserPreview` is
   called once after creation or the first meaningful visual edit, then reused
@@ -1849,7 +1853,8 @@ on the required platform, retain its status and identify validation still needed
   `08-meta/decisions-log.md` (D185, D400)
 - **Acceptance**: C (first turn and stream) + E (tool execution)
 - **Milestone**: M5
-- **Status**: Unit-covered (`agent-runtime` deferred-tool tests); live-model
+- **Status**: Runtime integration-covered (`agent-runtime` deferred-tool tests
+  with a deterministic model stream and Host RPC stub); live-model
   request capture and full Electron journey pending
 
 #### E2E-008b: Bundled Browser plugin chrome and CDP
@@ -2927,11 +2932,11 @@ on the required platform, retain its status and identify validation still needed
 #### E2E-013: Read-only tools work in project
 
 - **Preconditions**: Project directory open.
-- **Steps**: 1) Ask agent to read a file in the project. 2) Observe result.
-- **Expected**: `Read` returns immediately within project scope. In Agent mode,
-  the agent activates `Glob` or `Grep` through `ToolSearch` before using it;
-  Plan keeps its read/search core available from the first request. All results
-  remain within project scope.
+- **Steps**: 1) Ask the agent to locate files with `Glob`, search their contents
+  with `Grep`, and read a matching file. 2) Observe results.
+- **Expected**: `Read`, `Glob`, and `Grep` are available from the first request
+  in Agent mode (Safe and Fast) and Plan without a `ToolSearch` prerequisite.
+  All results remain within project scope.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (Read/Glob/Grep work), D (tools based on project)
 - **Milestone**: M3
@@ -3021,7 +3026,7 @@ on the required platform, retain its status and identify validation still needed
 
 - **Preconditions**: Agent or Plan mode; project open; the host tool catalog is
   available on macOS, Linux, or Windows.
-- **Steps**: 1) Activate `Glob`/`Grep` when deferred and inspect their schemas.
+- **Steps**: 1) Inspect the initially available `Glob`/`Grep` schemas.
   2) Search with workspace-relative `path`, `include`, `headLimit`, and
   `outputMode: "filesWithMatches"` or `"count"`, first with a directory and
   then one explicit file. 3) Call `Read` with a directory and follow its

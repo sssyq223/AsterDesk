@@ -1479,8 +1479,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       ),
     };
     const runtime = createRuntime({ host });
-    // Read the catalog, not the active set: Glob and Grep are deferred tools
-    // and are only activated on demand.
+    // Inspect canonical schemas independently of the current active tool set.
     const tool = (name: string) => (runtime as any).toolCatalog.get(name);
 
     for (const name of ["Read", "Write", "Edit"]) {
@@ -2109,6 +2108,96 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
+  it.each(["safe", "fast"] as const)(
+    "uses initial search tools without discovery in %s Agent mode",
+    async (behaviorMode) => {
+      const executed: string[] = [];
+      const call = vi.fn(async (method: string, params?: unknown) => {
+        if (method === "memory.settings.get") return { active: false };
+        if (method === "tools.execute" && params && typeof params === "object" && "toolName" in params) {
+          const name = String(params.toolName);
+          executed.push(name);
+          return { ok: true, content: name === "Glob" ? "fixture.ts" : "fixture.ts:1:needle" };
+        }
+        return {};
+      });
+      const runtime = createRuntime({
+        behaviorMode,
+        host: { call },
+        pluginTools: [{ name: "plugin_demo_validate", description: "Validate a plugin.", parameters: {} }],
+      });
+      const { agent } = runtime as unknown as { agent: Agent };
+      const requests: Array<{
+        names: string[];
+        results: Array<{ name: string; isError: boolean; text: string }>;
+        prompt: string;
+      }> = [];
+      agent.streamFunction = (_model, context) => {
+        const phase = requests.length % 3;
+        requests.push({
+          names: (context.tools ?? []).map((tool) => tool.name),
+          results: context.messages
+            .filter((message) => message.role === "toolResult")
+            .map((message) => ({
+              name: message.toolName,
+              isError: message.isError,
+              text: message.content
+                .filter((part) => part.type === "text")
+                .map((part) => part.text)
+                .join("\n"),
+            })),
+          prompt: context.systemPrompt ?? "",
+        });
+        const toolUse = phase !== 2;
+        const message = assistantMessage({
+          content: phase === 0
+            ? [{ type: "toolCall", id: `glob-${requests.length}`, name: "Glob", arguments: { pattern: "**/*.ts" } }]
+            : phase === 1
+              ? [{ type: "toolCall", id: `grep-${requests.length}`, name: "Grep", arguments: { pattern: "needle", path: "fixture.ts" } }]
+              : [{ type: "text", text: "Found needle in fixture.ts." }],
+          stopReason: toolUse ? "toolUse" : "stop",
+        }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          stream.push({ type: "done", reason: toolUse ? "toolUse" : "stop", message });
+          stream.end();
+        });
+        return stream;
+      };
+      try {
+        await runtime.prompt("Find the TypeScript files, then locate needle.");
+        await runtime.prompt("Repeat the file search in this conversation.");
+        expect(requests).toHaveLength(6);
+        for (const request of [requests[0], requests[3]]) {
+          expect(request.names).toEqual(expect.arrayContaining(["Read", "Glob", "Grep", "Bash", "ToolSearch"]));
+          expect(request.names).not.toContain("plugin_demo_validate");
+          expect(request.names).not.toContain("BrowserPreview");
+          expect(request.names).toContain(behaviorMode === "fast" ? "PatchEdit" : "Edit");
+          expect(request.names).not.toContain(behaviorMode === "fast" ? "Edit" : "PatchEdit");
+          expect(request.names.includes("ReadContext")).toBe(behaviorMode === "fast");
+          expect(request.prompt).not.toMatch(/^- (Glob|Grep):/m);
+          expect(request.prompt).toContain("plugin_demo_validate");
+        }
+        for (const index of [1, 4]) {
+          expect(requests[index].results.at(-1)).toMatchObject({
+            name: "Glob", isError: false, text: expect.stringContaining("fixture.ts"),
+          });
+        }
+        for (const index of [2, 5]) {
+          expect(requests[index].results.at(-1)).toMatchObject({
+            name: "Grep", isError: false, text: expect.stringContaining("fixture.ts:1:needle"),
+          });
+        }
+        expect(executed).toEqual(["Glob", "Grep", "Glob", "Grep"]);
+        expect(agent.state.messages.at(-1)).toMatchObject({
+          role: "assistant", content: [{ type: "text", text: "Found needle in fixture.ts." }],
+        });
+      } finally {
+        await runtime.dispose();
+      }
+    },
+  );
+
   describe("ViewImage file validation", () => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=", "base64");
     async function withImageTool(run: (tool: AgentTool, root: string) => Promise<void>) {
@@ -2238,6 +2327,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Process",
       "Edit",
       "Write",
+      "Glob",
+      "Grep",
       "GenerateImage",
       "ViewImage",
       "asktool",

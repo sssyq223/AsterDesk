@@ -861,7 +861,9 @@ sidecar 构建了一个完整的工具注册表，但它不会序列化每个工
 将模式注册到每个提供商请求中。每个新用户提示都以
 该模式的核心集：
 
-- Agent：`Read`、`Bash`、`Edit` 和 `Write`（匹配 pi 的编码代理核心）
+- Agent 的文件与命令核心：`Read`、`Glob`、`Grep`、`Bash` 和 `Write`；
+  Safe 模式另有 `Edit`，Fast 模式另有 `ReadContext`/`PatchEdit`；
+  首个及后续用户提示中均可直接使用文件搜索
 - Agent：只要技能目录非空，`Skill` 也在核心集中（D404、ADR 0230）——`# Skills`
   段落与用户输入的 `/skill-id` 都要求模型调用它，而模式中缺失的工具根本无法被调用
 - Agent：当子代理目录非空时，`Task`、`TaskWait`、`TaskList` 和
@@ -870,8 +872,8 @@ sidecar 构建了一个完整的工具注册表，但它不会序列化每个工
 - Plan：`Read`、`Glob`、`Grep`、`BrowserPreview` 和 `Bash`
 - 两种模式：`ToolSearch`（当至少存在一种延迟功能时）
 
-在Agent模式下，`Glob`和`Grep`加入`BrowserPreview`、插件工具，
-以及延迟集中的插件开发助手。两种合约模式均保留
+在 Agent 模式下，`BrowserPreview`、插件工具和插件开发助手继续按需加载。
+两种合约模式均保留
 他们的 read/inspection 核心可用，而该类的提交工具
 （`SubmitPlan` 或 `SubmitGoal`）仅在规划状态期间公开，并且
 仅适用于主动类型。延迟工具已注册，但其名称和

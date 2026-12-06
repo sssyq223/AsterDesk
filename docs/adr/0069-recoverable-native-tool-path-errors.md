@@ -5,7 +5,9 @@
 - Deciders: AsterDesk core
 - Amends: D185, D192
 - Amended by: [ADR 0087](0087-line-anchored-edit-contract.md) (§2's byte-faithful
-  `Read` content is replaced by line-numbered, tagged output)
+  `Read` content is replaced by line-numbered, tagged output);
+  [ADR 0048](0048-lazy-per-turn-tool-activation.md) (2026-12-06 amendment makes
+  Agent `Glob`/`Grep` core, superseding decision 1's discovery prerequisite)
 - Related: [02-agent-runtime](../spec/03-runtime/02-agent-runtime.md) ·
   [03-tools-and-permissions](../spec/03-runtime/03-tools-and-permissions.md) ·
   [08-component-spec §9](../spec/04-ux/08-component-spec.md) · E2E-019e ·
@@ -26,9 +28,10 @@ therefore leave a completed turn labeled `Failed after ...`.
 
 ## Decision
 
-1. Preserve D185's Agent core and deferred-tool boundary. `Glob` and `Grep`
-   remain on demand; each new Agent prompt must activate `Glob` through
-   `ToolSearch` when a directory must be listed or a file name is uncertain.
+1. Use `Glob` when a directory must be listed or a file name is uncertain.
+   Originally this required `ToolSearch` on a new Agent prompt; the 2026-12-06
+   D185 / ADR 0048 amendment makes `Glob`/`Grep` directly available in both
+   Safe and Fast profiles. The following path and error contracts still apply.
 2. Enforce and advertise one portable path contract:
    - `Read.path` accepts an existing regular text file, never a directory.
    - `Glob.path` accepts a directory.
@@ -58,15 +61,17 @@ is already a structured JSON value, and the Grep input shape remains a string.
   rather than an ambiguous execution failure.
 - Recovered turns no longer look terminally failed, while the original failed
   call remains auditable in the expanded transcript.
-- Deferred search keeps the measured first-request context reduction from
-  D185; the prompt must make the per-user-prompt activation boundary explicit.
+- The original search-deferral trade-off was superseded by D185's 2026-12-06
+  amendment: common file searches are core; ancillary tools remain deferred.
 
 ## Alternatives considered
 
 ### Put Glob and Grep back in the Agent core
 
-Rejected. It reverses D185's bounded first-request context decision, and the
-observed failure can be corrected without paying both schemas on every prompt.
+Originally rejected because the path mistake could be corrected without paying
+both schemas on every prompt. Accepted in the 2026-12-06 D185 amendment for
+direct access to frequent searches across models, independently of path-error
+recovery.
 
 ### Silently execute Glob when Read receives a directory
 

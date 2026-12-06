@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-02
+- Amended: 2026-12-06 (Agent file-search core)
 
 ## Context
 
@@ -22,15 +23,18 @@ for native deferred-tool search when the provider supports it.
 AsterDesk keeps a complete sidecar-local tool registry but sends an active
 subset to the provider:
 
-- Agent starts with `Read`, `Bash`, `Edit`, and `Write`, matching pi's
-  coding-agent core.
+- Agent's file/shell core starts with `Read`, `Glob`, `Grep`, `Bash`, and
+  `Write`, plus `Edit` in Safe mode or `ReadContext`/`PatchEdit` in Fast mode.
+  The 2026-12-06 amendment makes file enumeration and content search available
+  without discovery in both behavior profiles, including on later user prompts.
 - Chat starts with `Read`, `Glob`, and `Grep`.
 - A local `ToolSearch` tool remains active when deferred capabilities exist.
   *(ADR 0061 removed the `CompactContext` tool that this list also kept
   always-active; ADR 0064 restores it as `new_context`, again always-active in
   every mode.)*
-- Agent-mode `Glob` and `Grep`, `BrowserPreview`, plugin tools, `Skill`, and
-  plugin-development helpers are deferred until requested.
+- `BrowserPreview`, plugin tools, and plugin-development helpers are deferred
+  until requested. `Skill` is core when its catalog is non-empty (D404,
+  ADR 0230).
 
 The base prompt contains a bounded `# On-demand tools` catalog with names and
 compact one-line descriptions, never the deferred JSON parameter schemas. The
@@ -57,8 +61,9 @@ ToolSearch call is required when no such marker is present.
 ## Consequences
 
 - Simple first turns no longer pay for every optional tool schema.
-- Core coding workflows keep pi's Read/Bash/Edit/Write set without an extra
-  discovery call; file enumeration and search remain one ToolSearch away.
+- Core coding workflows include file enumeration and content search without
+  an extra discovery call. Two additional search schemas are sent up front;
+  this bounded cost avoids relying on every model to discover basic search.
 - A task that needs an ancillary capability incurs one explicit ToolSearch turn
   before that capability is available.
 - ToolSearch is a normal model tool activity row, so the discovery step is
@@ -68,6 +73,9 @@ ToolSearch call is required when no such marker is present.
   adapter.
 - Plugin descriptions are bounded in the prompt catalog, and large plugin
   registries cannot reintroduce the original schema flood.
+- The search-core amendment changes schema availability only: host permissions,
+  path containment, output budgets, scheduling, and background-process wakeups
+  retain their existing contracts.
 
 ## Alternatives
 

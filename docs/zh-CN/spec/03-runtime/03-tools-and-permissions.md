@@ -49,14 +49,15 @@
 
 ### 2. 1 延期辅助工具（D185、ADR 0048）
 
-按照 pi 的编码代理默认值，第一个 Agent 请求仅激活
-`Read`、`Bash`、`Edit` 和 `Write`； `Glob` 和 `Grep` 按需加载。
+第一个 Agent 请求的文件与命令核心包含 `Read`、`Glob`、`Grep`、`Bash` 和
+`Write`，并保留其他始终可用的运行时工具。Safe 模式使用 `Edit`；Fast 模式使用
+`ReadContext` 和 `PatchEdit`。两种行为模式在首个及后续用户提示中均可直接枚举文件、
+搜索内容，无需先调用 `ToolSearch`。
 Plan 和 Goal 保留其 read/inspection 核心。`Skill` 有意不作延迟：`/skill-id`
 调用会指示模型调用它，而模式中不存在的工具根本无法被调用，因此只要技能目录非空，
 它就会随第一个请求一起发送（D404、ADR 0230）。运行时还注册功能
 无需预先发送其完整模式：
 
-- Agent 模式下的 `Glob` 和 `Grep`
 - `BrowserPreview`
 - `PluginCheck`、`PluginScaffold` 和 `PluginPack`
 - 插件声明的代理工具
@@ -106,10 +107,10 @@ sidecar 在每个新用户提示开始时重置此延迟集。
 系统中，文件名里的字面量反斜杠保持不变，以确保结果可以回传给
 `Read` 或 `Edit`；Windows 路径分隔符会被规范化为 `/`。
 
-Agent 模式使 host-core/JSON 在 D185 下保持延迟。每个新用户提示都会重置
-它们的激活，因此目录发现通过 `ToolSearch` 激活 `Glob`
-对于该提示，而不是猜测文件名或在
-目录。
+Agent 的 Safe 与 Fast 模式都将 `Glob`、`Grep` 放入初始工具集
+（D185、ADR 0048，2026-12-06 修订）。Fast 模式另有直接可用的 `ReadContext`
+和 `PatchEdit`。目录发现直接使用 `Glob`，不猜测文件名，也不对目录调用 `Read`。
+延迟激活的重置与恢复仅适用于其余按需工具；搜索权限、输出预算和执行调度保持不变。
 
 运行时为每个规范参数名接受一个别名，并在主机看到调用之前把它折叠掉（D273）：
 

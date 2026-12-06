@@ -908,6 +908,8 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "Read",
   "ReadContext",
   "Write",
+  "Glob",
+  "Grep",
   "Bash",
   "Process",
   "memory_search",
