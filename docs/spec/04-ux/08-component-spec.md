@@ -1830,6 +1830,12 @@ Single message render — either user (plaintext) or assistant (markdown streami
    image thumbnail resolves and opens the same way. A chip whose reference
    matches nothing opens nothing and reports itself; the OS default application
    is no longer what this click does.
+  In the local Aurora Scenic theme, session references in the composer and
+  transcript use the blue Markdown file-link color with no pill background or
+  chat glyph. The composer retains its existing remove action and canonical
+  Markdown source. Pending image removal stays at the thumbnail's top-right
+  corner, above the theme ribbon, and remains reachable by pointer and keyboard.
+  These appearance overrides apply only while that plugin theme is selected.
   HTTP(S) URLs remain inline text links. Plain clicks — including markdown
   links, autolinked URLs, inline-code URLs, and remote images — follow the
   persisted Link open destination setting (Work panel browser by default, or
