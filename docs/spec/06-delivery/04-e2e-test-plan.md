@@ -15434,10 +15434,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   its process, and render it live again. Repeat at a narrow transcript width and
   with an attachment-only guidance message.
 - **Expected:** Completion preserves message order and right alignment while
-  reducing consecutive guidance bubbles to an 8px gap. Hidden action rows and
-  per-message padding reserve no height. Hover/focus actions remain usable
-  without shifting messages. Expanded history stays compact; live guidance and
-  top-level prompts keep their prior layout. Attachments stay visible.
+  reducing consecutive guidance bubbles to an 8px gap while collapsed. The
+  timestamp, copy, edit and delete actions sit to the left of their own bubble,
+  inside the transcript, and appear on that row's hover/focus without shifting
+  messages. Expanded history restores normal spacing and actions below each
+  bubble. Live guidance and top-level prompts keep their prior layout.
+  Attachments stay visible.
 - **Specs:** `04-ux/09-interaction-patterns.md` §4.2.
 - **Acceptance:** C / Quality.
 - **Milestone:** Production maintenance.

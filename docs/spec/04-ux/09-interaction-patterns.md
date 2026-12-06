@@ -1039,10 +1039,12 @@ session-scoped, and the original question metadata is retained unchanged.
   own nested disclosure for output and input.
 - In ordinary desktop conversations, user guidance inside a completed turn
   keeps its right-aligned bubbles and attachments, with an 8px gap between
-  consecutive bubbles. Per-message padding and hidden action toolbars do not
-  reserve extra vertical space. Actions remain available on hover and keyboard
-  focus without moving messages. Live guidance and top-level prompts keep
-  their existing layout; expanding a completed process keeps the compact rhythm.
+  consecutive bubbles while the process is collapsed. The timestamp and copy,
+  edit and delete actions sit immediately to the left of their bubble, inside
+  the transcript width. They appear only for the hovered or focused guidance
+  row and reserve no extra vertical space. Expanding the process restores the
+  normal layout, including actions below each bubble. Live guidance and
+  top-level prompts keep their existing layout.
 - Activating the row reveals clamped output first and raw input second.
 - Each section scrolls internally and exposes its own copy action.
 - The disclosure chevron rotates on expansion. Reduced-motion disables

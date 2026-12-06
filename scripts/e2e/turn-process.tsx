@@ -359,16 +359,44 @@ export async function turnProcessProbe() {
     const actions = row("guide-two")?.querySelector<HTMLElement>(".message-actions");
     const action = actions?.querySelector<HTMLButtonElement>("button");
     assert(actions && action, "guidance action missing");
+    const assertActionsBeforeBubble = (id: string) => {
+      const toolbar = row(id)?.querySelector<HTMLElement>(".message-actions");
+      const plate = bubble(id) ?? row(id)?.querySelector<HTMLElement>(".message-user-images");
+      assert(toolbar && plate, "guidance toolbar or plate missing");
+      const toolbarBounds = toolbar.getBoundingClientRect();
+      const plateBounds = plate.getBoundingClientRect();
+      check(toolbarBounds.right <= plateBounds.left - 7 &&
+        toolbarBounds.top < plateBounds.bottom && toolbarBounds.bottom > plateBounds.top,
+        `${id}: collapsed actions sit beside the left edge of their bubble`);
+      check(toolbarBounds.left >= container.getBoundingClientRect().left,
+        `${id}: collapsed actions stay inside the transcript`);
+    };
+    assertActionsBeforeBubble("guide-two");
+    check(actions.querySelector("time") && actions.querySelectorAll("button").length === 3,
+      "collapsed guidance retains its timestamp, copy, edit and delete controls");
     action.focus();
     getComputedStyle(actions).opacity;
     await Promise.all(actions.getAnimations().map((animation) => animation.finished));
     check(document.activeElement === action && getComputedStyle(actions).opacity === "1",
       "compact guidance actions remain visible on keyboard focus");
+    const otherActions = row("guide-one")?.querySelector<HTMLElement>(".message-actions");
+    check(otherActions && getComputedStyle(otherActions).opacity === "0",
+      "focusing one guidance does not expose neighboring action toolbars");
     check(Math.abs(bubbleGap() - 8) < 1, "focusing actions does not shift compact messages");
     action.blur();
     click(header());
-    check(visible(row("intro")) && Math.abs(bubbleGap() - 8) < 1,
-      "expanding the completed process preserves compact guidance spacing");
+    await Promise.allSettled(container.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    const expandedBubbleBounds = bubble("guide-two")!.getBoundingClientRect();
+    const expandedActionsBounds = actions.getBoundingClientRect();
+    check(visible(row("intro")) && expandedActionsBounds.top >= expandedBubbleBounds.bottom &&
+      getComputedStyle(actions).position === "static" &&
+      getComputedStyle(row("guide-two")!).paddingTop === "12px",
+      "expanding the completed process restores normal actions below the bubble");
+    check(Math.abs(bubbleGap() - liveGap) < 1,
+      "expanded history uses the same guidance spacing as a live turn");
+    click(header());
+    await Promise.allSettled(container.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    assertActionsBeforeBubble("guide-two");
     render(guidance, true, null, "guidance-rhythm");
     check(Math.abs(bubbleGap() - liveGap) < 1,
       "a running turn restores the unchanged guidance layout");
@@ -387,6 +415,8 @@ export async function turnProcessProbe() {
         attachments: [{ kind: "image", name: "guidance.png", ref: "guidance.png", mimeType: "image/png" }],
       }), answer];
     render(attachmentGuidance, false, null, "narrow-guidance");
+    assertActionsBeforeBubble("guide-two");
+    assertActionsBeforeBubble("guide-image");
     check(Math.abs(bubbleGap() - 8) < 1,
       "narrow completed guidance preserves the compact gap");
     const image = row("guide-image")?.querySelector<HTMLElement>(".message-attachment-image");

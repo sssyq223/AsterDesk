@@ -1,33 +1,48 @@
 @import "@asterdesk/chat-ui/readability.css";
 
-/* Completed in-turn guidance is a compact bubble stack. Live guidance and
- * top-level prompts retain their existing row padding and action runway. */
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user {
-  position: relative;
+/* Only folded completed guidance uses the compact layout. Expanding the
+ * process restores the ordinary message geometry, including actions below. */
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user {
   padding-block: 0;
   content-visibility: visible;
 }
 
-/* Float actions above the bubble instead of reserving an invisible row below
- * it. Removing paint containment on the nested row keeps the toolbar visible. */
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user .message-actions {
-  position: absolute;
-  inset-inline-end: 0;
-  bottom: 100%;
-  z-index: 2;
+/* Keep the toolbar before the bubble in the same row, with both columns
+ * inside the transcript even when the pane or a long message wraps. */
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user > .message-col {
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content);
+  grid-template-rows: auto auto;
+  justify-content: end;
+  align-items: center;
+  gap: 0 8px;
+  width: 100%;
   max-width: 100%;
-  border-radius: var(--radius-sm);
-  background: var(--ds-bg-elevated-opaque);
+}
+
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user > .message-col > .message-user-images {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user > .message-col > .message-line {
+  grid-column: 2;
+  grid-row: 2;
+  max-width: 600px;
+}
+
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user > .message-col > .message-actions {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  flex-wrap: nowrap;
+  padding-top: 0;
+  opacity: 0;
   pointer-events: none;
 }
 
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:hover,
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:focus-within {
-  z-index: 2;
-}
-
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:hover .message-actions,
-.thread-content:not(.assistant-conversation) .assistant-turn[data-turn-settled="true"] .message-row.user:focus-within .message-actions {
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user:hover > .message-col > .message-actions,
+.thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user:focus-within > .message-col > .message-actions {
+  opacity: 1;
   pointer-events: auto;
 }
 
