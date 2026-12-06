@@ -282,10 +282,19 @@ as binary content.
   event carries `sessionId`; the selected foreground workspace is never used
   for a background preview.
 - **Lifecycle.** Created lazily on the first `Write`/`Edit`/`Bash` or
-  composer clipboard paste of a session. Deleted with `session.delete`. A
-  startup sweep removes scratch dirs whose session no longer exists and dirs
-  untouched for over 7 days (crash/force-quit fallback; no scheduled job
-  needed).
+  composer clipboard paste of a session. `session.delete` removes session
+  records, then renames its scratch directory into the host-owned
+  `<data_dir>/scratch-pending/` queue. One worker performs recursive deletion
+  outside the Host state lock; RPC completion does not wait for traversal.
+  Failed renames leave the source untouched and log the failure; failed
+  deletions remain queued for recovery on the next startup. Startup also queues
+  orphan directories and directories untouched for more than 30 days. Any
+  directory containing `.pi/plan` is retained by this sweep, even if orphaned,
+  until explicit session deletion. For an expired live session, eligible
+  entries are moved individually rather than renaming its root. Link/reparse
+  roots are rejected and descendant links are not followed. Shutdown waits
+  only for the current removal, not the backlog; pending entries survive
+  restart. No scheduled job is required.
 - A project switch does not redirect or cancel a background session's tools;
   sessions A and B remain sandboxed to projects A and B respectively.
 - A Temporary/path-less session uses only its own scratch directory as its

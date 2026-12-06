@@ -1,5 +1,26 @@
 # 04. E2E Test Plan
 
+### E2E-SCRATCH-background-cleanup: responsive deletion and recovery
+
+- Create a fixture-owned session with a large scratch tree. Delete through
+  `session.delete`, then list/create another session while the worker is held at
+  a controlled filesystem boundary. The deleted session disappears immediately;
+  the other RPC completes before recursive deletion is released.
+- Recreate the old session scratch path after quarantine. Cleanup removes only
+  its uniquely named pending entry, never the replacement path or its sentinel.
+- Restart with pending entries left by an interrupted/failed cleanup. Recover
+  recognized entries, preserve unrelated files, and leave a failed entry
+  retryable without a tight retry loop. Shutdown does not drain the backlog.
+- Startup preserves fresh live scratch and every `.pi/plan` directory, including
+  orphan Plan artifacts. Only explicit session deletion may remove those plans.
+  Preserve the existing 30-day age threshold for other scratch content.
+- Exercise malformed IDs, linked/reparse roots, descendant links and a
+  deterministic parent-replacement attempt during quarantine/removal. No
+  external sentinel may move or disappear.
+- Automation: `scratch::tests` and `rpc::scratch_cleanup_tests` use real
+  filesystem/DB wiring with only the slow/failing I/O boundary controlled;
+  packaged Host smoke uses isolated data and no provider network requests.
+
 ### Task opening and tool-continuation cadence
 
 - In Safe and Fast profiles, including a custom persona, inspect the initial
