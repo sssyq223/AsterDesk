@@ -201,6 +201,7 @@ import {
   alignRetainedReasoningIdentity,
   type ReasoningReplayIdentity,
 } from "./reasoning-replay.js";
+import { canRestoreLegacyHostedSearch, captureAssistantProviderReplay, restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
 import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
@@ -8304,6 +8305,7 @@ export class DesktopAgentRuntime {
               ? { error: classifiedError, isError: true }
               : {}),
             ...(hostedSearch ? { hostedSearch } : {}),
+            providerReplay: captureAssistantProviderReplay(event.message, { content: nextText, thinking: nextThinking }),
           };
           this.emit({ type: "message_end", message: this.currentAssistant });
           this.activeProviderRetryAttempt = 0;
@@ -9436,6 +9438,7 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
           | undefined
       )?.requiresReasoningContentOnAssistantMessages === true;
     const entries: MessageEntry[] = [];
+    const replayRows = new Map<AssistantMessage, UiMessage>();
     const append = (id: string, message: AgentMessage): MessageEntry => {
       const entry: MessageEntry = {
         type: "message",
@@ -9499,7 +9502,8 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
               : {}),
           });
         }
-        const replay = m.hostedSearch?.replay;
+        const replay = canRestoreLegacyHostedSearch(m, { providerId: provider.id, api, model: provider.modelId })
+          ? m.hostedSearch?.replay : undefined;
         if (Array.isArray(replay)) {
           for (const block of replay) {
             if (!block || typeof block !== "object" || block.type !== "hostedSearch") {
@@ -9545,6 +9549,7 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
         };
         append(m.id, assistant);
         toolCarrier = assistant;
+        replayRows.set(assistant, m);
       } else if (m.role === "tool") {
         if (!m.toolCallId || !m.toolName) continue;
         if (!toolCarrier && interruptedToolCarrier) {
@@ -9586,6 +9591,13 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
           ),
         );
       }
+    }
+    // Join durable tool rows first; signatures/order are valid only for the exact batch.
+    for (const [assistant, row] of replayRows) {
+      const restored = restoreAssistantProviderReplay(row, {
+        providerId: provider.id, api, model: provider.modelId,
+      }, assistant.content.filter((block) => block.type === "toolCall"));
+      if (restored) assistant.content = restored;
     }
     return entries.filter(
       (entry) =>

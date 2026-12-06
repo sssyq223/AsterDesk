@@ -1,0 +1,197 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Agent } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
+import { hostedSearchFromMessage, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { DesktopAgentRuntime } from "./runtime.js";
+import { usageToPi } from "./agent-messages.js";
+import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { captureAssistantProviderReplay } from "./assistant-provider-replay.js";
+import { chainRowsToMessages } from "./delegation-history.js";
+import { buildProviderModel } from "./provider-binding.js";
+
+const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "parent",
+  baseUrl: "https://fixture.invalid/v1", apiKey: "fixture", supportsReasoning: true,
+  supportedThinkingLevels: ["off"], apiStyle: "openai-chat" };
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const dispose of cleanups.splice(0)) await dispose(); vi.restoreAllMocks(); });
+function fixture(history: UiMessage[] = [], child = false, binding = provider) {
+  const rows = new Map(history.map((row) => [row.id, structuredClone(row)]));
+  const runtime = new DesktopAgentRuntime({
+    sessionId: "replay", mode: "agent", provider: binding, thinkingLevel: "off", history,
+    commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+    ...(child ? { subagents: [{ name: "explorer", description: "Explore", tools: ["Read"], prompt: "Explore", source: "builtin" as const,
+      model: { providerId: "fixture", modelId: "child" } }], subagentProviders: { "fixture/child": { ...provider, modelId: "child" } } } : {}),
+    host: { call: async <T = unknown>(method: string, params?: unknown): Promise<T> => {
+      if (method === "session.appendMessage") {
+        const row = (params as { message: UiMessage }).message;
+        rows.set(row.id, structuredClone(row));
+      }
+      return (method === "tools.execute" ? { ok: true, content: "fixture tool result" } : undefined) as T;
+    }, onNotification: () => () => {} },
+    onEvent: ({ event, parentToolCallId, agentName }: AgentEventEnvelope) => {
+      if (event.type === "message_end") rows.set(event.message.id, structuredClone({ ...event.message, parentToolCallId, agentName }));
+      if (event.type === "tool_start") rows.set(event.toolCallId, { id: event.toolCallId, role: "tool", content: "", createdAt: new Date(1).toISOString(),
+        toolCallId: event.toolCallId, toolName: event.toolName, toolArgs: event.args, parentToolCallId, agentName });
+      if (event.type === "tool_end") {
+        const row = rows.get(event.toolCallId);
+        if (row) rows.set(row.id, { ...row, toolResult: event.result, toolStatus: event.isError ? "error" : "success" });
+      }
+    },
+  });
+  cleanups.push(() => runtime.dispose());
+  return { runtime, rows, agent: (runtime as unknown as { agent: Agent }).agent };
+}
+function drive(agent: Agent, next: (context: Parameters<NonNullable<Agent["streamFunction"]>>[1], turn: number) => AssistantMessage["content"]) {
+  let turn = 0;
+  agent.streamFunction = (model, context) => {
+    const content = next(context, ++turn);
+    const message: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
+      content, timestamp: 1, usage: usageToPi(undefined), stopReason: content.some((block) => block.type === "toolCall") ? "toolUse" : "stop" };
+    const stream = createAssistantMessageEventStream();
+    queueMicrotask(() => { stream.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : "stop", message }); stream.end(); });
+    return stream;
+  };
+}
+
+describe("provider replay public runtime lifecycle", () => {
+  it.each(["matching", "provider", "model", "api", "row-provider", "row-model", "known-legacy", "legacy-provider", "legacy-model", "unknown-legacy"])(
+    "gates hosted search against recorded identity on main restore: %s", async (scenario) => {
+      const binding: RuntimeProviderConfig = { ...provider, apiStyle: "anthropic_messages" };
+      const blocks = [
+        { type: "thinking", thinking: "plan", thinkingSignature: "genuine" },
+        { type: "hostedSearch", phase: "server_tool_use", blockId: "search", name: "web_search", input: { query: "query" } },
+        { type: "hostedSearch", phase: "web_search_tool_result", blockId: "search", isError: false,
+          wire: { type: "web_search_tool_result", tool_use_id: "search", content: [] } },
+        { type: "text", text: "answer" },
+      ] as unknown as AssistantMessage["content"];
+      const source: AssistantMessage = { role: "assistant", content: blocks, provider: binding.id, model: binding.modelId,
+        api: "anthropic-messages", stopReason: "stop", timestamp: 1, usage: usageToPi(undefined) };
+      const row: UiMessage = { id: "assistant", role: "assistant", content: "answer", thinking: "plan", status: "complete",
+        createdAt: new Date(1).toISOString(), hostedSearch: hostedSearchFromMessage(source), providerReplay: captureAssistantProviderReplay(source) };
+      let current = binding;
+      if (scenario === "provider") current = { ...binding, id: "other" };
+      if (scenario === "model") current = { ...binding, modelId: "other" };
+      if (scenario === "api") current = { ...binding, apiStyle: "responses" };
+      if (scenario === "row-provider") row.providerId = "other";
+      if (scenario === "row-model") row.modelId = "other";
+      if (scenario.startsWith("legacy-") || scenario.endsWith("-legacy")) {
+        delete row.providerReplay;
+        if (scenario !== "unknown-legacy") { row.providerId = binding.id; row.modelId = binding.modelId; }
+        if (scenario === "legacy-provider") current = { ...binding, id: "other" };
+        if (scenario === "legacy-model") current = { ...binding, modelId: "other" };
+      }
+      const f = fixture([row], false, current);
+      let restored: AssistantMessage["content"] | undefined;
+      drive(f.agent, (context) => {
+        restored = context.messages.find((entry) => entry.role === "assistant")?.content;
+        return [{ type: "text", text: "continued" }];
+      });
+      await f.runtime.prompt("Continue", undefined, "search-turn");
+      await f.runtime.waitForSettlement();
+      expect(restored).toContainEqual({ type: "text", text: "answer" });
+      if (scenario === "matching") expect(restored).toEqual(blocks);
+      else expect(JSON.stringify(restored).includes('"type":"hostedSearch"'))
+        .toBe(scenario === "unknown-legacy" || scenario === "known-legacy");
+    });
+  it("saves and reloads signed ordered blocks with the matching tool rows before the next prompt", async () => {
+    const blocks: AssistantMessage["content"] = [
+      { type: "thinking", thinking: "plan", thinkingSignature: "genuine" },
+      { type: "text", text: "before", textSignature: "text-id" },
+      { type: "toolCall", id: "task-list", name: "TaskList", arguments: {}, thoughtSignature: "call-sig" },
+      { type: "thinking", thinking: "", redacted: true, thinkingSignature: "encrypted" },
+      { type: "text", text: "after" },
+    ];
+    const first = fixture();
+    drive(first.agent, (_context, turn) => turn === 1 ? blocks : [{ type: "text", text: "done" }]);
+    await first.runtime.prompt("Work", undefined, "turn-1");
+    await first.runtime.waitForSettlement();
+    const saved = JSON.parse(JSON.stringify([...first.rows.values()])) as UiMessage[];
+    expect(saved.find((row) => row.providerReplay)?.providerReplay?.content).toEqual(blocks);
+    const second = fixture(saved);
+    let observed = false;
+    drive(second.agent, (context) => {
+      const restored = context.messages.find((message) => message.role === "assistant" && message.content.some((block) => block.type === "toolCall"));
+      expect(restored?.content).toEqual(blocks);
+      observed = true;
+      return [{ type: "text", text: "continued" }];
+    });
+    await second.runtime.prompt("Continue", undefined, "turn-2");
+    await second.runtime.waitForSettlement();
+    expect(observed).toBe(true);
+  });
+
+  it.each(["provider", "model", "api", "display", "malformed", "duplicate-tool"])("falls back safely for %s metadata on main restore", async (reason) => {
+    const call = { type: "toolCall" as const, id: "call", name: "TaskList", arguments: {}, thoughtSignature: "genuine-call" };
+    const content: AssistantMessage["content"] = [{ type: "text", text: "answer", textSignature: "genuine-text" }, call];
+    const replay = captureAssistantProviderReplay({ role: "assistant", content, provider: provider.id, model: provider.modelId,
+      api: "openai-completions", stopReason: "toolUse", timestamp: 1, usage: usageToPi(undefined) });
+    const row: UiMessage = { id: "assistant", role: "assistant", content: "answer", status: "complete", createdAt: new Date(1).toISOString(), providerReplay: replay };
+    const tool: UiMessage = { id: "tool", role: "tool", content: "", createdAt: new Date(2).toISOString(), toolCallId: "call", toolName: "TaskList", toolArgs: {}, toolResult: "done", toolStatus: "success" };
+    let binding = provider;
+    if (reason === "provider") binding = { ...provider, id: "other" };
+    if (reason === "model") binding = { ...provider, modelId: "other" };
+    if (reason === "api") binding = { ...provider, apiStyle: "responses" };
+    if (reason === "display") row.content = "edited answer";
+    if (reason === "malformed") row.providerReplay = { ...replay, version: 2 } as unknown as UiMessage["providerReplay"];
+    const history = [row, tool, ...(reason === "duplicate-tool" ? [{ ...tool, id: "duplicate" }] : [])];
+    const f = fixture(history, false, binding);
+    let observed = false;
+    drive(f.agent, (context) => {
+      const assistant = context.messages.find((message) => message.role === "assistant");
+      expect(assistant?.content).toContainEqual({ type: "text", text: row.content });
+      expect(JSON.stringify(context.messages)).not.toContain("genuine-");
+      observed = true;
+      return [{ type: "text", text: "continued" }];
+    });
+    await f.runtime.prompt("Continue", undefined, "fallback-turn");
+    await f.runtime.waitForSettlement();
+    expect(observed).toBe(true);
+  });
+
+  it("joins child tool rows before restoring signed order and rejects stale child arguments", () => {
+    const content: AssistantMessage["content"] = [{ type: "text", text: "before", textSignature: "text-id" },
+      { type: "toolCall", id: "read", name: "Read", arguments: { path: "file" }, thoughtSignature: "call-id" },
+      { type: "thinking", thinking: "after", thinkingSignature: "reasoning_content" }];
+    const row: UiMessage = { id: "child", role: "assistant", content: "before", thinking: "after", status: "complete",
+      parentToolCallId: "task", agentName: "explorer", createdAt: new Date(1).toISOString(),
+      providerReplay: captureAssistantProviderReplay({ role: "assistant", content, provider: provider.id, model: provider.modelId,
+        api: "openai-completions", stopReason: "toolUse", timestamp: 1, usage: usageToPi(undefined) }) };
+    const tool: UiMessage = { id: "tool", role: "tool", content: "", createdAt: new Date(2).toISOString(),
+      parentToolCallId: "task", agentName: "explorer", toolCallId: "read", toolName: "Read", toolArgs: { path: "file" }, toolResult: "result" };
+    const messages = chainRowsToMessages([row, tool], provider, buildProviderModel(provider));
+    expect(messages[0]?.content).toEqual(content);
+    const fallback = chainRowsToMessages([row, { ...tool, toolArgs: { path: "changed" } }], provider, buildProviderModel(provider));
+    expect(JSON.stringify(fallback)).not.toContain("text-id");
+    expect(JSON.stringify(fallback)).not.toContain("call-id");
+  });
+
+  it("captures a real child response and restores its signature on explicit Task resume after restart", async () => {
+    const requests: Array<{ messages: Array<{ role: string; reasoning_content?: string }> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      const delta = { role: "assistant", reasoning_content: "child thinking", content: "child answer" };
+      const chunks = [{ choices: [{ index: 0, delta, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }];
+      return new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } });
+    });
+    const first = fixture([], true);
+    drive(first.agent, (_context, turn) => turn === 1 ? [{ type: "toolCall", id: "task", name: "Task", arguments: {
+      agent: "explorer", task: "Explore once" } }] : [{ type: "text", text: "parent done" }]);
+    await first.runtime.prompt("Delegate", undefined, "turn-1");
+    await first.runtime.waitForSettlement();
+    const saved = JSON.parse(JSON.stringify([...first.rows.values()])) as UiMessage[];
+    const child = saved.find((row) => row.parentToolCallId === "task" && row.role === "assistant");
+    expect(child, JSON.stringify({ saved, requests })).toBeDefined();
+    expect(child?.providerReplay?.content).toContainEqual({ type: "thinking", thinking: "child thinking", thinkingSignature: "reasoning_content" });
+    const receipt = saved.find((row) => row.toolCallId === "task");
+    const delegationId = (receipt?.toolResult as { details: { delegationId: string } }).details.delegationId;
+    const second = fixture(saved, true);
+    drive(second.agent, (_context, turn) => turn === 1 ? [{ type: "toolCall", id: "resume", name: "Task", arguments: {
+      agent: "explorer", task: "Continue", resume: delegationId } }] : [{ type: "text", text: "done again" }]);
+    await second.runtime.prompt("Resume", undefined, "turn-2");
+    await second.runtime.waitForSettlement();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages).toContainEqual(expect.objectContaining({ role: "assistant", reasoning_content: "child thinking" }));
+  });
+});

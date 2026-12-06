@@ -38,6 +38,7 @@ import {
   type UiMessage,
 } from "@asterdesk/shared";
 import { isRecord, timestampMs, usageToPi } from "./agent-messages.js";
+import { restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
 import {
   apiBindingForProviderModel,
   type RuntimeProviderConfig,
@@ -233,6 +234,7 @@ export function chainRowsToMessages(
     )?.requiresReasoningContentOnAssistantMessages === true;
 
   const messages: Message[] = [];
+  const replayRows = new Map<AssistantMessage, UiMessage>();
   let toolCarrier: AssistantMessage | undefined;
 
   for (const row of rows) {
@@ -278,6 +280,7 @@ export function chainRowsToMessages(
       messages.push(assistant);
       record?.(assistant, row);
       toolCarrier = assistant;
+      replayRows.set(assistant, row);
     } else if (row.role === "tool") {
       if (!row.toolCallId || !row.toolName) continue;
       if (!toolCarrier) {
@@ -305,6 +308,12 @@ export function chainRowsToMessages(
       messages.push(result);
       record?.(result, row);
     }
+  }
+  for (const [assistant, row] of replayRows) {
+    const restored = restoreAssistantProviderReplay(row, {
+      providerId: provider.id, api, model: provider.modelId,
+    }, assistant.content.filter((block) => block.type === "toolCall"));
+    if (restored) assistant.content = restored;
   }
 
   // A call-only turn with no text is a legitimate carrier; an assistant that

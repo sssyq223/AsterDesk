@@ -125,6 +125,24 @@ that is neither a recognized default nor the deterministic first-prompt
 fallback, which protects manual and already-summarized titles after restart.
 No host RPC or storage schema change is required.
 
+### 4.2 Provider-native assistant replay (UP-13)
+
+Assistant transcript rows may carry versioned `providerReplay` metadata in
+addition to their ordinary display text and reasoning. The runtime captures
+provider-native content blocks, order and replay signatures; the Host preserves
+that metadata in an additive canonical transcript block. Existing records without
+it remain readable, with no database migration or transcript schema bump.
+
+Main-session reconstruction and explicit Task resume share the same validation
+and replay rules. Replay requires a matching provider, API and model identity,
+valid bounded metadata, and agreement with the durable assistant and tool rows.
+Invalid, stale or incompatible metadata falls back to the existing history
+projection; signatures are never invented or copied across models. Tool calls
+must not be duplicated or re-executed merely because a session was restored.
+Provider-specific metadata is not display content and must not replace the
+canonical text, tool results or raw history. Compaction policies, retained-tail
+selection, cancellation and child ownership remain unchanged.
+
 ## 5. Prompt flow
 
 1. load the durable session and reject a missing session

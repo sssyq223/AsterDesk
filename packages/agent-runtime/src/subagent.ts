@@ -55,6 +55,7 @@ import {
   nowIso,
   usageFromPi,
 } from "./agent-messages.js";
+import { captureAssistantProviderReplay } from "./assistant-provider-replay.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { clampThinkingLevel } from "./thinking-level.js";
 import { subagentModelBinding, type SubagentProviderRetryState } from "./subagent-model-binding.js";
@@ -731,6 +732,7 @@ export class SubagentRun {
           ...(messageUsage ? { usage: messageUsage } : {}),
           ...(failed ? { isError: true } : {}),
         };
+        row.providerReplay = captureAssistantProviderReplay(message, row);
         this.currentAssistant = undefined;
         this.emit({ type: "message_end", message: row });
         break;

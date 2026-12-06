@@ -1,5 +1,22 @@
 # 04. E2E Test Plan
 
+### E2E-PROVIDER-original-replay (UP-13)
+
+- Use isolated Host data, runtime processes and a loopback provider fixture; never
+  use the running user application or paid provider credentials.
+- Produce ordered assistant text, reasoning and tool calls carrying genuine
+  fixture signatures. Persist through the real Host, stop both processes, reopen
+  the session and continue. Inspect the outgoing provider request for unchanged
+  block order, signatures and exactly one matching call/result pair.
+- Repeat through an explicit Task resume after restart. Child rows stay outside
+  parent model history; only its Task result enters the parent context.
+- Exercise legacy rows, malformed or mismatched metadata, provider/API/model
+  changes and durable tool-row disagreement. Fallback remains usable without
+  forged signatures, duplicate tool calls or repeated tool execution.
+- Verify canonical reads retain metadata while bounded display projection does
+  not depend on opaque signatures. Existing compaction and cancellation behavior
+  is covered by the affected runtime regressions, not changed by this feature.
+
 ### E2E-SUBAGENT-shared-context-compaction (UP-12 / UP-15)
 
 - Use fixture-owned providers, Host data and processes, never a live user profile.

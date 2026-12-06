@@ -56,6 +56,32 @@ even if an older client sent Allow session. Full access skips approval for this
 and later scripts. The approval card explains this scope. Path and ignore checks
 still apply. The transcript expands to show source, output and per-read metadata.
 
+## Assistant provider replay
+
+Finished assistant rows may carry versioned `providerReplay` metadata with the
+source provider/API/model and original text, thinking, hosted-search and tool-call
+block order. Real text/thinking/tool signatures, redacted reasoning and Responses
+namespaces are retained; ordinary unsigned text rows do not gain metadata.
+Capture is bounded to 8 MiB of JSON per row (the canonical replay limit), 32
+nesting levels and 16,384 nodes. Streaming scratch fields are discarded before
+traversal and sizing, never converted into visible content or read through getters.
+Responses and Codex Responses thinking signatures must contain a JSON reasoning
+object; their original strings, including encrypted content, are retained. Text
+signatures keep the adapter's versioned/legacy ID format; other APIs remain opaque.
+
+Main-session restoration and explicit Task resume join tool rows before applying
+replay. The source identity, exact display text/thinking and complete unique set
+of tool IDs/names/arguments must still match. Malformed or stale metadata falls
+back atomically to the existing transcript conversion, without injecting calls or
+copying signatures between models. Legacy hosted-search fallback checks every
+recorded provider/model identity and any API declared in provider replay; genuinely
+unknown legacy identities remain compatible. The legacy DeepSeek fallback remains
+available; compaction strategy is unchanged.
+
+Offline regression coverage: `src/assistant-provider-replay.test.ts` validates the
+bounded codec and `src/provider-replay-runtime.test.ts` exercises save/reload,
+provider/model fallback, child tool alignment and a real explicit Task resume.
+
 ## Validation
 
 ```sh
