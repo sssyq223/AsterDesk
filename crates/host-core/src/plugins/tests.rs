@@ -2755,3 +2755,50 @@ fn plugin_ui_meta_parses_the_floating_widget_placement() {
     assert!(panel.always_on_top.is_none());
     assert!(panel.resizable.is_none());
 }
+
+#[test]
+fn plugin_custom_settings_view_validation_and_wire_metadata() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("settings");
+    let mut manifest = json!({
+        "schemaVersion": 1, "id": "demo.settings", "name": "Settings",
+        "version": "1.0.0", "main": "main.js", "permissions": ["ui.view"],
+        "ui": { "settingsView": "settings" },
+        "contributes": { "views": [{ "id": "settings", "title": "Settings", "entry": "settings.html" }] }
+    });
+    write_plugin(
+        &root,
+        manifest.clone(),
+        &[("settings.html", "<html></html>")],
+    );
+    let admitted = PluginManager::read_manifest(&root).unwrap();
+    assert_eq!(
+        serde_json::to_value(admitted.ui).unwrap()["settingsView"],
+        "settings"
+    );
+    manifest["ui"]["settingsView"] = json!("missing");
+    write_plugin(
+        &root,
+        manifest.clone(),
+        &[("settings.html", "<html></html>")],
+    );
+    assert!(read_manifest_err(&root).contains("must reference a contributed view"));
+    manifest["ui"]["settingsView"] = json!("settings");
+    manifest["permissions"] = json!([]);
+    write_plugin(
+        &root,
+        manifest.clone(),
+        &[("settings.html", "<html></html>")],
+    );
+    assert!(PluginManager::read_manifest(&root).is_err());
+    manifest["permissions"] = json!(["ui.view"]);
+    manifest["ui"] = json!({});
+    write_plugin(&root, manifest, &[("settings.html", "<html></html>")]);
+    let legacy = PluginManager::read_manifest(&root).unwrap();
+    assert!(
+        serde_json::to_value(legacy.ui)
+            .unwrap()
+            .get("settingsView")
+            .is_none()
+    );
+}

@@ -75,6 +75,8 @@ export type PluginMarketplaceMeta = {
 
 export type PluginUiMeta = {
   panel?: string;
+  /** Optional contributed view used by the plugin Settings action. */
+  settingsView?: string;
   width?: number;
   height?: number;
   title?: string | PluginLocalizedString;

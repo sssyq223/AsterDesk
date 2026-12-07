@@ -101,7 +101,7 @@ test("plugin panel close does not read destroyed webContents", () => {
   );
   const closedHandler = hostSource.slice(
     hostSource.indexOf('win.on("closed"'),
-    hostSource.indexOf("this.windows.set(request.pluginId, win);"),
+    hostSource.indexOf("this.windows.set(key, win);"),
   );
   assert.doesNotMatch(closedHandler, /win\.webContents/);
 });

@@ -356,6 +356,7 @@ Each ADR includes:
 | collaboration-live-retry-visibility | [Coarse live retry visibility for collaboration](collaboration-live-retry-visibility.md) | Accepted for implementation; packaged acceptance pending |
 | collaboration-restart-interruption-notifications | [Durable collaboration restart interruption notifications](collaboration-restart-interruption-notifications.md) | Accepted |
 | cross-session-steering | [Authenticated cross-session steering](cross-session-steering.md) | Accepted for implementation (2026-10-30) |
+| plugin-custom-settings-window | [Optional plugin custom Settings window](plugin-custom-settings-window.md) | Accepted for implementation; packaged acceptance pending |
 | generic-choice-cards | [Generic choice cards through asktool](generic-choice-cards.md) | Accepted for implementation (2026-10-31) |
 | interruptible-tool-waits | [Interruptible foreground command and delegation waits](interruptible-tool-waits.md) | Accepted (2026-11-12) |
 | managed-background-process-tool | [Managed background process tool](managed-background-process-tool.md) | Accepted (2026-11-11) |

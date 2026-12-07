@@ -192,6 +192,7 @@ export type RegisteredPluginTheme = {
 };
 
 export type PluginPanelRequest = {
+  surface?: "settings";
   pluginId: string;
   title: string;
   width: number;
@@ -325,7 +326,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   writeClipboard: (text: string) => Promise<void>;
   readClipboardHistory: () => Promise<ClipboardHistoryEntry[]>;
   openPanel: (request: PluginPanelRequest) => Promise<void>;
-  closePanel: (pluginId: string) => Promise<void>;
+  closePanel: (pluginId: string, surface?: "panel" | "settings") => Promise<void>;
   fetch?: (input: {
     url: string;
     method?: string;
@@ -474,6 +475,7 @@ const HOST_API_ALLOWLIST = new Set([
   "plugin.setSettings",
   "plugin.getDataPath",
   "ui.openPanel",
+  "ui.openSettings",
   "ui.closePanel",
   "ui.showToast",
   "ui.notify",
@@ -1537,6 +1539,34 @@ export class PluginRuntime {
     return this.loaded.get(pluginId);
   }
 
+  /** Open only this plugin's declared settings view, in a separate isolated window. */
+  async openSettings(pluginId: string): Promise<{ opened: boolean }> {
+    const loaded = this.loaded.get(pluginId);
+    if (!loaded || loaded.disposing) throw apiError("NOT_FOUND", "plugin not loaded");
+    const id = loaded.manifest.ui?.settingsView;
+    if (id === undefined) return { opened: false };
+    this.assertPermission(loaded, "ui.view");
+    const view = loaded.manifest.contributes?.views?.find(view => view.id === id);
+    if (!view) throw apiError("NOT_FOUND", "plugin settings view is not declared");
+    const htmlPath = resolveInsidePlugin(loaded.path, view.entry);
+    if (!htmlPath || !existsSync(htmlPath) || !statSync(htmlPath).isFile()) {
+      throw apiError("NOT_FOUND", "plugin settings entry is missing or outside the plugin");
+    }
+    const realRoot = realpathSync(loaded.path);
+    if (!resolveInsidePlugin(realRoot, relative(realRoot, realpathSync(htmlPath)))) {
+      throw apiError("PERMISSION_DENIED", "plugin settings entry resolves outside the plugin");
+    }
+    await this.services.openPanel({
+      pluginId, surface: "settings", shape: "panel", resizable: true,
+      title: resolvePluginLocalizedString(view.title, this.services.getLocale?.(), loaded.manifest.name),
+      width: 900, height: 720, htmlPath,
+      netDomains: this.netDomains(loaded),
+      allowMicrophone: loaded.permissions.has("ui.microphone"),
+    });
+    this.services.audit?.({ pluginId, api: "ui.openSettings", ok: true, ts: Date.now() });
+    return { opened: true };
+  }
+
   /**
    * Read a persisted declared variable without exposing the plugin's private
    * settings record. Host-rendered scenic destinations use this only after
@@ -2072,6 +2102,8 @@ export class PluginRuntime {
           title: String(payload?.title ?? "Plugin"),
           body: payload?.body ? String(payload.body) : undefined,
         });
+      case "ui.openSettings":
+        return api.ui.openSettings();
       case "ui.closePanel":
         await api.ui.closePanel();
         return { ok: true };
@@ -4908,8 +4940,9 @@ export class PluginRuntime {
             ts: Date.now(),
           });
         },
+        openSettings: async () => this.openSettings(pluginId),
         closePanel: async () => {
-          await this.services.closePanel(pluginId);
+          await this.services.closePanel(pluginId, "panel");
         },
         showToast: async (message: string, level?: "info" | "warn" | "error") => {
           this.services.showToast(message, level);

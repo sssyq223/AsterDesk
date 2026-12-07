@@ -27,6 +27,13 @@ PluginManager
 
 ## 3. UI IPC (additions)
 
+`asterdesk/plugin/openSettings(pluginId)` returns `{ opened: boolean }`. The
+main-window entry checks current project activation, then the runtime opens only
+the loaded plugin's declared `ui.settingsView` after grant, entry and real-path
+checks. No declaration returns false; failures reject for an observable renderer
+fallback to generated fields. PanelHost tracks settings independently from the
+ordinary panel and destroys both on lifecycle cleanup.
+
 ### plugin domain
 - `plugin/list`
 - `plugin/detail`

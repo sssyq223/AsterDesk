@@ -177,6 +177,31 @@ impl PluginManager {
             }
         }
         validate_contributions(path, &manifest)?;
+        if let Some(id) = manifest
+            .ui
+            .as_ref()
+            .and_then(|ui| ui.settings_view.as_ref())
+        {
+            let views = manifest
+                .contributes
+                .as_ref()
+                .and_then(|value| value.get("views"))
+                .and_then(Value::as_array);
+            if !views.is_some_and(|views| {
+                views
+                    .iter()
+                    .any(|view| view.get("id").and_then(Value::as_str) == Some(id.as_str()))
+            }) {
+                bail!("PLUGIN_INVALID: ui.settingsView must reference a contributed view");
+            }
+            if !manifest
+                .permissions
+                .iter()
+                .any(|permission| permission == "ui.view")
+            {
+                bail!("PLUGIN_INVALID: ui.settingsView requires ui.view");
+            }
+        }
         Ok(manifest)
     }
 }

@@ -19,6 +19,8 @@ import {
 } from "../shared/plugin-panel-chrome";
 
 export type PluginPanelOpenRequest = {
+  /** Settings has its own window, independent of the plugin chat/widget panel. */
+  surface?: "settings";
   pluginId: string;
   title: string;
   locale: string;
@@ -164,6 +166,7 @@ export function pluginSessionPartition(pluginId: string): string {
  */
 export class PluginPanelHost {
   private windows = new Map<string, BrowserWindow>();
+  private windowOwners = new Map<number, string>();
   private bridge: BridgeHandler;
   private onBlockedRequest?: PluginPanelBlockedRequest;
   private handlerReady = false;
@@ -278,8 +281,8 @@ export class PluginPanelHost {
   }
 
   private pluginIdForSender(senderId: number): string | null {
-    for (const [pluginId, win] of this.windows) {
-      if (!win.isDestroyed() && win.webContents.id === senderId) return pluginId;
+    for (const win of this.windows.values()) {
+      if (!win.isDestroyed() && win.webContents.id === senderId) return this.windowOwners.get(senderId) ?? null;
     }
     for (const resolve of this.senderResolvers) {
       const pluginId = resolve(senderId);
@@ -410,10 +413,12 @@ export class PluginPanelHost {
   }
 
   async open(request: PluginPanelOpenRequest): Promise<void> {
-    const existing = this.windows.get(request.pluginId);
+    const key = request.surface === "settings" ? `${request.pluginId}/settings` : request.pluginId;
+    const existing = this.windows.get(key);
     if (existing && !existing.isDestroyed()) {
       this.applyEgressPolicy(existing.webContents.session, request);
       await ensureOsMicrophone(request.allowMicrophone);
+      if (existing.isDestroyed() || this.windows.get(key) !== existing) throw new Error("plugin window closed while opening");
       if (existing.isMinimized()) existing.restore();
       existing.show();
       existing.focus();
@@ -496,28 +501,37 @@ export class PluginPanelHost {
     win.on("closed", () => {
       this.pendingDrops.delete(webContentsId);
       this.widgetLocales.delete(webContentsId);
-      this.windows.delete(request.pluginId);
+      this.windowOwners.delete(webContentsId);
+      if (this.windows.get(key) === win) this.windows.delete(key);
     });
 
-    this.windows.set(request.pluginId, win);
-    await win.loadURL(pathToFileURL(request.htmlPath).toString());
-    win.show();
+    this.windows.set(key, win);
+    this.windowOwners.set(webContentsId, request.pluginId);
+    try {
+      await win.loadURL(pathToFileURL(request.htmlPath).toString());
+      if (win.isDestroyed() || this.windows.get(key) !== win) throw new Error("plugin window closed while loading");
+      win.show();
+    } catch (error) {
+      if (!win.isDestroyed()) win.destroy();
+      throw error;
+    }
   }
 
-  async close(pluginId: string): Promise<void> {
-    const win = this.windows.get(pluginId);
-    if (!win || win.isDestroyed()) {
-      this.windows.delete(pluginId);
-      return;
+  async close(pluginId: string, surface?: "panel" | "settings"): Promise<void> {
+    const keys = surface === "panel" ? [pluginId] : surface === "settings" ? [`${pluginId}/settings`] : [pluginId, `${pluginId}/settings`];
+    for (const key of keys) {
+      const win = this.windows.get(key);
+      // Host lifecycle cleanup must not be vetoed by plugin beforeunload code.
+      if (win && !win.isDestroyed()) win.destroy();
+      if (this.windows.get(key) === win) this.windows.delete(key);
     }
-    win.close();
-    this.windows.delete(pluginId);
   }
 
   async closeAll(): Promise<void> {
-    for (const pluginId of [...this.windows.keys()]) {
-      await this.close(pluginId);
+    for (const win of [...this.windows.values()]) {
+      if (!win.isDestroyed()) win.destroy();
     }
+    this.windows.clear();
   }
 
   /**

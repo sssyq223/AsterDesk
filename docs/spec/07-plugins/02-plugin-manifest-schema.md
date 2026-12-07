@@ -109,6 +109,7 @@ New installations and development-folder registrations always use strict admissi
 ```ts
 type PluginUiConfig = {
  panel?: string; // html entry
+ settingsView?: string; // optional contributes.views[].id; requires ui.view
  width?: number;
  height?: number;
  resizable?: boolean;
@@ -118,6 +119,16 @@ type PluginUiConfig = {
  }; // localized native panel identity; both locales are required for an object
 };
 ```
+
+`ui.settingsView` opts into a custom Settings window. It must reference a valid
+declared view with a bundled HTML entry. Host admission and SDK validation reject
+unknown references and missing `ui.view` permission. Existing manifests continue
+to use generated settings without migration. The Settings action reuses the
+plugin's isolated panel bridge and network policy, but owns a separate resizable
+900 x 720 window rather than replacing the panel/widget or a work-panel view.
+Disabled plugins retain generated settings; inactive, ungranted, missing or
+escaped entries cannot launch a custom page. A launch error is shown and falls
+back to the generated form. Plugin unload/reload closes both detached surfaces.
 
 ### 3.1 Localized labels (`i18n`)
 

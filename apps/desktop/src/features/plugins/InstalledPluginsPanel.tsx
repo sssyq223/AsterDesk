@@ -289,7 +289,7 @@ export function InstalledPluginsPanel({
                           ? t("plugins.disableAutoUpdate")
                           : t("plugins.enableAutoUpdate")}
                       </button>
-                      {plugin.ui?.panel || plugin.settings?.length ? (
+                      {plugin.ui?.panel || plugin.ui?.settingsView || plugin.settings?.length ? (
                         <>
                           <div className="plugins-menu-sep" />
                           {plugin.ui?.panel ? (
@@ -304,13 +304,22 @@ export function InstalledPluginsPanel({
                               {t("plugins.openPanel")}
                             </button>
                           ) : null}
-                          {plugin.settings?.length ? (
+                          {plugin.ui?.settingsView || plugin.settings?.length ? (
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setRowMenu(null);
-                                setSettingsPlugin(plugin);
+                                if (!plugin.ui?.settingsView || !plugin.enabled) setSettingsPlugin(plugin);
+                                else void run(async () => {
+                                  try {
+                                    const result = await api.openPluginSettings(plugin.id);
+                                    if (!result.opened) setSettingsPlugin(plugin);
+                                  } catch (error) {
+                                    setSettingsPlugin(plugin);
+                                    throw error;
+                                  }
+                                });
                               }}
                             >
                               {t("plugins.openSettings")}

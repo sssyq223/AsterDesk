@@ -63,6 +63,11 @@ export function registerPluginUiIpc({
     return { ok: true };
   });
 
+  handle(IPC.invoke.pluginOpenSettings, async (id: string) => {
+    if (!pluginActiveInProject(id, currentWorkspacePath())) throw new Error("plugin is not active in this project");
+    return plugins.openSettings(String(id ?? ""));
+  });
+
   /**
    * Work panel views a plugin contributes (ADR 0104).
    *

@@ -245,6 +245,7 @@ function buildApi() {
     },
     ui: {
       openPanel: (options) => call("ui.openPanel", [options]),
+      openSettings: () => call("ui.openSettings"),
       closePanel: () => call("ui.closePanel"),
       showToast: (message, level) => call("ui.showToast", [message, level]),
       notify: (input) => call("ui.notify", [input]),

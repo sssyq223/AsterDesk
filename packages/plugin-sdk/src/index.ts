@@ -68,6 +68,8 @@ export type PluginManifest = {
   enabledByDefault?: boolean;
   ui?: {
     panel?: string;
+    /** Optional contributes.views id opened by the plugin Settings action. Requires ui.view. */
+    settingsView?: string;
     width?: number;
     height?: number;
     title?: PluginLocalizedString | string;
@@ -1014,6 +1016,8 @@ export type PluginHostApi = {
   };
   ui: {
     openPanel: (opts?: { title?: string }) => Promise<void>;
+    /** Open this plugin's optional isolated settings window. */
+    openSettings: () => Promise<{ opened: boolean }>;
     closePanel: () => Promise<void>;
     showToast: (message: string, level?: "info" | "warn" | "error") => Promise<void>;
     notify: (input: { title: string; body?: string }) => Promise<void>;
@@ -1351,6 +1355,7 @@ export function validateManifest(raw: unknown, options: {
     | {
         title?: unknown;
         panel?: unknown;
+        settingsView?: unknown;
         shape?: unknown;
         alwaysOnTop?: unknown;
         resizable?: unknown;
@@ -1369,6 +1374,15 @@ export function validateManifest(raw: unknown, options: {
       }
       const panelError = relativePathError(ui.panel, "manifest.ui.panel");
       if (panelError) return { ok: false, error: panelError };
+    }
+    if (ui.settingsView !== undefined) {
+      if (typeof ui.settingsView !== "string" || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(ui.settingsView)) {
+        return { ok: false, error: "manifest.ui.settingsView must be a valid view id" };
+      }
+      if (!(m.permissions ?? []).includes("ui.view")) return { ok: false, error: "manifest.ui.settingsView requires ui.view" };
+      if (!Array.isArray(m.contributes?.views) || !m.contributes.views.some(view => view?.id === ui.settingsView)) {
+        return { ok: false, error: "manifest.ui.settingsView must reference a contributed view" };
+      }
     }
     if (ui.shape !== undefined && ui.shape !== "panel" && ui.shape !== "widget") {
       return { ok: false, error: "manifest.ui.shape must be \"panel\" or \"widget\"" };

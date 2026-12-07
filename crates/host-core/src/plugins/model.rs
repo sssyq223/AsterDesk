@@ -232,6 +232,9 @@ pub struct PluginUpdateInfo {
 pub struct PluginUiMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub panel: Option<String>,
+    /// Optional contributed view opened as the custom plugin settings window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_view: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

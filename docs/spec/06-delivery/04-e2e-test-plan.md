@@ -17409,3 +17409,32 @@ and busy rejection retains the slash draft without another host request.
 - Slipwing 0.1.4: verify compact Chinese-default approval at 500x520 and a narrow
   viewport, explicit language persistence, and unchanged one-use input/final
   grants. The source import preserves the existing 0.1.4 behavior.
+
+
+## Optional custom plugin Settings window
+
+- From the installed plugin card menu, open Settings for a plugin declaring
+  `ui.settingsView`. Confirm a separate resizable settings window, leaving the
+  chat/widget intact. Repeat the action and preserve the settings draft in one
+  window; a custom-only plugin must also expose Settings.
+- Existing and disabled plugins use the original generated form. Edit, save and
+  reset an ordinary field; existing shortcut validation remains in that form.
+- A missing page, missing permission, inactive scope or escaped real path must
+  not launch code. Launch failure remains visible and opens the generated form;
+  an unavailable declaration returns `opened: false` and follows the same fallback.
+- Use the real preload bridge in settings and chat. Closing settings leaves chat
+  usable; `pi.ui.closePanel()` closes only chat. Plugin unload/reload/disable and
+  host shutdown destroy both windows, including pages with beforeunload handlers.
+  A failed load must destroy its temporary window and allow a clean reopen.
+- Keep work-panel and detached settings open together. Both share only the
+  plugin backend/settings; local drafts are independent and opening either must
+  not start an Agent turn or duplicate the plugin scheduler.
+- Automated coverage: `plugin-custom-settings.test.mjs` (real plugin process),
+  `plugin-settings-browser.test.mjs` (actual card/menu and generated form in
+  isolated Edge), `plugin-settings-window.test.mjs` (isolated Electron windows
+  and real preload), SDK settings-view tests, Host manifest/wire tests and
+  existing panel/work-panel/egress/lifecycle regression tests. Companion UI is
+  checked separately with a fake bridge, including narrow widths and failed saves.
+- These isolated checks use no real provider or user data. Packaged user-profile
+  acceptance and committed latest-main candidate/PR integration gates remain
+  separate delivery stages; source-worktree tests do not claim those gates.

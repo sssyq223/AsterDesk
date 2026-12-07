@@ -5,6 +5,9 @@
 - Default sidebar projects to folder rows with their conversations collapsed,
   while preserving saved disclosure choices and explicit import reveals.
 
+- Allow plugins to opt into an isolated custom Settings window while preserving
+  generated settings for existing plugins and failed custom-page launches.
+
 - Refresh paired LAN devices on connection changes and keep the device list
   compact, with pairing time immediately left of the rightmost Revoke action.
 

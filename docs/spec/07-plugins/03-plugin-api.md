@@ -25,6 +25,16 @@ arguments, receipts, execution status, or native `Task` topology classification.
 
 ## 1. Design principles
 
+`pi.ui.openSettings(): Promise<{ opened: boolean }>` opens or focuses only the
+caller's `ui.settingsView`, with the granted `ui.view` permission. It returns
+`opened: false` when no custom page is declared and rejects invalid/missing
+entries or an unloaded plugin. It shares the existing plugin bridge, private
+settings and network rules; it never chooses a different plugin or a host file.
+The host Settings action uses `asterdesk/plugin/openSettings` and additionally
+checks project activation. `pi.ui.closePanel()` closes only the ordinary
+panel/widget; the settings window has its own host window controls. Unloading a
+plugin closes both windows. Work-panel views remain separately owned.
+
 1. Small and stable
 2. Permission-driven
 3. Async-first

@@ -257,8 +257,8 @@ export function createPluginServices({
         theme: getPluginPanelTheme(),
       });
     },
-    closePanel: async (pluginId) => {
-      await pluginPanels.close(pluginId);
+    closePanel: async (pluginId, surface) => {
+      await pluginPanels.close(pluginId, surface);
     },
     // `net.fetch` is deliberately not overridden here: the runtime's own
     // implementation follows redirects by hand and re-checks the manifest
