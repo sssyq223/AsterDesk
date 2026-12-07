@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserExecutableCandidates, edgeExecutable } from "./fixtures/mobile-connection-browser.mjs";
+import { browserExecutableCandidates, edgeExecutable, startEdge } from "./fixtures/mobile-connection-browser.mjs";
 
 test("Linux browser discovery includes installed Chrome and Chromium locations", () => {
   const candidates = browserExecutableCandidates("linux", {});
@@ -30,6 +30,20 @@ test("explicit browser paths remain authoritative and missing paths fail clearly
     await writeFile(executable, "fixture");
     assert.equal(await edgeExecutable(executable), executable);
     await assert.rejects(edgeExecutable(join(directory, "missing")), /use --edge <browser-path>/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("browser launch failures include the executable and child diagnostics", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "asterdesk-browser-launch-"));
+  try {
+    // Node rejects browser flags, providing a real isolated startup failure.
+    await assert.rejects(startEdge(process.execPath, join(directory, "profile")), error => {
+      assert.ok(error.message.includes(process.execPath));
+      assert.match(error.message, /--headless/);
+      return true;
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

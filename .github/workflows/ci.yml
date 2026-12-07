@@ -53,6 +53,13 @@ jobs:
           ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
         run: node scripts/check-architecture.mjs
 
+      - name: Browser regression preflight
+        run: >-
+          node --import ./apps/desktop/test/helpers/test-env.mjs --test
+          apps/desktop/test/mobile-browser-executable.test.mjs
+          apps/desktop/test/remote-device-inventory.test.mjs
+          apps/desktop/test/remote-pairing-card-layout.test.mjs
+
       - name: Unit tests
         run: pnpm -r --if-present test
 

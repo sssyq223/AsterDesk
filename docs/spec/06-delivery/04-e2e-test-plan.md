@@ -12,6 +12,9 @@
   An explicit browser path is authoritative; an unavailable browser fails
   clearly instead of silently skipping coverage. Browser sandbox flags stay
   unchanged.
+- CI runs these browser regressions before the full unit suite. Startup failures
+  report the selected executable, exit signal/code and bounded child stderr so
+  runner image problems are diagnosed without waiting for unrelated tests.
 - Two records named iPhone / Safari remain independently visible. In Chinese
   and English, each row keeps only the name and role/expiry on the left and
   one pairing timestamp immediately left of Revoke, which stays at the far

@@ -81,8 +81,9 @@ export async function startEdge(executable, profile, { nonLocalhost = false } = 
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
     ...(nonLocalhost ? ['--host-resolver-rules=MAP asterdesk-lan.test 127.0.0.1'] : []),
     '--disable-extensions', '--disable-default-apps', '--no-proxy-server', 'about:blank',
-  ], { stdio: 'ignore', windowsHide: true });
-  let launchError;
+  ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  let launchError, launchDiagnostics = '';
+  child.stderr.on('data', chunk => { launchDiagnostics = (launchDiagnostics + chunk).slice(-4000); });
   child.on('error', error => { launchError = error; });
   let control;
   const stop = async () => {
@@ -104,14 +105,17 @@ export async function startEdge(executable, profile, { nonLocalhost = false } = 
   try {
     const port = await until(async () => {
       if (launchError) throw launchError;
-      if (child.exitCode !== null) throw new Error(`Edge exited: ${child.exitCode}`);
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Browser exited: ${child.signalCode ?? child.exitCode}`);
       try { return Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
       catch (error) { if (error.code === 'ENOENT') return false; throw error; }
     }, 'isolated Edge CDP port');
     const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
     control = await connectCdp(version.webSocketDebuggerUrl);
     return { control, port, stop };
-  } catch (error) { await stop(); throw error; }
+  } catch (error) {
+    await stop();
+    throw new Error(`Isolated browser ${executable}: ${error.message}${launchDiagnostics ? `\n${launchDiagnostics}` : ''}`, { cause: error });
+  }
 }
 
 // Read lexical globals through page eval; never assume they are window properties.
