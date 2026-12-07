@@ -58,6 +58,8 @@ export type RacpServerOptions = {
   now?: () => number;
   /** Deadline for `connection/initialize` after the socket opened (spec §12). */
   initializeTimeoutMs?: number;
+  /** Accepted/released device transports only; normal RPC frames do not notify. */
+  onDeviceConnectionChanged?: (deviceId: string, connected: boolean) => void;
 };
 
 type Subscription = { id: string; sessionId?: string };
@@ -236,6 +238,7 @@ export class RacpServer {
       subject: auth.principal.subject,
       kind: auth.kind,
     });
+    this.notifyDeviceConnectionChanged(connection, true);
     return connection;
   }
 
@@ -273,6 +276,17 @@ export class RacpServer {
     connection.terminals.clear();
     connection.close(1000, "closed");
     this.options.log("info", "racp connection released", { connectionId: connection.id });
+    this.notifyDeviceConnectionChanged(connection, false);
+  }
+
+  private notifyDeviceConnectionChanged(connection: RacpConnection, connected: boolean): void {
+    if (connection.auth.kind !== "device") return;
+    try {
+      this.options.onDeviceConnectionChanged?.(connection.auth.device.deviceId, connected);
+    } catch {
+      // An observer cannot change authentication, transport or cleanup semantics.
+      this.options.log("warn", "racp device connection observer failed");
+    }
   }
 
   private async handleFrame(connection: RacpConnection, frame: string): Promise<void> {

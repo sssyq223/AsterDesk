@@ -6,6 +6,9 @@ function section(start:string,end:string){return script.slice(script.indexOf(sta
 const parse = new Function('location', `${section('function pairingTokenFromInput(','async function pairFromToken(')};return pairingTokenFromInput;`)({ origin: 'http://192.168.1.2:5000' });
 it('offers short-code entry only for the LAN bootstrap',()=>{
  expect(html).toContain('输入桌面端显示的六位短码');
+ expect(html).toContain('placeholder="例如：我的 iPhone 12 Pro Max"');
+ expect(html).toContain('aria-describedby="deviceNameHelp"');
+ expect(html).toContain('iPhone 浏览器不提供具体机型');
  const relayHtml=mobileClientHtml({appVersion:'test',subprotocol:'racp.v1',mode:'relay'});
  expect(relayHtml).toContain('placeholder="粘贴完整的公网配对链接"');
  expect(relayHtml).not.toContain('六位短码');

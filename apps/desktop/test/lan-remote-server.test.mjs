@@ -224,7 +224,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     const timestampHelperStart = script.indexOf("function formatMessageTimestamp(value");
     const timestampHelperEnd = script.indexOf("\nfunction messageModelLabel", timestampHelperStart);
     const formattedTime = new Script(
-      `${script.slice(timestampHelperStart, timestampHelperEnd)};formatMessageTimestamp('2026-09-30T10:30:00',new Date('2026-09-30T12:00:00').getTime()).short`,
+      `${mobileSection(script, "const mobileTimestampFormats=", "const CLIENT_VERSION=")}${script.slice(timestampHelperStart, timestampHelperEnd)};formatMessageTimestamp('2026-09-30T10:30:00',new Date('2026-09-30T12:00:00').getTime()).short`,
     ).runInNewContext({ Date, Intl, Number, Math });
     assert.equal(formattedTime, "今天 10:30", "same-day mobile message times should stay compact");
     const modelNameStart = script.indexOf("function formatModelDisplayName(value)");

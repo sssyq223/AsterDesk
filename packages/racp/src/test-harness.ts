@@ -226,7 +226,7 @@ export type Harness = {
   connect(token: string, options?: Partial<ConstructorParameters<typeof RacpClient>[0]>): Promise<{ client: RacpClient; events: import("@asterdesk/shared").RacpEventEnvelope[]; link: () => MemoryLink }>;
 };
 
-export async function harness(options: { limits?: Partial<import("@asterdesk/shared").RacpLimits>; operations?: Partial<RacpHostOperations> } = {}): Promise<Harness> {
+export async function harness(options: { limits?: Partial<import("@asterdesk/shared").RacpLimits>; operations?: Partial<RacpHostOperations>; onDeviceConnectionChanged?: (deviceId: string, connected: boolean) => void } = {}): Promise<Harness> {
   const { host, runtime, sessions, approvals } = buildHost(options.limits);
   const { store, authenticator } = await credentialStore();
   const operations = { ...fakeOperations(sessions), ...options.operations };
@@ -239,6 +239,7 @@ export async function harness(options: { limits?: Partial<import("@asterdesk/sha
     limits: options.limits,
     log: () => undefined,
     initializeTimeoutMs: 1_000,
+    onDeviceConnectionChanged: options.onDeviceConnectionChanged,
   });
   const links: MemoryLink[] = [];
   return {

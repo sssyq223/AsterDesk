@@ -148,7 +148,19 @@ export function lanBrowserLabel(userAgent = ""): string {
   return `${platform} · ${browser}`;
 }
 /** Start the bundled LAN browser profile on the desktop's existing AgentHost. */
-export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log; port?: number }): Promise<LanRemoteServer> {
+export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log; port?: number; onDevicesChanged?: () => void }): Promise<LanRemoteServer> {
+  let stopped = false;
+  let notificationQueued = false;
+  const notifyDevicesChanged = () => {
+    if (stopped || notificationQueued || !options.onDevicesChanged) return;
+    notificationQueued = true;
+    queueMicrotask(() => {
+      notificationQueued = false;
+      if (stopped) return;
+      try { options.onDevicesChanged?.(); }
+      catch { options.log("warn", "LAN device inventory observer failed"); }
+    });
+  };
   const store = new LanCredentialStore(options.dataDir);
   const pairingCode = new LanPairingCode();
   const handoffs = new LanBrowserHandoff();
@@ -165,6 +177,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     authenticator,
     hostId,
     serverName: "asterdesk-desktop-lan",
+    onDeviceConnectionChanged: notifyDevicesChanged,
     serverVersion: APP_VERSION,
     log: options.log,
   });
@@ -177,7 +190,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   });
   async function revokeDevice(deviceId: string): Promise<boolean> {
     const revoked = await store.revokeDevice(deviceId, new Date().toISOString());
-    if (revoked) server.disconnectDevice(deviceId);
+    if (revoked) { server.disconnectDevice(deviceId); notifyDevicesChanged(); }
     return revoked;
   }
   const pairBrowser = async (request: IncomingMessage, tokenHash: string, label: string) => {
@@ -187,6 +200,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     if (priorAuth?.kind === "device" && priorAuth.device.deviceId !== paired.deviceId) {
       await revokeDevice(priorAuth.device.deviceId);
     }
+    notifyDevicesChanged();
     return paired;
   };
   let currentPairing: LanRemoteServer["pairing"] = { token: "", url: "", roles: ["owner"] };
@@ -375,7 +389,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     issuePairing: issuePairing as LanRemoteServer["issuePairing"],
     listDevices: () => store.listActiveDevices(),
     revokeDevice,
-    stop: async () => { handoffs.clear(); httpStreams.closeAll(); server.close(); await binding.close(); await attachments.dispose(); },
+    stop: async () => { stopped = true; handoffs.clear(); httpStreams.closeAll(); server.close(); await binding.close(); await attachments.dispose(); },
   };
 }
 
@@ -386,6 +400,7 @@ export async function reconfigureLanRemoteServer(options: {
   log: Log;
   port: number;
   current: LanRemoteServer | null;
+  onDevicesChanged?: () => void;
 }): Promise<{ server: LanRemoteServer | null; error: string | null }> {
   const previous = options.current;
   const previousPort = previous?.address.port;
@@ -401,6 +416,7 @@ export async function reconfigureLanRemoteServer(options: {
       bridge: options.bridge,
       log: options.log,
       port: options.port,
+      onDevicesChanged: options.onDevicesChanged,
     });
     return { server: started, error: null };
   } catch (error) {
@@ -412,6 +428,7 @@ export async function reconfigureLanRemoteServer(options: {
           bridge: options.bridge,
           log: options.log,
           port: previousPort,
+          onDevicesChanged: options.onDevicesChanged,
         });
         return { server: restored, error: message };
       } catch {

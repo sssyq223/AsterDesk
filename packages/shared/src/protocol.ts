@@ -357,6 +357,8 @@ export const IPC = {
     nativeMenuAction: "asterdesk/menu/nativeAction",
   },
   event: {
+    /** Credential-free invalidation of the paired LAN device inventory. */
+    lanRemoteDevicesChanged: "asterdesk/lanRemote/event/devicesChanged",
     pluginChanged: "asterdesk/event/pluginChanged",
     /** Progress of an install or update, while it is still running. */
     pluginInstallProgress: "asterdesk/plugin/event/installProgress",

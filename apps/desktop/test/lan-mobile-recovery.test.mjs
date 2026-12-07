@@ -104,6 +104,48 @@ test("installed LAN clients retain authorization across invitation rotation and 
   }
 });
 
+test("identical browser labels keep separate authorization while rescanning reuses the same browser", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "asterdesk-mobile-identity-"));
+  const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const priorPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => ({ call: async () => ({}) }), isSessionBusy: () => false, log() {}, invoke: async () => ({}) });
+  let app;
+  try {
+    process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1"; process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+    app = await startLanRemoteServer({ dataDir: dir, bridge, log() {} });
+    const base = `http://127.0.0.1:${app.address.port}`;
+    const userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1";
+    const firstInvitation = await app.issuePairing();
+    const cookies = [];
+    for (let index = 0; index < 2; index++) {
+      const response = await fetch(`${base}/?pair=${encodeURIComponent(firstInvitation.token)}`, { headers: { "user-agent": userAgent } });
+      assert.equal(response.status, 200);
+      cookies.push(response.headers.get("set-cookie").split(";")[0]);
+      await response.text();
+    }
+    const before = await app.listDevices();
+    assert.equal(before.length, 2);
+    assert.deepEqual(before.map(device => device.label), ["iPhone · Safari", "iPhone · Safari"]);
+    assert.notEqual(before[0].deviceId, before[1].deviceId, "same user agent never merges independent authorizations");
+    const nextInvitation = await app.issuePairing();
+    const rescan = await fetch(`${base}/?pair=${encodeURIComponent(nextInvitation.token)}`, { headers: { cookie: cookies[0], "user-agent": userAgent } });
+    await rescan.text();
+    assert.deepEqual((await app.listDevices()).map(device => device.deviceId).sort(), before.map(device => device.deviceId).sort(), "authorized rescan does not add a device");
+    const rename = await fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json", cookie: cookies[0], "user-agent": userAgent }, body: JSON.stringify({ code: nextInvitation.code, label: "My iPhone 12 Pro Max" }) });
+    assert.equal(rename.status, 200); await rename.text();
+    const after = await app.listDevices();
+    assert.equal(after.length, 2, "same-browser deliberate pairing replaces its old authorization");
+    assert.deepEqual(after.map(device => device.label).sort(), ["My iPhone 12 Pro Max", "iPhone · Safari"].sort());
+    const other = await fetch(`${base}/v1/device-session`, { headers: { cookie: cookies[1] } });
+    assert.equal(other.status, 200); await other.text();
+  } finally {
+    await app?.stop();
+    if (priorHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = priorHost;
+    if (priorPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = priorPort;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a Home Screen browser pairs by a bounded single-use code without a camera", async () => {
   const dir = await mkdtemp(join(tmpdir(), "asterdesk-mobile-code-"));
   const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;

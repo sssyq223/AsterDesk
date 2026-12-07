@@ -732,6 +732,8 @@ export const api = {
   setDataDir: (path: string) =>
     invoke<{ path: string; restartRequired: boolean }>(IPC.invoke.dataDirSet, { path }),
   lanRemoteStatus: () => invoke<LanRemoteStatus>(IPC.invoke.lanRemoteStatus),
+  onLanRemoteDevicesChanged: (listener: () => void) =>
+    window.piDesktop?.on(IPC.event.lanRemoteDevicesChanged, listener) ?? (() => undefined),
   lanRemoteConfigure: (input: LanRemoteConfigureRequest) =>
     invoke<LanRemoteStatus>(IPC.invoke.lanRemoteConfigure, input),
   lanRemoteIssuePairing: (input: LanRemoteIssuePairingRequest) =>

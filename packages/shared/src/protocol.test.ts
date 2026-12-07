@@ -258,3 +258,8 @@ describe("Plan protocol contracts", () => {
     expect(isRpcTimeoutError(new Error("provider timeout"))).toBe(false);
   });
 });
+
+it("allowlists the credential-free LAN device inventory invalidation event", () => {
+  expect(IPC.event.lanRemoteDevicesChanged).toBe("asterdesk/lanRemote/event/devicesChanged");
+  expect(IPC_WHITELIST.has(IPC.event.lanRemoteDevicesChanged)).toBe(true);
+});

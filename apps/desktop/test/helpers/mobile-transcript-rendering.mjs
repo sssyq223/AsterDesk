@@ -145,6 +145,7 @@ export async function assertMobileTranscriptRendering(script) {
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
       const readMobileMessageChunk=async()=>{throw new Error('Unexpected message detail read in rendering test')};
       ${mobileSection(script, "function messageText(", "function formatElapsed(")}
+      ${mobileSection(script, "const mobileTimestampFormats=", "const CLIENT_VERSION=")}
       ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
       ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
       ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}

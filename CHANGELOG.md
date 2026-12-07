@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh paired LAN devices on connection changes and show device identifiers, pairing
+  time and last access so identically named browsers can be distinguished.
+
 - Keep paired LAN devices authorized when generating a new invitation. Add a
   single-use six-digit code for Safari and Home Screen pairing without scanning.
 - Bound and cancel stalled mobile HTTP sends, batch streaming transcript paints,

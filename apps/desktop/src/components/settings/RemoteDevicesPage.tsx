@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { useTranslation } from "react-i18next";
-import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole, RelayRemoteStatus } from "@asterdesk/shared";
+import type { LanRemoteStatus, RacpRole, RelayRemoteStatus } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { Badge, Button, cx } from "../ui";
@@ -9,6 +9,8 @@ import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 import { useFitInputWidth } from "./useFitInputWidth";
 import { RemotePairingCard } from "./RemotePairingCard";
+import { LanPairedDevices } from "./LanPairedDevices";
+import { PairedDeviceDetails } from "./PairedDeviceDetails";
 
 type Duration = "10m" | "30m" | "1h" | "1d" | "7d" | "30d" | "never";
 type RelayPairingDuration = "10m" | "30m" | "1h";
@@ -33,10 +35,6 @@ function clientPairingUrl(rawUrl: string): string {
   url.searchParams.set("pair", url.searchParams.get("pair") ?? "");
   return url.toString();
 }
-function expiryText(value: string | undefined, t: (key: string) => string): string {
-  return value ? new Date(value).toLocaleString() : t("settings.devices.never");
-}
-
 export function RemoteDevicesPage() {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
@@ -181,18 +179,6 @@ export function RemoteDevicesPage() {
       setLanPortBusy(false);
     }
   }, [lanPortInput, refresh, showToast, t]);
-
-  const revoke = useCallback(async (device: LanRemoteDeviceSummary) => {
-    setRemoving(device.deviceId);
-    try {
-      await api.lanRemoteRevokeDevice(device.deviceId);
-      await refresh();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setRemoving(null);
-    }
-  }, [refresh]);
 
   const copy = useCallback(async (text: string) => {
     try {
@@ -421,14 +407,7 @@ export function RemoteDevicesPage() {
             ) : null}
           </SettingsCard>
 
-          <SettingsCard title={t("settings.devices.pairedDevices")}>
-            {(status?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (status?.devices ?? []).map((device) => (
-              <div className="settings-device-row" key={device.deviceId}>
-                <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry: expiryText(device.expiresAt, t) })}</span></div>
-                <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revoke(device)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
-              </div>
-            ))}
-          </SettingsCard>
+          <LanPairedDevices />
         </>
       ) : (
         <>
@@ -526,7 +505,7 @@ export function RemoteDevicesPage() {
           <SettingsCard title={t("settings.devices.pairedDevices")}>
             {(relayStatus?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (relayStatus?.devices ?? []).map((device) => (
               <div className="settings-device-row" key={device.deviceId}>
-                <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry: expiryText(device.expiresAt, t) })}</span></div>
+                <PairedDeviceDetails device={device} />
                 <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
               </div>
             ))}

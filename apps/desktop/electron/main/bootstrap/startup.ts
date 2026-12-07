@@ -297,6 +297,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         const lanRemote = await startLanRemoteServer({
           dataDir,
           bridge: state.agentHostBridge,
+          onDevicesChanged: () => sendToRenderer(IPC.event.lanRemoteDevicesChanged, {}),
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
         });
         // Shutdown cannot own a service that only finished starting afterward.
@@ -308,6 +309,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         }
         state.lanRemote = lanRemote;
         state.lanRemoteError = null;
+        sendToRenderer(IPC.event.lanRemoteDevicesChanged, {});
       } catch (error) {
         if (mainState.quitting) return;
         const message = error instanceof Error ? error.message : String(error);

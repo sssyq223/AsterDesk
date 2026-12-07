@@ -996,12 +996,14 @@ function registerIpc() {
         const result = await reconfigureLanRemoteServer({
           dataDir,
           bridge,
+          onDevicesChanged: () => sendToRenderer(IPC.event.lanRemoteDevicesChanged, {}),
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
           port,
           current: state.lanRemote,
         });
         state.lanRemote = result.server;
         state.lanRemoteError = result.server ? null : result.error;
+        sendToRenderer(IPC.event.lanRemoteDevicesChanged, {});
         if (result.error) throw new Error(result.error);
         return result.server!;
       })();

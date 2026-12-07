@@ -12,6 +12,40 @@ visually while Copy retains the entire link. Narrow content panes wrap the
 details below the QR without hiding controls or overflowing horizontally.
 Authorization, invitation lifetimes and revocation semantics are unchanged.
 
+### Paired device inventory
+
+Load the paired-device inventory when the LAN Devices tab opens and refresh it
+on host invalidation or window focus. Do not poll the inventory. The allowlisted
+`asterdesk/lanRemote/event/devicesChanged` IPC event contains an empty object,
+never credentials or browser information. Electron emits it after pairing or
+revocation, accepted/released authenticated WS or SSE transports, and listener
+startup/reconfiguration. Normal RPC frames, HTTP probes and heartbeats do not
+emit it. The RACP server's optional in-process device-connection observer is
+backward-compatible and changes no wire method, authorization or role semantics.
+
+Subscribe before the initial read. Coalesce events during an in-flight read into
+one follow-up read so the last change is not lost, and discard responses after
+tab/page disposal or a newer read/revocation. Refresh inventory independently of
+editable port, permission and lifetime controls. Failed reads retain the last
+inventory and show a localized error; the next successful event/focus read clears
+it. Leaving the tab removes its subscription and focus listener. Disposing the
+LAN listener suppresses queued notifications. Revoking a device cannot be undone
+by a late inventory response.
+
+LAN and Relay rows show the supplied label, role, authorization expiry, device
+identifier, pairing time and last recorded access. Missing/invalid timestamps
+have explicit localized fallbacks; an access timestamp is not a live online
+indicator. Preserve separate records with identical labels: only authorization
+identity determines which record Revoke affects. Existing same-browser pairing
+replacement and QR authorization reuse remain unchanged.
+
+Default names describe the browser/platform information actually provided.
+Browser hints do not reveal the exact iPhone hardware model or the owner's
+system device name. Explain the limitation and retain the optional pairing
+name field for names such as iPhone 12 Pro Max; never guess a model from screen
+dimensions or merge devices by a shared display name. Existing saved names and
+credentials remain valid without migration.
+
 ### Settings shell
 
 Settings is a **full-window page** that replaces the app sidebar + main chrome (Codex electron behavior):

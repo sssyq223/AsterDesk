@@ -1,5 +1,38 @@
 # 04. E2E Test Plan
 
+### E2E-LAN-device-inventory (2026-12-07)
+
+- Run desktop `test/remote-device-inventory.test.mjs`. Render the real Devices
+  settings page with real internal wiring and replace only the preload IPC
+  boundary. Emit the real allowlisted invalidation channel explicitly; no user
+  Desktop or provider is contacted. A newly paired browser appears without
+  reopening Settings, and no LAN inventory polling timer exists.
+- Two records named iPhone / Safari remain independently visible with device
+  IDs, pairing/access timestamps and localized missing-access text in Chinese
+  and English. Inventory refresh preserves a partially edited listener port.
+- Hold an IPC read and emit a burst of changes: reads do not overlap and a
+  follow-up read observes changes that arrived during the original read.
+  Revoke one same-named record while a read is held, then release it. The late
+  snapshot cannot restore the revoked row. An IPC failure remains visible,
+  retains the last successful list and clears after an explicit focus refresh.
+- At narrow Settings widths all device details and Revoke stay reachable.
+  Unmount with a pending read and require subscription cleanup; the late response
+  cannot update the disposed page. Existing LAN server authorization tests
+  retain same-browser replacement, independent cookies and targeted revocation.
+  Replay mount effects under React Strict Mode, complete the newer read before
+  the disposed read, and require an intervening connection event to trigger a
+  final read of current inventory.
+- Exact iPhone hardware model detection is not claimed. The manual pairing
+  name remains available; labels never determine authorization or deduplication.
+- Run desktop `test/lan-device-events.test.mjs` against a real loopback LAN
+  listener with temporary credentials. Pair by short code, connect/disconnect
+  using WS and SSE, reconfigure the listener and revoke authorization. Each
+  inventory change emits an invalidation; failed pairing, HTTP probes and
+  ordinary RPC traffic do not. Shutdown suppresses pending invalidations.
+  RACP lifecycle tests cover accepted/released device transports, rejection,
+  invitation-only connections and observer-error isolation. Shared protocol
+  tests verify that the new credential-free event is allowlisted in preload.
+
 ### E2E-LAN-send-latency (2026-12-07)
 
 - Run `node scripts/e2e-mobile-send-latency.mjs` against the isolated real LAN
