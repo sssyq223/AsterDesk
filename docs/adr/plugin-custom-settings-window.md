@@ -1,4 +1,4 @@
-# Optional plugin custom Settings window
+# ADR: Optional plugin custom Settings window
 
 - Status: Accepted for implementation; packaged acceptance pending
 - Date: 2026-12-07
@@ -23,7 +23,7 @@ Disabled plugins and launch failures can still reach that form; failures remain
 observable. Reload, disable and unload close both detached windows. No database,
 stored setting, new permission, process ownership or work-panel routing changes.
 
-## Alternatives and consequences
+## Consequences
 
 Rendering arbitrary HTML inside the generated React sheet would add a second
 embedding boundary. Reusing the ordinary panel would replace the chat widget.
