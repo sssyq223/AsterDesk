@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isSameBrowserPath } from "../browser-file-target";
 import {
   IPC,
+  isActiveInProject,
   type ActivationScope,
   type AppSettings,
   type BrowserState,
@@ -33,6 +34,7 @@ import { createFsConsentService } from "../plugin-fs-consent";
 import { pluginWorkspaceInfo, projectFolderPaths } from "../workspace-roots";
 import { createDesktopConsentService } from "../plugin-desktop-consent";
 import { PluginRuntime } from "../plugin-runtime";
+import { createPluginSessionProjectResolver, createPluginSessionProjectPathsResolver } from "../plugin-desktop-session-scope";
 import { createSpeechService } from "./speech-service";
 import { PluginShortcutRegistry } from "../plugin-shortcut-registry";
 import { PluginWebSocketRegistry } from "../plugin-websocket";
@@ -627,6 +629,10 @@ export function createPluginServices({
      * runtime has not launched yet, which falls back to the visible workspace.
      */
     getWorkspacePathForSession: (sessionId) => sessionProjects.get(sessionId) ?? null,
+    resolveSessionProjectPath: createPluginSessionProjectResolver(getHost),
+    resolveSessionProjectPaths: createPluginSessionProjectPathsResolver(getHost),
+    pluginActiveInProject: (pluginId, projectPath) =>
+      isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath),
     agentExtensionsChanged: () =>
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
     browser: {

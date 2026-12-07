@@ -96,6 +96,7 @@ import {
   type PluginShortcutRegistry,
 } from "./plugin-shortcut-registry";
 import { repairImportedExtensionWrapper } from "./imported-plugin-wrapper";
+import { invokeDesktopSessionRead, type DesktopSessionScopeServices } from "./plugin-desktop-session-scope";
 
 export type RegisteredCommand = {
   id: string;
@@ -267,7 +268,7 @@ export type PluginDesktopConsentRequest = {
   args: unknown[];
 };
 
-export type PluginHostServices = {
+export type PluginHostServices = DesktopSessionScopeServices & {
   getWorkspacePath: () => string | null;
   /**
    * The workspace plus the project group behind it, when the caller can supply
@@ -5041,19 +5042,29 @@ export class PluginRuntime {
           }
           try {
             const invocation = this.inFlightTool(pluginId);
-            const result = await this.services.desktopControl.invoke({
-              operation,
-              args,
-              confirm: input.confirm === true,
-              source: "plugin",
-              pluginContext: {
-                pluginId,
-                ...(invocation?.sessionId ? { sessionId: invocation.sessionId } : {}),
-                ...(invocation?.turnId ? { turnId: invocation.turnId } : {}),
-                ...(invocation ? { invocationId: invocation.id } : {}),
+            const controller = this.services.desktopControl;
+            const result = await invokeDesktopSessionRead(
+              pluginId, operation, args, () => this.services,
+              () => {
+                this.assertPermission(loaded, "desktop.control");
+                if (loaded.disposing || this.getLoaded(pluginId) !== loaded) {
+                  throw apiError("PLUGIN_TOOL_ABORTED", "Plugin unloaded during session read");
+                }
               },
-              ...(invocation ? { signal: invocation.signal } : {}),
-            } satisfies McpControlInvokeInput);
+              () => controller.invoke({
+                operation,
+                args,
+                confirm: input.confirm === true,
+                source: "plugin",
+                pluginContext: {
+                  pluginId,
+                  ...(invocation?.sessionId ? { sessionId: invocation.sessionId } : {}),
+                  ...(invocation?.turnId ? { turnId: invocation.turnId } : {}),
+                  ...(invocation ? { invocationId: invocation.id } : {}),
+                },
+                ...(invocation ? { signal: invocation.signal } : {}),
+              } satisfies McpControlInvokeInput),
+            );
             this.services.audit?.({
               pluginId,
               api: "desktop.invoke",
