@@ -96,11 +96,11 @@ test("macOS development uses the canonical AsterDesk Dock icon", () => {
   assert.match(brandingSource, /if \(icon\.isEmpty\(\)\)/);
   assert.match(brandingSource, /app\.dock\.setIcon\(icon\)/);
   // Branding is the first thing readiness does, after the only statement that
-  // may precede it: the bail for a launch that lost the single-instance lock
-  // and must not touch the running app's Dock tile.
+  // may precede it: the bail for a launch that lost the single-instance lock or
+  // is already quitting, and must not touch the running app's Dock tile.
   assert.match(
     startupSource,
-    /if \(!hasSingleInstanceLock\) return;\s+applyDevelopmentBranding\(\);/,
+    /if \(!hasSingleInstanceLock \|\| mainState\.quitting\) return;\s+applyDevelopmentBranding\(\);/,
   );
 });
 

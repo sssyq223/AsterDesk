@@ -33,7 +33,10 @@ test("a launch that loses the lock quits and boots nothing", () => {
   // the running app.
   const ready = mainSource.slice(mainSource.indexOf("app.whenReady().then("));
   const readyPrologue = ready.slice(0, ready.indexOf("createTray()"));
-  assert.match(readyPrologue, /if \(!hasSingleInstanceLock\) return;/);
+  assert.match(
+    readyPrologue,
+    /if \(!hasSingleInstanceLock \|\| mainState\.quitting\) return;/,
+  );
 
   // The duplicate owns no host, sidecar, panel, or outbox, and the shutdown
   // sequence logs into the shared data directory. It must exit straight away.
