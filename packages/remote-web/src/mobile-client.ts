@@ -24,9 +24,10 @@ export function mobileClientHtml(options: MobileClientOptions): string {
   const appVersion = JSON.stringify(options.appVersion);
   const subprotocol = JSON.stringify(options.subprotocol);
   const mode = JSON.stringify(options.mode ?? "lan");
-  const pairingHelp = options.mode === "relay" ? "扫描、识别或粘贴桌面端的公网配对链接。" : "输入桌面端显示的六位短码，或粘贴配对链接。当前浏览器已有授权时无需再次扫码。";
+  const pairingHelp = options.mode === "relay" ? "扫描、识别或粘贴桌面端的公网配对链接。" : "输入桌面端显示的六位短码，或粘贴配对链接。Safari、扫码器与主屏幕应用可能不共享授权，请在要使用的入口配对一次，之后无需再次扫码。";
   const pairingPlaceholder = options.mode === "relay" ? "粘贴完整的公网配对链接" : "输入六位短码或粘贴完整链接";
   const pairingEntryHint = options.mode === "relay" ? "扫一扫或粘贴公网配对链接" : "输入六位短码、识码或粘贴配对链接";
+  const pairingRecoveryHelp = JSON.stringify(options.mode === "relay" ? "请使用桌面端当前的配对信息连接。" : "Safari、扫码器与主屏幕应用可能不共享授权。请在当前入口输入桌面六位短码，配对后可直接重新打开。");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -1617,7 +1618,7 @@ function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapsho
 function renderDisconnectedHome(){
  if(connectionReady||sessions.length)return;
  const needsPairing=connectionControl.blocked,root=$('#sessions');
- root.innerHTML='<div class="connection-empty"><strong>'+(needsPairing?(hasConnected?'需要重新配对':'尚未配对'):'正在恢复桌面连接')+'</strong><span>'+(needsPairing?'请使用桌面端当前的配对信息连接。':'将自动重试。请检查桌面是否开启、设备网络和连接地址。')+'</span><button type="button" class="secondary" id="emptyPair">'+(needsPairing?'前往设置配对':'查看连接状态')+'</button></div>';
+ root.innerHTML='<div class="connection-empty"><strong>'+(needsPairing?(hasConnected?'需要重新配对':'尚未配对'):'正在恢复桌面连接')+'</strong><span>'+(needsPairing?${pairingRecoveryHelp}:'将自动重试。请检查桌面是否开启、设备网络和连接地址。')+'</span><button type="button" class="secondary" id="emptyPair">'+(needsPairing?'前往设置配对':'查看连接状态')+'</button></div>';
  $('#emptyPair').onclick=()=>{setView('settings');if(needsPairing)openPairingDialog()};
  const count=$('#listCount');if(count)count.textContent='未连接';
 }

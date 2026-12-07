@@ -99,6 +99,28 @@ Executed on Windows / Node 25.4.0 / pnpm 11.18.0:
 
 ## Physical iPhone acceptance still required
 
+### Follow-up: browser handoff and card density (2026-12-07)
+
+The user confirmed that entering a short code in Safari works and reopening
+Safari reconnects automatically without pairing again. Home Screen access also
+reconnects automatically. The remaining report concerns scanner-to-Safari menu
+handoff: the scanner removes the bootstrap invitation after connecting, while
+Safari has independent cookies. This is distinct from lost persisted device
+authorization. A browser fixture now covers the cleaned-link handoff, deliberate
+code recovery, reload, invitation rotation and listener restart. Native iOS menu
+handoff is not established by Chromium emulation.
+
+The desktop invitation card shares a compact LAN/Relay layout: a 180px QR,
+adjacent details, wrapping lifetime metadata and an ellipsized link with full
+copying. Narrow content wraps vertically. Browser regression first measured
+the former wide card at about 458px tall, then measured 210px at 1100/760px
+viewport widths and passed the compact-height and
+no-clipping checks across four widths, two languages and two themes. No device
+token is placed in a URL, and URL cleanup remains in place pending a decision
+on an explicit QR entry confirmation flow.
+
+### Device acceptance checklist
+
 1. Open the fixed desktop address inside Safari; enter the desktop code if
    needed. Install/open the Home Screen entry and pair there if its storage is
    independent. Reopening an authorized context must not require scanning.

@@ -644,9 +644,10 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
 
 test("device pairing link reports clipboard success and failure", async () => {
   const source = await readFile(join(here, "..", "src", "components", "settings", "RemoteDevicesPage.tsx"), "utf8");
+  const card = await readFile(join(here, "..", "src", "components", "settings", "RemotePairingCard.tsx"), "utf8");
   assert.match(source, /showToast\(t\("chat\.copied"\), \{ variant: "success" \}\)/);
   assert.match(source, /showToast\(t\("chat\.copyFailed"\), \{ variant: "error" \}\)/);
-  assert.match(source, /copied \? t\("chat\.copied"\) : t\("chat\.copy"\)/);
+  assert.match(card, /props\.copied \? t\("chat\.copied"\) : t\("chat\.copy"\)/);
 });
 
 test("relay URL application reports validation progress and its outcome", async () => {

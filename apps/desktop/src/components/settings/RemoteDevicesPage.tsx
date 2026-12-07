@@ -8,6 +8,7 @@ import { Badge, Button, cx } from "../ui";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 import { useFitInputWidth } from "./useFitInputWidth";
+import { RemotePairingCard } from "./RemotePairingCard";
 
 type Duration = "10m" | "30m" | "1h" | "1d" | "7d" | "30d" | "never";
 type RelayPairingDuration = "10m" | "30m" | "1h";
@@ -416,14 +417,7 @@ export function RemoteDevicesPage() {
               />
             </SettingsRow>
             {pairing ? (
-              <div className="settings-devices-qr-card">
-                {pairing.code ? <p className="settings-devices-qr-meta"><strong>{t("settings.devices.shortCode", { code: pairing.code })}</strong><br />{t("settings.devices.shortCodeExpiry", { expiry: expiryText(pairing.codeExpiresAt, t) })}</p> : null}
-                <p className="settings-devices-hint">{t("settings.devices.pairingReuseHint")}</p>
-                {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
-                <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
-                <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>
-                <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
-              </div>
+              <RemotePairingCard {...pairing} copied={copied} onCopy={(url) => void copy(url)} />
             ) : null}
           </SettingsCard>
 
@@ -525,12 +519,7 @@ export function RemoteDevicesPage() {
               />
             </SettingsRow>
             {relayStatus?.pairing && relayQr ? (
-              <div className="settings-devices-qr-card">
-                <img className="settings-devices-qr" src={relayQr} alt={t("settings.devices.qrAlt")} />
-                <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(relayStatus.pairing.expiresAt, t) })}</p>
-                <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(relayStatus.pairing.deviceExpiresAt, t) })}</p>
-                <div className="settings-devices-url"><code>{relayStatus.pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(relayStatus.pairing!.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
-              </div>
+              <RemotePairingCard {...relayStatus.pairing} qr={relayQr} copied={copied} onCopy={(url) => void copy(url)} />
             ) : null}
           </SettingsCard>
 

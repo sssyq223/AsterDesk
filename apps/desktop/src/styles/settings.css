@@ -4108,8 +4108,12 @@
   white-space: nowrap;
 }
 .settings-devices-error { color: var(--ds-accent); margin-top: 10px; overflow-wrap: anywhere; }
-.settings-devices-qr-card { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; width: 100%; min-width: 0; padding: 18px; border: 1px dashed var(--ds-border-default); border-radius: var(--radius-md-plus); margin-top: 12px; overflow: hidden; }
-.settings-devices-qr { justify-self: center; width: 260px; max-width: 100%; background: #fff; border-radius: var(--radius-xs); image-rendering: pixelated; }
+.settings-devices-qr-card { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; width: 100%; min-width: 0; padding: 14px; border: 1px dashed var(--ds-border-default); border-radius: var(--radius-md-plus); margin-top: 12px; }
+.settings-devices-qr { flex: 0 0 auto; width: 180px; height: 180px; max-width: 100%; margin-inline: auto; background: #fff; border-radius: var(--radius-xs); image-rendering: pixelated; }
+.settings-devices-pairing-info { display: grid; flex: 1 1 260px; min-width: 0; gap: 10px; }
+.settings-devices-pairing-code { display: grid; gap: 4px; }
+.settings-devices-pairing-code strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+.settings-devices-pairing-expiry { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices-qr-meta { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices-url { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-width: 0; max-width: 100%; }
 .settings-devices-url code { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
@@ -4136,10 +4140,6 @@
 .settings-devices-lan-address .btn,
 .settings-devices-port-control .btn { flex: 0 0 auto; white-space: nowrap; min-height: var(--settings-devices-control-height); height: var(--settings-devices-control-height); }
 .settings-devices .settings-row-control .settings-devices-port-input { width: 104px; min-width: 104px; flex: 0 0 104px; min-height: var(--settings-devices-control-height); height: var(--settings-devices-control-height); }
-@media (max-width: 760px) {
-  .settings-devices-url { flex-direction: column; align-items: center; }
-  .settings-devices-url code { width: 100%; text-align: center; }
-}
 .settings-device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--ds-border-subtle); }
 .settings-device-row:last-child { border-bottom: 0; }
 .settings-device-row strong, .settings-device-row span { display: block; }

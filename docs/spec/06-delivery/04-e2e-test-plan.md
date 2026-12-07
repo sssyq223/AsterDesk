@@ -12,6 +12,15 @@
   and show the submitted message once. Restart the real listener at the same
   port and retain both contexts' authorization. At 390 by 650 CSS pixels,
   Settings cards must retain all controls and allow scrolling.
+  Also open a QR invitation in one browser context, pass its cleaned URL to a
+  fresh context, require explicit pairing guidance there, enter the code and
+  reload with no second pairing. Both contexts survive invitation rotation and
+  same-port restart. This verifies storage separation, not the native iOS menu.
+- Run desktop `test/remote-pairing-card-layout.test.mjs`: render the real pairing
+  card at 1100/760/390/320 CSS pixels in English/Chinese and light/dark themes.
+  Wide cards stay below 260px tall; narrow cards wrap with a scannable QR and
+  reachable Copy control. Clicking Copy supplies the full untruncated fixture
+  invitation. The prior wide layout measured approximately 458px tall.
 - Run `node scripts/e2e-mobile-connection-recovery.mjs --rounds 1`: distinguish
   network failures from authorization failures, recover offline/online and
   half-open sockets, preserve drafts and navigation during recovery, coalesce

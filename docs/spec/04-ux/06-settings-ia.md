@@ -2,6 +2,18 @@
 
 ## 1. Settings root (Codex full-page shell)
 
+### Remote pairing card density
+
+LAN and Relay invitations share a compact card: a 180px QR on the left and
+pairing details on the right. LAN details emphasize the six-digit code, its
+single-use deadline and the independent browser-context pairing requirement.
+QR/device lifetimes share a wrapping metadata row. The invitation URL truncates
+visually while Copy retains the entire link. Narrow content panes wrap the
+details below the QR without hiding controls or overflowing horizontally.
+Authorization, invitation lifetimes and revocation semantics are unchanged.
+
+### Settings shell
+
 Settings is a **full-window page** that replaces the app sidebar + main chrome (Codex electron behavior):
 
 - Settings remains usable when an unrelated startup read fails: a successfully

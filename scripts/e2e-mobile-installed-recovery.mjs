@@ -53,6 +53,26 @@ try {
   });
   browser = await startEdge(await edgeExecutable(), join(directory, "edge-profile"));
   let code = address.manualCode;
+  // Browser-menu handoff copies the post-pair URL, not another context's cookie.
+  const scannerUrl = new URL(address.url);
+  scannerUrl.hostname = "127.0.0.1";
+  const scanner = await newPage(browser, scannerUrl.href);
+  pages.push(scanner);
+  await ready(scanner);
+  const handedOffUrl = await scanner.evaluate("location.href");
+  assert.equal(new URL(handedOffUrl).search, "", "bootstrap invitation is removed after authentication");
+  const safari = await newPage(browser, handedOffUrl);
+  pages.push(safari);
+  await until(async () => (await safari.snapshot()).state === "尚未配对", "independent browser cannot inherit scanner authorization");
+  assert.ok(await safari.evaluate("document.querySelector('.connection-empty').textContent.includes('当前入口输入桌面六位短码')"), "explain independent-context recovery");
+  await click(safari, "#emptyPair");
+  await input(safari, "#token", code);
+  await click(safari, "#pairBtn");
+  await ready(safari);
+  await safari.reload(); await ready(safari);
+  assert.equal((await safari.snapshot()).pairOpen, false, "independent browser retains its own pairing on reload");
+  results.push({ path: "scanner-to-independent-browser", separateAuthorization: true, codeRecovery: true, reloadWithoutPairing: true });
+  ({ code } = await control("rotate-invitation"));
   for (const transport of ["ws", "http"]) {
     const page = await newPage(browser, `http://127.0.0.1:${address.port}/`, {
       beforeLoadScript: transport === "http" ? "localStorage.setItem('asterdesk.lan.transport.v1','http')" : "",
