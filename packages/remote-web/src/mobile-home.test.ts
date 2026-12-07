@@ -3,21 +3,24 @@ import { mobileClientHtml } from "./mobile-client";
 const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" });
 const script = html.match(/<script>([\s\S]*)<\/script>/)![1];
 const prepare = script.slice(script.indexOf("async function prepareConversation("), script.indexOf("async function clearSelectedSession("));
-function harness(fail = false) {
+function harness(fail = false, config: Record<string,string> = {}, transport?: (method: string) => Promise<{session:{id:string}}>) {
   const calls: string[] = [], drafts: Record<string,string> = {};
-  const load = new Function("call", "saveDraft", "showToast", `
-    let currentSession=null,creatingConversation=false,sessionSelection=0,newConversationConfig={},mobilePreferences={},sessions=[],currentSessionMeta=null,currentSubscription=null;
+  const previews: Array<{id:string;status?:string}> = [];
+  const load = new Function("call", "saveDraft", "showToast", "newConversationConfig", "renderTranscript", `
+    let currentSession=null,creatingConversation=false,sessionSelection=0,mobilePreferences={},sessions=[],currentSessionMeta=null,currentSubscription=null;
+    const transcript=new Map();
     const NEW_CONVERSATION_DRAFT='new';
     function renderSubmitControl(){} function renderComposerControls(){} function renderProjects(){}
     async function selectSession(s){currentSession=s.id;currentSubscription='attached'}
     function applyDraft(value){saveDraft('input',value)} function saveCurrentDraft(){}
     ${prepare}
-    return {prepareConversation};
+    return {prepareConversation,switchSession(){sessionSelection++;currentSession='other';currentSessionMeta={id:'other'}},state:()=>({currentSessionMeta,creatingConversation})};
   `);
   return { calls, drafts, ...load(async (method: string) => {
     calls.push(method); if(fail) throw new Error("offline");
+    if(transport)return transport(method);
     return {session:{id:"created"}};
-  }, (key:string,value:string)=>{drafts[key]=value}, ()=>{}) };
+  }, (key:string,value:string)=>{drafts[key]=value}, ()=>{}, config, (message:{id:string;status?:string})=>previews.push(message)), previews };
 }
 describe("mobile new conversation",()=>{
   it("shows branding only inside the drawer and status outside the centered title",()=>{
@@ -51,6 +54,24 @@ describe("mobile new conversation",()=>{
   it("keeps a failed creation draft and allows retry",async()=>{
     const h=harness(true);expect(await h.prepareConversation("keep me")).toBe(false);
     expect(h.drafts.input).toBe("keep me");await h.prepareConversation("retry");expect(h.calls).toHaveLength(2);
+  });
+  it("previews a new request before Host creation resolves and retains its draft on failure",async()=>{
+    let rejectCreation!: (reason: Error) => void;
+    const h=harness(false,{},()=>new Promise((_resolve,reject)=>{rejectCreation=reject}));
+    const pending=h.prepareConversation('keep me',{id:'local-user',status:'complete'});
+    expect(h.previews).toEqual([{id:'local-user',status:'complete'}]);
+    rejectCreation(new Error('offline'));expect(await pending).toBe(false);
+    expect(h.previews.at(-1)).toEqual({id:'local-user',status:'error'});
+    expect(h.drafts.input).toBe('keep me');expect(h.state().creatingConversation).toBe(false);
+  });
+  it("ignores a configuration reply after the user navigates to another session",async()=>{
+    let finish!: (value:{session:{id:string}}) => void;
+    let started!: () => void;const reached=new Promise<void>(resolve=>{started=resolve});
+    const h=harness(false,{modelId:'test'},async method=>method==='session/configure'?new Promise(resolve=>{finish=resolve;started()}):{session:{id:'created'}});
+    const pending=h.prepareConversation('hello');
+    await reached;
+    h.switchSession();finish({session:{id:'created'}});
+    expect(await pending).toBe(false);expect(h.state().currentSessionMeta).toEqual({id:'other'});
   });
   it("does not open the drawer on connection or via the new-chat shortcut",()=>{
     const connect=script.slice(script.indexOf("async function connect("),script.indexOf("async function refresh("));

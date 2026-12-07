@@ -1,5 +1,26 @@
 # 04. E2E Test Plan
 
+### E2E-LAN-send-latency (2026-12-07)
+
+- Run `node scripts/e2e-mobile-send-latency.mjs` against the isolated real LAN
+  server, temporary credentials and fake Host boundary. Build remote-web first.
+  Exercise both native WebSocket and SSE/POST with CPU throttled by 4x and 80
+  loaded message rows. Report transcript render samples, synchronous send
+  handler duration, local-user-row visibility, request receipt and first new
+  assistant row. Identify new rows so a previous answer cannot satisfy timing.
+- Hold `session.create` at the external Host boundary. Click Send in a new
+  conversation and require the local user row before creation can resolve.
+  Release the Host and require one user row and a reply. Repeat click must not
+  create a second session. A rejected creation retains the draft, marks failure
+  and allows retry. Navigating to a new conversation while creation is held
+  preserves the newer draft and must not submit the abandoned request.
+- Remote-web tests verify formatter reuse without freezing relative-day labels,
+  immediate preview, creation failure and stale configuration replies. Existing
+  queue, streaming, event recovery and lifecycle suites preserve admission,
+  message identity, replay, draft and cancellation behavior.
+- Timing values are local Chromium development evidence, not physical iOS
+  performance guarantees. No paid provider or user's desktop instance is used.
+
 ### E2E-LAN-installed-recovery (2026-12-07)
 
 - Use the real LAN server with an isolated temporary credential store, a fake

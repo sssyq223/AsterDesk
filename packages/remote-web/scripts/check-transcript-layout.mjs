@@ -14,9 +14,11 @@ document.documentElement.dataset.theme='light';document.body.dataset.view='chat'
 ${section('// These shared presentation','const PINNED_SESSIONS_KEY=')}
 let currentSession='s',activeTurnId='t',transcript=new Map(),turnState={active:true,startedAt:Date.now()-18000,endedAt:0,status:'正在工作'},models=[],mobilePreferences={expandTools:false,showThinking:false},hasMoreHistory=false,loadingHistory=false,timerHandle=null;
 const renderContext=()=>{},loadOlderHistory=()=>{},openSideAskForMessage=()=>{},sessions=[],renderComposerControls=()=>{};
+const historyTurns=new Map(),historyPaging={error:false},providerRetryRequest=null,readMobileMessageChunk=()=>{},requestProviderRetry=()=>{};
 ${section('function messageText(','function formatElapsed(')}
 ${section('let submittedReading=','function formatMessageTimestamp(')}
 ${section('function syncComposerInset()','function statusLabel(')}
+${section('const mobileTimestampFormats=', 'const CLIENT_VERSION=')}
 ${section('function formatMessageTimestamp(','function formatTokens(')}
 ${section('function syncHeaderState(','function syncSettingsMeta(')}
 ${section('function positionCompactionMessages(','function recordCompaction(')}
@@ -33,7 +35,7 @@ window.grow=()=>{transcript.get('answer').text+='\\n\\n'+('流式回复要停在
 window.queue=count=>{queuedTurns=Array.from({length:count},(_,i)=>({id:'q'+i,text:'队列消息 '+i+'：保留共享样式'}));renderQueue()};
 window.state=()=>{const last=$('#chat').lastElementChild,composer=$('#composer'),answer=$('[data-message-id="answer"] .message-frame')||$('[data-message-id="answer"]');return {gap:composer.getBoundingClientRect().top-last.getBoundingClientRect().bottom,top:scrollRoot().scrollTop,manual:manualTranscriptScroll,follow:followTranscriptBottom,reading:!!submittedReading,overflow:document.documentElement.scrollWidth>innerWidth,queueHeight:$('.composer-queued-prompts')?.getBoundingClientRect().height||0,answerTop:answer?.getBoundingClientRect().top}};
 window.spacing=()=>{const last=$('#chat').lastElementChild,body=last.querySelector('[data-message-id="answer"] .message-bubble'),header=last.querySelector('.tool-row.thinking>.tool-row-header,.tool-activity-group>.tool-activity-header');if(!body||!header)throw Error('Missing visible activity/body');const step=header.closest('.turn-process-step');return {gap:body.getBoundingClientRect().top-header.getBoundingClientRect().bottom,stepGap:body.getBoundingClientRect().top-step.getBoundingClientRect().bottom,height:header.getBoundingClientRect().height,margin:getComputedStyle(header.parentElement).marginBottom,html:header.outerHTML.slice(0,180)}};
-${section("if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset)", "if(TRANSPORT_MODE==='relay')")}fill();queue(0);window.fixtureReady=true;
+${section("if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset)", "async function restoreDesktopConnection(){")}fill();queue(0);window.fixtureReady=true;
 `;
 const output=html.replace(/<script>[\s\S]*<\/script>/,()=>`<script>${sidebarScript.replaceAll('</script','<\\/script')}</script><script>${fixture.replaceAll('</script','<\\/script')}</script>`);
 const directory=mkdtempSync(join(scratch||tmpdir(),'asterdesk-mobile-follow-')),file=join(directory,'fixture.html');writeFileSync(file,output);
@@ -47,11 +49,12 @@ let socket;try{
  const {targetId}=await send('Target.createTarget',{url:'about:blank'}),{sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});const call=(m,p)=>send(m,p,sessionId);
  const errors=[];await call('Runtime.enable');socket.addEventListener('message',event=>{const value=JSON.parse(event.data);if(value.method==='Runtime.exceptionThrown')errors.push(value.params.exceptionDetails)});
  const evaluate=async expression=>{const value=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert.equal(value.exceptionDetails,undefined,JSON.stringify(value.exceptionDetails));return value.result.value};
- await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await call('Page.navigate',{url:pathToFileURL(file).href});
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await call('Emulation.setFocusEmulationEnabled',{enabled:true});await call('Page.navigate',{url:pathToFileURL(file).href});await call('Page.bringToFront');
  let ready=false;for(let i=0;i<100;i++){ready=await evaluate('!!window.fixtureReady');if(ready)break;await new Promise(r=>setTimeout(r,50))}assert.ok(ready,'fixture ready '+JSON.stringify(errors));
  const settle=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))))');
  const results=[];
  for(const width of [390,620])for(const theme of ['light','dark'])for(const safe of [0,34])for(const font of ['normal','large','xl']){
+  console.log(JSON.stringify({width,theme,safe,font}));
   await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
   await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.dataset.messageSize=${JSON.stringify(font)};$('#composer').style.paddingBottom='${10+safe}px';fill();queue(0);`);await settle();
   const typography=await evaluate(`(()=>{const last=$('#chat').lastElementChild,body=last.querySelector('[data-message-id="answer"] .message-text'),tool=last.querySelector('.tool-activity-header');const a=getComputedStyle(body),b=getComputedStyle(tool);return {body:parseFloat(a.fontSize),tool:parseFloat(b.fontSize),line:parseFloat(a.lineHeight),family:a.fontFamily,toolFamily:b.fontFamily,mono:getComputedStyle($('#chat')).getPropertyValue('--font-mono')}})()`);

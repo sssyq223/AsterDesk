@@ -4261,3 +4261,21 @@ Write tool rows expose the written contents on expansion and retain line-change
 counts in their header. Do not append a second file-status/diff disclosure below
 them, including in delegated transcripts. The review panel retains its complete
 diff and rollback card; Edit/PatchEdit transcript diff cards remain available.
+
+### LAN companion message submission
+
+The first Send in a new companion conversation previews the user message before
+waiting for Host session creation. Keep the same message identity visible through
+attachment and event subscription, then use normal turn admission; a preview
+does not imply Host acceptance. Creating a session remains exclusive to first
+Send. Repeated clicks cannot duplicate preparation. Creation failure retains the
+draft, indicates failure and permits retry. Navigation during preparation owns
+the new view/draft; stale creation or configuration replies must not overwrite
+it or send the abandoned prompt.
+
+For an attached session, register the optimistic submission and dispatch its
+request before synchronous transcript layout. Render its initial state once;
+stream events still apply immediately with animation-frame paint batching. Date
+formatters may be shared across renders, but Today/Yesterday labels must remain
+relative to the current day. Preserve queued-turn visibility, idempotency,
+uncertain-send recovery and message-order semantics.

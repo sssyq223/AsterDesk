@@ -7,6 +7,8 @@
 - Bound and cancel stalled mobile HTTP sends, batch streaming transcript paints,
   and discard stale scroll callbacks after switching conversations.
 - Keep mobile Settings controls scrollable when browser chrome reduces height.
+- Show the first mobile message while its conversation is being created and
+  reduce transcript rendering work before sending messages.
 
 ## 0.18.0 — 2026-12-07
 

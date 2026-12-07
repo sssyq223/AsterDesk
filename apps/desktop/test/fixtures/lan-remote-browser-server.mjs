@@ -52,7 +52,19 @@ const sessions = [
 sessions[1].messages.push({id:'preview-image-message',role:'user',content:'图片预览测试',status:'complete',createdAt:new Date(0).toISOString(),attachments:[{kind:'image',ref:fixtureImage,name:'preview.png',mimeType:'image/png'}]});
 // Optional isolated browser acceptance scenario; never accesses user data or real models.
 const collaborationScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "collaboration";
-const recoveryScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "recovery";
+const latencyScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "latency";
+const recoveryScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "recovery" || latencyScenario;
+let releaseCreation;
+let holdCreation = false;
+let fixtureCreateCount = 0;
+let fixturePromptCount = 0;
+if (latencyScenario) {
+  sessions[0].messages = Array.from({length: 80}, (_, index) => ({
+    id: `history-${index}`, role: index % 2 ? "assistant" : "user", status: "complete",
+    createdAt: new Date(index * 1000).toISOString(),
+    content: index % 2 ? "**Historical response**\n\n" + "A stable paragraph with `code` and details.\n\n".repeat(6) : `Historical request ${index}`,
+  }));
+}
 const scenarioRuns = new Map();
 const collaborationOrigin = { kind: "completion", sourceSessionId: "website-session", sourceTitle: "独立评审", messageId: "fixture-callback", replyToMessageId: "fixture-task" };
 if (collaborationScenario) {
@@ -80,6 +92,11 @@ const host = {
     if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
     if (method === "session.getContext") return { contextTokens: null };
     if (method === "session.create") {
+      fixtureCreateCount++;
+      if (holdCreation) {
+        holdCreation = false;
+        if (await new Promise(resolve => { releaseCreation = resolve; })) throw new Error("Fixture creation failed");
+      }
       const created = { id: `mobile-${sessions.length}`, title: params.title ?? "", projectPath: params.projectPath, mode: params.mode ?? "agent", permissionMode: "ask", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messages: [] };
       sessions.push(created);
       return { session: created };
@@ -146,6 +163,7 @@ bridge = createAgentHostBridge({
       return { removed: true, sessionsRemoved: before - sessions.length };
     }
     if (channel !== IPC.invoke.agentPrompt) return {};
+    fixturePromptCount++;
     const sessionId = args[0].sessionId;
     const turnId = collaborationScenario || recoveryScenario ? `rt_browser_${Date.now()}` : "rt_browser";
     if (collaborationScenario) {
@@ -207,7 +225,14 @@ process.on("message", async message => {
   if (!recoveryScenario || !message?.requestId) return;
   try {
     let result;
-    if (message.type === "rotate-invitation") {
+    if (message.type === "hold-next-create") {
+      holdCreation = true; result = { held: true };
+    } else if (message.type === "creation-state") {
+      result = { pending: Boolean(releaseCreation), creates: fixtureCreateCount, prompts: fixturePromptCount };
+    } else if (message.type === "release-create" || message.type === "reject-create") {
+      if (!releaseCreation) throw new Error("No pending creation");
+      releaseCreation(message.type === "reject-create"); releaseCreation = undefined; result = { released: true };
+    } else if (message.type === "rotate-invitation") {
       const invitation = await app.issuePairing();
       result = { code: invitation.code };
     } else if (message.type === "restart-listener") {

@@ -138,6 +138,31 @@ stale timer ownership. The full browser path passed automatic transfer to an
 independent context, replay rejection, recipient reload, rotation and same-port
 restart. Native iOS menu behavior still requires a packaged physical-device run.
 
+### Message submission latency follow-up (2026-12-07)
+
+The user confirmed the packaged scanner-to-Safari handoff works. They then
+reported delay both before their own message appears and before a desktop reply
+is visible on the phone. Two local causes were reproduced with isolated data:
+
+- First-send local echo waited for session creation, snapshot attachment and
+  subscription. A regression holding Host creation failed to find any local
+  user row. The same message identity is now previewed before that await and
+  retained through attachment; normal admission still waits for a ready session.
+  Creation failure retains the draft, and navigation invalidates stale setup.
+- Each transcript render constructed multiple Intl formatters for every visible
+  message, and Send performed two full synchronous renders before dispatch.
+  Formatter instances are now shared, with relative-day labels calculated using
+  the current day. One render remains for optimistic state, and the request is
+  dispatched before layout. No uncertain request is automatically replayed.
+
+In an isolated Chromium run with 80 message rows and 4x CPU throttling, baseline
+render samples were 117–144ms. After reuse, an isolated run measured 15–27ms.
+Concurrent builds/tests affect these timings; they are not iPhone benchmarks.
+The latency script records both WS and SSE/POST, delayed creation, one user row,
+failed-creation draft recovery and navigation ownership. Physical-device send
+and first-response latency still need acceptance; other iOS/network causes are
+not ruled out by these results.
+
 ### Device acceptance checklist
 
 1. Open the fixed desktop address inside Safari; enter the desktop code if
