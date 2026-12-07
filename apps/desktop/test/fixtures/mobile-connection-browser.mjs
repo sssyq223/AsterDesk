@@ -58,9 +58,10 @@ export async function connectCdp(url) {
 
 export function browserExecutableCandidates(platform, environment) {
   if (platform === 'linux') return [
-    '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable',
+    ...(environment.CHROME_BIN ? [environment.CHROME_BIN] : []),
     '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable',
   ];
   return [
     win32.join(environment['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),

@@ -10,6 +10,12 @@ test("Linux browser discovery includes installed Chrome and Chromium locations",
   assert.ok(candidates.includes("/usr/bin/google-chrome"));
   assert.ok(candidates.includes("/usr/bin/chromium"));
   assert.ok(candidates.every(candidate => candidate.startsWith("/")));
+  assert.ok(candidates.indexOf("/usr/bin/google-chrome") < candidates.indexOf("/usr/bin/microsoft-edge"));
+});
+
+test("Linux browser discovery honors the runner Chrome configuration first", () => {
+  const executable = "/opt/ci/browser/chrome";
+  assert.equal(browserExecutableCandidates("linux", { CHROME_BIN: executable })[0], executable);
 });
 
 test("Windows browser discovery preserves configured Edge installation roots", () => {

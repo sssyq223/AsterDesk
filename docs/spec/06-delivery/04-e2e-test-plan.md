@@ -9,6 +9,9 @@
   reopening Settings, and no LAN inventory polling timer exists.
 - The shared CDP fixture discovers Edge on Windows and Edge/Chrome/Chromium
   on Linux so browser checks run in Ubuntu CI as well as local Windows checks.
+  Linux honors the runner's `CHROME_BIN` first, then prefers system Chrome and
+  Chromium before Edge. This avoids selecting an unconfigured Edge SUID helper
+  when the runner already supplies its supported Chrome installation.
   An explicit browser path is authoritative; an unavailable browser fails
   clearly instead of silently skipping coverage. Browser sandbox flags stay
   unchanged.
