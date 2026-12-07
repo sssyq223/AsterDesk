@@ -162,14 +162,24 @@ describe("delegate instruction visibility through the real Task loop", () => {
       if (!parentReviewed) expect(JSON.stringify(parentContexts[1])).not.toContain(chain.entries[0].content);
       expect(JSON.stringify(childContexts[1])).toContain(chain.entries[0].content);
       expect(childContexts.at(-1)?.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "call_0", toolName: "Read", isError: false }));
+      // Both providers emit raw call_0; the shared identity owner normalizes the parent's later call.
+      const parentWrites = internal.agent.state.messages.flatMap((message) => message.role === "assistant"
+        ? message.content.flatMap((block) => block.type === "toolCall" && block.name === "Write" ? [block] : []) : []);
+      expect(parentWrites).toHaveLength(1);
+      const parentCall = parentWrites[0]!;
+      expect(parentCall).toMatchObject({ arguments: args });
+      expect(parentCall.id).not.toBe("call_0");
+      const parentResults = internal.agent.state.messages.filter((message) => message.role === "toolResult" && message.toolCallId === parentCall.id);
+      expect(parentResults).toHaveLength(1);
+      expect(parentResults[0]).toMatchObject({ role: "toolResult", toolCallId: parentCall.id, toolName: "Write", isError: !parentReviewed });
       const writes = call.mock.calls.filter(([method, params]) => method === "tools.execute" && (params as { toolName?: string }).toolName === "Write");
       expect(writes).toHaveLength(parentReviewed ? 2 : 0);
       if (parentReviewed) {
-        const parent = writes.find(([, params]) => (params as { toolCallId?: string }).toolCallId === "call_0")?.[1];
+        const parent = writes.find(([, params]) => (params as { toolCallId?: string }).toolCallId === parentCall.id)?.[1];
         expect(parent).toMatchObject({ args });
         expect(parent).not.toHaveProperty("permissionScope");
       } else {
-        expect(internal.agent.state.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "call_0", isError: true }));
+        expect(parentResults[0]).toMatchObject({ details: { errorCode: "INSTRUCTIONS_REVIEW_REQUIRED" } });
       }
     } finally { allowChild(); release(); await runtime.dispose(); transport.stream = undefined; }
   });
