@@ -37,6 +37,7 @@ import { runSessionListProbe } from "../session-list-probe";
 import { startLanRemoteServer, type LanRemoteServer } from "../lan-remote-server";
 import { startRelayRemoteService, type RelayRemoteService } from "../relay-remote-service";
 import type { WallpaperEngineService } from "../wallpaper-engine";
+import { state as mainState } from "../main-state";
 
 type IpcInvoker = (
   channel: string,
@@ -163,10 +164,11 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
 
     // A launch that lost the single-instance lock is already quitting. Never
     // create a window, a tray, or a child process on top of the running app.
-    if (!hasSingleInstanceLock) return;
+    if (!hasSingleInstanceLock || mainState.quitting) return;
     applyDevelopmentBranding();
     const notificationIdentity = ensureWindowsNotificationShortcut(deps.isolatedProfile);
     const notificationAssets = await ensureWindowsNotificationAssets(deps.isolatedProfile);
+    if (mainState.quitting) return;
     if (notificationIdentity !== "skipped") {
       logger.app("diagnostics", notificationIdentity === "failed" || notificationAssets === "failed" ? "warn" : "info", "notification.identity", {
         data: { status: notificationIdentity, assets: notificationAssets },
@@ -268,12 +270,15 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     try {
       await bootBackends();
     } catch (error) {
+      if (mainState.quitting) return;
       bootError = error;
       logger.app("runtime", "error", "backend boot failed", {
         code: ErrorCodes.HOST_UNAVAILABLE,
         data: String(error),
       });
     }
+    // Shutdown may finish while a pending boot settles, successfully or not.
+    if (mainState.quitting) return;
     if (!bootError) planUiProbe.install();
     if (!bootError && state.agentHostBridge) {
       // Restore the persisted turn queue now that host-core answers. Restored
@@ -289,13 +294,22 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // access; deployments can still disable it explicitly.
     if (!bootError && state.agentHostBridge && process.env.ASTERDESK_LAN_REMOTE !== "0") {
       try {
-        state.lanRemote = await startLanRemoteServer({
+        const lanRemote = await startLanRemoteServer({
           dataDir,
           bridge: state.agentHostBridge,
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
         });
+        // Shutdown cannot own a service that only finished starting afterward.
+        if (mainState.quitting) {
+          await lanRemote.stop().catch((error) => {
+            logger.app("runtime", "warn", "LAN remote control server failed to stop", { data: String(error) });
+          });
+          return;
+        }
+        state.lanRemote = lanRemote;
         state.lanRemoteError = null;
       } catch (error) {
+        if (mainState.quitting) return;
         const message = error instanceof Error ? error.message : String(error);
         logger.app("runtime", "warn", "LAN remote control server failed to start", { data: message });
         state.lanRemote = null;
@@ -304,7 +318,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     }
     if (!bootError && state.agentHostBridge) {
       try {
-        state.relayRemote = await startRelayRemoteService({
+        const relayRemote = await startRelayRemoteService({
           dataDir,
           bridge: state.agentHostBridge,
           encryption: {
@@ -314,7 +328,15 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           },
           log: (level, message, data) => logger.app("runtime", level, message, { data }),
         });
+        if (mainState.quitting) {
+          await relayRemote.stop().catch((error) => {
+            logger.app("runtime", "warn", "public relay service failed to stop", { data: String(error) });
+          });
+          return;
+        }
+        state.relayRemote = relayRemote;
       } catch (error) {
+        if (mainState.quitting) return;
         logger.app("runtime", "warn", "public relay service failed to start", { data: String(error) });
         state.relayRemote = null;
       }
@@ -328,10 +350,12 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           keybindings?: unknown;
           developerMode?: unknown;
         } | null;
+        if (mainState.quitting) return;
         applyApplicationMenuSettings(stored);
         applyDeveloperMode(stored);
         await applyNetworkProxyFromAppSettings(stored);
       } catch {
+        if (mainState.quitting) return;
         // Keep the OS-locale menu until settings can be read again, while
         // retaining the historical default launcher fallback for this failure.
         applyPluginLauncherShortcut();
@@ -343,7 +367,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       applyPluginLauncherShortcut();
       applyToggleWindowShortcut();
     }
+    if (mainState.quitting) return;
     await ensureWindow();
+    if (mainState.quitting) return;
     void refreshTaskbarBadge?.();
     if (process.env.ASTERDESK_MCP_CONTROL === "1") {
       try {
@@ -360,12 +386,14 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         });
         await state.mcpControl.start();
       } catch (error) {
+        if (mainState.quitting) return;
         logger.app("runtime", "warn", "MCP control server failed to start", {
           data: String(error),
         });
         state.mcpControl = null;
       }
     }
+    if (mainState.quitting) return;
     // GitHub discovery is delayed and time-bounded. Never start it before the
     // first window exists: a hung feed used to sit in "checking" for ~60s and
     // compete with boot for the net stack.
@@ -374,6 +402,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // did-finish-load), so the page is up; give React a beat to mount its
     // event subscriptions before pushing the boot outcome.
     setTimeout(() => {
+      if (mainState.quitting) return;
       sendToRenderer(IPC.event.hostStatus, bootHostStatus(bootError));
       state.applicationBooted = true;
       flushPendingApplicationMenuCommands();
