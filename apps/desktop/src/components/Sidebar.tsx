@@ -56,6 +56,7 @@ import type {
 } from "../lib/sidebar-preferences";
 import {
   clampSidebarWidth,
+  projectIsCollapsed,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
 } from "../lib/sidebar-preferences";
@@ -1814,7 +1815,7 @@ export function Sidebar({
   });
 
   const renderProjectGroup = (entry: ProjectEntry) => {
-    const collapsedProject = entry.meta.collapsed ?? projectCollapsed[entry.key] ?? false;
+    const collapsedProject = entry.meta.collapsed ?? projectCollapsed[entry.key] ?? projectIsCollapsed(entry.path, projectMeta);
     const projectId = projectDomId(entry.key);
     const isMenuOpen = projectMenu === entry.key;
 

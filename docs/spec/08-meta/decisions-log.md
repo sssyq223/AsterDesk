@@ -6602,3 +6602,13 @@ that was sitting at the bottom — including after the turn had finished.
   delegation-runtime change. See `04-ux/08-component-spec.md` §9.9 and the
   subagent fan-out E2E scenario's node bullet, covered by
   `subagent-file-changes.test.mjs`.
+
+## 2026-12-07 — Default sidebar project histories to collapsed
+
+- Expanding Projects shows folder rows first when no disclosure choice has
+  been saved. A project title reveals its conversations and persists the user's
+  choice; folding the section does not reset explicit expanded/collapsed state.
+- Keep global pins, standalone history, explicit import reveals, stored
+  preference format, and host/session contracts unchanged. See
+  `04-ux/01-ui-ia.md`, `04-ux/08-component-spec.md` §6.4, and
+  `06-delivery/04-e2e-test-plan.md` US-UI-57 for behavior and regression coverage.

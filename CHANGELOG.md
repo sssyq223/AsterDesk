@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Default sidebar projects to folder rows with their conversations collapsed,
+  while preserving saved disclosure choices and explicit import reveals.
+
 - Refresh paired LAN devices on connection changes and keep the device list
   compact, with pairing time immediately left of the rightmost Revoke action.
 

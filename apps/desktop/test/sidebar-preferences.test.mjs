@@ -95,6 +95,14 @@ test("project metadata uses normalized paths", () => {
   assert.equal(projectIsCollapsed("/work/app/", meta), true);
 });
 
+test("project histories default to collapsed while saved disclosure choices win", () => {
+  assert.equal(projectIsCollapsed("/work/app", {}), true);
+  assert.equal(projectIsCollapsed("/work/app", { "/work/app": { pinned: true } }), true);
+  assert.equal(projectIsCollapsed("D:\\work\\app\\", { "D:/work/app": { collapsed: false } }), false);
+  assert.equal(projectIsCollapsed("/work/app/", { "/work/app": { collapsed: true } }), true);
+  assert.equal(projectIsCollapsed("", {}), false);
+});
+
 test("project display names are trimmed, persisted, and bounded by Unicode characters", () => {
   assert.equal(normalizeProjectName("  API workspace  "), "API workspace");
   assert.equal(normalizeProjectName("界".repeat(80)), "界".repeat(80));
@@ -372,7 +380,7 @@ test("persists retained project paths and per-project collapse state", () => {
       sessionMeta: {},
       projectMeta: {
         "/work/a": { collapsed: true, order: 2 },
-        "/work/b": { pinned: true, order: 1 },
+        "/work/b": { pinned: true, order: 1, collapsed: false },
       },
       projectSort: "name",
       sessionView: { sort: "created", archived: true },
@@ -382,6 +390,7 @@ test("persists retained project paths and per-project collapse state", () => {
     const loaded = loadSidebarPreferences();
     assert.deepEqual(loaded.openProjectPaths, ["/work/a/", "/work/b"]);
     assert.equal(projectIsCollapsed("/work/a", loaded.projectMeta), true);
+    assert.equal(projectIsCollapsed("/work/b", loaded.projectMeta), false);
     assert.equal(loaded.projectMeta["/work/a"].order, 2);
     assert.equal(loaded.projectMeta["/work/b"].order, 1);
     assert.equal(loaded.projectSort, "name");

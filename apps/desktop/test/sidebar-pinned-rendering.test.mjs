@@ -49,6 +49,7 @@ test("sidebar renders global pins once, outside project folding and history limi
       sessions: [...pins, ...normal, session("temporary-normal", null)],
       sessionMeta: meta,
       projectMeta: {
+        "/open": { collapsed: false },
         "/closed": { name: "Closed project" },
         "/collapsed": { collapsed: true },
         "/archived": { archived: true },
@@ -162,6 +163,14 @@ test("sidebar renders global pins once, outside project folding and history limi
       /<div class="sidebar-session-group-clip"><div class="sidebar-session-group-list">/,
     );
     assert.ok(rows(openGroup).length > 0, "an expanded group renders its rows");
+
+    const defaultMarkup = render({ projectMeta: { ...seed.projectMeta, "/open": {} } });
+    const defaultGroup = defaultMarkup.match(/data-sidebar-project-group="\/open"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(defaultGroup, /data-action="toggle-project-collapse"/);
+    assert.match(defaultGroup, /aria-expanded="false"/);
+    assert.match(defaultGroup, /class="sidebar-session-group-body project collapsed"[^>]*aria-hidden="true" inert=""/);
+    assert.ok(rows(defaultGroup).length > 0, "folding preserves conversation rows");
+    assert.deepEqual(rows(pinnedSection(defaultMarkup)), expectedPins, "global pins remain available");
 
     // A retained project with no sessions is the empty state, and it has to sit
     // in the same list layer so the fold animates it away too.

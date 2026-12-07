@@ -49,7 +49,11 @@ destination, chat as the home surface, tools and permissions inline.
   Extensions, and notification icon actions; Pull requests and Scheduled
   are intentionally omitted from the home sidebar. Each retained project is a
   path-keyed tab/group that can be
-  collapsed independently. Project and conversation rows expose
+  collapsed independently. Projects without a saved disclosure choice default
+  to collapsed, so expanding the Projects section initially shows folder rows
+  only. Clicking a project title reveals its conversations; saved expanded or
+  collapsed choices survive section folding and restart. Project and
+  conversation rows expose
   non-destructive pin/archive actions, an independent conversation-branch
   command, and sortable views. Projects not retained in the sidebar remain
   discoverable through Settings → Project archive.

@@ -1459,6 +1459,12 @@ near-zero duration. A folded group keeps its rows mounted, `aria-hidden`, and
 - Click: activate session
 - Project matching uses the normalized full project path, never only the folder
   basename.
+- Without a saved disclosure choice, a project starts collapsed. Expanding the
+  top-level Projects section reveals folder rows without also revealing their
+  conversations. A project title toggles its conversation list and persists that
+  explicit choice; folding the section does not reset it. Collapsed conversations
+  remain mounted, hidden from assistive technology and inert. Global pins remain
+  available, and explicit session-import reveal continues to expand its target.
 - Unpinned sessions for retained paths appear beneath their corresponding
   project group. Global pins remain available when their project is collapsed
   or closed; all sessions for closed paths remain discoverable from Settings →

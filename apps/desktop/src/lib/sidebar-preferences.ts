@@ -267,7 +267,7 @@ export function projectIsArchived(path: string, meta: Record<string, ProjectMeta
 }
 export function projectIsCollapsed(path: string, meta: Record<string, ProjectMeta>): boolean {
   const key = normalizeProjectPath(path);
-  return !!key && meta[key]?.collapsed === true;
+  return !!key && (meta[key]?.collapsed ?? true);
 }
 
 export type SidebarProject = Pick<ProjectWorkspace, "path" | "name" | "branch"> & {

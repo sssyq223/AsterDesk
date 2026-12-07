@@ -200,6 +200,44 @@ const clickEvent = (control = false) => ({
   preventDefault: noop, stopPropagation: noop,
 });
 
+test("opening Projects stops at folders until the user expands a project", () => {
+  const f = fixture();
+  f.set({
+    openProjectPaths: ["/project"],
+    activeProjectPath: "/project",
+    workspace: { path: "/project", name: "Project" },
+    sessions: [summary("project-chat", "/project"), summary("standalone")],
+  });
+  const section = () => f.nodes().find(node => node.props["aria-controls"] === "sidebar-projects-content");
+  const title = () => f.nodes().find(node => node.props["data-action"] === "toggle-project-collapse");
+  const body = () => f.nodes().find(node => node.props.id === title().props["aria-controls"]);
+  if (section().props["aria-expanded"]) section().props.onClick();
+  assert.equal(section().props["aria-expanded"], false);
+  section().props.onClick();
+  assert.equal(section().props["aria-expanded"], true);
+  assert.equal(title().props["aria-expanded"], false);
+  assert.equal(body().props["aria-hidden"], true);
+  assert.equal(body().props.inert, true);
+  assert.ok(f.row("standalone"), "standalone history remains separate");
+
+  title().props.onClick();
+  assert.equal(title().props["aria-expanded"], true);
+  assert.equal(body().props["aria-hidden"], false);
+  assert.equal(body().props.inert, undefined);
+  assert.ok(f.row("project-chat"));
+  assert.equal(f.get().projectMeta["/project"].collapsed, false);
+  section().props.onClick();
+  section().props.onClick();
+  assert.equal(title().props["aria-expanded"], true, "section folding preserves an explicit choice");
+  title().props.onClick();
+  assert.equal(body().props.inert, true);
+  assert.equal(f.get().projectMeta["/project"].collapsed, true);
+
+  f.set({ projectMeta: {}, projectCollapsed: {} });
+  f.get().toggleProjectCollapsed("/project");
+  assert.equal(title().props["aria-expanded"], true, "store toggle also expands the default-folded group");
+});
+
 test("first title click shares focus prefetch, marks selection immediately and completes once", async () => {
   const f = fixture(), pending = f.request("a");
   f.main("a").props.onFocus();

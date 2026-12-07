@@ -10291,6 +10291,17 @@ This test plan spec is accepted when:
 
 ### US-UI-57 Multi-project sidebar groups
 - Open projects A and B without closing either.
+- With neither project having a saved disclosure choice, collapse and expand
+  the Projects section. Expect folder rows only: both project titles expose
+  `aria-expanded=false`, and conversation regions remain hidden and inert.
+  Click A's title to reveal its conversations, fold and reopen Projects, and
+  expect A to remain expanded while B stays folded. Collapse A explicitly and
+  reload; preserve that choice. Repeat with a saved expanded choice and verify
+  it is preserved. Global pins and standalone Sessions remain available.
+- Automated component/store coverage: `sidebar-session-selection.test.mjs`
+  (`opening Projects stops at folders until the user expands a project`),
+  `sidebar-pinned-rendering.test.mjs`, and `sidebar-preferences.test.mjs`.
+  Native Electron E2E remains separate from these component checks.
 - Expect a `Sessions` heading above `Projects`, containing path-less
   conversations plus new-session and sort actions. With more than five
   standalone conversations, expect a five-row-high list that scrolls to every
@@ -10310,7 +10321,7 @@ This test plan spec is accepted when:
   header. When the work panel is open, expect its sole collapse control to be
   the viewport-fixed toggle in the window's top-right corner rather than a
   chevron in the work-panel content header.
-- Collapse A by clicking its directory label, expand it from the chevron area,
+- Collapse A by clicking its directory label, expand it from the same title,
   then activate B and return to A. Only A's child rows collapse; project `+`
   and overflow actions do not toggle it; the
   active project, topbar path, and transcript switch together; the composer
