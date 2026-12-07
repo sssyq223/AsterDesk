@@ -32,17 +32,19 @@ it. Leaving the tab removes its subscription and focus listener. Disposing the
 LAN listener suppresses queued notifications. Revoking a device cannot be undone
 by a late inventory response.
 
-LAN and Relay rows show the supplied label, role, authorization expiry, device
-identifier, pairing time and last recorded access. Missing/invalid timestamps
-have explicit localized fallbacks; an access timestamp is not a live online
-indicator. Preserve separate records with identical labels: only authorization
-identity determines which record Revoke affects. Existing same-browser pairing
+LAN and Relay rows keep two compact lines on the left: the supplied label, then
+role and authorization expiry. Show pairing time at the far right, beside Revoke;
+wrap the action/time group below the details in narrow panes. Do not show device
+identifiers, last-access timestamps or explanatory prose in the inventory.
+Missing/invalid timestamps have explicit localized fallbacks. Preserve separate
+records with identical labels: only authorization identity determines which
+record Revoke affects. Existing same-browser pairing
 replacement and QR authorization reuse remain unchanged.
 
 Default names describe the browser/platform information actually provided.
 Browser hints do not reveal the exact iPhone hardware model or the owner's
-system device name. Explain the limitation and retain the optional pairing
-name field for names such as iPhone 12 Pro Max; never guess a model from screen
+system device name. Explain the limitation in the pairing form and retain its
+optional name field for names such as iPhone 12 Pro Max; never guess a model from screen
 dimensions or merge devices by a shared display name. Existing saved names and
 credentials remain valid without migration.
 

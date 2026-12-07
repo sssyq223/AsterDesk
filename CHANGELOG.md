@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Refresh paired LAN devices on connection changes and show device identifiers, pairing
-  time and last access so identically named browsers can be distinguished.
+- Refresh paired LAN devices on connection changes and keep the device list
+  compact, with pairing time at the far right beside Revoke.
 
 - Keep paired LAN devices authorized when generating a new invitation. Add a
   single-use six-digit code for Safari and Home Screen pairing without scanning.

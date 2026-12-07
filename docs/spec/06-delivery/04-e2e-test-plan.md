@@ -7,9 +7,12 @@
   boundary. Emit the real allowlisted invalidation channel explicitly; no user
   Desktop or provider is contacted. A newly paired browser appears without
   reopening Settings, and no LAN inventory polling timer exists.
-- Two records named iPhone / Safari remain independently visible with device
-  IDs, pairing/access timestamps and localized missing-access text in Chinese
-  and English. Inventory refresh preserves a partially edited listener port.
+- Two records named iPhone / Safari remain independently visible. In Chinese
+  and English, each row keeps only the name and role/expiry on the left and
+  one pairing timestamp at the far right beside Revoke. Device IDs, last-access
+  timestamps and explanatory prose are absent. Wide rows stay compact; narrow
+  rows wrap without overlap or horizontal overflow. Inventory refresh preserves
+  a partially edited listener port.
 - Hold an IPC read and emit a burst of changes: reads do not overlap and a
   follow-up read observes changes that arrived during the original read.
   Revoke one same-named record while a read is held, then release it. The late

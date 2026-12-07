@@ -80,9 +80,30 @@ test("paired devices refresh independently, distinguish identical labels and dis
     for (const language of ["zh-CN", "en"]) {
       await page.evaluate(`fixtureLanguage(${JSON.stringify(language)})`);
       await until(() => page.evaluate(`document.body.textContent.includes(${JSON.stringify(language === "en" ? "Paired at" : "配对时间")})`), "localized device metadata");
-      assert.equal(await page.evaluate("document.querySelectorAll('.settings-device-row time').length"), 3);
-      assert.ok(await page.evaluate("document.body.textContent.includes('first-device')&&document.body.textContent.includes('second-device')"));
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.settings-device-row time')].map(time=>time.dateTime)"),
+        ["2026-12-01T08:00:00Z", "2026-12-07T09:00:00Z"], "each record shows only its pairing time");
+      assert.equal(await page.evaluate("document.querySelector('#root').textContent.includes('first-device')||document.querySelector('#root').textContent.includes('second-device')"), false, "authorization IDs do not clutter the inventory");
+      assert.equal(await page.evaluate(`document.querySelector('#root').textContent.includes(${JSON.stringify(language === "en" ? "Last accessed:" : "最近访问：")})`), false);
+      assert.equal(await page.evaluate(`document.querySelector('#root').textContent.includes(${JSON.stringify(language === "en" ? "Names come from the browser" : "名称来自浏览器识别")})`), false);
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.settings-device-details')].map(details=>details.innerText)"),
+        Array(2).fill(`iPhone · Safari\n${language === "en" ? "owner · expires never" : "owner · 有效期至 永久"}`), "left column retains only name and access details");
+      for (const width of [1000, 760, 320]) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+        const boxes = await page.evaluate(`([...document.querySelectorAll('.settings-device-row')].map(row=>{
+          const bounds=row.getBoundingClientRect(),details=row.querySelector('.settings-device-details').getBoundingClientRect(),
+            time=row.querySelector('time').getBoundingClientRect(),button=row.querySelector('button').getBoundingClientRect();
+          return {height:bounds.height,overflow:row.scrollWidth>row.clientWidth,
+            ordered:time.left>=button.right,contained:time.right<=bounds.right&&button.left>=bounds.left,
+            separate:details.right<=button.left||details.bottom<=button.top};
+        }))`);
+        assert.equal(await page.evaluate("document.documentElement.scrollWidth>innerWidth"), false, `${language}/${width}: no page overflow`);
+        for (const box of boxes) {
+          assert.ok(!box.overflow && box.ordered && box.contained && box.separate, `${language}/${width}: ${JSON.stringify(box)}`);
+          if (width >= 760) assert.ok(box.height <= 80, `paired device row stays compact: ${JSON.stringify(box)}`);
+        }
+      }
     }
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
     await page.evaluate("fixtureLanguage('zh-CN')");
     // Events change the device inventory only, preserving edits in the parent page.
     await page.evaluate(`(()=>{const input=document.querySelector('input[aria-label="固定端口"]');

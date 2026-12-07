@@ -505,8 +505,9 @@ export function RemoteDevicesPage() {
           <SettingsCard title={t("settings.devices.pairedDevices")}>
             {(relayStatus?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (relayStatus?.devices ?? []).map((device) => (
               <div className="settings-device-row" key={device.deviceId}>
-                <PairedDeviceDetails device={device} />
-                <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
+                <PairedDeviceDetails device={device}>
+                  <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
+                </PairedDeviceDetails>
               </div>
             ))}
           </SettingsCard>
