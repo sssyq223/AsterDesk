@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { access, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function until(check, label, timeout = 20_000) {
@@ -56,13 +56,22 @@ export async function connectCdp(url) {
   };
 }
 
-export async function edgeExecutable(explicit) {
-  const candidates = explicit ? [explicit] : [
-    join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
-    join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft/Edge/Application/msedge.exe'),
+export function browserExecutableCandidates(platform, environment) {
+  if (platform === 'linux') return [
+    '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium', '/usr/bin/chromium-browser',
   ];
+  return [
+    win32.join(environment['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
+    win32.join(environment.PROGRAMFILES || 'C:\\Program Files', 'Microsoft/Edge/Application/msedge.exe'),
+  ];
+}
+
+export async function edgeExecutable(explicit) {
+  const candidates = explicit ? [explicit] : browserExecutableCandidates(process.platform, process.env);
   for (const candidate of candidates) { try { await access(candidate); return candidate; } catch {} }
-  throw new Error('Local Edge not found; use --edge <path-to-msedge.exe>');
+  throw new Error('Local Chromium browser not found; install Edge/Chrome or use --edge <browser-path>');
 }
 
 export async function startEdge(executable, profile, { nonLocalhost = false } = {}) {

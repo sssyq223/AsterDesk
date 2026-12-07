@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { browserExecutableCandidates, edgeExecutable } from "./fixtures/mobile-connection-browser.mjs";
+
+test("Linux browser discovery includes installed Chrome and Chromium locations", () => {
+  const candidates = browserExecutableCandidates("linux", {});
+  assert.ok(candidates.includes("/usr/bin/google-chrome"));
+  assert.ok(candidates.includes("/usr/bin/chromium"));
+  assert.ok(candidates.every(candidate => candidate.startsWith("/")));
+});
+
+test("Windows browser discovery preserves configured Edge installation roots", () => {
+  const candidates = browserExecutableCandidates("win32", {
+    "PROGRAMFILES(X86)": "C:\\Custom Apps (x86)",
+    PROGRAMFILES: "D:\\Custom Apps",
+  });
+  assert.deepEqual(candidates, [
+    "C:\\Custom Apps (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "D:\\Custom Apps\\Microsoft\\Edge\\Application\\msedge.exe",
+  ]);
+});
+
+test("explicit browser paths remain authoritative and missing paths fail clearly", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "asterdesk-browser-path-"));
+  try {
+    const executable = join(directory, "fixture browser");
+    await writeFile(executable, "fixture");
+    assert.equal(await edgeExecutable(executable), executable);
+    await assert.rejects(edgeExecutable(join(directory, "missing")), /use --edge <browser-path>/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

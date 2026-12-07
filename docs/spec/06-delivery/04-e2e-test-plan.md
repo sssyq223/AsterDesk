@@ -7,6 +7,11 @@
   boundary. Emit the real allowlisted invalidation channel explicitly; no user
   Desktop or provider is contacted. A newly paired browser appears without
   reopening Settings, and no LAN inventory polling timer exists.
+- The shared CDP fixture discovers Edge on Windows and Edge/Chrome/Chromium
+  on Linux so browser checks run in Ubuntu CI as well as local Windows checks.
+  An explicit browser path is authoritative; an unavailable browser fails
+  clearly instead of silently skipping coverage. Browser sandbox flags stay
+  unchanged.
 - Two records named iPhone / Safari remain independently visible. In Chinese
   and English, each row keeps only the name and role/expiry on the left and
   one pairing timestamp immediately left of Revoke, which stays at the far
