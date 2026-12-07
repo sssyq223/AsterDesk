@@ -159,6 +159,21 @@ The renderer may retain several project tabs, but this does not create several
 host workspace singletons. One project supplies visible shell context;
 session-bound project identity supplies each turn's privileged tool root.
 
+### Initial Host handshake recovery
+
+During initial application boot, an exact timeout of the Host `app.handshake`
+request permits one fresh start attempt. Before retrying, Electron awaits full
+retirement of the failed Host process. The second attempt cannot overlap the
+first, and shutdown cancels retry admission. Plugin/provider initialization
+runs only after a successful handshake, not once per attempt.
+
+Only the handshake request timeout qualifies: spawn failures, process exits,
+protocol incompatibility, database errors, and other request timeouts are not
+retried by this startup rule. A second handshake timeout is surfaced through
+the existing startup error path. This is separate from the running Host
+supervisor and does not change its recovery policy. Persistent failures may
+therefore take one extra handshake timeout to report, but never retry forever.
+
 ## 5. Why hybrid Rust + pi
 
 | Approach | Verdict |

@@ -14545,6 +14545,28 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   rendered desktop journey Draft
   (run only in a capable environment when this surface changes)
 
+#### E2E-HOST-initial-handshake-retry: One bounded startup recovery attempt
+
+- **Preconditions**: Isolated application runtime and owned Host child fixtures;
+  no user data or running desktop instance. Observe child start/exit ordering.
+- **Steps**: Make the first `app.handshake` request time out, then allow the
+  next process to handshake successfully. Repeat with two handshake timeouts,
+  a database error, a protocol mismatch, an unexpected process exit, and a
+  timeout of a different RPC. Trigger shutdown while handshake/retirement is
+  pending and immediately before retry admission.
+- **Expected**: Only the exact initial handshake timeout triggers one retry;
+  the failed child has exited before the replacement starts. Successful boot
+  initializes dependent services once. Two timeouts produce the final startup
+  error without a third process. Nonqualifying errors keep their original
+  failure behavior. Shutdown starts no replacement or dependent services;
+  owned processes and pending work are fully retired. Runtime supervisor
+  behavior remains unchanged.
+- **Specs linked**: `02-architecture/01-architecture.md` (initial handshake
+  recovery), ADR 0001.
+- **Acceptance**: Host lifecycle and process ownership.
+- **Status**: Targeted lifecycle regression plus isolated process acceptance;
+  no live providers or user's running application required.
+
 #### E2E-255: An ideographic comma opens the slash menu
 
 - **Preconditions**: A Chinese IME is available, the composer draft is empty,
