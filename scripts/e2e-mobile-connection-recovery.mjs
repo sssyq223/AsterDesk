@@ -8,7 +8,7 @@
  * --non-localhost requires an explicit LAN scenario and maps a reserved .test hostname to loopback.
  * Prerequisites: installed workspace dependencies and built shared/chat-ui assets.
  * By default compile remote-web into its real dist, then call mobileClientHtml.
- * Relay encryption and real iOS suspension are explicitly NOT covered here.
+ * Real iOS suspension is explicitly NOT covered here.
  */
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -61,7 +61,7 @@ async function compile() {
 
 try {
   directory = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), 'mobile-connection-'));
-  report.revision = revision('HEAD'); report.base = revision('8f2e25e0b');
+  report.revision = revision('HEAD'); report.base = revision('origin/main');
   // rev-parse --abbrev-ref needs HEAD as an argument; avoid reading any git configuration.
   try { report.branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { report.branch = 'unavailable'; }
   if (options.build) { await compile(); log({ phase: 'compiled-actual-remote-web-dist' }); }

@@ -289,6 +289,13 @@ Plan/Goal 审批为带显式 `permissionMode` 的 `approve` 或 `reject`，且�
 | Resolve approval | `POST /v1/approvals/{approvalId}:respond` |
 | Resolve input | `POST /v1/inputs/{inputId}:respond` |
 
+The LAN preview uses cookie authentication with RACP-WS and a same-origin
+fallback carrying the same JSON-RPC frames through `GET /v1/racp/stream` and
+ordered `POST /v1/racp/stream/{streamId}/send` requests. This is not the reserved
+REST mapping and adds no operation contract. POST acceptance is bounded to ten
+seconds; replacing the stream cancels pending sends. Uncertain frames are never
+automatically replayed. Short-code pairing remains outside RACP.
+
 `RACP-WS` 是 v1 唯一规范绑定，首个部署（rollout R2）是远端机器上只绑定 loopback
 的 `pi-host`，桌面经 SSH 端口转发以 header profile 和 SSH 引导配对得到的设备 token
 连接，绑定与对端都是 loopback 时才接受明文 `ws://`；`RACP-HTTP` 是浏览器 profile，

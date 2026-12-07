@@ -19,7 +19,7 @@ export type LanRemoteStatus = {
   url?: string;
   addresses: string[];
   error?: string;
-  pairing?: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[] };
+  pairing?: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; code?: string; codeExpiresAt?: string };
   devices: LanRemoteDeviceSummary[];
 };
 
@@ -38,4 +38,6 @@ export type LanRemotePairing = {
   expiresAt?: string;
   deviceExpiresAt?: string;
   url: string;
+  code?: string;
+  codeExpiresAt?: string;
 };

@@ -19,11 +19,13 @@ its relay and protocol are outside AsterDesk's scope.
 Electron Main remains the Host and reuses the existing `AgentHost`, RACP
 operation catalog, event cursor, queue, approval, and permission semantics. A
 same-origin mobile page is served by the desktop when it starts;
-`ASTERDESK_LAN_REMOTE=0` disables it. The page pairs once with a Host-issued single-use
+`ASTERDESK_LAN_REMOTE=0` disables it. The page pairs once with a Host-issued reusable
 pairing invite through `POST /pair`; Settings can choose separate QR and device
 lifetimes, including 7-day or permanent personal access and short-lived shares.
 The QR may encode the invite URL, but the resulting device token is stored in an
-`HttpOnly`, `SameSite=Strict` cookie and is never placed in a URL. The RACP-WS
+`HttpOnly` cookie and is never placed in a URL. Manual pairing uses
+`SameSite=Strict`; direct invitation navigation and authorized page resume use
+`SameSite=Lax` for top-level browser entry. The RACP-WS
 upgrade accepts that cookie and keeps the normal `connection/initialize`
 handshake.
 
@@ -33,6 +35,33 @@ server bootstrap. It is for a trusted LAN
 development run; production exposure still requires TLS/WSS, origin policy,
 and the security gates in the remote-control security specification. There is
 no relay, Gateway, cloud account, or EnsoCode protocol dependency.
+
+### Mobile recovery amendment (2026-12-07)
+
+Invitation rotation revokes previous invitations, preserving devices and their
+connections. Device revocation remains an explicit Settings action. Otherwise
+opening Settings and generating another QR can strand an installed companion.
+Concurrent invitation issuance is serialized so only the final invitation stays
+active. Existing device cookies and saved listener ports remain compatible.
+
+Safari, scanner browsers, and Home Screen apps cannot be assumed to share
+storage. The alternative to requiring a camera in every context is a temporary
+six-digit alias for the current invitation, entered inside that context. It is
+held only in memory, lasts at most five minutes, permits five incorrect guesses,
+and is consumed synchronously on its first correct redemption. A shorter
+invitation lifetime still wins. The normal role, device lifetime, cookie and
+revocation checks apply after redemption; the alias adds no RACP capability.
+The small guessing budget trades recovery convenience for a bounded bootstrap
+window on the existing trusted-LAN surface. New invitations reset the budget;
+code failure never revokes an already paired device. Public Relay does not
+accept these codes and retains its encrypted claim flow.
+
+An expired saved invitation URL still serves the recovery shell without
+granting access. The same-origin HTTP stream fallback owns ordered POST
+receipts, a ten-second POST deadline and cancellation when disposed. Uncertain
+sends and queued frames are never replayed on a replacement stream. Streaming
+state is applied immediately but painted at most once per animation frame;
+scroll work from a previous conversation cannot reposition the next one.
 
 ## Consequences
 

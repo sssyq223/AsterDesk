@@ -1124,8 +1124,13 @@ which case it sends `Last-Event-ID` as a request header itself and implements
 its own reconnect.
 
 The full HTTP/JSON + SSE browser binding remains deferred. The LAN preview
-uses the cookie authentication profile on the existing RACP-WS binding, so it
-does not create a second operation contract or claim HTTP/SSE parity. When
+uses the cookie authentication profile with RACP-WS, plus a same-origin
+fallback carrying the same JSON-RPC frames through `GET /v1/racp/stream` and
+ordered `POST /v1/racp/stream/{streamId}/send` requests. This is not the REST
+mapping above and does not create a second operation contract or claim full
+HTTP/SSE parity. POST acceptance is bounded to ten seconds; replacing the
+stream cancels pending sends, and uncertain frames are not automatically
+replayed. Short-code pairing remains outside RACP and adds no RPC method. When
 `RACP-HTTP` is scheduled, its mapping joins the conformance fixture with
 `RACP-WS`.
 

@@ -1,5 +1,6 @@
 import { sidebarScript, sidebarCss } from "./generated/sidebar-bundle.js";
 import { mobileDiagnosticsScript } from "./mobile-diagnostics.js";
+import { mobileHttpTransportScript } from "./mobile-http-transport.js";
 import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, applyMessageUpdate, countTurnProcessSteps, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
 // used to keep its own 5-bucket heuristic, which drifted from the desktop's
@@ -23,6 +24,9 @@ export function mobileClientHtml(options: MobileClientOptions): string {
   const appVersion = JSON.stringify(options.appVersion);
   const subprotocol = JSON.stringify(options.subprotocol);
   const mode = JSON.stringify(options.mode ?? "lan");
+  const pairingHelp = options.mode === "relay" ? "扫描、识别或粘贴桌面端的公网配对链接。" : "输入桌面端显示的六位短码，或粘贴配对链接。当前浏览器已有授权时无需再次扫码。";
+  const pairingPlaceholder = options.mode === "relay" ? "粘贴完整的公网配对链接" : "输入六位短码或粘贴完整链接";
+  const pairingEntryHint = options.mode === "relay" ? "扫一扫或粘贴公网配对链接" : "输入六位短码、识码或粘贴配对链接";
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -376,6 +380,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 
 /* ---------- 设置页 ---------- */
 #mobileSettings{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 16px}
+#mobileSettings>*{flex-shrink:0}
 .settings-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;
   min-height:39px;margin:0 -16px 4px;padding:2px 16px 6px;background:var(--page)}
 .settings-head h2{position:absolute;left:0;right:0;margin:0;font-size:26px;line-height:1.2;font-weight:760;
@@ -480,7 +485,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
 </head>
 <body>
 <main id="main">
-  <dialog id="pair" class="pair-dialog" aria-labelledby="pairTitle" aria-describedby="pairHelp"><div class="pair-heading"><h1 id="pairTitle">配对桌面</h1><button id="closePair" class="icon-button" type="button" aria-label="关闭配对">×</button></div><p id="pairHelp" class="muted">扫描、拍照识别桌面端的二维码，或粘贴配对链接。配对信息只在当前设备使用。</p><div class="pair-scan-actions"><button id="pairLiveScan" class="secondary" type="button" hidden>实时扫一扫</button><button id="pairPhoto" class="secondary" type="button">拍照识码</button><button id="pairImage" class="secondary" type="button">从相册识别</button></div><input id="pairPhotoInput" type="file" accept="image/*" capture="environment" hidden><input id="pairImageInput" type="file" accept="image/*" hidden><video id="pairVideo" class="pair-camera" autoplay muted playsinline hidden></video><button id="pairStopScan" class="secondary pair-retry" type="button" hidden>停止扫描</button><p id="pairScanHelp" class="muted">二维码图片仅在本机识别，不会上传。</p><label for="token">配对码或完整链接</label><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="粘贴配对码或二维码中的完整链接"><label for="label">设备名称（可选）</label><input id="label" placeholder="留空自动识别设备"><button id="pairBtn" class="pair-action" type="button">连接桌面</button><button id="pairReconnect" class="secondary pair-retry" type="button">尝试恢复已有连接</button><p id="pairMsg" class="muted" role="status" aria-live="polite">请选择识码方式，或粘贴配对信息。</p></dialog>
+  <dialog id="pair" class="pair-dialog" aria-labelledby="pairTitle" aria-describedby="pairHelp"><div class="pair-heading"><h1 id="pairTitle">配对桌面</h1><button id="closePair" class="icon-button" type="button" aria-label="关闭配对">×</button></div><p id="pairHelp" class="muted">${pairingHelp}</p><div class="pair-scan-actions"><button id="pairLiveScan" class="secondary" type="button" hidden>实时扫一扫</button><button id="pairPhoto" class="secondary" type="button">拍照识码</button><button id="pairImage" class="secondary" type="button">从相册识别</button></div><input id="pairPhotoInput" type="file" accept="image/*" capture="environment" hidden><input id="pairImageInput" type="file" accept="image/*" hidden><video id="pairVideo" class="pair-camera" autoplay muted playsinline hidden></video><button id="pairStopScan" class="secondary pair-retry" type="button" hidden>停止扫描</button><p id="pairScanHelp" class="muted">二维码图片仅在本机识别，不会上传。</p><label for="token">配对码或完整链接</label><input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="配对码或配对链接" placeholder="${pairingPlaceholder}"><label for="label">设备名称（可选）</label><input id="label" placeholder="留空自动识别设备"><button id="pairBtn" class="pair-action" type="button">连接桌面</button><button id="pairReconnect" class="secondary pair-retry" type="button">尝试恢复已有连接</button><p id="pairMsg" class="muted" role="status" aria-live="polite">请选择识码方式，或粘贴配对信息。</p></dialog>
   <section id="app" class="workspace" data-view="list">
     <aside id="sessionDrawer" class="session-drawer">
       <div id="drawerMain" class="drawer-view">
@@ -559,7 +564,7 @@ async function relayAesKey(raw){return crypto.subtle.importKey('raw',raw,{name:'
 async function relayDeriveKey(privateKey,peerPublicKey,pairId){const peer=await crypto.subtle.importKey('raw',b64ToBytes(peerPublicKey),{name:'ECDH',namedCurve:'P-256'},false,[]);const secret=await crypto.subtle.deriveBits({name:'ECDH',public:peer},privateKey,256);const material=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode(pairId),info:new TextEncoder().encode('asterdesk-relay-e2ee-v1')},material,256))}
 async function encryptRelayFrame(frame){const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},relayKey,new TextEncoder().encode(frame));return JSON.stringify({relay:'asterdesk.e2ee.v1',iv:bytesToB64(iv),data:bytesToB64(new Uint8Array(data))})}
 async function decryptRelayFrame(frame){const envelope=JSON.parse(frame);if(envelope?.relay!=='asterdesk.e2ee.v1')return null;const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64ToBytes(envelope.iv)},relayKey,b64ToBytes(envelope.data));return new TextDecoder().decode(plain)}
-async function sendSocket(socket,frame){socket.send(TRANSPORT_MODE==='relay'?await encryptRelayFrame(frame):frame)}
+async function sendSocket(socket,frame){await socket.send(TRANSPORT_MODE==='relay'?await encryptRelayFrame(frame):frame)}
 function loadRelayPair(){try{const value=JSON.parse(localStorage.getItem(RELAY_STORAGE_KEY)||'null');return value?.pairId&&value?.key?value:null}catch{return null}}
 function loadRelayDeviceId(){try{const stored=localStorage.getItem(RELAY_DEVICE_ID_KEY);if(stored)return stored;const created=mobileUuid().replace(/-/g,'');localStorage.setItem(RELAY_DEVICE_ID_KEY,created);return created}catch{return mobileUuid().replace(/-/g,'')}}
 async function claimRelayFromHash(hash=location.hash){const params=new URLSearchParams(hash.slice(1)),pairId=params.get('pair'),hostPublicKey=params.get('pk');if(!pairId||!hostPublicKey)return false;setPairMessage('正在建立端到端加密连接…');const previous=loadRelayPair(),clientDeviceId=loadRelayDeviceId();const keys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);const publicRaw=new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey));const keyRaw=await relayDeriveKey(keys.privateKey,hostPublicKey,pairId);const response=await fetch('/v1/pair/'+encodeURIComponent(pairId)+'/claim',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({guestPublicKey:bytesToB64(publicRaw),deviceName:$('#label').value||'手机',clientDeviceId,...(previous?.pairId?{previousPairId:previous.pairId}:{})})});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'公网配对失败');relayPair={pairId,key:bytesToB64(keyRaw),clientDeviceId};localStorage.setItem(RELAY_STORAGE_KEY,JSON.stringify(relayPair));relayKey=await relayAesKey(keyRaw);history.replaceState(null,'/',location.pathname);return true}
@@ -644,7 +649,8 @@ function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=t
 function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id);if(previous){transcript.set(message.id,{...previous,...message});return}const merged=mergeTranscriptHistory([...transcript.values()],[message],hasMoreHistory,false);transcript.clear();for(const [id,item] of merged)transcript.set(id,item)}
 function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
 let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false,followTranscriptBottom=true;
-function resetSubmittedReading(){submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
+let transcriptScrollEpoch=0,pendingTailFollow=false,pendingSubmittedFollow=false;
+function resetSubmittedReading(){transcriptScrollEpoch++;pendingTailFollow=false;pendingSubmittedFollow=false;submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
 function beginSubmittedReading(messageId,steering=false){resetSubmittedReading();followTranscriptBottom=true;submittedReading={sessionId:currentSession,messageId,steering,basePadding:parseFloat(getComputedStyle($('#chat')).paddingBottom)||0}}
 function positionSubmittedReading(settle=true){
  const reading=submittedReading;if(!reading||manualTranscriptScroll||reading.sessionId!==currentSession)return false;
@@ -670,8 +676,28 @@ window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;
 window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
 function scrollRoot(){return document.scrollingElement||document.documentElement}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
-function scrollToLatest(){resetSubmittedReading();followTranscriptBottom=true;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(manualTranscriptScroll)return;const chat=$('#chat'),last=chat?.lastElementChild;if(!last)return;const composer=$('#composer'),visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)window.scrollBy(0,bottom-visibleBottom+16)}))}
-function scrollIfPinned(wasPinned){if(manualTranscriptScroll)return;if(submittedReading){requestAnimationFrame(()=>requestAnimationFrame(positionSubmittedReading));return}if(wasPinned||followTranscriptBottom)scrollToLatest()}
+function scrollToLatest(){
+ if(pendingTailFollow)return;
+ resetSubmittedReading();followTranscriptBottom=true;pendingTailFollow=true;
+ const epoch=transcriptScrollEpoch;
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(epoch!==transcriptScrollEpoch)return;
+  pendingTailFollow=false;
+  if(manualTranscriptScroll)return;
+  const chat=$('#chat'),last=chat?.lastElementChild;if(!last)return;
+  const composer=$('#composer'),visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;
+  const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)window.scrollBy(0,bottom-visibleBottom+16);
+ }));
+}
+function scrollIfPinned(wasPinned){
+ if(manualTranscriptScroll)return;
+ if(submittedReading){
+  if(pendingSubmittedFollow)return;
+  pendingSubmittedFollow=true;const epoch=transcriptScrollEpoch;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{if(epoch!==transcriptScrollEpoch)return;pendingSubmittedFollow=false;positionSubmittedReading()}));return;
+ }
+ if(wasPinned||followTranscriptBottom)scrollToLatest();
+}
 function formatMessageTimestamp(value,now=Date.now()){const millis=Date.parse(value);if(!Number.isFinite(millis))return null;const date=new Date(millis),current=new Date(now);if(!Number.isFinite(current.getTime()))return null;const dateDay=new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime(),currentDay=new Date(current.getFullYear(),current.getMonth(),current.getDate()).getTime(),days=Math.round((dateDay-currentDay)/86400000);const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);const day=days===0?'今天':days===-1?'昨天':new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}).format(date);const full=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(date);return {dateTime:date.toISOString(),short:day+' '+clock,full}}
 function formatModelDisplayName(value){const name=text(value).trim();if(!name)return '';return name.replace(/^gpt(?=[-.\\s])/i,'GPT').replace(/-(sol|astra|luna|terra)$/i,(_,variant)=>' '+variant.charAt(0).toUpperCase()+variant.slice(1).toLowerCase())}
 function messageModelLabel(modelId,providerId){if(!modelId)return '';const selected=models.find(model=>model.modelId===modelId&&(!providerId||model.providerId===providerId))||models.find(model=>model.modelId===modelId);return formatModelDisplayName(selected?.label||modelId)}
@@ -1033,7 +1059,7 @@ function applyMessageEvent(event,status,envelope={}){
   upsertMessage({...previous,...attribution,toolResult:running?event.partialResult:event.result,...(!running?{isError:Boolean(event.isError)}:{}),toolStatus:running?'running':event.isError?'error':'success',status:running?'streaming':'complete'});
  }
 }
-function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;renderTranscript()}
+function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;scheduleTranscriptRender()}
 function clearProviderReconnectOnOutput(event,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;for(const key of ['providerReconnect','providerWaiting'])if(turnState[key]&&providerOutputClearsReconnect(event,turnState[key].since,envelopeTime(envelope)))turnState[key]=undefined}
 const selectedSessionSync={revision:0,lastEventAt:0,lastAttemptAt:0,pending:null};
 const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
@@ -1076,7 +1102,7 @@ function handleSessionEvent(envelope){
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
   const event=envelope.payload?.event;
-  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope);if(syncCompactionProgress(event.status,envelope)){renderTranscript();renderComposerControls()}}
+  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope);if(syncCompactionProgress(event.status,envelope)){scheduleTranscriptRender();renderComposerControls()}}
   if(envelope.kind==='approval.requested'){enqueueInteraction('approval',envelope.payload);return}
   if(envelope.kind==='approval.resolved'){removeInteraction('approval',envelope.payload?.approvalId||envelope.payload?.id);return}
   if(envelope.kind==='input.requested'){enqueueInteraction('input',envelope.payload);return}
@@ -1086,19 +1112,26 @@ function handleSessionEvent(envelope){
     const turnId=envelope.turnId||event?.turnId||activeTurnId;removeQueuedTurn(turnId);
     const continuing=turnState.active&&activeTurnId===turnId;
     for(const message of transcript.values())if(message.turnId===turnId&&message.status==='queued'){message.status='complete';if(!continuing&&message.role==='user'&&!message.parentToolCallId)beginSubmittedReading(message.id,message.steering===true)}
-    activeTurnId=turnId;if(!continuing)startTimer(envelopeTime(envelope));else renderTranscript();return
+    activeTurnId=turnId;if(!continuing)startTimer(envelopeTime(envelope));else scheduleTranscriptRender();return
   }
   if(['turn.completed','turn.interrupted','turn.canceled','turn.failed'].includes(envelope.kind)){
     removeQueuedTurn(envelope.turnId);
     if(envelope.turnId===activeTurnId||!envelope.turnId){
       const label=envelope.kind==='turn.completed'?'已完成':envelope.kind==='turn.failed'?'运行失败':'已停止';
       finishTimer(label,envelopeTime(envelope));
-    }else renderTranscript();
+    }else scheduleTranscriptRender();
     return
   }
   if(envelope.kind==='item.started'&&event?.type==='compaction_start'){startCompaction(envelope,event);return}
   if(envelope.kind==='item.completed'&&event?.type==='compaction_end'){finishCompaction(envelope,event);return}
-  if(['item.started','item.delta','item.completed','tool.progress'].includes(envelope.kind)){clearProviderReconnectOnOutput(event,envelope);if(!envelope.parentToolCallId)trackVisibleTurnBoundary(event,envelope);applyMessageEvent(event,envelope.kind==='item.completed'?'complete':'streaming',envelope);renderTranscript()}
+  if(['item.started','item.delta','item.completed','tool.progress'].includes(envelope.kind)){clearProviderReconnectOnOutput(event,envelope);if(!envelope.parentToolCallId)trackVisibleTurnBoundary(event,envelope);applyMessageEvent(event,envelope.kind==='item.completed'?'complete':'streaming',envelope);scheduleTranscriptRender()}
+}
+let transcriptRenderPending=false;
+function scheduleTranscriptRender(){
+ if(typeof requestAnimationFrame!=='function'){renderTranscript();return}
+ if(transcriptRenderPending)return;
+ transcriptRenderPending=true;
+ requestAnimationFrame(()=>{transcriptRenderPending=false;renderTranscript()});
 }
 function rpc(socket,method,params={},timeoutMs=30000){return new Promise((resolve,reject)=>{
   if(!socket||socket.readyState!==WebSocket.OPEN||navigator.onLine===false)return reject(new Error('连接尚未就绪'));
@@ -1204,72 +1237,7 @@ function saveLanTransportMode(mode){
   }catch{}
 }
 let lanTransportMode=loadLanTransportMode();
-function createLanHttpSocket(){
-  const CONNECTING=WebSocket.CONNECTING??0,OPEN=WebSocket.OPEN??1,CLOSED=WebSocket.CLOSED??3;
-  let readyState=CONNECTING,streamId=null,closed=false,sendChain=Promise.resolve();
-  const es=new EventSource('/v1/racp/stream');
-  const closeLocal=(code,reason)=>{
-    if(closed)return;
-    closed=true;readyState=CLOSED;streamId=null;
-    try{es.close()}catch{}
-    socket.onclose?.({code,reason});
-  };
-  const socket={
-    get readyState(){return readyState},
-    onopen:null,onmessage:null,onerror:null,onclose:null,
-    send(payload){
-      if(readyState!==OPEN||!streamId)throw new Error('连接尚未就绪');
-      const currentId=streamId;
-      sendChain=sendChain.then(async()=>{
-        if(closed||readyState!==OPEN||streamId!==currentId)return;
-        const response=await fetch('/v1/racp/stream/'+encodeURIComponent(currentId)+'/send',{
-          method:'POST',credentials:'same-origin',cache:'no-store',
-          headers:{'content-type':'application/json; charset=utf-8'},
-          body:payload,
-        });
-        if(response.status===401){closeLocal(1008,'unauthorized');return}
-        if(!response.ok)closeLocal(1006,'send failed');
-      }).catch(()=>closeLocal(1006,'send network error'));
-    },
-    close(){
-      if(closed)return;
-      const currentId=streamId;
-      closed=true;readyState=CLOSED;streamId=null;
-      try{es.close()}catch{}
-      if(currentId){
-        try{void fetch('/v1/racp/stream/'+encodeURIComponent(currentId)+'/close',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive:true}).catch(()=>{})}catch{}
-      }
-    },
-  };
-  es.addEventListener('ready',event=>{
-    if(closed)return;
-    try{
-      const payload=JSON.parse(event.data||'{}');
-      if(!payload.streamId){closeLocal(1006,'invalid stream ready');return}
-      streamId=payload.streamId;readyState=OPEN;
-      void socket.onopen?.();
-    }catch{closeLocal(1006,'invalid stream ready')}
-  });
-  es.onmessage=event=>{if(!closed&&readyState===OPEN)socket.onmessage?.({data:event.data})};
-  es.addEventListener('close',event=>{
-    let code=1000,reason='';
-    try{
-      const payload=JSON.parse(event.data||'{}');
-      if(typeof payload.code==='number')code=payload.code;
-      if(typeof payload.reason==='string')reason=payload.reason;
-    }catch{}
-    closeLocal(code,reason);
-  });
-  es.onerror=()=>{
-    if(closed)return;
-    const wasOpen=readyState===OPEN;
-    closed=true;readyState=CLOSED;streamId=null;
-    try{es.close()}catch{}
-    if(wasOpen)socket.onclose?.({code:1006,reason:''});
-    else socket.onerror?.();
-  };
-  return socket;
-}
+${mobileHttpTransportScript}
 async function establishMobileConnection(generation){
   setConnectionState('connecting');
   if(TRANSPORT_MODE==='relay'){
@@ -1673,7 +1641,7 @@ async function pairFromToken(token){
  pairingBusy=true;stopPairingScan();button.disabled=true;button.textContent='正在配对…';setPairMessage('正在验证配对信息…');
  try{
   if(TRANSPORT_MODE==='relay')await claimRelayFromHash(pairingRelayHash(token));
-  else{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text())}
+  else{const code=token.normalize('NFKC').replace(/[\\s-]/g,'');const input=/^[0-9]{6}$/.test(code)?{code,label:$('#label').value}:{token,label:$('#label').value};const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(input)});if(!response.ok)throw new Error(await response.text())}
   setPairMessage('配对成功，正在连接桌面…','success');await connect({reauthorized:true});history.replaceState(null,'/',location.pathname);setPairMessage('已连接','success');closePairingDialog();showToast('桌面已连接');return true
  }catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error');return false}
  finally{pairingBusy=false;button.disabled=false;button.textContent='连接桌面'}
@@ -1981,7 +1949,7 @@ function injectMobileChrome(){
   if(settings&&!$('#settingsHost')){
     const extra=document.createElement('div');
     extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>固定访问地址</strong><span id="settingsOrigin">--</span></div><button id="settingsCopyOrigin" class="settings-copy-btn" type="button">复制</button></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div>'
-      +'<button id="settingsPair" class="mobile-setting-row pair-setting" type="button"><span class="mobile-setting-copy"><strong>配对桌面</strong><span>扫一扫、拍照识码或粘贴配对链接</span></span><span aria-hidden="true">›</span></button></div>'
+      +'<button id="settingsPair" class="mobile-setting-row pair-setting" type="button"><span class="mobile-setting-copy"><strong>配对桌面</strong><span>${pairingEntryHint}</span></span><span aria-hidden="true">›</span></button></div>'
       +'<div class="mobile-setting-row" id="settingsRecovery"><div class="mobile-setting-copy"><span id="settingsConnectionHint" role="status" aria-live="polite">将自动重试。请检查桌面是否开启、设备是否同网，以及桌面连接地址是否变化。</span></div><button class="secondary" id="settingsRetry" type="button">重试连接</button></div>'
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}

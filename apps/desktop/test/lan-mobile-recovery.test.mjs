@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { register } from "node:module";
+import test from "node:test";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
+const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
+const { IPC } = await import("@asterdesk/shared");
+
+test("installed LAN clients retain authorization across invitation rotation and desktop restart", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "asterdesk-installed-mobile-"));
+  const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const priorPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => ({ call: async () => ({}) }), isSessionBusy: () => false, log() {}, invoke: async () => ({}) });
+  let app;
+  try {
+    process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
+    process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+    const start = () => startLanRemoteServer({ dataDir: dir, bridge, log() {} });
+    app = await start();
+    let base = `http://127.0.0.1:${app.address.port}`;
+    const firstInvite = await app.issuePairing();
+    const pair = await fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: firstInvite.token }) });
+    assert.equal(pair.status, 200);
+    const cookie = pair.headers.get("set-cookie").split(";")[0];
+    await pair.text();
+    const count = (await app.listDevices()).length;
+    await app.issuePairing();
+    const probe = await fetch(`${base}/v1/device-session`, { headers: { Cookie: cookie } });
+    assert.equal(probe.status, 200, "a new invitation must not revoke an installed app");
+    await probe.text();
+    const staleInvite = await fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: firstInvite.token }) });
+    assert.equal(staleInvite.status, 401, "the previous invitation still expires");
+    await staleInvite.text();
+    const port = app.address.port;
+    await app.stop(); app = null;
+    delete process.env.ASTERDESK_LAN_REMOTE_PORT;
+    app = await start(); base = `http://127.0.0.1:${app.address.port}`;
+    assert.equal(app.address.port, port);
+    const restored = await fetch(base, { headers: { Cookie: cookie } });
+    assert.equal(restored.status, 200);
+    assert.match(restored.headers.get("set-cookie"), /asterdesk_device=/);
+    await restored.text();
+    assert.equal((await app.listDevices()).length, count);
+    await app.revokeDevice((await app.listDevices())[0].deviceId);
+    const revoked = await fetch(`${base}/v1/device-session`, { headers: { Cookie: cookie } });
+    assert.equal(revoked.status, 401); await revoked.text();
+    const staleIcon = await fetch(`${base}/?pair=expired-invitation`);
+    assert.equal(staleIcon.status, 200, "an old saved URL must still open the recovery shell");
+    assert.match(await staleIcon.text(), /id="pair"/);
+  } finally {
+    await app?.stop();
+    if (priorHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = priorHost;
+    if (priorPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = priorPort;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a Home Screen browser pairs by a bounded single-use code without a camera", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "asterdesk-mobile-code-"));
+  const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const priorPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => ({ call: async () => ({}) }), isSessionBusy: () => false, log() {}, invoke: async () => ({}) });
+  let app;
+  try {
+    process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1"; process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+    app = await startLanRemoteServer({ dataDir: dir, bridge, log() {} });
+    const base = `http://127.0.0.1:${app.address.port}`;
+    const invite = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 120_000, roles: ["viewer"] });
+    assert.match(invite.code ?? "", /^\d{6}$/);
+    const send = (code, origin = base) => fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ code, label: "Installed fixture" }) });
+    const foreign = await send(invite.code, "http://unrelated.test");
+    assert.equal(foreign.status, 403); await foreign.text();
+    const results = await Promise.all([send(invite.code), send(invite.code)]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 401]);
+    const accepted = results.find(result => result.status === 200);
+    const cookie = accepted.headers.get("set-cookie").split(";")[0];
+    for (const result of results) await result.text();
+    const valid = await fetch(`${base}/v1/device-session`, { headers: { Cookie: cookie } });
+    assert.equal(valid.status, 200); await valid.text();
+    assert.equal((await app.listDevices()).length, 1);
+    assert.deepEqual((await app.listDevices())[0].roles, ["viewer"], "short codes preserve the selected access level");
+    assert.ok((await app.listDevices())[0].expiresAt, "short codes preserve device expiry");
+    const fresh = await app.issuePairing();
+    const wrong = fresh.code === "000000" ? "999999" : "000000";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const denied = await send(wrong); assert.equal(denied.status, 401); await denied.text();
+    }
+    const locked = await send(fresh.code); assert.equal(locked.status, 401); await locked.text();
+    assert.equal((await app.listDevices()).length, 1, "code failures do not revoke existing authorization");
+    const rotated = await Promise.all([app.issuePairing(), app.issuePairing(), app.issuePairing()]);
+    for (const [index, invitation] of rotated.entries()) {
+      const result = await fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: invitation.token }) });
+      assert.equal(result.status, index === rotated.length - 1 ? 200 : 401, "concurrent issuance must leave only the last invitation valid");
+      await result.text();
+    }
+  } finally {
+    await app?.stop();
+    if (priorHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = priorHost;
+    if (priorPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = priorPort;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

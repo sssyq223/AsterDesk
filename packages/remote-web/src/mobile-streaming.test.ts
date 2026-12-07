@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mobileClientHtml } from "./mobile-client";
 
-function harness(mode: "lan" | "relay") {
+function harness(mode: "lan" | "relay", frame?: (callback: () => void) => void) {
  const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode });
  const script = html.match(/<script>([\s\S]*)<\/script>/)![1];
  const section = (start: string, end: string) => {
@@ -9,17 +9,28 @@ function harness(mode: "lan" | "relay") {
   if (a < 0 || b < a) throw new Error("Missing streaming function boundary");
   return script.slice(a, b);
  };
- return new Function(
+ return new Function('requestAnimationFrame',
   section("// These shared presentation", "const PINNED_SESSIONS_KEY=") +
   "const text=value=>value==null?'':String(value),transcript=new Map(),hasMoreHistory=false,currentSession='s',turnState={active:true};const paints=[];" +
   "function renderTranscript(){paints.push([...transcript.values()].filter(visibleMessage).map(m=>m.text).join(''));}function trackVisibleTurnBoundary(){}" +
   section("function messageText(", "function formatElapsed(") +
   section("function applyMessageEvent(", "function rpc(") +
   "return {html:" + JSON.stringify(html.slice(0, html.indexOf('<script>'))) + ",paints,get:()=>transcript.get('answer'),notify(kind,event){handleSessionEvent({scope:'session',sessionId:'s',kind,payload:{event}})}};"
- )();
+ )(frame);
 }
 const identity = { id: "answer", role: "assistant", content: "", createdAt: "2026-11-23T10:00:00Z" };
 describe.each(["lan", "relay"] as const)("%s mobile streaming", mode => {
+ it("applies a burst immediately but paints once on the next frame without losing text", () => {
+  const frames: Array<() => void> = [];
+  const api = harness(mode, callback => { frames.push(callback); });
+  for (const deltaText of ["第一段", "第二段", "第三段"])
+   api.notify("item.delta", { type: "message_update", stream: "delta", message: identity, deltaText });
+  expect(api.get().text).toBe("第一段第二段第三段");
+  expect(api.paints).toEqual([]);
+  expect(frames).toHaveLength(1);
+  frames.shift()!();
+  expect(api.paints).toEqual(["第一段第二段第三段"]);
+ });
  it("shows every text delta before message_end, including when the start frame was missed", () => {
   const api = harness(mode);
   for (const deltaText of ["第一段", "正在输出", "，尚未结束。"])

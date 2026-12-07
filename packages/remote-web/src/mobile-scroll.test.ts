@@ -32,7 +32,7 @@ function fixture(options: { promptTop?: number; tail?: number } = {}) {
     ${section('function syncComposerInset()', 'function statusLabel(')}
     ${section('let submittedReading=', 'function formatMessageTimestamp(')}
     return {sync:syncComposerInset,scroll:scrollIfPinned,latest:scrollToLatest,near:viewportNearBottom,begin:beginSubmittedReading,
-      release:()=>releaseSubmittedReading({target:null}),state:()=>({manual:manualTranscriptScroll,following:followTranscriptBottom,reading:submittedReading,reserve:submittedReserve})};
+      release:()=>releaseSubmittedReading({target:null}),switchSession:()=>{currentSession='new';resetSubmittedReading()},state:()=>({manual:manualTranscriptScroll,following:followTranscriptBottom,reading:submittedReading,reserve:submittedReserve})};
   `)((selector: string) => nodes[selector], document, window, () => ({ paddingBottom: '0px' }), (callback: () => void) => frames.push(callback), Element);
   return {
     api, chat, properties, top: () => top, gap: () => 844 - composerHeight - (tail - top),
@@ -67,6 +67,10 @@ describe('mobile transcript tail following uses the actual shipped runtime', () 
   });
   it('cancels already scheduled automatic scrolling after a user gesture', () => {
     const f = fixture(); f.api.latest(); f.api.release(); f.move(100); f.flush(); expect(f.top()).toBe(100);
+  });
+  it('invalidates scheduled scrolling before mounting another conversation', () => {
+    const f = fixture(); f.api.latest(); f.api.switchSession(); f.move(80); f.flush();
+    expect(f.top()).toBe(80);
   });
   it('resumes following when the user scrolls back to the tail', () => {
     const f = fixture(); f.api.latest(); f.flush(); f.api.release(); f.move(100); f.move(1100 - 684 + 16); f.flush();

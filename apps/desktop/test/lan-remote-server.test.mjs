@@ -460,7 +460,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.deepEqual(await credentialState(), beforeProbes, "probing must not mint, rotate, extend, consume, or revoke credentials");
 
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
-    await probeDeviceSession({ Cookie: directDeviceCookie });
+    await probeDeviceSession({ Cookie: directDeviceCookie }, 200, { authenticated: true });
     const baseUrl = `http://127.0.0.1:${app.address.port}`;
     const profiles = [
       ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", "iPhone · Safari"],
@@ -480,7 +480,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     const reopened = await fetch(`${baseUrl}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: pairedProfiles[0].cookie } });
     assert.equal(reopened.headers.get("set-cookie").split(";")[0], pairedProfiles[0].cookie);
     await reopened.text();
-    assert.equal((await app.listDevices()).length, 3, "reopening an invite must reuse the existing device");
+    assert.equal((await app.listDevices()).length, 4, "reopening an invite must reuse the existing device");
     const profileSockets = await Promise.all(pairedProfiles.map(async profile => {
       const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: profile.cookie }, handshakeTimeout: 2000 });
       await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
@@ -591,14 +591,18 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     const revokedConnection = new Promise(resolve => resumedSocket.once("close", code => resolve(code)));
 
     const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
-    assert.equal(await revokedConnection, 1008, "refresh must immediately disconnect an already connected device");
+    await probeDeviceSession({ Cookie: cookie.split(";")[0] }, 200, { authenticated: true });
+    assert.equal(resumedSocket.readyState, WebSocket.OPEN, "invitation rotation preserves connected devices");
+    assert.equal(await app.revokeDevice(firstDevice.deviceId), true);
+    assert.equal(await revokedConnection, 1008, "explicit revocation immediately disconnects the selected device");
     await probeDeviceSession({ Cookie: cookie.split(";")[0] });
     for (const profile of pairedProfiles) {
       const denied = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(manualPairing.token)}`, { headers: { Cookie: profile.cookie } });
-      assert.equal(denied.status, 401, "refresh must revoke every device and the old invitation");
+      assert.equal(denied.status, 200, "other paired devices retain access even with an old saved invitation URL");
       await denied.text();
+      await probeDeviceSession({ Cookie: profile.cookie }, 200, { authenticated: true });
     }
-    assert.equal((await app.listDevices()).length, 0);
+    assert.equal((await app.listDevices()).length, pairedProfiles.length);
     const stalePairing = await fetch(`http://127.0.0.1:${app.address.port}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: startupPairing.token }) });
     assert.equal(stalePairing.status, 401, "refresh must also invalidate the previous unused pairing code");
     const rejectedUpgrade = await new Promise((resolve, reject) => {
@@ -626,9 +630,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
       replacementSocket.once("error", reject);
     });
     const activeDevices = await app.listDevices();
-    assert.deepEqual(activeDevices.map((device) => device.label), ["renamed phone"]);
+    assert.deepEqual(activeDevices.map((device) => device.label).sort(), [...pairedProfiles.map(profile => profile.label), "renamed phone"].sort());
     replacementSocket.terminate();
-    assert.equal(await app.revokeDevice(activeDevices[0].deviceId), true);
+    assert.equal(await app.revokeDevice(activeDevices.find(device => device.label === "renamed phone").deviceId), true);
     await probeDeviceSession({ Cookie: replacementCookie.split(";")[0] });
   } finally {
     await app.stop();

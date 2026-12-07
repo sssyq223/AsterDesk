@@ -4,6 +4,12 @@ const html = mobileClientHtml({ appVersion: 'test', subprotocol: 'racp.v1' });
 const script = html.match(/<script>([\s\S]*)<\/script>/)![1];
 function section(start:string,end:string){return script.slice(script.indexOf(start),script.indexOf(end,script.indexOf(start)));}
 const parse = new Function('location', `${section('function pairingTokenFromInput(','async function pairFromToken(')};return pairingTokenFromInput;`)({ origin: 'http://192.168.1.2:5000' });
+it('offers short-code entry only for the LAN bootstrap',()=>{
+ expect(html).toContain('输入桌面端显示的六位短码');
+ const relayHtml=mobileClientHtml({appVersion:'test',subprotocol:'racp.v1',mode:'relay'});
+ expect(relayHtml).toContain('placeholder="粘贴完整的公网配对链接"');
+ expect(relayHtml).not.toContain('六位短码');
+});
 function scanHarness(){
  const nodes:any={};
  for(const id of ['pair','pairVideo','pairStopScan','token','pairBtn','pairLiveScan','pairScanHelp'])nodes['#'+id]={hidden:false,open:true,value:'',focus:vi.fn(),showModal(){this.open=true},close(){this.open=false}};
@@ -125,7 +131,7 @@ describe('mobile pairing input', () => {
   const h=linkHarness({mode:'relay'});await h.api.restoreDesktopConnection();
   expect(h.claim).toHaveBeenCalledOnce();expect(h.connect).toHaveBeenCalledOnce();expect(h.fetcher).not.toHaveBeenCalled();expect(h.nodes['#token'].value).toBe('');
  });
- for(const mode of ['lan','relay'])it(`submits ${mode} pairing once and closes only after connection succeeds`,async()=>{
+ for(const [mode,input,expected] of [['lan','ppt1.example',{token:'ppt1.example',label:''}],['lan','１２３ ４５６',{code:'123456',label:''}],['relay','ppt1.example',null]] as const)it(`submits ${mode} ${input} once and closes only after connection succeeds`,async()=>{
   const button={disabled:false,textContent:''},connect=vi.fn(async()=>{}),close=vi.fn(),fetcher=vi.fn(async()=>({ok:true})),claim=vi.fn(async()=>true);
   const api=new Function('$','fetch','connect','closePairingDialog','claimRelayFromHash','TRANSPORT_MODE',`
    let pairingBusy=false;const setPairMessage=()=>{},stopPairingScan=()=>{},showToast=()=>{},history={replaceState:()=>{}},location={pathname:'/'};
@@ -133,7 +139,8 @@ describe('mobile pairing input', () => {
    ${section('async function pairFromToken(','let pairingScanner=')}
    return pairFromToken;
   `)((id:string)=>id==='#label'?{value:''}:button,fetcher,connect,close,claim,mode);
-  await api('ppt1.example');expect(connect).toHaveBeenCalledOnce();expect(close).toHaveBeenCalledOnce();expect(button.disabled).toBe(false);
+  await api(input);expect(connect).toHaveBeenCalledOnce();expect(close).toHaveBeenCalledOnce();expect(button.disabled).toBe(false);
+  if(expected)expect(fetcher).toHaveBeenCalledWith('/pair',expect.objectContaining({body:JSON.stringify(expected)}));
   expect(mode==='lan'?fetcher:claim).toHaveBeenCalledOnce();expect(mode==='lan'?claim:fetcher).not.toHaveBeenCalled();
  });
 });

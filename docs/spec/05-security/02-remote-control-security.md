@@ -120,7 +120,7 @@ tokens in URLs are not supported.
 
 The Settings page issues two independent durations:
 
-- **QR validity** controls how long the one-time invite can be redeemed;
+- **QR validity** controls how long the reusable LAN invite can be redeemed;
 - **Device validity** controls how long the resulting device credential can
   authenticate after redemption.
 
@@ -130,6 +130,29 @@ shares should use a short QR and device lifetime; a personal phone can use a
 long lifetime or permanent device validity. Expiry is checked by the Host on
 every authentication, so changing the QR lifetime does not extend an already
 issued device token.
+
+Generating a new LAN invitation invalidates previous invitations, preserving
+existing device credentials and connections. Explicit device revocation rejects
+future authentication and closes that device's active connections. Concurrent
+issuance is serialized. Device credentials and the saved listener port survive
+desktop restart without requiring a new scan.
+
+The LAN service also accepts `POST /pair` with a string `code` and optional
+`label`, as an alternative to the existing `token` body. The six decimal digits
+are an in-memory alias for the current invitation: single use, at most five
+minutes, no later than invitation expiry, with five incorrect guesses allowed
+per issued code. Successful redemption consumes the alias before asynchronous
+credential issuance. Fullwidth digits, whitespace and hyphens are normalized;
+malformed codes do not consume guesses. Codes are not persisted or logged.
+The resulting device retains the invitation's roles and device lifetime. The
+server rejects a foreign Origin or cross-site fetch before attempting redemption.
+Public Relay does not accept this alias.
+
+Each browser or installed context must possess its own authorization; cookie
+sharing between a scanner, Safari and a Home Screen app is not guaranteed. An
+expired invitation URL serves the recovery shell with no credential issuance.
+An authorization failure stops automatic reconnect until deliberate pairing;
+network failures remain retryable and do not imply revoked authorization.
 
 ### 3.3 Host capability context
 

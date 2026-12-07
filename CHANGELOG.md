@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Keep paired LAN devices authorized when generating a new invitation. Add a
+  single-use six-digit code for Safari and Home Screen pairing without scanning.
+- Bound and cancel stalled mobile HTTP sends, batch streaming transcript paints,
+  and discard stale scroll callbacks after switching conversations.
+- Keep mobile Settings controls scrollable when browser chrome reduces height.
+
 ## 0.18.0 — 2026-12-07
 
 - Harden queued-message persistence with atomic outbox writes and recovery from corrupt outbox data.

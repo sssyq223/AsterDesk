@@ -134,6 +134,9 @@ export class LanCredentialStore implements DeviceCredentialStore {
       for (const device of state.devices) if (!device.revokedAt) device.revokedAt = revokedAt;
     });
   }
+  async revokePairingInvitations(): Promise<void> {
+    await this.mutate((state) => { state.pairings = []; });
+  }
   async listDevices(): Promise<DeviceRecord[]> { return [...(await this.load()).devices]; }
   async listActiveDevices(now = Date.now()): Promise<DeviceRecord[]> {
     const pendingCutoff = now - 5 * 60 * 1000;

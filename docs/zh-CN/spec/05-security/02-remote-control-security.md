@@ -94,6 +94,31 @@ Host 策略允许远程会话授权时出现在 `allowedDecisions` 中。所有�
 Host 的 workspace、permission、secret 和 approval 边界；不得暴露 `host.proxy`、
 raw IPC 或任意命令执行。
 
+### LAN installed-client recovery (2026-12-07)
+
+Generating a new LAN invitation invalidates previous invitations, preserving
+existing device credentials and connections. Explicit device revocation rejects
+future authentication and closes that device's active connections. Concurrent
+issuance is serialized. Device credentials and the saved listener port survive
+desktop restart without requiring a new scan.
+
+The LAN service also accepts `POST /pair` with a string `code` and optional
+`label`, as an alternative to the existing `token` body. The six decimal digits
+are an in-memory alias for the current invitation: single use, at most five
+minutes, no later than invitation expiry, with five incorrect guesses allowed
+per issued code. Successful redemption consumes the alias before asynchronous
+credential issuance. Fullwidth digits, whitespace and hyphens are normalized;
+malformed codes do not consume guesses. Codes are not persisted or logged.
+The resulting device retains the invitation's roles and device lifetime. The
+server rejects a foreign Origin or cross-site fetch before attempting redemption.
+Public Relay does not accept this alias.
+
+Each browser or installed context must possess its own authorization; cookie
+sharing between a scanner, Safari and a Home Screen app is not guaranteed. An
+expired invitation URL serves the recovery shell with no credential issuance.
+An authorization failure stops automatic reconnect until deliberate pairing;
+network failures remain retryable and do not imply revoked authorization.
+
 ## 4. 网络、附件和多租户
 
 公网 HTTP、SSE 和 WebSocket 必须使用 TLS，保留的 gRPC 同样适用；绑定 loopback

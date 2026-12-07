@@ -52,6 +52,7 @@ const sessions = [
 sessions[1].messages.push({id:'preview-image-message',role:'user',content:'图片预览测试',status:'complete',createdAt:new Date(0).toISOString(),attachments:[{kind:'image',ref:fixtureImage,name:'preview.png',mimeType:'image/png'}]});
 // Optional isolated browser acceptance scenario; never accesses user data or real models.
 const collaborationScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "collaboration";
+const recoveryScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "recovery";
 const scenarioRuns = new Map();
 const collaborationOrigin = { kind: "completion", sourceSessionId: "website-session", sourceTitle: "独立评审", messageId: "fixture-callback", replyToMessageId: "fixture-task" };
 if (collaborationScenario) {
@@ -77,6 +78,7 @@ const host = {
     if (method === "session.list") return { sessions };
     if (method === "projects.list") return { projects };
     if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
+    if (method === "session.getContext") return { contextTokens: null };
     if (method === "session.create") {
       const created = { id: `mobile-${sessions.length}`, title: params.title ?? "", projectPath: params.projectPath, mode: params.mode ?? "agent", permissionMode: "ask", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messages: [] };
       sessions.push(created);
@@ -145,7 +147,7 @@ bridge = createAgentHostBridge({
     }
     if (channel !== IPC.invoke.agentPrompt) return {};
     const sessionId = args[0].sessionId;
-    const turnId = collaborationScenario ? `rt_browser_${Date.now()}` : "rt_browser";
+    const turnId = collaborationScenario || recoveryScenario ? `rt_browser_${Date.now()}` : "rt_browser";
     if (collaborationScenario) {
       const run = { sessionId, turnId };
       const requestId = `approval-${turnId}`;
@@ -157,6 +159,15 @@ bridge = createAgentHostBridge({
       return { accepted: true, turnId };
     }
     const assistant = { id: `live-${Date.now()}`, role: "assistant", content: "", createdAt: new Date().toISOString(), status: "streaming" };
+    if (recoveryScenario) {
+      const run = { sessionId, turnId, assistant };
+      scenarioRuns.set("recovery", run);
+      // Cross the real bridge before returning admission, including the fast-provider race.
+      scenarioEvent(run, { type: "agent_start" });
+      scenarioEvent(run, { type: "message_start", message: assistant });
+      scenarioEvent(run, { type: "message_update", message: assistant, deltaText: "即时回复", stream: "delta" });
+      return { accepted: true, turnId };
+    }
     const events = [
       { delay: 120, event: { type: "agent_start" } },
       { delay: 260, event: { type: "message_start", message: assistant } },
@@ -187,10 +198,35 @@ process.on("message", async message => {
 });
 process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
 process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
-const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
-const directPairing = await app.issuePairing({ pairingLifetimeMs: 10 * 60_000, deviceLifetimeMs: 10 * 60_000 });
+let app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
 const manualPairing = await app.issuePairing({ pairingLifetimeMs: 10 * 60_000, deviceLifetimeMs: 10 * 60_000 });
-process.stdout.write(`${JSON.stringify({ url: directPairing.url, manualToken: manualPairing.token, port: app.address.port })}\n`);
+process.stdout.write(`${JSON.stringify({ url: manualPairing.url, manualToken: manualPairing.token, manualCode: manualPairing.code, port: app.address.port })}\n`);
+
+// Fixture-only controls stand in for the desktop Settings and provider boundary.
+process.on("message", async message => {
+  if (!recoveryScenario || !message?.requestId) return;
+  try {
+    let result;
+    if (message.type === "rotate-invitation") {
+      const invitation = await app.issuePairing();
+      result = { code: invitation.code };
+    } else if (message.type === "restart-listener") {
+      const port = app.address.port;
+      await app.stop();
+      app = await startLanRemoteServer({ dataDir, bridge, port, log: () => undefined });
+      result = { port };
+    } else if (message.type === "finish-recovery-turn") {
+      const run = scenarioRuns.get("recovery");
+      if (!run) throw new Error("no admitted fixture turn");
+      for (let index = 0; index < 60; index++) scenarioEvent(run, { type: "message_update", message: run.assistant, deltaText: "，流式内容", stream: "delta" });
+      const final = { ...run.assistant, content: "即时回复" + "，流式内容".repeat(60), status: "complete" };
+      scenarioEvent(run, { type: "message_end", message: final });
+      scenarioEvent(run, { type: "agent_end", messageIds: [final.id] });
+      result = { completed: true };
+    } else throw new Error("unknown recovery fixture command");
+    process.send?.({ requestId: message.requestId, result });
+  } catch (error) { process.send?.({ requestId: message.requestId, error: error.message }); }
+});
 
 async function stop() {
   await app.stop();

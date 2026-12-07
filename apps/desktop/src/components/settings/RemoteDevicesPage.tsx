@@ -55,7 +55,7 @@ export function RemoteDevicesPage() {
   const [relayAccess, setRelayAccess] = useState<Access>("owner");
   const [relayPairingLifetime, setRelayPairingLifetime] = useState<RelayPairingDuration>("10m");
   const [relayDeviceLifetime, setRelayDeviceLifetime] = useState<RelayDeviceDuration>("30d");
-  const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; qr?: string } | null>(null);
+  const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; code?: string; codeExpiresAt?: string; qr?: string } | null>(null);
   const [lanPortInput, setLanPortInput] = useState("");
   const [lanPortBusy, setLanPortBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -417,6 +417,8 @@ export function RemoteDevicesPage() {
             </SettingsRow>
             {pairing ? (
               <div className="settings-devices-qr-card">
+                {pairing.code ? <p className="settings-devices-qr-meta"><strong>{t("settings.devices.shortCode", { code: pairing.code })}</strong><br />{t("settings.devices.shortCodeExpiry", { expiry: expiryText(pairing.codeExpiresAt, t) })}</p> : null}
+                <p className="settings-devices-hint">{t("settings.devices.pairingReuseHint")}</p>
                 {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
                 <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
                 <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>

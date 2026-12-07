@@ -16,6 +16,7 @@ import { LanCredentialStore, loadOrCreateLanHostId } from "./lan-remote-credenti
 import { LanRemoteAttachmentStore } from "./lan-remote-attachments";
 import { createLanHttpStreamRegistry } from "./lan-remote-http-stream";
 import { bridgeOperations } from "./remote-racp-host";
+import { LanPairingCode } from "./lan-pairing-code";
 
 const COOKIE_NAME = "asterdesk_device";
 const DEVICE_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
@@ -35,12 +36,12 @@ export type LanRemoteServer = {
   addresses: string[];
   preferredAddress: string;
   url: string;
-  pairing: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[] };
+  pairing: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; code?: string; codeExpiresAt?: string };
   issuePairing(options?: {
     pairingLifetimeMs: number | null;
     deviceLifetimeMs: number | null;
     roles?: RacpRole[];
-  }): Promise<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string }>;
+  }): Promise<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; code?: string; codeExpiresAt?: string }>;
   listDevices(): Promise<Array<{ deviceId: string; label: string; roles: RacpRole[]; createdAt: string; lastSeenAt?: string; expiresAt?: string; revokedAt?: string }>>;
   revokeDevice(deviceId: string): Promise<boolean>;
   stop(): Promise<void>;
@@ -147,6 +148,7 @@ export function lanBrowserLabel(userAgent = ""): string {
 /** Start the bundled LAN browser profile on the desktop's existing AgentHost. */
 export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log; port?: number }): Promise<LanRemoteServer> {
   const store = new LanCredentialStore(options.dataDir);
+  const pairingCode = new LanPairingCode();
   const authenticator = new DeviceTokenAuthenticator(store);
   const hostId = await loadOrCreateLanHostId(options.dataDir);
   const attachments = new LanRemoteAttachmentStore(options.dataDir, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
@@ -229,10 +231,12 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
             }
             const auth = await authenticator.authenticateToken(pairToken, "pairing-http");
             if (!auth || auth.kind !== "pairing") {
-              response.statusCode = 401;
-              response.setHeader("content-type", "text/plain; charset=utf-8");
+              // Installed icons can retain an expired invitation URL. Always let
+              // the user reach recovery; authorization still happens at /pair.
+              response.statusCode = 200;
+              response.setHeader("content-type", "text/html; charset=utf-8");
               response.setHeader("cache-control", "no-store");
-              response.end("invalid or expired pairing token");
+              response.end(MOBILE_CLIENT);
               return true;
             }
             const paired = await pairBrowser(request, auth.tokenHash, lanBrowserLabel(request.headers["user-agent"]));
@@ -326,8 +330,14 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
       }
       if (request.method === "POST" && url.pathname === "/pair") {
         try {
-          const input = JSON.parse(await body(request)) as { token?: unknown; label?: unknown };
-          const token = typeof input.token === "string" ? input.token.trim() : "";
+          if ((request.headers.origin !== undefined && request.headers.origin !== url.origin) || request.headers["sec-fetch-site"] === "cross-site") {
+            json(response, 403, { error: "origin not allowed" });
+            return true;
+          }
+          const input = JSON.parse(await body(request)) as { token?: unknown; code?: unknown; label?: unknown };
+          const token = input.code !== undefined
+            ? pairingCode.redeem(input.code) ?? ""
+            : typeof input.token === "string" ? input.token.trim() : "";
           const auth = await authenticator.authenticateToken(token || null, "pairing-http");
           if (!auth || auth.kind !== "pairing") {
             json(response, 401, { error: "invalid or expired pairing token" });
@@ -376,21 +386,24 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   await mkdir(join(options.dataDir, "lan-remote"), { recursive: true, mode: 0o700 });
   await writeFile(connectionFile, `${JSON.stringify({ host: binding.address.host, addresses: initialNetwork.addresses, port: binding.address.port }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   options.log("info", "LAN remote control listening", { host: binding.address.host, addresses: initialNetwork.addresses, port: binding.address.port, pairingFile: connectionFile });
-  const issuePairing = async (options: { pairingLifetimeMs: number | null; deviceLifetimeMs: number | null; roles?: RacpRole[] } = { pairingLifetimeMs: null, deviceLifetimeMs: null }) => {
-    if (currentPairing.token) {
-      const devices = await store.listActiveDevices();
-      await store.revokePairingAuthorizations(new Date().toISOString());
-      for (const device of devices) server.disconnectDevice(device.deviceId);
-    }
-    const issued = await authenticator.issuePairingToken(options.pairingLifetimeMs, {
-      deviceLifetimeMs: options.deviceLifetimeMs,
-      roles: options.roles,
-      reusable: true,
+  let pairingIssue: Promise<void> = Promise.resolve();
+  const issuePairing = (options: { pairingLifetimeMs: number | null; deviceLifetimeMs: number | null; roles?: RacpRole[] } = { pairingLifetimeMs: null, deviceLifetimeMs: null }) => {
+    const work = pairingIssue.then(async () => {
+      // Invitation rotation and device revocation are separate operations.
+      await store.revokePairingInvitations();
+      const issued = await authenticator.issuePairingToken(options.pairingLifetimeMs, {
+        deviceLifetimeMs: options.deviceLifetimeMs,
+        roles: options.roles,
+        reusable: true,
+      });
+      const { preferred } = collectLanAddresses(binding.address.host);
+      const url = `http://${preferred}:${binding.address.port}/?pair=${encodeURIComponent(issued.token)}`;
+      currentPairing = { ...issued, url, roles: options.roles, ...pairingCode.issue(issued.token, issued.expiresAt) };
+      return currentPairing;
     });
-    const { preferred } = collectLanAddresses(binding.address.host);
-    const url = `http://${preferred}:${binding.address.port}/?pair=${encodeURIComponent(issued.token)}`;
-    currentPairing = { ...issued, url, roles: options.roles };
-    return currentPairing;
+    // Serialize rotation so two Settings requests cannot leave stale invites active.
+    pairingIssue = work.then(() => undefined, () => undefined);
+    return work;
   };
   return {
     address: binding.address,

@@ -1,5 +1,37 @@
 # 04. E2E 测试 Plan
 
+### E2E-LAN-installed-recovery (2026-12-07)
+
+- Use the real LAN server with an isolated temporary credential store, a fake
+  Agent Host boundary and fresh browser profiles. Never attach the user's app
+  or call a model provider. Build shared/chat-ui/remote-web assets first.
+- Run `node scripts/e2e-mobile-installed-recovery.mjs`: pair by six digits in
+  independent WS and HTTP-stream contexts, reload without scanning, rotate the
+  invitation and reload again. Submit from the real composer and require the
+  fake provider's immediate reply before completion, preserve every burst delta
+  and show the submitted message once. Restart the real listener at the same
+  port and retain both contexts' authorization. At 390 by 650 CSS pixels,
+  Settings cards must retain all controls and allow scrolling.
+- Run `node scripts/e2e-mobile-connection-recovery.mjs --rounds 1`: distinguish
+  network failures from authorization failures, recover offline/online and
+  half-open sockets, preserve drafts and navigation during recovery, coalesce
+  lifecycle events, and retain encrypted Relay recovery/revocation behavior.
+- Integration tests `lan-mobile-recovery.test.mjs` and
+  `lan-remote-server.test.mjs` cover invitation rotation versus targeted device
+  revocation, fixed-port restart, stale saved URLs, concurrent issuance,
+  same-origin code redemption, one winner under concurrent redemption, and
+  bounded guesses. `lan-pairing-code.test.mjs` controls time for expiry.
+  Remote-web tests cover aborted/stalled HTTP sends, per-frame rendering and
+  stale scroll callbacks after session changes.
+- Physical iPhone acceptance remains separate: pair inside Safari and inside
+  the Home Screen context once each; lock/unlock, background/foreground, change
+  Wi-Fi, restart the desktop, and return to an active streaming conversation.
+  Confirm drafts, reading position, prompt admission and immediate replies.
+  Browser storage sharing is not assumed. Browser emulation does not establish
+  WebKit suspension, real keyboard layout, radio switching or cookie retention.
+- Record tested revision, base, dirty state and served artifact hash. An
+  uncommitted worktree run is development evidence, not a final commit gate.
+
 ### E2E-TOOL-identity-pairing（UP-14）
 
 - 使用隔离的 Host 数据、运行时构建产物和本地回环供应商，不连接用户应用或付费供应商。
