@@ -846,6 +846,19 @@ plugin never receives the MCP bearer token. Invocation reuses the controller,
 IPC handler, lifecycle checks, completion event, and audit boundary; a plugin
 cannot reach arbitrary Electron IPC.
 
+Session reads also obey the plugin's current activation scope. A project-scoped
+plugin receives only authorized sessions from `session/list`; targeted
+`session/get`, `session/listRevisions`, and `session/getScratchPath` reads
+outside that scope fail with `PERMISSION_DENIED`. Authorization uses Host-owned
+durable session project metadata, not the active window or live runtime map,
+so the same rules apply to closed sessions and after restart. A session without
+a project is not visible to a project-scoped plugin. Global plugins retain
+existing access. Missing ownership information never widens restricted access;
+changes to scope or cancellation during an asynchronous read are checked before
+the result is returned. This restriction does not redefine mutations or other
+desktop capabilities. List authorization uses one coherent durable ownership
+snapshot rather than accumulating per-row lookups across project moves.
+
 A `dangerous` operation (session delete, permission-mode change, tool
 approval) needs two answers. `confirm: true` is the plugin's acknowledgement
 and is required first (`CONFIRMATION_REQUIRED` otherwise). The host then asks

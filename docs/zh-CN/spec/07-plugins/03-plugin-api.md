@@ -639,6 +639,15 @@ pi.desktop.invoke(input: {
 Electron 通道名，插件也永远拿不到 MCP bearer token。调用复用控制器、IPC 处理器、
 生命周期检查、完成事件和审计边界；插件无法触达任意 Electron IPC。
 
+会话读取还必须遵守插件当前的激活范围。项目限定插件通过 `session/list`
+只能看到授权项目的会话；越界的 `session/get`、`session/listRevisions` 和
+`session/getScratchPath` 读取以 `PERMISSION_DENIED` 失败。授权依据 Host
+持久化的会话项目归属，不依赖当前窗口或运行中会话表，因此关闭会话及重启后规则不变。
+无项目归属的会话对项目限定插件不可见，全局插件保留现有读取能力。
+缺失归属信息不会扩大受限访问；异步读取期间发生的范围变更或取消会在返回结果前复查。
+此限制不重新定义写操作或其他桌面能力。列表授权使用一次一致的持久化归属快照，
+不会跨项目移动操作累积逐行查询的旧归属。
+
 `dangerous` 操作（删除会话、更改权限模式、批准工具）需要两次答复。
 `confirm: true` 是插件的知会，必须先给出（否则返回
 `CONFIRMATION_REQUIRED`）。随后宿主在原生对话框中询问用户，对话框点名目录中

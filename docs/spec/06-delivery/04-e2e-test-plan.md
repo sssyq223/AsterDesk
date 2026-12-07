@@ -13457,6 +13457,30 @@ are withdrawn with ADR 0165.
   `apps/desktop/test/plugin-desktop-control.test.mjs`; the native dialog
   journey is documented and deferred by the no-local-E2E policy
 
+#### E2E-PLUGIN-desktop-session-read-scope: Durable project isolation for plugin reads
+
+- **Preconditions**: Isolated Host data contains sessions in projects A and B,
+  plus an unassigned session. Load a disposable plugin with `desktop.control`
+  activated only for A and a second globally activated plugin.
+- **Steps**: List sessions, then read each session via `session/get`,
+  `session/listRevisions`, and `session/getScratchPath`. Close/restart the
+  Host and repeat without populating a live-session workspace map. Change the
+  plugin scope while a metadata lookup or result is pending, and cancel a
+  pending tool invocation. Move a previously listed session from A to B before
+  the final ownership snapshot resolves and verify that it is excluded. Repeat
+  with global scope and unavailable metadata.
+- **Expected**: Restricted lists contain only A; restricted targeted reads of B
+  or the unassigned session fail with `PERMISSION_DENIED` without exposing
+  target content or ownership. A remains readable after restart. Global access,
+  dangerous-operation consent, and non-read operations retain their contracts.
+  Missing metadata never authorizes restricted access. Scope changes and
+  cancellation take effect before dispatch and result delivery.
+- **Specs linked**: `07-plugins/03-plugin-api.md` (desktop control),
+  `07-plugins/04-plugin-security.md` §8.2, ADR 0056.
+- **Acceptance**: D (plugins), Security.
+- **Status**: Targeted plugin-runtime regression and isolated Host/plugin
+  acceptance required; no live provider or user's running desktop is needed.
+
 #### E2E-PLUGIN-session-orchestrator-real-workers: Session Orchestrator creates and coordinates durable sessions
 
 - **Preconditions**: The marketplace `pi.session-orchestrator` plugin is installed and enabled;

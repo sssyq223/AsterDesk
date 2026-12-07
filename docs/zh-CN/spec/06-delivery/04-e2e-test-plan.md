@@ -7627,6 +7627,25 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **状态**：由 `apps/desktop/test/plugin-desktop-control.test.mjs` 运行时覆盖；
   原生对话框旅程已记录，并按无本地 E2E 策略延后
 
+#### E2E-PLUGIN-desktop-session-read-scope：插件读取遵守持久化项目隔离
+
+- **前提条件**：隔离 Host 数据中包含项目 A、B 的会话及无项目会话。加载仅在 A
+  激活且持有 `desktop.control` 的临时插件，以及一个全局激活插件。
+- **步骤**：列出会话，分别通过 `session/get`、`session/listRevisions`、
+  `session/getScratchPath` 读取。关闭并重启 Host，不填充运行中会话工作区表，
+  重复读取。在归属查询或结果等待期间修改范围并取消待处理工具调用。
+  在最终归属快照返回前将已列出的会话从 A 移到 B，确认结果排除该会话。
+  再以全局范围及归属服务不可用的情况复测。
+- **预期**：受限列表只含 A；定向读取 B 或无项目会话以 `PERMISSION_DENIED`
+  失败，不暴露目标正文或归属。A 在重启后仍可读。全局访问、危险操作原生确认及
+  非读取操作保持原契约；缺失归属不能放行受限读取；范围变更和取消在派发及结果
+  返回前生效。
+- **链接规格**：`07-plugins/03-plugin-api.md`（桌面控制）、
+  `07-plugins/04-plugin-security.md` §8.2、ADR 0056。
+- **验收**：D（插件）、安全。
+- **状态**：要求定向插件运行时回归与隔离 Host/插件验收；不依赖真实模型服务或
+  用户运行中的桌面实例。
+
 #### E2E-PLUGIN-session-orchestrator-real-workers：Session Orchestrator 创建并行持久化 Worker
 
 - **前提条件**：已安装并启用市场中的 `pi.session-orchestrator` 插件；父 Agent 会话已配置可认证的

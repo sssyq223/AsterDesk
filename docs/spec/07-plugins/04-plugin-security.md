@@ -380,6 +380,14 @@ descriptions, and risk, never Electron channel names or the MCP bearer token,
 and every invocation crosses the same IPC validation, lifecycle checks,
 completion event, and audit entry as an MCP call.
 
+The `desktop.control` grant does not bypass plugin activation scope for session
+reads. The host filters `session/list` and authorizes each targeted session
+read against durable Host project ownership, including cold sessions after
+restart. Project-restricted plugins cannot read foreign or unassigned sessions;
+missing metadata fails closed, and scope/cancellation is rechecked across
+asynchronous work. Denials do not disclose the target's project or content.
+Global plugins retain existing session access; mutation policy is unchanged.
+
 A `dangerous` operation is decided by the user, not by the caller. The
 controller's `confirm: true` is only the plugin's acknowledgement (MCP treats
 it the same way, D372). After it, the host shows a native dialog that names
