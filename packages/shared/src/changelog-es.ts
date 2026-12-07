@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "Refuerza la persistencia de mensajes pendientes con escrituras atómicas y recuperación de datos dañados en la bandeja de salida.",
+      "Cierra de forma ordenada, limpia archivos temporales y finaliza juntas las sesiones padre e hijas.",
+      "Permite previsualizar archivos HTML y mantiene fluida la interfaz con mensajes muy grandes sin perder la copia del contenido original.",
+      "Mejora la recuperación del renderizador y estabiliza el seguimiento automático de la conversación.",
+      "Comparte la compactación asíncrona y el cálculo del contexto con los subagentes, conservando los puntos de control.",
+      "Restaura la reproducción nativa de conversaciones del proveedor tras reiniciar y normaliza las identidades de herramientas para evitar duplicados.",
+      "Alinea los ID y comandos de plugins y mantiene delimitado de forma persistente su acceso de lectura a sesiones.",
+      "Reintenta una sola vez el tiempo de espera del saludo inicial con el host, sin bucles ilimitados.",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [

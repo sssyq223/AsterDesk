@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "Renforce la persistance des messages en attente avec des écritures atomiques et la récupération des données corrompues de la boîte d’envoi.",
+      "Arrête les composants dans l’ordre, nettoie les fichiers temporaires et clôture ensemble les sessions parentes et enfants.",
+      "Permet de prévisualiser les fichiers HTML et garde une interface réactive avec les très grands messages tout en conservant la copie du contenu brut.",
+      "Améliore la récupération du processus de rendu et stabilise le suivi automatique de la conversation.",
+      "Partage le compactage asynchrone et le calcul du contexte avec les sous-agents, en conservant les points de contrôle.",
+      "Restaure la relecture native des conversations du fournisseur après redémarrage et normalise les identités des outils pour éviter les doublons.",
+      "Aligne les identifiants et commandes des plugins et maintient durablement les limites de leur accès en lecture aux sessions.",
+      "Réessaie une seule fois après expiration du délai de la connexion initiale avec l’hôte, sans boucle illimitée.",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [

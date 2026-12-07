@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "Atomik giden kutusu yazımları ve bozuk veri kurtarmasıyla bekleyen mesajların kalıcı saklanması güçlendirildi.",
+      "Sıralı kapanış, geçici dosya temizliği ve üst-alt oturumların birlikte sonlandırılması sağlandı.",
+      "HTML dosyası önizlemesi eklendi; çok büyük mesajlarda arayüz akıcı kalırken ham içerik kopyalama korundu.",
+      "İşleyici kurtarması iyileştirildi ve konuşmayı otomatik takip kararlı hale getirildi.",
+      "Asenkron sıkıştırma ve bağlam hesabı alt ajanlarla paylaşılıyor, bağlam kontrol noktaları korunuyor.",
+      "Yeniden başlatma sonrası sağlayıcıya özgü konuşma yeniden oynatımı geri yükleniyor; araç kimlikleri yinelenen oynatımı önleyecek şekilde normalleştiriliyor.",
+      "Eklenti kimlikleri ve komutları uyumlu hale getirildi, oturum okuma erişiminin kapsamı kalıcı olarak sınırlandırıldı.",
+      "İlk ana makine el sıkışması zaman aşımı yalnızca bir kez yeniden denenir; sınırsız tekrar döngüsü oluşmaz.",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [

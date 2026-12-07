@@ -29,6 +29,20 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "Harden queued-message persistence with atomic outbox writes and recovery from corrupt outbox data.",
+      "Shut down in order, clean up scratch files, and retire parent and child sessions together.",
+      "Preview HTML files and keep very large messages responsive while retaining raw-content copying.",
+      "Recover the renderer more reliably and stabilize transcript following.",
+      "Share asynchronous compaction and context accounting with subagents, preserving context checkpoints.",
+      "Restore provider-native conversation replay after restart and normalize tool identities to prevent duplicate replay.",
+      "Align plugin IDs and commands, and keep plugin session-read access durably scoped.",
+      "Retry an initial host handshake timeout once without creating an unbounded retry loop.",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [
@@ -924,6 +938,20 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "通过原子写入与损坏数据恢复，加固待发送消息队列的持久化。",
+      "按顺序退出、清理临时文件，并联动收尾父子会话。",
+      "支持 HTML 文件预览，超大消息保持界面流畅且仍可复制原始内容。",
+      "改善渲染进程恢复，稳定对话自动跟随。",
+      "子智能体复用异步压缩与上下文计量，并保留上下文检查点。",
+      "重启后恢复服务商原生对话回放，规范工具标识以避免重复回放。",
+      "对齐插件 ID 与命令，并持久约束插件读取会话的授权范围。",
+      "首次主机握手超时仅重试一次，避免无限重试。",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [
@@ -1818,6 +1846,20 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "透過原子寫入與損壞資料復原，加固待傳送訊息佇列的持久化。",
+      "依序退出、清理暫存檔案，並連動收尾父子工作階段。",
+      "支援 HTML 檔案預覽，超大訊息維持介面流暢且仍可複製原始內容。",
+      "改善渲染程序復原，穩定對話自動跟隨。",
+      "子代理共用非同步壓縮與上下文計量，並保留上下文檢查點。",
+      "重新啟動後復原服務商原生對話重播，規範工具識別碼以避免重複重播。",
+      "對齊外掛 ID 與命令，並持久約束外掛讀取工作階段的授權範圍。",
+      "首次主機交握逾時僅重試一次，避免無限重試。",
+    ],
+  },
   {
     version: "0.17.1",
     date: "2026-12-03",

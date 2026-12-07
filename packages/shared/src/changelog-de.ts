@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-07",
+    highlights: [
+      "Atomare Outbox-Schreibvorgänge und Wiederherstellung bei beschädigten Daten sichern die Speicherung wartender Nachrichten ab.",
+      "Geordnetes Beenden, Bereinigung temporärer Dateien und gemeinsames Beenden übergeordneter und untergeordneter Sitzungen.",
+      "HTML-Dateien lassen sich in der Vorschau öffnen; sehr große Nachrichten bleiben bedienbar und ihr Rohinhalt weiterhin kopierbar.",
+      "Zuverlässigere Wiederherstellung des Renderers und stabileres automatisches Folgen im Gesprächsverlauf.",
+      "Unteragenten nutzen dieselbe asynchrone Kompaktierung und Kontextberechnung unter Erhalt der Kontext-Checkpoints.",
+      "Anbieternative Gesprächswiedergabe wird nach Neustarts wiederhergestellt; normalisierte Werkzeug-IDs verhindern doppelte Wiedergaben.",
+      "Plugin-IDs und Befehle werden angeglichen; der erlaubte Bereich für das Lesen von Sitzungen bleibt dauerhaft begrenzt.",
+      "Ein Timeout beim ersten Host-Handshake wird genau einmal wiederholt, ohne unbegrenzte Wiederholungsschleife.",
+    ],
+  },
+  {
     version: "0.17.1",
     date: "2026-12-03",
     highlights: [

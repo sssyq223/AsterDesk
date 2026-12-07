@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 — 2026-12-07
+
+- Harden queued-message persistence with atomic outbox writes and recovery from corrupt outbox data.
+- Shut down in order, clean up scratch files, and retire parent and child sessions together.
+- Preview HTML files and keep very large messages responsive while retaining raw-content copying.
+- Recover the renderer more reliably and stabilize transcript following.
+- Share asynchronous compaction and context accounting with subagents, preserving context checkpoints.
+- Restore provider-native conversation replay after restart and normalize tool identities to prevent duplicate replay.
+- Align plugin IDs and commands, and keep plugin session-read access durably scoped.
+- Retry an initial host handshake timeout once without creating an unbounded retry loop.
+
+Scheduling remains deferred to the personal assistant; this release adds no
+background auto-wake. No manual data migration is required.
 
 - Add Settings > Notifications with system sound, a custom local audio file,
   or None. Imported sounds support preview and survive moving the original file.
