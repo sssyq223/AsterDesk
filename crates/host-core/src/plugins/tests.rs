@@ -2795,10 +2795,8 @@ fn plugin_custom_settings_view_validation_and_wire_metadata() {
     manifest["ui"] = json!({});
     write_plugin(&root, manifest, &[("settings.html", "<html></html>")]);
     let legacy = PluginManager::read_manifest(&root).unwrap();
-    assert!(
-        serde_json::to_value(legacy.ui)
-            .unwrap()
-            .get("settingsView")
-            .is_none()
-    );
+    assert!(serde_json::to_value(legacy.ui)
+        .unwrap()
+        .get("settingsView")
+        .is_none());
 }
