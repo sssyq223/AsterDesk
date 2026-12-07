@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Refresh paired LAN devices on connection changes and keep the device list
-  compact, with pairing time at the far right beside Revoke.
+  compact, with pairing time immediately left of the rightmost Revoke action.
 
 - Keep paired LAN devices authorized when generating a new invitation. Add a
   single-use six-digit code for Safari and Home Screen pairing without scanning.

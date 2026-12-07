@@ -33,8 +33,9 @@ LAN listener suppresses queued notifications. Revoking a device cannot be undone
 by a late inventory response.
 
 LAN and Relay rows keep two compact lines on the left: the supplied label, then
-role and authorization expiry. Show pairing time at the far right, beside Revoke;
-wrap the action/time group below the details in narrow panes. Do not show device
+role and authorization expiry. Show pairing time immediately left of Revoke,
+keeping Revoke at the far right. Wrap the action/time group below the details in
+narrow panes. Do not show device
 identifiers, last-access timestamps or explanatory prose in the inventory.
 Missing/invalid timestamps have explicit localized fallbacks. Preserve separate
 records with identical labels: only authorization identity determines which

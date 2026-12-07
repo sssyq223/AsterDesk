@@ -93,8 +93,8 @@ test("paired devices refresh independently, distinguish identical labels and dis
           const bounds=row.getBoundingClientRect(),details=row.querySelector('.settings-device-details').getBoundingClientRect(),
             time=row.querySelector('time').getBoundingClientRect(),button=row.querySelector('button').getBoundingClientRect();
           return {height:bounds.height,overflow:row.scrollWidth>row.clientWidth,
-            ordered:time.left>=button.right,contained:time.right<=bounds.right&&button.left>=bounds.left,
-            separate:details.right<=button.left||details.bottom<=button.top};
+            ordered:time.right<=button.left,contained:time.left>=bounds.left&&button.right<=bounds.right,
+            separate:details.right<=time.left||details.bottom<=time.top};
         }))`);
         assert.equal(await page.evaluate("document.documentElement.scrollWidth>innerWidth"), false, `${language}/${width}: no page overflow`);
         for (const box of boxes) {

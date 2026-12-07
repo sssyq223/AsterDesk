@@ -20,11 +20,11 @@ export function PairedDeviceDetails({ device, children }: { device: LanRemoteDev
         <span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry })}</span>
       </div>
       <div className="settings-device-actions">
-        {children}
         <span className="settings-device-paired-at">
           {t("settings.devices.pairedAt")}
           <span>{timestamp(device.createdAt, t("settings.devices.unknownTime"))}</span>
         </span>
+        {children}
       </div>
     </>
   );

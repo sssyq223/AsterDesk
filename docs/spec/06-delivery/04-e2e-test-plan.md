@@ -9,8 +9,9 @@
   reopening Settings, and no LAN inventory polling timer exists.
 - Two records named iPhone / Safari remain independently visible. In Chinese
   and English, each row keeps only the name and role/expiry on the left and
-  one pairing timestamp at the far right beside Revoke. Device IDs, last-access
-  timestamps and explanatory prose are absent. Wide rows stay compact; narrow
+  one pairing timestamp immediately left of Revoke, which stays at the far
+  right. Device IDs, last-access timestamps and explanatory prose are absent.
+  Wide rows stay compact; narrow
   rows wrap without overlap or horizontal overflow. Inventory refresh preserves
   a partially edited listener port.
 - Hold an IPC read and emit a burst of changes: reads do not overlap and a
