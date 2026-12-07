@@ -14,6 +14,14 @@ const HOST_DISPOSE_GRACE_MS = 3_000;
 const HOST_FORCE_KILL_GRACE_MS = 1_000;
 const HOST_OVERLOAD_RETRY_DELAYS_MS = [50, 100, 200, 400] as const;
 
+/** A local deadline, never a remote JSON-RPC error or process failure. */
+export class HostRpcTimeoutError extends Error {
+  constructor(readonly method: string) {
+    super(`host RPC timeout: ${method}`);
+    this.name = "HostRpcTimeoutError";
+  }
+}
+
 export type HostNotificationHandler = (method: string, params: unknown) => void;
 export type ProcessExitHandler = (info: {
   code: number | null;
@@ -347,7 +355,12 @@ export class HostProcess {
       }
       if (timeoutMs !== undefined) {
         timer = setTimeout(
-          () => settle(() => reject(new Error(`host RPC timeout: ${method}`))),
+          () => settle(() => reject(
+            this.diagnoseFailure?.({
+              lastStderr: this.lastStderr,
+              message: `host RPC timeout: ${method}`,
+            }) ?? new HostRpcTimeoutError(method),
+          )),
           timeoutMs,
         );
       }
@@ -401,6 +414,9 @@ export class HostProcess {
     } catch {
       // The child may have exited between the grace check and kill fallback.
     }
-    await this.waitForExit(HOST_FORCE_KILL_GRACE_MS);
+    if (!(await this.waitForExit(HOST_FORCE_KILL_GRACE_MS))) {
+      // A replacement must never race an old process still holding the DB.
+      throw this.unavailableError("host-core did not exit after forced shutdown");
+    }
   }
 }

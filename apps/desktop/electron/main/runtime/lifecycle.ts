@@ -19,7 +19,7 @@ import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
-import { RuntimeSupervisor } from "@asterdesk/host-runtime";
+import { HostRpcTimeoutError, RuntimeSupervisor } from "@asterdesk/host-runtime";
 
 type RestartKind = "host" | "sidecar";
 export type RuntimeLifecycleDependencies = {
@@ -214,23 +214,46 @@ export function createRuntimeLifecycle({
     return runtimeArchCache;
   };
 
+  const assertBootActive = (): void => {
+    if (isQuitting()) throw new DOMException("Host startup cancelled", "AbortError");
+  };
+
   const bootBackends = async (): Promise<void> => {
+    assertBootActive();
     mkdirSync(join(dataDir, "logs"), { recursive: true });
     logger.app("lifecycle", "info", "app boot " + APP_NAME + " " + APP_VERSION, {
       data: { protocolVersion: PROTOCOL_VERSION },
     });
-    await startHost();
+    try {
+      await startHost();
+    } catch (error) {
+      assertBootActive();
+      // Only the initial local handshake deadline gets one clean-process retry.
+      // startHost has already awaited disposal; remote errors, crashes and
+      // post-handshake initialization failures keep their existing outcome.
+      if (!(error instanceof HostRpcTimeoutError) || error.method !== "app.handshake" || isQuitting()) {
+        throw error;
+      }
+      logger.app("runtime", "warn", "host startup handshake timed out; retrying once");
+      await startHost();
+    }
+    if (isQuitting()) throw new DOMException("Host startup cancelled", "AbortError");
     // Plugin rows are resolved in the host, so the app language is pushed once
     // the process answers. The startup sequence re-applies it with the stored
     // settings; this keeps a host that boots without that write honest.
     await syncPluginDisplayLocale(runtimeState.host, getDisplayLocale());
+    assertBootActive();
     try {
       const stored = await runtimeState.host!.call("settings.get");
+      assertBootActive();
       await applyNetworkProxyFromAppSettings(stored);
     } catch {
+      assertBootActive();
       await applyNetworkProxyFromAppSettings({ mode: "system" });
     }
+    if (isQuitting()) throw new DOMException("Host startup cancelled", "AbortError");
     await startSidecar();
+    if (isQuitting()) throw new DOMException("Host startup cancelled", "AbortError");
 
     // Keep plugin host services wired to live workspace / app metadata.
     plugins.setServices({
@@ -248,14 +271,17 @@ export function createRuntimeLifecycle({
       const workspace = await runtimeState.host!.call<{
         workspace: { path?: string } | null;
       }>("workspace.get");
+      assertBootActive();
       setCurrentWorkspacePath(workspace.workspace?.path ?? null);
     } catch {
+      assertBootActive();
       setCurrentWorkspacePath(null);
     }
 
     // Restore enabled plugins.
     try {
       const listed = await runtimeState.host!.call<{ plugins: any[] }>("plugins.list");
+      assertBootActive();
       rememberPluginScopes(listed.plugins ?? []);
       for (const plugin of listed.plugins ?? []) {
         if (plugin.enabled && plugin.path) {
@@ -264,6 +290,7 @@ export function createRuntimeLifecycle({
               development: plugin.source === "dev",
               legacyRegisteredId: plugin.id,
             });
+            assertBootActive();
             // Dev plugins keep hot reload across restarts: the folder was picked
             // once, and the edit loop should not have to pick it again.
             if (plugin.source === "dev") plugins.watchDevPlugin(plugin.id);
@@ -271,6 +298,7 @@ export function createRuntimeLifecycle({
               pluginId: plugin.id,
             });
           } catch (error) {
+            assertBootActive();
             logger.app("plugin", "error", "plugin restore failed", {
               pluginId: plugin.id,
               data: String(error),
@@ -279,6 +307,7 @@ export function createRuntimeLifecycle({
         }
       }
     } catch (error) {
+      assertBootActive();
       logger.app("plugin", "error", "plugin list failed", {
         data: String(error),
       });
@@ -286,12 +315,19 @@ export function createRuntimeLifecycle({
 
     // The user's MCP servers are only registered here; each one connects the
     // first time a session that can see it is assembled.
-    await refreshUserMcp();
-    await drainApprovedPlanExecutions().catch((error) =>
+    assertBootActive();
+    try {
+      await refreshUserMcp();
+    } finally {
+      assertBootActive();
+    }
+    await drainApprovedPlanExecutions().catch((error) => {
+      assertBootActive();
       logger.app("runtime", "warn", "queued approved plan drain failed", {
         data: String(error),
-      }),
-    );
+      });
+    });
+    assertBootActive();
   };
 
   return { superviseRestart, bootHostStatus, runtimeArch, bootBackends };

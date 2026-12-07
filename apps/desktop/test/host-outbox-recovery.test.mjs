@@ -44,6 +44,7 @@ async function fixture(t, raw) {
     dataDir: dir, runtimeState, persistenceOutbox,
     logger: { app: (...args) => logs.push(args), child() {}, flushChild() {} },
     importLegacyScheduled: async () => {},
+    isQuitting: () => false,
   });
   return { dir, path, calls, logs, runtimeState, persistenceOutbox, runtime };
 }

@@ -72,7 +72,7 @@ export function createHostRuntime({
   wireHost: (host: HostProcess) => void;
   startHost: () => Promise<void>;
 } {
-  const wireHost = (h: HostProcess) => {
+  const wireHost = (h: HostProcess, isStarting: () => boolean = () => false) => {
 
   h.onNotification((method, params) => {
     // Notifications from a previous host generation must never reach the
@@ -318,7 +318,9 @@ export function createHostRuntime({
     }
   });
   h.onExit(({ code, signal, intentional }) => {
-    if (runtimeState.host !== h) return;
+    // Startup failures belong to the boot caller (or the current supervisor
+    // attempt), never a concurrent crash-supervision loop.
+    if (runtimeState.host !== h || isStarting()) return;
     logger.flushChild("host");
     runtimeState.host = null;
     if (intentional || isQuitting()) return;
@@ -358,14 +360,33 @@ export function createHostRuntime({
     void superviseRestart("host");
   });
   };
+  const assertStartupActive = () => {
+    if (isQuitting()) throw new DOMException("Host startup cancelled", "AbortError");
+  };
   const startHost = async (): Promise<void> => {
 
+  assertStartupActive();
+  // A supervisor may retry after cleanup itself failed. Keep the old owner
+  // until its disposal confirms exit; never overwrite a process holding the DB.
+  const previous = runtimeState.host;
+  if (previous) {
+    await previous.dispose();
+    if (runtimeState.host === previous) runtimeState.host = null;
+    assertStartupActive();
+    if (runtimeState.host) {
+      throw Object.assign(new Error("host-core startup ownership changed during cleanup"), {
+        errorCode: ErrorCodes.HOST_UNAVAILABLE,
+      });
+    }
+  }
   assertLinuxGlibcSupported();
   const h = new HostProcess(dataDir, (text) => logger.child("host", text));
-  wireHost(h);
   runtimeState.host = h;
+  let starting = true;
+  wireHost(h, () => starting);
   try {
     await h.handshake();
+    assertStartupActive();
     logger.app("runtime", "info", "host-core handshake ok", {
       data: { generation: h.generation },
     });
@@ -385,6 +406,7 @@ export function createHostRuntime({
         data: { error: String(error), pending: persistenceOutbox.size() },
       });
     }
+    assertStartupActive();
     try {
       await h.call("session.recoverInflightMessages");
     } catch (error) {
@@ -392,10 +414,18 @@ export function createHostRuntime({
         data: String(error),
       });
     }
+    assertStartupActive();
+    if (!h.isAvailable()) {
+      throw Object.assign(new Error("host-core exited during startup"), {
+        errorCode: ErrorCodes.HOST_UNAVAILABLE,
+      });
+    }
+    starting = false;
   } catch (error) {
+    // Keep the retiring process reachable by shutdown until exit is confirmed.
+    await h.dispose();
     if (runtimeState.host === h) runtimeState.host = null;
     logger.flushChild("host");
-    await h.dispose();
     throw error;
   }
   };
