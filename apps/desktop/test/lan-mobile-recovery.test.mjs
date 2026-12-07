@@ -10,6 +10,51 @@ const { startLanRemoteServer } = await import("../electron/main/lan-remote-serve
 const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
 const { IPC } = await import("@asterdesk/shared");
 
+test("scanner handoff pairs one independent browser and preserves invitation restrictions", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "asterdesk-browser-handoff-"));
+  const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => ({ call: async () => ({}) }), isSessionBusy: () => false, log() {}, invoke: async () => ({}) });
+  let app;
+  try {
+    process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
+    app = await startLanRemoteServer({ dataDir: dir, bridge, port: 0, log() {} });
+    const base = `http://127.0.0.1:${app.address.port}`;
+    const invite = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 120_000, roles: ["viewer"] });
+    const scan = await fetch(`${base}/?pair=${encodeURIComponent(invite.token)}`);
+    const scannerCookie = scan.headers.get("set-cookie").split(";")[0];
+    const html = await scan.text();
+    const id = html.match(/name="asterdesk-browser-handoff" content="([A-Za-z0-9_-]+)"/)?.[1];
+    assert.ok(id, "scanner response must provide a bounded transfer instead of losing the invitation");
+    assert.equal(scan.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(html.includes(invite.token), false, "never embed the reusable invitation in page state");
+    const transferUrl = `${base}/?handoff=${id}`;
+    const scannerReload = await fetch(transferUrl, { headers: { Cookie: scannerCookie } });
+    await scannerReload.text();
+    assert.equal((await app.listDevices()).length, 1, "scanner reload must not consume transfer or duplicate devices");
+    const guests = await Promise.all([fetch(transferUrl), fetch(transferUrl)]);
+    assert.equal(guests.filter(response => response.headers.has("set-cookie")).length, 1, "only one new browser can claim");
+    for (const response of guests) await response.text();
+    const safariCookie = guests.find(response => response.headers.has("set-cookie")).headers.get("set-cookie").split(";")[0];
+    const devices = await app.listDevices();
+    assert.equal(devices.length, 2);
+    assert.ok(devices.every(device => device.roles.join() === "viewer" && device.expiresAt));
+    const safariReload = await fetch(base, { headers: { Cookie: safariCookie } });
+    assert.ok(safariReload.headers.has("set-cookie")); await safariReload.text();
+    const again = await fetch(`${base}/?pair=${encodeURIComponent(invite.token)}`, { headers: { Cookie: scannerCookie } });
+    const againId = (await again.text()).match(/name="asterdesk-browser-handoff" content="([A-Za-z0-9_-]+)"/)?.[1];
+    assert.ok(againId);
+    await app.issuePairing();
+    const revoked = await fetch(`${base}/?handoff=${againId}`);
+    assert.equal(revoked.headers.has("set-cookie"), false); await revoked.text();
+    const ordinary = await fetch(`${base}/?handoff=invalid`);
+    assert.equal(ordinary.status, 200); assert.equal(ordinary.headers.has("set-cookie"), false); await ordinary.text();
+  } finally {
+    await app?.stop();
+    if (priorHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = priorHost;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("installed LAN clients retain authorization across invitation rotation and desktop restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "asterdesk-installed-mobile-"));
   const priorHost = process.env.ASTERDESK_LAN_REMOTE_HOST;

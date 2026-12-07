@@ -116,8 +116,27 @@ copying. Narrow content wraps vertically. Browser regression first measured
 the former wide card at about 458px tall, then measured 210px at 1100/760px
 viewport widths and passed the compact-height and
 no-clipping checks across four widths, two languages and two themes. No device
-token is placed in a URL, and URL cleanup remains in place pending a decision
-on an explicit QR entry confirmation flow.
+token is placed in a URL.
+
+### Scanner transfer implementation (2026-12-07)
+
+The follow-up replaces the scanner's reusable invitation URL with a random
+two-minute, one-use `handoff` alias. Safari receives that URL, pairs through the
+original invitation checks and cleans its URL after connecting. No extra click
+or code entry is required within the transfer window. Each browser still owns
+its own cookie. Registry entries contain only invitation hashes, are capped by
+parent expiry, and are discarded on rotation or shutdown. See ADR 0300 and
+security section 3.5 for the bearer-link trade-off and restrictions.
+
+The failing server baseline lacked any transfer in the scanner response. The
+new integration regression covers one winner under concurrent guest requests,
+viewer-role/device-expiry inheritance, scanner reload without consuming the
+transfer, recipient reload, invalid URLs and invitation rotation. Controlled
+clock tests cover the two-minute deadline, shorter invitation deadlines,
+single-use semantics and the 128-entry cap. Remote-web tests cover cleanup and
+stale timer ownership. The full browser path passed automatic transfer to an
+independent context, replay rejection, recipient reload, rotation and same-port
+restart. Native iOS menu behavior still requires a packaged physical-device run.
 
 ### Device acceptance checklist
 

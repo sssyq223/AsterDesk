@@ -154,6 +154,27 @@ expired invitation URL serves the recovery shell with no credential issuance.
 An authorization failure stops automatic reconnect until deliberate pairing;
 network failures remain retryable and do not imply revoked authorization.
 
+#### Scanner-to-browser handoff
+
+A successful QR navigation may replace `?pair=` with `?handoff=` so a scanner's
+Open in Safari menu can transfer authorization bootstrap across cookie jars.
+This is a 256-bit random, one-use alias held only in memory, with a deadline
+of two minutes or the original invitation expiry, whichever comes first. It
+references only the original invitation hash, never a device credential or the
+reusable invitation token. The receiving GET consumes it synchronously before
+credential issuance and then uses the normal invitation pairing checks. Roles,
+device expiry and invitation revocation remain authoritative. A recipient
+cannot issue another transfer from a transfer URL. Already authorized contexts
+reuse their cookie without consuming the alias or creating another device.
+
+The scanner clears the temporary URL at the deadline; the recipient clears it
+after connecting. Server expiry applies even when iOS suspends client timers.
+Invalid, consumed or expired transfers serve recovery without granting access;
+an existing valid device cookie remains usable. Invitation rotation and listener
+shutdown discard aliases, and the registry retains at most 128 entries. LAN
+HTML responses set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+Short codes remain the fallback after the handoff window. Relay is unchanged.
+
 ### 3.3 Host capability context
 
 After the Gateway authenticates a user, it issues a short-lived signed route

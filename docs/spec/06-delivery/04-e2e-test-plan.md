@@ -12,10 +12,12 @@
   and show the submitted message once. Restart the real listener at the same
   port and retain both contexts' authorization. At 390 by 650 CSS pixels,
   Settings cards must retain all controls and allow scrolling.
-  Also open a QR invitation in one browser context, pass its cleaned URL to a
-  fresh context, require explicit pairing guidance there, enter the code and
-  reload with no second pairing. Both contexts survive invitation rotation and
-  same-port restart. This verifies storage separation, not the native iOS menu.
+  Also open a QR invitation in one browser context and pass its temporary
+  `handoff` URL to a fresh context. Require automatic connection with no short
+  code, cleaned destination URL and reload without pairing. Another fresh
+  context must fail to replay the transfer and show recovery guidance. Both
+  authorized contexts survive invitation rotation and same-port restart. This
+  verifies the URL/cookie path, not the native iOS menu implementation.
 - Run desktop `test/remote-pairing-card-layout.test.mjs`: render the real pairing
   card at 1100/760/390/320 CSS pixels in English/Chinese and light/dark themes.
   Wide cards stay below 260px tall; narrow cards wrap with a scannable QR and
@@ -30,6 +32,10 @@
   revocation, fixed-port restart, stale saved URLs, concurrent issuance,
   same-origin code redemption, one winner under concurrent redemption, and
   bounded guesses. `lan-pairing-code.test.mjs` controls time for expiry.
+  `lan-browser-handoff.test.mjs` controls time for transfer and parent expiry,
+  one-use consumption, clearing and bounded memory. The recovery integration
+  test covers concurrent claims, scanner cookie reuse, inherited viewer roles
+  and device lifetime, invitation rotation and invalid transfer recovery.
   Remote-web tests cover aborted/stalled HTTP sends, per-frame rendering and
   stale scroll callbacks after session changes.
 - Physical iPhone acceptance remains separate: pair inside Safari and inside

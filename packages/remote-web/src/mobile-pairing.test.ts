@@ -24,19 +24,23 @@ function scanHarness(){
  `)((id:string)=>nodes[id],{createPairingScanner:()=>scanner},message,{origin:'http://192.168.1.2:5000'});
  return {api,nodes,scanner,message};
 }
-function linkHarness({token='ppt1.camera-test',connectErrors=[],pairOk=true,mode='lan'}:{token?:string;connectErrors?:Error[];pairOk?:boolean;mode?:string}={}){
+function linkHarness({token='ppt1.camera-test',connectErrors=[],pairOk=true,mode='lan',handoff}:{token?:string;connectErrors?:Error[];pairOk?:boolean;mode?:string;handoff?:{content:string;dataset:{expiresAt:string}}}={}){
  const nodes:any={'#token':{value:''},'#label':{value:''},'#pairBtn':{disabled:false,textContent:''}};
  const history={replaceState:vi.fn()},message=vi.fn(),close=vi.fn(),open=vi.fn(),view=vi.fn(),claim=vi.fn();
  const connect=vi.fn(async()=>{const error=connectErrors.shift();if(error)throw error});
  const fetcher=vi.fn(async()=>({ok:pairOk,text:async()=> 'invalid or expired pairing token'}));
- const api=new Function('$','connect','fetch','history','setPairMessage','closePairingDialog','openPairingDialog','setView','claimRelayFromHash','TRANSPORT_MODE','location',`
+ const location={search:token?'?pair='+encodeURIComponent(token):'',pathname:'/'};
+ history.replaceState.mockImplementation((_state:unknown,_title:string,url:string)=>{location.search=new URL(url,'http://fixture.test').search});
+ const timers=vi.fn();
+ const api=new Function('$','connect','fetch','history','setPairMessage','closePairingDialog','openPairingDialog','setView','claimRelayFromHash','TRANSPORT_MODE','location','document','setTimeout',`
   let pairingBusy=false;const stopPairingScan=()=>{},showToast=()=>{},renderDisconnectedHome=()=>{};
   const pairingRelayHash=value=>value;
+  ${section('function finishLanBootstrap(){','async function pairFromToken(')}
   ${section('async function pairFromToken(','let pairingScanner=')}
   ${section('async function restoreDesktopConnection(){','/* ---------- 三屏视图')}
   return {restoreDesktopConnection,pairFromToken};
- `)((id:string)=>nodes[id],connect,fetcher,history,message,close,open,view,claim,mode,{search:token?'?pair='+encodeURIComponent(token):'',pathname:'/'});
- return {api,nodes,connect,fetcher,history,message,close,open,view,claim};
+ `)((id:string)=>nodes[id],connect,fetcher,history,message,close,open,view,claim,mode,location,{querySelector:()=>handoff},timers);
+ return {api,nodes,connect,fetcher,history,message,close,open,view,claim,timers,location};
 }
 describe('mobile pairing input', () => {
  it('accepts a pairing code or a link from the current desktop', () => {
@@ -92,6 +96,27 @@ describe('mobile pairing input', () => {
   await h.api.restoreDesktopConnection();
   expect(h.fetcher).not.toHaveBeenCalled();expect(h.history.replaceState).toHaveBeenCalledOnce();
   expect(h.nodes['#token'].value).toBe('');expect(h.open).not.toHaveBeenCalled();
+ });
+ it('replaces a camera invite with its bounded transfer and removes it at the deadline',async()=>{
+  const id='h'.repeat(43);
+  const h=linkHarness({handoff:{content:id,dataset:{expiresAt:String(Date.now()+60_000)}}});
+  await h.api.restoreDesktopConnection();
+  expect(h.history.replaceState).toHaveBeenLastCalledWith(null,'/','/?handoff='+id);
+  expect(h.fetcher).not.toHaveBeenCalled();expect(h.timers).toHaveBeenCalledOnce();
+  expect(h.timers.mock.calls[0][1]).toBeLessThanOrEqual(60_000);
+  h.timers.mock.calls[0][0]();
+  expect(h.history.replaceState).toHaveBeenLastCalledWith(null,'/','/');
+ });
+ it('never retains an expired transfer or reusable invitation in the URL',async()=>{
+  const h=linkHarness({handoff:{content:'h'.repeat(43),dataset:{expiresAt:String(Date.now()-1)}}});
+  await h.api.restoreDesktopConnection();
+  expect(h.history.replaceState).toHaveBeenLastCalledWith(null,'/','/');expect(h.timers).not.toHaveBeenCalled();
+ });
+ it('does not let transfer expiry replace a later navigation',async()=>{
+  const h=linkHarness({handoff:{content:'h'.repeat(43),dataset:{expiresAt:String(Date.now()+60_000)}}});
+  await h.api.restoreDesktopConnection();
+  h.location.search='?handoff=another-navigation';h.history.replaceState.mockClear();
+  h.timers.mock.calls[0][0]();expect(h.history.replaceState).not.toHaveBeenCalled();
  });
  it('automatically exchanges the camera link once if the initial cookie connection fails auth',async()=>{
   const h=linkHarness({connectErrors:[Object.assign(new Error('no device cookie'),{code:'DEVICE_AUTH_REQUIRED'})]});

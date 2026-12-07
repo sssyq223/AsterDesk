@@ -53,25 +53,28 @@ try {
   });
   browser = await startEdge(await edgeExecutable(), join(directory, "edge-profile"));
   let code = address.manualCode;
-  // Browser-menu handoff copies the post-pair URL, not another context's cookie.
+  // Browser-menu handoff copies a bounded transfer, never another context's cookie.
   const scannerUrl = new URL(address.url);
   scannerUrl.hostname = "127.0.0.1";
   const scanner = await newPage(browser, scannerUrl.href);
   pages.push(scanner);
   await ready(scanner);
   const handedOffUrl = await scanner.evaluate("location.href");
-  assert.equal(new URL(handedOffUrl).search, "", "bootstrap invitation is removed after authentication");
+  assert.ok(new URL(handedOffUrl).searchParams.has("handoff"), "scanner retains a bounded browser transfer");
+  assert.equal(new URL(handedOffUrl).searchParams.has("pair"), false, "reusable invitation is removed");
   const safari = await newPage(browser, handedOffUrl);
   pages.push(safari);
-  await until(async () => (await safari.snapshot()).state === "尚未配对", "independent browser cannot inherit scanner authorization");
-  assert.ok(await safari.evaluate("document.querySelector('.connection-empty').textContent.includes('当前入口输入桌面六位短码')"), "explain independent-context recovery");
-  await click(safari, "#emptyPair");
-  await input(safari, "#token", code);
-  await click(safari, "#pairBtn");
   await ready(safari);
+  assert.equal((await safari.snapshot()).pairOpen, false, "transfer pairs without code entry");
+  assert.equal(await safari.evaluate("location.search"), "", "recipient cleans the transfer URL");
   await safari.reload(); await ready(safari);
   assert.equal((await safari.snapshot()).pairOpen, false, "independent browser retains its own pairing on reload");
-  results.push({ path: "scanner-to-independent-browser", separateAuthorization: true, codeRecovery: true, reloadWithoutPairing: true });
+  const replay = await newPage(browser, handedOffUrl);
+  try {
+    await until(async () => (await replay.snapshot()).state === "尚未配对", "transfer cannot be replayed in another context");
+    assert.ok(await replay.evaluate("document.querySelector('.connection-empty').textContent.includes('当前入口输入桌面六位短码')"));
+  } finally { await replay.close(); }
+  results.push({ path: "scanner-to-independent-browser", automaticTransfer: true, noReplay: true, reloadWithoutPairing: true });
   ({ code } = await control("rotate-invitation"));
   for (const transport of ["ws", "http"]) {
     const page = await newPage(browser, `http://127.0.0.1:${address.port}/`, {

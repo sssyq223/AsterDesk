@@ -17,6 +17,8 @@ import { LanRemoteAttachmentStore } from "./lan-remote-attachments";
 import { createLanHttpStreamRegistry } from "./lan-remote-http-stream";
 import { bridgeOperations } from "./remote-racp-host";
 import { LanPairingCode } from "./lan-pairing-code";
+import { LanBrowserHandoff } from "./lan-browser-handoff";
+import { createLanBrowserPage } from "./lan-remote-browser-page";
 
 const COOKIE_NAME = "asterdesk_device";
 const DEVICE_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
@@ -149,6 +151,7 @@ export function lanBrowserLabel(userAgent = ""): string {
 export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log; port?: number }): Promise<LanRemoteServer> {
   const store = new LanCredentialStore(options.dataDir);
   const pairingCode = new LanPairingCode();
+  const handoffs = new LanBrowserHandoff();
   const authenticator = new DeviceTokenAuthenticator(store);
   const hostId = await loadOrCreateLanHostId(options.dataDir);
   const attachments = new LanRemoteAttachmentStore(options.dataDir, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
@@ -213,56 +216,13 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
       allowFirstRunFallback = true;
     }
   }
+  const browserPage = createLanBrowserPage({
+    authenticator, handoffs, findPairing: (hash) => store.findPairing(hash), pairBrowser,
+    browserLabel: lanBrowserLabel, cookieName: COOKIE_NAME, deviceCookie, html: MOBILE_CLIENT,
+  });
   const handleHttpRequest = async (request: IncomingMessage, response: ServerResponse) => {
       const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
-      if (request.method === "GET" && url.pathname === "/") {
-        const pairToken = url.searchParams.get("pair");
-        if (pairToken) {
-          try {
-            const savedDeviceToken = cookieToken(request.headers.cookie, COOKIE_NAME);
-            const deviceAuth = await authenticator.authenticateToken(savedDeviceToken, "mobile-http");
-            if (deviceAuth?.kind === "device") {
-              response.statusCode = 200;
-              if (savedDeviceToken) response.setHeader("set-cookie", deviceCookie(savedDeviceToken));
-              response.setHeader("content-type", "text/html; charset=utf-8");
-              response.setHeader("cache-control", "no-store");
-              response.end(MOBILE_CLIENT);
-              return true;
-            }
-            const auth = await authenticator.authenticateToken(pairToken, "pairing-http");
-            if (!auth || auth.kind !== "pairing") {
-              // Installed icons can retain an expired invitation URL. Always let
-              // the user reach recovery; authorization still happens at /pair.
-              response.statusCode = 200;
-              response.setHeader("content-type", "text/html; charset=utf-8");
-              response.setHeader("cache-control", "no-store");
-              response.end(MOBILE_CLIENT);
-              return true;
-            }
-            const paired = await pairBrowser(request, auth.tokenHash, lanBrowserLabel(request.headers["user-agent"]));
-            await new Promise<void>((resolve) => setImmediate(resolve));
-            response.setHeader("set-cookie", deviceCookie(paired.token));
-            response.statusCode = 200;
-            response.setHeader("content-type", "text/html; charset=utf-8");
-            response.setHeader("cache-control", "no-store");
-            response.end(MOBILE_CLIENT);
-          } catch (error) {
-            response.statusCode = 400;
-            response.setHeader("content-type", "text/plain; charset=utf-8");
-            response.setHeader("cache-control", "no-store");
-            response.end(error instanceof Error ? error.message : String(error));
-          }
-          return true;
-        }
-        response.statusCode = 200;
-        const savedToken = cookieToken(request.headers.cookie, COOKIE_NAME);
-        const savedAuth = await authenticator.authenticateToken(savedToken, "mobile-page-resume");
-        if (savedToken && savedAuth?.kind === "device") response.setHeader("set-cookie", deviceCookie(savedToken));
-        response.setHeader("content-type", "text/html; charset=utf-8");
-        response.setHeader("cache-control", "no-store");
-        response.end(MOBILE_CLIENT);
-        return true;
-      }
+      if (await browserPage(request, response, url)) return true;
       if (await httpStreams.handleRequest(request, response, url)) {
         return true;
       }
@@ -391,6 +351,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     const work = pairingIssue.then(async () => {
       // Invitation rotation and device revocation are separate operations.
       await store.revokePairingInvitations();
+      handoffs.clear();
       const issued = await authenticator.issuePairingToken(options.pairingLifetimeMs, {
         deviceLifetimeMs: options.deviceLifetimeMs,
         roles: options.roles,
@@ -414,7 +375,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     issuePairing: issuePairing as LanRemoteServer["issuePairing"],
     listDevices: () => store.listActiveDevices(),
     revokeDevice,
-    stop: async () => { httpStreams.closeAll(); server.close(); await binding.close(); await attachments.dispose(); },
+    stop: async () => { handoffs.clear(); httpStreams.closeAll(); server.close(); await binding.close(); await attachments.dispose(); },
   };
 }
 

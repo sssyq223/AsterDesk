@@ -1636,6 +1636,17 @@ function applySessionActivity(envelope){
 async function refresh(){const sequence=++catalogRefreshSequence,socket=ws,startedActivityVersion=activityVersion;const [sessionResult,projectResult,modelResult,appearanceResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list'),call('appearance/get').catch(()=>({appearance:null}))]);if(sequence!==catalogRefreshSequence||socket!==ws)return;appearanceSnapshot=appearanceResult&&appearanceResult.appearance||null;applyAppearanceTokens();sidebarSnapshot=sessionResult.sidebar||null;sessions=AsterDeskSidebar.orderSessions(sessionResult.sessions||[]);for(const session of sessions){const update=activityUpdates.get(session.id);if(update&&update.version>startedActivityVersion){if(update.activity)session.activity=update.activity;else delete session.activity}}for(const [id,update] of activityUpdates)if(update.version<=startedActivityVersion||!sessions.some(session=>session.id===id))activityUpdates.delete(id);projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
 async function createSession(){const button=$('#createSession');button.disabled=true;$('#createMessage').textContent='正在创建…';try{const title=$('#newSessionTitle').value.trim()||'新建任务';const projectId=$('#newSessionProject').value;const result=await call('session/create',{title,...(projectId?{projectId}:{}),permissionMode:mobilePreferences.defaultPermission});openProjects.add(projectKeyFor(result.session));await refresh();const created=sessions.find(session=>session.id===result.session.id)||result.session;const row=[...document.querySelectorAll('.session')].find(item=>item.dataset.sessionId===created.id);$('#newSessionForm').hidden=true;$('#newSessionTitle').value='';$('#createMessage').textContent='';showToast('会话已创建');await selectSession(created,row||null)}catch(error){$('#createMessage').textContent=error instanceof Error?error.message:String(error)}finally{button.disabled=false}}
 function pairingTokenFromInput(value){const input=value.trim();if(!/^https?:[/][/]/i.test(input))return input;const url=new URL(input);if(url.origin!==location.origin)throw new Error('配对链接与当前桌面地址不同，请使用当前桌面生成的链接');const token=url.searchParams.get('pair');if(!token)throw new Error('链接中没有配对码');return token;}
+function finishLanBootstrap(){
+ const meta=document.querySelector('meta[name="asterdesk-browser-handoff"]'),id=meta?.content,expiresAt=Number(meta?.dataset.expiresAt);
+ const clear=()=>history.replaceState(null,'/',location.pathname);
+ if(TRANSPORT_MODE==='lan'&&id&&/^[A-Za-z0-9_-]{43}$/.test(id)&&expiresAt>Date.now()){
+  // Replace the reusable QR invite with a bounded, one-use transfer. Safari
+  // receives only this transfer when a scanner opens its current URL externally.
+  history.replaceState(null,'/',location.pathname+'?handoff='+encodeURIComponent(id));
+  showToast('已连接，可在两分钟内从扫码器转到系统浏览器');
+  setTimeout(()=>{if(new URLSearchParams(location.search).get('handoff')===id)clear()},Math.min(120000,expiresAt-Date.now()));
+ }else clear();
+}
 async function pairFromToken(token){
  if(pairingBusy)return;
  const button=$('#pairBtn');if(!token)return setPairMessage('请识别二维码，或输入配对信息','error');
@@ -1761,7 +1772,7 @@ async function restoreDesktopConnection(){
  try{
   if(TRANSPORT_MODE==='relay')await claimRelayFromHash();
   await connect();
-  if(queryToken){history.replaceState(null,'/',location.pathname);$('#token').value=''}
+  if(TRANSPORT_MODE==='lan'&&(queryToken||new URLSearchParams(location.search).has('handoff'))){finishLanBootstrap();$('#token').value=''}
  }catch(error){
   // A camera-opened browser may not retain the GET response's device cookie.
   // Re-exchange the explicit invitation once only on confirmed auth failure;

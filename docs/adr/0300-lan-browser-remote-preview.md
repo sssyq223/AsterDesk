@@ -63,6 +63,24 @@ sends and queued frames are never replayed on a replacement stream. Streaming
 state is applied immediately but painted at most once per animation frame;
 scroll work from a previous conversation cannot reposition the next one.
 
+### Scanner handoff amendment (2026-12-07)
+
+Physical-device feedback confirmed that Safari and Home Screen pairing persist,
+but a scanner's Open in Safari menu transfers the cleaned URL without the
+scanner's cookie. Short-code recovery works but does not complete this QR path.
+Keeping a permanent invitation in the connected page URL would retain excessive
+bootstrap authority; adding a confirmation page would add a click to every scan.
+
+Instead, QR bootstrap replaces the reusable invitation with a random one-use
+transfer referencing its hash. It expires within two minutes, is bounded by the
+original invitation, and goes through the same pairing/revocation checks. The
+destination gets its own HttpOnly cookie and no further transfer. Existing
+authorized contexts do not consume it. The registry is bounded, memory-only and
+owned by the LAN listener; rotation and shutdown clear it. HTML disables caching
+and referrer forwarding. Suspended client cleanup cannot extend server expiry.
+The trade-off is a brief bearer bootstrap in the scanner's address bar; it
+cannot extend invitation validity or roles. Public Relay remains unchanged.
+
 ## Consequences
 
 - Existing local IPC and SSH remote hosts are unchanged; desktop startup now
