@@ -1,7 +1,7 @@
 # ADR 0305: Plugin appearance preferences and durable session archival
 
-Date: 2026-12-08
-Status: Accepted and implemented
+- Date: 2026-12-08
+- Status: Accepted and implemented
 
 ## Context
 
