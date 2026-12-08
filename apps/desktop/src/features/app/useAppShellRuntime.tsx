@@ -807,6 +807,11 @@ export function useAppShellRuntime() {
     });
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
+      if (event.sessionArchive) {
+        const { sessionId, archived } = event.sessionArchive;
+        if (archived) store.archiveSession(sessionId);
+        else store.restoreSession(sessionId);
+      }
       const revealImportedProjects =
         event.reason === "plugin.session.import" ||
         event.reason === "plugin.session.importBatch" ||

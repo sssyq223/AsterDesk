@@ -227,3 +227,30 @@ test("adding a summary read does not expose arbitrary preload channels", async (
   await assert.rejects(bridge.invoke("session.collaboration.status", { sessionId: summary.sessionId }), /IPC channel not allowed/);
   assert.equal(calls, 0);
 });
+
+test("archive IPC holds the session lock, rejects active turns and releases after host failures", async () => {
+  const handlers = new Map(), calls = [], activeTurns = new Map();
+  let locked = false, fail = false;
+  registerSessionIpc({
+    registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    getHost: () => ({ call: async (method, input) => {
+      assert.equal(locked, true); calls.push({ method, input });
+      if (fail) throw Error("fixture persistence failed");
+      return { sessionId: input.sessionId, archived: input.archived };
+    } }),
+    getSidecar: () => null, activeTurns,
+    acquireSessionOperation: async id => { assert.equal(id, "worker"); assert.equal(locked, false); locked = true; return () => { locked = false; }; },
+  });
+  const archive = handlers.get(IPC.invoke.sessionArchive);
+  const input = { sessionId: "worker", archived: true, skipPinned: true };
+  assert.deepEqual(await archive(input), { sessionId: "worker", archived: true });
+  assert.equal(locked, false);
+  activeTurns.set("worker", {});
+  await assert.rejects(archive(input), error => error.errorCode === ErrorCodes.AGENT_BUSY);
+  assert.equal(calls.length, 1); assert.equal(locked, false);
+  activeTurns.clear(); fail = true;
+  await assert.rejects(archive(input), /persistence failed/);
+  assert.equal(locked, false);
+  await assert.rejects(archive({ sessionId: "native-pi:one", archived: true }), /not supported/);
+  await assert.rejects(archive({}), /sessionId required/);
+});

@@ -1,5 +1,26 @@
 # 04. E2E Test Plan
 
+### E2E-companion-appearance-archive (2026-12-08)
+
+- Run the isolated companion UI fixture with both real plugin HTML documents.
+  Echo light/dark/system themes, a sanitized contributed palette with runtime
+  variables, shell/user tints, font family and 0.8–1.5 scale. Initial appearance
+  reads cannot overwrite a later event. Switch themes without losing drafts;
+  at narrow widths and maximum scale all settings remain reachable. Unsupported
+  hosts fall back to OS palette without network or model calls.
+- Run companion native/queue integration tests with the real plugin entry,
+  temporary business files and a fake external host. Require settlement files
+  before the archive request, preserve source memory/transcripts and skip the
+  empty template, pinned, running, failed and unknown jobs. Unsupported and
+  failing archive results remain diagnostic and never replay agent input.
+- Run desktop controller/IPC tests for the reviewed archive channel and exact
+  sidebar event. Hold the session lock, reject an active turn, propagate host
+  failure and release the lock. Run Rust sidebar preference tests for archive,
+  restore, reload, pinned skip, unknown/busy/invalid targets and preservation of
+  unrelated metadata and original session content.
+- These scenarios use isolated fixtures. Existing user worker sessions are not
+  bulk archived, and live QQ/B站/贴吧 accounts are not contacted.
+
 ### E2E-LAN-device-inventory (2026-12-07)
 
 - Run desktop `test/remote-device-inventory.test.mjs`. Render the real Devices

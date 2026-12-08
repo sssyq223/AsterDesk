@@ -153,6 +153,63 @@ fn internal(error: anyhow::Error) -> JsonRpcError {
     rpc_err(1000, error.to_string(), "INTERNAL")
 }
 
+/// Called with the host RPC lock held; preserve all unrelated sidebar fields.
+pub(super) fn archive_session(db: &Database, input: &Value) -> Result<Value, JsonRpcError> {
+    let fields = input.as_object().ok_or_else(invalid)?;
+    if fields
+        .keys()
+        .any(|key| !matches!(key.as_str(), "sessionId" | "archived" | "skipPinned"))
+    {
+        return Err(invalid());
+    }
+    let id = input["sessionId"]
+        .as_str()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(invalid)?;
+    let archived = input["archived"].as_bool().ok_or_else(invalid)?;
+    let skip_pinned = match input.get("skipPinned") {
+        Some(value) => value.as_bool().ok_or_else(invalid)?,
+        None => false,
+    };
+    if crate::sessions::get_session_summary(db, id)
+        .map_err(internal)?
+        .is_none()
+    {
+        return Err(rpc_err(1007, "session not found", "NOT_FOUND"));
+    }
+    if crate::sessions::session_has_running_turn(db, id).map_err(internal)? {
+        return Err(rpc_err(1008, "session is running", "CONFLICT"));
+    }
+    let pending: bool = db
+        .conn()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM turn_queue WHERE session_id = ?1)
+         OR EXISTS(SELECT 1 FROM plan_approvals WHERE session_id = ?1
+           AND (status = 'pending' OR execution_state IN ('queued', 'running')))",
+            [id],
+            |row| row.get(0),
+        )
+        .map_err(|error| internal(error.into()))?;
+    if pending {
+        return Err(rpc_err(1008, "session has pending work", "CONFLICT"));
+    }
+    let mut saved = db.get_setting(KEY).map_err(internal)?.ok_or_else(invalid)?;
+    let entries = saved["sessionMeta"].as_object_mut().ok_or_else(invalid)?;
+    let meta = entries
+        .entry(id.to_string())
+        .or_insert_with(|| serde_json::json!({}));
+    let fields = meta.as_object_mut().ok_or_else(invalid)?;
+    if archived && skip_pinned && fields.get("pinned").and_then(Value::as_bool) == Some(true) {
+        return Ok(
+            serde_json::json!({ "sessionId": id, "archived": fields.get("archived").and_then(Value::as_bool).unwrap_or(false), "skipped": "pinned" }),
+        );
+    }
+    fields.insert("archived".into(), Value::Bool(archived));
+    validate(&saved)?;
+    db.set_setting(KEY, &saved).map_err(internal)?;
+    Ok(serde_json::json!({ "sessionId": id, "archived": archived }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +219,111 @@ mod tests {
         json!({"sessionMeta":{"one":{"pinned":true}},"projectMeta":{"D:/project":{"name":"Project"}},
             "projectSort":"recent","sessionView":{"sort":"recent","archived":false},"openProjectPaths":["D:/project"],
             "recentProjects":[{"path":"D:/project","name":"Project","openedAt":123}]})
+    }
+
+    #[test]
+    fn archive_preserves_transcript_metadata_and_can_restore_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pi.sqlite");
+        let db = Database::open(&file).unwrap();
+        let session = crate::sessions::create_session(&db, None, None, None, None, None).unwrap();
+        let id = session.id;
+        load(&db, legacy()).unwrap();
+        save(
+            &db,
+            serde_json::json!({"sessionMeta": {&id: {"manualTitle":true,"order":3}}}),
+        )
+        .unwrap();
+        let before = serde_json::to_value(crate::sessions::get_session(&db, &id).unwrap()).unwrap();
+        archive_session(&db, &serde_json::json!({"sessionId":id,"archived":true})).unwrap();
+        assert_eq!(
+            serde_json::to_value(crate::sessions::get_session(&db, &id).unwrap()).unwrap(),
+            before
+        );
+        drop(db);
+        let db = Database::open(&file).unwrap();
+        let saved = load(&db, legacy()).unwrap();
+        assert_eq!(saved["sessionMeta"][&id]["archived"], true);
+        assert_eq!(saved["sessionMeta"][&id]["manualTitle"], true);
+        assert_eq!(saved["sessionMeta"][&id]["order"], 3);
+        assert_eq!(saved["sessionMeta"]["one"], legacy()["sessionMeta"]["one"]);
+        archive_session(&db, &serde_json::json!({"sessionId":id,"archived":false})).unwrap();
+        assert_eq!(
+            load(&db, legacy()).unwrap()["sessionMeta"][&id]["archived"],
+            false
+        );
+    }
+
+    #[test]
+    fn automatic_archive_preserves_pinned_and_rejects_busy_unknown_and_malformed_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+        let id = crate::sessions::create_session(&db, None, None, None, None, None)
+            .unwrap()
+            .id;
+        load(&db, legacy()).unwrap();
+        save(
+            &db,
+            serde_json::json!({"sessionMeta": {&id: {"pinned":true}}}),
+        )
+        .unwrap();
+        let skipped = archive_session(
+            &db,
+            &serde_json::json!({"sessionId":id,"archived":true,"skipPinned":true}),
+        )
+        .unwrap();
+        assert_eq!(skipped["skipped"], "pinned");
+        assert_eq!(skipped["archived"], false);
+        let turn = crate::sessions::begin_turn(&db, &id, None, None).unwrap();
+        let before = load(&db, legacy()).unwrap();
+        assert!(
+            archive_session(&db, &serde_json::json!({"sessionId":id,"archived":true})).is_err()
+        );
+        assert!(archive_session(
+            &db,
+            &serde_json::json!({"sessionId":"missing","archived":true})
+        )
+        .is_err());
+        assert!(
+            archive_session(&db, &serde_json::json!({"sessionId":id,"archived":"true"})).is_err()
+        );
+        assert!(archive_session(
+            &db,
+            &serde_json::json!({"sessionId":id,"archived":true,"skipPinned":"yes"})
+        )
+        .is_err());
+        assert_eq!(load(&db, legacy()).unwrap(), before);
+        crate::sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
+        assert!(archive_session(&db, &serde_json::json!({"sessionId":id,"archived":true})).is_ok());
+    }
+
+    #[test]
+    fn archive_rejects_a_durable_queued_prompt_without_mutating_sidebar() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+        let id = crate::sessions::create_session(&db, None, None, None, None, None)
+            .unwrap()
+            .id;
+        load(&db, legacy()).unwrap();
+        crate::turn_queue::push(
+            &db,
+            crate::turn_queue::QueuedTurnInput {
+                id: None,
+                session_id: id.clone(),
+                principal: "fixture".into(),
+                idempotency_key: None,
+                input_hash: "fixture".into(),
+                content: "queued".into(),
+                session_message_id: None,
+                attachments: None,
+                permission_mode: "ask".into(),
+            },
+        )
+        .unwrap();
+        assert!(
+            archive_session(&db, &serde_json::json!({"sessionId":id,"archived":true})).is_err()
+        );
+        assert_eq!(load(&db, legacy()).unwrap(), legacy());
     }
 
     #[test]

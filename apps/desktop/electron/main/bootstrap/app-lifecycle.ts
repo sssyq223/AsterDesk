@@ -26,6 +26,7 @@ import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
 import type { HostProcess } from "../host-process";
+import { pluginAppearancePreferences } from "../plugin-appearance-preferences";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
 import { currentAgentAccent, currentAgentCursor, setAgentAccentSource, setAgentCursorDark } from "../agent-accent";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
@@ -38,6 +39,7 @@ export type ApplicationLifecycleState = {
 };
 
 export type ApplicationAppearanceState = {
+  pluginPreferences?: ReturnType<typeof pluginAppearancePreferences>;
   updaterLocale: string;
   pluginPanelTheme: "light" | "dark";
   appThemePreference: string;
@@ -538,6 +540,10 @@ export function createApplicationLifecycle({
     keybindings?: unknown;
     developerMode?: unknown;
     userMessageColor?: unknown;
+    shellColor?: unknown;
+    fontFamily?: unknown;
+    fontScale?: unknown;
+    fontSize?: unknown;
   } | null) {
     const locale =
       typeof settings?.language === "string" &&
@@ -563,6 +569,7 @@ export function createApplicationLifecycle({
     const userMessageColor =
       typeof settings?.userMessageColor === "string" ? settings.userMessageColor : undefined;
     appearanceState.userMessageColor = userMessageColor;
+    appearanceState.pluginPreferences = pluginAppearancePreferences(settings);
     setAgentAccentSource(userMessageColor);
     applyAppThemePreference(settings?.theme);
     // Persisted keybindings can still carry the retired window ids (D438); the
@@ -605,7 +612,7 @@ export function createApplicationLifecycle({
       const theme = plugins.getThemes().find((item) => item.id === appearanceState.appThemePreference);
       if (theme) {
         base = theme.base;
-        pluginTheme = { id: theme.id, base: theme.base, css: theme.css };
+        pluginTheme = { id: theme.id, base: theme.base, css: `${theme.css}\n${theme.variablesCss ?? ""}` };
       } else {
         base = "system";
       }
@@ -615,6 +622,7 @@ export function createApplicationLifecycle({
       base,
       locale: appearanceState.updaterLocale,
       pluginTheme,
+      ...(appearanceState.pluginPreferences ?? pluginAppearancePreferences()),
       agentAccent: currentAgentAccent(),
       agentCursor: currentAgentCursor(),
     };

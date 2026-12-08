@@ -77,6 +77,23 @@ const fixtureChannels = {
   agentPrompt: "asterdesk/agent/prompt",
 };
 
+test("non-destructive archival reaches the reviewed IPC and emits an exact sidebar change", async () => {
+  const input = { sessionId: "worker", archived: true, skipPinned: true };
+  const calls = [];
+  const controller = createMcpControlController({
+    channels: { sessionArchive: "asterdesk/session/archive" },
+    invoke: async (channel, args) => { calls.push({ channel, args }); return { sessionId: "worker", archived: true }; },
+  });
+  const operation = controller.operations[0];
+  assert.equal(operation.id, "session/archive");
+  assert.equal(operation.risk, "write");
+  const result = await controller.invoke({ operation: operation.id, args: [input], source: "plugin" });
+  assert.deepEqual(calls, [{ channel: "asterdesk/session/archive", args: [input] }]);
+  assert.deepEqual(mcpControlRendererEvent(operation, result, [input], "plugin"), {
+    reason: "session.archive", sessionArchive: { sessionId: "worker", archived: true },
+  });
+});
+
 test("local MCP control server authenticates, discovers, and invokes desktop operations", async (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), "pi-mcp-control-"));
   const calls = [];

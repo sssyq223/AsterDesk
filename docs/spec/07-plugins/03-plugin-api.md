@@ -75,8 +75,29 @@ type PluginAppearance = {
   locale: string       // active language tag (e.g. "en", "zh-CN")
   pluginTheme: { id: string; base: "light" | "dark"; css: string } | null
   agentCursor?: { fill: string; stroke: string } // literal user-bubble HEX palette; older hosts omit it
+  typography?: { fontFamily: string | null; fontScale: number }
+  colors?: { shell: string | null; userBackground: string | null; userForeground: string | null }
 }
 ```
+
+The optional typography and color fields echo non-secret host preferences.
+`fontScale` uses the same normalized scale (including legacy migration) as the
+main renderer. A null family restores the built-in font stack. Color values are
+resolved six-digit HEX values or null; the host's dark palette suppresses user
+shell and bubble tint overrides. Plugins apply these values as CSS property
+values and keep their fallback on older hosts. `pluginTheme.css` includes the
+active theme's sanitized runtime variable overrides after its static CSS.
+Font, scale and tint changes participate in the existing live appearance event.
+
+The desktop-control operation `session/archive` accepts one object
+`{ sessionId, archived: boolean, skipPinned?: boolean }` and returns
+`{ sessionId, archived, skipped?: "pinned" }`. It requires `desktop.control`,
+preserves the transcript and project, and rejects a running session under the
+normal session-operation and host persistence locks. `skipPinned` only skips
+archiving an explicitly pinned session; restoring uses `archived: false`.
+The sidebar preferences must already have been loaded by the desktop. An
+unsupported/failed archive does not authorize deletion or task replay. This is
+the desktop controller contract, separate from the RACP archive placeholder.
 
 Panels read the same value through the bridge channel `app.getAppearance` and
 receive live updates on the `appearance:changed` event (below). Plugin processes

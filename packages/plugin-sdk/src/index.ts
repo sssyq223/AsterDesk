@@ -947,6 +947,10 @@ export type PluginFsPreview = {
  * the desktop's plugin panel chrome; keep the two shapes identical.
  */
 export type PluginAppearance = {
+  /** Optional on hosts predating appearance preference forwarding. */
+  typography?: { fontFamily: string | null; fontScale: number };
+  colors?: { shell: string | null; userBackground: string | null; userForeground: string | null };
+
   /** Literal user-bubble palette for agent pointers; absent on older hosts. */
   agentCursor?: { fill: string; stroke: string };
   /** Raw preference: "light" | "dark" | "system" | "plugin:<pluginId>:<themeId>". */

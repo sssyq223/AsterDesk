@@ -10,7 +10,7 @@
 
 import { BrowserWindow, nativeTheme, Tray } from "electron";
 import type { AgentEventEnvelope, AppMenuCommand, CloseBehavior } from "@asterdesk/shared";
-import { createApplicationLifecycle, type ApplicationLifecycleState } from "./bootstrap/app-lifecycle";
+import { createApplicationLifecycle, type ApplicationLifecycleState, type ApplicationAppearanceState } from "./bootstrap/app-lifecycle";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { createLauncher, type LauncherState } from "./bootstrap/launcher";
 import { registerShutdownHandlers, type ShutdownState } from "./bootstrap/shutdown";
@@ -101,6 +101,7 @@ let appThemePreference: string = "system";
 /** Last appearance broadcast to plugin panels; avoids redundant pushes. */
 let broadcastAppearanceSignature = "";
 let userMessageColor: string | undefined;
+let pluginPreferences: ApplicationAppearanceState["pluginPreferences"];
 let sessionLaunchRuntime: ReturnType<typeof createSessionLaunchRuntime> | null = null;
 let appliedMenuSettings: string | null = null;
 /**
@@ -406,6 +407,8 @@ export const state = {
   set broadcastAppearanceSignature(value) {
     broadcastAppearanceSignature = value;
   },
+  get pluginPreferences() { return pluginPreferences; },
+  set pluginPreferences(value) { pluginPreferences = value; },
   get userMessageColor() {
     return userMessageColor;
   },

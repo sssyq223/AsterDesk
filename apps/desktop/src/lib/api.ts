@@ -1655,6 +1655,7 @@ export const api = {
       pluginId?: string;
       projectPath?: string | null;
       selectSessionId?: string;
+      sessionArchive?: { sessionId: string; archived: boolean };
     }) => void,
   ) => {
     if (!window.piDesktop?.on) return () => undefined;

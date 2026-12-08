@@ -27,6 +27,10 @@ export type PluginPanelTheme = "light" | "dark";
  * panel can mirror the app's custom palette exactly.
  */
 export type PluginAppearance = {
+  /** Optional on hosts predating appearance preference forwarding. */
+  typography?: { fontFamily: string | null; fontScale: number };
+  colors?: { shell: string | null; userBackground: string | null; userForeground: string | null };
+
   /** Raw preference stored in AppSettings.theme. */
   theme: string;
   /** Resolved palette: "light" | "dark", or "system" when unresolved. */

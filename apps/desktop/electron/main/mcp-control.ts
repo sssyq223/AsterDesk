@@ -64,6 +64,7 @@ export type McpControlRendererEvent = {
   reason: string;
   projectPath?: string | null;
   selectSessionId?: string;
+  sessionArchive?: { sessionId: string; archived: boolean };
 };
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
@@ -138,6 +139,7 @@ const SESSION_MUTATION_IDS = new Set([
   "session/fork",
   "session/delete",
   "session/rename",
+  "session/archive",
   "session/configure",
   "session/moveProject",
   "session/summarizeTitle",
@@ -212,6 +214,7 @@ const CONTROL_OPERATION_SPECS: OperationSpec[] = [
   spec("sessionGet", "session/get", "Read a session and its transcript.", "read", ["input"]),
   spec("sessionOpen", "session/open", "Open a durable session in the desktop.", "write", ["sessionId"]),
   spec("sessionDelete", "session/delete", "Delete a session.", "dangerous", ["id"]),
+  spec("sessionArchive", "session/archive", "Archive or restore an idle session without deleting its transcript.", "write", ["input"]),
   spec("sessionRename", "session/rename", "Rename a session.", "write", ["id", "title"]),
   spec("sessionConfigure", "session/configure", "Configure a session for its next turn, including permission mode.", "dangerous", ["id", "config"]),
   spec("sessionMoveProject", "session/moveProject", "Move an idle session to another project.", "write", ["input"]),
@@ -623,6 +626,10 @@ export function mcpControlRendererEvent(
     session?: { id?: string; projectPath?: string | null } | null;
     workspace?: { path?: string | null } | null;
   } | null;
+  const archive = result as { sessionId?: unknown; archived?: unknown } | null;
+  if (operation.id === "session/archive" && typeof archive?.sessionId === "string" && typeof archive.archived === "boolean") {
+    return { reason: "session.archive", sessionArchive: { sessionId: archive.sessionId, archived: archive.archived } };
+  }
   const sessionId = payload?.session?.id?.trim();
   if (operation.id === "session/create" || operation.id === "session/fork") {
     if (!sessionId) return null;

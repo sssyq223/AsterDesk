@@ -2555,6 +2555,10 @@ async fn handle_request(
             );
             Ok(json!({ "ok": ok }))
         }
+        "session.archive" => {
+            let st = state.lock().await;
+            sidebar_preferences::archive_session(&st.db, &params)
+        }
         "session.rename" => {
             let id = params
                 .get("id")

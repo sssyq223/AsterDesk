@@ -425,6 +425,18 @@ export function registerSessionIpc({
       logger.app("session", "info", "session delete timing", { sessionId: id, data: { stage, ...timings, totalMs: performance.now() - started } });
     }
   });
+  handle(IPC.invoke.sessionArchive, async (input: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("archive input required");
+    const sessionId = Reflect.get(input, "sessionId");
+    if (typeof sessionId !== "string" || !sessionId.trim()) throw new Error("sessionId required");
+    rejectNativeMutation(sessionId, "archive");
+    const release = await acquireSessionOperation(sessionId);
+    try {
+      if (activeTurns.has(sessionId)) throw Object.assign(new Error("Cannot archive a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+      return await host.call("session.archive", input);
+    } finally { release(); }
+  });
   handle(IPC.invoke.sessionRename, async (id: string, title: string) => {
     if (id.startsWith("native-pi:")) {
       throw Object.assign(new Error("Native Pi session rename is not supported"), {
