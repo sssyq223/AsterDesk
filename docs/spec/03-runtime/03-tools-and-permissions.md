@@ -158,13 +158,26 @@ and restored tabs revalidate authorization rather than inheriting old roots.
 
 ### Image viewing input contract
 
+File-backed `ViewImage` uses host-owned `tools.execute` authorization and
+bounded read admission. Images within the session's project/group roots,
+scratch directory or application attachments are automatic. Explicit external
+paths (including parent traversal or directory-link escapes) read directly in
+Auto / Full access; Ask and Accept edits require the existing permission card.
+Allow once and tool-scoped session grants retain their existing semantics.
+Deny, timeout and cancellation return text-only errors without image bytes.
+Paths are resolved again before reading, and the security denylist remains
+mandatory. No scratch copy is required. This does not expand renderer chat
+preview roots or Plan/Goal tool availability. Session-owned `context-image:`
+recovery keeps its existing in-memory behavior. See
+[Host-authorized image reads](../../adr/host-authorized-image-reads.md).
+
 `ViewImage` accepts only PNG (`.png`), JPEG (`.jpg` / `.jpeg`), WebP (`.webp`)
 and GIF (`.gif`) files, with case-insensitive extensions and matching binary
 signatures. Unsupported extensions, empty/truncated signatures, and extension /
 content mismatches return text-only tool errors, never image blocks. HTML belongs
 in `BrowserPreview`; SVG and other documents must be rendered to a supported
-raster format before image viewing. Existing path permissions and the 16 MiB
-viewing limit remain unchanged. Signature validation is not full image decoding
+raster format before image viewing. The 16 MiB viewing limit applies before and
+during the read. Signature validation is not full image decoding
 and does not repair previously recorded invalid image blocks in session history.
 
 ## 3. Common Tool Constraints

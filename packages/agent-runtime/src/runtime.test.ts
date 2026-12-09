@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -2203,9 +2203,32 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
 
   describe("ViewImage file validation", () => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=", "base64");
+    it("loads an external image through the Host permission gate without copying it", async () => {
+      const root = await mkdtemp(join(tmpdir(), "asterdesk-external-image-"));
+      const path = join(root, "external.png");
+      await writeFile(path, png);
+      const host = { call: vi.fn(async () => ({ ok: true, content: { path, mimeType: "image/png", size: png.length, data: png.toString("base64") } })) };
+      const runtime = createRuntime({ host });
+      try {
+        const result = await internalTool(runtime, "ViewImage").execute("external-image", { path });
+        expect(result).not.toHaveProperty("isError", true);
+        expect(result.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
+        expect(host.call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ sessionId: "session-1", toolCallId: "external-image", toolName: "ViewImage", args: { path } }));
+      } finally {
+        await runtime.dispose();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
     async function withImageTool(run: (tool: AgentTool, root: string) => Promise<void>) {
       const root = await mkdtemp(join(tmpdir(), "asterdesk-view-image-"));
-      const runtime = createRuntime({ projectPath: root, scratchDir: root });
+      const host = { call: vi.fn(async (method: string, params: unknown) => {
+        if (method !== "tools.execute") return {};
+        const path = join(root, (params as { args: { path: string } }).args.path);
+        const bytes = await readFile(path);
+        return { ok: true, content: { path, data: bytes.toString("base64"), size: bytes.length,
+          mimeType: path.toLowerCase().endsWith(".jpg") ? "image/jpeg" : "image/png" } };
+      }) };
+      const runtime = createRuntime({ projectPath: root, scratchDir: root, host });
       try {
         const { agent } = runtime as unknown as { agent: Agent };
         const tool = agent.state.tools.find((candidate) => candidate.name === "ViewImage");
@@ -2245,7 +2268,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       await withImageTool(async (tool, root) => {
         const path = join(root, "pixel.PNG");
         await writeFile(path, png);
-        const result = await tool.execute("valid-image", { path });
+        const result = await tool.execute("valid-image", { path: "pixel.PNG" });
         expect(result).not.toHaveProperty("isError", true);
         expect(result.content).toContainEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
       });

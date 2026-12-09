@@ -84,6 +84,14 @@ provider/model fallback, child tool alignment and a real explicit Task resume.
 
 ## Validation
 
+File-backed `ViewImage` uses Host `tools.execute` for permissions and bounded
+reads. Full access reads external images directly; Ask/Accept edits use the
+normal permission card. The runtime validates Host image replies before adding
+pixels to model context and never falls back to direct filesystem reads.
+Session-owned `context-image:` recovery remains local. Offline coverage:
+`view-image-host.test.ts`, `runtime.test.ts` and
+`node scripts/e2e-view-image.mjs` (build the runtime and host-core first).
+
 Native Pi history reads support numeric v1/v2, unversioned sessions and the
 pre-tree `"1.0.0"` header alias through an isolated in-memory SDK projection.
 Legacy history remains read-only: browsing never upgrades the source or enables

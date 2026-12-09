@@ -368,3 +368,4 @@ Each ADR includes:
 | transcript-cold-entry-status | [Truthful cold transcript entry status](transcript-cold-entry-status.md) | Amended after live blank-history regression feedback (2026-11-03) |
 | transcript-warm-page-hydration | [Preserve hydrated bodies during same-window page revalidation](transcript-warm-page-hydration.md) | Accepted |
 | verified-collaboration-pause-outcomes | [Verified collaboration pause outcomes](verified-collaboration-pause-outcomes.md) | Accepted for implementation; packaged user acceptance pending |
+| host-authorized-image-reads | [Host-authorized image reads](host-authorized-image-reads.md) | Accepted for implementation |

@@ -10,7 +10,7 @@ import { prepareContextCompactionInput, piWindowPreparation, type CompactionRete
 import { contextBudget, retainedUserMessageBudget, compactionEnabled, resolveCompactionStrategy,
   CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY,
   type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
-import { validateViewImage } from "./view-image-validation.js";
+import { viewImageFromHost, MAX_VIEW_IMAGE_BYTES } from "./view-image-host.js";
 import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-read.js";
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
@@ -31,8 +31,8 @@ import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
 import { DelegationLifecycle } from "./delegation-lifecycle.js";
 import { actualContextTokens, checkpointDisplayUsage, type ContextUsageDisplay } from "./compaction-usage.js";
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   settledDelegationMessage,
   taskMessageSnapshot,
@@ -429,53 +429,6 @@ export const IMAGE_GENERATION_TOOL_NAME = "GenerateImage";
 export const VIEW_IMAGE_TOOL_NAME = "ViewImage";
 export const DEFAULT_IMAGE_MODEL_ID = "openai/gpt-5-image";
 export const DEFAULT_OPENAI_IMAGE_TOOL_MODEL_ID = "gpt-image-2.5-sunburst";
-
-const MAX_VIEW_IMAGE_BYTES = 16 * 1024 * 1024;
-
-function pathInside(root: string, candidate: string): boolean {
-  const child = relative(root, candidate);
-  return child === "" || (!child.startsWith("..") && !isAbsolute(child));
-}
-
-async function resolveViewImagePath(
-  rawPath: string,
-  roots: { project?: string; scratch?: string; attachments?: string },
-): Promise<string> {
-  const value = rawPath.trim();
-  if (!value) throw new Error("An image file path is required.");
-  const rootCandidates = [roots.project, roots.scratch, roots.attachments].filter(
-    (root): root is string => Boolean(root),
-  );
-  const candidate =
-    value.startsWith("attachments/") && roots.attachments
-      ? resolve(roots.attachments, value.slice("attachments/".length))
-      : isAbsolute(value)
-        ? resolve(value)
-        : roots.project
-          ? resolve(roots.project, value)
-          : roots.scratch
-            ? resolve(roots.scratch, value)
-            : undefined;
-  if (!candidate) throw new Error(`Cannot resolve image path: ${value}`);
-  const canonical = await realpath(candidate);
-  const canonicalRoots = await Promise.all(
-    rootCandidates.map(async (root) => {
-      try {
-        return await realpath(root);
-      } catch {
-        return undefined;
-      }
-    }),
-  );
-  if (!canonicalRoots.some((root) => root && pathInside(root, canonical))) {
-    throw new Error(
-      `Image path is outside the project, scratch, and attachment roots: ${value}`,
-    );
-  }
-  const info = await stat(canonical);
-  if (!info.isFile()) throw new Error(`Image path is not a regular file: ${value}`);
-  return canonical;
-}
 
 function isOpenRouterImageEndpoint(
   provider: Pick<RuntimeProviderConfig, "id" | "name" | "vendorKey" | "baseUrl">,
@@ -1164,7 +1117,7 @@ export type AgentRuntimeOptions = {
    * Advertised to the model in the system prompt; host-core enforces it as
    * a second containment root. */
   scratchDir?: string;
-  /** Host-owned content-addressed attachment root for generic artifact viewing. */
+  /** Legacy launch metadata; ViewImage resolves attachment roots in host-core. */
   attachmentsDir?: string;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /** Built-in Task gate, fixed for this execution runtime. Absent means true. */
@@ -1822,7 +1775,6 @@ export class DesktopAgentRuntime {
   /** Deferred tools loaded for the current user prompt. */
   private activeDeferredToolNames = new Set<string>();
   private scratchDir?: string;
-  private attachmentsDir?: string;
   private projectPath?: string;
   private commandShell: CommandShellOption;
   private baseProjectInstructions?: ProjectInstructions;
@@ -2129,7 +2081,6 @@ export class DesktopAgentRuntime {
     }
     this.commandShell = opts.commandShell;
     this.scratchDir = opts.scratchDir;
-    this.attachmentsDir = opts.attachmentsDir;
     this.projectPath = opts.projectPath?.trim() || undefined;
     this.baseProjectInstructions = opts.projectInstructions;
     this.projectInstructions = opts.projectInstructions;
@@ -3423,7 +3374,7 @@ export class DesktopAgentRuntime {
         path: Type.String({
           minLength: 1,
           description:
-            "Image file path in the workspace, session scratch directory, or an attachment reference.",
+            "Image file path or attachment reference. External paths follow the current permission mode: Full access reads directly; other modes require authorization.",
         }),
       },
     };
@@ -3844,7 +3795,7 @@ export class DesktopAgentRuntime {
       description: describe(VIEW_IMAGE_TOOL_NAME),
       parameters: Type.Object(parameters[VIEW_IMAGE_TOOL_NAME]),
       executionMode: "parallel",
-      execute: async (_toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
         try {
           const requestedPath = String((params as { path?: unknown }).path ?? "");
           const internalRef = /^\s*context-image(?:\s*:|$)/i.test(requestedPath);
@@ -3867,33 +3818,11 @@ export class DesktopAgentRuntime {
               details: { path: requestedPath, mimeType: original.mimeType, size: Buffer.byteLength(original.data, "base64") },
             };
           }
-          const imagePath = await resolveViewImagePath(
-            String((params as { path?: unknown }).path ?? ""),
-            {
-              project: this.projectPath,
-              scratch: this.scratchDir,
-              attachments: this.attachmentsDir,
-            },
-          );
-          const info = await stat(imagePath);
-          if (info.size > MAX_VIEW_IMAGE_BYTES) {
-            throw new Error(
-              `Image is ${info.size} bytes; the viewing limit is ${MAX_VIEW_IMAGE_BYTES} bytes. Resize it first with Bash or Python.`,
-            );
-          }
-          const bytes = await readFile(imagePath);
-          const mimeType = validateViewImage(imagePath, bytes);
-          const data = bytes.toString("base64");
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: `Loaded image artifact for visual inspection: ${imagePath} (${mimeType}, ${info.size} bytes).`,
-              },
-              { type: "image" as const, data, mimeType },
-            ],
-            details: { path: imagePath, mimeType, size: info.size },
-          };
+          const key = instructionOwner === undefined ? toolCallId : instructionOwner + "\u0000" + toolCallId;
+          return await viewImageFromHost(this.host, {
+            sessionId: this.sessionId, turnId: this.turnId, toolCallId, path: requestedPath,
+            permissionScope: this.delegatePermissionScopes.get(key),
+          }, signal);
         } catch (error) {
           return {
             content: [

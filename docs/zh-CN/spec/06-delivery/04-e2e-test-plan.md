@@ -5428,6 +5428,7 @@ IPC 请求无法关闭。
 |---|---|
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
 | C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
+| C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |
 | A / C — Unicode stdio 成帧 | E2E-RPC-unicode-separators |

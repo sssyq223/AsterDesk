@@ -23,6 +23,7 @@ pub mod hashline;
 pub mod ignore_rules;
 pub mod process;
 pub mod shell;
+pub mod view_image;
 
 pub use hashline::{HashlineContext, HashlineStore};
 

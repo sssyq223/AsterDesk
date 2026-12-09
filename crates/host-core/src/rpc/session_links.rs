@@ -110,7 +110,8 @@ mod tests {
             Some(scratch.to_str().unwrap()),
             Some(&scratch),
             "Read",
-            &args
+            &args,
+            data.path()
         ));
         let state = Arc::new(Mutex::new(app));
         let permission = handle_request(

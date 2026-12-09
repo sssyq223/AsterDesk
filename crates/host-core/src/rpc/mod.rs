@@ -22,6 +22,8 @@ mod project_remove;
 mod project_remove_tests;
 mod session_links;
 mod sidebar_preferences;
+#[cfg(test)]
+mod view_image_tests;
 
 use crate::agent_capabilities::CapabilityLevel;
 use crate::artifacts;
@@ -1161,7 +1163,16 @@ fn requires_external_path_permission(
     scratch_path: Option<&Path>,
     tool_name: &str,
     args: &Value,
+    data_dir: &Path,
 ) -> bool {
+    if tool_name == "ViewImage" {
+        return tools::view_image::requires_external_permission(
+            workspace_path.map(Path::new),
+            scratch_path,
+            data_dir,
+            args,
+        );
+    }
     if !matches!(tool_name, "Read" | "Glob" | "Grep" | "Write" | "Edit") {
         return false;
     }
@@ -1312,7 +1323,9 @@ fn bash_cancellation_requested(receiver: &Option<tokio::sync::watch::Receiver<bo
 }
 
 async fn clear_bash_cancellation(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) {
-    if p.tool_name != "Bash" && !(p.tool_name == "Process" && p.args["action"] == "start") {
+    if !matches!(p.tool_name.as_str(), "Bash" | "ViewImage")
+        && !(p.tool_name == "Process" && p.args["action"] == "start")
+    {
         return;
     }
     let mut st = state.lock().await;
@@ -4550,6 +4563,7 @@ async fn handle_request(
                     scratch.as_deref(),
                     &p.tool_name,
                     &p.args,
+                    &st.data_dir,
                 )
             } else {
                 false
@@ -4565,7 +4579,7 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
-            let cancellation_receiver = if shell_start {
+            let cancellation_receiver = if shell_start || p.tool_name == "ViewImage" {
                 let mut st = state.lock().await;
                 match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
                     Ok(receiver) => Some(receiver),
@@ -4573,7 +4587,11 @@ async fn handle_request(
                         let result = shell_failure_result(
                             &p,
                             &error_code,
-                            "another Bash call is already active for this tool call ID",
+                            if p.tool_name == "ViewImage" {
+                                "another ViewImage call is already active for this tool call ID"
+                            } else {
+                                "another Bash call is already active for this tool call ID"
+                            },
                             command_shell_id.clone(),
                             call_started,
                         );
@@ -4655,6 +4673,7 @@ async fn handle_request(
                         scratch.as_deref(),
                         &p.tool_name,
                         &p.args,
+                        &st.data_dir,
                     );
                     let mut auto = st
                         .permissions
@@ -5060,6 +5079,8 @@ async fn handle_request(
                             bash_options,
                         )
                         .await
+                } else if p.tool_name == "ViewImage" {
+                    tools::view_image::execute(ws_path.as_deref(), scratch_path.as_deref(), &data_dir, &p.args, external_path_permission).await
                 } else if tools::is_desktop_dispatched(&p.tool_name) {
                     // Plugin dispatch keeps its existing bounded default timeout;
                     // command-shell timeout semantics apply only to Bash.
@@ -5087,6 +5108,10 @@ async fn handle_request(
                     .await
                 };
                 result.tool_call_id = p.tool_call_id.clone();
+                if p.tool_name == "ViewImage" && bash_cancellation_requested(&cancellation_receiver) {
+                    result = shell_failure_result(&p, "TOOL_ABORTED", "image viewing was cancelled", None, call_started);
+                    result.denied = Some(false);
+                }
 
                 if let Some(pending) = pending_review {
                     if result.ok {
@@ -5251,6 +5276,7 @@ async fn handle_request(
                 scratch_path.as_deref(),
                 tool_name,
                 &args,
+                &st.data_dir,
             );
             let decision = st
                 .permissions

@@ -9686,6 +9686,7 @@ on the required platform, retain its status and identify validation still needed
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
@@ -17139,6 +17140,20 @@ an explicit isolated investigation, not an always-running product feature.
   foreground Bash keeps its terminal icon. Check embedded subagent groups too.
 
 ### Image-viewing format validation
+
+- External-path regression (E2E-VIEW-IMAGE-host-authorization): run
+  `node scripts/e2e-view-image.mjs` with the real runtime and isolated Host
+  process plus a loopback fixture provider. Request an image outside the
+  project/scratch roots; Full access succeeds without copying it. Ask allows
+  only after the permission card is resolved; denial/cancellation produces no
+  image in the next provider request. Existing source files stay in place.
+- Host RPC tests cover projectless Full access, Ask/Accept edits, Allow once,
+  Allow session, deny, abort, contained project/scratch/attachment reads,
+  parent traversal, directory-link escape, invalid formats, regular-file and
+  16 MiB limits, and security-denied paths. Runtime bridge tests preserve
+  cancellation, error codes, delegate scope and model-boundary validation.
+  Traceability: tools-and-permissions image input contract and host RPC tools;
+  automated offline regression, no milestone/release dependency.
 
 - Call the real runtime `ViewImage` tool on an HTML preview, HTML renamed to PNG,
   SVG, BMP, an unknown extension, empty/truncated data, and a PNG renamed to JPEG.

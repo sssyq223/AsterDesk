@@ -26,7 +26,7 @@ enum ToolClass {
 impl ToolClass {
     fn from_name(tool_name: &str) -> Self {
         match tool_name {
-            "Read" | "Glob" | "Grep" => Self::Read,
+            "Read" | "Glob" | "Grep" | "ViewImage" => Self::Read,
             "Write" | "Edit" => Self::Mutation,
             "Bash" => Self::Shell,
             _ => Self::Plugin,

@@ -736,6 +736,17 @@ checkpoints never go through the outbox: a checkpoint is only meaningful
 against a live host, and replaying one after the final row would be wrong.
 
 ### Permissions
+
+`tools.execute` accepts `toolName: "ViewImage"` with `args: { path: string }`
+in Agent mode. After the existing permission and read-admission gates, success
+returns `content: { path, mimeType, size, data }`: canonical absolute path,
+supported image MIME type, byte length (at most 16 MiB), and base64 bytes.
+Failure uses the existing `ok: false`, `isError`, `errorCode` and text error
+content fields, never image data. `tools.abort` cancels pending image permission
+and admission waits and suppresses a late read result. Application attachment
+references use `attachments/<relative path>`; no caller-supplied allowed-root
+or permission-mode field grants access. Protocol version remains unchanged.
+
 - `permissions.evaluate`
 - `permissions.resolve`
 - `permissions.pending` (D374: open requests as Host state)
