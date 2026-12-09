@@ -84,8 +84,10 @@ function harness(activeSessionId = 'assistant') {
     ...mocks, './button.js': { Button: 'button' }, './shared-chat-view.js': { SharedChatView },
   });
   const { AskToolCard } = load('../src/components/AskToolCard.tsx', { ...mocks, '@asterdesk/chat-ui/transcript': { QuestionCard } });
+  const { NativeSessionNotice } = load('../src/features/chat/composer/NativeSessionNotice.tsx', mocks);
   const composerMocks = {
     ...mocks, './AskToolCard': { AskToolCard }, '../lib/pending-asks': asks,
+    '../features/chat/composer/NativeSessionNotice': { NativeSessionNotice },
     '../features/chat/composer/model': {
       PLACEHOLDER_KEYS: { docked: ['placeholder'] }, isPermissionMode: () => false,
       isThinkingLevel: () => false, thinkingLevelForProvider: () => 'off', thinkingProviderForModel: noop,
