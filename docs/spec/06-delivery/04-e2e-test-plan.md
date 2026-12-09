@@ -15469,8 +15469,22 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   v1/v2 header, unavailable saved provider/auth, and untrusted project resources.
 - **Steps:** Refresh and open each fixture.
 - **Expected:** Each remains browseable with a specific reason, the composer is
-  disabled, no migration/repair/fallback occurs, and source bytes and mtimes are
+  disabled, no source migration/repair or provider fallback occurs, and source bytes and mtimes are
   unchanged.
+- **Legacy browsing regression:** Use isolated fixtures for unversioned,
+  numeric v1/v2 and string `"1.0.0"` pre-tree sessions. List, open, search for an
+  assistant answer, open the returned message anchor, refresh and reopen. Require
+  the full ordered user/assistant/tool history, preserved thinking/tool details,
+  stable message IDs and correct latest-conversation paging. Prompt and fork
+  remain rejected with `NATIVE_PI_LEGACY_FORMAT`; source bytes, mtimes and the
+  directory listing remain unchanged. Run `native-pi-legacy.test.ts` alongside
+  `native-pi-session.test.ts` against offline providers.
+- **Localized notice regression:** Run desktop `native-session-notice.test.mjs`
+  and existing native-session/Composer send-state tests. Every shipped locale
+  renders an accessible explanation for each known reason and a safe generic
+  fallback for unknown reasons. Older-format copy explains history viewing and
+  unavailable continuation; raw protocol tokens are absent. No user Desktop
+  instance or real provider is contacted.
 - **Specs:** IPC native routing; runtime §12; storage §12; security §12.
 - **Status:** Documented; run against the task/PR integration candidate.
 

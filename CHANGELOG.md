@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show legacy Pi conversation history with stable search anchors while keeping
+  the source file read-only, and translate native-session continuation notices.
+
 - Default sidebar projects to folder rows with their conversations collapsed,
   while preserving saved disclosure choices and explicit import reveals.
 

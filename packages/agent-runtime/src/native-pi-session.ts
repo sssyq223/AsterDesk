@@ -47,6 +47,7 @@ import {
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
 import { normalizeToolCallPairs } from "./session-context.js";
+import { nativePiProjection } from "./native-pi-projection.js";
 
 export const NATIVE_PI_SESSION_PREFIX = "native-pi:";
 
@@ -504,7 +505,7 @@ export class NativePiSessionService {
           const entries = parseSessionEntries(snap.bytes.toString("utf8"));
           const header = entries.find((entry) => entry.type === "session") as any;
           if (!header || typeof header.id !== "string") return undefined;
-          const manager = SessionManager.inMemory(header.cwd ?? "", undefined, entries);
+          const manager = nativePiProjection(header.cwd ?? "", entries);
           const id = stableId(path, header.id);
           const branch = manager.getBranch();
           const messageCount = branch.filter((entry) => entry.type === "message").length;
@@ -567,7 +568,7 @@ export class NativePiSessionService {
         const entries = parseSessionEntries(snapshot.bytes.toString("utf8"));
         const header = entries.find((entry) => entry.type === "session") as any;
         this.validateIdentity(record, header);
-        const manager = SessionManager.inMemory(record.cwd, undefined, entries);
+        const manager = nativePiProjection(record.cwd, entries);
         const messages = visibleMessages(manager).filter(
           (message) =>
             (message.role === "user" || message.role === "assistant") &&
@@ -622,7 +623,7 @@ export class NativePiSessionService {
     const entries = parseSessionEntries(snap.bytes.toString("utf8"));
     const header = entries.find((entry) => entry.type === "session") as any;
     this.validateIdentity(record, header);
-    const manager = SessionManager.inMemory(record.cwd, undefined, entries);
+    const manager = nativePiProjection(record.cwd, entries);
     const all = visibleMessages(manager);
     // An uncapped detail read is the canonical path used when opening a
     // conversation. Keep explicit limits for sidebar/search callers, but do

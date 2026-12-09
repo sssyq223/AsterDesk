@@ -65,6 +65,7 @@ import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
+import { NativeSessionNotice } from "../features/chat/composer/NativeSessionNotice";
 import { ComposerChangesSummary } from "../features/chat/composer/ComposerChangesSummary";
 import { ComposerProgressRow } from "../features/chat/task-progress/ComposerProgressRow";
 import { GoalStatusBar } from "./GoalStatusBar";
@@ -575,9 +576,7 @@ export function Composer({
           <AskToolCard request={pendingAsk} queued={queuedAsks} presentation={assistant ? "comparison" : "inline"} />
         ) : null}
         {nativeReadOnly ? (
-          <div className="composer-status" role="status">
-            Native Pi session is read-only: {activeSessionSummary?.readOnlyReason ?? "continuation unavailable"}.
-          </div>
+          <NativeSessionNotice reason={activeSessionSummary?.readOnlyReason} t={t} />
         ) : null}
         <ComposerStatus
           t={t}

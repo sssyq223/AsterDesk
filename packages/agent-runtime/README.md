@@ -84,6 +84,13 @@ provider/model fallback, child tool alignment and a real explicit Task resume.
 
 ## Validation
 
+Native Pi history reads support numeric v1/v2, unversioned sessions and the
+pre-tree `"1.0.0"` header alias through an isolated in-memory SDK projection.
+Legacy history remains read-only: browsing never upgrades the source or enables
+prompt/fork. Display IDs remain stable across search, detail and refresh.
+`native-pi-legacy.test.ts` exercises that user path with temporary files;
+`native-pi-projection.test.ts` covers compaction references and v2 branch identity.
+
 ```sh
 pnpm --filter @asterdesk/agent-runtime... build
 pnpm --filter @asterdesk/agent-runtime test

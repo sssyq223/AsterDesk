@@ -1575,6 +1575,15 @@ or rewrite an older format. Unknown/custom entries and unknown fields remain in
 the source bytes; context-bearing custom messages and native compaction/tree
 semantics are resolved by the pinned coding-agent SDK.
 
+Legacy numeric v1/v2 and unversioned sessions, plus pre-tree exports whose
+header version is the string `"1.0.0"`, are browseable through an isolated
+in-memory projection. The string alias is interpreted as v1 only in that copy;
+SDK migrations preserve native message order and compaction semantics. Generated
+v1 display entry IDs are deterministic by entry position across list, search,
+detail and refresh. They are never written to the source. Read-only capability
+checks always use the original header, so an in-memory upgrade cannot authorize
+continuation or fork. Original file bytes and mtimes remain unchanged.
+
 A native prompt opens the original file only after exact-v3, newline, cwd,
 trust, saved-provider/auth, canonical-path, identity, and lease checks pass.
 `AgentSession` and `SessionManager` append the native entries. Desktop host turn
