@@ -907,6 +907,10 @@ export type PluginNetFetchInput = {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Canonical padded base64 request bytes, at most 16 MiB; exclusive with body. */
+  bodyBase64?: string;
+  /** Defaults to text. Base64 returns bodyBase64 and empty bodyText; capped at 16 MiB. */
+  responseType?: "text" | "base64";
   timeoutMs?: number;
   /** Follow (default), return a 3xx response, or refuse a redirect. */
   redirect?: "follow" | "manual" | "error";
@@ -917,7 +921,10 @@ export type PluginNetFetchInput = {
 export type PluginNetFetchResult = {
   status: number;
   headers: Record<string, string>;
+  /** Decoded UTF-8 text, or an empty string in base64 mode. */
   bodyText: string;
+  /** Present only in base64 mode, including for an empty response. */
+  bodyBase64?: string;
   /** Effective URL tracked by the host, including allowed redirects. */
   finalUrl: string;
 };

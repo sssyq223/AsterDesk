@@ -314,7 +314,11 @@ outbound path the host owns answers to it.
   explicitly supplied Cookie/Authorization headers remain supported and response
   cookies are not saved. Origin changes permanently remove credential headers,
   and HTTPS downgrade and URL-embedded credentials are rejected. Optional redirect
-  refusal and streamed response limits are enforced by this same broker
+  refusal and streamed response limits are enforced by this same broker.
+  Opt-in Base64 bodies use the same permission, credential and redirect rules.
+  Request encoding is validated before transport; binary bodies are capped at
+  16 MiB of decoded bytes in each direction. Response limits apply before
+  encoding. Neither text nor binary payloads are added to audit records
 - **Remote MCP endpoints.** Answer to the same list, not to their permission alone.
   HTTP endpoints may be on a trusted LAN, but plain HTTP is unencrypted and is
   called out during configuration or plugin permission review. The MCP client

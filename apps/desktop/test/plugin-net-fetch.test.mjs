@@ -10,14 +10,14 @@ import { join } from "node:path";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
 
-async function fixture(t, handler, services = {}) {
+async function fixture(t, handler, services = {}, runSource) {
   const server = createServer(handler);
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(() => { server.closeAllConnections(); server.close(); });
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "plugin-net-"));
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({schemaVersion:1,id:"net.fixture",name:"Net fixture",version:"0.0.1",main:"main.js",permissions:["net.fetch"],net:{domains:["127.0.0.1"]}}));
-  writeFileSync(join(dir, "main.js"), `module.exports={async onLoad(){pi.commands.register({id:"net.fixture.run",title:"Run",async run(){const result=await pi.net.fetch({url:${JSON.stringify(url + '/account')},headers:{Cookie:"account=explicit"},redirect:"error",maxBytes:4096});if(result.finalUrl!==${JSON.stringify(url + "/account")} || result.bodyText!=='{"loggedIn":true}') throw new Error("account response mismatch");}});}};`);
+  writeFileSync(join(dir, "main.js"), runSource ? runSource(url) : `module.exports={async onLoad(){pi.commands.register({id:"net.fixture.run",title:"Run",async run(){const result=await pi.net.fetch({url:${JSON.stringify(url + '/account')},headers:{Cookie:"account=explicit"},redirect:"error",maxBytes:4096});if(result.finalUrl!==${JSON.stringify(url + "/account")} || result.bodyText!=='{"loggedIn":true}') throw new Error("account response mismatch");}});}};`);
   const runtime = new PluginRuntime({
     hostEntry: new URL("../electron/main/plugin-host-process.mjs", import.meta.url).pathname.replace(/^\/(\w:)/, "$1"),
     spawnProcess: ({entry}) => {
@@ -90,4 +90,53 @@ test("real child plugin uses the same bounded account-request path", async t => 
   const {runtime,url}=await fixture(t,(req,res)=>{assert.equal(req.headers.cookie,"account=explicit");res.end('{"loggedIn":true}');});
   await runtime.getCommands().find(command=>command.id==="net.fixture.run").run();
   assert.ok(url.startsWith("http://127.0.0.1:"));
+});
+
+
+const binaryBytes = Buffer.from([0,128,255,195,40,10,13]);
+const binaryBase64 = binaryBytes.toString("base64");
+const invalidBinaryInputs = [{body:"",bodyBase64:""},{bodyBase64:null},{bodyBase64:123},{bodyBase64:"Zh=="},{bodyBase64:"__8="},{responseType:"invalid"},{responseType:null}];
+
+test("panel binary upload/download preserves bytes and metadata-only audit", async t => {
+  const audits=[];
+  const {call}=await fixture(t,(req,res)=>{
+    const chunks=[];req.on("data",c=>chunks.push(c));req.on("end",()=>{
+      assert.deepEqual(Buffer.concat(chunks),binaryBytes);
+      assert.equal(req.headers["content-type"],"application/octet-stream");
+      res.writeHead(429,{"retry-after":"3","content-type":"application/octet-stream"});
+      res.write(binaryBytes.subarray(0,2));res.end(binaryBytes.subarray(2));
+    });
+  },{audit:entry=>audits.push(entry)});
+  const result=await call({method:"POST",bodyBase64:binaryBase64,responseType:"base64",maxBytes:7,headers:{"content-type":"application/octet-stream",Cookie:"private-test-cookie"}});
+  assert.equal(result.status,429);assert.equal(result.bodyText,"");assert.equal(result.bodyBase64,binaryBase64);
+  const entries=audits.filter(e=>e.api==="net.fetch");
+  assert.equal(entries.length,1);assert.equal(entries[0].status,429);assert.equal(entries[0].retryAfter,"3");
+  const encoded=JSON.stringify(entries);
+  for(const secret of [binaryBase64,"private-test-cookie","bodyText","bodyBase64"]) assert.equal(encoded.includes(secret),false);
+});
+
+test("panel rejects invalid binary input before sending and applies byte limits", async t => {
+  let hits=0;
+  const {call}=await fixture(t,(_req,res)=>{hits++;res.end(binaryBytes)});
+  for(const input of invalidBinaryInputs) await assert.rejects(call(input),e=>e.code==="INVALID_ARGUMENT");
+  assert.equal(hits,0);
+  await assert.rejects(call({responseType:"base64",maxBytes:6}),e=>e.code==="LIMIT_EXCEEDED");
+  assert.equal((await call({responseType:"base64",maxBytes:7})).bodyBase64,binaryBase64);
+});
+
+test("real child plugin forwards binary fields and host rejects malformed input", async t => {
+  let hits=0;
+  const {runtime}=await fixture(t,(req,res)=>{
+    hits++;const chunks=[];req.on("data",c=>chunks.push(c));req.on("end",()=>{
+      assert.deepEqual(Buffer.concat(chunks),binaryBytes);res.end(binaryBytes);
+    });
+  },{},url=>
+    'module.exports={async onLoad(){pi.commands.register({id:"net.fixture.binary",title:"Binary",async run(){'+
+    'const url='+JSON.stringify(url+'/binary')+';'+
+    'for(const input of '+JSON.stringify(invalidBinaryInputs)+'){let rejected=false;try{await pi.net.fetch({url,...input})}catch(error){if(error.code!=="INVALID_ARGUMENT")throw error;rejected=true}if(!rejected)throw Error("invalid input sent");}'+
+    'const result=await pi.net.fetch({url,method:"POST",bodyBase64:'+JSON.stringify(binaryBase64)+',responseType:"base64",maxBytes:7});'+
+    'if(result.bodyText!==""||result.bodyBase64!=='+JSON.stringify(binaryBase64)+')throw Error("binary result mismatch");'+
+    '}});}};');
+  await runtime.getCommands().find(command=>command.id==="net.fixture.binary").run();
+  assert.equal(hits,1);
 });

@@ -25,5 +25,5 @@ const code=await new Promise((resolve,reject)=>{child.once("error",reject);child
 assert.equal(code,0,output);
 const result=JSON.parse(await readFile(join(directory,"result.json"),"utf8"));
 assert.equal(result.error,undefined);
-assert.equal(result.checks.length,6);
+assert.equal(result.checks.length,10);
 console.log(JSON.stringify({result,artifactDirectory:directory,source:fileURLToPath(new URL("../apps/desktop/electron/main/plugin-net-fetch.ts",import.meta.url))},null,2));

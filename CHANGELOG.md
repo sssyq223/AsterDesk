@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
+  callers and credential isolation with bounded binary allocation.
+
 - Isolate plugin HTTP requests from host browser credentials and cache, preserving
   explicitly supplied cookies. Add redirect control, streamed response limits,
   effective URLs, and credential-safe redirect handling.

@@ -19,6 +19,9 @@ app.whenReady().then(async()=>{
   const received=[];
   server=http.createServer((req,res)=>{
     received.push(req.headers.cookie || "");
+    if(req.url === "/binary") {
+      const chunks=[];req.on("data",c=>chunks.push(c));req.on("end",()=>{res.setHeader("content-type","application/octet-stream");res.end(Buffer.concat(chunks));});return;
+    }
     res.setHeader("set-cookie","changed=server; Path=/");
     res.setHeader("content-type","application/json");
     res.end(JSON.stringify({explicit:req.headers.cookie==="account=explicit",anonymous:!req.headers.cookie}));
@@ -40,5 +43,11 @@ app.whenReady().then(async()=>{
   check("response-cookies-not-persisted",()=>assert.deepEqual(after,before));
   check("effective-url-returned",()=>assert.equal(explicit.finalUrl,url));
   check("three-loopback-requests-only",()=>assert.equal(received.length,3));
+  const bytes=Buffer.from([0,128,255,195,40,10,13]);
+  const binary=await fetchPluginNetwork({url:url.replace("/account","/binary"),method:"POST",bodyBase64:bytes.toString("base64"),responseType:"base64",maxBytes:bytes.length,headers:{"content-type":"application/octet-stream"}},()=>{});
+  check("binary-upload-download-exact",()=>assert.deepEqual(Buffer.from(binary.bodyBase64,"base64"),bytes));
+  check("binary-text-empty",()=>assert.equal(binary.bodyText,""));
+  check("binary-ambient-cookie-omitted",()=>assert.equal(received[3],""));
+  check("four-loopback-requests-only",()=>assert.equal(received.length,4));
   finish(0);
 }).catch(error=>{result.error=error.message;finish(1);});

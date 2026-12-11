@@ -1,5 +1,17 @@
 # 04. E2E Test Plan
 
+### E2E-plugin-http-binary-bodies (2026-12-11)
+
+Run the isolated Electron command below. In addition to credential assertions,
+require byte-exact upload/download of non-UTF-8 bytes, empty bodyText in Base64
+mode, no ambient cookie on binary requests, and exactly four loopback requests.
+Run plugin-net-binary.test.mjs with the normal desktop harness, plus the existing
+fetch and egress suites. Cover canonical and malformed Base64, empty bodies,
+mutual exclusion even for empty strings, default/split UTF-8 behavior, the 16 MiB
+binary ceilings, smaller maxBytes, redirect body replay/removal, per-hop egress,
+deadline cleanup, real panel and child-plugin entry paths, and metadata-only
+audit of upstream errors. No real platform or user credential is required.
+
 ### E2E-plugin-http-credential-isolation (2026-12-11)
 
 Run `node scripts/e2e-plugin-net-fetch.mjs` against the task candidate. It starts

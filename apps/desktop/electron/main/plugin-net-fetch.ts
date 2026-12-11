@@ -2,6 +2,7 @@ import type { PluginNetFetchInput, PluginNetFetchResult } from "@asterdesk/plugi
 
 export type PluginFetchTransport = (url: string, init: RequestInit) => Promise<Response>;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_BINARY_BYTES = 16 * 1024 * 1024;
 const PRIVATE_HEADERS = ["cookie", "cookie2", "authorization", "proxy-authorization"];
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type", "content-length", "transfer-encoding"];
 
@@ -30,11 +31,34 @@ async function untilAbort<T>(pending: Promise<T>, signal: AbortSignal): Promise<
   finally { signal.removeEventListener("abort", listener); }
 }
 
-async function readBody(response: Response, limit: number | undefined, signal: AbortSignal): Promise<string> {
-  if (!response.body) return "";
+function requestBody(input: PluginNetFetchInput): BodyInit | undefined {
+  if (input.body !== undefined && typeof input.body !== "string") throw failure("INVALID_ARGUMENT", "invalid plugin request body");
+  if (input.bodyBase64 === undefined) return input.body;
+  if (input.body !== undefined) throw failure("INVALID_ARGUMENT", "plugin request bodies are mutually exclusive");
+  const value = input.bodyBase64;
+  if (typeof value !== "string") throw failure("INVALID_ARGUMENT", "invalid plugin bodyBase64");
+  if (value.length > Math.ceil(MAX_BINARY_BYTES / 3) * 4) throw failure("LIMIT_EXCEEDED", "plugin binary request exceeds 16 MiB");
+  if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+    throw failure("INVALID_ARGUMENT", "invalid plugin bodyBase64");
+  }
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  if (value.length / 4 * 3 - padding > MAX_BINARY_BYTES) throw failure("LIMIT_EXCEEDED", "plugin binary request exceeds 16 MiB");
+  const bytes = Buffer.from(value, "base64");
+  if (bytes.toString("base64") !== value) throw failure("INVALID_ARGUMENT", "noncanonical plugin bodyBase64");
+  return Uint8Array.from(bytes);
+}
+
+async function readBody(
+  response: Response,
+  limit: number | undefined,
+  signal: AbortSignal,
+  responseType: "text" | "base64",
+): Promise<Pick<PluginNetFetchResult, "bodyText" | "bodyBase64">> {
+  if (!response.body) return responseType === "base64" ? { bodyText: "", bodyBase64: "" } : { bodyText: "" };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const parts: string[] = [];
+  const chunks: Buffer[] = [];
   let bytes = 0;
   let complete = false;
   try {
@@ -42,11 +66,13 @@ async function readBody(response: Response, limit: number | undefined, signal: A
       const chunk = await untilAbort(reader.read(), signal);
       if (chunk.done) { complete = true; break; }
       bytes += chunk.value.byteLength;
-      if (limit !== undefined && bytes > limit) throw failure("LIMIT_EXCEEDED", "plugin response exceeds maxBytes");
-      parts.push(decoder.decode(chunk.value, { stream: true }));
+      if (limit !== undefined && bytes > limit) throw failure("LIMIT_EXCEEDED", "plugin response exceeds byte limit");
+      if (responseType === "base64") chunks.push(Buffer.from(chunk.value));
+      else parts.push(decoder.decode(chunk.value, { stream: true }));
     }
+    if (responseType === "base64") return { bodyText: "", bodyBase64: Buffer.concat(chunks, bytes).toString("base64") };
     parts.push(decoder.decode());
-    return parts.join("");
+    return { bodyText: parts.join("") };
   } finally {
     if (!complete) void reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -68,7 +94,10 @@ export async function fetchPluginNetwork(
   let method = input.method ?? "GET";
   const standardMethod = method.toUpperCase();
   if (["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"].includes(standardMethod)) method = standardMethod;
-  let body = input.body;
+  const responseType = input.responseType === undefined ? "text" : input.responseType;
+  if (responseType !== "text" && responseType !== "base64") throw failure("INVALID_ARGUMENT", "invalid plugin responseType");
+  const responseLimit = responseType === "base64" ? Math.min(input.maxBytes ?? MAX_BINARY_BYTES, MAX_BINARY_BYTES) : input.maxBytes;
+  let body = requestBody(input);
   let headers: Headers;
   try { headers = new Headers(input.headers); } catch { throw failure("INVALID_ARGUMENT", "invalid plugin request headers"); }
   const controller = new AbortController();
@@ -86,8 +115,8 @@ export async function fetchPluginNetwork(
         throw failure("UNAVAILABLE", "plugin request redirect refused");
       }
       if (!REDIRECTS.has(response.status) || !location || redirect === "manual") {
-        const bodyText = await readBody(response, input.maxBytes, controller.signal);
-        return { status: response.status, headers: Object.fromEntries(response.headers), bodyText, finalUrl: url.href };
+        const content = await readBody(response, responseLimit, controller.signal, responseType);
+        return { status: response.status, headers: Object.fromEntries(response.headers), ...content, finalUrl: url.href };
       }
       // Do not hold or buffer abandoned redirect bodies.
       void response.body?.cancel().catch(() => {});

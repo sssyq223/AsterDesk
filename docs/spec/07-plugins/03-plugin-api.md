@@ -804,10 +804,12 @@ pi.net.fetch(input: {
  method?: string
  headers?: Record<string, string>
  body?: string
+ bodyBase64?: string
+ responseType?: "text" | "base64"
  timeoutMs?: number
  redirect?: "follow" | "manual" | "error"
  maxBytes?: number
-}): Promise<{ status: number; headers: Record<string, string>; bodyText: string; finalUrl: string }>
+}): Promise<{ status: number; headers: Record<string, string>; bodyText: string; bodyBase64?: string; finalUrl: string }>
 ```
 
 Every request omits ambient Electron session credentials and bypasses the shared
@@ -820,7 +822,28 @@ The default 15000ms timeout covers all hops and reading the whole body. timeoutM
 must be a positive integer no greater than 2147483647. maxBytes is an optional
 positive safe integer limit on decoded response-stream bytes; overflow cancels
 the stream and rejects with LIMIT_EXCEEDED without returning a partial body.
-Omitting maxBytes preserves the previous unbounded response behavior.
+Omitting maxBytes preserves the previous unbounded response behavior in text mode.
+
+For arbitrary bytes, supply bodyBase64 instead of body and select
+responseType: "base64". bodyBase64 must be canonical standard padded Base64
+(no whitespace or URL-safe alphabet); it is mutually exclusive with body even
+when either value is empty. Invalid types, encodings or modes reject with
+INVALID_ARGUMENT before transport. Binary requests are capped at 16 MiB of
+decoded bytes, checked before allocating the decoded body. Binary responses
+have a 16 MiB ceiling even without maxBytes; a smaller maxBytes takes precedence
+and a larger value cannot raise the ceiling. Exceeding either cap rejects with
+LIMIT_EXCEEDED. Response limits count decompressed stream bytes before Base64
+encoding, not Base64 characters.
+
+The default responseType is "text": bodyText retains its UTF-8 behavior and
+bodyBase64 is absent. In base64 mode, bodyText is the empty string and
+bodyBase64 is always a string, including "" for an empty body. This retains
+existing source and runtime compatibility for text callers. The host does not
+infer content type or build multipart forms. Binary callers must require a
+compatible host before sending and check for a string bodyBase64 result: older
+hosts ignore these fields. Missing binary support must not trigger a text
+reinterpretation or automatic retry. See
+[the binary body ADR](../../adr/plugin-http-binary-bodies.md).
 
 The default redirect mode is follow, limited to five 301/302/303/307/308 hops.
 Every destination is checked against the domain allowlist. manual returns the
@@ -832,7 +855,7 @@ the body and body-specific headers are removed. 307/308 retain method and body.
 finalUrl is the effective URL tracked by the broker, including in manual mode.
 
 `fetch` answers with the upstream response unchanged — `status`, `headers`, and
-`bodyText` — so a `429` is data your plugin can read, `Retry-After` included,
+the selected body representation — so a `429` is data your plugin can read, `Retry-After` included,
 rather than an error the host hides. The host does not retry, throttle, or
 re-issue the request: retry and backoff after a `429` are your plugin's own
 policy, and the response headers are the only backoff signal you get. A failed
