@@ -2218,6 +2218,13 @@ on the required platform, retain its status and identify validation still needed
   alternate between both sessions with long local transcript fixtures, then
   close B's last browser tab and reopen it. Both its address and tab title must
   reset rather than inheriting the disposed page's metadata.
+- From A with a loaded browser, select B whose work panel is closed, then return
+  to A without resizing the window or toolbar. Repeat three times. Main must
+  report A's page guest visible with fresh bounds, and its DOM webview must be
+  opaque and interactive without refresh. Verify the same document time origin
+  and retained form state; a live DOM alone or visibility during the 1.5-second
+  restore grace window does not prove restoration. Automated in
+  `browser-guest-surface.test.mjs` and `scripts/e2e-work-panel-guests.mjs`.
 - Automated: main-owner/partition/one-shot attach, hostile preferences,
   main-frame-only snapshot IPC, cancellation/timeout/crash, native selection;
   real Electron plugin + browser guests with overlay pointer hit testing,

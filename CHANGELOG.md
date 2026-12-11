@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore retained browser pages without refresh after returning from a
+  conversation whose work panel is closed.
+
 - Show legacy Pi conversation history with stable search anchors while keeping
   the source file read-only, and translate native-session continuation notices.
 
