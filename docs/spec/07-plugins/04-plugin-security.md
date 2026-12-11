@@ -309,9 +309,12 @@ outbound path the host owns answers to it.
   `window.open`, which would otherwise mint a window outside the filtered session
 - **`pi.net.fetch`.** Checks the allowlist and follows redirects by hand, because
   an allowed host that 30x-es to an undeclared one would carry the request out.
-  The runtime's hop loop is the only fetch path: Electron main supplies no
-  alternative `fetch` service, so nothing can follow a redirect without the
-  per-hop re-check
+  The broker owns the hop loop, and injected transports perform only one hop.
+  Every request omits ambient Electron credentials and bypasses shared cache;
+  explicitly supplied Cookie/Authorization headers remain supported and response
+  cookies are not saved. Origin changes permanently remove credential headers,
+  and HTTPS downgrade and URL-embedded credentials are rejected. Optional redirect
+  refusal and streamed response limits are enforced by this same broker
 - **Remote MCP endpoints.** Answer to the same list, not to their permission alone.
   HTTP endpoints may be on a trusted LAN, but plain HTTP is unencrypted and is
   called out during configuration or plugin permission review. The MCP client

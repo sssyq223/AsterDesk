@@ -1,5 +1,25 @@
 # 04. E2E Test Plan
 
+### E2E-plugin-http-credential-isolation (2026-12-11)
+
+Run `node scripts/e2e-plugin-net-fetch.mjs` against the task candidate. It starts
+only an isolated Electron fixture with fresh scratch userData and a loopback
+server, not AsterDesk or the user's running profile. The workspace Electron
+binary is the default; ASTERDESK_TEST_ELECTRON_BINARY can select an equivalent
+approved binary when the workspace binary has not been downloaded.
+
+Required assertions: the negative control reproduces ambient-cookie overwrite;
+the production helper preserves an explicit cookie and sends no ambient cookie
+for anonymous requests; response cookies are not saved; finalUrl is correct;
+only the expected loopback requests occur.
+
+Also run plugin-net-fetch.test.mjs, plugin-net-fetch-policy.test.mjs and
+plugin-egress.test.mjs with the normal desktop Node harness. They cover panel and
+child-plugin entry paths, redirect modes, per-hop egress, byte limits, timeout
+cleanup and upstream status/retry metadata. Node tests do not replace the real
+Electron fixture because Node fetch does not reproduce Chromium cookie handling.
+
+
 ### E2E-companion-appearance-archive (2026-12-08)
 
 - Run the isolated companion UI fixture with both real plugin HTML documents.

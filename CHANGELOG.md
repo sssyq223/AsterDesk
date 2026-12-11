@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Isolate plugin HTTP requests from host browser credentials and cache, preserving
+  explicitly supplied cookies. Add redirect control, streamed response limits,
+  effective URLs, and credential-safe redirect handling.
+
 - Show legacy Pi conversation history with stable search anchors while keeping
   the source file read-only, and translate native-session continuation notices.
 

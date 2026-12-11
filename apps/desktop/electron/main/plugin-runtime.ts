@@ -13,6 +13,7 @@ import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
+import { fetchPluginNetwork, type PluginFetchTransport } from "./plugin-net-fetch";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -55,6 +56,7 @@ import {
   type PluginLlmContext,
   type PluginManifest,
   type PluginModelInfo,
+  type PluginNetFetchInput,
   type PluginNativeNotificationInput,
   type PluginNativeNotificationResult,
   type PluginNotificationPermission,
@@ -327,13 +329,8 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   readClipboardHistory: () => Promise<ClipboardHistoryEntry[]>;
   openPanel: (request: PluginPanelRequest) => Promise<void>;
   closePanel: (pluginId: string, surface?: "panel" | "settings") => Promise<void>;
-  fetch?: (input: {
-    url: string;
-    method?: string;
-    headers?: Record<string, string>;
-    body?: string;
-    timeoutMs?: number;
-  }) => Promise<{ status: number; headers: Record<string, string>; bodyText: string }>;
+  /** One-hop transport only; the broker always owns security and redirects. */
+  fetch?: PluginFetchTransport;
   /** The reviewed desktop operation controller shared with MCP. */
   desktopControl?: McpControlController;
   /**
@@ -577,8 +574,6 @@ const PANEL_SKILL_CHANNELS = new Set([
 ]);
 /** A plugin may teach at most this many skills; the rest are ignored. */
 const MAX_SKILLS_PER_PLUGIN = 32;
-/** Redirect hops `pi.net.fetch` follows; each one is re-checked against egress. */
-const NET_FETCH_MAX_REDIRECTS = 5;
 
 /**
  * The delay a response advertises, verbatim — the value a plugin has to parse
@@ -2162,7 +2157,9 @@ export class PluginRuntime {
           method: payload?.method ? String(payload.method) : undefined,
           headers: (payload?.headers as Record<string, string> | undefined) ?? undefined,
           body: payload?.body ? String(payload.body) : undefined,
-          timeoutMs: typeof payload?.timeoutMs === "number" ? payload.timeoutMs : undefined,
+          timeoutMs: payload?.timeoutMs as number | undefined,
+          redirect: payload?.redirect as PluginNetFetchInput["redirect"],
+          maxBytes: payload?.maxBytes as number | undefined,
         });
       case "wallpapers.list":
         this.assertPermission(loaded, "ui.wallpaper");
@@ -5619,59 +5616,17 @@ export class PluginRuntime {
         closeOutput: async () => this.refuseAudio(loaded, "audio.closeOutput"),
       },
       net: {
-        fetch: async (input: {
-          url: string;
-          method?: string;
-          headers?: Record<string, string>;
-          body?: string;
-          timeoutMs?: number;
-        }) => {
+        fetch: async (input: PluginNetFetchInput) => {
           this.assertPermission(loaded, "net.fetch");
-          if (!/^https?:\/\//i.test(input.url)) {
-            throw apiError("INVALID_ARGUMENT", "only http(s) URLs allowed");
-          }
-          this.assertEgress(loaded, input.url, "net.fetch");
-          if (this.services.fetch) {
-            const result = await this.services.fetch(input);
-            this.services.audit?.(
-              netFetchAuditEntry(pluginId, input.url, result.status, result.headers),
-            );
-            return result;
-          }
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 15000);
-          try {
-            // Follow redirects by hand: an allowlisted host that 30x-es to an
-            // undeclared one would otherwise carry the request straight out.
-            let url = input.url;
-            let res: Response;
-            for (let hop = 0; ; hop += 1) {
-              res = await fetch(url, {
-                method: input.method ?? "GET",
-                headers: input.headers,
-                body: input.body,
-                redirect: "manual",
-                signal: controller.signal,
-              });
-              if (res.status < 300 || res.status > 399) break;
-              const location = res.headers.get("location");
-              if (!location) break;
-              if (hop >= NET_FETCH_MAX_REDIRECTS) {
-                throw apiError("UNAVAILABLE", `too many redirects: ${input.url}`);
-              }
-              url = new URL(location, url).toString();
-              this.assertEgress(loaded, url, "net.fetch");
-            }
-            const headers: Record<string, string> = {};
-            res.headers.forEach((value, key) => {
-              headers[key] = value;
-            });
-            const bodyText = await res.text();
-            this.services.audit?.(netFetchAuditEntry(pluginId, url, res.status, headers));
-            return { status: res.status, headers, bodyText };
-          } finally {
-            clearTimeout(timer);
-          }
+          const result = await fetchPluginNetwork(
+            input,
+            (url) => this.assertEgress(loaded, url, "net.fetch"),
+            this.services.fetch,
+          );
+          this.services.audit?.(
+            netFetchAuditEntry(pluginId, result.finalUrl, result.status, result.headers),
+          );
+          return result;
         },
       },
       bus: {

@@ -901,6 +901,27 @@ export type PluginAudioOutputSession = {
   format: "pcm16";
 };
 
+/** Host-brokered HTTP request; ambient host cookies/auth are never inherited. */
+export type PluginNetFetchInput = {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  /** Follow (default), return a 3xx response, or refuse a redirect. */
+  redirect?: "follow" | "manual" | "error";
+  /** Optional positive integer limit on decoded response-stream bytes. */
+  maxBytes?: number;
+};
+
+export type PluginNetFetchResult = {
+  status: number;
+  headers: Record<string, string>;
+  bodyText: string;
+  /** Effective URL tracked by the host, including allowed redirects. */
+  finalUrl: string;
+};
+
 /** Input for `pi.net.websocket.connect` (`net.websocket`). */
 export type PluginWebSocketConnectInput = {
   /** Absolute `ws://` / `wss://` URL; its host must be in `manifest.net.domains`. */
@@ -1224,13 +1245,7 @@ export type PluginHostApi = {
     cdp: (input: { method: string; params?: unknown }) => Promise<unknown>;
   };
   net: {
-    fetch: (input: {
-      url: string;
-      method?: string;
-      headers?: Record<string, string>;
-      body?: string;
-      timeoutMs?: number;
-    }) => Promise<{ status: number; headers: Record<string, string>; bodyText: string }>;
+    fetch: (input: PluginNetFetchInput) => Promise<PluginNetFetchResult>;
     /**
      * Real-time bidirectional sockets (`net.websocket`). A connect is confined
      * to `manifest.net.domains` exactly like `fetch`, and the host closes every

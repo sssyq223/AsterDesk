@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| plugin-http-credential-isolation | [Plugin HTTP credential isolation](plugin-http-credential-isolation.md) | Accepted |
 | notification-sound-preferences | [Profile-local notification sound preferences](notification-sound-preferences.md) | Accepted |
 | session-reference-links | [Session reference links](session-reference-links.md) | Accepted for implementation |
 | read-only-exec-orchestration | [Read-only exec orchestration](read-only-exec-orchestration.md) | Accepted |

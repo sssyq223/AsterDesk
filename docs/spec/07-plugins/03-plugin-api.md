@@ -805,8 +805,31 @@ pi.net.fetch(input: {
  headers?: Record<string, string>
  body?: string
  timeoutMs?: number
-}): Promise<{ status: number; headers: Record<string, string>; bodyText: string }>
+ redirect?: "follow" | "manual" | "error"
+ maxBytes?: number
+}): Promise<{ status: number; headers: Record<string, string>; bodyText: string; finalUrl: string }>
 ```
+
+Every request omits ambient Electron session credentials and bypasses the shared
+HTTP cache. Explicit Cookie or Authorization headers remain supported; session
+cookies cannot replace them, and response cookies are not saved in the session.
+The existing Chromium proxy configuration is unchanged. Plugins must not assume
+that this API borrows their host browser's login state.
+
+The default 15000ms timeout covers all hops and reading the whole body. timeoutMs
+must be a positive integer no greater than 2147483647. maxBytes is an optional
+positive safe integer limit on decoded response-stream bytes; overflow cancels
+the stream and rejects with LIMIT_EXCEEDED without returning a partial body.
+Omitting maxBytes preserves the previous unbounded response behavior.
+
+The default redirect mode is follow, limited to five 301/302/303/307/308 hops.
+Every destination is checked against the domain allowlist. manual returns the
+3xx response; error rejects before issuing a redirect request. URL-embedded
+credentials and HTTPS-to-HTTP downgrades are rejected. Origin changes permanently
+remove Cookie, Cookie2, Authorization and Proxy-Authorization from the remaining
+chain. For 301/302 POST or 303 non-GET/HEAD requests, the method becomes GET and
+the body and body-specific headers are removed. 307/308 retain method and body.
+finalUrl is the effective URL tracked by the broker, including in manual mode.
 
 `fetch` answers with the upstream response unchanged — `status`, `headers`, and
 `bodyText` — so a `429` is data your plugin can read, `Retry-After` included,
