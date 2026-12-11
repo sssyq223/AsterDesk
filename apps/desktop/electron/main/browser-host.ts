@@ -142,11 +142,20 @@ export class BrowserHost {
     // surface that is no longer the one on screen. Dropping the hole whenever
     // the surface leaves or another plugin takes the panel over keeps a stale
     // rect from ever placing the guest again.
-    if (!surface || previous?.pluginId !== surface.pluginId) {
+    const changed = previous?.pluginId !== surface?.pluginId || previous?.viewId !== surface?.viewId;
+    if (!surface || changed) {
       this.hole = null;
       this.holePluginId = null;
     }
     this.applyGuest();
+    if (surface?.visible && surface.pluginId === BROWSER_PLUGIN_ID && surface.viewId === BROWSER_VIEW_ID &&
+        (changed || !previous?.visible)) {
+      // Retained chrome may return at the same size, so ResizeObserver will not
+      // report the hole we dropped on hide. Re-deliver state only after the
+      // surface is current: chrome measures it again without reloading the page.
+      const state = this.pane.getState();
+      if (state) this.deps.onState(state);
+    }
   }
 
   /** True while any session or tab still claims the shared chrome. */

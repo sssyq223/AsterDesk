@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {register} from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import vm from 'node:vm';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const {IPC}=await import('@asterdesk/shared');
 const {BrowserActivity}=await import('../electron/main/browser-activity.ts');
@@ -26,7 +27,7 @@ const browserSurface=(over={})=>({pluginId:BROWSER_PLUGIN_ID,viewId:BROWSER_VIEW
 // A live guest needs both a visible surface and a rect that surface measured.
 // Recording bounds is what would put the page on screen, so it is the assertion
 // target: `setVisible(true)` alone cannot paint anything without them.
-function fixture(){
+function fixture(onState=()=>{}){
  const calls=[];
  const pane={
   adoptPending:()=>false,
@@ -40,11 +41,59 @@ function fixture(){
   navigateAndWait:async()=>null,
   setViewportSize:()=>{},
  };
- const host=new BrowserHost({pane,getFileRoots:async()=>[],onState:()=>{}});
+ const host=new BrowserHost({pane,getFileRoots:async()=>[],onState});
  return {host,calls};
 }
 
 const shown=(calls)=>calls.filter(([kind,value])=>kind==='visible'&&value===true).length;
+
+test('returning chrome remeasures a retained page even when its viewport never resized',async()=>{
+ const listeners=new Map(),nodes=new Map();
+ let rect={x:0,y:36,width:700,height:420};
+ const {host,calls}=fixture(state=>listeners.get('browser:state')?.(state));
+ const element=id=>{
+  if(!nodes.has(id))nodes.set(id,{
+   value:'',style:{},dataset:{},classList:{toggle(){}},
+   setAttribute(){},removeAttribute(){},replaceChildren(){},append(){},
+   addEventListener(){},focus(){},select(){},getBoundingClientRect:()=>rect,
+  });
+  return nodes.get(id);
+ };
+ host.setChromeSession('A','tab-A');
+ host.setChromeSurface(browserSurface());
+ const bridge={on:(event,fn)=>listeners.set(event,fn),invoke:async(method,input)=>{
+  if(method==='browser.getState')return host.getState();
+  if(method==='browser.getHistory')return [];
+  if(method==='browser.setBounds')return host.setGuestHole(BROWSER_PLUGIN_ID,input);
+  if(method==='browser.setVisible')host.setGuestVisible(BROWSER_PLUGIN_ID,input.visible);
+ }};
+ const document={getElementById:element,createElement:element,createTextNode:()=>({}),
+  documentElement:{dataset:{}},hasFocus:()=>false};
+ const script=read('../resources/plugins/pi.browser/views/browser.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+ vm.runInNewContext(script,{window:{pluginBridge:bridge,matchMedia:()=>({matches:false}),addEventListener(){}},
+  document,URL,location:{search:''},navigator:{language:'en'},
+  requestAnimationFrame:()=>1,cancelAnimationFrame(){},ResizeObserver:class{observe(){}},
+  setTimeout:()=>1,clearTimeout(){}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(shown(calls)>0,'initial navigation reports the page viewport');
+ host.setChromeSurface(null);
+ calls.length=0;
+ host.setChromeSession('A','tab-A');
+ assert.equal(shown(calls),0,'rebinding alone cannot reuse a dropped viewport');
+ // No ResizeObserver event: the retained toolbar has exactly the same size.
+ host.setChromeSurface(browserSurface());
+ assert.ok(shown(calls)>0,'returning to A must request a fresh measurement without navigation');
+ assert.equal(element('url').value,'http://127.0.0.1:8000/');
+ assert.equal(element('empty').hidden,true);
+ // A different body must still hide the page; only returning browser chrome refreshes it.
+ calls.length=0;
+ host.setChromeSurface({ ...browserSurface(),pluginId:'other.plugin',viewId:'other' });
+ assert.equal(shown(calls),0);
+ assert.deepEqual(calls.at(-1),['visible',false]);
+ rect={x:0,y:36,width:500,height:300};
+ host.setChromeSurface(browserSurface());
+ assert.ok(calls.some(([kind,bounds])=>kind==='bounds'&&bounds.width===500&&bounds.height===300));
+});
 
 test('a returning browser tab waits for its own rect instead of reusing the previous one',()=>{
  const {host,calls}=fixture();
