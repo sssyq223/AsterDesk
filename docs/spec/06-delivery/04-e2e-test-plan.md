@@ -1348,6 +1348,13 @@ on the required platform, retain its status and identify validation still needed
 - Complete, fail and cancel controlled tasks; subsequent ordinary and control
   calls must recover their permits. Confirm the production dispatcher uses the
   same admission policy tested by the saturation fixture.
+- On admission rejection, inspect the host warning for the rejected method and
+  active method/tool-category counts with oldest elapsed milliseconds. Confirm
+  completed, failed and cancelled calls leave the diagnostic registry; raw tool
+  arguments and arbitrary plugin/MCP names must not enter the category label.
+  Registry lifecycle, grouping and category privacy have deterministic Rust
+  regression coverage; the warning itself is exercised by the isolated
+  protocol saturation probe.
 - Admission protection does not bypass shared state locks or guarantee model
   catalog network latency. A native model-switch failure still requires bounded
   method/timing evidence before attributing it uniquely to this saturation path.
