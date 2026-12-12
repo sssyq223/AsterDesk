@@ -66,14 +66,17 @@ export const de = {
     "deny": "Verweigern"
   },
   "pluginLauncher": {
-    "title": "Ein Plugin öffnen",
-    "placeholder": "Plugins nach Name oder Pinyin durchsuchen",
-    "loading": "Plugins werden geladen…",
-    "empty": "Es sind keine Plugins mit Panels zum Öffnen bereit.",
-    "noResults": "Keine passenden Plugins",
+    "title": "App oder Plugin öffnen",
+    "placeholder": "Apps und Plugins nach Name oder Pinyin suchen",
+    "loading": "Apps und Plugins werden geladen…",
+    "empty": "Keine Anwendungen oder Plugin-Panels verfügbar.",
+    "noResults": "Keine passenden Apps oder Plugins",
     "openHint": "Enter zum Öffnen",
     "navigateHint": "↑↓ zum Auswählen",
-    "dismissHint": "Esc zum Schließen"
+    "dismissHint": "Esc zum Schließen",
+    application: "Anwendung",
+    pin: "{{name}} anheften",
+    unpin: "{{name}} lösen",
   },
   "menu": {
     "cut": "Ausschneiden",

@@ -66,14 +66,17 @@ export const es = {
     "deny": "Denegar"
   },
   "pluginLauncher": {
-    "title": "Abrir un complemento",
-    "placeholder": "Buscar complementos por nombre o pinyin",
-    "loading": "Cargando complementos…",
-    "empty": "No hay complementos con paneles listos para abrir.",
-    "noResults": "No hay complementos coincidentes",
+    "title": "Abrir una aplicación o un complemento",
+    "placeholder": "Buscar aplicaciones y complementos por nombre o pinyin",
+    "loading": "Cargando aplicaciones y complementos…",
+    "empty": "No hay aplicaciones ni paneles de complementos disponibles.",
+    "noResults": "No hay aplicaciones ni complementos coincidentes",
     "openHint": "Enter para abrir",
     "navigateHint": "↑↓ para elegir",
-    "dismissHint": "Esc para descartar"
+    "dismissHint": "Esc para descartar",
+    application: "Aplicación",
+    pin: "Fijar {{name}}",
+    unpin: "Desfijar {{name}}",
   },
   "menu": {
     "cut": "Cortar",

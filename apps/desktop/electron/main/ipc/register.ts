@@ -8,6 +8,7 @@ import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
+import { registerLauncherAppsIpc } from "./launcher-apps-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerMarketIpc } from "./market-ipc";
 import { registerMcpIpc } from "./mcp-ipc";
@@ -266,6 +267,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     togglePluginLauncher,
     safeOpenExternal,
     updater,
+  });
+  registerLauncherAppsIpc({ registrar, getPluginLauncherWindow,
+    onScanDiagnostics: (count) => logger.app("warn", "launcher application discovery skipped unreadable entries", { count }),
   });
   registerNotificationIpc({
     registrar,

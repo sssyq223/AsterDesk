@@ -1,5 +1,13 @@
 # 04. E2E Test Plan
 
+### E2E-manual-continuation-durable-response (2026-12-12)
+
+Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
+Use a temporary database and deterministic insert trigger to shift stored
+timestamps between the pre-insert message and persistence. Require the initial
+hand-back response, immediate retry and database projection to be identical,
+while preserving exact report bytes, confirmation, non-execution and rollback.
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
@@ -9757,6 +9765,10 @@ on the required platform, retain its status and identify validation still needed
 
 ## 8. Traceability Matrix
 
+`E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
+Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
+errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.mjs`.
+
 | Acceptance | Scenarios |
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
@@ -17588,3 +17600,28 @@ and busy rejection retains the slash draft without another host request.
 - These isolated checks use no real provider or user data. Packaged user-profile
   acceptance and committed latest-main candidate/PR integration gates remain
   separate delivery stages; source-worktree tests do not claim those gates.
+
+#### E2E-LAUNCHER-local-applications
+
+- **Preconditions**: Isolated Electron profile, real launcher renderer and preload,
+  production application catalog and IPC with injected OS discovery/launch edges.
+  No real installed application or user profile is used.
+- **Steps**: Open the launcher, search application names and executable names,
+  including Chinese/pinyin/initials; use keyboard and pointer to open entries.
+  Reopen and check successful-open recency. Pin/unpin and reload to check device
+  persistence. Open an existing plugin panel. Remove an application before
+  opening and simulate OS launch failure. Try to enumerate/open from another
+  window and send an executable path or extra arguments instead of a catalog ID.
+- **Expected**: Only discovered opaque IDs reach the OS launch edge. Paths and
+  arguments never reach renderer metadata. Pins and successful-open recency
+  survive reopening/reload, legacy plugin history remains readable, and failures
+  stay visible without dismissal or MRU changes. Unauthorized windows/subframes
+  are refused before discovery or launch. IME Enter does not open a result.
+- **Specs linked**: `03-runtime/01-ipc-protocol.md`,
+  `04-ux/09-interaction-patterns.md`, ADR `launcher-local-applications`.
+- **Acceptance**: G (launcher and plugin regression), Security, Quality.
+- **Milestone**: Maintenance.
+- **Status**: Automated by `node scripts/e2e-launcher-apps.mjs`, catalog/parser,
+  IPC boundary and renderer search/history tests. Native application discovery
+  is covered by injected Windows/macOS/Linux fixtures; this does not claim live
+  cross-platform installed-application acceptance.

@@ -6,6 +6,9 @@
   reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
   as TeX while preserving surrounding text.
 
+- Search and open installed local applications from the global launcher, with
+  pins, recent successful launches and the existing plugin search shortcuts.
+
 - Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
   callers and credential isolation with bounded binary allocation.
 

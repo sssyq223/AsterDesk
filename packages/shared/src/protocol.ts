@@ -263,6 +263,8 @@ export const IPC = {
     pluginOpenSettings: "asterdesk/plugin/openSettings",
     pluginLauncherToggle: "asterdesk/pluginLauncher/toggle",
     pluginLauncherDismiss: "asterdesk/pluginLauncher/dismiss",
+    pluginLauncherApps: "asterdesk/pluginLauncher/apps",
+    pluginLauncherOpenApp: "asterdesk/pluginLauncher/openApp",
     pluginThemes: "asterdesk/plugin/themes",
     pluginScenicThemesDestinations: "asterdesk/plugin/scenicThemes/destinations",
     pluginScenicThemesSetBlur: "asterdesk/plugin/scenicThemes/setBlur",

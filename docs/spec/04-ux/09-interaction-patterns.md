@@ -1,5 +1,25 @@
 # 09. Interaction Patterns
 
+## Local applications in the global launcher
+
+The configurable global launcher shortcut searches enabled, ready plugin panels
+and locally installed applications in the existing list. Names support Chinese,
+pinyin and initials; applications also match their executable names. Relevance
+comes before recency for a typed query. An empty query uses device-local pins
+and successful-open history. Existing plugin history remains readable.
+
+Arrow keys select a result; Enter or clicking opens it, while IME confirmation
+does not dispatch. Pinning is a separate accessible action. Escape and focus
+loss retain the existing dismissal behavior. Application names and icons are
+display metadata; a result never exposes a launchable path. A failed launch
+keeps the launcher open with an error and does not enter history. A late success
+cannot dismiss a newly reopened invocation. Application discovery failure is
+shown without preventing plugin search or opening.
+
+Discovery reads installed Windows Start Menu shortcuts, macOS application
+bundles and Linux desktop entries. It is cached and bounded; opening an obsolete
+entry reports that it is unavailable instead of launching another target.
+
 > Design system tokens: [07-ui-design-system.md](07-ui-design-system.md)  
 > Component anatomy: [08-component-spec.md](08-component-spec.md)  
 > Permission UX: [03-permission-ux.md](03-permission-ux.md)  

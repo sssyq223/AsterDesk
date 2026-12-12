@@ -256,6 +256,10 @@ pub(super) fn handle(db: &Database, input: &Value, confirm: bool) -> Result<Valu
     adopted.created_at = at.clone();
     adopted.updated_at = at;
     repository::insert(db, &adopted, &format!("manual-continuation:{}", task.id))?;
+    // The repository owns insert timestamps; return the same durable projection
+    // as retries instead of the pre-insert clock sample.
+    let adopted =
+        repository::get(db, &adopted.id)?.ok_or_else(|| anyhow!("NOT_FOUND: adopted report"))?;
     let lineage = json!({"originalMessageId":task.id,"originalTurnId":task.turn_id,"messageId":adopted.id,
         "reportTurnId":turn,"reportMessageId":report_id,"reportDigest":digest,"userConfirmed":true,"pendingReview":true});
     db.conn().execute(

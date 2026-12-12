@@ -85,6 +85,27 @@ impl Fixture {
 }
 
 #[test]
+fn initial_handback_returns_the_persisted_message() {
+    let f = Fixture::new();
+    let input = f.confirm_input();
+    f.db.conn().execute_batch(
+        "CREATE TRIGGER shift_manual_continuation_time AFTER INSERT ON session_collaboration_messages
+         WHEN NEW.idempotency_key LIKE 'manual-continuation:%'
+         BEGIN UPDATE session_collaboration_messages SET created_at=created_at+1000,
+         updated_at=updated_at+1000 WHERE id=NEW.id; END;",
+    ).unwrap();
+    let initial = handle(&f.db, &input, true).unwrap();
+    let saved = repository::get(&f.db, initial["message"]["id"].as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(initial["message"], serde_json::to_value(saved).unwrap());
+    assert_eq!(
+        handle(&f.db, &input, true).unwrap()["message"],
+        initial["message"]
+    );
+}
+
+#[test]
 fn explicit_handback_is_durable_exact_nonexecuting_and_not_acceptance() {
     let f = Fixture::new();
     let input = f.confirm_input();

@@ -1,5 +1,13 @@
 # 04. E2E 测试 Plan
 
+### E2E-manual-continuation-durable-response (2026-12-12)
+
+Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
+Use a temporary database and deterministic insert trigger to shift stored
+timestamps between the pre-insert message and persistence. Require the initial
+hand-back response, immediate retry and database projection to be identical,
+while preserving exact report bytes, confirmation, non-execution and rollback.
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
@@ -5448,6 +5456,12 @@ IPC 请求无法关闭。
   别名。未测试携带凭据的网络发现、外部模型请求及 OpenCode Go UI 分支。
 
 ## 8. 可追溯性矩阵
+
+`E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
+Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
+errors and lifecycle). Run `node scripts/e2e-launcher-apps.mjs` with its isolated
+profile and fake OS edges. Search/open/pin/reload must preserve legacy plugin
+history, reject paths and foreign windows, and retain visible failure feedback.
 
 
 

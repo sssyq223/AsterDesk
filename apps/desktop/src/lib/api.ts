@@ -1,4 +1,5 @@
 import type {
+  LauncherAppEntry,
   SidebarPersistenceState,
   SidebarPreferencesLoad,
   SidebarPreferencesPatch,
@@ -1309,6 +1310,8 @@ export const api = {
   openPluginSettings: (id: string) => invoke<{ opened: boolean }>(IPC.invoke.pluginOpenSettings, id),
   togglePluginLauncher: () => invoke(IPC.invoke.pluginLauncherToggle),
   dismissPluginLauncher: () => invoke(IPC.invoke.pluginLauncherDismiss),
+  listLauncherApps: () => invoke<{ apps: LauncherAppEntry[] }>(IPC.invoke.pluginLauncherApps),
+  openLauncherApp: (appId: string) => invoke<{ ok: true }>(IPC.invoke.pluginLauncherOpenApp, { appId }),
   listPluginThemes: () => invoke<PluginTheme[]>(IPC.invoke.pluginThemes),
   listPluginScenicThemesDestinations: () => invoke<PluginScenicThemesDestinationMeta[]>(IPC.invoke.pluginScenicThemesDestinations),
   setPluginScenicThemeBlur: (pluginId: string, themeId: string, blur: number) => invoke(IPC.invoke.pluginScenicThemesSetBlur, { pluginId, themeId, blur }),

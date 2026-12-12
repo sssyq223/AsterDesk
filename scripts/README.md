@@ -56,6 +56,7 @@ they cover are specified in
 | `e2e-plan.mjs` | `pnpm test:e2e:plan` | Plan state, checkpoint artifact, and approval transitions |
 | `e2e-plan-ui.mjs` | `pnpm test:e2e:plan-ui` | Plan approval through the rendered UI |
 | `e2e-electron-boot.mjs` | `pnpm test:e2e:boot` | Electron boot probe |
+| `e2e-launcher-apps.mjs` | `node scripts/e2e-launcher-apps.mjs` | Isolated launcher search/open/pin/history journey through real renderer, preload, IPC and catalog; fake OS edges, no user profile or real application launch |
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
 | `../apps/desktop/test/windows-notification-presentation.electron.mjs` | `node apps/desktop/test/windows-notification-presentation.electron.mjs` | Isolated Windows native-image, taskbar overlay and notification mark-read integration; no native banners or production profile |
