@@ -4313,10 +4313,10 @@
   border-radius: var(--radius-md);
   /* The hairline is a resting trait of a sent image, not a hover reward: it
      separates the thumbnail from the plate it sits beside. */
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 18%, transparent);
+  box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--ds-accent) 18%, transparent);
 }
 .message-attachment-image.message-attachment-square:hover {
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 18%, transparent);
+  box-shadow: 0 0 0 0.5px color-mix(in oklab, var(--ds-accent) 18%, transparent);
 }
 .message-attachment-square img {
   width: 100%;

@@ -17043,6 +17043,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Sent user image layout (2026-11-12)
 
+- Sent thumbnail outlines are 0.5px in light/dark themes at rest and on hover;
+  loading placeholders share that outline and retain their reserved size.
 - Send portrait, panoramic and square images with text: all thumbnails are square,
   right aligned above the bubble, and wrap in a narrow chat pane.
 - Send an image without text: no empty colored bubble appears. An unresolved image

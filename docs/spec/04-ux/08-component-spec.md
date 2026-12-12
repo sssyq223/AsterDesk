@@ -3418,6 +3418,8 @@ Anatomy:
   reachable in a narrow chat pane. Thumbnails have an independent
   remove button shown on hover/focus (always visible for touch input). No
   separate explanatory vision-status row is rendered.
+  Sent user-image thumbnails keep a 0.5px gray outline at rest and on hover;
+  loading placeholders use the same outline without changing thumbnail size.
   Draft attachments and sent/inline images use the same `ImagePreviewDialog`
   and stylesheet. Window dimensions, dark viewing surface, header, gallery
   navigation, pan/zoom, copy/download menu and keyboard controls are shared.
