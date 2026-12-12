@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Copy individual Markdown tables or download safe CSV files, expand tables for
+  reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
+  as TeX while preserving surrounding text.
+
 - Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
   callers and credential isolation with bounded binary allocation.
 

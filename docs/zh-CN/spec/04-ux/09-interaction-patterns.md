@@ -1,5 +1,28 @@
 # 09. 交互模式
 
+Markdown tables expose per-table Markdown copy, CSV download and a reading
+preview. Copy preserves inline source and alignment; CSV uses UTF-8 with a BOM,
+quoted cells and text-safe formula prefixes, preserving ordinary signed numbers.
+The modal contains only its own table, follows streamed rows, traps focus, closes
+on Escape and restores focus. It blocks native guest views and scrolls within a
+narrow viewport in both themes. Clipboard and download failures show feedback.
+
+Completed Mermaid previews retain source copy and add SVG copy/download. SVG
+exports preserve dimensions and materialize CSS variables from the rendered
+diagram so the file is independent of application styles. Export never changes
+the preview; invalid or pending diagrams cannot export stale output. Source-view
+exports use the same retained, hidden SVG. Existing strict rendering and
+sanitization remain authoritative.
+
+Native copy over a selection containing KaTeX writes plain Markdown with TeX
+annotations instead of duplicate rendered glyphs. Partial formula selections
+expand to a whole formula, inline/display delimiters round-trip, and surrounding
+text retains the browser's layout reading. Prose dollars are escaped in this
+Markdown payload. Selection direction is restored and temporary clones are
+removed synchronously. Selections without formulas keep native copy behavior;
+formula selections intentionally use plain text rather than rich HTML.
+
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/04-ux/09-interaction-patterns) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
