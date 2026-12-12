@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isThemeColorScheme, type PluginSummary } from "@asterdesk/shared";
+import { isThemeColorScheme, type LauncherAppEntry, type PluginSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
-import { searchLaunchablePlugins } from "../lib/plugin-launcher-search";
+import { searchLauncherItems, type LauncherItem } from "../lib/launcher-items";
 import {
-  loadPluginLaunchHistory,
-  rememberPluginLaunch,
-} from "../lib/plugin-launcher-history";
-import { IconArrowUpRight, IconPlug, IconSearch } from "./icons";
+  launcherRecentKeys,
+  loadLauncherPreferences,
+  rememberLauncherItem,
+  toggleLauncherPin,
+} from "../lib/launcher-preferences";
+import { IconArrowUpRight, IconPin, IconPlug, IconSearch } from "./icons";
 
 function monogram(name: string): string {
   return Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "P";
@@ -18,14 +20,25 @@ export function PluginLauncher() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
+  const [apps, setApps] = useState<LauncherAppEntry[]>([]);
   const [highlighted, setHighlighted] = useState(0);
   const [loading, setLoading] = useState(true);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [recentIds, setRecentIds] = useState<string[]>(() =>
-    loadPluginLaunchHistory().map((record) => record.id),
-  );
+  const [preferences, setPreferences] = useState(loadLauncherPreferences);
+  const [recentKeys, setRecentKeys] = useState(() => launcherRecentKeys(preferences));
   const loadPromiseRef = useRef<Promise<void> | null>(null);
+  const mountedRef = useRef(false);
+  const generationRef = useRef(0);
+  const openingRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      generationRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -43,6 +56,7 @@ export function PluginLauncher() {
     void api
       .getSettings()
       .then((settings) => {
+        if (disposed) return;
         applyTheme(settings.theme);
         if (isThemeColorScheme(settings.theme)) return;
         mediaQuery = window.matchMedia("(prefers-color-scheme: light)");
@@ -60,8 +74,8 @@ export function PluginLauncher() {
   }, []);
 
   const results = useMemo(
-    () => searchLaunchablePlugins(plugins, query, recentIds).slice(0, 7),
-    [plugins, query, recentIds],
+    () => searchLauncherItems(plugins, apps, query, recentKeys, preferences.pinnedKeys).slice(0, 7),
+    [plugins, apps, query, recentKeys, preferences.pinnedKeys],
   );
 
   const load = useCallback(async () => {
@@ -72,13 +86,27 @@ export function PluginLauncher() {
     setLoading(true);
     setError(null);
     const request = (async () => {
+      const failures: string[] = [];
+      const reportFailure = (loadError: unknown) => {
+        if (!mountedRef.current) return;
+        failures.push(loadError instanceof Error ? loadError.message : String(loadError));
+        setError(failures.join(" · "));
+      };
       try {
-        const result = await api.listPlugins();
-        setPlugins(result.plugins);
+        // A cold app scan may extract many icons. Existing plugin panels must
+        // become usable as soon as their own catalog answers.
+        await Promise.all([
+          api.listPlugins().then((result) => {
+            if (mountedRef.current) setPlugins(result.plugins);
+          }).catch(reportFailure),
+          api.listLauncherApps().then((result) => {
+            if (mountedRef.current) setApps(result.apps);
+          }).catch(reportFailure),
+        ]);
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : String(loadError));
+        reportFailure(loadError);
       } finally {
-        setLoading(false);
+        if (mountedRef.current) setLoading(false);
       }
     })();
     loadPromiseRef.current = request;
@@ -90,16 +118,20 @@ export function PluginLauncher() {
   }, []);
 
   const reset = useCallback(() => {
+    const generation = ++generationRef.current;
     setQuery("");
     setHighlighted(0);
-    setOpeningId(null);
+    setOpeningId(openingRef.current);
     setError(null);
-    setRecentIds(loadPluginLaunchHistory().map((record) => record.id));
+    const nextPreferences = loadLauncherPreferences();
+    setPreferences(nextPreferences);
+    setRecentKeys(launcherRecentKeys(nextPreferences));
     // Warm-up may run before the host is ready, so retry the persisted theme
     // when the launcher is actually shown instead of keeping the fallback.
     void api
       .getSettings()
       .then((settings) => {
+        if (!mountedRef.current || generationRef.current !== generation) return;
         document.documentElement.dataset.theme = isThemeColorScheme(settings.theme)
           ? settings.theme
           : window.matchMedia("(prefers-color-scheme: light)").matches
@@ -125,18 +157,37 @@ export function PluginLauncher() {
     setHighlighted(Math.max(0, results.length - 1));
   }, [highlighted, results.length]);
 
-  const openPlugin = async (plugin: PluginSummary | undefined) => {
-    if (!plugin || openingId) return;
-    setOpeningId(plugin.id);
+  const openItem = async (item: LauncherItem | undefined) => {
+    if (!item || openingRef.current) return;
+    const generation = generationRef.current;
+    openingRef.current = item.key;
+    setOpeningId(item.key);
     setError(null);
     try {
-      await api.openPluginPanel(plugin.id);
-      setRecentIds(rememberPluginLaunch(plugin.id).map((record) => record.id));
+      if (item.kind === "plugin") {
+        const plugin = item.plugin;
+        await api.openPluginPanel(plugin.id);
+      } else {
+        await api.openLauncherApp(item.app.id);
+      }
+      const nextPreferences = rememberLauncherItem(item, preferences);
+      if (!mountedRef.current) return;
+      setPreferences(nextPreferences);
+      setRecentKeys(launcherRecentKeys(nextPreferences));
+      if (generationRef.current !== generation) return;
       await api.dismissPluginLauncher();
     } catch (openError) {
+      if (!mountedRef.current || generationRef.current !== generation) return;
       setError(openError instanceof Error ? openError.message : String(openError));
-      setOpeningId(null);
+    } finally {
+      openingRef.current = null;
+      if (mountedRef.current) setOpeningId(null);
     }
+  };
+
+  const togglePin = (key: string) => {
+    setPreferences(toggleLauncherPin(key, preferences));
+    inputRef.current?.focus();
   };
 
   const emptyText = loading
@@ -160,11 +211,12 @@ export function PluginLauncher() {
             autoCapitalize="off"
             spellCheck={false}
             role="combobox"
+            aria-haspopup="grid"
             aria-expanded={results.length > 0}
             aria-controls="plugin-launcher-results"
             aria-activedescendant={
               results[highlighted]
-                ? `plugin-launcher-option-${results[highlighted].id}`
+                ? `plugin-launcher-option-${results[highlighted].key}`
                 : undefined
             }
             onChange={(event) => setQuery(event.target.value)}
@@ -188,7 +240,7 @@ export function PluginLauncher() {
               }
               if (event.key === "Enter") {
                 event.preventDefault();
-                void openPlugin(results[highlighted]);
+                void openItem(results[highlighted]);
               }
             }}
           />
@@ -200,32 +252,55 @@ export function PluginLauncher() {
         <div
           id="plugin-launcher-results"
           className="plugin-launcher-results"
-          role="listbox"
+          role="grid"
+          aria-label={t("pluginLauncher.title")}
         >
           {results.length ? (
-            results.map((plugin, index) => (
-              <button
-                id={`plugin-launcher-option-${plugin.id}`}
-                key={plugin.id}
-                type="button"
-                role="option"
-                aria-selected={highlighted === index}
-                className={`plugin-launcher-option${
-                  highlighted === index ? " active" : ""
-                }`}
-                disabled={openingId !== null}
-                onPointerMove={() => setHighlighted(index)}
-                onClick={() => void openPlugin(plugin)}
-              >
-                <span className="plugin-launcher-monogram" aria-hidden>
-                  {monogram(plugin.name)}
-                </span>
-                <span className="plugin-launcher-option-copy">
-                  <strong>{plugin.name}</strong>
-                  <span>{plugin.description || plugin.id}</span>
-                </span>
-                <IconArrowUpRight size={15} aria-hidden />
-              </button>
+            results.map((item, index) => (
+              <div className="plugin-launcher-row" key={item.key} data-launcher-key={item.key} role="row">
+                <div
+                  id={`plugin-launcher-option-${item.key}`}
+                  className="plugin-launcher-entry-cell"
+                  role="gridcell"
+                  aria-selected={highlighted === index}
+                >
+                  <button
+                    type="button"
+                    className={`plugin-launcher-option${
+                      highlighted === index ? " active" : ""
+                    }`}
+                    disabled={openingId !== null}
+                    onPointerMove={() => setHighlighted(index)}
+                    onClick={() => void openItem(item)}
+                  >
+                    <span className="plugin-launcher-monogram" aria-hidden>
+                      {item.kind === "app" && item.app.iconDataUrl
+                        ? <img src={item.app.iconDataUrl} alt="" />
+                        : monogram(item.name)}
+                    </span>
+                    <span className="plugin-launcher-option-copy">
+                      <strong>{item.name}</strong>
+                      <span>{item.kind === "plugin"
+                        ? item.plugin.description || item.plugin.id
+                        : [t("pluginLauncher.application"), item.app.executableName].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <IconArrowUpRight size={15} aria-hidden />
+                  </button>
+                </div>
+                <div className="plugin-launcher-pin-cell" role="gridcell">
+                  <button
+                    type="button"
+                    className={`plugin-launcher-pin${preferences.pinnedKeys.includes(item.key) ? " pinned" : ""}`}
+                    aria-label={t(preferences.pinnedKeys.includes(item.key) ? "pluginLauncher.unpin" : "pluginLauncher.pin", { name: item.name })}
+                    title={t(preferences.pinnedKeys.includes(item.key) ? "pluginLauncher.unpin" : "pluginLauncher.pin", { name: item.name })}
+                    aria-pressed={preferences.pinnedKeys.includes(item.key)}
+                    disabled={openingId !== null}
+                    onClick={() => togglePin(item.key)}
+                  >
+                    <IconPin size={14} aria-hidden />
+                  </button>
+                </div>
+              </div>
             ))
           ) : (
             <div className="plugin-launcher-empty" role="status">

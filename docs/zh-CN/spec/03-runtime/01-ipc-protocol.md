@@ -30,6 +30,7 @@
 | `shell` | 主机 shell 目录和持久默认 shell |
 | `log` | 前端可以显示的诊断信息 |
 | `plugin` | 插件 install/enable-disable/query/permissions |
+| `pluginLauncher` | Launcher-window-only local application discovery and opening |
 | `commandPalette` | 命令面板搜索和执行 |
 | `workspace` | 工作区选择和遗留工作树诊断 |
 | `browser` | 工作面板嵌入预览 navigation/bounds/visibility + 状态事件 |
@@ -40,6 +41,16 @@
 | `stats` | 已完成回合的 token 历史（host RPC；仪表板由插件拥有） |
 
 ## 3. 通道约定
+
+### Launcher local applications
+
+`asterdesk/pluginLauncher/apps` returns display-only application metadata.
+`asterdesk/pluginLauncher/openApp` accepts exactly `{ appId: string }` and
+resolves that ID against Main's catalog. Paths and arguments stay in Main.
+Only the current launcher window's top-level frame may call these event-only
+handlers; other windows, subframes, plugins and remote/internal invokes cannot.
+Malformed payloads fail with `INVALID_ARGUMENT`, unauthorized senders with
+`PERMISSION_DENIED`. Discovery and launch failures remain observable.
 
 ```text
 invoke: asterdesk/<domain>/<action>

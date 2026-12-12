@@ -371,3 +371,4 @@ Each ADR includes:
 | transcript-warm-page-hydration | [Preserve hydrated bodies during same-window page revalidation](transcript-warm-page-hydration.md) | Accepted |
 | verified-collaboration-pause-outcomes | [Verified collaboration pause outcomes](verified-collaboration-pause-outcomes.md) | Accepted for implementation; packaged user acceptance pending |
 | host-authorized-image-reads | [Host-authorized image reads](host-authorized-image-reads.md) | Accepted for implementation |
+| launcher-local-applications | [Launcher-owned discovery and opening of local applications](launcher-local-applications.md) | Accepted |

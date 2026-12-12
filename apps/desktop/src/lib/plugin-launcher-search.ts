@@ -24,6 +24,22 @@ function pinyinTokens(value: string): { full: string; initials: string } {
   };
 }
 
+/** One relevance scale for plugin panels and installed application names. */
+export function launcherSearchScore(name: string, id: string, description: string, query: string): number {
+  const needle = normalizeSearchText(query);
+  if (!needle) return 0;
+  const label = normalizeSearchText(name);
+  const identity = normalizeSearchText(id);
+  const romanized = pinyinTokens(name);
+  if (label === needle || identity === needle) return 1;
+  if (label.startsWith(needle) || identity.startsWith(needle)) return 2;
+  if (romanized.full.startsWith(needle)) return 3;
+  if (romanized.initials.startsWith(needle)) return 4;
+  if (label.includes(needle) || identity.includes(needle)) return 5;
+  if (romanized.full.includes(needle) || romanized.initials.includes(needle)) return 6;
+  return normalizeSearchText(description).includes(needle) ? 7 : Number.POSITIVE_INFINITY;
+}
+
 export function isLaunchablePlugin(plugin: PluginSummary): boolean {
   return Boolean(plugin.enabled && plugin.status === "ready" && plugin.ui?.panel);
 }
@@ -33,33 +49,11 @@ export function searchLaunchablePlugins(
   query: string,
   recentIds?: readonly string[],
 ): PluginSummary[] {
-  const normalizedQuery = normalizeSearchText(query);
   const recencyRank = new Map(recentIds?.map((id, index) => [id, index]) ?? []);
   return plugins
     .filter(isLaunchablePlugin)
     .map((plugin, index) => {
-      const name = normalizeSearchText(plugin.name);
-      const id = normalizeSearchText(plugin.id);
-      const description = normalizeSearchText(plugin.description ?? "");
-      const romanized = pinyinTokens(plugin.name);
-      const score = !normalizedQuery
-        ? 0
-        : name === normalizedQuery || id === normalizedQuery
-          ? 1
-          : name.startsWith(normalizedQuery) || id.startsWith(normalizedQuery)
-            ? 2
-            : romanized.full.startsWith(normalizedQuery)
-              ? 3
-              : romanized.initials.startsWith(normalizedQuery)
-                ? 4
-                : name.includes(normalizedQuery) || id.includes(normalizedQuery)
-                  ? 5
-                  : romanized.full.includes(normalizedQuery) ||
-                      romanized.initials.includes(normalizedQuery)
-                    ? 6
-                    : description.includes(normalizedQuery)
-                      ? 7
-                      : Number.POSITIVE_INFINITY;
+      const score = launcherSearchScore(plugin.name, plugin.id, plugin.description ?? "", query);
       return {
         plugin,
         score,

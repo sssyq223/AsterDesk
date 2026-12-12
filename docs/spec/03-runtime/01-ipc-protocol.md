@@ -41,6 +41,7 @@ Principles:
 | `shell` | Host shell catalog and persisted default shell |
 | `log` | Diagnostics that the frontend can display |
 | `plugin` | Plugin install/enable-disable/query/permissions |
+| `pluginLauncher` | Launcher-window-only local application discovery and opening |
 | `commandPalette` | Command palette search and execution |
 | `workspace` | Workspace selection and legacy working-tree diagnostics |
 | `browser` | Work panel embedded preview navigation/bounds/visibility + state events |
@@ -51,6 +52,21 @@ Principles:
 | `stats` | Completed-turn token history (host RPC; dashboard is plugin-owned) |
 
 ## 3. Channel Conventions
+
+### Launcher local applications
+
+- `asterdesk/pluginLauncher/apps` returns `{ apps: LauncherAppEntry[] }`.
+  Each entry contains `id`, `name`, `source` and optional `executableName` and
+  bounded `iconDataUrl`. Paths and launch arguments never cross this boundary.
+- `asterdesk/pluginLauncher/openApp` accepts exactly `{ appId: string }`, resolves
+  the opaque ID against Main's discovered catalog, and returns `{ ok: true }`
+  inside the standard result envelope after the OS accepts the launch.
+- Both are event-only handlers restricted to the current launcher window's
+  top-level frame. Other windows, subframes, plugins and remote/internal invokes
+  cannot enumerate or launch applications. Discovery revalidates the owning
+  frame after asynchronous work. Malformed requests fail with `INVALID_ARGUMENT`;
+  unauthorized senders fail with `PERMISSION_DENIED`; discovery and launch errors
+  remain observable. No channel accepts a renderer-supplied path or arguments.
 
 ```text
 invoke: asterdesk/<domain>/<action>
