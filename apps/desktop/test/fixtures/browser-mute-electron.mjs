@@ -80,7 +80,10 @@ app.whenReady().then(async () => {
   const js = expression => chrome.executeJavaScript(expression);
   await until(() => js("!!document.querySelector('#mute')"), "mute button");
   check("no-page chrome disables mute", await js("document.querySelector('#mute').disabled"));
-  const pagePath = join(directory, "page.html");
+  // Keep plugin fixture writes outside the page's production live-reload watcher.
+  const pageDirectory = join(directory, "page");
+  mkdirSync(pageDirectory);
+  const pagePath = join(pageDirectory, "page.html");
   writeFileSync(pagePath, '<!doctype html><input value="retained"><h1>Offline mute fixture</h1>');
   async function select(session) {
     host.setChromeSession(session, owner(session).tabId);
