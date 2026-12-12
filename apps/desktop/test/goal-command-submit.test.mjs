@@ -228,6 +228,7 @@ for (const existingDraft of [null, { mode: 'agent', providerId: 'selected', mode
     const { runPaletteCommand } = load('../src/lib/commands.ts', {
       i18next: { default: { t: (key) => key } },
       './api': { api: { setSettings: () => { throw Error('global settings must not change'); } } },
+      './fast-mode-command': { toggleSessionFastMode: async () => {} },
       '../stores/app-store': { useAppStore: { getState: () => state } },
       '@asterdesk/shared': { initialThinkingLevelForBinding: () => 'medium', modelIdsMatch: (a, b) => a === b },
       './session-model': { inheritedSessionModelBinding: () => ({ providerId: 'p', modelId: 'm' }) },

@@ -34,7 +34,11 @@ function ipcHarness() {
     electron: { contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value; } }, ipcRenderer: { invoke: async (channel, ...args) => ({ ok: true, data: await handlers.get(channel)(...args) }) }, webUtils: {} },
     "@asterdesk/shared/protocol": shared,
   })[id] ?? assert.fail(id));
-  const { api } = load("../src/lib/api.ts", id => id === "@asterdesk/shared" ? shared : assert.fail(id), { window: { piDesktop: bridge } });
+  const { api } = load("../src/lib/api.ts", id => {
+    if (id === "@asterdesk/shared") return shared;
+    if (id === "./builtin-command-label") return { localizeBuiltinCommand: command => command };
+    return assert.fail(id);
+  }, { window: { piDesktop: bridge } });
   return { api, handlers, calls };
 }
 test("renderer/preload/session IPC forward both budgets and independent content caps", async () => {

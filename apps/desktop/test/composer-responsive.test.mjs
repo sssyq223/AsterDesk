@@ -23,7 +23,9 @@ function loadTs(url) {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
   } }).outputText;
   new Function("require", "exports", code)((specifier) => {
-    if (specifier.endsWith("/stores/app-store")) return { useAppStore: (select) => select({ settings: {} }) };
+    if (specifier.endsWith("/stores/app-store")) return { useAppStore: (select) => select({
+      settings: {}, providers: [], sessions: [], activeSessionId: null, draftConfiguration: undefined,
+    }) };
     if (specifier === "react-i18next") return { useTranslation: () => ({ t }) };
     if (specifier === "@asterdesk/shared") return shared;
     if (!specifier.startsWith(".")) return require(specifier);
