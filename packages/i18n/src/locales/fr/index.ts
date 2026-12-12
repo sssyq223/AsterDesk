@@ -66,14 +66,17 @@ export const fr = {
     "deny": "Refuser"
   },
   "pluginLauncher": {
-    "title": "Ouvrir un plugin",
-    "placeholder": "Rechercher des plugins par nom ou pinyin",
-    "loading": "Chargement des plugins…",
-    "empty": "Aucun plugin avec panneaux n'est prêt à s'ouvrir.",
-    "noResults": "Aucun plugin correspondant",
+    "title": "Ouvrir une application ou un plugin",
+    "placeholder": "Rechercher des applications et plugins par nom ou pinyin",
+    "loading": "Chargement des applications et plugins…",
+    "empty": "Aucune application ni panneau de plugin disponible.",
+    "noResults": "Aucune application ni aucun plugin correspondant",
     "openHint": "Entrez pour ouvrir",
     "navigateHint": "↑↓ pour choisir",
-    "dismissHint": "Échap pour fermer"
+    "dismissHint": "Échap pour fermer",
+    application: "Application",
+    pin: "Épingler {{name}}",
+    unpin: "Détacher {{name}}",
   },
   "menu": {
     "cut": "Couper",

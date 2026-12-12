@@ -5441,6 +5441,12 @@ IPC 请求无法关闭。
 
 ## 8. 可追溯性矩阵
 
+`E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
+Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
+errors and lifecycle). Run `node scripts/e2e-launcher-apps.mjs` with its isolated
+profile and fake OS edges. Search/open/pin/reload must preserve legacy plugin
+history, reject paths and foreign windows, and retain visible failure feedback.
+
 
 
 

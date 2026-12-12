@@ -1,5 +1,15 @@
 # 09. 交互模式
 
+## Local applications in the global launcher
+
+The existing global launcher searches installed applications alongside enabled,
+ready plugin panels, including Chinese, pinyin, initials and executable names.
+Pins and successful-open history are device-local; old plugin history remains
+readable. Enter/click opens a result, IME Enter does not, and failed opens keep
+the launcher visible without changing recency. Late results cannot dismiss a
+new invocation. Application discovery failure does not block plugin panels.
+Only Main handles launch targets and arguments; renderer entries hold opaque IDs.
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/04-ux/09-interaction-patterns) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 

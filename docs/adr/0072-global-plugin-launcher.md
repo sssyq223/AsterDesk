@@ -19,6 +19,10 @@ author to add aliases to every manifest.
 
 ## Decision
 
+The [local-application launcher decision](launcher-local-applications.md) extends
+the original plugin-only catalog with launcher-owned application discovery and
+opening. The existing plugin behavior and shortcut remain supported.
+
 1. Add the shared, customizable `openPluginLauncher` shortcut, defaulting to
    `Alt+Space`. Electron renders it as Option+Space on macOS and Alt+Space on
    Windows/Linux and registers it with `globalShortcut` after application boot.
