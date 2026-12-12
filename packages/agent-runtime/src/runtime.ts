@@ -2295,6 +2295,8 @@ export class DesktopAgentRuntime {
       // from overriding the auth the provider just resolved for this request.
       getApiKey: async () => runtimeApiKey || undefined,
       convertToLlm: (messages) => this.projectMessagesForLlm(messages),
+      // prepareNextTurn skips the first request of each run.
+      transformContext: (messages) => this.extensionContext(messages),
       prepareNextTurnWithContext: (context, signal) =>
         this.prepareNextTurn(context, signal),
       afterToolCall: async (context) => this.afterToolCall(context),
@@ -2533,17 +2535,16 @@ export class DesktopAgentRuntime {
     return Object.keys(out).length ? out : undefined;
   }
 
-  /** `context` hook: extensions may rewrite the message list before a provider request. */
-  private async extensionContext(update: AgentLoopTurnUpdate): Promise<AgentLoopTurnUpdate> {
+  private async extensionContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
     const runner = this.extensionRunner;
-    if (!runner?.hasHandlers("context") || !update.context) return update;
+    if (!runner?.hasHandlers("context")) return messages;
     const result = await runner.emit<{ messages?: AgentMessage[] }>(
       "context",
-      { type: "context", messages: update.context.messages },
+      // pi-agent-core passes its live messages. Isolate even in-place edits.
+      { type: "context", messages: cloneSnapshot(messages) },
       (_acc, next) => next,
     );
-    if (!Array.isArray(result?.messages)) return update;
-    return { ...update, context: { ...update.context, messages: result.messages } };
+    return Array.isArray(result?.messages) ? result.messages : messages;
   }
 
   /** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
@@ -7090,16 +7091,7 @@ export class DesktopAgentRuntime {
    * `automaticCompactionNeeded`, because that first turn does not go through
    * this hook.
    */
-  private async prepareNextTurn(
-    turn: PrepareNextTurnContext,
-    signal?: AbortSignal,
-  ): Promise<AgentLoopTurnUpdate> {
-    return this.extensionContext(
-      await this.prepareNextTurnWithoutExtensions(turn, signal),
-    );
-  }
-
-  private prepareNextTurnWithoutExtensions(turn: PrepareNextTurnContext, signal?: AbortSignal): Promise<AgentLoopTurnUpdate> {
+  private prepareNextTurn(turn: PrepareNextTurnContext, signal?: AbortSignal): Promise<AgentLoopTurnUpdate> {
     return this.contextCompaction.prepareNextTurnWithoutExtensions(turn, signal);
   }
   private withContextBudgetReminder(context: AgentContext, budget: ContextBudget): AgentContext {
