@@ -9,7 +9,8 @@ const watchdog = setTimeout(() => {
   app.exit(1);
 }, 45_000);
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: 1100, height: 800, show: true, webPreferences: { sandbox: true, contextIsolation: true } });
+  // Keep animation clocks advancing when Windows occludes the fixture.
+  const win = new BrowserWindow({ width: 1100, height: 800, show: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   // Keep the app shell's navigation restrictions at the download boundary.
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -29,7 +30,7 @@ app.whenReady().then(async () => {
     win.focus();
     win.webContents.focus();
     await wait('document.hasFocus()');
-    await evaluate('Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))');
+    await evaluate('Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))');
     const point = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('Missing control'); el.scrollIntoView({block:'center'}); const r = el.getBoundingClientRect(); return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}; })()`);
     await wait(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const hit = document.elementFromPoint(${point.x}, ${point.y}); return el && hit && (el === hit || el.contains(hit)); })()`);
     win.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...point });
@@ -47,11 +48,13 @@ app.whenReady().then(async () => {
   await wait('window.tableFixture.toast()?.message === "Table copied"');
   check("copy preserves this table's inline Markdown and alignment", clipboard.readText().replaceAll("\r\n", "\n") === '| **Product** | Note |\n| :--- | ---: |\n| Pi | 你好, world |\n| ZCode | say "hi"<br>again |');
   const downloaded = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error("CSV download did not complete")), 8000);
     win.webContents.session.once("will-download", (_event, item) => {
       item.setSavePath(join(dir, "table.csv"));
-      item.once("done", (_e, state) => state === "completed" ? resolve() : reject(Error(state)));
+      item.once("done", (_e, state) => { clearTimeout(timeout); state === "completed" ? resolve() : reject(Error(state)); });
     });
   });
+  void downloaded.catch(() => {});
   await click('.markdown-table button[aria-label="Download table as CSV"]');
   await downloaded;
   check("CSV download contains UTF-8, escaped quotes and cell line breaks", readFileSync(join(dir, "table.csv"), "utf8") === '\uFEFF"Product","Note"\r\n"Pi","你好, world"\r\n"ZCode","say ""hi""\nagain"\r\n');
@@ -92,7 +95,7 @@ app.whenReady().then(async () => {
     check(`${theme} sticky header is opaque`, await evaluate('(() => { const canvas = document.createElement("canvas"); const context = canvas.getContext("2d"); context.fillStyle = getComputedStyle(document.querySelector("[role=dialog] th")).backgroundColor; context.fillRect(0, 0, 1, 1); return context.getImageData(0, 0, 1, 1).data[3] === 255; })()'));
     await evaluate('document.querySelector(".markdown-table-preview-body").scrollTop = 150');
     check(`${theme} header stays visible while scrolling`, await evaluate('(() => { const body = document.querySelector(".markdown-table-preview-body").getBoundingClientRect(); const head = document.querySelector("[role=dialog] th").getBoundingClientRect(); return Math.abs(body.top - head.top) < 2; })()'));
-    await evaluate('Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))');
+    await evaluate('Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))');
     writeFileSync(join(dir, `${theme}-preview.png`), (await win.webContents.capturePage()).toPNG());
     await key("Escape");
     await wait('!document.querySelector("[role=dialog]")');
