@@ -51,6 +51,10 @@ clock; a live checkpoint stays below its duration header. Completed terminal
 checkpoints join the next user-triggered assistant process even when a separate
 error card sits between the two turns. The previous failed duration remains
 visible after that continuation starts.
+The mobile process metric retains an empty terminal error as the reply boundary,
+so earlier progress text remains a process step, matching Desktop. The empty
+error itself contributes no step; a later successful reply remains the final
+answer. This projection does not change persisted messages or runtime status.
 Old progress must not take ownership of a newer running turn. Manual completion
 or request settlement releases the pending/busy state only for its owning session
 and operation, even if no start/end event arrives. Failure preserves queue pause
