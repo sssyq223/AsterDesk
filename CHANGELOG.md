@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
+  After a completed reply, an empty composer can show a suggested next message;
+  Tab accepts it into the draft and Escape dismisses it. Predictions use bounded
+  visible conversation excerpts and can use a separately configured model.
+
 - Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
   callers and credential isolation with bounded binary allocation.
 

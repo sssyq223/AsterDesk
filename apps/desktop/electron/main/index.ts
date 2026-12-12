@@ -855,6 +855,7 @@ const planRuntime = createPlanRuntime({
   dispatchingApprovedExecutions,
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
+  onTurnStarted: pluginServices.composerSuggestion.noteTurnStarted,
   announceTurnEnded,
   emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
   acquireSessionOperation,
@@ -978,6 +979,8 @@ const { bootHostStatus, runtimeArch, bootBackends } = state.runtimeLifecycle;
 
 function registerIpc() {
   return registerIpcHandlers({
+    composerSuggestion: pluginServices.composerSuggestion,
+    visibleSession: pluginServices.visibleSession,
     assistantController,
     drainSessionCollaboration: sessionCollaboration.drain,
     traySessions: state.applicationLifecycle!.traySessions,
@@ -1185,6 +1188,7 @@ registerShutdownHandlers({
   userMcp,
   mcpOAuth,
   browserPane,
+  composerSuggestion: pluginServices.composerSuggestion,
   pluginViews,
   updater,
   logger,

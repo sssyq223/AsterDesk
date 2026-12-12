@@ -482,8 +482,50 @@ pi.session.delete(input: {
 Import is idempotent on `(pluginId, source, externalId)`. `skip` batches
 continue per item; `fail` batches validate and commit atomically. `trash` hides
 the session while retaining its transcript and origin; `purge` removes both and
-allows a later re-import. Reads, rename, and delete are ownership-scoped, and
+allows a later re-import. Imported-session reads, rename, and delete are ownership-scoped, and
 undeclared sources fail with `PERMISSION_DENIED`.
+
+### Visible conversation and composer suggestions
+
+Permission `session.read.all` adds `pi.session.getActive(): Promise<{ sessionId: string; modelKey?: string } | null>`.
+The name follows PI upstream; this release grants only the native conversation
+registered by the local main-window composer, within the plugin's project scope.
+It does not grant session enumeration or arbitrary `session.get` access.
+`listMessages` for that visible session accepts a limit of 1–6 (default six),
+`order` (default descending), and a positive `contentLimit` capped at 400
+Unicode characters. It scans at most the latest 32 transcript records and returns
+only completed user/assistant text. It excludes tool results, reasoning,
+attachments and agent-to-agent messages. Cursors are rejected. Project changes,
+window reload/teardown, host replacement and A → B → A switches invalidate
+pending reads. Existing `session.read.own` imported-session access is preserved.
+
+Permission `composer.suggest` adds:
+
+```ts
+pi.composer.suggest(input: {
+  sessionId: string; turnId?: string; text: string; ttlMs?: number
+}): Promise<{ shown: true } | {
+  shown: false;
+  reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
+}>
+pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
+```
+
+The host folds whitespace to one line, caps text at 200 Unicode characters,
+and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
+composer has one suggestion slot. Tab accepts into an editable draft without
+sending; Escape dismisses. Autocomplete and IME retain priority. Typing,
+attachments, session switches, new turns, expiry and plugin unload clear it.
+Only main-window IPC may register the visible composer or settle an offer;
+plugin panels and internal invoke/RACP do not get those entry points.
+
+The bundled `pi.tab-prediction` plugin and its predictions setting are both
+initially disabled. Enable the plugin, review its permissions, then enable
+predictions in its generated settings. It requests at most one completion per
+successful turn and three per rolling minute, with a configurable model,
+thinking level and prompt. Excerpts are sent to that model and may incur costs.
+The feature predicts a next message in an empty composer; it does not continue
+partially typed text or send messages automatically.
 
 When a session has an explicit project binding, `projectId` and
 `bound.workspace` report that binding, and `get().projectPath` resolves the

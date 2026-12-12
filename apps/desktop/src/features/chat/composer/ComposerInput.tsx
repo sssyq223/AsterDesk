@@ -11,12 +11,15 @@ import type {
 import type { useComposerAutocomplete } from "../../../hooks/use-composer-autocomplete";
 import { editorSelectionRange, readEditorValue } from "./editor";
 import { copySessionReferenceSelection } from "./session-reference-clipboard";
+import { composerSuggestionKeyAction } from "./plugins/suggestion-keys";
+import { useComposerSuggestion, type SuggestionSource } from "./hooks/useComposerSuggestion";
 import { ComposerImagePreview } from "./ComposerImagePreview";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
 
 type AutocompleteController = ReturnType<typeof useComposerAutocomplete>;
 
 export type ComposerInputProps = {
+  suggestionSource?: SuggestionSource;
   imagePreview?: ComposerImagePreviewController;
   inputRef: RefObject<HTMLDivElement | null>;
   value: string;
@@ -41,6 +44,7 @@ export type ComposerInputProps = {
 
 /** Rich contenteditable input; draft state and async operations stay outside. */
 export function ComposerInput({
+  suggestionSource,
   imagePreview,
   inputRef,
   value,
@@ -61,6 +65,7 @@ export function ComposerInput({
   onFocus,
   onBlur,
 }: ComposerInputProps) {
+  const suggestion = useComposerSuggestion(suggestionSource, inputBlocked || pasting);
   useLayoutEffect(() => {
     const editor = inputRef.current;
     return editor ? installComposerDeletionGuard(editor) : undefined;
@@ -156,6 +161,21 @@ export function ComposerInput({
                 return;
               }
             }
+            // A completion list owns `Tab` and the first `Escape`; the plugin
+            // suggestion only acts once neither claims the key.
+            if ((event.key === "Tab" || event.key === "Escape") && suggestion) {
+              const action = composerSuggestionKeyAction(event, {
+                suggestion: true,
+                completionItems: composerAc.hasItems,
+                completionOpen: composerAc.open,
+              });
+              if (!action) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (action === "accept") suggestion.accept();
+              else suggestion.dismiss();
+              return;
+            }
             if (
               event.key === "Enter" &&
               !event.shiftKey &&
@@ -167,14 +187,28 @@ export function ComposerInput({
           }}
         />
         {value.length === 0 ? (
-          <span
-            key={placeholderKey}
-            className="composer-placeholder"
-            aria-hidden="true"
-          >
-            {placeholderText}
-          </span>
+          suggestion ? (
+            <span
+              key={`suggestion-${suggestion.text}`}
+              className="composer-placeholder composer-placeholder-suggestion"
+              aria-hidden="true"
+            >
+              <span className="composer-suggestion-text">{suggestion.text}</span>
+              <span className="composer-suggestion-hint">{suggestion.hint}</span>
+            </span>
+          ) : (
+            <span
+              key={placeholderKey}
+              className="composer-placeholder"
+              aria-hidden="true"
+            >
+              {placeholderText}
+            </span>
+          )
         ) : null}
+        <span className="composer-suggestion-announcement" role="status" aria-live="polite">
+          {suggestion ? [suggestion.text, suggestion.hint].join(" ") : null}
+        </span>
       </div>
     </div>
   );

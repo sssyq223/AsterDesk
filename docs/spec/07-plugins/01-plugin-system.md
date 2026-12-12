@@ -297,7 +297,9 @@ Namespace: `pi.plugin.*`
 - `pi.models.list()` // `models.list`
 - `pi.session.getLlmContext()` // `session.read`; in-flight tool session only
 - `pi.session.import()` / `importBatch()` // `session.import`; declared sources only
-- `pi.session.list()` / `get()` / `listMessages()` // `session.read.own`
+- `pi.session.list()` / `get()` / `listMessages()` // `session.read.own`; plugin-imported sessions
+- `pi.session.getActive()` / visible native `listMessages()` // `session.read.all`; bounded excerpts only
+- `pi.composer.suggest()` / `clearSuggestion()` // `composer.suggest`; drafts only
 - `pi.session.rename()` // `session.update.own`
 - `pi.session.delete()` // `session.delete.own`
 - `pi.usage.listTurns()` // `usage.read`; read-only completed-turn facts, no message bodies

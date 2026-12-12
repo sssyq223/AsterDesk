@@ -340,6 +340,7 @@ export const tr = {
     emptyTitleTemporary: "Geçici olarak neyi keşfetmek istersiniz?",
     placeholder: "AsterDesk’tan herhangi bir konuda yardım isteyin",
     placeholderHome: "Bir şey sorun",
+    suggestionHint: "Tab kabul · Esc yoksay",
     placeholderHint: "Komutlar için / · dosyalar için @ yazın",
     placeholderHomeHint: "Komutlar için / · dosyalar için @ yazın",
     placeholderShortcut: "Yeni satır için Shift+Enter · göndermek için Gönder",
@@ -2192,6 +2193,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "provider.register": "Model listesine servis ekle",
       "desktop.control": "Masaüstünü kontrol et",
       "models.list": "Kimliği doğrulanmış modelleri listele",
+      "composer.suggest": "Oluşturucuda öneri sun",
+      "session.read.all": "Görünür konuşmayı oku",
       "session.read": "Modele gönderilen geçerli konuşmayı oku",
       "net.fetch": "Ağı kullan",
       "shell.openExternal": "Dış bağlantılar aç",
@@ -2238,6 +2241,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "desktop.control":
         "Eklentinin incelenmiş AsterDesk denetim kataloğunu çağırmasını sağlar. Yıkıcı işlemler yine confirm=true gerektirir; MCP bearer token eklentiye verilmez.",
       "models.list": "Oturum açtığınız modelleri görebilir. Anahtar almaz.",
+      "composer.suggest": "Taslak boşken Oluşturucu yer tutucusunda yok sayılabilir tek bir satır göstermesine izin verir. Satır yalnızca Tab ile taslağa girer, eklenti onu kendi gönderemez ve yazmaya başlayınca kaybolur.",
+      "session.read.all": "Araç çağrıları dışında da görünür konuşmadaki son kullanıcı ve asistan metinlerini okuyabilir.",
       "session.read":
         "Geçerli araç çağrısının üzerinde çalıştığı konuşmayı, araç sonuçları dahil, okuyabilir.",
       "net.fetch": "Dışarıya ağ istekleri yapabilir.",

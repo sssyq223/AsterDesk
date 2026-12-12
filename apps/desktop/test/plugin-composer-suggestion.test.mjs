@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import test from "node:test";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { register } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dataDir = mkdtempSync(join(tmpdir(), "pi-composer-suggestion-data-"));
+process.env.ASTERDESK_DATA_DIR = dataDir;
+const desktopRoot = join(here, "..");
+const hostProcessEntry = join(desktopRoot, "electron/main/plugin-host-process.mjs");
+register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
+const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+const {
+  PLUGIN_COMPOSER_SUGGESTION_MAX_CHARS,
+  PLUGIN_COMPOSER_SUGGESTION_TTL_MS,
+  PLUGIN_COMPOSER_SUGGESTION_TTL_MAX_MS,
+} = await import("@asterdesk/plugin-sdk");
+
+function forkPluginProcess({ entry }) {
+  const child = fork(entry, [], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  return {
+    postMessage: (message) => {
+      if (child.connected) child.send(message);
+    },
+    onMessage: (handler) => child.on("message", handler),
+    onExit: (handler) => child.on("exit", (code) => handler(code ?? 0)),
+    kill: () => child.kill(),
+  };
+}
+
+function writePlugin({ id, permissions = [], main }) {
+  const dir = mkdtempSync(join(tmpdir(), "pi-composer-suggestion-plugin-"));
+  writeFileSync(
+    join(dir, "manifest.json"),
+    JSON.stringify({ schemaVersion: 1, id, name: id, version: "0.0.1", main: "main.js", permissions }),
+    "utf8",
+  );
+  writeFileSync(join(dir, "main.js"), main, "utf8");
+  return dir;
+}
+
+function makeRuntime(t, services = {}) {
+  const audits = [];
+  const toasts = [];
+  const runtime = new PluginRuntime({
+    hostEntry: hostProcessEntry,
+    spawnProcess: forkPluginProcess,
+    getLocale: () => "en",
+    showToast: (message) => toasts.push(message),
+    audit: (entry) => audits.push(entry),
+    ...services,
+  });
+  t.after(async () => {
+    for (const loaded of runtime.listLoaded()) await runtime.unload(loaded.manifest.id);
+  });
+  return { runtime, audits, toasts };
+}
+
+/** Wait for the plugin's own report, which arrives after its `onLoad`. */
+async function lastToast(toasts, expected) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (toasts.length > 0 && toasts.at(-1).startsWith(expected)) return toasts.at(-1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`no ${expected} toast; got ${JSON.stringify(toasts)}`);
+}
+
+test("a suggestion crosses from the plugin process with the text the shell draws", async (t) => {
+  const offers = [];
+  const { runtime, audits, toasts } = makeRuntime(t, {
+    isPluginActiveInProject: () => true,
+    suggestComposer: async (offer) => {
+      offers.push(offer);
+      return { shown: true };
+    },
+  });
+  const dir = writePlugin({
+    id: "demo.suggestion",
+    permissions: ["composer.suggest"],
+    main: `module.exports = {
+      onLoad: async () => {
+        const result = await pi.composer.suggest({
+          sessionId: " session-1 ",
+          turnId: "turn-1",
+          text: "  Write\\nthe   failing test  ",
+          ttlMs: 5000,
+        });
+        await pi.ui.showToast(JSON.stringify(result));
+      },
+    };`,
+  });
+
+  await runtime.loadFromPath(dir);
+  assert.equal(await lastToast(toasts, "{"), '{"shown":true}');
+  assert.deepEqual(offers, [
+    {
+      pluginId: "demo.suggestion",
+      sessionId: "session-1",
+      turnId: "turn-1",
+      text: "Write the failing test",
+      ttlMs: 5000,
+    },
+  ]);
+  assert.equal(audits.some((entry) => entry.api === "composer.suggest" && entry.ok), true);
+});
+
+test("the host bounds the text and the lifetime instead of refusing them", async (t) => {
+  const offers = [];
+  const { runtime, toasts } = makeRuntime(t, {
+    isPluginActiveInProject: () => true,
+    suggestComposer: async (offer) => {
+      offers.push(offer);
+      return { shown: false, reason: "draft-not-empty" };
+    },
+  });
+  const dir = writePlugin({
+    id: "demo.suggestion.bounds",
+    permissions: ["composer.suggest"],
+    main: `module.exports = {
+      onLoad: async () => {
+        await pi.composer.suggest({ sessionId: "s", text: "x".repeat(500) });
+        await pi.composer.suggest({ sessionId: "s", text: "y", ttlMs: 9_000_000 });
+        await pi.ui.showToast(JSON.stringify(await pi.composer.suggest({ sessionId: "s", text: "z" })));
+      },
+    };`,
+  });
+
+  await runtime.loadFromPath(dir);
+  assert.equal(await lastToast(toasts, "{"), '{"shown":false,"reason":"draft-not-empty"}');
+  assert.equal(offers[0].text.length, PLUGIN_COMPOSER_SUGGESTION_MAX_CHARS);
+  assert.equal(offers[1].ttlMs, PLUGIN_COMPOSER_SUGGESTION_TTL_MAX_MS);
+  assert.equal(offers[2].ttlMs, PLUGIN_COMPOSER_SUGGESTION_TTL_MS);
+});
+
+test("a suggestion for a session the shell is not showing is a miss, not a throw", async (t) => {
+  const { runtime, toasts } = makeRuntime(t, {
+    // The plugin is scoped to another project, so this conversation is not its.
+    isPluginActiveInProject: () => false,
+    suggestComposer: async () => {
+      throw new Error("the shell must not be asked");
+    },
+  });
+  const dir = writePlugin({
+    id: "demo.suggestion.scope",
+    permissions: ["composer.suggest"],
+    main: `module.exports = {
+      onLoad: async () => {
+        const result = await pi.composer.suggest({ sessionId: "session-1", text: "hi" });
+        await pi.ui.showToast(JSON.stringify(result));
+      },
+    };`,
+  });
+
+  await runtime.loadFromPath(dir);
+  assert.equal(await lastToast(toasts, "{"), '{"shown":false,"reason":"session-not-visible"}');
+});
+
+test("without the grant the call fails, and no suggestion is offered", async (t) => {
+  const offers = [];
+  const { runtime, toasts } = makeRuntime(t, {
+    suggestComposer: async (offer) => {
+      offers.push(offer);
+      return { shown: true };
+    },
+  });
+  const dir = writePlugin({
+    id: "demo.suggestion.denied",
+    permissions: ["composer.suggest"],
+    main: `module.exports = {
+      onLoad: async () => {
+        try {
+          await pi.composer.suggest({ sessionId: "session-1", text: "hi" });
+          await pi.ui.showToast("NO_ERROR");
+        } catch (error) {
+          await pi.ui.showToast("ERR:" + (error && error.code ? error.code : String(error)));
+        }
+      },
+    };`,
+  });
+
+  // Granted nothing: the manifest declares the permission, the user did not.
+  await runtime.loadFromPath(dir, []);
+  assert.equal(await lastToast(toasts, "ERR:"), "ERR:PERMISSION_DENIED");
+  assert.deepEqual(offers, []);
+});
+
+test("a plugin's own clear reaches the shell, and a malformed call does not", async (t) => {
+  const cleared = [];
+  const { runtime, toasts } = makeRuntime(t, {
+    suggestComposer: async () => ({ shown: true }),
+    clearComposerSuggestion: (pluginId, sessionId) => cleared.push([pluginId, sessionId]),
+  });
+  const dir = writePlugin({
+    id: "demo.suggestion.clear",
+    permissions: ["composer.suggest"],
+    main: `module.exports = {
+      onLoad: async () => {
+        await pi.composer.clearSuggestion({ sessionId: "session-1" });
+        await pi.composer.clearSuggestion();
+        try {
+          await pi.composer.suggest({ sessionId: "  ", text: "hi" });
+          await pi.ui.showToast("NO_ERROR");
+        } catch (error) {
+          await pi.ui.showToast("ERR:" + (error && error.code ? error.code : String(error)));
+        }
+      },
+    };`,
+  });
+
+  await runtime.loadFromPath(dir);
+  assert.equal(await lastToast(toasts, "ERR:"), "ERR:INVALID_PARAMS");
+  assert.deepEqual(cleared, [
+    ["demo.suggestion.clear", "session-1"],
+    ["demo.suggestion.clear", undefined],
+  ]);
+});
+
+const { EventEmitter } = await import("node:events");
+const { IPC } = await import("@asterdesk/shared");
+const { registerComposerSuggestionIpc } = await import("../electron/main/ipc/composer-suggestion-ipc.ts");
+const { createVisibleSession } = await import("../electron/main/services/visible-session.ts");
+const { createComposerSuggestionRelay } = await import("../electron/main/services/composer-suggestion.ts");
+const { ComposerSuggestionBridge } = await import("../src/features/chat/composer/plugins/suggestion-bridge.ts");
+
+const target = { sessionId: "session-1", modelKey: "mock/fast" };
+function makeVisible(messages, scope = () => true) {
+  const host = { async call(method, input) {
+    assert.equal(method, "session.get");
+    assert.equal(input.id, target.sessionId);
+    const session = { id: input.id, projectPath: "/project" };
+    if (!input.summaryOnly) {
+      assert.deepEqual(input, { id: target.sessionId, messageLimit: 32, contentLimit: 400 });
+      session.messages = await messages();
+    }
+    return { session };
+  } };
+  const visible = createVisibleSession(() => host, scope);
+  visible.set(target);
+  return visible;
+}
+
+test("visible reads enforce project, identity, pagination and text limits", async () => {
+  let allowed = false;
+  let reads = 0;
+  const visible = makeVisible(() => {
+    reads++;
+    return [
+      ...Array.from({ length: 7 }, (_, id) => ({ id: String(id), role: "user", content: "question" })),
+      { id: "answer", role: "assistant", status: "complete", content: "A".repeat(405), thinking: "private", attachments: [{}] },
+      { role: "tool", content: "tool result" },
+      { role: "user", sessionMessage: {}, content: "worker message" },
+      { role: "assistant", status: "streaming", content: "unfinished" },
+    ];
+  }, (plugin, path) => allowed && plugin === "p" && path === "/project");
+  assert.equal(await visible.getActive("p"), null);
+  await assert.rejects(visible.listMessages("p", target), { code: "PERMISSION_DENIED" });
+  allowed = true;
+  await assert.rejects(visible.listMessages("p", { sessionId: "other" }), { code: "PERMISSION_DENIED" });
+  for (const extra of [{ cursor: "old" }, { limit: 7 }, { order: "other" }]) {
+    await assert.rejects(visible.listMessages("p", { ...target, ...extra }), { code: "INVALID_PARAMS" });
+  }
+  assert.equal(reads, 0);
+  const { items } = await visible.listMessages("p", target);
+  assert.deepEqual(items.map((item) => item.id), ["answer", "6", "5", "4", "3", "2"]);
+  assert.equal(items[0].content, "A".repeat(400));
+  assert.equal(items[0].contentTruncated, true);
+  assert.equal("thinking" in items[0] || "attachments" in items[0], false);
+});
+
+test("a pending read cannot survive A to B to A or project revocation", async () => {
+  for (const revoke of [true, false]) {
+    const entered = Promise.withResolvers();
+    const result = Promise.withResolvers();
+    let allowed = true;
+    const visible = makeVisible(() => { entered.resolve(); return result.promise; }, () => allowed);
+    const read = visible.listMessages("p", target);
+    await entered.promise;
+    if (revoke) allowed = false;
+    else {
+      visible.set({ sessionId: "other" });
+      visible.set(target);
+    }
+    result.resolve([{ role: "user", content: "old draft" }]);
+    await assert.rejects(read, { code: "PERMISSION_DENIED" });
+  }
+});
+
+test("only the main window owns the visible session and suggestion reply until reload or teardown", async () => {
+  const handlers = new Map();
+  const sender = new EventEmitter();
+  const visible = makeVisible(() => []);
+  const sent = [];
+  const relay = createComposerSuggestionRelay({ getActiveSession: visible.snapshot, sendToRenderer: (_, event) => sent.push(event) });
+  registerComposerSuggestionIpc({
+    handleWithEvent: (channel, handler) => handlers.set(channel, handler),
+    assertMainWindowSender: (event) => { if (event.sender !== sender) throw new Error("denied"); },
+  }, visible, relay);
+  const report = handlers.get(IPC.invoke.pluginComposerActiveSession);
+  const reply = handlers.get(IPC.invoke.pluginComposerSuggestionResult);
+  await assert.rejects(report({}, target), /denied/);
+  const offer = () => relay.offer({ pluginId: "p", sessionId: target.sessionId, text: "next", ttlMs: 1000 });
+  for (const event of ["did-start-loading", "render-process-gone", "destroyed"]) {
+    await report({ sender }, target);
+    const pending = offer();
+    const answer = { requestId: sent.at(-1).requestId, shown: true };
+    await assert.rejects(reply({}, answer), /denied/);
+    assert.deepEqual(await reply({ sender }, answer), { ok: true });
+    assert.deepEqual(await pending, { shown: true });
+    const abandoned = offer();
+    sender.emit(event);
+    assert.equal(visible.snapshot(), null);
+    assert.equal((await abandoned).shown, false);
+    assert.equal(sender.listenerCount("destroyed"), 0);
+  }
+});
+
+test("an ungranted background plugin cannot read the active conversation", async (t) => {
+  const { runtime, toasts } = makeRuntime(t, { visibleSession: makeVisible(() => []) });
+  const dir = writePlugin({
+    id: "demo.read.denied", permissions: ["session.read.all"],
+    main: `module.exports = { async onLoad() {
+      const result = [];
+      for (const read of [() => pi.session.getActive(), () => pi.session.listMessages({ sessionId: "session-1" })]) {
+        try { await read(); result.push("allowed"); } catch (error) { result.push(error.code); }
+      }
+      await pi.ui.showToast("reads:" + result.join(","));
+    } };`,
+  });
+  await runtime.loadFromPath(dir, []);
+  assert.equal(await lastToast(toasts, "reads:"), "reads:PERMISSION_DENIED,PERMISSION_DENIED");
+});
+
+test("bundled prediction: enabled setting to completed turn to real child process to editable draft", { timeout: 10000 }, async (t) => {
+  const visible = makeVisible(() => [
+    { id: "1", role: "user", content: "Fix the build" },
+    { id: "2", role: "assistant", content: "Fixed", thinking: "private" },
+  ]);
+  const bridge = new ComposerSuggestionBridge();
+  let draft = "";
+  t.after(bridge.register({
+    read: () => ({ sessionId: target.sessionId, text: draft, references: [] }),
+    write: (text) => { draft = text; },
+  }));
+  const shown = Promise.withResolvers();
+  const completions = [];
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: visible.snapshot,
+    sendToRenderer: (_, event) => {
+      if (event.kind === "clear") return bridge.clear(event);
+      const result = bridge.offer(event);
+      relay.settle({ requestId: event.requestId, ...result });
+      shown.resolve(result);
+    },
+  });
+  const { runtime } = makeRuntime(t, {
+    visibleSession: visible,
+    listModels: async () => [{ key: target.modelKey, thinkingLevels: ["off"] }],
+    complete: async (input) => {
+      completions.push(input);
+      return { text: "Run tests" };
+    },
+    isPluginActiveInProject: () => true,
+    suggestComposer: relay.offer,
+    clearComposerSuggestion: relay.clearSuggestion,
+  });
+  const plugin = await runtime.loadFromPath(join(desktopRoot, "resources/plugins/pi.tab-prediction"));
+  await runtime.setPluginSettings(plugin.id, { predictionsEnabled: true });
+  relay.noteTurnStarted(target.sessionId, "turn-1");
+  runtime.broadcastEvent("session:turnEnded", [{ sessionId: target.sessionId, turnId: "turn-1", reason: "completed" }]);
+  assert.deepEqual(await shown.promise, { shown: true });
+  assert.equal(completions.length, 1);
+  assert.equal(completions[0].modelKey, target.modelKey);
+  assert.deepEqual(completions[0].messages, [{ role: "user", content: "User: Fix the build\nAssistant: Fixed" }]);
+  assert.equal(draft, "");
+  assert.equal(bridge.accept(), true);
+  assert.equal(draft, "Run tests");
+  assert.equal(bridge.get(), null);
+});

@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |
 | plugin-http-binary-bodies | [Opt-in binary plugin HTTP bodies](plugin-http-binary-bodies.md) | Accepted |
 | plugin-http-credential-isolation | [Plugin HTTP credential isolation](plugin-http-credential-isolation.md) | Accepted |
 | notification-sound-preferences | [Profile-local notification sound preferences](notification-sound-preferences.md) | Accepted |

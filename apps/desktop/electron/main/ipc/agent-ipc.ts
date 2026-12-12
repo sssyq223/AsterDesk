@@ -28,6 +28,7 @@ export type AgentIpcDependencies = {
   cancelSessionTools: (sessionId: string, reason?: string) => void;
   persistenceOutbox: PersistenceOutbox;
   dataDir: string;
+  onTurnStarted?: (sessionId: string, turnId: string) => void;
   activeTurns: Map<string, string>;
   /** Whether the named turn can still start or steer host work. */
   isTurnDispatchable: (sessionId: string, turnId: string | null | undefined) => boolean;
@@ -92,6 +93,7 @@ export function registerAgentIpc({
   cancelSessionTools,
   persistenceOutbox,
   dataDir,
+  onTurnStarted,
   activeTurns,
   isTurnDispatchable,
   activeTurnUsages,
@@ -371,6 +373,7 @@ export function registerAgentIpc({
       const durableTurnId = String(turn?.turnId ?? "").trim();
       if (!durableTurnId) throw new Error("session.beginTurn returned no turn");
       activeTurns.set(req.sessionId, durableTurnId);
+      onTurnStarted?.(req.sessionId, durableTurnId);
       activeTurnUsages.delete(req.sessionId);
       try {
         return await sidecar.call("agent.continue", {
@@ -534,6 +537,7 @@ export function registerAgentIpc({
       throw new Error("session.beginTurn returned no turn");
     }
     activeTurns.set(req.sessionId, durableTurnId);
+    onTurnStarted?.(req.sessionId, durableTurnId);
     activeTurnUsages.delete(req.sessionId);
 
     // Slash expansion (D123, ADR 0024): templates expand before persistence

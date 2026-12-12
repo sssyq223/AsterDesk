@@ -610,6 +610,8 @@ describe("PLUGIN_PERMISSIONS", () => {
       "agent.complete",
       "models.list",
       "project.create",
+      "composer.suggest",
+      "session.read.all",
       "session.read",
       "usage.read",
       "fs.read",

@@ -47,6 +47,8 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "agent.complete": "high",
   "agent.extension": "high",
   "desktop.control": "high",
+  "session.read.all": "high",
+  "composer.suggest": "medium",
   "session.read": "high",
   "browser.cdp": "high",
   // Reading is a tier below writing because what makes a read dangerous is

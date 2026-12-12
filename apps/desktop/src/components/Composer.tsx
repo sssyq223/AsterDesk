@@ -107,9 +107,7 @@ export function Composer({
   const localAssistant = useAssistantPresentation(assistantPresentation === undefined ? activeSessionId : undefined);
   const assistant = assistantPresentation ?? localAssistant;
 
-  const activeSessionSummary = sessions.find(
-    (session) => session.id === activeSessionId,
-  );
+  const activeSessionSummary = sessions.find((session) => session.id === activeSessionId);
   const activeRuntimeStatus = useAppStore((s) =>
     s.activeSessionId ? s.agentStatuses[s.activeSessionId] : undefined,
   );
@@ -354,8 +352,7 @@ export function Composer({
     // height.
   }, [value, variant, assistant, activeSessionId]);
 
-
-  const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const activeSession = activeSessionSummary;
   const draftConfiguration = useAppStore((s) => s.draftConfiguration);
   const mode: Mode = activeSession
     ? activeSession.mode
@@ -623,6 +620,7 @@ export function Composer({
             />
           ) : null}
           <ComposerInput
+            suggestionSource={{ draft, session: activeSessionSummary, invalidatePromptEnhancement }}
             imagePreview={draft.imagePreview}
             inputRef={ref}
             value={value}

@@ -361,6 +361,8 @@ type PluginPermission =
  | "ui.microphone"
  | "project.create"
  | "session.import"
+ | "session.read.all"
+ | "composer.suggest"
  | "session.read.own"
  | "session.update.own"
  | "session.delete.own"

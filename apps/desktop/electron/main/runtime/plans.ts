@@ -66,6 +66,7 @@ export type PlanRuntimeDependencies = {
    * Announce a finished turn to the plugin surfaces. Composed by the plugin
    * services factory; this module never reaches a global plugin instance.
    */
+  onTurnStarted?: (sessionId: string, turnId: string) => void;
   announceTurnEnded: (payload: TurnEndedPayload) => void;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
@@ -93,6 +94,7 @@ export function createPlanRuntime({
   dispatchingApprovedExecutions,
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
+  onTurnStarted,
   announceTurnEnded,
   emitAgentEvent,
   acquireSessionOperation,
@@ -513,6 +515,7 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
     turnId = String(turn.turnId || "").trim();
     if (!turnId) throw new Error("execution turn was not created");
     activeTurns.set(execution.sessionId, turnId);
+    onTurnStarted?.(execution.sessionId, turnId);
     activeTurnUsages.delete(execution.sessionId);
     approvedExecutionIdsBySession.set(execution.sessionId, execution.id);
     approvedExecutionTurns.set(execution.id, {

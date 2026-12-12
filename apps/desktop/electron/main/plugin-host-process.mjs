@@ -256,6 +256,13 @@ function buildApi() {
     project: {
       create: (input) => call("project.create", [input ?? {}]),
     },
+    // One line into the session's composer placeholder (ADR plugin-composer-suggestion). The shell
+    // answers whether it went on screen, so a plugin never has to guess before
+    // spending another completion.
+    composer: {
+      suggest: (input) => call("composer.suggest", [input ?? {}]),
+      clearSuggestion: (input) => call("composer.clearSuggestion", [input ?? {}]),
+    },
     workspace: {
       get: () => call("workspace.get"),
     },
@@ -313,6 +320,7 @@ function buildApi() {
       list: () => call("models.list"),
     },
     session: {
+      getActive: () => call("session.getActive"),
       getLlmContext: () => call("session.getLlmContext"),
       list: (input) => call("session.list", [input ?? {}]),
       get: (input) => call("session.get", [input ?? {}]),

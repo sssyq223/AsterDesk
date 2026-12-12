@@ -357,6 +357,38 @@ pi.session.delete(input: {
 同时删除两者并允许重新导入。读取、重命名和删除均按归属限制；未声明来源返回
 `PERMISSION_DENIED`。
 
+### 当前可见会话与输入框建议
+
+新增权限 `session.read.all` 提供 `pi.session.getActive()`，返回当前会话和模型，
+无可访问会话时返回 null。权限名沿用上游，但只允许读取主窗口输入框登记、且处于
+插件项目作用域内的原生会话，不提供任意会话遍历或 `session.get` 权限。
+`listMessages` 最多从最近 32 条记录筛选 6 条用户或助手正文，每条最多 400 个
+Unicode 字符；排除工具、思考、附件、未完成消息和 Agent 间消息。禁止游标翻页。
+窗口刷新、销毁、宿主替换及 A→B→A 切换使未完成读取失效。导入会话的
+`session.read.own` 所有权语义不变。
+
+新增 `composer.suggest` 权限提供以下 API：
+
+```ts
+pi.composer.suggest(input: {
+  sessionId: string; turnId?: string; text: string; ttlMs?: number
+}): Promise<{ shown: true } | {
+  shown: false;
+  reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
+}>
+pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
+```
+
+宿主将建议整理为单行并限制为 200 字符；TTL 默认 120 秒，范围 1–600 秒。
+空输入框显示灰字，Tab 填入草稿但不发送，Esc 取消；输入法及补全菜单优先。
+输入文字、添加附件、切会话、新回合、超时及插件卸载会清除建议。
+只有本地主窗口可上报可见会话和建议结果，插件面板及内部 invoke/RACP 不开放此入口。
+
+内置 `pi.tab-prediction` 插件与预测设置初始均关闭。启用插件并确认权限后，
+在生成式设置中打开预测，可单独配置模型、思考等级及提示词。成功回合最多请求一次，
+每分钟最多三次；正文片段会发给所选模型，可能产生费用。当前仅预测空输入框的
+下一句，不续写已输入文本，也不自动发送消息。
+
 当会话显式绑定项目时，`projectId` 和 `bound.workspace` 报告该绑定，
 `get().projectPath` 解析为绑定项目的当前路径；原始导入的 `projectPath` 保留在
 `get().history` 中。

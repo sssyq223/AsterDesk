@@ -2955,6 +2955,25 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M2
 - **Status**: Draft
 
+#### E2E-COMPOSER-tab-prediction: Opt-in next-message draft
+
+- **Preconditions**: Isolated profile; bundled Tab Prediction plugin; mock model
+  returning a fixed short suggestion. No paid provider or running user instance.
+- **Steps**: Verify fresh defaults are off; enable the plugin and predictions;
+  complete a turn in the visible native session. Observe the empty composer,
+  accept with Tab, edit and send explicitly. Repeat and dismiss with Escape.
+- **Expected**: One gray suggestion; acceptance only fills the draft; no send
+  until explicit action. Typing, attachments, IME/autocomplete, new turns, expiry,
+  session/project switches and plugin disable prevent stale acceptance.
+- **Isolation**: Ungranted or out-of-project plugins cannot read the conversation;
+  reads omit tools, reasoning and attachments. A → B → A invalidates pending reads.
+  Only main-window IPC can report visibility/answer; reload, crash and teardown
+  clear pending offers and listeners.
+- **Automation**: `plugin-composer-suggestion.test.mjs` runs the actual bundled
+  plugin in a child process through host APIs, the relay and the renderer bridge
+  using a mock provider. `composer-suggestion-state.test.mjs` covers real browser
+  input/Tab/Escape/IME and `tab-prediction-plugin.test.mjs` covers settings/races.
+
 #### E2E-088b: Composer placeholder guidance follows page and session context
 
 - **Preconditions**: English and zh-CN locales are available; a provider is

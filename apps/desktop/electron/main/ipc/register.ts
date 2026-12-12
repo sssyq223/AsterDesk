@@ -16,6 +16,7 @@ import { searchMcpMarket } from "../mcp-registry-catalog";
 import { registerNotificationIpc } from "./notification-ipc";
 import { registerNotificationSoundIpc } from "./notification-sound-ipc";
 import { registerPluginIpc } from "./plugin-ipc";
+import { registerComposerSuggestionIpc } from "./composer-suggestion-ipc";
 import { registerPluginUiIpc } from "./plugin-ui-ipc";
 import { registerWallpaperEngineIpc } from "./wallpaper-engine-ipc";
 import { registerProviderIpc } from "./provider-ipc";
@@ -42,6 +43,8 @@ import { observeNativeNotificationResolution } from "../native-notification-reso
 
 export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
+  composerSuggestion: import("../services/composer-suggestion").ComposerSuggestionRelay;
+  visibleSession: import("../services/visible-session").VisibleSession;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   traySessions: ReturnType<typeof createTraySessions>;
@@ -246,6 +249,8 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     assertMainWindowSender,
   };
 
+  registerComposerSuggestionIpc(registrar, dependencies.visibleSession, dependencies.composerSuggestion);
+
   // Deliberately event-only: not installed in the internal/plugin invoke map or RACP.
   const assistant = dependencies.assistantController as ReturnType<typeof createAssistantController> | undefined;
   if (assistant) {
@@ -407,6 +412,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     agentExtensions,
     persistenceOutbox,
     dataDir,
+    onTurnStarted: dependencies.composerSuggestion?.noteTurnStarted,
     activeTurns,
     isTurnDispatchable,
     activeTurnUsages,

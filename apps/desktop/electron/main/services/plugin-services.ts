@@ -1,3 +1,5 @@
+import { createVisibleSession } from "./visible-session";
+import { createComposerSuggestionRelay } from "./composer-suggestion";
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
 import { join } from "node:path";
 import { isSameBrowserPath } from "../browser-file-target";
@@ -436,6 +438,7 @@ export function createPluginServices({
       // The view's page outlived the process behind its bridge, so it is a dead
       // surface. Drop it; the renderer re-opens it on the pluginChanged event if
       // the tab is still active and the plugin came back.
+      composerSuggestion.clearPlugin(pluginId);
       pluginViews.closePlugin(pluginId);
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
       sendToRenderer(IPC.event.pluginChanged,{ reason: "crash", pluginId });
@@ -615,7 +618,28 @@ export function createPluginServices({
   pluginViews.onSurface = (surface) => {
     browserHost.setChromeSurface(surface);
   };
+  const visibleSession = createVisibleSession(getHost, (pluginId, projectPath) =>
+    isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath));
+  const composerSuggestion = createComposerSuggestionRelay({
+    sendToRenderer,
+    getActiveSession: visibleSession.snapshot,
+    log: (message, data) => logger.app("plugin", "warn", message, { data }),
+  });
   plugins.setServices({
+    visibleSession,
+    isPluginActiveInProject: (pluginId) =>
+      isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
+    suggestComposer: async (offer) => {
+      const owner = plugins.getLoaded(offer.pluginId);
+      const target = visibleSession.snapshot();
+      if (!owner || !target || target.sessionId !== offer.sessionId ||
+          !await visibleSession.getActive(offer.pluginId) || visibleSession.snapshot() !== target ||
+          plugins.getLoaded(offer.pluginId) !== owner || owner.disposing) {
+        return { shown: false, reason: "session-not-visible" };
+      }
+      return composerSuggestion.offer(offer);
+    },
+    clearComposerSuggestion: composerSuggestion.clearSuggestion,
     /**
      * The richer workspace payload, so `pi.workspace.get` and the
      * `workspace:changed` event both expose the open project's folder roots
@@ -657,6 +681,7 @@ export function createPluginServices({
       automation: (input, sessionId) => browserHost.automation(input, sessionId),
     },
     onPluginUnload: (pluginId) => {
+      composerSuggestion.clearPlugin(pluginId);
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
       wallpaperEngine.unregister(pluginId);
     },
@@ -668,6 +693,8 @@ export function createPluginServices({
     logger,
   });
   return {
+    visibleSession,
+    composerSuggestion,
     plugins,
     userMcp,
     mcpOAuth,

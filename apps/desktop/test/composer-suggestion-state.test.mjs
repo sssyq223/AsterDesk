@@ -1,0 +1,377 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { register } from "node:module";
+import test from "node:test";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+
+/*
+ * The renderer half of `pi.composer.suggest`: whether an offer can go
+ * on screen, what takes it down, and which key acts on it while the completion
+ * list still owns Tab and the first Escape.
+ */
+const { ComposerSuggestionBridge } = await import(
+  "../src/features/chat/composer/plugins/suggestion-bridge.ts"
+);
+const { composerSuggestionKeyAction } = await import(
+  "../src/features/chat/composer/plugins/suggestion-keys.ts"
+);
+
+const SESSION = "session-1";
+const TURN = "turn-1";
+
+/** A composer that takes input, as `useComposerSuggestion` lends one. */
+function makeHandle({
+  sessionId = SESSION,
+  text = "",
+  references = [],
+  caret = null,
+} = {}) {
+  return {
+    state: { sessionId, text, references, caret, focused: false },
+    read() {
+      return {
+        draftKey: this.state.sessionId || "home",
+        sessionId: this.state.sessionId,
+        text: this.state.text,
+        references: this.state.references,
+      };
+    },
+    focused() {
+      return this.state.focused;
+    },
+    selection() {
+      const end = this.state.caret ?? this.state.text.length;
+      return { start: end, end };
+    },
+    write(nextText, nextReferences, nextCaret, focus) {
+      this.state.text = nextText;
+      this.state.references = nextReferences;
+      this.state.caret = nextCaret;
+      if (focus) this.state.focused = true;
+    },
+    async stage() {
+      throw new Error("staging is not part of this test");
+    },
+  };
+}
+
+function offer(overrides = {}) {
+  return {
+    pluginId: "demo.suggestion",
+    sessionId: SESSION,
+    turnId: TURN,
+    text: "Explain the failing test",
+    expiresAt: Date.now() + 60_000,
+    ...overrides,
+  };
+}
+
+test("an offer shows only in the empty draft of the session it names", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+
+  // No composer takes input: the window says so instead of queueing.
+  assert.deepEqual(bridge.offer(offer()), { shown: false, reason: "unsupported" });
+
+  const unregister = bridge.register(handle);
+  assert.deepEqual(bridge.offer(offer()), { shown: true });
+  assert.equal(bridge.get()?.text, "Explain the failing test");
+  assert.deepEqual(bridge.offer(offer({ sessionId: "session-2" })), {
+    shown: false,
+    reason: "session-not-visible",
+  });
+
+  handle.state.text = "half a sentence";
+  assert.deepEqual(bridge.offer(offer()), { shown: false, reason: "draft-not-empty" });
+
+  // A staged attachment is a draft too, even with no text at all.
+  handle.state.text = "";
+  handle.state.references = [{ id: "ref-1" }];
+  assert.deepEqual(bridge.offer(offer()), { shown: false, reason: "draft-not-empty" });
+
+  unregister();
+  assert.equal(bridge.get(), null);
+});
+
+test("an offer that is already over never appears", () => {
+  const bridge = new ComposerSuggestionBridge();
+  bridge.register(makeHandle());
+  assert.deepEqual(bridge.offer(offer({ expiresAt: Date.now() - 1 })), {
+    shown: false,
+    reason: "stale-turn",
+  });
+  assert.equal(bridge.get(), null);
+});
+
+test("Tab writes the suggestion into the draft, keeps references, and ends it", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const image = { id: "image-1" };
+  const handle = makeHandle({ references: [] });
+  bridge.register(handle);
+  // The draft is empty when the offer lands; an image staged afterwards keeps
+  // the suggestion, because a reference is not text.
+  assert.deepEqual(bridge.offer(offer({ text: "Explain the failing test" })), { shown: true });
+  handle.state.references = [image];
+
+  assert.equal(bridge.accept(), true);
+  assert.equal(handle.state.text, "Explain the failing test");
+  assert.equal(handle.state.caret, "Explain the failing test".length);
+  assert.equal(handle.state.focused, true);
+  assert.deepEqual(handle.state.references, [image]);
+  assert.equal(bridge.get(), null);
+});
+
+test("taking a suggestion the draft no longer fits is refused, not applied", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+  bridge.register(handle);
+  bridge.offer(offer());
+  // The user typed in the same beat; the draft wins.
+  handle.state.text = "mine";
+
+  assert.equal(bridge.accept(), false);
+  assert.equal(handle.state.text, "mine");
+  assert.equal(bridge.get(), null);
+});
+
+test("typing, switching session and losing the composer all end the suggestion", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+  bridge.register(handle);
+
+  bridge.offer(offer());
+  handle.state.text = "x";
+  bridge.publish(handle);
+  assert.equal(bridge.get(), null, "a first character ends it");
+
+  handle.state.text = "";
+  bridge.offer(offer());
+  handle.state.sessionId = "session-2";
+  bridge.publish(handle);
+  assert.equal(bridge.get(), null, "the draft of another session ends it");
+
+  handle.state.sessionId = SESSION;
+  bridge.offer(offer());
+  handle.state.text = "restored";
+  bridge.publish(handle);
+  handle.state.text = "";
+  bridge.publish(handle);
+  assert.equal(bridge.get(), null, "a suggestion never comes back after a change");
+
+  bridge.offer(offer());
+  assert.equal(bridge.get()?.text, "Explain the failing test");
+  bridge.dismiss();
+});
+
+test("the host's clear names a plugin, a session, or nothing", () => {
+  const bridge = new ComposerSuggestionBridge();
+  bridge.register(makeHandle());
+
+  bridge.offer(offer());
+  bridge.clear({ pluginId: "other.plugin" });
+  assert.notEqual(bridge.get(), null, "another plugin's clear is not mine");
+
+  bridge.clear({ pluginId: "demo.suggestion", sessionId: "session-2" });
+  assert.notEqual(bridge.get(), null, "another session's clear is not this one");
+
+  bridge.clear({ pluginId: "demo.suggestion" });
+  assert.equal(bridge.get(), null);
+
+  bridge.offer(offer());
+  bridge.clear();
+  assert.equal(bridge.get(), null, "an unfiltered clear drops everything");
+});
+
+test("a newer suggestion takes the slot, and the old one expires on its own clock", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const bridge = new ComposerSuggestionBridge();
+  bridge.register(makeHandle());
+
+  bridge.offer(offer({ text: "first" }));
+  bridge.offer(offer({ pluginId: "other.plugin", text: "second" }));
+  assert.equal(bridge.get()?.text, "second");
+  assert.equal(bridge.get()?.pluginId, "other.plugin");
+
+  bridge.offer(offer({ text: "short-lived", expiresAt: Date.now() + 20 }));
+  assert.equal(bridge.get()?.text, "short-lived");
+  t.mock.timers.tick(20);
+  assert.equal(bridge.get(), null, "a suggestion ends when its lifetime does");
+});
+
+test("listeners see every change of the slot", () => {
+  const bridge = new ComposerSuggestionBridge();
+  bridge.register(makeHandle());
+  let changes = 0;
+  const off = bridge.subscribe(() => {
+    changes += 1;
+  });
+
+  bridge.offer(offer());
+  bridge.dismiss();
+  off();
+  bridge.offer(offer());
+  assert.equal(changes, 2);
+  bridge.dismiss();
+});
+
+test("the completion list keeps Tab, and the first Escape closes it", () => {
+  const tab = { key: "Tab" };
+  const escape = { key: "Escape" };
+  const showing = { suggestion: true, completionItems: false, completionOpen: false };
+  const listOpen = { suggestion: true, completionItems: true, completionOpen: true };
+
+  assert.equal(composerSuggestionKeyAction(tab, showing), "accept");
+  assert.equal(composerSuggestionKeyAction(escape, showing), "dismiss");
+  assert.equal(composerSuggestionKeyAction(tab, listOpen), null, "the list owns Tab");
+  assert.equal(
+    composerSuggestionKeyAction(escape, { ...listOpen, completionItems: false }),
+    null,
+    "the first Escape closes the list",
+  );
+  assert.equal(
+    composerSuggestionKeyAction(tab, { ...showing, suggestion: false }),
+    null,
+    "no suggestion, no key",
+  );
+  assert.equal(composerSuggestionKeyAction({ key: "Tab", shiftKey: true }, showing), null);
+  assert.equal(composerSuggestionKeyAction({ key: "Tab", metaKey: true }, showing), null);
+  assert.equal(composerSuggestionKeyAction({ key: "Enter" }, showing), null);
+  assert.equal(composerSuggestionKeyAction({ key: "Escape", altKey: true }, showing), null);
+});
+
+test("a late key cannot accept a suggestion before its expiry callback runs", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+  bridge.register(handle);
+  bridge.offer(offer({ expiresAt: 2000 }));
+  t.mock.timers.setTime(2000);
+  assert.equal(bridge.accept(), false);
+  assert.equal(handle.state.text, "");
+});
+
+const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+
+test("the visible chat offers a placeholder and Tab edits the live draft without sending", {
+  skip: !existsSync(browser), timeout: 90000,
+}, async () => {
+  const { build } = await import("vite");
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const entry = join(root, "src/features/chat/composer/suggestion-fixture.jsx").replaceAll("\\", "/");
+  const fixture = `
+    import { createRoot } from "react-dom/client";
+    import { flushSync } from "react-dom";
+    import { ComposerInput } from "./ComposerInput";
+    import { useComposerDraft } from "./hooks/useComposerDraft";
+    import { composerSuggestion as slot } from "./plugins/suggestion-bridge";
+    import { readEditorValue, editorSelectionRange } from "./editor";
+    const check = (ok, label) => { if (!ok) throw Error(label); };
+    const noop = () => {};
+    const app = createRoot(document.getElementById("root"));
+    const sessions = [{ id: "a", providerId: "demo", modelId: "group/model" }, { id: "b" },
+      { id: "remote", source: "remote" }, { id: "cli", source: "pi-native" }];
+    const state = globalThis.chat = { page: "chat" };
+    const reports = globalThis.reports = [];
+    let draft, sends = 0, completions = 0;
+    const ac = { open: false, hasItems: false, close() { this.open = this.hasItems = false; } };
+    function Fixture({ id, blocked }) {
+      draft = useComposerDraft({ variant: "docked", activeSessionId: id, workspacePath: "", sessions,
+        composerPrefill: null, clearComposerPrefill: noop, invalidatePromptEnhancement: noop,
+        t: key => key, inputBlocked: blocked });
+      const session = sessions.find(s => s.id === id);
+      return <ComposerInput inputRef={draft.ref} value={draft.value} placeholderText="Compose"
+        suggestionSource={{ draft, session, invalidatePromptEnhancement: noop }} inputBlocked={blocked}
+        composerAc={ac} onAcceptCompletion={() => completions++} onSubmit={() => sends++}
+        onInput={draft.handleInput} onCompositionStart={() => draft.setComposing(true)}
+        onCompositionEnd={() => draft.setComposing(false)} />;
+    }
+    const show = (id, blocked = false, pane = id) => flushSync(() => {
+      Object.assign(state, { activeSessionId: id, retainedSessionIds: [pane] });
+      app.render(<Fixture id={id} blocked={blocked} />);
+    });
+    const offer = () => flushSync(() => slot.offer({ sessionId: state.activeSessionId,
+      pluginId: "demo", text: "Continue", expiresAt: Date.now() + 60000 }));
+    const line = () => document.querySelector(".composer-suggestion-text")?.textContent;
+    const press = (key, options = {}) => flushSync(() => draft.ref.current.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })));
+    try {
+      show("a");
+      const editor = draft.ref.current;
+      editor.focus();
+      check(reports.at(-1)?.modelKey === "demo/group/model", "active model key");
+      check(offer().shown && line() === "Continue" && !readEditorValue(editor), "placeholder only");
+      press("Tab", { isComposing: true });
+      press("Escape", { keyCode: 229 });
+      check(line() && !readEditorValue(editor), "IME owns keys");
+      ac.open = ac.hasItems = true;
+      press("Tab"); press("Escape");
+      check(completions === 1 && line() && !ac.open, "autocomplete takes priority");
+      press("Escape");
+      check(!line() && !readEditorValue(editor), "dismiss");
+      offer(); press("Tab");
+      check(readEditorValue(editor) === "Continue" && !line() && !sends &&
+        editorSelectionRange(editor).start === 8 && document.activeElement === editor, "accept and focus");
+      check(offer().reason === "draft-not-empty", "accepted draft protected");
+      show("b", false, "a");
+      check(reports.at(-1) === null && !offer().shown, "cold switch");
+      show("b");
+      check(reports.at(-1)?.sessionId === "b" && !("modelKey" in reports.at(-1)), "new owner");
+      offer();
+      flushSync(() => draft.setComposing(true));
+      check(!line() && !offer().shown, "composition clears and blocks");
+      flushSync(() => draft.setComposing(false));
+      offer();
+      flushSync(() => draft.setFileReferences([{ id: "ref", sessionId: "b", name: "notes", path: "notes" }]));
+      check(!line() && offer().reason === "draft-not-empty", "attachment clears and blocks");
+      flushSync(() => draft.setFileReferences([]));
+      offer(); show("b", true);
+      check(!line() && reports.at(-1) === null && !offer().shown, "blocked input");
+      for (const id of ["remote", "cli", null]) {
+        show(id);
+        check(!offer().shown && reports.at(-1) === null, "non-local or absent session");
+      }
+      show("b"); offer();
+      Object.defineProperty(document, "hidden", { value: true });
+      flushSync(() => document.dispatchEvent(new Event("visibilitychange")));
+      check(!line() && !offer().shown && reports.at(-1) === null, "hidden window");
+      app.unmount();
+      document.getElementById("results").textContent = "passed";
+    } catch (error) {
+      document.getElementById("results").textContent = String(error);
+    }
+  `;
+  const bundle = await build({
+    configFile: false, root, logLevel: "silent", esbuild: { jsx: "automatic" },
+    plugins: [{ name: "isolated-suggestion-host", enforce: "pre",
+      resolveId(id) {
+        if (id.replaceAll("\\", "/") === entry) return entry;
+        if (id.endsWith("/stores/app-store")) return "\0store";
+        if (id.endsWith("/lib/api")) return "\0api";
+      },
+      load(id) {
+        if (id === entry) return fixture;
+        if (id === "\0store") return "export const useAppStore = select => select(globalThis.chat); useAppStore.getState = () => globalThis.chat;";
+        if (id === "\0api") return "export const api = { async pluginComposerActiveSession(input) { globalThis.reports.push(input); } };";
+      },
+    }],
+    define: { "process.env.NODE_ENV": JSON.stringify("development") },
+    build: { write: false, minify: false, lib: { entry, name: "SuggestionFixture", formats: ["iife"] } },
+  });
+  const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
+  const script = output.find(item => item.type === "chunk").code;
+  const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "suggestion-"));
+  try {
+    const page = join(dir, "test.html");
+    writeFileSync(page, `<!doctype html><meta charset="utf-8"><div id="root"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script>`);
+    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+      `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", pathToFileURL(page).href,
+    ], { encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    assert.equal(dom.match(/<pre id="results">([^<]*)<\/pre>/)?.[1], "passed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});

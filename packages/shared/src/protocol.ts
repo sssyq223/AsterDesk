@@ -259,6 +259,8 @@ export const IPC = {
     pluginSetAutoUpdate: "asterdesk/plugin/setAutoUpdate",
     pluginSettingsGet: "asterdesk/plugin/settings/get",
     pluginSettingsSet: "asterdesk/plugin/settings/set",
+    pluginComposerActiveSession: "asterdesk/plugin/composer/activeSession",
+    pluginComposerSuggestionResult: "asterdesk/plugin/composer/suggestionResult",
     pluginOpenPanel: "asterdesk/plugin/openPanel",
     pluginOpenSettings: "asterdesk/plugin/openSettings",
     pluginLauncherToggle: "asterdesk/pluginLauncher/toggle",
@@ -361,6 +363,7 @@ export const IPC = {
   event: {
     /** Credential-free invalidation of the paired LAN device inventory. */
     lanRemoteDevicesChanged: "asterdesk/lanRemote/event/devicesChanged",
+    pluginComposerSuggestion: "asterdesk/event/plugin/composer/suggestion",
     pluginChanged: "asterdesk/event/pluginChanged",
     /** Progress of an install or update, while it is still running. */
     pluginInstallProgress: "asterdesk/plugin/event/installProgress",

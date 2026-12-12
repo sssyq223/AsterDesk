@@ -340,6 +340,7 @@ export const ko = {
     emptyTitleTemporary: "무엇을 임시로 탐색해 볼까요?",
     placeholder: "AsterDesk에 무엇이든 도움을 요청하세요",
     placeholderHome: "무엇이든 물어보세요",
+    suggestionHint: "Tab 수락 · Esc 무시",
     placeholderHint: "명령은 / · 파일은 @ 입력",
     placeholderHomeHint: "명령은 / · 파일은 @ 입력",
     placeholderShortcut: "줄바꿈은 Shift+Enter · 보내기를 눌러 제출",
@@ -2192,6 +2193,8 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "provider.register": "모델 목록에 프로바이더 추가",
       "desktop.control": "데스크톱 제어",
       "models.list": "인증된 모델 목록 표시",
+      "composer.suggest": "작성기에 제안 표시",
+      "session.read.all": "현재 대화 읽기",
       "session.read": "모델에 전송되는 현재 대화 읽기",
       "net.fetch": "네트워크 사용",
       "shell.openExternal": "외부 링크 열기",
@@ -2238,6 +2241,8 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "desktop.control":
         "플러그인이 검토된 AsterDesk 제어 카탈로그를 호출할 수 있습니다. 파괴적 작업에는 여전히 confirm=true가 필요하며 MCP bearer token은 노출되지 않습니다.",
       "models.list": "로그인한 모델을 볼 수 있지만 키는 받지 않습니다.",
+      "composer.suggest": "초안이 비어 있는 동안 작성기 자리 표시자에 무시할 수 있는 한 줄을 표시하도록 허용합니다. Tab을 눌러야만 초안에 들어가며, 플러그인이 대신 전송할 수 없고 입력을 시작하면 사라집니다.",
+      "session.read.all": "도구 호출 외에도 현재 대화의 최근 사용자 및 어시스턴트 메시지를 읽을 수 있습니다.",
       "session.read":
         "현재 도구 호출이 처리 중인 대화와 도구 결과를 읽을 수 있습니다.",
       "net.fetch": "외부 네트워크 요청을 보낼 수 있습니다.",

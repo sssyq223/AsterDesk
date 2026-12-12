@@ -453,6 +453,7 @@ export const en = {
     emptyTitleTemporary: "What would you like to explore temporarily?",
     placeholder: "Ask AsterDesk to help with anything",
     placeholderHome: "Ask anything",
+    suggestionHint: "Tab to accept · Esc to ignore",
     placeholderHint: "Type / for commands · @ for files",
     placeholderHomeHint: "Type / for commands · @ for files",
     placeholderShortcut: "Shift+Enter for newline · Use Send to submit",
@@ -2396,6 +2397,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "provider.register": "Add providers to the model list",
       "desktop.control": "Control the desktop",
       "models.list": "List authenticated models",
+      "composer.suggest": "Offer a suggestion in the Composer",
+      "session.read.all": "Read the visible conversation",
       "session.read": "Read the current conversation sent to the model",
       "net.fetch": "Use the network",
       "shell.openExternal": "Open external links",
@@ -2443,6 +2446,9 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "desktop.control":
         "Lets the plugin invoke the reviewed AsterDesk control catalog. Destructive operations still require confirm=true; the MCP bearer token is never exposed.",
       "models.list": "Can see which models you have signed in for. It does not receive keys.",
+      "composer.suggest":
+        "Lets this plugin show one dismissible line in the Composer's placeholder while the draft is empty. The line enters the draft only when you press Tab, can never be sent by the plugin, and disappears as soon as you type.",
+      "session.read.all": "Can read recent user and assistant text in the current conversation, including outside a tool call.",
       "session.read":
         "Can read the conversation the current tool call is operating on, including tool results.",
       "net.fetch": "Can make outbound network requests.",
