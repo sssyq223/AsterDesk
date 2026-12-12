@@ -8,6 +8,20 @@ timestamps between the pre-insert message and persistence. Require the initial
 hand-back response, immediate retry and database projection to be identical,
 while preserving exact report bytes, confirmation, non-execution and rollback.
 
+### E2E-browser-tab-mute (2026-12-12)
+
+Run `node scripts/e2e-browser-mute.mjs` with the default DOM backend, then with
+`ASTERDESK_WORK_PANEL_BACKEND=native`. Both use a fresh temporary profile, real
+bundled browser HTML/preload, production IPC/runtime/view/guest modules, and an
+offline HTML fixture. Require native mute state plus accessible pressed state,
+reload/selection retention, session isolation, stale/invalid target refusal,
+hidden-view refusal, sender/frame provenance, third-party plugin refusal,
+unmute, and close/reopen reset. Unload/revoke permission and require a visible
+localized error without an audio change. No user profile, model, or real service
+is used. Run browser session isolation and guest-surface Node suites for crashed
+guest replacement, session disposal, authorization and existing automation.
+
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for

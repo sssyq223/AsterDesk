@@ -49,6 +49,7 @@ they cover are specified in
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `e2e-browser-mute.mjs` | `node scripts/e2e-browser-mute.mjs` | Isolated production browser chrome/IPC/native audio control; DOM by default, optional native backend |
 | `e2e-exec.mjs` | `node scripts/e2e-exec.mjs` | Standalone bundled sidecar/worker/WASM and concurrent read proxy calls using offline provider/Host fixtures |
 | `e2e-smoke.mjs` | `pnpm test:e2e` | Protocol-level E2E against host-core, plus an optional live model |
 | `e2e-plan.mjs` | `pnpm test:e2e:plan` | Plan state, checkpoint artifact, and approval transitions |

@@ -35,3 +35,9 @@ The public SDK bridge is `pi.browser.automation(input)`, gated by `browser.cdp`.
 Raw CDP keeps its existing whitelist. No cookie/storage/network-interception or
 cross-target access is added. Existing navigate/snapshot/click/fill/evaluate/
 screenshot/console/cdp calls remain supported.
+
+The toolbar speaker button mutes only the selected tab. It preserves the choice
+while navigating or switching conversations, and clears it when the tab closes
+or the app exits. Audio playback highlights the button; a crossed speaker and
+pressed state indicate mute. Failed changes show an inline status. This user
+control does not add an agent tool or public SDK method.

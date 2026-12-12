@@ -62,6 +62,7 @@ function protectFileRequests(wc: WebContents, allows: (url: string) => boolean):
  * holds that page instead of loading the URL again.
  */
 type PaneEntry = {
+  audioMuted?: boolean;
   pendingSessionId?: string;
   pendingLocation?: string;
   navigationSequence?: number;
@@ -241,6 +242,9 @@ export class BrowserPane {
     const url = wc.getURL();
     const bootstrap = url.startsWith(GUEST_BOOTSTRAP_PREFIX) || this.isSuspendedFile(entry, url);
     return {
+      audioMuted: entry.audioMuted === true,
+      audible: wc.isCurrentlyAudible(),
+      ...(entry.view.owner?.sessionId ? { sessionId: entry.view.owner.sessionId } : {}),
       agentConnected: entry.agentConnected === true,
       url: bootstrap ? "" : url,
       title: bootstrap ? "" : wc.getTitle(),
@@ -255,6 +259,16 @@ export class BrowserPane {
   assertNavigationReady(tabKey = this.activeKey): void {
     const failure = this.entries.get(tabKey)?.failedNavigation;
     if (failure) throw failure.error;
+  }
+
+  setAudioMuted(muted: boolean, tabKey = this.activeKey): boolean {
+    const entry = this.entries.get(tabKey);
+    const wc = entry?.view.webContents;
+    if (!entry || !wc || wc.isDestroyed()) return false;
+    wc.setAudioMuted(muted);
+    entry.audioMuted = muted;
+    this.publish(entry);
+    return true;
   }
 
   getWebContents(tabKey = this.activeKey) {
@@ -540,6 +554,7 @@ export class BrowserPane {
       return existing;
     }
     const entry = this.createEntry();
+    entry.audioMuted = existing?.audioMuted ?? false;
     if (key === this.activeKey) entry.view.owner = this.activeOwner;
     // A hidden page still needs a usable viewport for layout and screenshots.
     // This sizes only its own surface and never changes visibility or selection.
@@ -645,6 +660,8 @@ export class BrowserPane {
       reloadTimer: null,
     };
     void view.ready.then((wc) => {
+    if (view.destroyed || wc.isDestroyed()) return;
+    if (entry.audioMuted) wc.setAudioMuted(true);
     wc.setWindowOpenHandler(({ url }) => {
       const allowed = parseAllowedExternalUrl(url);
       if (allowed) void shell.openExternal(allowed);
@@ -708,6 +725,8 @@ export class BrowserPane {
     wc.on("did-navigate", push);
     wc.on("did-navigate-in-page", push);
     wc.on("page-title-updated", push);
+    wc.on("media-started-playing", push);
+    wc.on("media-paused", push);
     wc.on("page-favicon-updated", (_event, favicons) => {
       const raw =
         Array.isArray(favicons) && typeof favicons[0] === "string" ? favicons[0] : "";

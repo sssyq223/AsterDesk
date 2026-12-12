@@ -83,6 +83,10 @@ export type WorkspaceDiff = {
 export type BrowserAction = "back" | "forward" | "reload" | "stop";
 
 export type BrowserState = {
+  /** User-owned mute for this tab; optional for older hosts. */
+  audioMuted?: boolean;
+  audible?: boolean;
+  sessionId?: string;
   /** Active browser automation; legacy field name, not debugger connectivity or a control lock. */
   agentConnected?: boolean;
   url: string;

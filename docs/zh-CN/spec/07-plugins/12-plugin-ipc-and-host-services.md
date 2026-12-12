@@ -3,6 +3,22 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/07-plugins/12-plugin-ipc-and-host-services) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
+### User-owned browser tab audio (2026-12-12)
+
+The bundled browser toolbar can mute or unmute its selected live tab. The host
+publishes optional `audioMuted`, `audible`, and `sessionId` BrowserState fields;
+older hosts leave the button disabled. Mute is in-memory tab state, preserved
+across navigation, selection, and replacement of a crashed guest. Closing,
+evicting, disposing the session, disabling the plugin, or exiting clears it.
+
+`pi.browser.setAudioMuted` is a private chrome IPC operation, not an SDK or agent
+API. It requires `browser.cdp`, the loaded `pi.browser` identity, a main-frame
+sender from the currently visible browser view, an exact current session/tab,
+and a boolean mute value. Sender identity comes from Electron, never payloads.
+Detached panels, hidden views, child frames, background plugin calls and stale
+targets fail closed. Failure leaves audio unchanged and shows a localized status.
+The existing automation API and permission model remain unchanged.
+
 ## 1. 目标
 
 完成与插件相关的主机服务和 UI IPC，以便实现不依赖于临时约定。
