@@ -17373,6 +17373,16 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Stable compaction rows
 
+Provider rejection continuation: send a request that returns only a structured
+`PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
+At 420px and 1100px, require one error card, the original settled duration before
+and during compaction, and a live checkpoint inside its process below that
+duration. Manual admission must not restart the conversational clock. After
+completion, the checkpoint crosses the separate error card into the continuation
+process, appearing once and folding with that process when settled. The failed
+request retains its own duration. Automated coverage:
+`failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
+
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
