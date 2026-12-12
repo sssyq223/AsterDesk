@@ -17431,8 +17431,8 @@ an explicit isolated investigation, not an always-running product feature.
 Provider rejection continuation: send a request that returns only a structured
 `PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
 At 420px and 1100px, require one error card, the original settled duration before
-and during compaction, and a live checkpoint inside its process below that
-duration. Manual admission must not restart the conversational clock. After
+and during compaction, and a single manual elapsed indicator after the error
+card. Manual admission must not restart the conversational clock. After
 completion, the checkpoint crosses the separate error card into the continuation
 process, appearing once and folding with that process when settled. The failed
 request retains its own duration. Automated coverage:
@@ -17459,7 +17459,8 @@ transcript scroll jumps.
 
 Manual admission coverage uses the real palette/store command with only the host
 API deferred. At both widths, check immediate pending feedback before any event,
-a single real progress row replacing it, completed history remaining visible,
+one tail indicator retaining its DOM node and admission clock through runtime
+progress, completed history remaining visible,
 foreground waiting, no-event success, API failure, busy/duplicate rejection,
 session switching and a newer conversational turn while the old API is pending.
 Old start/end events and API replies must never settle or pause a newer request.
@@ -17468,6 +17469,14 @@ An API settlement missing its end event must stop its own running progress row.
 progress identity, queue pause and session-owned cleanup without real providers.
 It also admits a new user message before `agent_start` and supersedes an active
 manual row: the old API must not pause the new turn, and its row must stop.
+Start with historical progress folded, then repeat with the reader explicitly
+expanding it. Inject a manual compacting snapshot carrying an old turn ID and a
+start event anchored in the middle of history. Neither phase may change the
+disclosure choice, reveal folded progress, move the answer or insert a second
+live row. Completion before the idle snapshot must keep that choice and leave
+one completed receipt, including restored history with no terminal result.
+`manual-compaction-history.test.mjs` covers both terminal-metadata states;
+the Electron fixture covers both disclosure choices at 420px and 1100px.
 The real draft and submit hooks also submit `/compact` through command resolution:
 the accepted draft clears before the API returns, later typing survives completion,
 and busy rejection retains the slash draft without another host request.

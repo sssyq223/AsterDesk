@@ -54,7 +54,7 @@ console.log("[compaction-probe] launching isolated Electron");
 const child = spawn(requireDesktop("electron"), [join(dir, "main.cjs")], { env, windowsHide: true, stdio: "inherit" });
 // Hidden Electron windows can deliver rAF at about 1Hz. Budget the complete
 // scenario matrix while retaining the renderer's three-second per-frame guard.
-const timeout = setTimeout(() => child.kill(), 150_000);
+const timeout = setTimeout(() => child.kill(), 210_000);
 try {
   const code = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
   if (code !== 0) throw new Error(`Compaction presentation probe exited ${code}; artifacts: ${dir}`);

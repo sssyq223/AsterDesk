@@ -169,9 +169,10 @@ function TranscriptBody({
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
-  const manualCompactionSince = useAppStore((state) =>
-    sessionId ? state.manualCompactions[sessionId]?.requestedAt : undefined,
+  const manualCompaction = useAppStore((state) =>
+    sessionId ? state.manualCompactions[sessionId] : undefined,
   );
+  const manualCompactionSince = manualCompaction?.requestedAt;
   // Whether the runtime has published any status for this session yet. Until it
   // has, the store cannot tell "idle" apart from "not reported yet", so the
   // transcript's own streaming rows decide the layout instead.
@@ -198,13 +199,17 @@ function TranscriptBody({
   // Manual compaction uses the session busy flag but does not reopen the
   // settled conversational request or restart its elapsed clock.
   const runtimeSignal = !confirmedAbort &&
-    !(manualCompactionSince !== undefined && !runtimeTurnId) &&
+    manualCompaction === undefined &&
+    !(agentActivity?.phase === "compacting" && agentActivity.reason === "manual") &&
+    !(runtimeTurnId && runtimeTurnId === latestTurnResult?.turnId) &&
     (isRunning || agentActivity !== undefined || runtimeTurnId !== undefined);
-  runtimeTurnLatchRef.current = advanceTranscriptTurnLatch(runtimeTurnLatchRef.current, {
-    sessionId, requestId: request?.id, runtimeTurnId, runtimeSignal,
-    terminalTurnId: latestTurnResult?.turnId, confirmedAbort,
-  });
-  const transcriptRunning = resolveTranscriptRunning({
+  runtimeTurnLatchRef.current = manualCompaction
+    ? { sessionId, active: false }
+    : advanceTranscriptTurnLatch(runtimeTurnLatchRef.current, {
+      sessionId, requestId: request?.id, runtimeTurnId, runtimeSignal,
+      terminalTurnId: latestTurnResult?.turnId, confirmedAbort,
+    });
+  const transcriptRunning = manualCompaction === undefined && resolveTranscriptRunning({
     readingWindow,
     runtimeSignal,
     latched: runtimeTurnLatchRef.current.active,
@@ -229,6 +234,15 @@ function TranscriptBody({
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
+  // A manual operation owns one tail indicator, even when it adopts a pending
+  // background checkpoint whose durable presentation anchor is inside history.
+  // Keep those marks in the store for recovery; only defer their historical row.
+  const transcriptCompactions = useMemo(() => manualCompaction
+    ? compactions?.filter(mark => mark.phase === undefined ||
+      (manualCompaction.compactionId !== undefined
+        ? mark.id !== manualCompaction.compactionId
+        : mark.phase !== "running"))
+    : compactions, [compactions, manualCompaction]);
   const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
@@ -269,7 +283,7 @@ function TranscriptBody({
     sessionId,
     messages,
     historyPageHead,
-    compactions,
+    compactions: transcriptCompactions,
     hasMoreBefore,
     onLoadOlder,
     sessionLoading,
@@ -565,9 +579,9 @@ function TranscriptBody({
               ? <Fragment key="status:after-tail">{runtimeStatusRow}</Fragment> : null,
             ...afterRows,
           ]}
-          {!readingWindow && manualCompactionSince !== undefined &&
-              !compactions?.some(mark => mark.phase === "running") ? (
-            <div className="transcript-runtime-phase" data-manual-compaction-pending role="status">
+          {!readingWindow && manualCompactionSince !== undefined ? (
+            <div className="transcript-runtime-phase" data-manual-compaction-pending
+              data-compaction-id={manualCompaction?.compactionId} role="status">
               <RunActivityIndicator activity={{ phase: "compacting", since: manualCompactionSince, reason: "manual" }} />
             </div>
           ) : null}
