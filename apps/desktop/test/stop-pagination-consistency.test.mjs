@@ -80,11 +80,16 @@ test('the actual transcript latch releases stopped turns but accepts a different
 const { advanceTranscriptTurnLatch, resolveTranscriptRunning, transcriptHasLiveTurn } = await import(
   "../src/lib/transcript-live-turn.ts"
 );
-const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages','advanceTranscriptTurnLatch','sessionId',code+'return transcriptRunning;');
+const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages','advanceTranscriptTurnLatch','sessionId','manualCompactionSince',code+'return transcriptRunning;');
 const terminal={turnId:'old',status:'completed',errorCode:'TURN_ABORTED'};
 const latch=()=>({current:{sessionId:'s',active:true,turnId:'old'}});
 const decide=(...args)=>run(...args,resolveTranscriptRunning,transcriptHasLiveTurn,true,[],advanceTranscriptTurnLatch,'s');
 assert.equal(decide(terminal,'old',false,{phase:'waiting-model'},latch(),{id:'request'},false),false);
 assert.equal(decide(terminal,undefined,false,undefined,latch(),{id:'request'},false),false);
 assert.equal(decide(terminal,'new',true,{phase:'waiting-model'},latch(),{id:'next'},false),true);
+assert.equal(run(
+ {turnId:'old',status:'completed'},undefined,true,{phase:'compacting'},
+ {current:{sessionId:'s',active:false,turnId:'old'}},{id:'request'},false,
+ resolveTranscriptRunning,transcriptHasLiveTurn,true,[],advanceTranscriptTurnLatch,'s',1000,
+),false,'manual compaction must not reopen the settled conversational turn');
 });

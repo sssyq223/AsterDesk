@@ -1,5 +1,18 @@
 # 04. E2E Test Plan
 
+### E2E-mobile-terminal-process-parity (2026-12-12)
+
+Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
+`test/lan-remote-server.test.mjs` and `test/stop-pagination-consistency.test.mjs`.
+The isolated LAN user path serves the real mobile client over loopback with a
+temporary profile, pairs via HTTP and authenticates RACP-WS with its cookie.
+Its production-renderer parity checks require an empty structured terminal error
+to retain preceding progress in the process step count in both live and settled
+states. Recovery keeps only the final successful answer outside the process.
+The stopped-turn fixture supplies the manual-compaction input and checks that
+manual work cannot reopen a settled conversational clock. No real provider or
+user profile is used.
+
 ### E2E-plugin-http-binary-bodies (2026-12-11)
 
 Run the isolated Electron command below. In addition to credential assertions,
