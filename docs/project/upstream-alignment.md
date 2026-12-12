@@ -14,9 +14,14 @@ arguments stay in Main and are unavailable to agents, plugins and other windows.
 Validation uses fake operating-system boundaries and a dedicated temporary
 Electron profile; it never opens a real installed application.
 
-## Remaining independent candidates
+## Markdown exports
 
-- Markdown table, Mermaid SVG and selected-formula exports.
+Markdown tables now offer source copy, safe CSV downloads and an accessible
+reading preview. Mermaid diagrams export standalone SVG; copying selected
+KaTeX formulas produces TeX with the surrounding prose. Verification uses
+isolated Electron/Chromium fixtures, including clipboard and download boundaries.
+
+## Remaining independent candidates
 - Per-session opt-in priority service tier (`/fast`).
 - Basic full-duplex Live Voice calls, excluding work-session integration.
 - Browser tab mute and unmute.

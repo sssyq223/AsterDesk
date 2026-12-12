@@ -27,6 +27,9 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { lexer } from "marked";
 import { LargeTextPreview } from "./LargeTextPreview";
+import { MarkdownTable } from "./MarkdownTable";
+import { MermaidSvgActions } from "./MermaidSvgActions";
+import { markdownTableData } from "../lib/markdown-table";
 import { MAX_SYNC_MARKDOWN_CODE_UNITS, MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS } from "../lib/render-content-limits";
 import { useTranslation } from "react-i18next";
 import type { ThemedToken } from "shiki";
@@ -290,6 +293,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
     [reactId],
   );
   const rootRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const nearViewport = useNearViewport(rootRef);
   const renderedSourceRef = useRef("");
   const [svg, setSvg] = useState("");
@@ -354,6 +358,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
           <span>mermaid</span>
         </span>
         <div className="mermaid-block-actions">
+          {svg && !error && !loading ? <MermaidSvgActions svg={svg} previewRef={previewRef} /> : null}
           {svg && !error ? (
             <TooltipButton
               type="button"
@@ -396,15 +401,19 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
           <pre className="mermaid-source">
             <code>{code}</code>
           </pre>
-        ) : svg ? (
+        ) : null}
+        {svg ? (
           <div
+            ref={previewRef}
+            hidden={sourceVisible}
+            style={sourceVisible ? { display: "none" } : undefined}
             className={`mermaid-svg${loading ? " refreshing" : ""}`}
             role="img"
             aria-label={t("chat.mermaidDiagram")}
             // Mermaid strict mode output is sanitized again in renderMermaidSvg.
             dangerouslySetInnerHTML={{ __html: svg }}
           />
-        ) : (
+        ) : !sourceVisible ? (
           <div
             className="mermaid-loading"
             role="status"
@@ -414,7 +423,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
             <span aria-hidden />
             <span aria-hidden />
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -425,6 +434,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
 const MarkdownBlockContext = createContext({
   closedFence: false,
   renderDiagrams: true,
+  originalRaw: "",
 });
 
 const MarkdownBaseDirContext = createContext("");
@@ -771,15 +781,18 @@ function MarkdownImage({
 }
 
 function Table({
-  node: _node,
+  node,
   children,
   ...rest
-}: ComponentProps<"table"> & { node?: unknown }) {
-  return (
+}: ComponentProps<"table"> & { node?: Parameters<typeof markdownTableData>[0] }) {
+  const { originalRaw } = useContext(MarkdownBlockContext);
+  const data = useMemo(() => node ? markdownTableData(node, originalRaw) : null, [node, originalRaw]);
+  const table = (
     <div className="table-wrap">
       <table {...rest}>{children}</table>
     </div>
   );
+  return data ? <MarkdownTable {...data}>{table}</MarkdownTable> : table;
 }
 
 /** Inline audio player for audio URLs in markdown. */
@@ -1031,8 +1044,9 @@ const Block = memo(function MarkdownBlock({
     () => ({
       closedFence: isClosedFencedCodeBlock(raw),
       renderDiagrams,
+      originalRaw,
     }),
-    [raw, renderDiagrams],
+    [raw, renderDiagrams, originalRaw],
   );
   const remarkPlugins = useMemo(
     () => [

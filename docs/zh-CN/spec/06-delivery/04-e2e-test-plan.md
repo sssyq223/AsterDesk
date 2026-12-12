@@ -21,6 +21,22 @@ The stopped-turn fixture supplies the manual-compaction input and checks that
 manual work cannot reopen a settled conversational clock. No real provider or
 user profile is used.
 
+### E2E-Markdown-content-exports (2026-12-12)
+
+Run the table parser tests, `node scripts/e2e-markdown-table.mjs`,
+`node --test apps/desktop/test/mermaid-export-user-path.test.mjs` and
+`node scripts/e2e-copy-tex.mjs` after building workspace dependencies and Desktop.
+Use isolated Electron profiles and offline synthetic content. Table acceptance
+covers exact per-table Markdown/CSV bytes, streaming preview updates, focus and
+Escape, native-view blocking, narrow light/dark scrolling and failure feedback.
+SVG acceptance copies and downloads the same standalone file, checks CSS variable
+materialization and preview immutability, and covers theme/source refresh, source
+view, invalid/pending fences and external-boundary failures. Formula acceptance
+uses the production Markdown and copy hook with real Chromium selections: mixed
+prose, partial formulas, backwards selection, display math, lists, escaped dollars,
+tables, native non-math copy and synchronous clone cleanup. No real provider or
+user instance is used.
+
 ### E2E-LAN-installed-recovery (2026-12-07)
 
 - Use the real LAN server with an isolated temporary credential store, a fake
