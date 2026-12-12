@@ -328,6 +328,15 @@ export class BrowserHost {
     return this.pane.getState(sessionId === undefined ? undefined : this.requireAgentTab(sessionId));
   }
 
+  setChromeAudioMuted(input?: Record<string, unknown>): { ok: boolean } {
+    const { sessionId, tabId, muted } = input ?? {};
+    if (!this.chrome?.visible || this.chrome.pluginId !== BROWSER_PLUGIN_ID ||
+      this.chrome.viewId !== BROWSER_VIEW_ID || typeof muted !== "boolean" ||
+      typeof sessionId !== "string" || typeof tabId !== "string" ||
+      sessionId !== this.chromeSessionId || tabId !== this.chromeTabId) return { ok: false };
+    return { ok: this.pane.setAudioMuted(muted, tabId) };
+  }
+
   async getHistory() {
     const entries = await this.pane.history.list();
     // Icons have to be inlined here: the browser chrome is a plugin view under

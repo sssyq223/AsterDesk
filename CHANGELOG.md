@@ -9,6 +9,9 @@
 - Search and open installed local applications from the global launcher, with
   pins, recent successful launches and the existing plugin search shortcuts.
 
+- Add a per-tab mute control to the bundled browser, retaining audio choices
+  across navigation and tab switches with isolated chrome authorization.
+
 - Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
   callers and credential isolation with bounded binary allocation.
 

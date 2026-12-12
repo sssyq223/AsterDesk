@@ -162,6 +162,9 @@
       .sites-heading h2 { margin: 0; font-size: 13px; color: var(--fg); }
       .history-action { color: var(--muted); padding: 5px 8px; border-radius: 5px; }
       .history-action:hover { background: var(--border); }
+      #mute[aria-pressed="true"] .mute-on, #mute:not([aria-pressed="true"]) .mute-off { display: none; }
+      #mute[data-audible="true"] { background: var(--border); color: var(--accent); }
+      #audio-status { max-width: 160px; font-size: 11px; }
       #sites-hint, #history-status { font-size: 12px; color: var(--muted); }
       .sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; margin-top: 16px; }
       .site { position: relative; min-width: 0; border-radius: 10px; }
@@ -195,6 +198,10 @@
           <span class="site-icon" id="site-icon" hidden aria-hidden="true"><img id="favicon" alt="" referrerpolicy="no-referrer" /></span>
           <input id="url" spellcheck="false" autocapitalize="off" autocorrect="off" />
         </form>
+        <button type="button" class="icon-btn" id="mute" disabled aria-pressed="false" title="Mute tab" aria-label="Mute tab">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="mute-on" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="mute-off" d="M16 9l5 6M21 9l-5 6"/></svg>
+        </button>
+        <span id="audio-status" role="status" hidden></span>
         <button type="button" class="icon-btn" id="external" disabled title="Open externally" aria-label="Open externally">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M19 5l-9 9"/><path d="M5 9v10h10"/></svg>
         </button>
@@ -215,6 +222,8 @@
       const back = document.getElementById("back");
       const forward = document.getElementById("forward");
       const reload = document.getElementById("reload");
+      const mute = document.getElementById("mute");
+      const audioStatus = document.getElementById("audio-status");
       const external = document.getElementById("external");
       const form = document.getElementById("form");
       const input = document.getElementById("url");
@@ -236,6 +245,7 @@
       let addressEdited = false;
       let inputFocused = false;
       let started = false;
+      let muted = false;
       let locale = "en";
 
       const copy = {
@@ -244,7 +254,7 @@
           forward: "Forward",
           reload: "Reload",
           stop: "Stop",
-          external: "Open externally",
+          external: "Open externally", mute: "Mute tab", unmute: "Unmute tab", muteError: "Could not change tab audio",
           placeholder: "Search or enter a URL",
           emptyTitle: "No page open",
           emptyBody: "Enter an address, or preview an HTML file from the conversation.",
@@ -258,7 +268,7 @@
           forward: "前进",
           reload: "重新加载",
           stop: "停止",
-          external: "在外部打开",
+          external: "在外部打开", mute: "静音此标签页", unmute: "取消静音", muteError: "无法更改标签页音频",
           placeholder: "搜索或输入网址",
           emptyTitle: "尚未打开页面",
           emptyBody: "输入地址，或从对话预览 HTML 文件。",
@@ -271,7 +281,9 @@
 
       const t = (key) => copy[locale]?.[key] ?? copy.en[key] ?? key;
 
+      const applyMuteCopy = () => { mute.title = muted ? t("unmute") : t("mute"); mute.setAttribute("aria-label", mute.title); };
       const applyCopy = () => {
+        applyMuteCopy();
         back.title = t("back");
         back.setAttribute("aria-label", t("back"));
         forward.title = t("forward");
@@ -366,6 +378,7 @@
       const paint = (state) => {
         const wasStarted = started;
         currentState = state;
+        audioStatus.hidden = true;
         started = Boolean(state?.url && state.url !== "about:blank");
         if (!started && wasStarted) void updateHistory();
         empty.hidden = started;
@@ -373,6 +386,11 @@
         forward.disabled = !state?.canGoForward;
         reload.disabled = !started;
         external.disabled = !state?.url;
+        muted = state?.audioMuted === true;
+        mute.disabled = !state?.sessionId || !state?.tabId || typeof state.audioMuted !== "boolean";
+        mute.setAttribute("aria-pressed", String(muted));
+        mute.setAttribute("data-audible", String(state?.audible === true));
+        applyMuteCopy();
         reload.title = state?.isLoading ? t("stop") : t("reload");
         reload.setAttribute("aria-label", reload.title);
         if (!inputFocused || !addressEdited) input.value = started ? state.url : "";
@@ -434,6 +452,23 @@
       forward.addEventListener("click", () => void bridge.invoke("browser.action", { action: "forward" }));
       reload.addEventListener("click", () => {
         void bridge.invoke("browser.action", { action: reload.title === t("stop") ? "stop" : "reload" });
+      });
+      mute.addEventListener("click", async () => {
+        const state = currentState;
+        const { sessionId, tabId } = state ?? {};
+        mute.disabled = true;
+        audioStatus.hidden = true;
+        try {
+          const result = await bridge.invoke("pi.browser.setAudioMuted", { muted: !muted, sessionId, tabId });
+          if (!result?.ok) throw new Error("Tab audio was not changed");
+        } catch {
+          if (currentState === state) {
+            audioStatus.textContent = t("muteError");
+            audioStatus.hidden = false;
+          }
+        } finally {
+          mute.disabled = !currentState?.sessionId || !currentState?.tabId || typeof currentState.audioMuted !== "boolean";
+        }
       });
       external.addEventListener("click", () => void bridge.invoke("browser.openExternal"));
       input.addEventListener("input", () => { addressEdited = true; });

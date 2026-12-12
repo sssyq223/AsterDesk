@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import ts from 'typescript';
+import { createBrowserMuteControl } from '../electron/main/browser-mute-control.ts';
 
 function parse(path) {
   return ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
@@ -34,7 +35,7 @@ test('every browser handler forwards trusted async tool context through producti
   }`) + ';return Bridge;')((code, message) => Object.assign(new Error(message), { code }));
   const calls = [];
   const browserHost = new Proxy({}, { get: (_, method) => (...args) => { calls.push({ method, args }); return Promise.resolve({}); } });
-  const wiring = new Function('browserHost', compile(`const result = ${browserObject(parse('electron/main/services/plugin-services.ts'))};`) + ';return result;')(browserHost);
+  const wiring = new Function('browserHost', 'createBrowserMuteControl', 'pluginViews', compile(`const result = ${browserObject(parse('electron/main/services/plugin-services.ts'))};`) + ';return result;')(browserHost, createBrowserMuteControl, { isVisibleViewSender: () => false });
   const context = new AsyncLocalStorage();
   const bridge = new Bridge();
   bridge.inFlightTool = () => context.getStore();

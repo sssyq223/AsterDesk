@@ -169,6 +169,14 @@ export class PluginViewHost {
     return null;
   }
 
+  isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string): boolean {
+    const entry = this.visibleKey ? this.views.get(this.visibleKey) : undefined;
+    const wc = entry?.view.webContents;
+    return this.visibleKey === pluginViewKey(pluginId, viewId) &&
+      Boolean(this.window && !this.window.isDestroyed() && entry?.view.visible &&
+        wc && !wc.isDestroyed() && wc.id === senderId);
+  }
+
   /**
    * Create the view if needed and mark it as the most recently used. Nothing is
    * attached here: the renderer follows with `setBounds` / `setVisible` once it

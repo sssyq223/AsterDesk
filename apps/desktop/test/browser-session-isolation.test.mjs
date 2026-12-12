@@ -47,6 +47,8 @@ function fixture(modules = {}) {
     getURL() { return this.url; }
     getTitle() { return this.url; }
     isLoading() { return false; }
+    setAudioMuted(value) { this.muted = value; }
+    isCurrentlyAudible() { return this.audible === true; }
     async loadURL(url) { this.url = url; this.loads++; this.emit('did-navigate', {}, url); }
     close() { this.destroyed = true; this.emit('destroyed'); }
     stop() {}
@@ -974,4 +976,57 @@ test('moving a session revokes its current browser guest and stale file authoriz
   assert.equal(f.pane.getWebContents(), null, 'old authorization cannot recreate a guest');
   await assert.rejects(f.host.navigate({ url: oldPage }, undefined, false), /invalid/i);
   assert.equal((await f.host.navigate({ url: fileHref(movedRoot) }, undefined, false)).url, fileHref(movedRoot));
+});
+
+
+test('visible chrome mute is tab scoped and stale owners are refused', async () => {
+  const f = fixture();
+  const a = await agentPage(f, 'A', local);
+  const chrome = { pluginId: 'pi.browser', viewId: 'browser', visible: true,
+    bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const mute = (sessionId, url, muted) => f.host.setChromeAudioMuted({ sessionId, tabId: tab(sessionId, url), muted });
+  f.host.setChromeSurface(chrome);
+  assert.deepEqual(mute('A', local, true), { ok: true });
+  assert.equal(a.muted, true);
+  assert.equal(f.pane.getState().audioMuted, true);
+  const b = await agentPage(f, 'B', linux);
+  assert.equal(f.pane.getState().audioMuted, false);
+  assert.deepEqual(mute('A', local, false), { ok: false });
+  assert.equal(a.muted, true);
+  assert.notEqual(b.muted, true);
+  f.host.setChromeSession('A', tab('A', local));
+  assert.equal(f.pane.getState().audioMuted, true);
+  a.audible = true;
+  a.emit('media-started-playing');
+  assert.equal(f.states.at(-1).audible, true);
+  f.host.setChromeSurface(null);
+  assert.deepEqual(mute('A', local, false), { ok: false });
+  f.host.setChromeSurface(chrome);
+  assert.deepEqual(mute('A', local, 'false'), { ok: false });
+  assert.deepEqual(mute('A', local, false), { ok: true });
+  assert.equal(a.muted, false);
+  f.pane.dispose();
+});
+
+test('mute survives guest replacement but tab and session disposal clear it', async () => {
+  const f = fixture();
+  const a = await agentPage(f, 'A', local);
+  const key = tab('A', local);
+  f.pane.setAudioMuted(true, key);
+  a.close();
+  await f.host.navigate({ url: local }, undefined, false);
+  const replacement = f.pane.getWebContents();
+  assert.notEqual(replacement, a);
+  assert.equal(replacement.muted, true);
+  assert.equal(f.pane.getState().audioMuted, true);
+  f.host.disposeTab(key);
+  f.host.setChromeSession('A', key);
+  await f.host.navigate({ url: local }, undefined, false);
+  assert.equal(f.pane.getState().audioMuted, false);
+  f.pane.setAudioMuted(true, key);
+  f.host.disposeSession('A');
+  f.host.setChromeSession('A', key);
+  await f.host.navigate({ url: local }, undefined, false);
+  assert.equal(f.pane.getState().audioMuted, false);
+  f.pane.dispose();
 });

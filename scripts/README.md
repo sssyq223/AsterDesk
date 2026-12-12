@@ -49,6 +49,7 @@ they cover are specified in
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `e2e-browser-mute.mjs` | `node scripts/e2e-browser-mute.mjs` | Isolated production browser chrome/IPC/native audio control; DOM by default, optional native backend |
 | `e2e-markdown-table.mjs` | `node scripts/e2e-markdown-table.mjs` | Isolated Electron table copy, CSV download, streaming preview, focus, narrow layout and failure handling |
 | `e2e-copy-tex.mjs` | `node scripts/e2e-copy-tex.mjs` | Real Chromium selections over production Markdown and the formula-copy hook; no live model |
 | `e2e-exec.mjs` | `node scripts/e2e-exec.mjs` | Standalone bundled sidecar/worker/WASM and concurrent read proxy calls using offline provider/Host fixtures |
