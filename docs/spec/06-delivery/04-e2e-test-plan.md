@@ -9805,7 +9805,7 @@ on the required platform, retain its status and identify validation still needed
 | Post-MVP | E2E-022A, E2E-022B, E2E-022C, E2E-024I, E2E-024J, E2E-024K, E2E-024L, E2E-024M (plugin roadmap R2/R3/R6) |
 | Post-baseline local automation | E2E-220 |
 | Post-MVP remote control | E2E-221, E2E-222, E2E-223, E2E-224, E2E-225, E2E-226, E2E-227, E2E-228, E2E-229, E2E-230, E2E-231, E2E-232 |
-| Trusted extensions (R7 v1) | E2E-241, E2E-242, E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding, E2E-243, E2E-244, E2E-245, E2E-PLUGIN-imported-pi-package-skills, E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency, E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list |
+| Trusted extensions (R7 v1) | E2E-241, E2E-242, E2E-HOOKS-context-every-request, E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding, E2E-243, E2E-244, E2E-245, E2E-PLUGIN-imported-pi-package-skills, E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency, E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list |
 | M6+ (Project delete) | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | M6+ (Two-click delete) | E2E-SESSION-two-click-delete-arms-first |
 | C — Conversation & stream (model fallback) | E2E-SUBAGENT-ordered-model-fallback-preserves-work |
@@ -14325,6 +14325,19 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: Security, Quality
 - **Milestone**: Post-MVP (R7 v1)
 - **Status**: Partially automated (`pnpm test:e2e:trusted-extensions`); the headless journey covers plugin discovery/projection, project scope, load state, and diagnostics, while native picker import and explicit enablement remain renderer/platform validation.
+
+#### E2E-HOOKS-context-every-request: Context replacements are request-local
+
+- **Preconditions**: A trusted extension marks each `context` result with a sequence number.
+- **Steps**: Send two prompts in one session. The local provider requests a tool on
+  the first call. Edit the first user message in place on that call and return
+  only the latest message plus the marker for the second prompt.
+- **Expected**: Each of the three requests has exactly its own marker. The tool
+  follow-up sees the original prompt and paired tool result. The second prompt
+  omits prior messages. Transcript events retain the assistant and tool records
+  without the temporary edits or markers.
+- **Specs linked**: `07-plugins/16-trusted-extensions.md` §6.
+- **Status**: Automated runtime integration (`packages/agent-runtime/src/extensions/context-event.test.ts`).
 
 #### E2E-PLUGIN-imported-pi-package-wrapper: Imported package module types preserve plugin initialization
 
