@@ -21,10 +21,22 @@ reading preview. Mermaid diagrams export standalone SVG; copying selected
 KaTeX formulas produces TeX with the surrounding prose. Verification uses
 isolated Electron/Chromium fixtures, including clipboard and download boundaries.
 
+## Browser tab audio
+
+The first-party browser toolbar mutes only its visible owned tab. Mute survives
+navigation and conversation switches and clears on tab/session disposal. Both
+DOM and native Electron guest backends passed isolated audio/state/security
+acceptance. Public SDK and agent automation remain unchanged.
+
+## OpenAI Fast mode
+
+Model settings grant explicit permission before `/fast` can opt a session into
+the priority tier. Composer marks active Fast mode and notices explain higher
+price or plan consumption. Drafts, fork/restart, backed-up v28 migration and
+offline wire payloads are covered; no live provider speed or billing is claimed.
+
 ## Remaining independent candidates
-- Per-session opt-in priority service tier (`/fast`).
 - Basic full-duplex Live Voice calls, excluding work-session integration.
-- Browser tab mute and unmute.
 - User-provided startup video.
 
 Experimental cloud sync, foreground cache warming, voice work-session integration
