@@ -713,3 +713,8 @@
     display: none;
   }
 }
+
+.composer-fast-mode {
+  color: var(--ds-accent);
+  font-size: var(--text-2xs);
+}

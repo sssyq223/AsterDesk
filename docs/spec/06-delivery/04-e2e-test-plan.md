@@ -17639,3 +17639,19 @@ and busy rejection retains the slash draft without another host request.
   IPC boundary and renderer search/history tests. Native application discovery
   is covered by injected Windows/macOS/Linux fixtures; this does not claim live
   cross-platform installed-application acceptance.
+
+#### E2E-OPENAI-fast-mode
+
+- **Preconditions**: Offline isolated Electron profile, host-core built from the
+  same candidate. No model endpoint, production profile or running app.
+- **Steps**: Open model advanced controls, verify default-off and `/fast` refusal,
+  enable/save permission, toggle `/fast`, inspect Composer and price notice,
+  restart Host/reload, disable, create a task from a Fast draft, change wire.
+- **Expected**: Persisted booleans, accessible Fast mark only while both gates
+  hold, explicit cost/usage notice, restart retention, inert unsupported wires.
+- **Coverage**: `node scripts/e2e-fast-mode.mjs`: 10 checks using production
+  settings/Composer, real preload/IPC/Host/SQLite and fixture bootstrap routing.
+  Command/launch tests cover production builtin and launch wiring. Runtime tests
+  capture offline payloads/reuse; Host tests cover upgrade/backup/fork/RPC errors.
+- **Specs**: provider/model §21, storage v28 amendment, ADR `openai-fast-mode`.
+  Real provider speed and billing are not claimed.

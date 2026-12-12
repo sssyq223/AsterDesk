@@ -646,3 +646,14 @@ OpenAI Responses 适配器必须把 `response.completed`（以及
 - 自动发现每个供应商门户的付费计划
 - 不支持 pi-ai 的专有非 HTTP SDK
 - 云同步的提供商配置文件
+
+## 21. OpenAI Fast 模式
+
+设置 → 模型 → 高级提供 `ModelBinding.fastModeAllowed`，支持 Responses、Codex
+Responses 和兼容中转。缺省或 false 关闭，提示说明更高 token 单价、订阅消耗与
+中转计费不确定性。`/fast` 单独切换会话开关，不支持的接口、未授权模型和远程
+会话拒绝切换。草稿传入首个会话，分叉继承；计划任务和子代理默认关闭。
+两个条件同时满足才显示 Composer Fast 标记。运行中配置沿现有回合边界排队，
+待审批阻止更改。启动时复查两个条件，旧开关在失去授权时无效。只有主会话流
+发送 `service_tier: "priority"`；复用运行时更新下一次请求，扩展模型切换清除
+启动授权。压缩和一次性请求保持默认档位。

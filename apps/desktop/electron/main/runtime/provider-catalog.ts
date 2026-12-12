@@ -51,6 +51,7 @@ export type RuntimeProvider = {
 };
 
 export type RuntimeSession = {
+  fastMode?: boolean;
   providerId?: string;
   modelId?: string;
   thinkingLevel?: SessionThinkingLevel;

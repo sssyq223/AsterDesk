@@ -276,6 +276,14 @@ export const tr = {
     watchdogStalled: "\"{{name}}\" {{elapsed}} süredir ilerlemiyor; takılmış olabilir.",
   },
   chat: {
+    fastModeToggle: "Fast modunu değiştir",
+    fastModeBadge: "Fast",
+    fastModeOn: "Bu oturumda Fast modu açık. Yanıtlar daha hızlı gelir ve planınızın kullanım sınırından daha fazla harcar.",
+    fastModeOnUsage: "Bu oturumda Fast modu açık. Bu model, öncelikli katmanın daha yüksek token fiyatıyla ücretlendirilir.",
+    fastModeOff: "Bu oturumda Fast modu kapalı.",
+    fastModeUnsupported: "Fast modu, OpenAI Responses API'sindeki bir model veya ChatGPT aboneliği gerektirir.",
+    fastModeNotAllowed: "Bu model için Fast modu yapılandırılmadı. Ayarlar → Modeller → Gelişmiş bölümünden açın.",
+    fastModeRemote: "Uzak oturumlar ana makinenin model yapılandırmasını kullanır, bu yüzden Fast modu kullanılamaz.",
     worktree: {
       nonProject: "Proje dışı",
       editing: "Düzenleniyor",
@@ -895,6 +903,10 @@ export const tr = {
     dismiss: "Kapat",
   },
   settings: {
+    fastModeAllowed: "Fast modu",
+    fastModeAllowedSubscriptionHint: "/fast komutunun bu model için OpenAI öncelikli katmanını istemesine izin verir. Yanıtlar daha hızlı gelir ve ChatGPT planınızın kullanım sınırından daha fazla harcar.",
+    fastModeAllowedUsageHint: "/fast komutunun bu model için OpenAI öncelikli katmanını (service_tier) istemesine izin verir. OpenAI bunu daha yüksek token fiyatıyla ücretlendirir; bir aktarıcı alanı yok sayabilir veya farklı ücretlendirebilir.",
+    fastModeAllowedUnsupported: "Fast modu, OpenAI Responses API'si veya ChatGPT aboneliği gerektirir.",
     notifications: "Bildirimler",
     notificationSound: "Bildirim sesi",
     notificationSoundDesc: "Özel ses, sistem bildirim seslerinden bağımsız çalınır. Sistem ve uygulama ses düzeyi geçerlidir.",

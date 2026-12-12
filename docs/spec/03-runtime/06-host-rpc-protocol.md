@@ -1367,3 +1367,13 @@ Tool outcomes (`TOOL_DENIED`, `TOOL_TIMEOUT`, `PATH_OUTSIDE_WORKSPACE`,
     produce the documented durable statuses and events
 13. Bash validates the pinned shell ID/dialect, streams stdout/stderr, enforces
     the 60s default/bounded override, and shuts down the complete process tree
+
+### Fast mode additive fields
+
+`session.create` accepts optional boolean `fastMode`, default false.
+`session.configure` accepts it for the next turn; omitted/null preserves it,
+other types return `INVALID_PARAMS`. List/get/search summaries expose it and
+forks copy it. Configuration changes remain blocked by running turns and
+pending/queued/running Plan/Goal work; same-value requests remain idempotent.
+New workers and scheduled sessions do not inherit Fast. This is additive to
+protocol v11; storage migration is v27 → v28 with a pre-upgrade backup.

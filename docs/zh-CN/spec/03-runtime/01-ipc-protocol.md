@@ -1834,3 +1834,9 @@ returns `{ ok: true }` and forwards to host `providers.reorder`. The sandboxed
 preload permits this channel through the shared IPC registry. Invalid placement
 or missing providers returns `INVALID_PARAMS`; configuration and defaults are
 unchanged. See [provider configuration](12-provider-config-schema.md).
+
+### Fast 会话配置
+
+会话 create/configure IPC 接受可选布尔 `fastMode`，摘要可包含该值。旧 Host
+缺省并保持关闭。Main 启动时结合开关与 `ModelBinding.fastModeAllowed`。
+新增字段保持 protocol v11，Rust 存储升级 v28。拒绝用本地命令更改远程会话。

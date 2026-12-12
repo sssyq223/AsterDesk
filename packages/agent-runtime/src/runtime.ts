@@ -1,3 +1,4 @@
+import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
 import { restoredContextEntries } from "./session-context.js";
@@ -1080,6 +1081,8 @@ export type AgentRuntimeOptions = {
   turnId?: string;
   provider: RuntimeProviderConfig;
   thinkingLevel: SessionThinkingLevel;
+  /** Resolved model permission and session switch for main turns only. */
+  fastMode?: boolean;
   systemPrompt?: string;
   /** Session-bound workspace root used for path-scoped instruction requests. */
   projectPath?: string;
@@ -1697,6 +1700,7 @@ export class DesktopAgentRuntime {
   private readonly behaviorMode: AgentBehaviorMode;
   private provider: RuntimeProviderConfig;
   private thinkingLevel: SessionThinkingLevel;
+  private fastMode = false;
   private host: RuntimeHost;
   private onEvent: (envelope: AgentEventEnvelope) => void;
   private streamSink: StreamCoalescer;
@@ -2057,6 +2061,7 @@ export class DesktopAgentRuntime {
     this.planningState = proposalKindForMode(this.mode) ? "planning" : "inactive";
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
+    this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
       for (const wait of this.instructionWaits) wait.abort();
@@ -2229,7 +2234,7 @@ export class DesktopAgentRuntime {
           ),
         );
         const hookedOptions = this.instructionReview.guardRequest(
-          context, this.withExtensionProviderHooks(requestOptions, m), undefined, projectInstructionsPrompt(this.projectInstructions),
+          context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m), m.api, this.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
         );
         try {
           this.lastCompactionRequest = captureCompactionRequest(
@@ -2653,6 +2658,12 @@ export class DesktopAgentRuntime {
     this.emit({ type: "planning_state", state, ...details });
   }
 
+  /** Apply the resolved next-turn priority switch on a reused runtime. */
+  setFastMode(enabled: boolean): void {
+    if (this.disposed) throw new Error("runtime disposed");
+    this.fastMode = enabled;
+  }
+
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
     if (this.taskProgressEnabled !== (config.taskProgressEnabled === true)) return false;
@@ -2791,6 +2802,8 @@ export class DesktopAgentRuntime {
   }
 
   private applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
+    // The launch model opt-in does not authorize an extension model.
+    this.fastMode = false;
     const provider = this.extensionProviderFor(agent, model);
     const identityChanged = this.provider.id !== provider.id || this.provider.modelId !== provider.modelId ||
       Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) !== Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW);

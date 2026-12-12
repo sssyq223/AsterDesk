@@ -6,6 +6,9 @@
   reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
   as TeX while preserving surrounding text.
 
+- Add opt-in OpenAI Fast mode: allow it per model, toggle `/fast` per session,
+  and show the active priority tier in Composer with pricing/usage guidance.
+
 - Search and open installed local applications from the global launcher, with
   pins, recent successful launches and the existing plugin search shortcuts.
 

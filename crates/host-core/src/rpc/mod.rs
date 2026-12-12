@@ -550,9 +550,20 @@ fn plugin_session_rpc_err(error: impl ToString) -> JsonRpcError {
 }
 
 /// Parse the optional session thinking selector at the RPC boundary.  A
-/// missing/null value keeps the backwards-compatible default; present values
-/// must be strings from the host's allowlist rather than being silently
-/// coerced to `off`.
+/// Missing/null keeps the existing switch; malformed values never enable it.
+fn fast_mode_param(params: &Value) -> Result<Option<bool>, JsonRpcError> {
+    match params.get("fastMode") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(rpc_err(
+            1002,
+            "fastMode must be a boolean",
+            "INVALID_PARAMS",
+        )),
+    }
+}
+
+/// Present thinking levels must be strings from the host allowlist.
 fn thinking_level_param(params: &Value) -> Result<Option<String>, JsonRpcError> {
     let Some(value) = params.get("thinkingLevel") else {
         return Ok(None);
@@ -2271,6 +2282,7 @@ async fn handle_request(
             Ok(json!({"registered": true}))
         }
         "session.create" => {
+            let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
             let st = state.lock().await;
@@ -2308,6 +2320,7 @@ async fn handle_request(
                         .map(str::to_string),
                     thinking_level,
                     permission_mode,
+                    fast_mode,
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -2532,7 +2545,7 @@ async fn handle_request(
             let thinking_level = thinking_level_param(&params)?;
             let requested_permission_mode = params.get("permissionMode").and_then(|v| v.as_str());
             let mut st = state.lock().await;
-            let session = sessions::configure_session_with_thinking(
+            let session = sessions::configure_session_with_fast_mode(
                 &st.db,
                 id,
                 mode,
@@ -2540,6 +2553,7 @@ async fn handle_request(
                 params.get("modelId").and_then(|v| v.as_str()),
                 thinking_level.as_deref(),
                 requested_permission_mode,
+                fast_mode_param(&params)?,
             )
             .map_err(|e| {
                 let message = e.to_string();
@@ -6058,6 +6072,9 @@ mod assistant_restart_tests;
 
 #[cfg(test)]
 mod scratch_cleanup_tests;
+
+#[cfg(test)]
+mod fast_mode_tests;
 
 #[cfg(test)]
 mod tests {

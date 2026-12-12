@@ -172,6 +172,14 @@ requires_openai_auth = true
 });
 
 describe("parsePiModelConfig", () => {
+  it("imports explicit Fast permission without enabling it on other models", () => {
+    const drafts = parsePiModelConfig({ providers: { relay: {
+      baseUrl: "https://example.test/v1", api: "openai-responses",
+      models: [{ id: "allowed", fastModeAllowed: true }, { id: "legacy" }, { id: "malformed", fastModeAllowed: "true" }],
+    } } });
+    const input = providerCreateInputFromDraft(drafts[0]);
+    expect(input.models?.map(model => model.fastModeAllowed)).toEqual([true, undefined, undefined]);
+  });
   it("reads ~/.pi/agent/models.json providers, env: keys, and limits", () => {
     const drafts = parsePiModelConfig(
       {

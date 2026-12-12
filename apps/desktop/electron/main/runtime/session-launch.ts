@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import {
   ErrorCodes as SharedErrorCodes,
+  fastModeSupportedOn,
   isActiveInProject,
   isCommandShellCatalog,
   normalizeMode,
@@ -670,6 +671,8 @@ export function createSessionLaunchRuntime({
         behaviorMode: settings.behaviorMode === "fast" ? "fast" : "safe",
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
+        fastMode: session.fastMode === true && bindingForModel(provider, modelId)?.fastModeAllowed === true
+          && fastModeSupportedOn(vendorBinding?.apiStyle ?? provider.apiStyle ?? providerConfig.modelConfig?.api),
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
         attachmentsDir: join(dataDir, "attachments"),

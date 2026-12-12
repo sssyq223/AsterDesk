@@ -2,7 +2,7 @@
 
 ## 1. Goal
 
-Define the five first-party command palette entries available without plugins.
+Define the six first-party command palette entries available without plugins.
 Plan and Goal also have short mode commands in the composer `/` menu; Agent
 remains a palette action without a slash alias.
 
@@ -16,13 +16,14 @@ builtin.<domain>.<action>
 
 ## 3. Core builtin catalog
 
-The builtin registry intentionally contains exactly these five commands. Plugin
+The builtin registry intentionally contains exactly these six commands. Plugin
 commands extend the searchable command list dynamically; app navigation,
 project management, settings, plugin management, and diagnostics are not
 builtin command contracts.
 
 | id | title | keywords | category | risk | behavior |
 |---|---|---|---|---|---|
+| `builtin.session.fast` | Toggle Fast mode | fast, priority, service tier | Session | explicit opt-in | toggle per-session priority tier only for an allowed Responses model |
 | `builtin.session.new` | New Task | new, chat, task | Session | low | reuse the latest empty session in the current group or create a durable empty session, then focus the composer |
 | `builtin.agent.compact` | Compact Conversation Context | compact, context, tokens | Session | low | create a model-context checkpoint for the idle active session |
 | `builtin.mode.agent` | Switch to Agent | mode, agent | Session | low | set the idle session mode to Agent |
@@ -31,7 +32,7 @@ builtin command contracts.
 
 ## 4. Visibility and execution rules
 
-- The five IDs are the complete first-party registry. Removed IDs are not
+- The six IDs are the complete first-party registry. Removed IDs are not
   palette results and are not renderer dispatch cases; plugin commands remain
   independently discoverable.
 - `New Task` uses the current project or temporary group. It selects the
@@ -64,7 +65,7 @@ type CommandExecutionResult =
 
 ## 6. Acceptance
 
-1. The builtin registry contains exactly five unique, prefixed IDs.
+1. The builtin registry contains exactly six unique, prefixed IDs.
 2. Palette search matches each title and keyword set.
 3. Mode switch commands update the idle session mode immediately; Plan, Goal,
    and Agent refer to the same pi Agent.
@@ -81,6 +82,7 @@ in the same registry that feeds palette search
 
 | alias | palette id |
 |---|---|
+| `/fast` | `builtin.session.fast` |
 | `/new` | `builtin.session.new` |
 | `/compact` | `builtin.agent.compact` |
 | `/plan` | `builtin.mode.plan` |
@@ -128,3 +130,11 @@ insertion, filtering, and send behavior described above.
 Only the first character of an empty draft is rewritten. A `、` anywhere else in
 the draft is ordinary punctuation and is never touched, and the alias has no
 effect on the `@` file menu.
+
+## 10. `/fast`
+
+`/fast` runs locally without a model prompt. It toggles only the current session
+or new-task draft after model-level opt-in; unsupported wires, missing permission
+and remote sessions show a localized refusal. Activation warns about higher
+price or plan consumption. Composer displays Fast while both gates hold. See
+provider/model §21 and ADR `openai-fast-mode` for scope and persistence.

@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v17)
+# 04. Data Storage (Schema v28)
 
 ## 0. Ownership decision
 
@@ -1618,3 +1618,17 @@ and bounded asynchronous scanning remain deferred performance work.
 Host-core owns updates through `providers.reorder`; missing metadata preserves
 creation order, new IDs follow saved IDs, and deleted IDs are ignored. This
 preference does not rewrite provider configuration or require a schema migration.
+
+## Fast mode storage amendment (schema v28)
+
+Rust storage schema is v28. The historical v17 heading and unused shared v16
+constant had drifted; both now follow Rust. v27 structured memory is unchanged.
+v27 → v28 creates a readable backup and transactionally adds
+`sessions.fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1))`.
+Existing sessions stay off. A partially upgraded schema with this column keeps
+its values. Restart preserves sessions/transcripts. Older apps refuse v28.
+
+`session.create` accepts optional boolean `fastMode` (default false).
+`session.configure` preserves it when omitted/null and rejects malformed values.
+List/get/search summaries expose it; forks copy it. Model opt-in uses existing
+provider `config_json`, requiring no provider-table migration.

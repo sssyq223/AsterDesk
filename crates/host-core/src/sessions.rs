@@ -113,6 +113,8 @@ pub struct SessionSummary {
     pub thinking_level: String,
     #[serde(default = "default_permission_mode")]
     pub permission_mode: String,
+    #[serde(default)]
+    pub fast_mode: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_ask_parent: Option<Value>,
     pub updated_at: String,
@@ -1534,7 +1536,7 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.side_ask_parent_json,
-            s.updated_at, s.created_at
+            s.updated_at, s.created_at, s.fast_mode
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
@@ -1554,6 +1556,7 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
             .and_then(|value| serde_json::from_str(&value).ok()),
         updated_at: ms_to_ts(row.get(10)?),
         created_at: ms_to_ts(row.get(11)?),
+        fast_mode: row.get("fast_mode")?,
     })
 }
 
@@ -1688,6 +1691,7 @@ pub struct SessionCreateOptions {
     pub project_path: Option<String>,
     pub thinking_level: Option<String>,
     pub permission_mode: Option<String>,
+    pub fast_mode: bool,
 }
 
 pub fn create_session_with_thinking(
@@ -1709,6 +1713,7 @@ pub fn create_session_with_thinking(
             project_path,
             thinking_level,
             permission_mode: None,
+            fast_mode: false,
         },
     )
 }
@@ -1730,6 +1735,7 @@ pub fn create_session_with_options(
         project_path,
         thinking_level,
         permission_mode,
+        fast_mode,
     } = options;
     let now = now_ms();
     let id = Uuid::new_v4().to_string();
@@ -1754,8 +1760,8 @@ pub fn create_session_with_options(
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                permission_mode, fast_mode, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9, ?9)",
         )?
         .execute(params![
             id,
@@ -1766,7 +1772,8 @@ pub fn create_session_with_options(
             mode,
             thinking_level,
             permission_mode,
-            now
+            now,
+            fast_mode
         ])?;
     Ok(SessionSummary {
         id,
@@ -1778,6 +1785,7 @@ pub fn create_session_with_options(
         mode,
         thinking_level,
         permission_mode,
+        fast_mode,
         side_ask_parent: None,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
@@ -3003,11 +3011,11 @@ pub fn fork_session_through_with_side_ask_options(
             .prepare_cached(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
-                    permission_mode, source, side_ask_parent_json, pinned, last_seq,
+                    permission_mode, fast_mode, source, side_ask_parent_json, pinned, last_seq,
                     created_at, updated_at
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
-                        permission_mode, NULL, ?3, 0, ?4, ?5, ?5
+                        permission_mode, fast_mode, NULL, ?3, 0, ?4, ?5, ?5
                  FROM sessions WHERE id = ?6",
             )?
             .execute(params![
@@ -3055,6 +3063,7 @@ pub fn fork_session_through_with_side_ask_options(
         thinking_level: source.thinking_level,
         permission_mode: source.permission_mode,
         side_ask_parent: side_ask_parent.cloned(),
+        fast_mode: source.fast_mode,
         updated_at: created_at.clone(),
         created_at,
     };
@@ -3097,6 +3106,29 @@ pub fn configure_session_with_thinking(
     thinking_level: Option<&str>,
     permission_mode: Option<&str>,
 ) -> Result<Option<SessionSummary>> {
+    configure_session_with_fast_mode(
+        db,
+        id,
+        mode,
+        provider_id,
+        model_id,
+        thinking_level,
+        permission_mode,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn configure_session_with_fast_mode(
+    db: &Database,
+    id: &str,
+    mode: &str,
+    provider_id: Option<&str>,
+    model_id: Option<&str>,
+    thinking_level: Option<&str>,
+    permission_mode: Option<&str>,
+    fast_mode: Option<bool>,
+) -> Result<Option<SessionSummary>> {
     if !(is_valid_mode(mode) || mode == "chat") {
         return Err(anyhow!("mode must be plan or agent"));
     }
@@ -3115,6 +3147,7 @@ pub fn configure_session_with_thinking(
         model_id,
         thinking_level,
         permission_mode,
+        fast_mode,
     )?;
     let changed = db
         .conn()
@@ -3123,7 +3156,7 @@ pub fn configure_session_with_thinking(
              SET mode = ?2, provider_id = COALESCE(?3, provider_id),
                  model_id = COALESCE(?4, model_id),
                  thinking_level = COALESCE(?5, thinking_level),
-                 permission_mode = COALESCE(?6, permission_mode), updated_at = ?7
+                 permission_mode = COALESCE(?6, permission_mode), fast_mode = COALESCE(?8, fast_mode), updated_at = ?7
              WHERE id = ?1",
         )?
         .execute(params![
@@ -3133,7 +3166,8 @@ pub fn configure_session_with_thinking(
             model_id,
             thinking_level,
             permission_mode,
-            now_ms()
+            now_ms(),
+            fast_mode
         ])?;
     if changed == 0 {
         return Ok(None);
@@ -5710,6 +5744,7 @@ mod tests {
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            fast_mode: false,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-02T00:00:00Z".into(),
         };
@@ -5761,6 +5796,7 @@ mod tests {
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            fast_mode: false,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -6730,6 +6766,7 @@ mod tests {
             thinking_level: "medium".into(),
             permission_mode: "inherit".into(),
             side_ask_parent: None,
+            fast_mode: false,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };

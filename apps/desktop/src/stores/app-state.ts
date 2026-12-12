@@ -108,6 +108,7 @@ export type RefreshSessionsOptions = {
 
 /** Toolbar selections retained on the unpersisted new-task draft. */
 export type DraftSessionConfiguration = {
+  fastMode?: boolean;
   mode: Mode;
   thinkingLevel: SessionThinkingLevel;
   providerId?: string;
@@ -246,6 +247,7 @@ export type AppState = {
   ) => void;
   closeSideAskPanel: () => void;
   configureActiveSession: (config: {
+    fastMode?: boolean;
     mode: Mode;
     providerId?: string;
     modelId?: string;

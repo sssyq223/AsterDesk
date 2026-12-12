@@ -595,7 +595,7 @@ export function createSessionSlice({
               title: loaded.title, messageCount: loaded.messageCount,
               projectPath: loaded.projectPath, modelId: loaded.modelId,
               providerId: loaded.providerId, mode: loaded.mode,
-              thinkingLevel: loaded.thinkingLevel, permissionMode: loaded.permissionMode,
+              thinkingLevel: loaded.thinkingLevel, permissionMode: loaded.permissionMode, fastMode: loaded.fastMode,
               supportsReasoning: loaded.supportsReasoning, supportsVision: loaded.supportsVision,
               supportedThinkingLevels: loaded.supportedThinkingLevels,
               updatedAt: loaded.updatedAt, createdAt: loaded.createdAt,
@@ -872,6 +872,7 @@ export function createSessionSlice({
             modelId: config.modelId ?? state.draftConfiguration?.modelId,
             permissionMode:
               config.permissionMode ?? state.draftConfiguration?.permissionMode,
+            fastMode: config.fastMode ?? state.draftConfiguration?.fastMode,
           },
         }));
         return;
@@ -906,6 +907,7 @@ export function createSessionSlice({
                 : state.pendingPermissions,
           }));
           const changesBeyondPermission =
+            (config.fastMode !== undefined && config.fastMode !== currentSession.fastMode) ||
             config.mode !== currentSession.mode ||
             (config.providerId !== undefined &&
               config.providerId !== currentSession.providerId) ||

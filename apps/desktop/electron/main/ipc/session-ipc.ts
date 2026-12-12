@@ -701,6 +701,7 @@ export function registerSessionIpc({
         providerId?: string;
         modelId?: string;
         thinkingLevel?: SessionThinkingLevel;
+        fastMode?: boolean;
         permissionMode?: "inherit" | "ask" | "accept-edits" | "auto";
       },
     ) => {

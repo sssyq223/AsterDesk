@@ -59,6 +59,7 @@ pub fn gate_session_configure(
     requested_model_id: Option<&str>,
     requested_thinking_level: Option<&str>,
     requested_permission_mode: Option<&str>,
+    requested_fast_mode: Option<bool>,
 ) -> Result<()> {
     expire_pending_approvals(db)?;
     let Some((
@@ -67,10 +68,11 @@ pub fn gate_session_configure(
         current_model_id,
         current_thinking_level,
         current_permission_mode,
+        current_fast_mode,
     )) = db
         .conn()
         .query_row(
-            "SELECT mode, provider_id, model_id, thinking_level, permission_mode
+            "SELECT mode, provider_id, model_id, thinking_level, permission_mode, fast_mode
              FROM sessions WHERE id = ?1",
             params![session_id],
             |row| {
@@ -80,6 +82,7 @@ pub fn gate_session_configure(
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
+                    row.get::<_, bool>(5)?,
                 ))
             },
         )
@@ -95,6 +98,7 @@ pub fn gate_session_configure(
         requested_model_id.is_some_and(|model| current_model_id.as_deref() != Some(model));
     let thinking_changes =
         requested_thinking_level.is_some_and(|level| level != current_thinking_level);
+    let fast_changes = requested_fast_mode.is_some_and(|enabled| enabled != current_fast_mode);
     let permission_changes =
         requested_permission_mode.is_some_and(|permission| permission != current_permission_mode);
     if !mode_changes
@@ -102,6 +106,7 @@ pub fn gate_session_configure(
         && !model_changes
         && !thinking_changes
         && !permission_changes
+        && !fast_changes
     {
         return Ok(());
     }
@@ -123,7 +128,9 @@ pub fn gate_session_configure(
     // so changing only that field is safe while a turn or approved execution is
     // active. Provider/model/thinking/mode still describe the running runtime
     // and must wait for its boundary.
-    if blocked && (mode_changes || provider_changes || model_changes || thinking_changes) {
+    if blocked
+        && (mode_changes || provider_changes || model_changes || thinking_changes || fast_changes)
+    {
         return Err(plan_error("PLAN_CONFIGURATION_BLOCKED"));
     }
     Ok(())

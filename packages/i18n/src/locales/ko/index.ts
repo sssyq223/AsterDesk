@@ -276,6 +276,14 @@ export const ko = {
     watchdogStalled: "「{{name}}」 작업이 {{elapsed}} 동안 진행이 없어 멈춘 것 같습니다.",
   },
   chat: {
+    fastModeToggle: "Fast 모드 전환",
+    fastModeBadge: "Fast",
+    fastModeOn: "이 세션에서 Fast 모드를 켰습니다. 응답이 더 빨라지고 구독 사용 한도를 더 많이 소모합니다.",
+    fastModeOnUsage: "이 세션에서 Fast 모드를 켰습니다. 이 모델은 우선 등급의 더 높은 토큰 단가로 청구됩니다.",
+    fastModeOff: "이 세션에서 Fast 모드를 껐습니다.",
+    fastModeUnsupported: "Fast 모드는 OpenAI Responses API 또는 ChatGPT 구독 모델에서만 사용할 수 있습니다.",
+    fastModeNotAllowed: "이 모델에는 Fast 모드가 설정되어 있지 않습니다. 설정 → 모델 → 고급에서 켜세요.",
+    fastModeRemote: "원격 세션은 호스트의 모델 구성을 사용하므로 Fast 모드를 사용할 수 없습니다.",
     worktree: {
       nonProject: "프로젝트 외부",
       editing: "편집 중",
@@ -895,6 +903,10 @@ export const ko = {
     dismiss: "닫기",
   },
   settings: {
+    fastModeAllowed: "Fast 모드",
+    fastModeAllowedSubscriptionHint: "/fast가 이 모델에 OpenAI 우선 등급을 요청하도록 허용합니다. 응답이 더 빨라지고 ChatGPT 구독 사용 한도를 더 많이 소모합니다.",
+    fastModeAllowedUsageHint: "/fast가 이 모델에 OpenAI 우선 등급(service_tier)을 요청하도록 허용합니다. OpenAI는 더 높은 토큰 단가로 청구하며, 중계 서비스는 이 필드를 무시하거나 다르게 청구할 수 있습니다.",
+    fastModeAllowedUnsupported: "Fast 모드는 OpenAI Responses API 또는 ChatGPT 구독이 필요합니다.",
     notifications: "알림",
     notificationSound: "알림 소리",
     notificationSoundDesc: "사용자 지정 오디오는 시스템 알림 소리와 별도로 재생됩니다. 시스템 및 앱 음량 설정은 그대로 적용됩니다.",

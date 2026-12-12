@@ -1,3 +1,5 @@
+import { useAppStore } from "../../../stores/app-store";
+import { sessionFastModeActive } from "../../../lib/fast-mode-command";
 import { useId } from "react";
 import { ThinkingSlider } from "../../../../../../packages/chat-ui/src/thinking-slider";
 import type { TFunction } from "i18next";
@@ -59,6 +61,10 @@ export function ComposerModelPicker({
     commitThinkingLevel,
     onMenuKeyDown,
   } = controller;
+  const fast = useAppStore(state => sessionFastModeActive(
+    state.providers.find(provider => provider.id === selectedProviderId), selectedModelId,
+    state.activeSessionId ? state.sessions.find(session => session.id === state.activeSessionId) : state.draftConfiguration,
+  ));
   const groupId = useId();
 
   return (
@@ -81,7 +87,7 @@ export function ComposerModelPicker({
           /* No hover hint: the chip already prints the model and the reasoning
              level, so a tooltip only repeated the text under the pointer.
              `ariaLabel` still names the control and its current value. */
-          ariaLabel={`${t("chat.model")}: ${modelLabel}. ${t("chat.reasoningLevel")}: ${thinkingLabel}`}
+          ariaLabel={`${t("chat.model")}: ${modelLabel}. ${t("chat.reasoningLevel")}: ${thinkingLabel}${fast ? `. ${t("chat.fastModeBadge")}` : ""}`}
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={controlsBlocked}
@@ -96,6 +102,7 @@ export function ComposerModelPicker({
           }}
         >
           <span className="composer-model-thinking-model">{modelLabel}</span>
+          {fast ? <span className="composer-fast-mode" title={t("chat.fastModeBadge")}>{t("chat.fastModeBadge")}</span> : null}
           {thinkingLevel !== "off" ? (
             <>
               <span className="composer-model-thinking-dot" aria-hidden="true">·</span>
