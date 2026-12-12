@@ -1,5 +1,9 @@
 # 01. IPC 协议
 
+Manual-continuation confirmation returns the persisted adopted-message projection,
+including repository-owned timestamps. Repeating the same confirmation returns
+the same message; initial response timing cannot differ from a durable retry.
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/01-ipc-protocol) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 

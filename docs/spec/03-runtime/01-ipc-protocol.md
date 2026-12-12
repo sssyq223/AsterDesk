@@ -1,5 +1,9 @@
 # 01. IPC Protocol
 
+Manual-continuation confirmation returns the persisted adopted-message projection,
+including repository-owned timestamps. Repeating the same confirmation returns
+the same message; initial response timing cannot differ from a durable retry.
+
 ### Optional local displacement recording
 
 `asterdesk/log/scrollDiagnostics` returns `{ enabled }` with no payload. It accepts
