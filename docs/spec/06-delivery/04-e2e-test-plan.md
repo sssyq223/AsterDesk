@@ -1,5 +1,13 @@
 # 04. E2E Test Plan
 
+### E2E-manual-continuation-durable-response (2026-12-12)
+
+Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
+Use a temporary database and deterministic insert trigger to shift stored
+timestamps between the pre-insert message and persistence. Require the initial
+hand-back response, immediate retry and database projection to be identical,
+while preserving exact report bytes, confirmation, non-execution and rollback.
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
