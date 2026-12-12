@@ -1,9 +1,32 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 const MAX_IN_FLIGHT_RPC: usize = 32;
 const RESERVED_CONTROL_SLOTS: usize = 4;
+const MAX_RPC_METHOD_LABEL_CHARS: usize = 96;
+
+pub(super) fn bounded_rpc_method_label(method: &str) -> String {
+    let mut chars = method.chars();
+    let mut label = chars
+        .by_ref()
+        .take(MAX_RPC_METHOD_LABEL_CHARS)
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    if chars.next().is_some() {
+        label.push_str("...");
+    }
+    label
+}
 
 /// Bounds request tasks, including time spent waiting for permissions and locks.
 /// The owned permit must live in the request task until its response is sent.
@@ -11,6 +34,120 @@ const RESERVED_CONTROL_SLOTS: usize = 4;
 pub(super) struct RpcAdmission {
     general: Arc<Semaphore>,
     control: Arc<Semaphore>,
+    active: ActiveRequests,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ActiveRpcSummary {
+    pub(super) method: String,
+    pub(super) activity: Option<&'static str>,
+    pub(super) count: usize,
+    pub(super) oldest_ms: u128,
+}
+
+struct ActiveRpc {
+    method: String,
+    activity: Option<&'static str>,
+    started_at: Instant,
+}
+
+#[derive(Clone, Default)]
+struct ActiveRequests {
+    next_id: Arc<AtomicU64>,
+    records: Arc<Mutex<HashMap<u64, ActiveRpc>>>,
+}
+
+pub(super) struct RpcRequestPermit {
+    // Remove diagnostics before releasing capacity for another request.
+    _active: ActiveRequestGuard,
+    _permit: OwnedSemaphorePermit,
+}
+
+struct ActiveRequestGuard {
+    id: u64,
+    records: Arc<Mutex<HashMap<u64, ActiveRpc>>>,
+}
+
+impl Drop for ActiveRequestGuard {
+    fn drop(&mut self) {
+        lock_active(&self.records).remove(&self.id);
+    }
+}
+
+fn lock_active(
+    records: &Mutex<HashMap<u64, ActiveRpc>>,
+) -> std::sync::MutexGuard<'_, HashMap<u64, ActiveRpc>> {
+    records.lock().unwrap_or_else(|poisoned| {
+        tracing::error!("RPC diagnostic registry mutex was poisoned; recovering records");
+        poisoned.into_inner()
+    })
+}
+
+fn summarize_active(
+    records: impl IntoIterator<Item = (String, Option<&'static str>, Instant)>,
+    now: Instant,
+) -> Vec<ActiveRpcSummary> {
+    let mut by_activity = HashMap::<(String, Option<&'static str>), (usize, u128)>::new();
+    for (method, activity, started_at) in records {
+        let elapsed_ms = now.saturating_duration_since(started_at).as_millis();
+        let entry = by_activity.entry((method, activity)).or_default();
+        entry.0 += 1;
+        entry.1 = entry.1.max(elapsed_ms);
+    }
+    let mut summary = by_activity
+        .into_iter()
+        .map(
+            |((method, activity), (count, oldest_ms))| ActiveRpcSummary {
+                method,
+                activity,
+                count,
+                oldest_ms,
+            },
+        )
+        .collect::<Vec<_>>();
+    summary.sort_by(|left, right| {
+        right
+            .oldest_ms
+            .cmp(&left.oldest_ms)
+            .then_with(|| left.method.cmp(&right.method))
+            .then_with(|| left.activity.cmp(&right.activity))
+    });
+    summary
+}
+
+impl ActiveRequests {
+    fn track(
+        &self,
+        method: &str,
+        activity: Option<&'static str>,
+        permit: OwnedSemaphorePermit,
+    ) -> RpcRequestPermit {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        lock_active(&self.records).insert(
+            id,
+            ActiveRpc {
+                method: bounded_rpc_method_label(method),
+                activity,
+                started_at: Instant::now(),
+            },
+        );
+        RpcRequestPermit {
+            _permit: permit,
+            _active: ActiveRequestGuard {
+                id,
+                records: self.records.clone(),
+            },
+        }
+    }
+
+    fn summary(&self) -> Vec<ActiveRpcSummary> {
+        let now = Instant::now();
+        let records = lock_active(&self.records)
+            .values()
+            .map(|record| (record.method.clone(), record.activity, record.started_at))
+            .collect::<Vec<_>>();
+        summarize_active(records, now)
+    }
 }
 
 impl RpcAdmission {
@@ -18,20 +155,32 @@ impl RpcAdmission {
         Self {
             general: Arc::new(Semaphore::new(MAX_IN_FLIGHT_RPC - RESERVED_CONTROL_SLOTS)),
             control: Arc::new(Semaphore::new(RESERVED_CONTROL_SLOTS)),
+            active: ActiveRequests::default(),
         }
     }
 
-    pub(super) fn try_acquire(
+    #[cfg(test)]
+    pub(super) fn try_acquire(&self, method: &str) -> Result<RpcRequestPermit, TryAcquireError> {
+        self.try_acquire_for(method, None)
+    }
+
+    pub(super) fn try_acquire_for(
         &self,
         method: &str,
-    ) -> Result<OwnedSemaphorePermit, TryAcquireError> {
-        self.general.clone().try_acquire_owned().or_else(|error| {
+        activity: Option<&'static str>,
+    ) -> Result<RpcRequestPermit, TryAcquireError> {
+        let permit = self.general.clone().try_acquire_owned().or_else(|error| {
             if uses_control_reserve(method) {
                 self.control.clone().try_acquire_owned()
             } else {
                 Err(error)
             }
-        })
+        })?;
+        Ok(self.active.track(method, activity, permit))
+    }
+
+    pub(super) fn active_summary(&self) -> Vec<ActiveRpcSummary> {
+        self.active.summary()
     }
 }
 
@@ -49,8 +198,21 @@ fn uses_control_reserve(method: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use tokio::sync::oneshot;
     use tokio::task::JoinSet;
+
+    #[test]
+    fn method_labels_are_bounded_and_strip_control_characters() {
+        assert_eq!(
+            bounded_rpc_method_label("session.get\nsecret"),
+            "session.get_secret"
+        );
+        let long_method = "x".repeat(MAX_RPC_METHOD_LABEL_CHARS + 1);
+        let bounded = bounded_rpc_method_label(&long_method);
+        assert_eq!(bounded.len(), MAX_RPC_METHOD_LABEL_CHARS + 3);
+        assert!(bounded.ends_with("..."));
+    }
 
     const CONTROL_METHODS: [&str; 6] = [
         "permissions.resolve",
@@ -61,7 +223,7 @@ mod tests {
         "plugins.resolveExecution",
     ];
 
-    fn fill_general(admission: &RpcAdmission) -> Vec<OwnedSemaphorePermit> {
+    fn fill_general(admission: &RpcAdmission) -> Vec<RpcRequestPermit> {
         (0..28)
             .map(|_| admission.try_acquire("tools.execute").unwrap())
             .collect()
@@ -142,6 +304,85 @@ mod tests {
         assert_eq!(fill_general(&admission).len(), 28);
     }
 
+    #[test]
+    fn active_summary_groups_methods_and_orders_oldest_first() {
+        let now = Instant::now();
+        let summary = summarize_active(
+            [
+                (
+                    "tools.execute".to_string(),
+                    Some("Read"),
+                    now - Duration::from_millis(500),
+                ),
+                (
+                    "tools.execute".to_string(),
+                    Some("Read"),
+                    now - Duration::from_millis(250),
+                ),
+                (
+                    "session.get".to_string(),
+                    None,
+                    now - Duration::from_millis(4_000),
+                ),
+                (
+                    "tools.execute".to_string(),
+                    Some("Bash"),
+                    now - Duration::from_millis(1_000),
+                ),
+            ],
+            now,
+        );
+
+        assert_eq!(
+            summary,
+            [
+                ActiveRpcSummary {
+                    method: "session.get".into(),
+                    activity: None,
+                    count: 1,
+                    oldest_ms: 4_000,
+                },
+                ActiveRpcSummary {
+                    method: "tools.execute".into(),
+                    activity: Some("Bash"),
+                    count: 1,
+                    oldest_ms: 1_000,
+                },
+                ActiveRpcSummary {
+                    method: "tools.execute".into(),
+                    activity: Some("Read"),
+                    count: 2,
+                    oldest_ms: 500,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn active_summary_tracks_only_live_permitted_requests() {
+        let admission = RpcAdmission::new();
+        let first = admission.try_acquire("session.get").unwrap();
+        let second = admission.try_acquire("tools.execute").unwrap();
+        assert_eq!(
+            admission
+                .active_summary()
+                .iter()
+                .map(|entry| entry.count)
+                .sum::<usize>(),
+            2
+        );
+
+        drop(first);
+        let summary = admission.active_summary();
+        assert_eq!(summary.len(), 1);
+        assert_eq!(summary[0].method, "tools.execute");
+        assert_eq!(summary[0].activity, None);
+        assert_eq!(summary[0].count, 1);
+
+        drop(second);
+        assert!(admission.active_summary().is_empty());
+    }
+
     #[tokio::test]
     async fn task_guards_return_both_pools_on_success_error_and_cancellation() {
         for method in ["tools.execute", "permissions.resolve"] {
@@ -189,6 +430,14 @@ mod tests {
                     "error" => assert_eq!(result.unwrap(), Err("handler failed")),
                     _ => assert_eq!(result.unwrap(), Ok(())),
                 }
+                assert_eq!(
+                    admission
+                        .active_summary()
+                        .iter()
+                        .map(|entry| entry.count)
+                        .sum::<usize>(),
+                    31
+                );
                 let _recovered = admission.try_acquire(method).unwrap();
                 assert!(admission.try_acquire("session.configure").is_err());
             }

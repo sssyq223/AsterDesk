@@ -162,6 +162,27 @@ fn peek_jsonrpc_id(prefix: &str) -> Value {
 
 const STDOUT_WRITER_SHUTDOWN: Duration = Duration::from_secs(5);
 
+fn rpc_activity_label(method: &str, params: &Value) -> Option<&'static str> {
+    if method != "tools.execute" {
+        return None;
+    }
+    Some(match params.get("toolName").and_then(Value::as_str) {
+        Some("Bash") => "Bash",
+        Some("Read") => "Read",
+        Some("ReadContext") => "ReadContext",
+        Some("Glob") => "Glob",
+        Some("Grep") => "Grep",
+        Some("Write") => "Write",
+        Some("Edit") => "Edit",
+        Some("ViewImage") => "ViewImage",
+        Some("Process") => "Process",
+        Some(name) if name.starts_with("mcp_") => "mcp",
+        Some(name) if name.starts_with("plugin_") => "plugin",
+        Some(_) => "other",
+        None => "unknown",
+    })
+}
+
 /// Tokio's stdio adapter delegates every read/write to the blocking pool. If
 /// the OS temporarily refuses another worker thread, Tokio panics instead of
 /// returning an error. The host's control pipe must not share that failure
@@ -387,9 +408,19 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 let params = req.params.unwrap_or(json!({}));
                 let state = state.clone();
                 let tx = tx.clone();
-                let permit = match request_slots.try_acquire(&method) {
+                let permit = match request_slots
+                    .try_acquire_for(&method, rpc_activity_label(&method, &params))
+                {
                     Ok(permit) => permit,
                     Err(_) => {
+                        let active_methods = request_slots.active_summary();
+                        let active_requests = active_methods.iter().map(|entry| entry.count).sum::<usize>();
+                        tracing::warn!(
+                            method = %admission::bounded_rpc_method_label(&method),
+                            active_requests,
+                            active_methods = ?active_methods,
+                            "RPC request rejected because host capacity is exhausted"
+                        );
                         let response = JsonRpcResponse {
                             jsonrpc: "2.0",
                             id,
@@ -6049,6 +6080,29 @@ mod tests {
     use crate::scheduled;
     use crate::sessions;
     use crate::state::AppState;
+
+    #[test]
+    fn rpc_activity_label_logs_only_bounded_tool_categories() {
+        assert_eq!(
+            super::rpc_activity_label("tools.execute", &json!({ "toolName": "ReadContext" })),
+            Some("ReadContext")
+        );
+        assert_eq!(
+            super::rpc_activity_label("tools.execute", &json!({ "toolName": "Bash" })),
+            Some("Bash")
+        );
+        assert_eq!(
+            super::rpc_activity_label(
+                "tools.execute",
+                &json!({ "toolName": "plugin_private-name", "args": "private" })
+            ),
+            Some("plugin")
+        );
+        assert_eq!(
+            super::rpc_activity_label("session.get", &json!({ "id": "private" })),
+            None
+        );
+    }
 
     #[test]
     fn allow_subagents_defaults_and_boolean_validation() {

@@ -249,7 +249,7 @@ are honored where the event type defines a result.
 | `project_trust` | v1 note: not emitted; enablement per project is the trust decision | No |
 | `resources_discover` | v1 note: not emitted; skills and prompt discovery stay in Electron main | n/a |
 | `before_agent_start` | Before the first provider request of a turn | Yes, system prompt and message edits |
-| `context` | `prepareNextTurn` | Yes, replacement message list |
+| `context` | `transformContext` before every agent model request, including the first request and tool follow-ups | Yes, return `{ messages }` for this request only. The working history and transcript retain the originals. |
 | `before_provider_request`, `before_provider_headers`, `after_provider_response` | Provider call wrapper | Yes for request and headers |
 | `agent_start`, `agent_end`, `agent_settled` | Agent loop boundaries | No |
 | `turn_start`, `turn_end` | Turn boundaries | No |

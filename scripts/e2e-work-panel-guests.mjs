@@ -117,7 +117,7 @@ try {
   const env = { ...process.env, ASTERDESK_DATA_DIR: join(temp, "data"),
     ASTERDESK_HOST_BIN: binary, ASTERDESK_START_MAXIMIZED: "0", ELECTRON_RENDERER_URL: "" };
   delete env.ELECTRON_RUN_AS_NODE;
-  child = spawn(electronBinary, ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--remote-debugging-port=${port}`, `--user-data-dir=${join(temp, "profile")}`, "."],
+  child = spawn(electronBinary, [`--remote-debugging-port=${port}`, `--user-data-dir=${join(temp, "profile")}`, "."],
     { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", data => { output = (output + data).slice(-4000); });
   child.stderr.on("data", data => { output = (output + data).slice(-4000); });
@@ -167,6 +167,34 @@ try {
   // UI chrome has no trusted agent invocation. It must not acquire automation
   // authority from a supplied session id or fall back to the visible target.
   await waitFor(() => guestEval(page, `innerWidth > 0 && innerHeight > 0`), 'laid-out fixture viewport');
+  const originalDocument = await guestEval(page, 'performance.timeOrigin');
+  const retainedScroll = await guestEval(page, 'scrollTo(0, 180);scrollY');
+  // A retained toolbar with unchanged geometry emits no ResizeObserver event.
+  // Main must request its hole again when returning from a closed-panel session;
+  // checking only page DOM or the restore grace window misses a hidden live page.
+  for (let index = 0; index < 3; index++) {
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(plainSessionId)})`);
+    await waitFor(() => evaluate(`!document.querySelector('.work-panel')`), 'plain session hides panel');
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
+    await waitFor(async () => {
+      const state = await evaluate(`window.piDesktop.invoke('asterdesk/workPanel/guests/get')`);
+      return state.ok && state.data.guests.some(guest => guest.layer === 'page' && guest.visible && guest.owner?.sessionId === sessionId);
+    }, 'returning page is visible in main, independently of restore grace');
+    await settle();
+    assert.ok(await evaluate(`(async () => {
+      const state = await window.piDesktop.invoke('asterdesk/workPanel/guests/get');
+      const id = state.data.guests.find(guest => guest.layer === 'page' && guest.visible && guest.owner?.sessionId === ${JSON.stringify(sessionId)})?.id;
+      const guest = [...document.querySelectorAll('#work-panel-guest-host webview')]
+        .find(element => element.dataset.guestId === id);
+      return guest && guest.style.opacity === '1' && guest.dataset.inputBlocked === 'false';
+    })()`), 'restored page is painted and accepts input');
+    assert.equal(await guestEval(page, 'performance.timeOrigin'), originalDocument, 'restoration never reloads the document');
+    assert.equal(await guestEval(page, `document.querySelector('input').value`), 'retained 中文');
+    assert.equal(await guestEval(page, 'scrollY'), retainedScroll, 'restoration preserves scroll position');
+  }
+  await writeFile(join(temp, 'session-restore.png'), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
+  await guestEval(page, 'scrollTo(0, 0);true');
+  console.log('PASS returning from a closed-panel session restores the retained page without refresh');
   const originalMetrics = await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`);
   await assert.rejects(guestEval(chrome, `window.pluginBridge.invoke('browser.automation', {action:'viewport',width:390,height:844,sessionId:${JSON.stringify(sessionId)}})`), /requires a calling session/);
   assert.deepEqual(await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`), originalMetrics);
@@ -299,7 +327,8 @@ try {
   await click('.project-create-dialog-close');
   await waitFor(() => evaluate(`!document.querySelector('.project-create-dialog')`), 'dialog closed');
   assert.equal(await guestEval(page,'marker'),'retained');
-  await click('.work-panel-close');await delay(200);await click('.app-work-panel-toggle');await settle();
+  await waitFor(() => evaluate(`!document.querySelector('.toast')`), 'overlay toast no longer covers panel toggle');
+  await click('.app-work-panel-toggle');await delay(200);await click('.app-work-panel-toggle');await settle();
   const pageAfter=(await targets()).find(t=>t.id===page.id);
   assert.ok(pageAfter,'collapse retains page identity');
   assert.equal(await guestEval(pageAfter,'marker'),'retained');
@@ -311,7 +340,7 @@ try {
         const panel=document.querySelector('.work-panel');const host=document.querySelector('#work-panel-guest-host');
         const viewport=panel?.querySelector('.work-panel-viewport')?.getBoundingClientRect();
         const content=panel?.querySelector('.work-panel-main')?.getBoundingClientRect();
-        motionSamples.push({time:performance.now(),width:viewport?.width??0,left:viewport?.left??innerWidth,contentWidth:content?.width??0,clip:host?.style.clipPath,opacity:host?.style.opacity,visible:[...(host?.querySelectorAll('webview')??[])].filter(e=>getComputedStyle(e).visibility==='visible').length});
+        motionSamples.push({time:performance.now(),width:viewport?.width??0,left:viewport?.left??innerWidth,contentWidth:content?.width??0,clip:host?.style.clipPath,opacity:host?.style.opacity,visible:[...(host?.querySelectorAll('webview')??[])].filter(e=>Number(getComputedStyle(host).opacity)>0&&getComputedStyle(e).visibility==='visible'&&Number(getComputedStyle(e).opacity)>0).length});
         requestAnimationFrame(()=>setTimeout(sample,0));
       };sample();return true;
     })()`);
@@ -333,7 +362,7 @@ try {
   assert.ok(reopening.at(-1).width > 0, 'returning to the owner restores its panel');
   assert.equal(await guestEval(page,'marker'),'retained');
   assert.equal(await guestEval(page,'motionResizes'),0,'session motion does not resize live page');
-  const manualClose=await recordMotion('manual-close',()=>click('.work-panel-close',false));
+  const manualClose=await recordMotion('manual-close',()=>click('.app-work-panel-toggle',false));
   const manualOpen=await recordMotion('manual-open',()=>click('.app-work-panel-toggle',false));
   assert.ok(manualClose.some(s=>s.width>2&&s.width<fullWidth-2));
   assert.ok(manualOpen.some(s=>s.width>2&&s.width<fullWidth-2));

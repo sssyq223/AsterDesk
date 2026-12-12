@@ -51,6 +51,14 @@ slots. Exhausting the applicable slots still returns JSON-RPC `-32029` /
 slot through an owned RAII permit. There is no new request timeout or automatic
 cancellation of admitted writes.
 
+On RPC admission rejection, host-core logs the rejected method and a summary
+of active requests grouped by method and, for `tools.execute`, a fixed tool
+category. Each group includes its count and oldest elapsed milliseconds,
+ordered oldest first. The diagnostic registry follows the permit lifetime,
+including error and cancellation cleanup. It does not log arguments, command
+text, session IDs, or arbitrary plugin/MCP tool names. These diagnostics do not
+change admission limits, responses, timeouts, or cancellation behavior.
+
 This is admission protection, not lock priority: all admitted handlers still
 follow the existing global `AppState` lock discipline, and configuration may
 wait behind a lock holder. Four simultaneous reserved requests can exhaust the
