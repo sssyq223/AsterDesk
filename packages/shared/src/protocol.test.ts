@@ -70,6 +70,9 @@ describe("Plan protocol contracts", () => {
     expect(IPC_WHITELIST.has(IPC.invoke.speechTranscribe)).toBe(true);
     expect(IPC_WHITELIST.has(IPC.invoke.speechSynthesize)).toBe(true);
     expect(IPC_WHITELIST.has(IPC.invoke.speechGetStatus)).toBe(true);
+    expect(IPC_WHITELIST.has(IPC.invoke.liveVoicePrepare)).toBe(true);
+    expect(IPC_WHITELIST.has(IPC.invoke.liveVoiceHeartbeat)).toBe(true);
+    expect(IPC_WHITELIST.has(IPC.event.liveVoicePort)).toBe(true);
   });
 
   it("exposes the vendor-account OAuth channels through the preload whitelist", () => {

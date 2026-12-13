@@ -25,6 +25,7 @@ import type { BrowserPane } from "../browser-view";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
+import type { LiveCallService } from "../live-voice/call-service";
 import type { HostProcess } from "../host-process";
 import { pluginAppearancePreferences } from "../plugin-appearance-preferences";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
@@ -79,6 +80,7 @@ export type ApplicationLifecycleDependencies = {
   broadcastPluginPanelEvent: (event: string, payload: unknown) => void;
   getHost: () => HostProcess | null;
   getRunningSessionIds: () => Iterable<string>;
+  liveVoice?: Pick<LiveCallService, "endForWebContents">;
 };
 
 export function createApplicationLifecycle({
@@ -112,6 +114,7 @@ export function createApplicationLifecycle({
   broadcastPluginPanelEvent,
   getHost,
   getRunningSessionIds,
+  liveVoice,
 }: ApplicationLifecycleDependencies) {
   const traySessions = createTraySessions({
     getHost,
@@ -346,6 +349,7 @@ export function createApplicationLifecycle({
       pluginViews,
       plugins,
       logger,
+      liveVoice,
     });
   }
 

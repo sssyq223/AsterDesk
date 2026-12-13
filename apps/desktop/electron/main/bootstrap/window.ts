@@ -17,6 +17,7 @@ import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
+import type { LiveCallService } from "../live-voice/call-service";
 import {
   baseWindowBounds,
   clampBoundsOriginToWorkArea,
@@ -100,6 +101,7 @@ export type WindowLifecycleDependencies = {
   pluginViews: PluginViewHost;
   plugins: PluginRuntime;
   logger: Pick<Logger, "app">;
+  liveVoice?: Pick<LiveCallService, "endForWebContents">;
 };
 
 export async function createWindow({
@@ -128,6 +130,7 @@ export async function createWindow({
   pluginViews,
   plugins,
   logger,
+  liveVoice,
 }: WindowLifecycleDependencies): Promise<void> {
 
   windowState.notificationViewingSessionId = null;
@@ -488,10 +491,12 @@ export async function createWindow({
   });
   window.webContents.on("did-start-loading", () => {
     windowState.notificationViewingSessionId = null;
+    void liveVoice?.endForWebContents(window.webContents.id, "window-navigated");
     if (windowState.mainWindow === window) resetMenuRendererReady(window);
   });
   window.webContents.on("render-process-gone", () => {
     windowState.notificationViewingSessionId = null;
+    void liveVoice?.endForWebContents(window.webContents.id, "renderer-gone", true);
     if (windowState.mainWindow === window) resetMenuRendererReady(window);
   });
   const rendererRecovery = installRendererRecovery({
@@ -898,6 +903,9 @@ export async function createWindow({
   };
   window.on("resize", scheduleStateSave);
   window.on("move", scheduleStateSave);
+  window.on("hide", () => {
+    void liveVoice?.endForWebContents(window.webContents.id, "window-hidden");
+  });
   window.on("close", (event) => {
     if (saveTimer) {
       clearTimeout(saveTimer);

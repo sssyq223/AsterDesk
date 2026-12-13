@@ -43,6 +43,7 @@
     "@asterdesk/racp": "workspace:*",
     "@asterdesk/remote-web": "workspace:*",
     "@asterdesk/shared": "workspace:*",
+    "@asterdesk/voice-runtime": "workspace:*",
     "@earendil-works/pi-ai": "0.85.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/qrcode": "^1.5.6",
