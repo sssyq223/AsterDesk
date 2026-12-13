@@ -29,6 +29,17 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Let Pi extensions open dedicated settings windows, inherit app appearance preferences, and archive idle sessions.",
+      "Add opt-in composer Tab prediction based on the upstream PI extension.",
+      "Isolate plugin HTTP credentials from host sessions and support bounded binary request and response bodies.",
+      "Improve mobile pairing, reconnect recovery, paired-device status, and prompt-submission responsiveness.",
+      "Restore read-only legacy Pi history, authorize external image reads through the host, and reserve capacity to finalize turns under load.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [
@@ -938,6 +949,17 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Pi 扩展现可打开独立设置窗口、沿用应用外观偏好，并自动归档空闲会话。",
+      "新增可选的输入框 Tab 预测，基于上游 PI 扩展提供建议。",
+      "隔离插件 HTTP 凭据与宿主会话，并支持有大小上限的二进制请求和响应内容。",
+      "改善手机配对、断线恢复、已配对设备状态和消息提交响应速度。",
+      "恢复只读的旧版 Pi 历史记录、由宿主授权读取外部图片，并为高负载下的回合收尾预留容量。",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [
@@ -1846,6 +1868,17 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Pi 擴充功能現在可開啟獨立設定視窗、沿用應用程式外觀偏好，並自動封存閒置工作階段。",
+      "新增可選的輸入框 Tab 預測，依據上游 PI 擴充功能提供建議。",
+      "隔離外掛 HTTP 憑證與主機工作階段，並支援有大小上限的二進位請求與回應內容。",
+      "改善手機配對、斷線復原、已配對裝置狀態和訊息提交回應速度。",
+      "復原唯讀的舊版 Pi 歷史記錄、由主機授權讀取外部圖片，並為高負載下的回合收尾預留容量。",
+    ],
+  },
   {
     version: "0.18.0",
     date: "2026-12-07",

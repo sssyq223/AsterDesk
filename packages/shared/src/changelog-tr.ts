@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Pi uzantıları özel ayar pencereleri açabilir, uygulamanın görünüm tercihlerini devralabilir ve boşta kalan oturumları arşivleyebilir.",
+      "Yukarı akış PI uzantısına dayalı, isteğe bağlı Tab ile yazma tahmini eklendi.",
+      "Eklenti HTTP kimlik bilgileri ana makine oturumlarından yalıtıldı; boyut sınırı olan ikili istek ve yanıt gövdeleri destekleniyor.",
+      "Mobil eşleştirme, bağlantı kesintisinden kurtarma, eşleştirilmiş cihaz durumu ve mesaj gönderme yanıt hızı iyileştirildi.",
+      "Salt okunur eski Pi geçmişi geri yüklendi, harici görsel okumaları ana makine tarafından yetkilendiriliyor ve yoğun yükte turları bitirmek için kapasite ayrılıyor.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [

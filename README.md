@@ -456,9 +456,9 @@ The desktop application also uses technologies including Electron, React, TypeSc
 
 AsterDesk is an early preview under active development.
 
-The current **0.18.x** line includes the desktop shell, streaming agent runtime, Agent / Plan / Goal workflows, permission-aware workspace tools, projects and sessions, session imports, local MCP control, MCP / Skills / Subagents, background delegation, multi-provider model configuration, plugins and marketplace support, asynchronous context compaction, SideAsk branches, notifications, release notes, and cross-platform packaging.
+The current **0.19.x** line includes the desktop shell, streaming agent runtime, Agent / Plan / Goal workflows, permission-aware workspace tools, projects and sessions, session imports, local MCP control, MCP / Skills / Subagents, background delegation, multi-provider model configuration, plugins with custom settings and appearance support, opt-in composer Tab prediction, bounded plugin HTTP, asynchronous context compaction, SideAsk branches, notifications, release notes, and cross-platform packaging.
 
-Version **0.18.0** hardens queued-message persistence, orderly shutdown, renderer recovery, and parent/child session retirement. It adds HTML previews and large-message protection with raw copying retained, shares asynchronous compaction and context checkpoints with subagents, restores provider-native replay, and fixes tool identities, plugin IDs/commands, durable plugin session scope, and transcript following. Initial host handshake timeouts get one retry. Scheduling remains deferred to the personal assistant; this release adds no background auto-wake.
+Version **0.19.0** adds custom settings windows and appearance preferences for Pi extensions, opt-in upstream PI Tab prediction, isolated plugin HTTP credentials with bounded binary bodies, and improvements to mobile pairing and recovery. It also restores read-only legacy Pi history, authorizes external image reads through the host, and reserves capacity for turn finalization under load.
 
 Version **0.17.0** stabilizes mobile LAN remote control with a configurable fixed port, fixed access URL, and persistent HTTP streaming fallback, shares the desktop reasoning slider and transcript views on phone, adds bounded research delegation in Plan mode, and hardens turn settlement and desktop/browser layout stability.
 

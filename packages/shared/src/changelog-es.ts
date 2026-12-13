@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Las extensiones de Pi pueden abrir ventanas de ajustes propias, usar las preferencias de apariencia de la aplicación y archivar sesiones inactivas.",
+      "Las sugerencias de escritura incorporan predicción opcional con Tab basada en la extensión PI upstream.",
+      "Las credenciales HTTP de los complementos quedan aisladas de las sesiones del host y se admiten cuerpos binarios acotados en solicitudes y respuestas.",
+      "Mejoras en el emparejamiento móvil, la recuperación de conexiones, el estado de los dispositivos emparejados y la respuesta al enviar mensajes.",
+      "Se restauran historiales Pi antiguos de solo lectura, el host autoriza la lectura de imágenes externas y se reserva capacidad para finalizar turnos bajo carga.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [

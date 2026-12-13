@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Les extensions Pi peuvent ouvrir des fenêtres de réglages dédiées, reprendre l’apparence de l’application et archiver les sessions inactives.",
+      "La saisie propose une prédiction Tab facultative fondée sur l’extension PI en amont.",
+      "Les identifiants HTTP des plugins sont isolés des sessions de l’hôte, avec prise en charge de corps binaires bornés pour les requêtes et réponses.",
+      "Le jumelage mobile, la reprise après déconnexion, l’état des appareils jumelés et la réactivité de l’envoi des messages sont améliorés.",
+      "Les anciens historiques Pi en lecture seule sont restaurés, l’hôte autorise la lecture d’images externes et une capacité est réservée pour terminer les tours sous charge.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [

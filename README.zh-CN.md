@@ -597,7 +597,7 @@ AsterDesk 在此基础上增加了：
 
 AsterDesk 目前仍处于 Early Preview，并在高频迭代。
 
-当前 **0.18.x** 已包含：
+当前 **0.19.x** 已包含：
 
 - Desktop Shell
 - Streaming Agent Runtime
@@ -610,6 +610,10 @@ AsterDesk 目前仍处于 Early Preview，并在高频迭代。
 - Background Delegation
 - 多 Provider 模型配置
 - Plugins 与 Marketplace
+- Pi 扩展独立设置窗口、外观偏好和空闲会话归档
+- 可选的 PI Tab 输入预测
+- 有界二进制内容且凭据隔离的插件 HTTP
+- 手机配对、重连恢复与已配对设备管理
 - Context Checkpoints
 - Notifications
 - Release Notes

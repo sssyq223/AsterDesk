@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.19.0",
+    date: "2026-12-13",
+    highlights: [
+      "Pi-Erweiterungen können eigene Einstellungsfenster öffnen, die Erscheinungseinstellungen der App übernehmen und inaktive Sitzungen archivieren.",
+      "Optionale Tab-Vorhersagen für den Composer auf Basis der Upstream-PI-Erweiterung ergänzen die Eingabe.",
+      "Plugin-HTTP-Zugangsdaten werden von Host-Sitzungen isoliert; begrenzte binäre Anfrage- und Antwortinhalte werden unterstützt.",
+      "Mobiles Koppeln, Wiederherstellung nach Verbindungsabbrüchen, Status gekoppelter Geräte und Reaktionszeit beim Senden wurden verbessert.",
+      "Schreibgeschützte Pi-Verläufe aus älteren Versionen werden wiederhergestellt, externe Bildzugriffe vom Host autorisiert und Kapazität für den Abschluss von Gesprächsrunden unter Last reserviert.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-07",
     highlights: [
