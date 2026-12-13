@@ -12,6 +12,7 @@ import { ToastHost } from "../../apps/desktop/src/components/Toast";
 import { builtinComposerCommands } from "../../apps/desktop/electron/main/builtin-commands";
 import { ManualCompactionComposer } from "./manual-compaction-composer";
 import { readEditorValue } from "../../apps/desktop/src/features/chat/composer/editor";
+import { checkManualCompactionHistory } from "./manual-compaction-history";
 
 const frame = () => new Promise<void>((resolve, reject) => {
   const timeout = setTimeout(() => reject(new Error("Renderer did not deliver an animation frame")), 3000);
@@ -143,10 +144,10 @@ async function manualCompactionPresentationProbe() {
         emit({ type: "compaction_start", reason: "manual", progress: running });
         await painted();
         const row = host.querySelector<HTMLElement>('[data-compaction-id="manual-success"]');
-        assert(row && row.getBoundingClientRect().height > 10 && row.textContent?.includes(i18n.t("chat.compactionRowRunning")),
-          "fresh manual start carrying the previous settled turn id must render the real running row");
-        assert(!host.querySelector("[data-manual-compaction-pending]") && host.querySelectorAll("[data-compaction-id]").length === 1,
-          "the real row must replace pending feedback without a duplicate indicator");
+        assert(row && row.getBoundingClientRect().height > 10 && row.matches("[data-manual-compaction-pending]") && row.textContent?.includes("Compacting"),
+          "fresh manual start must retain the elapsed tail indicator");
+        assert(host.querySelectorAll("[data-manual-compaction-pending]").length === 1 && host.querySelectorAll("[data-compaction-id]").length === 1,
+          "manual progress must not create a second row inside history");
         assert(useAppStore.getState().latestTurnResults[sessionId] === terminal && !useAppStore.getState().agentStatuses[sessionId]?.currentTurnId,
           "manual start must preserve the completed turn and must not open a conversational turn");
         console.info(`[compaction-probe] ${sessionId}: running row painted`);
@@ -197,8 +198,8 @@ async function manualCompactionPresentationProbe() {
         emit({ type: "compaction_start", reason: "manual", progress: errorProgress });
         await painted();
         const errorRow = host.querySelector<HTMLElement>('[data-compaction-id="manual-error-slot"]');
-        assert(errorRow && errorRow.getBoundingClientRect().height > 10 && errorRow.closest(".turn-process"),
-          "manual progress after a provider rejection must remain inside a process");
+        assert(errorRow && errorRow.getBoundingClientRect().height > 10 && errorRow.matches("[data-manual-compaction-pending]"),
+          "manual progress after a provider rejection must remain in the tail indicator");
         assert(errorRow.getBoundingClientRect().top >= failedHeader.getBoundingClientRect().bottom,
           "manual progress must stay below the failed request clock");
         assert(failedHeader.textContent === originalClock && host.querySelectorAll(".message-error").length === 1,
@@ -224,7 +225,9 @@ async function manualCompactionPresentationProbe() {
         assert(host.querySelector(".turn-process-label")?.textContent === originalClock &&
           host.querySelectorAll(".message-error").length === 1 && host.querySelectorAll('[data-compaction-id="manual-error-slot"]').length === 1,
           "continuation must retain the failed clock and one copy of its error and checkpoint");
-        results.push({ width, scenario: "manual-after-provider-rejection", failedClockPreserved: true, progressInsideProcess: true, continuationOwnsCheckpoint: true });
+        results.push({ width, scenario: "manual-after-provider-rejection", failedClockPreserved: true, progressAtTail: true, continuationOwnsCheckpoint: true });
+
+        results.push(...await checkManualCompactionHistory({ width, host, seed, begin, emit, painted }));
 
         seed("no-events");
         const noEvents = begin();

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep historical processes folded during manual context compaction and retain
+  one continuous elapsed indicator at the transcript tail.
+
 - Copy individual Markdown tables or download safe CSV files, expand tables for
   reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
   as TeX while preserving surrounding text.

@@ -26,7 +26,7 @@ from this display anchor. UI marks carry that actual boundary separately as
 model history. Existing checkpoints without these fields remain readable. A fork
 remaps completed display anchors, but starts with no unfinished operation.
 
-The renderer displays the start row immediately, then updates the same logical
+For automatic compaction, the renderer displays the start row immediately, then updates the same logical
 row on failure, retry and success, retaining its compaction ID. Live marks
 (`phase` is running, failed or interrupted) stay inside their assistant turn.
 A live mark whose anchor is the prompt that opened its turn takes that turn's
@@ -40,14 +40,23 @@ internal rows with that disclosure.
 Manual `/compact` remains a foreground awaited operation, including reuse of any
 prepared background summary. Admission immediately clears its submitted draft
 and displays a session-scoped pending indicator before the runtime start event.
-A busy rejection shows feedback and preserves the draft. Runtime progress replaces
-the admission indicator with the existing compaction row, without a duplicate.
+A busy rejection shows feedback and preserves the draft. Admission and runtime
+progress share one elapsed indicator at the transcript tail. The indicator keeps
+its DOM node and admission timestamp until settlement; a start event attaches the
+compaction identity without inserting a second live row inside historical content.
+An adopted background slot retains its durable ID/anchor in the store. Only its
+unfinished historical presentation is deferred while the manual admission owns it.
+Completion or failure restores the ordinary anchored receipt/progress projection.
 Manual progress may carry the previous settled conversational turn ID; accepting
 it must preserve that turn's terminal result rather than reopen the conversation.
+The process retains the reader's folded or expanded choice throughout admission,
+progress and completion, including restored sessions without an in-memory terminal
+result. A manual compacting activity is not a conversational running signal even
+if its idle status still carries an old turn ID after the completion event.
 An error-only assistant response still owns a turn process and its historical
 request duration. Its structured error card stays outside that process, with a
 distinct render identity. Manual admission and progress do not restart this
-clock; a live checkpoint stays below its duration header. Completed terminal
+clock; the manual indicator stays after the answer/error card. Completed terminal
 checkpoints join the next user-triggered assistant process even when a separate
 error card sits between the two turns. The previous failed duration remains
 visible after that continuation starts.
