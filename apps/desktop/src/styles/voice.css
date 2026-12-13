@@ -44,7 +44,7 @@
 }
 
 .live-voice-error {
-  color: var(--ds-text-danger);
+  color: var(--ds-error);
   font-size: var(--text-sm);
 }
 
