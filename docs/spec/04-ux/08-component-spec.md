@@ -286,15 +286,11 @@ palette / application menu, not the top bar.)
 ### 2.2 Anatomy
 
 ```text
-[☰ Sidebar] [Task title]                          [＋ New] [🔍 Search]
+[Sidebar toggle] [Task title]                 [SideAsk] [Work panel]
 ```
 
-(Icons described functionally; actual render uses Lucide SVGs. The `[☰ Sidebar]`
-toggle renders **only when the sidebar is collapsed**; when the sidebar is
-expanded it owns that control, so the top bar does not duplicate it. The
-`[🔍 Search]` control is the chrome search entry; the expanded sidebar header
-does not duplicate it. Keyboard shortcuts and the application menu remain
-available.)
+The sidebar toggle appears here only when the sidebar is collapsed. SideAsk
+appears when the conversation has side questions or its SideAsk panel is open.
 
 The conversation top bar renders for the chat route only; Pull requests, Scheduled,
 Plugins, and Settings keep the frameless drag band. It owns the task title and
@@ -312,11 +308,9 @@ combined model × reasoning selection (§11).
 - Position: absolute 46px frameless band; `-webkit-app-region: drag` with
   `no-drag` on interactive controls; macOS reserves the left 88px for traffic
   lights (only when the sidebar is collapsed), Windows/Linux reserve the right
-  120px for native window controls (112px hit targets plus an 8px visual
-  buffer). The conversation titlebar also reserves the 28px work-panel toggle
-  while the panel is closed. While the panel is open, that 120px band plus the
-  toggle overlay the panel header instead, and the header ends its box before
-  the band so the panel tab strip and `+` stay clear of the native control band.
+  `--ds-window-controls-width` for the three window buttons. When the work
+  panel opens, its header reserves this band. The work-panel toggle and
+  optional SideAsk button stay at the conversation edge in split view.
   In preview mode the header's left border box starts after the shell actions
   plus an 8px gap, including expanded-sidebar New Task, on every platform.
   The left inset is 8px except collapsed-sidebar windowed macOS (88px through
@@ -325,11 +319,9 @@ combined model × reasoning selection (§11).
   overlay hiding tabs or panel actions.
   Resource close actions stay in their tabs so a second header `×` does not echo
   the native Windows close control (D357).
-- Title cluster (task title) flexes and shows at most the first 10 Unicode
-  characters plus an ellipsis; the full title remains in the native tooltip.
-  The right cluster (action icons) is `flex: 0 0 auto`
-  and is never squeezed by a long title. The conversation surface keeps a
-  `min-width` so its content is not crushed on narrow windows.
+- The task title uses one line and ends 12px before the first visible right-side
+  button, including during panel resizing and animation. Overflowing text uses
+  an ellipsis. The tooltip retains the full title.
 - Project scope is available from the title tooltip but is not rendered as a
   second visible label.
 - macOS fullscreen resets the left reserve to 8px (mirrors the sidebar header).
@@ -345,14 +337,9 @@ combined model × reasoning selection (§11).
   native drag rectangle is the border box. The control band continues the
   titlebar's `border-subtle` bottom rule and uses the same token for its
   leading divider.
-- Every chrome icon control is one 28px square (`--ds-work-panel-toggle-size`)
-  with one transparent seat: the topbar's dock toggle, the viewport-fixed
-  work-panel toggle, the preview/route-band lane actions, and the work-panel
-  header's `+` and maximize/restore controls. A control matches its siblings
-  instead of rendering at a size or on a surface of its own, so the icon alone
-  carries it until the semantic hover wash paints a surface. The panel header's
-  lane reserve is derived from that same control size rather than from a
-  literal. The work-panel visibility toggle uses the same arrow-free panel glyph
+- The sidebar toggle uses a 28px square. SideAsk and the work-panel toggle
+  each use `--ds-titlebar-button-width` (44px) and the full toolbar height.
+  The work-panel visibility toggle uses the same arrow-free panel glyph
   and ordinary ink in both states; `aria-pressed` and its show/hide tooltip report
   visibility without a persistent fill. No control in this family paints a filled
   or raised "on" pill.
@@ -375,8 +362,8 @@ combined model × reasoning selection (§11).
 
 | Element | Default | Running | Error | No workspace |
 |---|---|---|---|---|
-| Task title | session title (or untitled), capped at 10 characters with an ellipsis when needed | same | same | same |
-| New task / Search | icon buttons | same | same | same |
+| Task title | Session title (or untitled), ellipsized to fit | same | same | same |
+| SideAsk / Work panel | Icon buttons as described above | same | same | same |
 | Composer stop control | hidden | visible only when the running composer draft is empty | hidden | hidden |
 | Project name | title tooltip only | same | same | omitted |
 

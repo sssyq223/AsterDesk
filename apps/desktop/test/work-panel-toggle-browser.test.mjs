@@ -250,6 +250,21 @@ const rect = (element) => element.getBoundingClientRect();
 const paneNow = () => document.querySelector('.main-pane');
 const dockNow = () => document.querySelector('.work-panel');
 const toggleNow = () => document.querySelector('.app-work-panel-toggle');
+const longTitle = 'Workspace layout review and conversation title wrapping across narrow chat panes';
+const checkTitle = () => {
+  const title = document.querySelector('.ct-title');
+  const action = document.querySelector('.sideask-panel-toggle') ?? toggleNow();
+  const gap = rect(action).left - rect(title).right;
+  check(near(gap, 12, 1), 'the title ends just before the first visible action, gap: ' + gap);
+  const lead = document.querySelector('.ct-lead[aria-hidden="false"]');
+  const start = lead ? rect(lead).right + 8 : rect(paneNow()).left + 12;
+  check(near(rect(title).left, start, 1), 'the title clears the sidebar and its toggle');
+  const style = getComputedStyle(title);
+  check(title.clientWidth > 0 && style.textOverflow === 'ellipsis' && style.overflowX === 'hidden',
+    'a long conversation title ellipsizes within its available width');
+  check(title.textContent === longTitle, 'the complete session title is retained');
+  return title;
+};
 // A custom property keeps its calc() token stream in computed style, so the
 // end inset is measured the way the browser uses it: one zero-sized probe
 // anchored with the same declaration resolves the used length through layout.
@@ -289,7 +304,7 @@ const mount = async ({ platform, theme }) => {
     activeSessionId: 'fixture-session',
     // Geometry checks require both actions, so give this conversation an ask.
     sessions: [
-      { id: 'fixture-session', title: 'Work panel toggle fixture' },
+      { id: 'fixture-session', title: longTitle },
       {
         id: 'fixture-sideask', title: 'Fixture side question',
         sideAskParent: { sessionId: 'fixture-session', messageId: 'fixture-message', question: 'Fixture side question' },
@@ -344,6 +359,7 @@ const closedChecks = async ({ platform }) => {
   }
   const sideAsk = document.querySelector('.sideask-panel-toggle');
   check(sideAsk, 'the SideAsk action is part of the chat chrome');
+  checkTitle();
   check(rect(sideAsk).right <= toggleRect.left + 0.5, 'the SideAsk action does not overlap the work-panel toggle');
   const sample = {
     state: 'closed', platform, theme: document.documentElement.dataset.theme,
@@ -425,6 +441,7 @@ const openChecks = async ({ platform }) => {
   check(toggleRect.right <= dockRect.left + 0.5, 'the open toggle never paints over the dock');
   const sideAsk = document.querySelector('.sideask-panel-toggle');
   check(sideAsk, 'the SideAsk action is rendered beside the toggle');
+  checkTitle();
   const sideAskRect = rect(sideAsk);
   check(sideAskRect.right <= toggleRect.left + 1, 'SideAsk sits left of the toggle without overlap');
   check(near(sideAskRect.right, toggleRect.left, 1.5), 'SideAsk is flush against the toggle seat, delta ' + Math.round(toggleRect.left - sideAskRect.right));
@@ -635,6 +652,7 @@ const closeWithTrace = async ({ platform }) => {
   // current layout without letting ResizeObserver catch up first.
   for (const fraction of [0, 0.1, 0.2, 0.35, 0.5, 0.75, 1]) {
     exit.currentTime = duration * fraction;
+    checkTitle();
     const toggle = rect(toggleNow());
     const paneRight = rect(paneNow()).right;
     const boundary = controls ? rect(controls).left : rect(document.querySelector('.app-shell')).right - 12;
@@ -713,6 +731,11 @@ const widthSweepChecks = async ({ expectPane }) => {
   if (band) check(toggleBox.right <= rect(band).left + 0.5, 'the toggle clears the window control band at a ' + expectPane + 'px pane');
   const sideAsk = document.querySelector('.sideask-panel-toggle');
   check(rect(sideAsk).right <= toggleBox.left + 1, 'SideAsk never overlaps the toggle at a ' + expectPane + 'px pane');
+  const title = checkTitle();
+  if (expectPane === 450) check(title.scrollWidth > title.clientWidth, 'the narrow pane exercises real title overflow');
+  flushSync(() => useAppStore.setState({ sessions: [{ id: 'fixture-session', title: longTitle }] }));
+  check(!document.querySelector('.sideask-panel-toggle'), 'a conversation without side questions only shows the work-panel toggle');
+  checkTitle();
   const sample = {
     state: 'width', paneWidth: paneBox.width, dockWidth: dockBox.width,
     paneRight: paneBox.right, toggleRight: toggleBox.right, viewport: window.innerWidth,

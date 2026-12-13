@@ -482,36 +482,30 @@
 }
 
 .conversation-topbar.ct-collapsed {
-  /* The out-of-flow .ct-lead reserves no space of its own, so the title's
-   * offset is the inset plus the 28px button and .ct-left's 8px gap. */
+  /* The title clears the out-of-flow 28px sidebar button by 8px. */
   padding-left: calc(var(--ct-lead-inset) + 36px);
   transition: padding-left var(--motion-duration-fast) var(--motion-ease-in);
 }
 
-.conversation-topbar .ct-left,
-.conversation-topbar .ct-right {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
+.conversation-topbar .ct-left {
+  /* Use the same viewport coordinates as the action buttons, including
+     while the dock moves under the fixed window controls. */
+  --ct-actions-width: var(--ds-titlebar-button-width);
+  position: fixed;
+  top: 0;
+  left: anchor(--main-pane-end left);
+  right: calc(var(--main-pane-chrome-end-inset) + var(--ct-actions-width) + 12px);
+  height: inherit;
+  padding-left: inherit;
+  -webkit-app-region: drag;
+  app-region: drag;
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 
-.conversation-topbar .ct-left {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-right: auto;
-}
-
-.conversation-topbar .ct-right {
-  flex: 0 0 auto;
-  justify-content: flex-end;
-  padding-right: 36px;
-}
-
-.conversation-topbar.ct-work-panel-open .ct-right {
-  padding-right: 0;
+.main-pane:has(> .sideask-panel-toggle) .ct-left {
+  --ct-actions-width: calc(2 * var(--ds-titlebar-button-width));
 }
 
 .conversation-topbar .ct-title-wrap {
@@ -712,7 +706,7 @@
   position: absolute;
   /*
    * The title's edge is `padding-left`; this button must stay exactly 36px to
-   * its left (28px button + .ct-left's 8px gap) at EVERY frame, not just at the
+   * its left (28px button + 8px gap) at EVERY frame, not just at the
    * two endpoints. Deriving `left` from the same inset keeps both ranges
    * identical (112px on darwin, 36px elsewhere), so the pair interpolates in
    * lockstep. Offsetting instead of transitioning 12px->88px matters: that range
@@ -725,12 +719,7 @@
   bottom: 0;
   display: flex;
   align-items: center;
-  /*
-   * Out of flow, so .ct-left's no-drag box no longer covers it: .ct-left starts
-   * at the padding edge (x=124 collapsed) while this sits at x=88. Without its
-   * own carve-out the button falls inside the top bar's drag region, which on
-   * macOS swallows the click and keeps the arrow cursor instead of the pointer.
-   */
+  /* The sidebar button must stay clickable inside the draggable title row. */
   -webkit-app-region: no-drag;
   app-region: no-drag;
   opacity: 0;
