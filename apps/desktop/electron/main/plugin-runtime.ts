@@ -229,6 +229,8 @@ export type PluginPanelRequest = {
 };
 
 export type PluginPanelBridgeContext = {
+  senderId?: number;
+  senderIsMainFrame?: boolean;
   /** Absolute path recorded by the panel preload for a real drop gesture. */
   droppedPath?: string;
 };
@@ -409,6 +411,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   }) => void;
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
+    setAudioMutedFromChrome?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
     withActivity?: <T>(context: { sessionId: string; turnId?: string; signal: AbortSignal }, operation: () => Promise<T>) => Promise<T>;
     endActivity?: (sessionId: string, turnId?: string) => void;
     navigate: (
@@ -2261,6 +2264,11 @@ export class PluginRuntime {
         if (channel === "browser.removeHistory") return this.services.browser?.removeHistory?.(payload?.url) ?? [];
         return this.services.browser?.clearHistory?.() ?? [];
       }
+      case "pi.browser.setAudioMuted":
+        this.assertPermission(loaded, "browser.cdp");
+        if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser mute is private");
+        if (context?.senderIsMainFrame !== true) return { ok: false };
+        return this.services.browser?.setAudioMutedFromChrome?.(context?.senderId, payload) ?? { ok: false };
       case "browser.navigate":
         return this.invokeBrowser(loaded, "navigate", payload);
       case "browser.action":

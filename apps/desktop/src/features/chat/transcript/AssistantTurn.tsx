@@ -262,6 +262,7 @@ export function TranscriptEntryView({
 export function transcriptEntryKey(entry: TranscriptEntry): string {
   if (entry.kind === "compaction") return entry.mark.id;
   if (entry.kind === "assistant-turn") return entry.id;
+  if (entry.kind === "assistant-error") return `error:${entry.message.id}`;
   return entry.message.id;
 }
 
@@ -561,7 +562,8 @@ export const AssistantTurn = memo(function AssistantTurn({
     processStepCount,
     observedStepCountRef.current,
   );
-  const processHasVisibleWork = process.some(processPartHasVisibleContent);
+  const processHasVisibleWork = process.some(processPartHasVisibleContent) ||
+    messages.some(message => Boolean(message.error));
   const hasCompletedResponse = responses.some(
     (part) =>
       Boolean(part.message.content.trim()) &&

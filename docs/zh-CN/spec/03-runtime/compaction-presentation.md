@@ -4,6 +4,11 @@
 
 本契约补充 `01-ipc-protocol.md`，规定显示位置，而不是构建模型上下文时使用的检查点边界。
 
+The mobile process metric retains an empty terminal error as the reply boundary,
+so earlier progress text remains a process step, matching Desktop. The empty
+error itself contributes no step; a later successful reply remains the final
+answer. This projection does not change persisted messages or runtime status.
+
 `ContextCompactionProgress` 的结构为 `{ version: 1, id, throughMessageId, phase, attempt }`。
 phase 为 `running`、`failed` 或 `interrupted`；attempt 为正整数。
 首次启动时记录当前已持久化的尾部。失败、中断及后续重试均保留同一个 ID 和锚点，即使期间收到了更多消息也是如此。

@@ -30,7 +30,7 @@ function fixture() {
   let handler = async (url) => { currentUrl = url; };
   const wc = {
     isDestroyed: () => false, getURL: () => currentUrl, getTitle: () => "Old page",
-    isLoading: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+    isLoading: () => false, isCurrentlyAudible: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
     loadURL: (url) => handler(url), stop() {},
   };
   const entry = { view: { webContents: wc, ready: Promise.resolve(wc), destroyed: false }, fileRoots: [], favicon: "", watcher: null, watchedDir: null, reloadTimer: null };

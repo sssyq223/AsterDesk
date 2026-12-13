@@ -17,6 +17,7 @@ import type { WallpaperEngineService } from "../wallpaper-engine";
 import { getActiveRemoteHostsBoot, setActiveRemoteHostsBoot } from "./remote-hosts";
 import type { LanRemoteServer } from "../lan-remote-server";
 import type { RelayRemoteService } from "../relay-remote-service";
+import type { LiveCallService } from "../live-voice/call-service";
 
 const QUIT_TURN_SETTLE_BUDGET_MS = 2_000;
 
@@ -54,6 +55,7 @@ export type ShutdownDependencies = {
   pluginViews: Pick<PluginViewHost, "dispose">;
   updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate">;
   logger: Pick<Logger, "app">;
+  liveVoice?: Pick<LiveCallService, "endForLifecycle">;
   confirmQuitDialog: () => Promise<boolean>;
 };
 
@@ -81,6 +83,7 @@ export function registerShutdownHandlers({
   wallpaperEngine,
   updater,
   logger,
+  liveVoice,
   confirmQuitDialog,
 }: ShutdownDependencies): void {
   app.on("window-all-closed", () => {
@@ -142,6 +145,7 @@ export function registerShutdownHandlers({
       state.toggleWindowAccelerator = null;
     }
     state.shutdownPromise = (async () => {
+      await liveVoice?.endForLifecycle("app-quit");
       await stopAssistant?.();
       // Close every paired remote host before the local host-core so any
       // in-flight remote turn's abort still goes over a live socket. Bounded

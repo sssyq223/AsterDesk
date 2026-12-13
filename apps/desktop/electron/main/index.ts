@@ -3,6 +3,7 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  session,
   nativeTheme,
   Tray,
 } from "electron";
@@ -84,6 +85,9 @@ import type { AgentHostBridge } from "./agent-host-bridge";
 import { reconfigureLanRemoteServer, type LanRemoteServer } from "./lan-remote-server";
 import type { RelayRemoteService } from "./relay-remote-service";
 import { registerIpcHandlers } from "./ipc/register";
+import { createLiveCallService } from "./live-voice/runtime";
+import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
+import { installLiveMicrophonePermissionHandlers } from "./live-voice/microphone-permissions";
 import {
   type WindowLifecycleState,
 } from "./bootstrap/window";
@@ -389,6 +393,14 @@ const vendorOAuth = new VendorOAuth({
   },
 });
 
+const microphoneLeases = new MicrophoneLeaseRegistry(() => false);
+const liveVoice = createLiveCallService({
+  getHost: () => state.host,
+  getMainWindow: () => state.mainWindow,
+  vendorOAuth,
+  microphoneLeases,
+});
+
 const wallpaperEngine = new WallpaperEngineService(() => {
   sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
 });
@@ -654,6 +666,7 @@ state.applicationLifecycle = createApplicationLifecycle({
   applyToggleWindowShortcut: applyToggleWindowShortcutForLifecycle,
   broadcastPluginPanelEvent,
   getHost: () => state.host,
+  liveVoice,
 });
 const {
   applyDevelopmentBranding,
@@ -978,6 +991,11 @@ state.runtimeLifecycle = createRuntimeLifecycle({
 const { bootHostStatus, runtimeArch, bootBackends } = state.runtimeLifecycle;
 
 function registerIpc() {
+  installLiveMicrophonePermissionHandlers({
+    targetSession: session.defaultSession,
+    getMainWindow: () => state.mainWindow,
+    hasReservation: (owner) => liveVoice.hasMicrophoneReservation(owner),
+  });
   return registerIpcHandlers({
     composerSuggestion: pluginServices.composerSuggestion,
     visibleSession: pluginServices.visibleSession,
@@ -1044,6 +1062,7 @@ function registerIpc() {
     logger,
     plugins,
     speech,
+    liveVoice,
     sessionCapabilityContext,
     enrichSession,
     acquireSessionOperation,
@@ -1192,6 +1211,7 @@ registerShutdownHandlers({
   pluginViews,
   updater,
   logger,
+  liveVoice,
   confirmQuitDialog,
 });
 

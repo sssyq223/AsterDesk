@@ -84,6 +84,46 @@ html[data-surface="plugin-launcher"] #root {
   text-align: left;
 }
 
+.plugin-launcher-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.plugin-launcher-entry-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-launcher-pin-cell {
+  flex: 0 0 30px;
+}
+
+.plugin-launcher-pin {
+  flex: 0 0 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--ds-text-faint);
+}
+
+.plugin-launcher-pin:hover,
+.plugin-launcher-pin.pinned {
+  color: var(--ds-text-primary);
+  background: var(--ds-bg-hover);
+}
+
+.plugin-launcher-pin.pinned svg {
+  fill: currentColor;
+}
+
+.plugin-launcher-monogram img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
 .plugin-launcher-option:hover,
 .plugin-launcher-option.active {
   background: var(--ds-bg-hover);

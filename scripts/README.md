@@ -49,11 +49,15 @@ they cover are specified in
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `e2e-browser-mute.mjs` | `node scripts/e2e-browser-mute.mjs` | Isolated production browser chrome/IPC/native audio control; DOM by default, optional native backend |
+| `e2e-markdown-table.mjs` | `node scripts/e2e-markdown-table.mjs` | Isolated Electron table copy, CSV download, streaming preview, focus, narrow layout and failure handling |
+| `e2e-copy-tex.mjs` | `node scripts/e2e-copy-tex.mjs` | Real Chromium selections over production Markdown and the formula-copy hook; no live model |
 | `e2e-exec.mjs` | `node scripts/e2e-exec.mjs` | Standalone bundled sidecar/worker/WASM and concurrent read proxy calls using offline provider/Host fixtures |
 | `e2e-smoke.mjs` | `pnpm test:e2e` | Protocol-level E2E against host-core, plus an optional live model |
 | `e2e-plan.mjs` | `pnpm test:e2e:plan` | Plan state, checkpoint artifact, and approval transitions |
 | `e2e-plan-ui.mjs` | `pnpm test:e2e:plan-ui` | Plan approval through the rendered UI |
 | `e2e-electron-boot.mjs` | `pnpm test:e2e:boot` | Electron boot probe |
+| `e2e-launcher-apps.mjs` | `node scripts/e2e-launcher-apps.mjs` | Isolated launcher search/open/pin/history journey through real renderer, preload, IPC and catalog; fake OS edges, no user profile or real application launch |
 | `e2e-supervision.mjs` | `pnpm test:e2e:supervision` | Process supervision and restart behavior |
 | `e2e-subagents.mjs` | `pnpm test:e2e:subagents` | Subagent registry over RPC, then through the real loader (D202) |
 | `../apps/desktop/test/windows-notification-presentation.electron.mjs` | `node apps/desktop/test/windows-notification-presentation.electron.mjs` | Isolated Windows native-image, taskbar overlay and notification mark-read integration; no native banners or production profile |

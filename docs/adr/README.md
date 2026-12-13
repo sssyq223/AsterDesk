@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| browser-tab-audio-control | [User-owned browser tab audio control](browser-tab-audio-control.md) | Accepted |
 | plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |
 | plugin-http-binary-bodies | [Opt-in binary plugin HTTP bodies](plugin-http-binary-bodies.md) | Accepted |
 | plugin-http-credential-isolation | [Plugin HTTP credential isolation](plugin-http-credential-isolation.md) | Accepted |
@@ -372,3 +373,4 @@ Each ADR includes:
 | transcript-warm-page-hydration | [Preserve hydrated bodies during same-window page revalidation](transcript-warm-page-hydration.md) | Accepted |
 | verified-collaboration-pause-outcomes | [Verified collaboration pause outcomes](verified-collaboration-pause-outcomes.md) | Accepted for implementation; packaged user acceptance pending |
 | host-authorized-image-reads | [Host-authorized image reads](host-authorized-image-reads.md) | Accepted for implementation |
+| launcher-local-applications | [Launcher-owned discovery and opening of local applications](launcher-local-applications.md) | Accepted |

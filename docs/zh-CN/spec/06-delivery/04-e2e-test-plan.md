@@ -1,5 +1,56 @@
 # 04. E2E 测试 Plan
 
+### E2E-manual-continuation-durable-response (2026-12-12)
+
+Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
+Use a temporary database and deterministic insert trigger to shift stored
+timestamps between the pre-insert message and persistence. Require the initial
+hand-back response, immediate retry and database projection to be identical,
+while preserving exact report bytes, confirmation, non-execution and rollback.
+
+### E2E-browser-tab-mute (2026-12-12)
+
+Run `node scripts/e2e-browser-mute.mjs` with the default DOM backend, then with
+`ASTERDESK_WORK_PANEL_BACKEND=native`. Both use a fresh temporary profile, real
+bundled browser HTML/preload, production IPC/runtime/view/guest modules, and an
+offline HTML fixture. Require native mute state plus accessible pressed state,
+reload/selection retention, session isolation, stale/invalid target refusal,
+hidden-view refusal, sender/frame provenance, third-party plugin refusal,
+unmute, and close/reopen reset. Unload/revoke permission and require a visible
+localized error without an audio change. No user profile, model, or real service
+is used. Run browser session isolation and guest-surface Node suites for crashed
+guest replacement, session disposal, authorization and existing automation.
+
+
+### E2E-mobile-terminal-process-parity (2026-12-12)
+
+Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
+`test/lan-remote-server.test.mjs` and `test/stop-pagination-consistency.test.mjs`.
+The isolated LAN user path serves the real mobile client over loopback with a
+temporary profile, pairs via HTTP and authenticates RACP-WS with its cookie.
+Its production-renderer parity checks require an empty structured terminal error
+to retain preceding progress in the process step count in both live and settled
+states. Recovery keeps only the final successful answer outside the process.
+The stopped-turn fixture supplies the manual-compaction input and checks that
+manual work cannot reopen a settled conversational clock. No real provider or
+user profile is used.
+
+### E2E-Markdown-content-exports (2026-12-12)
+
+Run the table parser tests, `node scripts/e2e-markdown-table.mjs`,
+`node --test apps/desktop/test/mermaid-export-user-path.test.mjs` and
+`node scripts/e2e-copy-tex.mjs` after building workspace dependencies and Desktop.
+Use isolated Electron profiles and offline synthetic content. Table acceptance
+covers exact per-table Markdown/CSV bytes, streaming preview updates, focus and
+Escape, native-view blocking, narrow light/dark scrolling and failure feedback.
+SVG acceptance copies and downloads the same standalone file, checks CSS variable
+materialization and preview immutability, and covers theme/source refresh, source
+view, invalid/pending fences and external-boundary failures. Formula acceptance
+uses the production Markdown and copy hook with real Chromium selections: mixed
+prose, partial formulas, backwards selection, display math, lists, escaped dollars,
+tables, native non-math copy and synchronous clone cleanup. No real provider or
+user instance is used.
+
 ### E2E-LAN-installed-recovery (2026-12-07)
 
 - Use the real LAN server with an isolated temporary credential store, a fake
@@ -5419,6 +5470,12 @@ IPC 请求无法关闭。
   别名。未测试携带凭据的网络发现、外部模型请求及 OpenCode Go UI 分支。
 
 ## 8. 可追溯性矩阵
+
+`E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
+Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
+errors and lifecycle). Run `node scripts/e2e-launcher-apps.mjs` with its isolated
+profile and fake OS edges. Search/open/pin/reload must preserve legacy plugin
+history, reject paths and foreign windows, and retain visible failure feedback.
 
 
 

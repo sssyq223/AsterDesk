@@ -1,5 +1,56 @@
 # 04. E2E Test Plan
 
+### E2E-manual-continuation-durable-response (2026-12-12)
+
+Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
+Use a temporary database and deterministic insert trigger to shift stored
+timestamps between the pre-insert message and persistence. Require the initial
+hand-back response, immediate retry and database projection to be identical,
+while preserving exact report bytes, confirmation, non-execution and rollback.
+
+### E2E-browser-tab-mute (2026-12-12)
+
+Run `node scripts/e2e-browser-mute.mjs` with the default DOM backend, then with
+`ASTERDESK_WORK_PANEL_BACKEND=native`. Both use a fresh temporary profile, real
+bundled browser HTML/preload, production IPC/runtime/view/guest modules, and an
+offline HTML fixture. Require native mute state plus accessible pressed state,
+reload/selection retention, session isolation, stale/invalid target refusal,
+hidden-view refusal, sender/frame provenance, third-party plugin refusal,
+unmute, and close/reopen reset. Unload/revoke permission and require a visible
+localized error without an audio change. No user profile, model, or real service
+is used. Run browser session isolation and guest-surface Node suites for crashed
+guest replacement, session disposal, authorization and existing automation.
+
+
+### E2E-mobile-terminal-process-parity (2026-12-12)
+
+Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
+`test/lan-remote-server.test.mjs` and `test/stop-pagination-consistency.test.mjs`.
+The isolated LAN user path serves the real mobile client over loopback with a
+temporary profile, pairs via HTTP and authenticates RACP-WS with its cookie.
+Its production-renderer parity checks require an empty structured terminal error
+to retain preceding progress in the process step count in both live and settled
+states. Recovery keeps only the final successful answer outside the process.
+The stopped-turn fixture supplies the manual-compaction input and checks that
+manual work cannot reopen a settled conversational clock. No real provider or
+user profile is used.
+
+### E2E-Markdown-content-exports (2026-12-12)
+
+Run the table parser tests, `node scripts/e2e-markdown-table.mjs`,
+`node --test apps/desktop/test/mermaid-export-user-path.test.mjs` and
+`node scripts/e2e-copy-tex.mjs` after building workspace dependencies and Desktop.
+Use isolated Electron profiles and offline synthetic content. Table acceptance
+covers exact per-table Markdown/CSV bytes, streaming preview updates, focus and
+Escape, native-view blocking, narrow light/dark scrolling and failure feedback.
+SVG acceptance copies and downloads the same standalone file, checks CSS variable
+materialization and preview immutability, and covers theme/source refresh, source
+view, invalid/pending fences and external-boundary failures. Formula acceptance
+uses the production Markdown and copy hook with real Chromium selections: mixed
+prose, partial formulas, backwards selection, display math, lists, escaped dollars,
+tables, native non-math copy and synchronous clone cleanup. No real provider or
+user instance is used.
+
 ### E2E-plugin-http-binary-bodies (2026-12-11)
 
 Run the isolated Electron command below. In addition to credential assertions,
@@ -9747,6 +9798,10 @@ on the required platform, retain its status and identify validation still needed
 
 ## 8. Traceability Matrix
 
+`E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
+Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
+errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.mjs`.
+
 | Acceptance | Scenarios |
 |---|---|
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
@@ -15673,6 +15728,14 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   input, the jump control, a new turn and every navigation release the hold and
   follow the live tail again, while a reader who scrolled up keeps their place.
   Space still activates a focused title and arrow keys still scroll.
+- **Retained session regression**. While following a running turn, expand and
+  collapse its subagent card, switch away, add progress above the waiting row,
+  and return. The waiting row is visible at the bottom without a jump control.
+  Later output continues to follow. Repeat with answer space remaining and
+  verify that the submitted prompt keeps its offset until that space fills.
+  Scrolling into history before or after the toggle must preserve the reader's
+  offset instead. Run `node scripts/e2e-transcript-render.mjs --runtime-slot`
+  after building the app and run `transcript-follow-regressions.test.mjs`.
 - **Specs linked**: `04-ux/09-interaction-patterns.md` §9.1;
   ADR transcript-reading-ownership; D287, D302, D430
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
@@ -17392,6 +17455,16 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Stable compaction rows
 
+Provider rejection continuation: send a request that returns only a structured
+`PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
+At 420px and 1100px, require one error card, the original settled duration before
+and during compaction, and a live checkpoint inside its process below that
+duration. Manual admission must not restart the conversational clock. After
+completion, the checkpoint crosses the separate error card into the continuation
+process, appearing once and folding with that process when settled. The failed
+request retains its own duration. Automated coverage:
+`failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
+
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
@@ -17568,3 +17641,40 @@ and busy rejection retains the slash draft without another host request.
 - These isolated checks use no real provider or user data. Packaged user-profile
   acceptance and committed latest-main candidate/PR integration gates remain
   separate delivery stages; source-worktree tests do not claim those gates.
+
+#### E2E-LAUNCHER-local-applications
+
+- **Preconditions**: Isolated Electron profile, real launcher renderer and preload,
+  production application catalog and IPC with injected OS discovery/launch edges.
+  No real installed application or user profile is used.
+- **Steps**: Open the launcher, search application names and executable names,
+  including Chinese/pinyin/initials; use keyboard and pointer to open entries.
+  Reopen and check successful-open recency. Pin/unpin and reload to check device
+  persistence. Open an existing plugin panel. Remove an application before
+  opening and simulate OS launch failure. Try to enumerate/open from another
+  window and send an executable path or extra arguments instead of a catalog ID.
+- **Expected**: Only discovered opaque IDs reach the OS launch edge. Paths and
+  arguments never reach renderer metadata. Pins and successful-open recency
+  survive reopening/reload, legacy plugin history remains readable, and failures
+  stay visible without dismissal or MRU changes. Unauthorized windows/subframes
+  are refused before discovery or launch. IME Enter does not open a result.
+- **Specs linked**: `03-runtime/01-ipc-protocol.md`,
+  `04-ux/09-interaction-patterns.md`, ADR `launcher-local-applications`.
+- **Acceptance**: G (launcher and plugin regression), Security, Quality.
+- **Milestone**: Maintenance.
+- **Status**: Automated by `node scripts/e2e-launcher-apps.mjs`, catalog/parser,
+  IPC boundary and renderer search/history tests. Native application discovery
+  is covered by injected Windows/macOS/Linux fixtures; this does not claim live
+  cross-platform installed-application acceptance.
+### E2E-VOICE-live-provider-call-and-teardown
+
+**Purpose:** Verify the user-visible Live Voice path and its separation from Agent execution.
+
+1. Open Voice settings, enable Live Voice, bind a compatible Codex Live, Gemini Live, or OpenAI Realtime provider, and select the binding.
+2. From the composer, start a call and grant microphone access when prompted. Confirm the call reaches the connected state and the selected provider is shown.
+3. Speak and verify the provider response is audible and any available transcript appears only in the call panel.
+4. Mute, verify capture stops while provider playback remains available, then unmute and end the call.
+5. Confirm the call ends, the microphone is released, the transcript is cleared for the next call, and no Agent turn, tool call, or workspace operation was created.
+6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
+
+This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.

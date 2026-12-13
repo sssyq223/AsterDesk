@@ -1,9 +1,51 @@
 # 09. Interaction Patterns
 
+## Local applications in the global launcher
+
+The configurable global launcher shortcut searches enabled, ready plugin panels
+and locally installed applications in the existing list. Names support Chinese,
+pinyin and initials; applications also match their executable names. Relevance
+comes before recency for a typed query. An empty query uses device-local pins
+and successful-open history. Existing plugin history remains readable.
+
+Arrow keys select a result; Enter or clicking opens it, while IME confirmation
+does not dispatch. Pinning is a separate accessible action. Escape and focus
+loss retain the existing dismissal behavior. Application names and icons are
+display metadata; a result never exposes a launchable path. A failed launch
+keeps the launcher open with an error and does not enter history. A late success
+cannot dismiss a newly reopened invocation. Application discovery failure is
+shown without preventing plugin search or opening.
+
+Discovery reads installed Windows Start Menu shortcuts, macOS application
+bundles and Linux desktop entries. It is cached and bounded; opening an obsolete
+entry reports that it is unavailable instead of launching another target.
+
 > Design system tokens: [07-ui-design-system.md](07-ui-design-system.md)  
 > Component anatomy: [08-component-spec.md](08-component-spec.md)  
 > Permission UX: [03-permission-ux.md](03-permission-ux.md)  
 > Command palette: [04-builtin-commands.md](04-builtin-commands.md)
+
+Markdown tables expose per-table Markdown copy, CSV download and a reading
+preview. Copy preserves inline source and alignment; CSV uses UTF-8 with a BOM,
+quoted cells and text-safe formula prefixes, preserving ordinary signed numbers.
+The modal contains only its own table, follows streamed rows, traps focus, closes
+on Escape and restores focus. It blocks native guest views and scrolls within a
+narrow viewport in both themes. Clipboard and download failures show feedback.
+
+Completed Mermaid previews retain source copy and add SVG copy/download. SVG
+exports preserve dimensions and materialize CSS variables from the rendered
+diagram so the file is independent of application styles. Export never changes
+the preview; invalid or pending diagrams cannot export stale output. Source-view
+exports use the same retained, hidden SVG. Existing strict rendering and
+sanitization remain authoritative.
+
+Native copy over a selection containing KaTeX writes plain Markdown with TeX
+annotations instead of duplicate rendered glyphs. Partial formula selections
+expand to a whole formula, inline/display delimiters round-trip, and surrounding
+text retains the browser's layout reading. Prose dollars are escaped in this
+Markdown payload. Selection direction is restored and temporary clones are
+removed synchronously. Selections without formulas keep native copy behavior;
+formula selections intentionally use plain text rather than rich HTML.
 
 ## 1. Keyboard shortcuts baseline
 
@@ -1557,6 +1599,10 @@ Project drag/drop follows these patterns:
 - Leaving follow for a disclosure is not a re-pin: after a toggle the transcript
   stays where the reader put it, with the jump-to-latest control visible, until
   real scroll input, that control, a new turn or a navigation releases the hold.
+  When a retained pane is hidden, end a disclosure-only pause. On return,
+  resume the prior bottom follow or the running prompt's remaining answer
+  space. Repeated toggles keep the original mode. A reader who scrolled into
+  history before or after toggling keeps that reading position across switches.
   There is no delayed "take the bottom back" correction (D430).
 - Scroll input is attributed to the scroller that can consume it. A press on a
   row, a control or an editable field is an ordinary click rather than the start

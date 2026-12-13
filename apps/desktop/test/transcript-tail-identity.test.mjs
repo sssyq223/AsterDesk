@@ -36,6 +36,7 @@ test("tail identity isolates three consecutive turns while preserving same-turn 
 
 test("tail key follows the same canonical identities as history, not array position", () => {
   assert.equal(render({ kind: "assistant-turn", id: "turn-a" }).key, "turn-a");
+  assert.notEqual(render({ kind: "assistant-error", message: { id: "turn-a" } }).key, "turn-a");
   assert.equal(render({ kind: "compaction", mark: { id: "cp-a" } }).key, "cp-a");
   assert.equal(render({ kind: "message", message: { id: "user-a" } }).key, "user-a");
 });

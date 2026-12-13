@@ -7,6 +7,16 @@
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded
   visible conversation excerpts and can use a separately configured model.
 
+- Copy individual Markdown tables or download safe CSV files, expand tables for
+  reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
+  as TeX while preserving surrounding text.
+
+- Search and open installed local applications from the global launcher, with
+  pins, recent successful launches and the existing plugin search shortcuts.
+
+- Add a per-tab mute control to the bundled browser, retaining audio choices
+  across navigation and tab switches with isolated chrome authorization.
+
 - Add opt-in Base64 request and response bodies to plugin HTTP, preserving text
   callers and credential isolation with bounded binary allocation.
 

@@ -175,6 +175,57 @@ async function manualCompactionPresentationProbe() {
           "a stale manual start after success must not add a progress mark or reopen the completed operation");
         results.push({ width, scenario: "manual-palette-success", pending: true, foregroundAwait: true, settledTurnPreserved: true, completedIdentityPreserved: true, staleStartFiltered: true });
 
+        seed("error-only-continuation");
+        const failedAt = Date.now() - 10_000;
+        flushSync(() => useAppStore.setState({
+          messages: [
+            message("manual-user", "user", "Fix the layout", { createdAt: new Date(failedAt - 38_000).toISOString() }),
+            message("manual-answer", "assistant", "", { createdAt: new Date(failedAt).toISOString(), status: "error",
+              error: { code: "PROVIDER_REQUEST_INVALID", message: "Fixture request rejected" } }),
+          ],
+          latestTurnResults: { [sessionId]: { status: "failed", turnId: oldTurnId, finishedAt: failedAt } },
+        }));
+        await painted();
+        const failedHeader = host.querySelector<HTMLElement>(".turn-process-label");
+        assert(failedHeader?.textContent?.includes("38s"), "error-only request lost its 38-second clock");
+        const originalClock = failedHeader.textContent;
+        const compactFailed = begin();
+        await painted();
+        assert(host.querySelector(".turn-process-label")?.textContent === originalClock,
+          "manual admission must not restart the failed request clock");
+        const errorProgress = progress("manual-error-slot");
+        emit({ type: "compaction_start", reason: "manual", progress: errorProgress });
+        await painted();
+        const errorRow = host.querySelector<HTMLElement>('[data-compaction-id="manual-error-slot"]');
+        assert(errorRow && errorRow.getBoundingClientRect().height > 10 && errorRow.closest(".turn-process"),
+          "manual progress after a provider rejection must remain inside a process");
+        assert(errorRow.getBoundingClientRect().top >= failedHeader.getBoundingClientRect().bottom,
+          "manual progress must stay below the failed request clock");
+        assert(failedHeader.textContent === originalClock && host.querySelectorAll(".message-error").length === 1,
+          "manual progress must preserve one error card and the original clock");
+        emit({ type: "compaction_end", reason: "manual", ok: true, willRetry: false,
+          mark: contextCompactionMark({ id: "error-checkpoint", summary: "Summary", createdAt, tokensBefore: 1000,
+            throughMessageId: "manual-answer", details: { presentation: errorProgress } }) });
+        compactFailed.response.resolve({ accepted: true });
+        await compactFailed.operation;
+        await painted();
+        const nextTurnId = `${sessionId}-continue`;
+        emit({ type: "message_start", message: message("continue-user", "user", "Continue", { createdAt: new Date().toISOString() }) }, { turnId: nextTurnId });
+        emit({ type: "agent_start" }, { turnId: nextTurnId });
+        await painted();
+        assert(host.querySelector(".turn-process-label")?.textContent === originalClock,
+          "waiting for the continuation response must preserve the old failed duration");
+        emit({ type: "message_start", message: message("continue-answer", "assistant", "Continuing work", { createdAt: new Date().toISOString(), status: "streaming" }) }, { turnId: nextTurnId });
+        await painted();
+        const continuedRow = host.querySelector<HTMLElement>('[data-compaction-id="manual-error-slot"]');
+        const continuedProcess = host.querySelector<HTMLElement>('[data-message-id="continue-answer"]')?.closest(".assistant-turn");
+        assert(continuedRow && continuedProcess?.contains(continuedRow),
+          "completed checkpoint must join the continuation process across the prior error card");
+        assert(host.querySelector(".turn-process-label")?.textContent === originalClock &&
+          host.querySelectorAll(".message-error").length === 1 && host.querySelectorAll('[data-compaction-id="manual-error-slot"]').length === 1,
+          "continuation must retain the failed clock and one copy of its error and checkpoint");
+        results.push({ width, scenario: "manual-after-provider-rejection", failedClockPreserved: true, progressInsideProcess: true, continuationOwnsCheckpoint: true });
+
         seed("no-events");
         const noEvents = begin();
         await painted();

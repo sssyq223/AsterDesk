@@ -169,6 +169,9 @@ function TranscriptBody({
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
+  const manualCompactionSince = useAppStore((state) =>
+    sessionId ? state.manualCompactions[sessionId]?.requestedAt : undefined,
+  );
   // Whether the runtime has published any status for this session yet. Until it
   // has, the store cannot tell "idle" apart from "not reported yet", so the
   // transcript's own streaming rows decide the layout instead.
@@ -192,7 +195,10 @@ function TranscriptBody({
   }>({ sessionId, active: false });
   const confirmedAbort = latestTurnResult?.errorCode === "TURN_ABORTED" &&
     (runtimeTurnId ? latestTurnResult.turnId === runtimeTurnId : !isRunning);
+  // Manual compaction uses the session busy flag but does not reopen the
+  // settled conversational request or restart its elapsed clock.
   const runtimeSignal = !confirmedAbort &&
+    !(manualCompactionSince !== undefined && !runtimeTurnId) &&
     (isRunning || agentActivity !== undefined || runtimeTurnId !== undefined);
   runtimeTurnLatchRef.current = advanceTranscriptTurnLatch(runtimeTurnLatchRef.current, {
     sessionId, requestId: request?.id, runtimeTurnId, runtimeSignal,
@@ -222,9 +228,6 @@ function TranscriptBody({
   const workspacePath = useAppStore((state) => state.workspace?.path);
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
-  );
-  const manualCompactionSince = useAppStore((state) =>
-    sessionId ? state.manualCompactions[sessionId]?.requestedAt : undefined,
   );
   const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };

@@ -300,13 +300,17 @@ export function buildTranscriptEntries(
       // after the error; attaching that frame to a new turn would move the
       // running clock to the transcript tail (D402).
       const thinking = messageThinking(message);
+      const current = ensureTurn(message);
       if (thinking || (message.content || "").trim()) {
-        const current = ensureTurn(message);
         if (thinking) pushActivity({ kind: "thinking", message });
         if ((message.content || "").trim()) {
           current.parts.push({ kind: "message", message });
           if (!current.anchorId) current.anchorId = message.id;
         }
+      } else {
+        // Even a rejected request owns a clock and a compaction anchor. The
+        // structured error card still renders separately, outside its process.
+        current.parts.push({ kind: "message", message });
       }
       entries.push({ kind: "assistant-error", message });
       return;
@@ -393,6 +397,17 @@ export function buildTranscriptEntries(
     }
     return true;
   });
+  const visibleErrors = new Set(projectedEntries.flatMap(entry =>
+    entry.kind === "assistant-error" ? [entry.message.id] : [],
+  ));
+  for (const entry of projectedEntries) {
+    if (entry.kind !== "assistant-turn") continue;
+    // A recovered empty error no longer owns a card or a terminal clock. Do
+    // not let its timing-only frame mark a successful retry as failed.
+    entry.parts = entry.parts.filter(part => part.kind !== "message" ||
+      !part.message.error || Boolean(part.message.content.trim()) ||
+      Boolean(messageThinking(part.message)) || visibleErrors.has(part.message.id));
+  }
   return {
     entries: insertCompactionRows(projectedEntries, compactions, messages),
     visible,
@@ -453,6 +468,9 @@ function nextAssistantTurnForCompletedMark(
     return undefined;
   }
   let targetIndex = sourceIndex + 1;
+  // The error card is a separate projection of the terminal assistant frame,
+  // not a new request boundary between this turn and its continuation.
+  while (entries[targetIndex]?.kind === "assistant-error") targetIndex += 1;
   const next = entries[targetIndex];
   if (next?.kind === "message" && next.message.role === "user") {
     targetIndex += 1;
