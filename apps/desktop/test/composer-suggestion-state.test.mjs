@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
 import test from "node:test";
+import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+
+const root = repositoryRoot();
+const desktop = join(root, "apps/desktop");
 
 /*
  * The renderer half of `pi.composer.suggest`: whether an offer can go
@@ -254,14 +257,10 @@ test("a late key cannot accept a suggestion before its expiry callback runs", (t
   assert.equal(handle.state.text, "");
 });
 
-const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-
-test("the visible chat offers a placeholder and Tab edits the live draft without sending", {
-  skip: !existsSync(browser), timeout: 90000,
-}, async () => {
+test("the visible chat offers a placeholder and Tab edits the live draft without sending", { timeout: 90000 }, async () => {
   const { build } = await import("vite");
-  const root = fileURLToPath(new URL("../", import.meta.url));
-  const entry = join(root, "src/features/chat/composer/suggestion-fixture.jsx").replaceAll("\\", "/");
+  const rendererRoot = join(desktop, "src/features/chat/composer");
+  const entry = join(rendererRoot, "suggestion-fixture.jsx").replaceAll("\\", "/");
   const fixture = `
     import { createRoot } from "react-dom/client";
     import { flushSync } from "react-dom";
@@ -345,7 +344,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     }
   `;
   const bundle = await build({
-    configFile: false, root, logLevel: "silent", esbuild: { jsx: "automatic" },
+    configFile: false, root: desktop, logLevel: "silent", esbuild: { jsx: "automatic" },
     plugins: [{ name: "isolated-suggestion-host", enforce: "pre",
       resolveId(id) {
         if (id.replaceAll("\\", "/") === entry) return entry;
@@ -367,10 +366,52 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
   try {
     const page = join(dir, "test.html");
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><div id="root"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script>`);
-    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
-      `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", pathToFileURL(page).href,
-    ], { encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    assert.equal(dom.match(/<pre id="results">([^<]*)<\/pre>/)?.[1], "passed");
+    const { electronBinary } = resolveElectronBinary(root);
+    const main = join(dir, "main.cjs");
+    writeFileSync(main, [
+      'const { app, BrowserWindow } = require("electron");',
+      'const path = require("node:path");',
+      'app.setPath("userData", path.join(__dirname, "profile"));',
+      'app.commandLine.appendSwitch("disable-gpu");',
+      'app.commandLine.appendSwitch("disable-background-networking");',
+      'app.whenReady().then(async () => {',
+      '  const window = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });',
+      '  try {',
+      '    await window.loadFile(path.join(__dirname, "test.html"));',
+      '    const result = await window.webContents.executeJavaScript("document.querySelector(\'pre\').textContent");',
+      '    console.log("SUGGESTION_FIXTURE " + JSON.stringify(result));',
+      '    app.quit();',
+      '  } catch (error) {',
+      '    console.error("SUGGESTION_FIXTURE " + JSON.stringify({ error: String(error) }));',
+      '    app.exit(1);',
+      '  }',
+      '});',
+    ].join("\n"));
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const child = spawn(electronBinary, [main], {
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on("data", (data) => { output += String(data); });
+    }
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 60000);
+    let code;
+    try {
+      code = await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", resolve);
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    const resultLine = output.split(/\r?\n/).find((line) => line.startsWith("SUGGESTION_FIXTURE "));
+    assert.ok(resultLine, "renderer returned no fixture result (exit=" + code + "): " + output.slice(-2000));
+    assert.equal(code, 0, output.slice(-6000));
+    assert.equal(JSON.parse(resultLine.slice("SUGGESTION_FIXTURE ".length)), "passed", output.slice(-6000));
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
