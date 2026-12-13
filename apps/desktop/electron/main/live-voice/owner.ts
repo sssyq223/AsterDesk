@@ -2,6 +2,7 @@ import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { WebContents } from "electron";
+import { packagedRendererEntry } from "../bootstrap/renderer-entry";
 import type { LiveOwner } from "./call-service";
 
 export function liveOwnerFromInvoke(event: IpcMainInvokeEvent, mainWindow: BrowserWindow | null): LiveOwner {
@@ -52,7 +53,7 @@ export function isTrustedRendererUrl(value: string): boolean {
     const url = new URL(value);
     if (url.protocol === "file:") {
       if (url.search || url.hash) return false;
-      return resolve(fileURLToPath(url)) === resolve(__dirname, "../../renderer/index.html");
+      return resolve(fileURLToPath(url)) === packagedRendererEntry();
     }
     if (url.protocol !== "http:") return false;
     const configured = process.env.ELECTRON_RENDERER_URL;

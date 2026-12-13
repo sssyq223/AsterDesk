@@ -326,7 +326,9 @@ export class LiveCallController {
   }
 
   private readonly handlePortMessage = (event: MessageEvent): void => {
-    if (event.source !== window || event.origin !== window.location.origin || !event.data || typeof event.data !== "object") return;
+    // Chromium serializes postMessage's file origin as "null" in the packaged app.
+    const expectedOrigin = window.location.protocol === "file:" ? "null" : window.location.origin;
+    if (event.source !== window || event.origin !== expectedOrigin || !event.data || typeof event.data !== "object") return;
     const data = event.data as { kind?: unknown; callId?: unknown; nonce?: unknown };
     const port = event.ports[0];
     if (data.kind !== "pi-desktop-live-voice-port" || typeof data.callId !== "string" || typeof data.nonce !== "string" || !/^[0-9a-f-]{36}$/i.test(data.nonce) || !port || event.ports.length !== 1) return;

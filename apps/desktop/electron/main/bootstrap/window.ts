@@ -41,6 +41,7 @@ import { readWindowState, writeWindowState } from "../window-preferences";
 import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
 import { installRendererRecovery } from "../renderer-recovery";
+import { packagedRendererEntry } from "./renderer-entry";
 
 export type WindowLifecycleState = {
   mainWindow: BrowserWindow | null;
@@ -2024,6 +2025,6 @@ export async function createWindow({
       window.webContents.openDevTools({ mode: "detach" });
     }
   } else {
-    await window.loadFile(join(__dirname, "../renderer/index.html"));
+    await window.loadFile(packagedRendererEntry());
   }
 }

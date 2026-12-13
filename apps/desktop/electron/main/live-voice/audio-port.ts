@@ -57,6 +57,8 @@ export function createLivePcmBridge(options: LivePcmBridgeOptions): LivePcmBridg
     readyState = resolve;
     readyReject = reject;
   });
+  // The port can close before the renderer invokes connect and awaits ready.
+  void ready.catch(() => undefined);
 
   function post(data: unknown): void {
     if (closed) return;
@@ -109,6 +111,7 @@ export function createLivePcmBridge(options: LivePcmBridgeOptions): LivePcmBridg
         post({ kind: "ready", callId: options.callId, nonce: portNonce, inputCredits: MAX_INPUT_CREDITS, outputSampleRate: options.outputSampleRate });
         readyState();
         readyState = null;
+        readyReject = null;
         return;
       case "input-pcm": {
         const data = message.pcm16;
