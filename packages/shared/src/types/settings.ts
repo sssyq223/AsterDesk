@@ -8,6 +8,7 @@ import type { Mode } from "./common.js";
 import type { GlobalPermissionMode } from "./permissions.js";
 import type { PluginMarketSource } from "./plugins.js";
 import type { SpeechSettings } from "./speech.js";
+import type { LiveVoiceSettings } from "./live-voice.js";
 import type { ThinkingLevel } from "./models.js";
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
@@ -38,6 +39,8 @@ export type AppSettings = {
   defaultModelId?: string;
   /** Host speech bindings. Absent means voice actions stay disabled. */
   speech?: SpeechSettings;
+  /** Optional real-time voice configuration; absent means disabled. */
+  liveVoice?: LiveVoiceSettings;
   defaultMode: Mode;
   /** Tool and prompt behavior profile. Absent means safe for compatibility. */
   behaviorMode?: AgentBehaviorMode;

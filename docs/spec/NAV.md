@@ -43,6 +43,7 @@
 - [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md)
 - [20-speech.md](03-runtime/20-speech.md)
 - [21-task-progress.md](03-runtime/21-task-progress.md)
+- [live-voice.md](03-runtime/live-voice.md)
 - [compaction-presentation.md](03-runtime/compaction-presentation.md)
 
 ## 4. UX

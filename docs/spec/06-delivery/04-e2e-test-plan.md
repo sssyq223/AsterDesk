@@ -15709,6 +15709,14 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   input, the jump control, a new turn and every navigation release the hold and
   follow the live tail again, while a reader who scrolled up keeps their place.
   Space still activates a focused title and arrow keys still scroll.
+- **Retained session regression**. While following a running turn, expand and
+  collapse its subagent card, switch away, add progress above the waiting row,
+  and return. The waiting row is visible at the bottom without a jump control.
+  Later output continues to follow. Repeat with answer space remaining and
+  verify that the submitted prompt keeps its offset until that space fills.
+  Scrolling into history before or after the toggle must preserve the reader's
+  offset instead. Run `node scripts/e2e-transcript-render.mjs --runtime-slot`
+  after building the app and run `transcript-follow-regressions.test.mjs`.
 - **Specs linked**: `04-ux/09-interaction-patterns.md` §9.1;
   ADR transcript-reading-ownership; D287, D302, D430
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
@@ -17639,7 +17647,6 @@ and busy rejection retains the slash draft without another host request.
   IPC boundary and renderer search/history tests. Native application discovery
   is covered by injected Windows/macOS/Linux fixtures; this does not claim live
   cross-platform installed-application acceptance.
-
 #### E2E-OPENAI-fast-mode
 
 - **Preconditions**: Offline isolated Electron profile, host-core built from the
@@ -17655,3 +17662,16 @@ and busy rejection retains the slash draft without another host request.
   capture offline payloads/reuse; Host tests cover upgrade/backup/fork/RPC errors.
 - **Specs**: provider/model §21, storage v28 amendment, ADR `openai-fast-mode`.
   Real provider speed and billing are not claimed.
+
+### E2E-VOICE-live-provider-call-and-teardown
+
+**Purpose:** Verify the user-visible Live Voice path and its separation from Agent execution.
+
+1. Open Voice settings, enable Live Voice, bind a compatible Codex Live, Gemini Live, or OpenAI Realtime provider, and select the binding.
+2. From the composer, start a call and grant microphone access when prompted. Confirm the call reaches the connected state and the selected provider is shown.
+3. Speak and verify the provider response is audible and any available transcript appears only in the call panel.
+4. Mute, verify capture stops while provider playback remains available, then unmute and end the call.
+5. Confirm the call ends, the microphone is released, the transcript is cleared for the next call, and no Agent turn, tool call, or workspace operation was created.
+6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
+
+This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.
