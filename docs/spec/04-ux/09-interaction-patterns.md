@@ -1,5 +1,19 @@
 # 09. Interaction Patterns
 
+## Team discussion
+
+A team conversation opens in discussion state with its leader and current
+members. The leader invites only members relevant to the question. Participants
+contribute in a shared timeline with clear speaker attribution; they do not
+gain a direct peer messaging channel. The leader can publish an analysis
+summary to the same timeline. The team remains available in the normal
+conversation list, where the user can pin it or place it under a project.
+
+Discussion and summary do not start implementation tasks automatically. A
+member's existing Agent session and nested Task trajectory appear in the work
+panel when selected. Team messages remain separate from those execution
+transcripts.
+
 ## Local applications in the global launcher
 
 The configurable global launcher shortcut searches enabled, ready plugin panels

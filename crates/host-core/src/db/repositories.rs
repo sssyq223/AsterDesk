@@ -133,6 +133,7 @@ impl Database {
                 conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")?;
                 let tx = conn.unchecked_transaction()?;
                 tx.execute_batch(SCHEMA_LATEST)?;
+                tx.execute_batch(crate::team_conversations::SCHEMA)?;
                 tx.execute_batch(PLAN_APPROVALS_SCHEMA)?;
                 tx.execute_batch(crate::session_collaboration::SCHEMA)?;
                 tx.execute_batch(include_str!("../session_collaboration/outcomes.sql"))?;
@@ -195,7 +196,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -281,6 +282,10 @@ impl Database {
         let fast_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if fast_version == 27 {
             super::session_fast_mode_migration::migrate_v27_to_v28(&conn, path)?;
+        }
+        let team_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if team_version == 28 {
+            super::team_conversations_migration::migrate_v28_to_v29(&conn, path)?;
         }
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

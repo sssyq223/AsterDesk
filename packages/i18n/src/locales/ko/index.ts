@@ -8,6 +8,7 @@ export const ko = {
     page: "{{count}}페이지 중 {{page}}페이지",
   },
   memoryManager: en.memoryManager,
+  teamConversation: en.teamConversation,
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",
@@ -153,6 +154,7 @@ export const ko = {
     noProjectSessions: "이 프로젝트에 채팅이 아직 없습니다",
     noTemporarySessions: "임시 채팅이 아직 없습니다",
     newChat: "새 채팅",
+    newTeamConversation: "New team conversation",
     personalAssistant: "개인 도우미",
     conversation: "대화",
     toggleSidebar: "사이드바 전환",

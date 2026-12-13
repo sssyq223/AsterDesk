@@ -39,6 +39,13 @@ SessionTask 开一个子会话…" / "use SessionTask to open an independent ses
 详细机制见下文 / The full reference — actions, model selection, state and
 recovery — follows below.
 
+In a Host-owned Team Conversation, the leader can use `send` to invite an
+existing Agent session into the discussion. Team messages stay in the shared
+team timeline, while each member keeps its own transcript and permissions.
+Use `publishSummary` to post the final analysis to that timeline. This flow is
+for discussion and analysis; creating implementation work requires a separate
+user request. Nested delegation remains the ordinary Task lifecycle.
+
 ## A normal workflow
 
 1. Call `models` when the task needs a particular configured model. Then `spawn`

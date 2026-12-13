@@ -37,6 +37,8 @@ export type SideAskParent = {
 
 export type SessionSummary = {
   id: string;
+  /** Additive Host projection for first-class team conversation sessions. */
+  kind?: "agent" | "team";
   /** Transcript authority. Omitted by older hosts and normalized to `desktop`. */
   source?: SessionSource;
   /** Native sessions expose only safe actions in the first continuation slice. */

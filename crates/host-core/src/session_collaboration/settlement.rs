@@ -145,10 +145,6 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
         }
     }
     originals.retain(|message| message.status != "interrupted");
-    if originals.is_empty() {
-        tx.commit()?;
-        return Ok(receipt);
-    }
     let (status, error): (String, Option<String>) = db.conn().query_row(
         "SELECT status,error_code FROM turns WHERE id=?1",
         params![turn_id],
@@ -167,11 +163,29 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     } else {
         None
     };
+    if outcome == "completed" {
+        if let Some(text) = report.as_deref().filter(|text| !text.trim().is_empty()) {
+            crate::team_conversations::project_leader_turn(db, turn_id, text)?;
+        }
+    }
+    if originals.is_empty() {
+        tx.commit()?;
+        return Ok(receipt);
+    }
     for message in originals {
         db.conn().execute("UPDATE session_collaboration_messages SET status=?2,result=?3,error=?4,updated_at=?5 WHERE id=?1",
             params![message.id,outcome,report,error,now_ms()])?;
         let updated = repository::get(db, &message.id)?
             .ok_or_else(|| anyhow!("NOT_FOUND: settled message"))?;
+        if outcome == "completed" {
+            if let (Some(turn_id), Some(text)) = (updated.turn_id.as_deref(), report.as_deref()) {
+                if !text.trim().is_empty() {
+                    crate::team_conversations::project_collaboration_turn(
+                        db, &updated, turn_id, text,
+                    )?;
+                }
+            }
+        }
         // Persist every callback; the existing outbox drains them individually.
         let next = callback(db, &updated)?;
         if receipt.is_none() {

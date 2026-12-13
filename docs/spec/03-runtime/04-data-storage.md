@@ -763,6 +763,27 @@ CREATE UNIQUE INDEX idx_session_collaboration_receipt
   collaboration input from becoming ordinary human input. This metadata is
   additive and does not require a column in `messages`.
 
+### 4.6d team conversations — Host-owned shared discussion
+
+Team conversation state is persisted by Rust host-core in an additive schema
+migration. A team record owns its title, optional project association, leader
+session reference, lifecycle state, and timestamps. Member records reference
+existing durable Agent Session IDs and carry their team-scoped participation
+metadata. Ordered team-message records carry an explicit speaker reference,
+message kind, body, stable ordering, and timestamp. Exact field names and
+constraints are defined by the Host schema and shared contract.
+
+Team messages are a separate durable timeline. They are not inserted into member
+or leader transcripts and cannot become session-message provenance or human
+authorization. Agent execution and tool transcripts remain owned by each
+referenced session. Existing collaboration ledger rows continue to govern
+cross-session delivery; team membership does not grant arbitrary session access.
+
+Deletion and archival of a referenced session must follow explicit Host-owned
+referential behavior. A missing session reference cannot be silently rebound to
+another session. Existing database contents and non-team sessions remain
+unchanged by migration.
+
 ### 4.7 messages — transcript index
 
 The transcript itself is the per-session JSONL file (§2.1); this table is its

@@ -44,6 +44,7 @@ export function createInitialState(): AppStateData {
         .map(([path]) => [path, true]),
     ),
     subagentPanel: null,
+    teamMemberTrace: null,
     workPanelOpen: false,
     workPanelTabs: [],
     activeWorkPanelTabId: null,

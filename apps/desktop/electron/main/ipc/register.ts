@@ -24,6 +24,7 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerPullsIpc } from "./pulls-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
+import { registerTeamIpc } from "./team-ipc";
 import { registerManualContinuationIpc } from "./manual-continuation-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
@@ -314,6 +315,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
   });
+  registerTeamIpc(registrar, getHost);
   registerSettingsIpc({
     registrar,
     applyNotificationSound: dependencies.applyNotificationSound,

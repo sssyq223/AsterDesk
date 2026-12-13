@@ -268,13 +268,13 @@ test("every Task row renders as one accessible delegation topology", () => {
   assert.doesNotMatch(topologyNode, /tool-row-caret/);
   assert.match(
     topologyNode,
-    /onClick=\{\(\) => \{\s*if \(!hasDetails\) return;\s*onUserInteraction\?\.\(\);\s*toggleSubagentPanel\(panelSelectionId\);\s*\}\}/,
+    /onClick=\{\(\) => \{\s*if \(!hasDetails\) return;\s*onUserInteraction\?\.\(\);\s*toggleSubagentPanel\(panelSelectionId, paneSessionId \?\? undefined\);\s*\}\}/,
   );
   assert.match(
     transcriptSource,
     /const toggleSubagentPanel = useAppStore\(\(s\) => s\.toggleSubagentPanel\)/,
   );
-  assert.match(storeSource, /toggleSubagentPanel:\s*\(delegationId\) => \{/);
+  assert.match(storeSource, /toggleSubagentPanel:\s*\(delegationId, sourceSessionId\) => \{/);
   assert.match(
     storeSource,
     /state\.subagentPanel\?\.sessionId === sessionId[\s\S]*?state\.subagentPanel\.delegationId === id[\s\S]*?set\(\{ subagentPanel: null \}\)/,

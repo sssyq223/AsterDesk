@@ -294,6 +294,15 @@ function createActions(runtime) {
     return { action: "recordPause", sessionId, ...result };
   }
 
+  async function publishSummary(args, ctx) {
+    const summary = text(args.summary, "summary", 65_536);
+    const idempotencyKey = optionalText(args.idempotencyKey, "idempotencyKey", 256);
+    const result = await runtime.invoke("team/summary/publish", {
+      text: summary, ...(idempotencyKey ? { idempotencyKey } : {}),
+    }, { signal: ctx.signal, read: false });
+    return { action: "publishSummary", ...result };
+  }
+
   async function cancel(args, ctx) {
     contextSessionId(ctx);
     const sessionId = targetSessionId(args);
@@ -319,6 +328,7 @@ function createActions(runtime) {
       case "supervise": return supervise(args, ctx);
       case "accept": return accept(args, ctx);
       case "recordPause": return recordPause(args, ctx);
+      case "publishSummary": return publishSummary(args, ctx);
       case "cancel": return cancel(args, ctx);
       case "models": {
         contextSessionId(ctx);

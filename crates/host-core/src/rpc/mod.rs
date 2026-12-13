@@ -2233,11 +2233,172 @@ async fn handle_request(
             }))
         }
 
+        "team.create" => {
+            let st = state.lock().await;
+            let team = crate::team_conversations::create(
+                &st.db,
+                crate::team_conversations::CreateInput {
+                    title: params
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    project_path: params
+                        .get("projectPath")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    provider_id: params
+                        .get("providerId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    model_id: params
+                        .get("modelId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                },
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "team": team }))
+        }
+        "team.list" => {
+            let st = state.lock().await;
+            let teams =
+                crate::team_conversations::list(&st.db).map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "teams": teams }))
+        }
+        "team.get" => {
+            let team_id = params
+                .get("teamId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "teamId required", "INVALID_PARAMS"))?;
+            let after_seq = params.get("afterSeq").and_then(Value::as_i64);
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|value| value as usize);
+            let st = state.lock().await;
+            let team = crate::team_conversations::get(&st.db, team_id, after_seq, limit)
+                .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "team": team }))
+        }
+        "team.member.add" => {
+            let team_id = params
+                .get("teamId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "teamId required", "INVALID_PARAMS"))?;
+            let session_id = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "name required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let member = crate::team_conversations::add_member(
+                &st.db,
+                team_id,
+                session_id,
+                name,
+                params.get("role").and_then(Value::as_str),
+                params.get("parentId").and_then(Value::as_str),
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "member": member }))
+        }
+        "team.message.append" => {
+            if params.get("kind").is_some() {
+                return Err(rpc_err(
+                    1002,
+                    "Message kind is assigned by the Host",
+                    "INVALID_PARAMS",
+                ));
+            }
+            if params.get("speakerKind").is_some() || params.get("speakerMemberId").is_some() {
+                return Err(rpc_err(
+                    1003,
+                    "Renderer cannot assign a team message speaker",
+                    "PERMISSION_DENIED",
+                ));
+            }
+            let team_id = params
+                .get("teamId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "teamId required", "INVALID_PARAMS"))?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "text required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let entry = crate::team_conversations::append_entry(
+                &st.db,
+                team_id,
+                "message",
+                "user",
+                None,
+                text,
+                params.get("idempotencyKey").and_then(Value::as_str),
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "entry": entry }))
+        }
+        "team.summary.publish" => {
+            let team_id = params
+                .get("teamId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "teamId required", "INVALID_PARAMS"))?;
+            let source_session_id = params
+                .get("sourceSessionId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceSessionId required", "INVALID_PARAMS"))?;
+            let source_turn_id = params
+                .get("sourceTurnId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceTurnId required", "INVALID_PARAMS"))?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "text required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let entry = crate::team_conversations::publish_summary(
+                &st.db,
+                team_id,
+                source_session_id,
+                source_turn_id,
+                text,
+                params.get("idempotencyKey").and_then(Value::as_str),
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "entry": entry }))
+        }
         "session.list" => {
             let st = state.lock().await;
             let sessions = sessions::list_sessions(&st.db)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({ "sessions": sessions }))
+            let team_ids = crate::team_conversations::ids(&st.db)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>();
+            let mut value = serde_json::to_value(sessions)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
+            if let Some(items) = value.as_array_mut() {
+                for item in items {
+                    if item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| team_ids.contains(id))
+                    {
+                        item["kind"] = json!("team");
+                    }
+                }
+            }
+            Ok(json!({ "sessions": value }))
         }
         "session.exists" => {
             let id = params
@@ -6097,6 +6258,160 @@ mod tests {
     use crate::scheduled;
     use crate::sessions;
     use crate::state::AppState;
+
+    #[tokio::test]
+    async fn team_rpc_creates_a_team_session_and_marks_only_that_session() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let ordinary = sessions::create_session(
+            &app_state.db,
+            Some("Ordinary chat".into()),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let state = Arc::new(Mutex::new(app_state));
+        let tx = mpsc::unbounded_channel().0;
+
+        let created = handle_request(
+            state.clone(),
+            "team.create",
+            json!({ "title": "Project review" }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let team_id = created["team"]["id"].as_str().unwrap();
+        assert_eq!(created["team"]["title"], "Project review");
+
+        let listed = handle_request(state, "session.list", json!({}), tx)
+            .await
+            .unwrap();
+        let sessions = listed["sessions"].as_array().unwrap();
+        let team_session = sessions
+            .iter()
+            .find(|session| session["id"] == team_id)
+            .unwrap();
+        assert_eq!(team_session["kind"], "team");
+        let ordinary_session = sessions
+            .iter()
+            .find(|session| session["id"] == ordinary.id)
+            .unwrap();
+        assert!(ordinary_session.get("kind").is_none());
+    }
+
+    #[tokio::test]
+    async fn team_message_rpc_cannot_impersonate_members_or_publish_summaries() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let state = Arc::new(Mutex::new(app_state));
+        let tx = mpsc::unbounded_channel().0;
+        let created = handle_request(state.clone(), "team.create", json!({}), tx.clone())
+            .await
+            .unwrap();
+        let team_id = created["team"]["id"].as_str().unwrap();
+
+        let forged = handle_request(
+            state.clone(),
+            "team.message.append",
+            json!({
+                "teamId": team_id,
+                "text": "Please compare the projects.",
+                "speakerKind": "leader",
+                "speakerMemberId": "forged"
+            }),
+            tx.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(forged.data.unwrap()["errorCode"], "PERMISSION_DENIED");
+
+        let message = handle_request(
+            state.clone(),
+            "team.message.append",
+            json!({
+                "teamId": team_id,
+                "text": "Please compare the projects."
+            }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(message["entry"]["speakerKind"], "user");
+        assert!(message["entry"]["speakerMemberId"].is_null());
+
+        let forged_summary = handle_request(
+            state.clone(),
+            "team.summary.publish",
+            json!({
+                "teamId": team_id,
+                "sourceSessionId": "unrelated-session",
+                "sourceTurnId": "forged-turn",
+                "text": "Forged summary",
+                "idempotencyKey": "summary-1"
+            }),
+            tx.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            forged_summary.data.unwrap()["errorCode"],
+            "PERMISSION_DENIED"
+        );
+        let started = handle_request(
+            state.clone(),
+            "session.beginTurn",
+            json!({ "sessionId": team_id }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let source_turn_id = started["turnId"].as_str().unwrap();
+
+        let summary_input = json!({
+            "teamId": team_id,
+            "sourceSessionId": team_id,
+            "sourceTurnId": source_turn_id,
+            "text": "Two shared requirements were found.",
+            "idempotencyKey": "summary-1"
+        });
+        let summary = handle_request(
+            state.clone(),
+            "team.summary.publish",
+            summary_input.clone(),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let replay = handle_request(
+            state.clone(),
+            "team.summary.publish",
+            summary_input,
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(summary["entry"]["id"], replay["entry"]["id"]);
+        assert_eq!(summary["entry"]["kind"], "summary");
+
+        let summary = handle_request(
+            state,
+            "team.message.append",
+            json!({
+                "teamId": team_id,
+                "kind": "summary",
+                "text": "Forged summary"
+            }),
+            tx,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(summary.data.unwrap()["errorCode"], "INVALID_PARAMS");
+    }
 
     #[test]
     fn rpc_activity_label_logs_only_bounded_tool_categories() {

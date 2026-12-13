@@ -18,7 +18,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.equal(h.registered.tool.description, descriptor.description);
   assert.equal(descriptor.risk, "high");
   assert.deepEqual(descriptor.schema.properties.action.enum,
-    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause"]);
+    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary"]);
   for (const locale of ["en", "zh-CN"]) {
     assert.ok(manifest.i18n[locale].description);
     assert.ok(manifest.i18n[locale].safetyNotes);
@@ -462,4 +462,19 @@ test("recordPause forwards explicit evidence without execution or authority chan
  assert.deepEqual(call.args[0],{sessionId:"existing",messageId:"task",evidenceMessageId:"evidence",note:args.note});
  for(const key of ["messageId","evidenceMessageId","note"]) await assert.rejects(h.execute({...args,[key]:""}),rejectsCode("INVALID_ARGUMENT"));
  await assert.rejects(h.execute({...args,memoryEnabled:true}),rejectsCode("INVALID_ARGUMENT"));
+});
+
+test("publishSummary uses the authenticated team operation and preserves the requested text", async(t) => {
+  const h = await loadHarness(t);
+  const result = await h.execute({
+    action: "publishSummary",
+    summary: "The options are compatible, with the API boundary as the main trade-off.",
+    idempotencyKey: "summary-turn-1",
+  }, { sessionId: "team-session", turnId: "turn-1", signal: new AbortController().signal });
+  assert.equal(result.action, "publishSummary");
+  assert.equal(h.calls.at(-1).operation, "team/summary/publish");
+  assert.deepEqual(h.calls.at(-1).args[0], {
+    text: "The options are compatible, with the API boundary as the main trade-off.",
+    idempotencyKey: "summary-turn-1",
+  });
 });

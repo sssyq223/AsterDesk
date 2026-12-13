@@ -1,5 +1,29 @@
 # 04. E2E Test Plan
 
+### E2E-team-conversation-discussion-and-summary (2026-12-13)
+
+- **Preconditions**: temporary Host storage; deterministic Agent fixtures for a
+  leader and two invited members; one member with a nested Task child.
+- **Steps**: create a team conversation from the ordinary conversation list,
+  assign its leader, associate it with a project, pin it, and invite selected
+  members by their existing Agent sessions. Exchange several messages, publish
+  an analysis summary, continue the discussion, and reopen the team. Select a
+  member to inspect the work panel.
+- **Expected**: the team appears in the existing conversation organization and
+  retains its project and pin state. The shared timeline restores stable order,
+  distinct speaker identity, and the summary after reload. Member and leader
+  transcripts remain unchanged by team messages. The work panel shows only the
+  selected member's bounded Agent and nested Task trajectory. Creating and
+  discussing the team, including publishing a summary, creates no implementation
+  task or execution dispatch. Invalid or deleted session references are not
+  silently rebound. No peer/A2A message route is available.
+- **Specs linked**: `03-runtime/02-agent-runtime.md` §5f.4,
+  `03-runtime/04-data-storage.md` §4.6d, `04-ux/01-ui-ia.md`,
+  `04-ux/09-interaction-patterns.md`, ADR 0306.
+- **Acceptance criterion**: User journey, data safety, permissions, persistence.
+- **Milestone**: M6+
+- **Status**: Host RPC journey automated by `pnpm test:e2e:team-conversation`; Electron sidebar, pin/project controls, and work-panel rendering remain covered by their targeted component and contract tests.
+
 ### E2E-manual-continuation-durable-response (2026-12-12)
 
 Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.

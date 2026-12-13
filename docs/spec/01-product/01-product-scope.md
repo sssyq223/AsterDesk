@@ -51,6 +51,13 @@ Import sessions from other local agents, prepare file references in the
 composer, use the work panel for review/browser/files, manage
 notifications, and run scheduled prompts manually or on a remembered cadence.
 
+### H. Team discussion and analysis
+Create a persistent team conversation to discuss a question with a leader and
+members invited as needed. Keep the shared discussion and leader's analysis
+summary in one team timeline. Discussion does not dispatch implementation
+work automatically. Team members retain their own Agent sessions, and nested
+execution remains within the existing Task subagent boundary.
+
 ## 4. Current shipped scope
 
 - Electron desktop app for macOS arm64 and Intel x64, Windows x64, and Linux x64 release lanes

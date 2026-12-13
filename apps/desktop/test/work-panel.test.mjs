@@ -564,7 +564,7 @@ test("the panel and a new tab share the same launcher rows", async () => {
   );
   // `Cmd/Ctrl+J` reveals the panel without creating a tab, while `+` creates
   // an explicit launcher tab. Both states offer the same tool rows.
-  assert.match(panelSource, /!subagentPanel && \(!activeTab \|\| activeTab\.kind === "new"\)/);
+  assert.match(panelSource, /!detailPanel && \(!activeTab \|\| activeTab\.kind === "new"\)/);
   assert.match(panelSource, /data-testid="work-panel-empty"/);
   assert.match(panelSource, /panel\.new\.title/);
   assert.match(panelSource, /panel\.toolsAndPanels/);

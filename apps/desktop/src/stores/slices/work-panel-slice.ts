@@ -20,7 +20,7 @@ import {
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
 } from "../../lib/work-panel-resize";
-import type { AppState } from "../app-state";
+import type { AppState, TeamMemberTraceSelection } from "../app-state";
 import type { StoreAccess } from "./types";
 
 const WORK_PANEL_STORAGE_KEY = "pi.desktop.workPanel";
@@ -103,6 +103,8 @@ export function createWorkPanelSlice({
   AppState,
   "toggleSubagentPanel"
   | "closeSubagentPanel"
+  | "openTeamMemberTrace"
+  | "closeTeamMemberTrace"
   | "openWorkPanel"
   | "toggleWorkPanel"
   | "openWorkPanelTab"
@@ -122,9 +124,9 @@ export function createWorkPanelSlice({
   let workPanelFileRequestSeq = 0;
 
   return {
-  toggleSubagentPanel: (delegationId) => {
+  toggleSubagentPanel: (delegationId, sourceSessionId) => {
     const state = get();
-    const sessionId = state.activeSessionId;
+    const sessionId = sourceSessionId ?? state.activeSessionId;
     const id = delegationId.trim();
     if (!sessionId || !id) return;
     if (
@@ -137,6 +139,23 @@ export function createWorkPanelSlice({
     set({ subagentPanel: { sessionId, delegationId: id } });
   },
   closeSubagentPanel: () => set({ subagentPanel: null }),
+  openTeamMemberTrace: (selection: TeamMemberTraceSelection) => {
+    const teamSessionId = selection.teamSessionId.trim();
+    const memberSessionId = selection.memberSessionId.trim();
+    if (!teamSessionId || !memberSessionId || get().activeSessionId !== teamSessionId) return;
+    const state = get();
+    const context = currentWorkPanelContext(state);
+    set({
+      teamMemberTrace: { ...selection, teamSessionId, memberSessionId },
+      subagentPanel: null,
+      workPanelOpen: true,
+      workPanelContexts: {
+        ...state.workPanelContexts,
+        [teamSessionId]: { ...context, open: true },
+      },
+    });
+  },
+  closeTeamMemberTrace: () => set({ teamMemberTrace: null }),
 
   openWorkPanel: () => {
     const state = get();

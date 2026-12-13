@@ -205,6 +205,205 @@ fn turn_bound_result_and_callback_are_durable_and_exactly_once() {
 }
 
 #[test]
+fn team_member_is_registered_on_leader_send_and_completed_turn_projects_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let team = crate::team_conversations::create(
+        &db,
+        crate::team_conversations::CreateInput {
+            title: Some("Project review".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let worker = session(&db, "Researcher");
+    let sent = handle(
+        &db,
+        "session.collaboration.send",
+        &json!({
+            "sourceSessionId":team.id,
+            "pluginId":"pi.session-orchestrator",
+            "sessionId":worker,
+            "content":"Compare project requirements",
+            "kind":"message",
+            "idempotencyKey":"discussion-1"
+        }),
+    )
+    .unwrap();
+    let message_id = sent["message"]["id"].as_str().unwrap();
+    let stored_team = crate::team_conversations::get(&db, &team.id, None, None).unwrap();
+    let worker_member = stored_team
+        .members
+        .iter()
+        .find(|member| member.session_id.as_deref() == Some(worker.as_str()))
+        .unwrap();
+    assert_eq!(
+        worker_member.parent_id.as_deref(),
+        Some(team.members[0].id.as_str())
+    );
+    assert!(stored_team.entries.is_empty());
+
+    let turn = begin_turn(&db, &worker, message_id, None, None).unwrap();
+    sessions::append_message(
+        &db,
+        &worker,
+        &ui("assistant", "The projects share two requirements."),
+        Some(&turn),
+    )
+    .unwrap();
+    sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
+    settle_turn(&db, &turn).unwrap();
+    settle_turn(&db, &turn).unwrap();
+
+    let stored_team = crate::team_conversations::get(&db, &team.id, None, None).unwrap();
+    assert_eq!(stored_team.entries.len(), 1);
+    assert_eq!(stored_team.entries[0].speaker_kind, "member");
+    assert_eq!(
+        stored_team.entries[0].speaker_member_id.as_deref(),
+        Some(worker_member.id.as_str())
+    );
+    assert_eq!(
+        stored_team.entries[0].text,
+        "The projects share two requirements."
+    );
+}
+
+#[test]
+fn failed_or_foreign_session_turns_never_project_into_a_team() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let team = crate::team_conversations::create(&db, Default::default()).unwrap();
+    let worker = session(&db, "Researcher");
+    let sent = handle(
+        &db,
+        "session.collaboration.send",
+        &json!({
+            "sourceSessionId":team.id,
+            "pluginId":"pi.session-orchestrator",
+            "sessionId":worker,
+            "content":"Compare project requirements",
+            "idempotencyKey":"discussion-failure"
+        }),
+    )
+    .unwrap();
+    let message_id = sent["message"]["id"].as_str().unwrap();
+    let message = get(&db, message_id).unwrap().unwrap();
+    let failed_turn = begin_turn(&db, &worker, &message.id, None, None).unwrap();
+    sessions::append_message(
+        &db,
+        &worker,
+        &ui("assistant", "Partial result"),
+        Some(&failed_turn),
+    )
+    .unwrap();
+    sessions::end_turn(
+        &db,
+        &failed_turn,
+        "error",
+        Some("PROVIDER_ERROR"),
+        None,
+        false,
+    )
+    .unwrap();
+    settle_turn(&db, &failed_turn).unwrap();
+    assert!(crate::team_conversations::get(&db, &team.id, None, None)
+        .unwrap()
+        .entries
+        .is_empty());
+
+    let other = session(&db, "Unrelated session");
+    let foreign_turn = sessions::begin_turn(&db, &other, None, None).unwrap();
+    sessions::append_message(
+        &db,
+        &other,
+        &ui("assistant", "Unrelated output"),
+        Some(&foreign_turn),
+    )
+    .unwrap();
+    sessions::end_turn(&db, &foreign_turn, "completed", None, None, false).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE session_collaboration_messages SET turn_id=?2 WHERE id=?1",
+            params![message.id, foreign_turn],
+        )
+        .unwrap();
+    assert!(settle_turn(&db, &foreign_turn).is_err());
+    assert!(crate::team_conversations::get(&db, &team.id, None, None)
+        .unwrap()
+        .entries
+        .is_empty());
+}
+
+#[test]
+fn team_leader_cannot_spawn_and_members_cannot_message_teammates_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let team = crate::team_conversations::create(&db, Default::default()).unwrap();
+    let first = session(&db, "Researcher");
+    let second = session(&db, "Engineer");
+
+    let spawned = handle(
+        &db,
+        "session.collaboration.spawn",
+        &json!({
+            "sourceSessionId":team.id,
+            "pluginId":"pi.session-orchestrator",
+            "content":"Create a new worker",
+            "idempotencyKey":"leader-spawn"
+        }),
+    )
+    .unwrap_err();
+    assert!(spawned
+        .to_string()
+        .contains("team Leaders must invite existing Agent sessions"));
+
+    for (target, key) in [(&first, "invite-first"), (&second, "invite-second")] {
+        handle(
+            &db,
+            "session.collaboration.send",
+            &json!({
+                "sourceSessionId":team.id,
+                "pluginId":"pi.session-orchestrator",
+                "sessionId":target,
+                "content":"Join the discussion",
+                "idempotencyKey":key
+            }),
+        )
+        .unwrap();
+    }
+
+    let peer_message = handle(
+        &db,
+        "session.collaboration.send",
+        &json!({
+            "sourceSessionId":first,
+            "pluginId":"pi.session-orchestrator",
+            "sessionId":second,
+            "content":"Let's coordinate privately",
+            "idempotencyKey":"peer-message"
+        }),
+    )
+    .unwrap_err();
+    assert!(peer_message
+        .to_string()
+        .contains("team members must communicate through the shared discussion"));
+
+    // The Leader may still address an already selected member.
+    handle(
+        &db,
+        "session.collaboration.send",
+        &json!({
+            "sourceSessionId":team.id,
+            "pluginId":"pi.session-orchestrator",
+            "sessionId":second,
+            "content":"Please review the shared findings",
+            "idempotencyKey":"leader-followup"
+        }),
+    )
+    .unwrap();
+}
+
+#[test]
 fn failed_turn_does_not_promote_intermediate_output() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();

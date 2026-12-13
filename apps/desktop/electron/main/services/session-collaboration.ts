@@ -426,6 +426,18 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           return host.call("session.collaboration.result", {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false), turnId: text(data, "turnId", false),
           });
+        case "team/summary/publish": {
+          const context = sender(input);
+          const result = await host.call("team.summary.publish", {
+            teamId: context.sourceSessionId,
+            sourceSessionId: context.sourceSessionId,
+            sourceTurnId: context.sourceTurnId,
+            text: text(data, "text"),
+            idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
+          });
+          checkCurrent(host, input.signal);
+          return result;
+        }
         case "session/collaboration/recordPause": {
           const context = sender(input);
           return host.call("session.collaboration.recordPause", {

@@ -71,6 +71,13 @@ export type ToastItem = {
   watchSessionId?: string;
 };
 
+export type TeamMemberTraceSelection = {
+  teamSessionId: string;
+  memberId: string;
+  memberSessionId: string;
+  memberName: string;
+};
+
 export type ToastOptions = {
   variant?: ToastVariant;
   /** Override the variant default (4s, error 8s); 0 disables auto-dismiss. */
@@ -413,6 +420,8 @@ export type AppState = {
   clearComposerPrefill: () => void;
   /** Renderer-only subagent details selected from the transcript. */
   subagentPanel: SubagentPanelSelection | null;
+  /** A team member transcript shown in the work panel without changing focus. */
+  teamMemberTrace: TeamMemberTraceSelection | null;
   workPanelOpen: boolean;
   workPanelTabs: WorkPanelTab[];
   activeWorkPanelTabId: string | null;
@@ -422,8 +431,10 @@ export type AppState = {
   /** Chat-initiated "preview this file" request consumed by the files viewer. */
   workPanelFileRequest: { path: string; seq: number; mimeType?: string } | null;
   /** Toggle the selected subagent detail. */
-  toggleSubagentPanel: (delegationId: string) => void;
+  toggleSubagentPanel: (delegationId: string, sessionId?: string) => void;
   closeSubagentPanel: () => void;
+  openTeamMemberTrace: (selection: TeamMemberTraceSelection) => void;
+  closeTeamMemberTrace: () => void;
   /** Abort one session's running turn, visible or not. */
   abortSession: (sessionId: string) => Promise<void>;
   openWorkPanel: () => void;

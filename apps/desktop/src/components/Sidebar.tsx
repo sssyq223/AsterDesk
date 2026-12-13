@@ -83,6 +83,7 @@ import {
   IconChat,
   IconChevronRight,
   IconNewSession,
+  IconUsers,
   IconFolder,
   IconMore,
   IconNewProject,
@@ -333,6 +334,7 @@ export function Sidebar({
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
+  const refreshSessions = useAppStore((s) => s.refreshSessions);
   const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
   const forkSessionAction = useAppStore((s) => s.forkSession);
@@ -1504,6 +1506,18 @@ export function Sidebar({
     }
   };
 
+  const createTeamConversation = async () => {
+    try {
+      const team = await api.createTeamConversation({
+        projectPath: activeSession?.projectPath ?? activeProjectPathState ?? null,
+      });
+      await refreshSessions();
+      await selectSession(team.id);
+    } catch (error) {
+      reportError(error);
+    }
+  };
+
   const createProjectSession = async (path: string) => {
     await createSession({ projectPath: path });
   };
@@ -2292,6 +2306,16 @@ export function Sidebar({
         >
           <IconPlus size={14} aria-hidden />
           <span>{t("nav.newChat")}</span>
+        </button>
+        <button
+          type="button"
+          className="sidebar-primary-action"
+          data-testid="new-team-conversation"
+          onClick={() => void createTeamConversation()}
+          title={t("nav.newTeamConversation")}
+        >
+          <IconUsers size={14} aria-hidden />
+          <span>{t("nav.newTeamConversation")}</span>
         </button>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconSparkles size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>

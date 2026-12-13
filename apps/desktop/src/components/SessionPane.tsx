@@ -4,6 +4,7 @@ import { useAppStore } from "../stores/app-store";
 import { headPermission, sessionPermissions } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 import { useTranscriptView } from "../hooks/use-transcript-view";
+import { TeamConversationSession } from "./TeamConversationSession";
 
 /**
  * One retained conversation pane (ADR 0137).
@@ -26,6 +27,9 @@ export const SessionPane = memo(function SessionPane({
   visible: boolean;
 }) {
   const transcript = useTranscriptView(sessionId);
+  const isTeamConversation = useAppStore((state) =>
+    state.sessions.find((session) => session.id === sessionId)?.kind === "team",
+  );
   const sessionHasHistory = useAppStore((state) => {
     const summary = state.sessions.find((session) => session.id === sessionId);
     // A missing summary is the creation/reveal window, not evidence that this
@@ -72,7 +76,7 @@ export const SessionPane = memo(function SessionPane({
       aria-hidden={visible ? undefined : true}
       inert={visible ? undefined : true}
     >
-      <ChatTranscript
+      {isTeamConversation ? <TeamConversationSession sessionId={sessionId} active={visible} /> : <ChatTranscript
         sessionId={sessionId}
         messages={transcript.messages}
         hasMoreBefore={transcript.hasMoreBefore}
@@ -91,7 +95,7 @@ export const SessionPane = memo(function SessionPane({
         askPending={transcript.historical ? false : askPending}
         planningState={transcript.historical ? undefined : planningState}
         paneVisible={visible}
-      />
+      />}
     </div>
   );
 });

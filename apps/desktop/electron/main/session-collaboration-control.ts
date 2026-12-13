@@ -50,4 +50,10 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
     argumentShape: ["{sessionId,messageId?}"],
     pluginOnly: true,
   },
+  {
+    id: "team/summary/publish", channel: "internal:session-collaboration", risk: "write",
+    description: "Publish the leader's final analysis summary to the shared team discussion.",
+    argumentShape: ["{teamId,text,idempotencyKey?}"],
+    pluginOnly: true,
+  },
 ];

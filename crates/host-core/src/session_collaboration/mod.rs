@@ -271,6 +271,11 @@ fn spawn_record(
     task_project: Option<&str>,
 ) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
+    if crate::team_conversations::is_team_leader_session(db, source)? {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: team Leaders must invite existing Agent sessions"
+        ));
+    }
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
     let content = string(input, "content", 65_536)?;
@@ -375,7 +380,10 @@ pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
                 return Err(anyhow!("INVALID_ARGUMENT: invalid message kind"));
             }
             let tx = db.conn().unchecked_transaction()?;
+            let source = string(input, "sourceSessionId", 256)?;
+            super::team_conversations::check_collaboration_target(db, source, target)?;
             let message = send_record(db, input, target, kind)?;
+            super::team_conversations::register_collaboration_target(db, source, source, target)?;
             tx.commit()?;
             Ok(json!({"message":message}))
         }

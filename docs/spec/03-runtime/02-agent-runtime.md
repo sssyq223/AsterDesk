@@ -1258,6 +1258,25 @@ does not automatically trigger another callback. This path does not restore
 the withdrawn `A2A` or `Peer` tools and does not change `Task`, `TaskWait`,
 `TaskList`, or `TaskStop` semantics.
 
+### 5f.4 Host-owned team conversations (ADR 0306)
+
+A Team Conversation is a Host-owned aggregate with a shared, ordered discussion
+timeline. Its leader and members are identified by existing durable Agent
+Session IDs. The team timeline is stored independently from Agent transcripts.
+Leader responses and member collaboration deliveries continue through their
+ordinary Agent transcripts, and completed responses are projected into the team
+timeline with speaker attribution. Team content is never treated as user
+authorization. Host operations validate membership and return bounded data.
+
+The team starts in discussion. The leader invites participants as needed,
+facilitates their contributions, and may publish an analysis summary. This
+discussion lifecycle does not automatically dispatch implementation work.
+Existing session collaboration remains the reviewed mechanism for contacting
+durable member sessions. Nested subagents remain Task children owned by the
+member's Agent runtime. A team view may inspect their existing execution
+trajectory through a membership-validated work-panel projection without
+changing Task ownership or lifecycle. No Peer/A2A channel is added.
+
 ## 6. Providers & models
 
 > Full policy: `11-provider-model-system.md`, `12-provider-config-schema.md`, `13-model-catalog-and-selection.md`.

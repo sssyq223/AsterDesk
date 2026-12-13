@@ -98,6 +98,12 @@ import type {
   SessionSearchContextRequest,
   SessionSummary,
   SessionCollaborationSummary,
+  TeamConversation,
+  TeamConversationCreateInput,
+  TeamConversationEntry,
+  TeamConversationMember,
+  TeamConversationMemberAddInput,
+  TeamConversationMessageAppendInput,
   TraySessionPreferences,
   ToolPermissionResolution,
   UserSkillInput,
@@ -628,6 +634,19 @@ export const api = {
       ...result,
       sessions: result.sessions.map(normalizeSession),
     })),
+  createTeamConversation: (input?: TeamConversationCreateInput) =>
+    invoke<{ team: TeamConversation }>(
+      IPC.invoke.teamCreate,
+      input ?? {},
+    ).then((result) => result.team),
+  listTeamConversations: () =>
+    invoke<{ teams: TeamConversation[] }>(IPC.invoke.teamList),
+  getTeamConversation: (teamId: string) =>
+    invoke<{ team: TeamConversation | null }>(IPC.invoke.teamGet, { teamId }),
+  addTeamConversationMember: (input: TeamConversationMemberAddInput) =>
+    invoke<{ member: TeamConversationMember }>(IPC.invoke.teamMemberAdd, input),
+  appendTeamConversationMessage: (input: TeamConversationMessageAppendInput) =>
+    invoke<{ entry: TeamConversationEntry }>(IPC.invoke.teamMessageAppend, input),
   createSession: (input?: Partial<SessionSummary>) =>
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionCreate, input ?? {}).then(
       (result) => ({ ...result, session: normalizeSession(result.session) }),

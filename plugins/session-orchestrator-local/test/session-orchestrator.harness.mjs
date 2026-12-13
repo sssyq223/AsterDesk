@@ -42,7 +42,7 @@ export function makeHarness({ initialSettings, models } = {}) {
       model("default/general", { isDefault: true }),
       model("allowed/claude-sonnet-4-6", { alias: "Review", availableForSubagents: true, supportsReasoning: true }),
     ],
-    operations: ["spawn", "send", "list", "status", "result", "cancel", "recordPause"].map((name) => ({ id: prefix + name })).concat([{ id: "session/open" }]),
+    operations: ["spawn", "send", "list", "status", "result", "cancel", "recordPause"].map((name) => ({ id: prefix + name })).concat([{ id: "team/summary/publish" }, { id: "session/open" }]),
     modelReads: 0,
     writes: [],
     beforeInvoke: undefined,
@@ -151,6 +151,9 @@ export function makeHarness({ initialSettings, models } = {}) {
         }
         if (operation === prefix + "recordPause") {
           return { message: { id: input.messageId, status: "completed", taskOutcome: { state: "paused", evidenceMessageId: input.evidenceMessageId, note: input.note } } };
+        }
+        if (operation === "team/summary/publish") {
+          return { entry: { id: "summary-1", teamId: input.teamId, kind: "summary", speakerKind: "leader", text: input.text } };
         }
         if (operation === prefix + "cancel") {
           const target = lookup(input.sessionId);

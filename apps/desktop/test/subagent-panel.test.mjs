@@ -13,6 +13,7 @@ const workPanelSource = await readFile(
 );
 const appSource = await readAppSource();
 const transcriptSource = await readTranscriptSource();
+const teamTraceSource = await readFile(new URL("../src/components/workpanel/TeamMemberTracePanel.tsx", import.meta.url), "utf8");
 const detailSource = await readFile(new URL("../src/features/chat/transcript/SubagentDetail.tsx", import.meta.url), "utf8");
 const failureCardSource = transcriptSource.slice(
   transcriptSource.indexOf("function SubagentFailureCard("),
@@ -32,12 +33,15 @@ const messagesCss = await readFile(
 test("a topology node toggles a session-scoped side-panel selection", () => {
   assert.match(transcriptSource, /const toggleSubagentPanel = useAppStore\(\(s\) => s\.toggleSubagentPanel\)/);
   assert.match(transcriptSource, /const panelSelectionId =/);
-  assert.match(transcriptSource, /toggleSubagentPanel\(panelSelectionId\)/);
+  assert.match(transcriptSource, /toggleSubagentPanel\(panelSelectionId, paneSessionId \?\? undefined\)/);
   assert.match(transcriptSource, /aria-controls=\{hasDetails \? "subagent-panel" : undefined\}/);
   assert.match(transcriptSource, /variant !== "topology" && open/);
   assert.match(transcriptSource, /variant !== "topology" && open && hasDetails/);
   assert.match(storeSource, /subagentPanel: SubagentPanelSelection \| null/);
-  assert.match(storeSource, /toggleSubagentPanel:\s*\(delegationId\) => \{/);
+  assert.match(storeSource, /toggleSubagentPanel:\s*\(delegationId, sourceSessionId\) => \{/);
+  assert.match(storeSource, /openTeamMemberTrace:\s*\(selection: TeamMemberTraceSelection\) => \{/);
+  assert.match(storeSource, /activeSessionId !== teamSessionId/);
+  assert.match(storeSource, /teamMemberTrace: \{ \.\.\.selection, teamSessionId, memberSessionId \}/);
   assert.match(
     storeSource,
     /state\.subagentPanel\?\.sessionId === sessionId[\s\S]*?state\.subagentPanel\.delegationId === id[\s\S]*?set\(\{ subagentPanel: null \}\)/,
@@ -72,16 +76,27 @@ test("the side panel re-finds live rows instead of storing a stale render snapsh
 
 test("the work-panel dock hosts subagent details without creating a resource tab", () => {
   assert.match(workPanelSource, /subagentPanel\?: SubagentPanelSelection \| null/);
-  assert.match(workPanelSource, /\{subagentPanel \? \(/);
+  assert.match(workPanelSource, /\{subagentPanel \? <SubagentPanel selection=\{subagentPanel\} \/> : null\}/);
   assert.match(workPanelSource, /<SubagentPanel selection=\{subagentPanel\} \/>/);
-  assert.match(workPanelSource, /!subagentPanel && activeTab\?\.kind === "review"/);
+  assert.match(workPanelSource, /!subagentPanel && teamMemberTrace \? <TeamMemberTracePanel selection=\{teamMemberTrace\} \/> : null/);
+  assert.match(workPanelSource, /teamMemberTrace\?: TeamMemberTraceSelection \| null/);
+  assert.match(workPanelSource, /!detailPanel && activeTab\?\.kind === "review"/);
   assert.doesNotMatch(workPanelSource, /onCloseSubagentPanel|work-panel-subagent-back/);
   assert.match(appSource, /const subagentPanelOpen = Boolean\(/);
   assert.match(appSource, /page === "chat"/);
-  assert.match(appSource, /page !== "chat" \|\| subagentPanel\.sessionId !== activeSessionId/);
+  assert.match(appSource, /page !== "chat" \|\| \(subagentPanel\.sessionId !== activeSessionId/);
   assert.match(appSource, /workPanelOpen \|\| subagentPanelOpen/);
   assert.match(appSource, /subagentPanel=\{subagentPanelOpen \? subagentPanel : null\}/);
+  assert.match(appSource, /teamMemberTrace=\{teamMemberTraceOpen \? teamMemberTrace : null\}/);
   assert.doesNotMatch(workPanelSource, /setContextOpen/);
+});
+
+test("team member trace reads the selected member session without switching the active chat", () => {
+  assert.match(teamTraceSource, /api\.getSession\(selection\.memberSessionId/);
+  assert.match(teamTraceSource, /<ChatTranscript/);
+  assert.match(teamTraceSource, /data-testid="team-member-trace-panel"/);
+  assert.match(workPanelSource, /s\.teamMemberTrace && s\.teamMemberTrace\.teamSessionId === s\.activeSessionId/);
+  assert.match(workPanelSource, /panelMaxWidth: detailPanel \? SUBAGENT_PANEL_MAX_WIDTH/);
 });
 
 test("the task dock keeps one body scroll owner while the process streams", () => {

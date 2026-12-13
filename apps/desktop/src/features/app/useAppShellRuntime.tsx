@@ -62,6 +62,8 @@ export function useAppShellRuntime() {
   const settings = useAppStore((s) => s.settings);
   const subagentPanel = useAppStore((s) => s.subagentPanel);
   const closeSubagentPanel = useAppStore((s) => s.closeSubagentPanel);
+  const teamMemberTrace = useAppStore((s) => s.teamMemberTrace);
+  const closeTeamMemberTrace = useAppStore((s) => s.closeTeamMemberTrace);
   const workPanelOpen = useAppStore((s) => s.workPanelOpen);
   const workPanelWidth = useAppStore((s) => s.workPanelWidth);
   const workPanelTabs = useAppStore((s) => s.workPanelTabs);
@@ -72,16 +74,20 @@ export function useAppShellRuntime() {
       tab.kind === "plugin" &&
       tab.resource === "pi.browser/browser",
   );
+  const teamMemberTraceOpen = Boolean(
+    page === "chat" && teamMemberTrace && teamMemberTrace.teamSessionId === activeSessionId,
+  );
   const subagentPanelOpen = Boolean(
-    page === "chat" &&
-      subagentPanel &&
-      subagentPanel.sessionId === activeSessionId,
+    page === "chat" && subagentPanel && (
+      subagentPanel.sessionId === activeSessionId ||
+      (teamMemberTraceOpen && subagentPanel.sessionId === teamMemberTrace?.memberSessionId)
+    ),
   );
   const pluginThemes = useAppStore((s) => s.pluginThemes);
   const refreshPluginThemes = useAppStore((s) => s.refreshPluginThemes);
   const plugins = useAppStore((s) => s.plugins);
   const projectPath = useAppStore((s) => s.workspace?.path ?? null);
-  const workPanelVisible = workPanelOpen || subagentPanelOpen;
+  const workPanelVisible = workPanelOpen || subagentPanelOpen || teamMemberTraceOpen;
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -318,11 +324,18 @@ export function useAppShellRuntime() {
   useEffect(() => {
     if (
       subagentPanel &&
-      (page !== "chat" || subagentPanel.sessionId !== activeSessionId)
+      (page !== "chat" || (subagentPanel.sessionId !== activeSessionId &&
+        !(teamMemberTraceOpen && subagentPanel.sessionId === teamMemberTrace?.memberSessionId)))
     ) {
       closeSubagentPanel();
     }
-  }, [activeSessionId, closeSubagentPanel, page, subagentPanel]);
+  }, [activeSessionId, closeSubagentPanel, page, subagentPanel, teamMemberTrace?.memberSessionId, teamMemberTraceOpen]);
+
+  useEffect(() => {
+    if (teamMemberTrace && (page !== "chat" || teamMemberTrace.teamSessionId !== activeSessionId)) {
+      closeTeamMemberTrace();
+    }
+  }, [activeSessionId, closeTeamMemberTrace, page, teamMemberTrace]);
 
   // Destination pages own the center pane. Leaving Chat while previewing must
   // restore that pane before the destination is presented; otherwise the
@@ -1102,6 +1115,8 @@ export function useAppShellRuntime() {
     activeSessionId,
     subagentPanel,
     subagentPanelOpen,
+    teamMemberTrace,
+    teamMemberTraceOpen,
     closeSubagentPanel,
     workPanelOpen,
     searchOpen,

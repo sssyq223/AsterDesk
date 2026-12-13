@@ -447,7 +447,7 @@ export const ToolRow = memo(function ToolRow({
           onClick={() => {
             if (!hasDetails) return;
             onUserInteraction?.();
-            toggleSubagentPanel(panelSelectionId);
+            toggleSubagentPanel(panelSelectionId, paneSessionId ?? undefined);
           }}
         >
           <span className="subagent-topology-avatar" aria-hidden>

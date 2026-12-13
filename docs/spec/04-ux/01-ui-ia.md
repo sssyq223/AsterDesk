@@ -258,6 +258,12 @@ destination, chat as the home surface, tools and permissions inline.
   row that expands the full time-grouped list on click. Pinned rows precede
   unpinned rows and are never pushed behind the fold; the expansion state is
   not persisted.
+- **Team conversations**: appear in the existing Sessions or project-owned
+  conversation list and use its pinning and project-group behavior. The row is
+  visibly identified as a team and retains the team's title. Opening it shows
+  the shared team discussion and roster in the conversation surface. It does
+  not add a top-level destination. Selecting a member exposes that member's
+  bounded Agent and nested Task trajectory in the existing work panel.
 - **Standalone sessions**: path-less sessions remain in the separate Sessions
   section and never inherit the last active project's workspace.
 - **Concurrency**: the shell selects one visible project at a time, while

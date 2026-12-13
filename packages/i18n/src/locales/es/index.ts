@@ -8,6 +8,7 @@ export const es = {
     page: "Página {{page}} de {{count}}",
   },
   memoryManager: en.memoryManager,
+  teamConversation: en.teamConversation,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Socio de codificación de IA local",
@@ -144,6 +145,7 @@ export const es = {
     "noProjectSessions": "No chats en este proyecto todavía",
     "noTemporarySessions": "Aún no hay chats temporales",
     "newChat": "Nuevo chat",
+    "newTeamConversation": "New team conversation",
     "personalAssistant": "Asistente personal",
     "conversation": "Conversación",
     "toggleSidebar": "Alternar barra lateral",

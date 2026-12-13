@@ -51,6 +51,8 @@ import { FilesTab } from "./FilesTab";
 import { PluginViewTab } from "./PluginViewTab";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
+import type { TeamMemberTraceSelection } from "../../stores/app-state";
+import { TeamMemberTracePanel } from "./TeamMemberTracePanel";
 import {
   MAIN_PANE_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
@@ -209,6 +211,7 @@ export function WorkPanel({
   exiting = false,
   onExitAnimationEnd,
   subagentPanel = null,
+  teamMemberTrace = null,
   containerWidth = 0,
   sidebarCollapsed = false,
   sidebarExiting = false,
@@ -230,6 +233,8 @@ export function WorkPanel({
   onExitAnimationEnd?: () => void;
   /** Temporarily replaces the resource body with the selected subagent detail. */
   subagentPanel?: SubagentPanelSelection | null;
+  /** A selected team's Agent transcript, shown without changing main focus. */
+  teamMemberTrace?: TeamMemberTraceSelection | null;
   /** Current renderer shell width used for the three-column budget. */
   containerWidth?: number;
   /** Sidebar state is part of the shared shell budget. */
@@ -255,7 +260,10 @@ export function WorkPanel({
   const liveSessionId = useAppStore((s) => s.activeSessionId);
   const requestedOpen = useAppStore((s) => s.workPanelOpen || Boolean(
     s.subagentPanel && s.subagentPanel.sessionId === s.activeSessionId,
+  ) || Boolean(
+    s.teamMemberTrace && s.teamMemberTrace.teamSessionId === s.activeSessionId,
   ));
+  const detailPanel = Boolean(subagentPanel || teamMemberTrace);
   // The shell survives session changes. Keep the outgoing tab's props during
   // close so it does not briefly open the destination's empty browser chrome.
   const presentation = useRef({ tabs: liveTabs, tabId: liveTabId, sessionId: liveSessionId });
@@ -332,7 +340,7 @@ export function WorkPanel({
     sidebarCollapsed: !sidebarOccupiesBudget,
     requestedPanelWidth,
     maximized,
-    panelMaxWidth: subagentPanel ? SUBAGENT_PANEL_MAX_WIDTH : undefined,
+    panelMaxWidth: detailPanel ? SUBAGENT_PANEL_MAX_WIDTH : undefined,
   });
   const renderPanelWidth = layout.panelWidth;
   const isResizing = panelDragWidth !== null;
@@ -418,7 +426,7 @@ export function WorkPanel({
     strip.addEventListener("scroll", update, { passive: true });
     update();
     return () => { observer.disconnect(); strip.removeEventListener("scroll", update); };
-  }, [tabOrderKey, subagentPanel]);
+  }, [tabOrderKey, detailPanel]);
 
   const finishTabReorder = useCallback(
     (keepClickSuppressed = false) => {
@@ -758,14 +766,14 @@ export function WorkPanel({
       onClose?.();
       return;
     }
-    drag.currentWidth = subagentPanel ? Math.min(nextWidth, layout.maxPanelWidth) : nextWidth;
+    drag.currentWidth = detailPanel ? Math.min(nextWidth, layout.maxPanelWidth) : nextWidth;
     if (drag.frame) return;
     drag.frame = requestAnimationFrame(() => {
       if (panelResizeState.current !== drag) return;
       drag.frame = 0;
       setPanelDragWidth(drag.currentWidth);
     });
-  }, [finishPanelResize, layout.maxPanelWidth, onClose, setWidth, subagentPanel]);
+  }, [detailPanel, finishPanelResize, layout.maxPanelWidth, onClose, setWidth]);
 
   const onPanelResizeCommit = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -907,10 +915,10 @@ export function WorkPanel({
             data-overflow-left={tabOverflow.left || undefined}
             data-overflow-right={tabOverflow.right || undefined}
           >
-            {subagentPanel ? (
-              <div className="work-panel-subagent-heading" aria-label={t("panel.subagent")}>
+            {detailPanel ? (
+              <div className="work-panel-subagent-heading" aria-label={subagentPanel ? t("panel.subagent") : t("teamConversation.members")}>
                 <IconBot size={15} />
-                <span>{t("panel.subagent")}</span>
+                <span>{subagentPanel ? t("panel.subagent") : teamMemberTrace?.memberName}</span>
               </div>
             ) : (
               <>
@@ -1046,7 +1054,7 @@ export function WorkPanel({
             )}
           </div>
           <div className="work-panel-actions no-drag">
-            {!subagentPanel && (
+            {!detailPanel && (
               <TooltipButton
                 ref={newTabButtonRef}
                 type="button"
@@ -1084,7 +1092,8 @@ export function WorkPanel({
         </header>
         <div className="work-panel-body">
           {subagentPanel ? <SubagentPanel selection={subagentPanel} /> : null}
-          {!subagentPanel && activeTab?.kind === "review" && (
+          {!subagentPanel && teamMemberTrace ? <TeamMemberTracePanel selection={teamMemberTrace} /> : null}
+          {!detailPanel && activeTab?.kind === "review" && (
             <div
               id={`work-panel-surface-${activeTab.id}`}
               className="work-panel-tabpane"
@@ -1094,7 +1103,7 @@ export function WorkPanel({
               <ReviewTab />
             </div>
           )}
-          {!subagentPanel && activeTab?.kind === "file" && (
+          {!detailPanel && activeTab?.kind === "file" && (
             <div
               key={activeTab.id}
               id={`work-panel-surface-${activeTab.id}`}
@@ -1105,7 +1114,7 @@ export function WorkPanel({
               <FilesTab />
             </div>
           )}
-          {!subagentPanel &&
+          {!detailPanel &&
             activeTab?.kind === "plugin" &&
             (() => {
               const ref = parsePluginViewRef(activeTab.resource);
@@ -1132,7 +1141,7 @@ export function WorkPanel({
                 </div>
               );
             })()}
-          {!subagentPanel && (!activeTab || activeTab.kind === "new") && (
+          {!detailPanel && (!activeTab || activeTab.kind === "new") && (
             <div
               className="work-panel-tabpane"
               data-testid="work-panel-empty"

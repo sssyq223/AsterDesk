@@ -8,6 +8,7 @@ export const tr = {
     page: "Sayfa {{page}} / {{count}}",
   },
   memoryManager: en.memoryManager,
+  teamConversation: en.teamConversation,
   app: {
     shellName: "AsterDesk",
     tagline: "Yerel AI kodlama ortağı",
@@ -153,6 +154,7 @@ export const tr = {
     noProjectSessions: "Bu projede henüz sohbet yok",
     noTemporarySessions: "Henüz geçici sohbet yok",
     newChat: "Yeni sohbet",
+    newTeamConversation: "New team conversation",
     personalAssistant: "Kişisel asistan",
     conversation: "Sohbet",
     toggleSidebar: "Kenar çubuğunu aç/kapat",

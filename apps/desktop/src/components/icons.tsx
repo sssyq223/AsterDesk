@@ -309,6 +309,7 @@ export const IconBot = icon(Bot);
    and a subagent family is a set of agents, not one more bot. */
 export const IconModel = icon(Cpu);
 export const IconSubagents = icon(Users);
+export const IconUsers = icon(Users);
 export const IconCheckCheck = icon(CheckCheck);
 export const IconShield = icon(Shield);
 export const IconShieldAlert = icon(ShieldAlert);
