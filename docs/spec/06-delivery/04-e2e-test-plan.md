@@ -15709,6 +15709,14 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   input, the jump control, a new turn and every navigation release the hold and
   follow the live tail again, while a reader who scrolled up keeps their place.
   Space still activates a focused title and arrow keys still scroll.
+- **Retained session regression**. While following a running turn, expand and
+  collapse its subagent card, switch away, add progress above the waiting row,
+  and return. The waiting row is visible at the bottom without a jump control.
+  Later output continues to follow. Repeat with answer space remaining and
+  verify that the submitted prompt keeps its offset until that space fills.
+  Scrolling into history before or after the toggle must preserve the reader's
+  offset instead. Run `node scripts/e2e-transcript-render.mjs --runtime-slot`
+  after building the app and run `transcript-follow-regressions.test.mjs`.
 - **Specs linked**: `04-ux/09-interaction-patterns.md` §9.1;
   ADR transcript-reading-ownership; D287, D302, D430
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
