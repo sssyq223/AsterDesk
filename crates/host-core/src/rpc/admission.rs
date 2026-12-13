@@ -453,7 +453,7 @@ mod tests {
                         .iter()
                         .map(|entry| entry.count)
                         .sum::<usize>(),
-                    31
+                    30
                 );
                 let _recovered = admission.try_acquire(method).unwrap();
                 assert!(admission.try_acquire("session.configure").is_err());

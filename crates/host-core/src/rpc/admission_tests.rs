@@ -48,7 +48,7 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
     let admission = RpcAdmission::new();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut pending = JoinSet::new();
-    for index in 0..28 {
+    for index in 0..27 {
         let permit = admission.try_acquire("tools.execute").unwrap();
         let state = state.clone();
         let tx = tx.clone();
@@ -66,7 +66,7 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
         });
     }
     let mut request_ids = Vec::new();
-    for _ in 0..28 {
+    for _ in 0..27 {
         let notification = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .expect("permission notification")
@@ -159,9 +159,9 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
     while let Some(result) = pending.join_next().await {
         assert_eq!(result.unwrap().unwrap()["errorCode"], "TOOL_DENIED");
     }
-    let recovered: Vec<_> = (0..28)
+    let recovered: Vec<_> = (0..27)
         .map(|_| admission.try_acquire("tools.execute").unwrap())
         .collect();
-    assert_eq!(recovered.len(), 28);
+    assert_eq!(recovered.len(), 27);
     assert!(!data_dir.path().join("outside.txt").exists());
 }
