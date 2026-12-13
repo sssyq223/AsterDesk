@@ -768,8 +768,10 @@ CREATE UNIQUE INDEX idx_session_collaboration_receipt
 Team conversation state is persisted by Rust host-core in an additive schema
 migration. A team record owns its title, optional project association, leader
 session reference, lifecycle state, and timestamps. Member records reference
-existing durable Agent Session IDs and carry their team-scoped participation
-metadata. Ordered team-message records carry an explicit speaker reference,
+durable Agent Session IDs and store their team-scoped name, role, parent, and
+instruction snapshot. These instructions are applied only in that member's
+team runtime context and do not alter its fixed Agent identity or session
+permissions. Ordered team-message records carry an explicit speaker reference,
 message kind, body, stable ordering, and timestamp. Exact field names and
 constraints are defined by the Host schema and shared contract.
 
@@ -783,6 +785,17 @@ Deletion and archival of a referenced session must follow explicit Host-owned
 referential behavior. A missing session reference cannot be silently rebound to
 another session. Existing database contents and non-team sessions remain
 unchanged by migration.
+
+Host-mediated member creation and dispatch use authenticated source-session
+context and idempotency keys. The Host derives team and parent membership,
+checks recursion and concurrency limits, and records dispatch state so a failed
+wake can be recovered without duplicating a member or message.
+
+At turn start, the Host builds transient runtime context from the durable team
+record. It includes the active member roster and a bounded recent discussion
+projection, and is returned only for the Leader session or an explicit recorded
+team dispatch. This projection is not separately persisted. An ordinary session
+turn or a direct turn in a member session does not receive team context.
 
 ### 4.7 messages — transcript index
 

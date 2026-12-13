@@ -260,6 +260,20 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     finally { if (dispatching.get(message.id) === operation) dispatching.delete(message.id); }
   }
 
+  async function dispatchTeamReceipt<T extends { dispatch: SessionCollaborationMessage }>(
+    host: Host,
+    receipt: T,
+    input: McpControlInvokeInput,
+  ): Promise<T & { delivery: SessionCollaborationDelivery }> {
+    const deliveryReceipt = await dispatch(receipt.dispatch, input.signal);
+    checkCurrent(host, input.signal);
+    const settled = await host.call<{ message?: SessionCollaborationMessage }>(
+      "session.collaboration.message", { messageId: receipt.dispatch.id },
+    );
+    checkCurrent(host, input.signal);
+    return { ...receipt, dispatch: settled.message ?? receipt.dispatch, delivery: deliveryReceipt };
+  }
+
   async function cancel(host: Host, args: Record<string, unknown>) {
     const result = await host.call<{
       sessionId: string; cancelled: true; sessionRetained: true; messageIds: string[]; runningTurnIds: string[];
@@ -437,6 +451,34 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           });
           checkCurrent(host, input.signal);
           return result;
+        }
+        case "team/member/create": {
+          const context = sender(input);
+          const requestedModel = text(data, "modelKey", false);
+          const model = requestedModel
+            ? await selectSpawnModel(host, context.sourceSessionId, requestedModel, input.signal)
+            : undefined;
+          checkCurrent(host, input.signal);
+          sender(input);
+          // The source identity and turn always come from the authenticated
+          // PluginRuntime context, never from tool arguments.
+          const result = await host.call<{ member: unknown; entry: unknown; dispatch: SessionCollaborationMessage }>("team.member.create", {
+            ...context, name: text(data, "name"), role: text(data, "role"),
+            instructions: text(data, "instructions"),
+            ...(model ? { modelKey: requestedModel } : {}),
+            idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
+          });
+          checkCurrent(host, input.signal);
+          return dispatchTeamReceipt(host, result, input);
+        }
+        case "team/member/send": {
+          const context = sender(input);
+          const result = await host.call<{ entry: unknown; dispatch: SessionCollaborationMessage }>("team.member.send", {
+            ...context, targetMemberId: text(data, "targetMemberId"), text: text(data, "text"),
+            idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
+          });
+          checkCurrent(host, input.signal);
+          return dispatchTeamReceipt(host, result, input);
         }
         case "session/collaboration/recordPause": {
           const context = sender(input);

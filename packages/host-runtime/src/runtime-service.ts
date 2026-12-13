@@ -9,6 +9,7 @@ import {
   type AgentStatus,
   type AskToolResolution,
   type Risk,
+  type TeamMemberRuntimeContext,
   type UiMessage,
 } from "@asterdesk/shared";
 
@@ -312,7 +313,8 @@ export class RuntimeService implements RuntimePort {
     const launch = await this.options.launch.resolve(sessionId, session, settings ?? {});
     sidecar.setProjectInstructionRoot(sessionId, launch.projectPath);
 
-    const turnId = await this.beginTurn(sessionId, launch.providerId, launch.modelId, sessionMessage?.origin.messageId);
+    const turn = await this.beginTurnWithContext(sessionId, launch.providerId, launch.modelId, sessionMessage?.origin.messageId);
+    const turnId = turn.turnId;
 
     let content = sessionMessage?.content ?? request.content;
     let command: string | undefined;
@@ -357,6 +359,11 @@ export class RuntimeService implements RuntimePort {
         turnId,
         content,
         ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
+        ...(sessionMessage?.teamContext
+          ? { teamContext: sessionMessage.teamContext }
+          : turn.teamContext
+            ? { teamContext: turn.teamContext }
+            : {}),
         attachments: [],
         userMessageId: userMessage.id,
         // Per-turn permission ceiling override (R1 leftover; spec §7.3). Only
@@ -528,7 +535,19 @@ export class RuntimeService implements RuntimePort {
 
   /** Open a durable turn row and take ownership of the session for it. */
   async beginTurn(sessionId: string, providerId: string, modelId: string, sessionMessageId?: string): Promise<string> {
-    const turn = await this.requireHost().call<{ turnId?: string }>("session.beginTurn", {
+    return (await this.beginTurnWithContext(sessionId, providerId, modelId, sessionMessageId)).turnId;
+  }
+
+  private async beginTurnWithContext(
+    sessionId: string,
+    providerId: string,
+    modelId: string,
+    sessionMessageId?: string,
+  ): Promise<{ turnId: string; teamContext?: TeamMemberRuntimeContext }> {
+    const turn = await this.requireHost().call<{
+      turnId?: string;
+      teamContext?: TeamMemberRuntimeContext;
+    }>("session.beginTurn", {
       sessionId,
       providerId,
       modelId,
@@ -538,7 +557,10 @@ export class RuntimeService implements RuntimePort {
     if (!turnId) throw new Error("session.beginTurn returned no turn");
     this.activeTurns.set(sessionId, turnId);
     this.events.resetTurnUsage(sessionId);
-    return turnId;
+    return {
+      turnId,
+      ...(turn.teamContext ? { teamContext: turn.teamContext } : {}),
+    };
   }
 
   private isActiveTurn(sessionId: string, turnId: string | null | undefined): boolean {

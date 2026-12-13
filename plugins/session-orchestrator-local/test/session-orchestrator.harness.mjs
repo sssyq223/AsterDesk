@@ -42,7 +42,7 @@ export function makeHarness({ initialSettings, models } = {}) {
       model("default/general", { isDefault: true }),
       model("allowed/claude-sonnet-4-6", { alias: "Review", availableForSubagents: true, supportsReasoning: true }),
     ],
-    operations: ["spawn", "send", "list", "status", "result", "cancel", "recordPause"].map((name) => ({ id: prefix + name })).concat([{ id: "team/summary/publish" }, { id: "session/open" }]),
+    operations: ["spawn", "send", "list", "status", "result", "cancel", "recordPause"].map((name) => ({ id: prefix + name })).concat([{ id: "team/summary/publish" }, { id: "team/member/create" }, { id: "team/member/send" }, { id: "session/open" }]),
     modelReads: 0,
     writes: [],
     beforeInvoke: undefined,
@@ -154,6 +154,12 @@ export function makeHarness({ initialSettings, models } = {}) {
         }
         if (operation === "team/summary/publish") {
           return { entry: { id: "summary-1", teamId: input.teamId, kind: "summary", speakerKind: "leader", text: input.text } };
+        }
+        if (operation === "team/member/create") {
+          return { member: { id: "member-1", name: input.name, role: input.role }, entry: { id: "entry-1", kind: "message" }, dispatch: { id: "dispatch-1", content: "initial contribution" }, delivery: { messageId: "dispatch-1", status: "queued" } };
+        }
+        if (operation === "team/member/send") {
+          return { entry: { id: "entry-2", kind: "message", text: input.text }, dispatch: { id: "dispatch-2", content: input.text }, delivery: { messageId: "dispatch-2", status: "queued" } };
         }
         if (operation === prefix + "cancel") {
           const target = lookup(input.sessionId);

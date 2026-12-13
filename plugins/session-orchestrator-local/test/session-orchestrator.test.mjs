@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.6");
+  assert.equal(manifest.version, "0.7.2-asterdesk.8");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
@@ -18,7 +18,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.equal(h.registered.tool.description, descriptor.description);
   assert.equal(descriptor.risk, "high");
   assert.deepEqual(descriptor.schema.properties.action.enum,
-    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary"]);
+    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary", "createTeamMember", "sendTeamMessage"]);
   for (const locale of ["en", "zh-CN"]) {
     assert.ok(manifest.i18n[locale].description);
     assert.ok(manifest.i18n[locale].safetyNotes);
@@ -477,4 +477,26 @@ test("publishSummary uses the authenticated team operation and preserves the req
     text: "The options are compatible, with the API boundary as the main trade-off.",
     idempotencyKey: "summary-turn-1",
   });
+});
+
+test("team members use scoped role data and contribute through the shared discussion", async(t) => {
+  const h = await loadHarness(t);
+  const created = await h.execute({
+    action: "createTeamMember", name: "Analyst", role: "Compare options",
+    instructions: "Assess tradeoffs for this team only", idempotencyKey: "member-1",
+  }, { sessionId: "team-session", turnId: "turn-1", signal: new AbortController().signal });
+  assert.equal(created.action, "createTeamMember");
+  assert.equal(h.calls.at(-1).operation, "team/member/create");
+  assert.deepEqual(h.calls.at(-1).args[0], {
+    name: "Analyst", role: "Compare options", instructions: "Assess tradeoffs for this team only",
+    idempotencyKey: "member-1",
+  });
+
+  const sent = await h.execute({
+    action: "sendTeamMessage", targetMemberId: "member-1", text: "Check the maintenance tradeoff",
+  }, { sessionId: "team-session", turnId: "turn-2", signal: new AbortController().signal });
+  assert.equal(sent.action, "sendTeamMessage");
+  assert.equal(sent.accepted, true);
+  assert.equal(h.calls.at(-1).operation, "team/member/send");
+  assert.deepEqual(h.calls.at(-1).args[0], { targetMemberId: "member-1", text: "Check the maintenance tradeoff" });
 });

@@ -19,9 +19,17 @@ mod task_grants;
 mod task_outcome;
 pub const TASK_GRANTS_SCHEMA: &str = task_grants::SCHEMA;
 pub use provenance::{prepare_append, validate_replacement};
-pub use repository::{get, Message};
+pub use repository::{Message, TeamMemberRuntimeContext, TeamRuntimeMember};
 pub use settlement::{begin_turn, recover, settle_turn};
 pub const SCHEMA: &str = include_str!("schema.sql");
+
+pub fn get(db: &Database, id: &str) -> Result<Option<Message>> {
+    let Some(mut message) = repository::get(db, id)? else {
+        return Ok(None);
+    };
+    message.team_context = crate::team_conversations::dispatch_context(db, &message)?;
+    Ok(Some(message))
+}
 
 pub(super) fn string<'a>(input: &'a Value, key: &str, limit: usize) -> Result<&'a str> {
     let value = input
@@ -110,6 +118,28 @@ fn apply_memory_choice(db: &Database, input: &Value, message: &Message) -> Resul
 
 fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result<Message> {
     send_record_with_hops(db, input, target, kind, None)
+}
+
+/// Persist a queued collaboration delivery from an already Host-validated team
+/// member. The caller owns the surrounding transaction and team authorization.
+pub(crate) fn send_team_record(
+    db: &Database,
+    plugin_id: &str,
+    source_session_id: &str,
+    source_turn_id: &str,
+    target_session_id: &str,
+    text: &str,
+    idempotency_key: &str,
+) -> Result<Message> {
+    let input = json!({
+        "pluginId": plugin_id,
+        "sourceSessionId": source_session_id,
+        "sourceTurnId": source_turn_id,
+        "content": text,
+        "idempotencyKey": idempotency_key,
+        "notifyOnCompletion": true
+    });
+    send_record(db, &input, target_session_id, "message")
 }
 
 // Only the validated durable-grant path may supply a saved hop budget.
@@ -212,6 +242,7 @@ fn send_record_with_hops(
             )?,
         },
         permission_ceiling,
+        team_context: None,
     };
     apply_memory_choice(db, input, &message)?;
     repository::insert(db, &message, key)?;
@@ -273,7 +304,7 @@ fn spawn_record(
     let source = string(input, "sourceSessionId", 256)?;
     if crate::team_conversations::is_team_leader_session(db, source)? {
         return Err(anyhow!(
-            "PERMISSION_DENIED: team Leaders must invite existing Agent sessions"
+            "PERMISSION_DENIED: team Leaders must use createTeamMember"
         ));
     }
     let plugin = string(input, "pluginId", 256)?;
@@ -384,6 +415,8 @@ pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
             super::team_conversations::check_collaboration_target(db, source, target)?;
             let message = send_record(db, input, target, kind)?;
             super::team_conversations::register_collaboration_target(db, source, source, target)?;
+            let message = get(db, &message.id)?
+                .ok_or_else(|| anyhow!("NOT_FOUND: queued collaboration message"))?;
             tx.commit()?;
             Ok(json!({"message":message}))
         }

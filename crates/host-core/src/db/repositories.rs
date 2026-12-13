@@ -196,7 +196,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -286,6 +286,11 @@ impl Database {
         let team_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if team_version == 28 {
             super::team_conversations_migration::migrate_v28_to_v29(&conn, path)?;
+        }
+        let team_roles_version: i64 =
+            conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if team_roles_version == 29 {
+            super::team_roles_migration::migrate_v29_to_v30(&conn, path)?;
         }
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

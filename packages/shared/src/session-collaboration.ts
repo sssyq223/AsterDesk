@@ -30,6 +30,20 @@ export type SessionMessageOrigin = {
   replyToMessageId?: string;
 };
 
+/** Host-projected team role data scoped to a single team turn or dispatch. */
+export type TeamMemberRuntimeContext = {
+  teamId: string;
+  memberId: string;
+  name: string;
+  role: string;
+  instructions: string;
+  depth: number;
+  /** Active members the Host permits this Agent to address in this team. */
+  members?: Array<{ id: string; name: string; role: string; depth: number }>;
+  /** Bounded recent shared discussion, projected by the Host. */
+  discussion?: string;
+};
+
 /** `available` is false when the host knows the referenced session is gone (deleted or absent). */
 export type SessionReference = { sessionId: string; title: string; available?: boolean };
 
@@ -47,6 +61,8 @@ export type SessionCollaborationMessage = {
   notifyOnCompletion: boolean;
   /** Host snapshot; a later settings change cannot elevate queued work. */
   permissionCeiling: "ask" | "accept-edits" | "auto";
+  /** Present only on Host-created team dispatch receipts. */
+  teamContext?: TeamMemberRuntimeContext;
   turnId?: string;
   replyToMessageId?: string;
   result?: string;

@@ -537,6 +537,23 @@
   font-weight: var(--font-weight-medium);
 }
 
+.work-panel-team-task-return {
+  min-height: 28px;
+  margin-left: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.work-panel-team-task-return:hover {
+  background: var(--ds-bg-hover);
+}
+
 .work-panel-body {
   position: relative;
   display: flex;

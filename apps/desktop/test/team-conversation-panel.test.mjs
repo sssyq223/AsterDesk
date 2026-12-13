@@ -7,6 +7,14 @@ import ts from "typescript";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const source = readFileSync(join(root, "src/components/TeamConversationPanel.tsx"), "utf8");
+const sessionSource = readFileSync(join(root, "src/components/TeamConversationSession.tsx"), "utf8");
+const workPanelSource = readFileSync(join(root, "src/components/workpanel/WorkPanel.tsx"), "utf8");
+const actionsSource = readFileSync(join(root, "src/components/team-conversation-actions.ts"), "utf8");
+const actionsCompiled = ts.transpileModule(actionsSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const actionsExports = {};
+new Function("exports", actionsCompiled)(actionsExports);
 const compiled = ts.transpileModule(source, {
   compilerOptions: {
     target: ts.ScriptTarget.ES2022,
@@ -18,7 +26,18 @@ const compiled = ts.transpileModule(source, {
 
 const words = {
   "teamConversation.members": "Members",
-  "teamConversation.inviteMember": "Invite member",
+  "teamConversation.edit": "Edit",
+  "teamConversation.editMember": "Edit {{name}}'s team instructions",
+  "teamConversation.memberSettings": "Team member settings",
+  "teamConversation.memberName": "Name",
+  "teamConversation.memberRole": "Role",
+  "teamConversation.memberInstructions": "Team instructions",
+  "teamConversation.memberInstructionsHint": "Only apply in this team discussion.",
+  "teamConversation.memberSaveFailed": "Could not save team member settings.",
+  "teamConversation.save": "Save",
+  "teamConversation.saving": "Saving…",
+  "teamConversation.cancel": "Cancel",
+  "teamConversation.summaryComplete": "Summary ready",
   "teamConversation.leader": "Leader",
   "teamConversation.you": "You",
   "teamConversation.unknownMember": "Team member",
@@ -27,9 +46,9 @@ const words = {
   "teamConversation.summary": "Leader summary",
   "teamConversation.summarySource": "Summary prepared by {{name}}",
   "teamConversation.loading": "Loading team conversation…",
-  "teamConversation.noMembers": "No team members yet",
-  "teamConversation.emptyTitle": "Discussion has not started",
-  "teamConversation.emptyDescription": "Messages from the team will appear here.",
+  "teamConversation.noMembers": "No discussion members yet",
+  "teamConversation.emptyTitle": "Describe what you want to discuss",
+  "teamConversation.emptyDescription": "The Leader will bring in relevant members.",
   "teamConversation.inputLabel": "Message to the team",
   "teamConversation.inputPlaceholder": "Share context or ask the team…",
   "teamConversation.discussionHint": "Discuss and analyze together",
@@ -80,6 +99,11 @@ function render(props) {
   return exports.TeamConversationPanel(props);
 }
 
+function resetHooks() {
+  hookIndex = 0;
+  hookValues.length = 0;
+}
+
 function walk(node, visit) {
   if (node == null || typeof node === "boolean") return;
   if (Array.isArray(node)) {
@@ -119,7 +143,7 @@ const baseProps = {
   ],
   onSendMessage() {},
   onSelectMemberForTrace() {},
-  onInviteMember() {},
+  onUpdateMember() {},
 };
 
 test("discussion view labels participants and shows the Leader as the source of a summary", () => {
@@ -141,19 +165,52 @@ test("selecting a member requests that member's right-side trace", () => {
   assert.equal(selected, "research-1");
 });
 
-test("inviting a member opens the picker without assigning work", () => {
-  let inviteCount = 0;
-  let sendCount = 0;
-  const tree = render({
-    ...baseProps,
-    members: [],
-    onInviteMember: () => { inviteCount += 1; },
-    onSendMessage: () => { sendCount += 1; },
+test("editing a member saves only the team-scoped name, role, and instructions", async () => {
+  resetHooks();
+  let update;
+  const props = { ...baseProps, onUpdateMember: (id, value) => { update = { id, value }; } };
+  find(render(props), "team-conversation-edit-member-research-1").props.onClick();
+  const editor = find(render(props), "team-conversation-member-editor");
+  find(editor, "team-conversation-member-name-input").props.onChange({ currentTarget: { value: "Morgan Lee" } });
+  find(editor, "team-conversation-member-role-input").props.onChange({ currentTarget: { value: "Product research" } });
+  find(editor, "team-conversation-member-instructions-input").props.onChange({ currentTarget: { value: "Compare user impact." } });
+  const readyEditor = find(render(props), "team-conversation-member-editor");
+  readyEditor.props.onSubmit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(update, {
+    id: "research-1",
+    value: { name: "Morgan Lee", role: "Product research", instructions: "Compare user impact." },
   });
-  find(tree, "team-conversation-invite-member").props.onClick();
-  assert.equal(inviteCount, 1);
-  assert.equal(sendCount, 0);
-  assert.ok(find(tree, "team-conversation-no-members"));
+  assert.equal(find(render(props), "team-conversation-member-editor"), undefined);
+});
+
+test("a failed member save stays open and can be retried", async () => {
+  resetHooks();
+  let attempts = 0;
+  const props = { ...baseProps, onUpdateMember: async () => { attempts += 1; throw new Error("offline"); } };
+  find(render(props), "team-conversation-edit-member-research-1").props.onClick();
+  let editor = find(render(props), "team-conversation-member-editor");
+  editor.props.onSubmit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  editor = find(render(props), "team-conversation-member-editor");
+  assert.ok(editor);
+  assert.ok(find(editor, "team-conversation-member-save-error"));
+  editor.props.onSubmit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 2);
+});
+
+test("an empty role cannot be saved", () => {
+  resetHooks();
+  let attempts = 0;
+  const props = { ...baseProps, onUpdateMember: () => { attempts += 1; } };
+  find(render(props), "team-conversation-edit-member-research-1").props.onClick();
+  const editor = find(render(props), "team-conversation-member-editor");
+  find(editor, "team-conversation-member-role-input").props.onChange({ currentTarget: { value: "   " } });
+  const emptyRoleEditor = find(render(props), "team-conversation-member-editor");
+  assert.equal(find(emptyRoleEditor, "team-conversation-member-save").props.disabled, true);
+  emptyRoleEditor.props.onSubmit({ preventDefault() {} });
+  assert.equal(attempts, 0);
 });
 
 test("loading and empty states have stable accessible markers", () => {
@@ -161,11 +218,12 @@ test("loading and empty states have stable accessible markers", () => {
   assert.ok(find(loading, "team-conversation-loading"));
   assert.ok(find(loading, "team-conversation-roster-loading"));
   const empty = render({ ...baseProps, entries: [], members: [] });
-  assert.match(textContent(find(empty, "team-conversation-empty")), /Discussion has not started/);
+  assert.match(textContent(find(empty, "team-conversation-empty")), /Describe what you want to discuss/);
   assert.ok(find(empty, "team-conversation-no-members"));
 });
 
 test("sending preserves a draft and exposes an error when delivery fails", async () => {
+  resetHooks();
   let rejectSend;
   let sent;
   const tree = render({
@@ -190,7 +248,64 @@ test("sending preserves a draft and exposes an error when delivery fails", async
   assert.equal(find(failedTree, "team-conversation-input").props.value, "Please compare the projects");
 });
 
+test("the shared record is durable before Leader dispatch and retry reuses its idempotency key", async () => {
+  const pending = { text: "Compare these projects", idempotencyKey: "stable-key", accepted: false };
+  const calls = [];
+  const append = async input => { calls.push(["append", input.idempotencyKey]); };
+  const reload = async () => { calls.push(["reload"]); };
+  let prompts = 0;
+  const prompt = async () => {
+    calls.push(["prompt"]);
+    prompts += 1;
+    if (prompts === 1) throw new Error("temporarily unavailable");
+    return true;
+  };
+  await assert.rejects(actionsExports.dispatchTeamMessage("team-1", pending, append, reload, prompt));
+  await actionsExports.dispatchTeamMessage("team-1", pending, append, reload, prompt);
+  assert.deepEqual(calls, [
+    ["append", "stable-key"], ["reload"], ["prompt"],
+    ["append", "stable-key"], ["reload"], ["prompt"],
+  ]);
+  assert.equal(pending.accepted, true);
+  assert.ok(sessionSource.includes("pending = { text, idempotencyKey: crypto.randomUUID(), accepted: false }"));
+  assert.ok(sessionSource.includes("dispatchTeamMessage("));
+  assert.ok(sessionSource.includes("loadLatestTeam("));
+});
+
+test("a late team load cannot overwrite a newer result", async () => {
+  const gate = actionsExports.createLatestRequestGate();
+  let resolveFirst;
+  let resolveSecond;
+  const committed = [];
+  const first = actionsExports.loadLatestTeam(
+    gate,
+    () => new Promise(resolve => { resolveFirst = resolve; }),
+    value => committed.push(value),
+    () => committed.push("first failed"),
+  );
+  const second = actionsExports.loadLatestTeam(
+    gate,
+    () => new Promise(resolve => { resolveSecond = resolve; }),
+    value => committed.push(value),
+    () => committed.push("second failed"),
+  );
+  resolveSecond("new result");
+  await second;
+  resolveFirst("stale result");
+  await first;
+  assert.deepEqual(committed, ["new result"]);
+});
+
+test("member trace can return to the shared work panel Task view", () => {
+  assert.ok(workPanelSource.includes('data-testid="work-panel-team-task-return"'));
+  assert.ok(workPanelSource.includes("onClick={closeTeamMemberTrace}"));
+  assert.ok(workPanelSource.includes('t("panel.subagentTask")'));
+  assert.ok(sessionSource.includes("setSelectedMemberId(memberId)"));
+  assert.ok(sessionSource.includes("openTeamMemberTrace({"));
+});
+
 test("member tree follows parentId and preserves orphaned members", () => {
+  resetHooks();
   const tree = exports.buildTeamMemberTree([
     { id: "child", kind: "member", name: "Child", parentId: "parent" },
     { id: "parent", kind: "leader", name: "Parent" },

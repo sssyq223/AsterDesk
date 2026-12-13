@@ -13,6 +13,8 @@ class FakeHost implements RuntimeHostLink {
   private turnCounter = 0;
   messages = new Map<string, UiMessage[]>();
   failAppend = false;
+  collaborationMessage: Record<string, unknown> | undefined;
+  teamContextOnBeginTurn: Record<string, unknown> | undefined;
   session: Record<string, unknown> = { id: "s1", mode: "agent", permissionMode: "ask", providerId: "p1", modelId: "m1" };
 
   async call<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
@@ -20,11 +22,16 @@ class FakeHost implements RuntimeHostLink {
     switch (method) {
       case "settings.get":
         return {} as T;
+      case "session.collaboration.message":
+        return { message: this.collaborationMessage } as T;
       case "session.get":
         return { session: { ...this.session, id: params.id, messages: this.messages.get(String(params.id)) ?? [] } } as T;
       case "session.beginTurn":
         this.turnCounter += 1;
-        return { turnId: `turn-${this.turnCounter}` } as T;
+        return {
+          turnId: `turn-${this.turnCounter}`,
+          ...(this.teamContextOnBeginTurn ? { teamContext: this.teamContextOnBeginTurn } : {}),
+        } as T;
       case "session.appendMessage": {
         if (this.failAppend) throw Object.assign(new Error("disk full"), { errorCode: "INTERNAL" });
         const list = this.messages.get(String(params.sessionId)) ?? [];
@@ -180,6 +187,47 @@ describe("RuntimeService prompt lifecycle", () => {
     const userRow = (events[0]!.event as { message: UiMessage }).message;
     expect(userRow.role).toBe("user");
     expect(host.messages.get("s1")?.[0]?.id).toBe(userRow.id);
+  });
+
+  it("forwards Host-returned Leader context with a user prompt and omits it for ordinary sessions", async () => {
+    const { host, sidecar, service } = build();
+    const teamContext = {
+      teamId: "team-1", memberId: "leader-1", name: "Leader", role: "Lead discussion",
+      instructions: "", depth: 0,
+      members: [{ id: "member-1", name: "Analyst", role: "Compare options", depth: 1 }],
+      discussion: "[You] Compare two approaches.",
+    };
+    host.teamContextOnBeginTurn = teamContext;
+    await service.prompt({ sessionId: "s1", content: "Compare two approaches", effectivePermissionMode: "ask", principal: owner });
+    const prompt = sidecar.calls.find((call) => call.method === "agent.prompt");
+    expect(prompt?.params.teamContext).toEqual(teamContext);
+
+    const ordinary = build();
+    await ordinary.service.prompt({ sessionId: "s1", content: "Ordinary session", effectivePermissionMode: "ask", principal: owner });
+    const ordinaryPrompt = ordinary.sidecar.calls.find((call) => call.method === "agent.prompt");
+    expect(ordinaryPrompt?.params.teamContext).toBeUndefined();
+  });
+
+  it("resolves team context from the Host ledger after a queued AgentHost delivery starts", async () => {
+    const { host, sidecar, service } = build();
+    const teamContext = {
+      teamId: "team-1", memberId: "member-1", name: "Analyst", role: "Compare options",
+      instructions: "Review the tradeoffs", depth: 1,
+    };
+    host.collaborationMessage = {
+      id: "dispatch-1", pluginId: "pi.session-orchestrator", sourceSessionId: "leader",
+      sourceTitle: "Leader", targetSessionId: "s1", targetTitle: "Analyst", kind: "task",
+      content: "Host-recorded team contribution request", status: "queued", notifyOnCompletion: false,
+      permissionCeiling: "ask", teamContext, createdAt: "2026-12-13T00:00:00.000Z", updatedAt: "2026-12-13T00:00:00.000Z",
+    };
+    await service.prompt({
+      sessionId: "s1", content: "untrusted replacement", sessionMessageId: "dispatch-1",
+      effectivePermissionMode: "ask", principal: owner,
+    });
+    const prompt = sidecar.calls.find((call) => call.method === "agent.prompt");
+    expect(prompt?.params.content).toBe("Host-recorded team contribution request");
+    expect(prompt?.params.teamContext).toEqual(teamContext);
+    expect(host.messages.get("s1")?.[0]?.content).toBe("Host-recorded team contribution request");
   });
 
   it("keeps a client-chosen UUID as the durable user row id", async () => {

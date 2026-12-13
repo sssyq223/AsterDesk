@@ -1,6 +1,6 @@
 import { createContextStatusReader } from "../runtime/context-status";
 import { assertPromptAdmission } from "../runtime/prompt-admission";
-import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
+import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, type TeamMemberRuntimeContext, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
 import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
@@ -526,7 +526,7 @@ export function registerAgentIpc({
     const existingMessages = prior?.message ? [prior.message] : [];
 
     // Open a durable turn row, then persist the user message under it.
-    const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
+    const turn = await host.call<{ turnId?: string; teamContext?: TeamMemberRuntimeContext }>("session.beginTurn", {
       sessionId: req.sessionId,
       providerId: launch.providerId,
       modelId: launch.modelId,
@@ -724,6 +724,11 @@ export function registerAgentIpc({
           turnId: durableTurnId,
           content: modelContent,
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
+          ...(sessionMessage?.teamContext
+            ? { teamContext: sessionMessage.teamContext }
+            : turn.teamContext
+              ? { teamContext: turn.teamContext }
+              : {}),
           attachments: preparedAttachments
             .filter((attachment) => attachment.inlineData)
             .map((attachment) => ({

@@ -31,8 +31,32 @@ pub struct Message {
     pub created_at: String,
     pub updated_at: String,
     pub permission_ceiling: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_context: Option<TeamMemberRuntimeContext>,
     #[serde(skip)]
     pub remaining_hops: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMemberRuntimeContext {
+    pub team_id: String,
+    pub member_id: String,
+    pub name: String,
+    pub role: String,
+    pub instructions: String,
+    pub depth: i64,
+    pub members: Vec<TeamRuntimeMember>,
+    pub discussion: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamRuntimeMember {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub depth: i64,
 }
 
 pub(super) const SELECT: &str = "SELECT id,plugin_id,source_session_id,source_title,
@@ -60,6 +84,7 @@ pub(super) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         updated_at: ms_to_ts(row.get(15)?),
         remaining_hops: row.get(16)?,
         permission_ceiling: row.get(17)?,
+        team_context: None,
         task_outcome: row
             .get::<_, Option<String>>(18)?
             .and_then(|text| serde_json::from_str(&text).ok()),

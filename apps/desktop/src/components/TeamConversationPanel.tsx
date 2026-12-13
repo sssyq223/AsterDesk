@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { IconPlus, IconSend, IconSubagents } from "./icons";
+import { IconSend, IconSubagents } from "./icons";
 import "./team-conversation-panel.css";
 
 export type TeamConversationSpeaker =
@@ -33,8 +33,15 @@ export type TeamConversationMember = {
   kind: "leader" | "member";
   name: string;
   role?: string;
+  instructions?: string;
   /** Parent in the actual task tree. Missing parents are rendered at the root. */
   parentId?: string | null;
+};
+
+export type TeamConversationMemberUpdate = {
+  name: string;
+  role: string;
+  instructions: string;
 };
 
 export type TeamConversationPanelProps = {
@@ -45,10 +52,10 @@ export type TeamConversationPanelProps = {
   loading?: boolean;
   sending?: boolean;
   sendFailed?: boolean;
+  status?: "discussion" | "summary_complete";
   onSendMessage(text: string): void | Promise<void>;
   onSelectMemberForTrace(memberId: string): void;
-  /** Opens the host member picker. The parent adds the selected Agent session. */
-  onInviteMember(): void;
+  onUpdateMember(memberId: string, update: TeamConversationMemberUpdate): void | Promise<void>;
 };
 
 type MemberNode = TeamConversationMember & { children: MemberNode[] };
@@ -100,14 +107,19 @@ export function TeamConversationPanel({
   loading = false,
   sending = false,
   sendFailed = false,
+  status = "discussion",
   onSendMessage,
   onSelectMemberForTrace,
-  onInviteMember,
+  onUpdateMember,
 }: TeamConversationPanelProps) {
   const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [localSendFailed, setLocalSendFailed] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [memberEdit, setMemberEdit] = useState<TeamConversationMemberUpdate>({ name: "", role: "", instructions: "" });
+  const [savingMember, setSavingMember] = useState(false);
+  const [memberSaveFailed, setMemberSaveFailed] = useState(false);
   const memberById = new Map(members.map(member => [member.id, member]));
   const memberTree = buildTeamMemberTree(members);
   const effectiveSending = sending || submitting;
@@ -133,25 +145,40 @@ export function TeamConversationPanel({
 
   const renderMember = (member: MemberNode, depth = 0): React.ReactNode => (
     <div className="team-conversation-member-group" key={member.id}>
-      <button
-        type="button"
-        className={`team-conversation-member${selectedMemberId === member.id ? " is-selected" : ""}`}
-        data-testid={`team-conversation-member-${member.id}`}
-        data-member-id={member.id}
-        data-depth={depth}
-        aria-current={selectedMemberId === member.id ? "true" : undefined}
-        aria-label={t("teamConversation.showMemberTrace", { name: member.name })}
-        onClick={() => onSelectMemberForTrace(member.id)}
-      >
-        <span className={`team-conversation-avatar${member.kind === "leader" ? " is-leader" : ""}`} aria-hidden="true">
-          {initials(member.name)}
-        </span>
-        <span className="team-conversation-member-copy">
-          <span className="team-conversation-member-name">{member.name}</span>
-          {member.role ? <span className="team-conversation-member-role">{member.role}</span> : null}
-        </span>
-        {member.kind === "leader" ? <span className="team-conversation-leader-mark">{t("teamConversation.leader")}</span> : null}
-      </button>
+      <div className="team-conversation-member-row" data-depth={depth}>
+        <button
+          type="button"
+          className={`team-conversation-member${selectedMemberId === member.id ? " is-selected" : ""}`}
+          data-testid={`team-conversation-member-${member.id}`}
+          data-member-id={member.id}
+          aria-current={selectedMemberId === member.id ? "true" : undefined}
+          aria-label={t("teamConversation.showMemberTrace", { name: member.name })}
+          onClick={() => onSelectMemberForTrace(member.id)}
+        >
+          <span className={`team-conversation-avatar${member.kind === "leader" ? " is-leader" : ""}`} aria-hidden="true">
+            {initials(member.name)}
+          </span>
+          <span className="team-conversation-member-copy">
+            <span className="team-conversation-member-name">{member.name}</span>
+            {member.role ? <span className="team-conversation-member-role">{member.role}</span> : null}
+            {member.kind === "member" && member.instructions ? <span className="team-conversation-member-instructions">{member.instructions}</span> : null}
+          </span>
+          {member.kind === "leader" ? <span className="team-conversation-leader-mark">{t("teamConversation.leader")}</span> : null}
+        </button>
+        {member.kind === "member" ? (
+          <button
+            type="button"
+            className="team-conversation-member-edit"
+            data-testid={`team-conversation-edit-member-${member.id}`}
+            aria-label={t("teamConversation.editMember", { name: member.name })}
+            onClick={() => {
+              setEditingMemberId(member.id);
+              setMemberEdit({ name: member.name, role: member.role ?? "", instructions: member.instructions ?? "" });
+              setMemberSaveFailed(false);
+            }}
+          >{t("teamConversation.edit")}</button>
+        ) : null}
+      </div>
       {member.children.length > 0 ? (
         <div className="team-conversation-member-children">
           {member.children.map(child => renderMember(child, depth + 1))}
@@ -195,16 +222,6 @@ export function TeamConversationPanel({
           <IconSubagents size={15} aria-hidden />
           <span>{t("teamConversation.members")}</span>
           <span className="team-conversation-member-count">{members.length}</span>
-          <button
-            type="button"
-            className="team-conversation-invite"
-            data-testid="team-conversation-invite-member"
-            aria-label={t("teamConversation.inviteMember")}
-            onClick={onInviteMember}
-          >
-            <IconPlus size={14} aria-hidden />
-            <span>{t("teamConversation.inviteMember")}</span>
-          </button>
         </div>
         {loading && members.length === 0 ? (
         <p className="team-conversation-roster-state" data-testid="team-conversation-roster-loading" role="status">
@@ -222,7 +239,7 @@ export function TeamConversationPanel({
       <div className="team-conversation-thread">
         <header className="team-conversation-header">
           <div className="team-conversation-title">{title}</div>
-          <div className="team-conversation-phase">{t("teamConversation.discussion")}</div>
+          <div className="team-conversation-phase">{t(status === "summary_complete" ? "teamConversation.summaryComplete" : "teamConversation.discussion")}</div>
         </header>
 
         <div className="team-conversation-timeline" data-testid="team-conversation-timeline" role="log" aria-live="polite" aria-label={t("teamConversation.discussion")} aria-busy={loading}>
@@ -283,6 +300,31 @@ export function TeamConversationPanel({
           </div>
         </form>
       </div>
+      {editingMemberId ? (
+        <div className="team-conversation-editor-backdrop" data-testid="team-conversation-member-editor-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !savingMember) setEditingMemberId(null); }}>
+          <form className="team-conversation-editor" data-testid="team-conversation-member-editor" role="dialog" aria-modal="true" aria-label={t("teamConversation.memberSettings")} onKeyDown={event => { if (event.key === "Escape" && !savingMember) setEditingMemberId(null); }} onSubmit={event => {
+            event.preventDefault();
+            if (savingMember || !memberEdit.name.trim() || !memberEdit.role.trim()) return;
+            setSavingMember(true);
+            setMemberSaveFailed(false);
+            void Promise.resolve(onUpdateMember(editingMemberId, { ...memberEdit, name: memberEdit.name.trim(), role: memberEdit.role.trim() }))
+              .then(() => setEditingMemberId(null))
+              .catch(() => setMemberSaveFailed(true))
+              .finally(() => setSavingMember(false));
+          }}>
+            <h2>{t("teamConversation.memberSettings")}</h2>
+            <label>{t("teamConversation.memberName")}<input data-testid="team-conversation-member-name-input" value={memberEdit.name} maxLength={80} onChange={event => setMemberEdit(value => ({ ...value, name: event.currentTarget.value }))} /></label>
+            <label>{t("teamConversation.memberRole")}<input data-testid="team-conversation-member-role-input" required value={memberEdit.role} maxLength={120} onChange={event => setMemberEdit(value => ({ ...value, role: event.currentTarget.value }))} /></label>
+            <label>{t("teamConversation.memberInstructions")}<textarea data-testid="team-conversation-member-instructions-input" rows={6} maxLength={12000} value={memberEdit.instructions} onChange={event => setMemberEdit(value => ({ ...value, instructions: event.currentTarget.value }))} /></label>
+            <p className="team-conversation-editor-hint">{t("teamConversation.memberInstructionsHint")}</p>
+            {memberSaveFailed ? <div data-testid="team-conversation-member-save-error" role="alert" className="team-conversation-send-error">{t("teamConversation.memberSaveFailed")}</div> : null}
+            <div className="team-conversation-editor-actions">
+              <button type="button" disabled={savingMember} onClick={() => setEditingMemberId(null)}>{t("teamConversation.cancel")}</button>
+              <button data-testid="team-conversation-member-save" type="submit" disabled={savingMember || !memberEdit.name.trim() || !memberEdit.role.trim()}>{savingMember ? t("teamConversation.saving") : t("teamConversation.save")}</button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </section>
   );
 }

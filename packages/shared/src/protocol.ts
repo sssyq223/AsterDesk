@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 29 as const;
+export const SCHEMA_VERSION = 30 as const;
 export const APP_ID = "net.aiuo.asterdesk";
 export const APP_NAME = "AsterDesk";
 export const APP_VERSION = "0.18.0";
@@ -114,6 +114,7 @@ export const IPC = {
     teamGet: "asterdesk/team/get",
     teamList: "asterdesk/team/list",
     teamMemberAdd: "asterdesk/team/member/add",
+    teamMemberUpdate: "asterdesk/team/member/update",
     teamMessageAppend: "asterdesk/team/message/append",
     manualContinuationCandidates: "asterdesk/session/manualContinuation/candidates",
     manualContinuationConfirm: "asterdesk/session/manualContinuation/confirm",

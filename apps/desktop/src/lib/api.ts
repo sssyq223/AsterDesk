@@ -102,7 +102,6 @@ import type {
   TeamConversationCreateInput,
   TeamConversationEntry,
   TeamConversationMember,
-  TeamConversationMemberAddInput,
   TeamConversationMessageAppendInput,
   TraySessionPreferences,
   ToolPermissionResolution,
@@ -643,8 +642,8 @@ export const api = {
     invoke<{ teams: TeamConversation[] }>(IPC.invoke.teamList),
   getTeamConversation: (teamId: string) =>
     invoke<{ team: TeamConversation | null }>(IPC.invoke.teamGet, { teamId }),
-  addTeamConversationMember: (input: TeamConversationMemberAddInput) =>
-    invoke<{ member: TeamConversationMember }>(IPC.invoke.teamMemberAdd, input),
+  updateTeamConversationMember: (input: { teamId: string; memberId: string; name?: string; role?: string; instructions?: string }) =>
+    invoke<{ member: TeamConversationMember }>(IPC.invoke.teamMemberUpdate, input),
   appendTeamConversationMessage: (input: TeamConversationMessageAppendInput) =>
     invoke<{ entry: TeamConversationEntry }>(IPC.invoke.teamMessageAppend, input),
   createSession: (input?: Partial<SessionSummary>) =>

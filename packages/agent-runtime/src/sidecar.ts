@@ -21,6 +21,7 @@ import {
 } from "./runtime.js";
 import type { PluginSkillDef } from "./plugin-skills-prompt.js";
 import type { SessionMessageOrigin, TrustedExtensionSpec } from "@asterdesk/shared";
+import { parseTeamMemberRuntimeContext } from "./team-member-runtime-context.js";
 import { isActiveInProject, type ActivationScope } from "@asterdesk/shared";
 import type { ProjectInstructions } from "./project-instructions.js";
 import {
@@ -571,6 +572,7 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
         typeof params.turnId === "string" && params.turnId.trim()
           ? params.turnId
           : randomUUID();
+      const teamContext = parseTeamMemberRuntimeContext(params.teamContext);
       const attachments = Array.isArray(params.attachments)
         ? (params.attachments as RuntimePromptAttachment[])
         : undefined;
@@ -594,6 +596,7 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
         text: content,
         attachments,
         ...(params.sessionMessage ? { sessionMessage: params.sessionMessage as SessionMessageOrigin } : {}),
+        ...(teamContext ? { teamContext } : {}),
       };
       void runtime.prompt(prompt, userMessageId, turnId).catch((err) => {
         // Rejected-prompt path (pre-flight/transport failures). Streamed

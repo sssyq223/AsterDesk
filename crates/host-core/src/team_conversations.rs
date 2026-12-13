@@ -25,11 +25,19 @@ CREATE TABLE IF NOT EXISTS team_members (
   session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   role TEXT,
+  instructions TEXT NOT NULL DEFAULT '',
+  model_key TEXT,
   parent_id TEXT REFERENCES team_members(id) ON DELETE SET NULL,
+  created_by_member_id TEXT REFERENCES team_members(id) ON DELETE SET NULL,
+  create_idempotency_key TEXT,
+  depth INTEGER NOT NULL DEFAULT 0 CHECK (depth >= 0),
   created_at INTEGER NOT NULL,
   UNIQUE(team_session_id, session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_session_id, created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_team_member_create_key
+  ON team_members(created_by_member_id, create_idempotency_key)
+  WHERE create_idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS team_entries (
   id TEXT PRIMARY KEY,
@@ -47,14 +55,34 @@ CREATE TABLE IF NOT EXISTS team_entries (
   UNIQUE(team_session_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS idx_team_entries_order ON team_entries(team_session_id, seq);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_team_entries_source_turn
+CREATE INDEX IF NOT EXISTS idx_team_entries_source_turn
   ON team_entries(team_session_id, source_turn_id) WHERE source_turn_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS team_dispatches (
+  message_id TEXT PRIMARY KEY REFERENCES session_collaboration_messages(id) ON DELETE CASCADE,
+  team_session_id TEXT NOT NULL REFERENCES team_conversations(session_id) ON DELETE CASCADE,
+  plugin_id TEXT NOT NULL,
+  source_session_id TEXT NOT NULL,
+  source_turn_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(plugin_id, source_session_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_team_dispatches_turn
+  ON team_dispatches(team_session_id, source_session_id, source_turn_id);
 "#;
 
 const MAX_TITLE_CHARS: usize = 80;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_ROLE_CHARS: usize = 120;
 const MAX_TEXT_CHARS: usize = 65_536;
+const MAX_MEMBER_INSTRUCTIONS_CHARS: usize = 12_000;
+const MAX_TEAM_MEMBERS: i64 = 32;
+const MAX_CHILDREN_PER_MEMBER: i64 = 5;
+const MAX_MEMBER_DEPTH: i64 = 4;
+const MAX_TEAM_DISPATCHES: i64 = 48;
+const MAX_DISPATCHES_PER_TURN: i64 = 4;
+const MAX_ACTIVE_DISPATCHES: i64 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,9 +93,32 @@ pub struct TeamMember {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    pub instructions: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
+    pub depth: i64,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamDispatchReceipt {
+    pub member: TeamMember,
+    pub entry: TeamEntry,
+    pub dispatch: crate::session_collaboration::Message,
+}
+
+#[derive(Debug, Default)]
+pub struct MemberCreateInput {
+    pub source_session_id: String,
+    pub source_turn_id: String,
+    pub name: String,
+    pub role: String,
+    pub instructions: String,
+    pub model_key: Option<String>,
+    pub idempotency_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +294,9 @@ pub fn get(
     Ok(conversation)
 }
 
+mod membership;
+pub use membership::{create_member, send_member_message, update_member};
+
 pub fn add_member(
     db: &Database,
     team_id: &str,
@@ -272,23 +326,56 @@ pub fn add_member(
     let parent_id = parent_id
         .map(|value| validate_text(value, 128, "parentId"))
         .transpose()?;
-    if let Some(parent_id) = parent_id.as_deref() {
-        let parent_exists: bool = db.conn().query_row(
-            "SELECT EXISTS(SELECT 1 FROM team_members WHERE id=?1 AND team_session_id=?2)",
-            params![parent_id, team_id],
-            |row| row.get(0),
-        )?;
-        if !parent_exists {
-            return Err(anyhow!("NOT_FOUND: parent team member not found"));
-        }
+    let tx = db.conn().unchecked_transaction()?;
+    let parent_id = match parent_id {
+        Some(parent_id) => Some(parent_id),
+        None => Some(
+            tx.query_row(
+                "SELECT id FROM team_members WHERE team_session_id=?1 AND session_id=?1",
+                [team_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| anyhow!("NOT_FOUND: team leader member not found"))?,
+        ),
+    };
+    let parent_id_value = parent_id
+        .as_deref()
+        .ok_or_else(|| anyhow!("NOT_FOUND: team leader member not found"))?;
+    let parent_depth: i64 = tx
+        .query_row(
+            "SELECT depth FROM team_members WHERE id=?1 AND team_session_id=?2",
+            params![parent_id_value, team_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .ok_or_else(|| anyhow!("NOT_FOUND: parent team member not found"))?;
+    let depth = parent_depth + 1;
+    if depth > MAX_MEMBER_DEPTH {
+        return Err(anyhow!("LIMIT_EXCEEDED: team nesting depth reached"));
+    }
+    let member_count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM team_members WHERE team_session_id=?1",
+        [team_id],
+        |row| row.get(0),
+    )?;
+    if member_count >= MAX_TEAM_MEMBERS {
+        return Err(anyhow!("LIMIT_EXCEEDED: team member limit reached"));
+    }
+    let child_count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM team_members WHERE team_session_id=?1 AND parent_id IS ?2",
+        params![team_id, parent_id],
+        |row| row.get(0),
+    )?;
+    if child_count >= MAX_CHILDREN_PER_MEMBER {
+        return Err(anyhow!("LIMIT_EXCEEDED: member child limit reached"));
     }
     let id = Uuid::new_v4().to_string();
     let now = crate::db::now_ms();
-    let tx = db.conn().unchecked_transaction()?;
     tx.execute(
-        "INSERT INTO team_members (id, team_session_id, session_id, name, role, parent_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![id, team_id, session_id, name, role, parent_id, now],
+        "INSERT INTO team_members (id, team_session_id, session_id, name, role, parent_id, depth, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, team_id, session_id, name, role, parent_id, depth, now],
     )
     .map_err(|error| {
         if error.to_string().contains("UNIQUE constraint failed") {
@@ -308,7 +395,10 @@ pub fn add_member(
         session_id: Some(session_id.to_owned()),
         name,
         role,
+        instructions: String::new(),
+        model_key: None,
         parent_id,
+        depth,
         created_at: crate::db::ms_to_ts(now),
     })
 }
@@ -353,7 +443,7 @@ pub(crate) fn register_collaboration_target(
     if let Some(existing) = db
         .conn()
         .query_row(
-            "SELECT id, name, role, parent_id, created_at FROM team_members
+            "SELECT id, name, role, instructions, model_key, parent_id, depth, created_at FROM team_members
              WHERE team_session_id=?1 AND session_id=?2",
             params![team_id, target_session_id],
             |row| {
@@ -361,14 +451,17 @@ pub(crate) fn register_collaboration_target(
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, i64>(4)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
                 ))
             },
         )
         .optional()?
     {
-        if existing.3.as_deref() != Some(leader_id.as_str()) {
+        if existing.5.as_deref() != Some(leader_id.as_str()) {
             return Err(anyhow!(
                 "CONFLICT: target session is already attached elsewhere in this team"
             ));
@@ -379,15 +472,34 @@ pub(crate) fn register_collaboration_target(
             session_id: Some(target_session_id.to_owned()),
             name: existing.1,
             role: existing.2,
-            parent_id: existing.3,
-            created_at: crate::db::ms_to_ts(existing.4),
+            instructions: existing.3,
+            model_key: existing.4,
+            parent_id: existing.5,
+            depth: existing.6,
+            created_at: crate::db::ms_to_ts(existing.7),
         }));
+    }
+    let member_count: i64 = db.conn().query_row(
+        "SELECT COUNT(*) FROM team_members WHERE team_session_id=?1",
+        [team_id],
+        |row| row.get(0),
+    )?;
+    if member_count >= MAX_TEAM_MEMBERS {
+        return Err(anyhow!("LIMIT_EXCEEDED: team member limit reached"));
+    }
+    let child_count: i64 = db.conn().query_row(
+        "SELECT COUNT(*) FROM team_members WHERE team_session_id=?1 AND parent_id=?2",
+        params![team_id, leader_id],
+        |row| row.get(0),
+    )?;
+    if child_count >= MAX_CHILDREN_PER_MEMBER {
+        return Err(anyhow!("LIMIT_EXCEEDED: member child limit reached"));
     }
     let id = Uuid::new_v4().to_string();
     let now = crate::db::now_ms();
     db.conn().execute(
-        "INSERT INTO team_members (id, team_session_id, session_id, name, role, parent_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, 'Team member', ?5, ?6)",
+        "INSERT INTO team_members (id, team_session_id, session_id, name, role, parent_id, depth, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'Team member', ?5, 1, ?6)",
         params![id, team_id, target_session_id, target.0, leader_id, now],
     )?;
     db.conn().execute(
@@ -400,7 +512,10 @@ pub(crate) fn register_collaboration_target(
         session_id: Some(target_session_id.to_owned()),
         name: target.0,
         role: Some("Team member".to_owned()),
+        instructions: String::new(),
+        model_key: None,
         parent_id: Some(leader_id),
+        depth: 1,
         created_at: crate::db::ms_to_ts(now),
     }))
 }
@@ -412,6 +527,9 @@ pub(crate) fn is_team_leader_session(db: &Database, session_id: &str) -> Result<
         |row| row.get(0),
     )?)
 }
+
+mod context;
+pub(crate) use context::{dispatch_context, leader_context};
 
 /// Prevent a team member from bypassing the shared discussion to message a
 /// teammate directly. The Leader may still address a selected member.
@@ -450,19 +568,20 @@ pub(crate) fn project_collaboration_turn(
         return Ok(());
     }
     let text = validate_text(text, 12_000, "text")?;
-    let member = db
+    let team = context::dispatch_team(db, message)?;
+    // Legacy Leader deliveries to explicitly attached sessions predate the ledger.
+    let Some((team_id, member_id)) = db
         .conn()
         .query_row(
-            "SELECT tm.id FROM team_members tm
-             JOIN team_conversations tc ON tc.session_id=tm.team_session_id
-             JOIN team_members leader ON leader.team_session_id=tc.session_id
-               AND leader.session_id=tc.session_id AND tm.parent_id=leader.id
-             WHERE tc.session_id=?1 AND tm.session_id=?2",
-            params![message.source_session_id, message.target_session_id],
-            |row| row.get::<_, String>(0),
+            "SELECT tm.team_session_id, tm.id FROM team_members tm
+         WHERE tm.session_id=?1 AND tm.session_id<>tm.team_session_id AND
+         (tm.team_session_id=?2 OR (?2 IS NULL AND tm.team_session_id=?3
+          AND tm.create_idempotency_key IS NULL))",
+            params![message.target_session_id, team, message.source_session_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
-        .optional()?;
-    let Some(member_id) = member else {
+        .optional()?
+    else {
         return Ok(());
     };
     let valid_turn: bool = db.conn().query_row(
@@ -481,7 +600,7 @@ pub(crate) fn project_collaboration_turn(
         .query_row(
             "SELECT text, speaker_member_id FROM team_entries
              WHERE team_session_id=?1 AND idempotency_key=?2",
-            params![message.source_session_id, idempotency_key],
+            params![team_id, idempotency_key],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()?
@@ -495,30 +614,30 @@ pub(crate) fn project_collaboration_turn(
     }
     let seq: i64 = db.conn().query_row(
         "SELECT next_seq FROM team_conversations WHERE session_id=?1",
-        [&message.source_session_id],
+        [&team_id],
         |row| row.get(0),
     )?;
     let now = crate::db::now_ms();
     db.conn().execute(
         "INSERT INTO team_entries (id, team_session_id, seq, idempotency_key, kind, speaker_kind, speaker_member_id, speaker_name, text, source_turn_id, created_at)
-         SELECT ?1, ?2, ?3, ?4, 'message', 'member', ?5, name, ?6, ?7, ?8
+         SELECT ?1, ?2, ?3, ?4, 'message', CASE WHEN depth=0 THEN 'leader' ELSE 'member' END, ?5, name, ?6, ?7, ?8
          FROM team_members WHERE id=?5 AND team_session_id=?2",
-        params![Uuid::new_v4().to_string(), message.source_session_id, seq, idempotency_key, member_id, text, turn_id, now],
+        params![Uuid::new_v4().to_string(), team_id, seq, idempotency_key, member_id, text, turn_id, now],
     )?;
     db.conn().execute(
         "UPDATE team_conversations SET next_seq=next_seq+1, status='discussion', updated_at=?2 WHERE session_id=?1",
-        params![message.source_session_id, now],
+        params![team_id, now],
     )?;
     db.conn().execute(
         "UPDATE sessions SET updated_at=?2 WHERE id=?1",
-        params![message.source_session_id, now],
+        params![team_id, now],
     )?;
     Ok(())
 }
 
 /// Project the completed Leader response to the shared discussion timeline.
 /// The caller supplies text selected from the indexed transcript for this
-/// completed turn, and the unique source-turn index makes settlement retries safe.
+/// completed turn, and the per-turn idempotency key makes settlement retries safe.
 pub(crate) fn project_leader_turn(db: &Database, turn_id: &str, text: &str) -> Result<()> {
     let text = validate_text(text, 12_000, "text")?;
     let turn = db
@@ -628,6 +747,13 @@ pub fn append_entry(
 }
 
 fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<TeamEntry> {
+    let tx = db.conn().unchecked_transaction()?;
+    let entry = append_entry_in_transaction(db, input)?;
+    tx.commit()?;
+    Ok(entry)
+}
+
+fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Result<TeamEntry> {
     let AppendEntryInput {
         team_id,
         kind,
@@ -651,20 +777,20 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
             "INVALID_ARGUMENT: only the leader can publish a summary"
         ));
     }
-    if idempotency_key.is_some_and(|key| key.is_empty() || key.len() > 256) {
+    if idempotency_key.is_some_and(|key| key.is_empty() || key.chars().count() > 256) {
         return Err(anyhow!(
             "INVALID_ARGUMENT: idempotencyKey must contain 1 to 256 characters"
         ));
     }
-    let tx = db.conn().unchecked_transaction()?;
     let existing = if let Some(key) = idempotency_key {
-        tx.query_row(
-            "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at
+        db.conn()
+            .query_row(
+                "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at
              FROM team_entries WHERE team_session_id=?1 AND idempotency_key=?2",
-            params![team_id, key],
-            |row| entry_from_row(row, team_id),
-        )
-        .optional()?
+                params![team_id, key],
+                |row| entry_from_row(row, team_id),
+            )
+            .optional()?
     } else {
         None
     };
@@ -678,7 +804,6 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
                 "CONFLICT: idempotency key reused with different team message"
             ));
         }
-        tx.commit()?;
         return Ok(entry);
     }
     let (member_id, speaker_name) =
@@ -692,7 +817,7 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
                 (None, "You".to_owned())
             }
             "leader" => {
-                let member = tx.query_row(
+                let member = db.conn().query_row(
                 "SELECT id, name FROM team_members WHERE team_session_id=?1 AND session_id=?1",
                 [team_id],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
@@ -708,7 +833,7 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
                 let member_id = speaker_member_id.ok_or_else(|| {
                     anyhow!("INVALID_ARGUMENT: speakerMemberId required for member messages")
                 })?;
-                let member = tx.query_row(
+                let member = db.conn().query_row(
                 "SELECT name, session_id FROM team_members WHERE team_session_id=?1 AND id=?2",
                 params![team_id, member_id],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
@@ -719,7 +844,8 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
                 (Some(member_id.to_owned()), member.0)
             }
         };
-    let seq: i64 = tx
+    let seq: i64 = db
+        .conn()
         .query_row(
             "SELECT next_seq FROM team_conversations WHERE session_id=?1",
             [team_id],
@@ -729,20 +855,19 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
         .ok_or_else(|| anyhow!("NOT_FOUND: team conversation not found"))?;
     let id = Uuid::new_v4().to_string();
     let now = crate::db::now_ms();
-    tx.execute(
+    db.conn().execute(
         "INSERT INTO team_entries (id, team_session_id, seq, idempotency_key, kind, speaker_kind, speaker_member_id, speaker_name, text, source_turn_id, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![id, team_id, seq, idempotency_key, kind, speaker_kind, member_id, speaker_name, text, source_turn_id, now],
     )?;
-    tx.execute(
+    db.conn().execute(
         "UPDATE team_conversations SET next_seq=next_seq+1, status=?2, updated_at=?3 WHERE session_id=?1",
         params![team_id, if kind == "summary" { "summary_complete" } else { "discussion" }, now],
     )?;
-    tx.execute(
+    db.conn().execute(
         "UPDATE sessions SET updated_at=?2 WHERE id=?1",
         params![team_id, now],
     )?;
-    tx.commit()?;
     Ok(TeamEntry {
         id,
         team_id: team_id.to_owned(),
@@ -803,18 +928,21 @@ pub(crate) fn publish_summary(
 
 fn read_members(db: &Database, team_id: &str) -> Result<Vec<TeamMember>> {
     let mut statement = db.conn().prepare(
-        "SELECT id, session_id, name, role, parent_id, created_at
-         FROM team_members WHERE team_session_id=?1 ORDER BY created_at, id",
+        "SELECT id, session_id, name, role, instructions, model_key, parent_id, depth, created_at
+         FROM team_members WHERE team_session_id=?1 ORDER BY depth, created_at, id",
     )?;
     let rows = statement.query_map([team_id], |row| {
-        let created_at: i64 = row.get(5)?;
+        let created_at: i64 = row.get(8)?;
         Ok(TeamMember {
             id: row.get(0)?,
             team_id: team_id.to_owned(),
             session_id: row.get(1)?,
             name: row.get(2)?,
             role: row.get(3)?,
-            parent_id: row.get(4)?,
+            instructions: row.get(4)?,
+            model_key: row.get(5)?,
+            parent_id: row.get(6)?,
+            depth: row.get(7)?,
             created_at: crate::db::ms_to_ts(created_at),
         })
     })?;
@@ -969,6 +1097,188 @@ mod tests {
             loaded.entries[0].speaker_member_id.as_deref(),
             Some(member.id.as_str())
         );
+    }
+
+    #[test]
+    fn dynamic_members_are_hidden_from_sidebar_and_cannot_edit_leader_settings() {
+        let (_dir, db) = db();
+        let team = create(&db, CreateInput::default()).unwrap();
+        let leader_id = team.members[0].id.clone();
+        let leader_turn = sessions::begin_turn(&db, &team.id, None, None).unwrap();
+        let created = create_member(
+            &db,
+            "pi.session-orchestrator",
+            MemberCreateInput {
+                source_session_id: team.id.clone(),
+                source_turn_id: leader_turn.clone(),
+                name: "Researcher".into(),
+                role: "Compare alternatives".into(),
+                instructions: "Review trade-offs".into(),
+                model_key: None,
+                idempotency_key: "create-researcher".into(),
+            },
+        )
+        .unwrap();
+        let replay = create_member(
+            &db,
+            "pi.session-orchestrator",
+            MemberCreateInput {
+                source_session_id: team.id.clone(),
+                source_turn_id: leader_turn.clone(),
+                name: "Researcher".into(),
+                role: "Compare alternatives".into(),
+                instructions: "Review trade-offs".into(),
+                model_key: None,
+                idempotency_key: "create-researcher".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.member.id, replay.member.id);
+        assert_eq!(created.dispatch.id, replay.dispatch.id);
+        sessions::end_turn_settling(&db, &leader_turn, "completed", None, None, false, false)
+            .unwrap();
+        let replay_after_settlement = create_member(
+            &db,
+            "pi.session-orchestrator",
+            MemberCreateInput {
+                source_session_id: team.id.clone(),
+                source_turn_id: leader_turn,
+                name: "Researcher".into(),
+                role: "Compare alternatives".into(),
+                instructions: "Review trade-offs".into(),
+                model_key: None,
+                idempotency_key: "create-researcher".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.member.id, replay_after_settlement.member.id);
+        let member_session_id = created.member.session_id.clone().unwrap();
+        assert!(!sessions::list_sessions(&db)
+            .unwrap()
+            .iter()
+            .any(|session| session.id == member_session_id));
+        assert!(sessions::list_sessions(&db)
+            .unwrap()
+            .iter()
+            .any(|session| session.id == team.id));
+        assert!(update_member(
+            &db,
+            &team.id,
+            &member_session_id,
+            &leader_id,
+            Some("Changed leader"),
+            None,
+            None,
+        )
+        .is_err());
+        let stored_depth: i64 = db
+            .conn()
+            .query_row(
+                "SELECT depth FROM team_members WHERE id=?1",
+                [&created.member.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored_depth, 1);
+        let legacy_parent =
+            sessions::create_session(&db, Some("Legacy parent".into()), None, None, None, None)
+                .unwrap();
+        let legacy_child =
+            sessions::create_session(&db, Some("Legacy child".into()), None, None, None, None)
+                .unwrap();
+        let parent = add_member(
+            &db,
+            &team.id,
+            &legacy_parent.id,
+            "Legacy parent",
+            Some("Reviewer"),
+            Some(&leader_id),
+        )
+        .unwrap();
+        let child = add_member(
+            &db,
+            &team.id,
+            &legacy_child.id,
+            "Legacy child",
+            Some("Accessibility"),
+            Some(&parent.id),
+        )
+        .unwrap();
+        assert_eq!(parent.depth, 1);
+        assert_eq!(child.depth, 2);
+        assert!(update_member(
+            &db,
+            &team.id,
+            &legacy_parent.id,
+            &child.id,
+            None,
+            Some("Changed role"),
+            None,
+        )
+        .is_err());
+        assert!(sessions::list_sessions(&db)
+            .unwrap()
+            .iter()
+            .any(|session| session.id == legacy_parent.id));
+    }
+
+    #[test]
+    fn runtime_context_is_host_projected_to_leader_and_recorded_team_deliveries_only() {
+        let (_dir, db) = db();
+        let team = create(&db, CreateInput::default()).unwrap();
+        let leader_id = team.members[0].id.clone();
+        append_entry(
+            &db,
+            &team.id,
+            "message",
+            "user",
+            None,
+            "Compare the project options.",
+            Some("context-user-entry"),
+        )
+        .unwrap();
+
+        let leader = leader_context(&db, &team.id).unwrap().unwrap();
+        assert_eq!(leader.member_id, leader_id);
+        assert_eq!(leader.depth, 0);
+        assert!(leader.discussion.contains("Compare the project options."));
+        assert!(leader.members.iter().any(|member| member.id == leader_id));
+
+        let ordinary =
+            sessions::create_session(&db, Some("Ordinary session".into()), None, None, None, None)
+                .unwrap();
+        assert!(leader_context(&db, &ordinary.id).unwrap().is_none());
+
+        let turn_id = sessions::begin_turn(&db, &team.id, None, None).unwrap();
+        let created = create_member(
+            &db,
+            "pi.session-orchestrator",
+            MemberCreateInput {
+                source_session_id: team.id.clone(),
+                source_turn_id: turn_id,
+                name: "Analyst".into(),
+                role: "Compare options".into(),
+                instructions: "Check scope and tradeoffs.".into(),
+                model_key: None,
+                idempotency_key: "context-member-create".into(),
+            },
+        )
+        .unwrap();
+        let context = dispatch_context(&db, &created.dispatch).unwrap().unwrap();
+        assert_eq!(context.member_id, created.member.id);
+        assert_eq!(context.instructions, "Check scope and tradeoffs.");
+        assert!(context.discussion.contains("Compare the project options."));
+        assert!(context
+            .members
+            .iter()
+            .any(|member| member.id == created.member.id));
+
+        let mut unrelated_target = created.dispatch.clone();
+        unrelated_target.target_session_id = ordinary.id;
+        assert!(dispatch_context(&db, &unrelated_target).unwrap().is_none());
+        assert!(leader_context(&db, &created.member.session_id.unwrap())
+            .unwrap()
+            .is_none());
     }
 
     #[test]

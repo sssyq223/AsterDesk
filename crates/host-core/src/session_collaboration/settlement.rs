@@ -21,7 +21,7 @@ pub fn begin_turn(
 ) -> Result<String> {
     let tx = db.conn().unchecked_transaction()?;
     let message =
-        repository::get(db, message_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session message"))?;
+        super::get(db, message_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session message"))?;
     if message.target_session_id != session_id {
         return Err(anyhow!(
             "PERMISSION_DENIED: message belongs to another session"
@@ -111,6 +111,7 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
         updated_at: at,
         remaining_hops: message.remaining_hops.saturating_sub(1),
         permission_ceiling: message.permission_ceiling.clone(),
+        team_context: None,
     };
     repository::insert(db, &receipt, &key)?;
     Ok(Some(receipt))

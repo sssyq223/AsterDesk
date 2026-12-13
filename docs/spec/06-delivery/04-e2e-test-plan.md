@@ -3,20 +3,27 @@
 ### E2E-team-conversation-discussion-and-summary (2026-12-13)
 
 - **Preconditions**: temporary Host storage; deterministic Agent fixtures for a
-  leader and two invited members; one member with a nested Task child.
+  leader and dynamically created members; one member with a nested Task child.
 - **Steps**: create a team conversation from the ordinary conversation list,
-  assign its leader, associate it with a project, pin it, and invite selected
-  members by their existing Agent sessions. Exchange several messages, publish
-  an analysis summary, continue the discussion, and reopen the team. Select a
-  member to inspect the work panel.
+  associate it with a project, pin it, and ask an open-ended question. Have the
+  leader create two members with different scoped instructions. Let one member
+  request a third member, exchange and challenge messages in the shared
+  discussion, publish an analysis summary, then reopen the team. Edit a member's
+  scoped instructions and select them to inspect the work panel.
 - **Expected**: the team appears in the existing conversation organization and
   retains its project and pin state. The shared timeline restores stable order,
   distinct speaker identity, and the summary after reload. Member and leader
   transcripts remain unchanged by team messages. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and
   discussing the team, including publishing a summary, creates no implementation
-  task or execution dispatch. Invalid or deleted session references are not
-  silently rebound. No peer/A2A message route is available.
+  task or implementation dispatch. Member creation and messages are
+  idempotent, bounded, and attributed to authenticated team members. Scoped
+  instructions do not modify Agent identity or permission settings. Invalid or
+  deleted session references are not silently rebound. No peer/A2A route is
+  available. The Leader's first prompt receives the Host-projected question,
+  current roster, and discussion. A dispatched member receives only the
+  Host-recorded team role, roster, and bounded discussion. Ordinary sessions
+  and directly started member turns receive no team role context.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f.4,
   `03-runtime/04-data-storage.md` §4.6d, `04-ux/01-ui-ia.md`,
   `04-ux/09-interaction-patterns.md`, ADR 0306.

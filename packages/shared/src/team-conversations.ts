@@ -11,7 +11,11 @@ export type TeamConversationMember = {
   sessionId?: string | null;
   name: string;
   role?: string;
+  /** Instructions scoped to this member's work in the current team. */
+  instructions: string;
+  modelKey?: string;
   parentId?: string | null;
+  depth: number;
   createdAt: string;
 };
 
@@ -46,6 +50,40 @@ export type TeamConversationMemberAddInput = {
   name: string;
   role?: string;
   parentId?: string | null;
+};
+
+/** Create a new Agent session whose role instructions belong only to this team. */
+export type TeamConversationMemberCreateInput = {
+  name: string;
+  role: string;
+  instructions: string;
+  modelKey?: string;
+  idempotencyKey: string;
+};
+
+export type TeamConversationMemberCreateResult = {
+  member: TeamConversationMember;
+  entry: TeamConversationEntry;
+  dispatch: import("./session-collaboration").SessionCollaborationMessage;
+};
+
+export type TeamConversationMemberSendInput = {
+  targetMemberId: string;
+  text: string;
+  idempotencyKey: string;
+};
+
+export type TeamConversationMemberSendResult = {
+  entry: TeamConversationEntry;
+  dispatch: import("./session-collaboration").SessionCollaborationMessage;
+};
+
+export type TeamConversationMemberUpdateInput = {
+  teamId: string;
+  memberId: string;
+  name?: string;
+  role?: string;
+  instructions?: string;
 };
 
 export type TeamConversationMessageAppendInput = {

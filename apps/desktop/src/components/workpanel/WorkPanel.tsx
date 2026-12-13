@@ -277,6 +277,7 @@ export function WorkPanel({
   const closeTab = useAppStore((s) => s.closeWorkPanelTab);
   const openWorkPanelTab = useAppStore((s) => s.openWorkPanelTab);
   const openNewWorkPanelTab = useAppStore((s) => s.openNewWorkPanelTab);
+  const closeTeamMemberTrace = useAppStore((s) => s.closeTeamMemberTrace);
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
@@ -916,10 +917,20 @@ export function WorkPanel({
             data-overflow-right={tabOverflow.right || undefined}
           >
             {detailPanel ? (
-              <div className="work-panel-subagent-heading" aria-label={subagentPanel ? t("panel.subagent") : t("teamConversation.members")}>
-                <IconBot size={15} />
-                <span>{subagentPanel ? t("panel.subagent") : teamMemberTrace?.memberName}</span>
-              </div>
+              <>
+                <div className="work-panel-subagent-heading" aria-label={subagentPanel ? t("panel.subagent") : t("teamConversation.members")}>
+                  <IconBot size={15} />
+                  <span>{subagentPanel ? t("panel.subagent") : teamMemberTrace?.memberName}</span>
+                </div>
+                {!subagentPanel && teamMemberTrace ? (
+                  <button
+                    type="button"
+                    className="work-panel-team-task-return"
+                    data-testid="work-panel-team-task-return"
+                    onClick={closeTeamMemberTrace}
+                  >{t("panel.subagentTask")}</button>
+                ) : null}
+              </>
             ) : (
               <>
               <div

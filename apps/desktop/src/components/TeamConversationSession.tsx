@@ -4,45 +4,47 @@ import type { TeamConversation } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import { TeamConversationPanel, type TeamConversationEntry, type TeamConversationSpeaker } from "./TeamConversationPanel";
+import { createLatestRequestGate, dispatchTeamMessage, loadLatestTeam, type PendingTeamMessage } from "./team-conversation-actions";
 
 export function TeamConversationSession({ sessionId, active }: { sessionId: string; active: boolean }) {
   const { t } = useTranslation();
-  const sessions = useAppStore(state => state.sessions);
   const sendPrompt = useAppStore(state => state.sendPrompt);
   const openTeamMemberTrace = useAppStore(state => state.openTeamMemberTrace);
   const [team, setTeam] = useState<TeamConversation | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteSessionId, setInviteSessionId] = useState("");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const mountedRef = useRef(false);
+  const loadGateRef = useRef(createLatestRequestGate());
   const teamRef = useRef<TeamConversation | null>(team);
-  const pendingSend = useRef<{ text: string; idempotencyKey: string; accepted: boolean } | null>(null);
+  const pendingSend = useRef<PendingTeamMessage | null>(null);
   teamRef.current = team;
 
   const load = useCallback(async () => {
-    const result = await api.getTeamConversation(sessionId);
-    if (mountedRef.current) {
-      setTeam(result.team);
-      setLoading(false);
-    }
-    return result.team;
+    return loadLatestTeam(
+      loadGateRef.current,
+      () => api.getTeamConversation(sessionId),
+      result => {
+        if (!mountedRef.current) return;
+        setTeam(result.team);
+        setLoading(false);
+      },
+      () => {
+        if (!mountedRef.current) return;
+        setTeam(null);
+        setLoading(false);
+      },
+    ).then(result => result.team);
   }, [sessionId]);
 
   useEffect(() => {
     if (!active) return;
     let effectActive = true;
     mountedRef.current = true;
+    loadGateRef.current.invalidate();
     setLoading(true);
-    void api.getTeamConversation(sessionId).then(result => {
-      if (effectActive) setTeam(result.team);
-    }).catch(() => {
-      if (effectActive) setTeam(null);
-    }).finally(() => {
-      if (effectActive) setLoading(false);
-    });
+    void load().catch(() => undefined);
     const offAgent = api.onAgentEvent(event => {
       if (event.event.type !== "agent_end") return;
       const current = teamRef.current;
@@ -56,6 +58,7 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
     return () => {
       effectActive = false;
       mountedRef.current = false;
+      loadGateRef.current.invalidate();
       offAgent();
       offSessions();
     };
@@ -65,6 +68,7 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
     id: member.id,
     kind: member.sessionId === team?.id ? "leader" as const : "member" as const,
     name: member.name,
+    instructions: member.instructions,
     ...(member.role ? { role: member.role } : {}),
     ...(member.parentId ? { parentId: member.parentId } : {}),
   })), [team]);
@@ -89,11 +93,6 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
     }
     return mapped;
   }, [team]);
-  const existingMemberSessions = new Set((team?.members ?? []).flatMap(member => member.sessionId ? [member.sessionId] : []));
-  const inviteCandidates = sessions.filter(session =>
-    session.id !== sessionId && session.kind !== "team" && !existingMemberSessions.has(session.id),
-  );
-
   const submit = async (text: string) => {
     setSending(true);
     setSendFailed(false);
@@ -103,14 +102,14 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
         pending = { text, idempotencyKey: crypto.randomUUID(), accepted: false };
         pendingSend.current = pending;
       }
-      if (!pending.accepted) {
-        const accepted = await sendPrompt(text, undefined, sessionId);
-        if (!accepted) throw new Error("team prompt was not accepted");
-        pending.accepted = true;
-      }
-      await api.appendTeamConversationMessage({ teamId: sessionId, text, idempotencyKey: pending.idempotencyKey });
+      await dispatchTeamMessage(
+        sessionId,
+        pending,
+        api.appendTeamConversationMessage,
+        load,
+        (prompt, teamSessionId) => sendPrompt(prompt, undefined, teamSessionId),
+      );
       pendingSend.current = null;
-      await load();
     } catch (error) {
       setSendFailed(true);
       throw error;
@@ -119,18 +118,8 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
     }
   };
 
-  const inviteSelected = async () => {
-    const session = inviteCandidates.find(candidate => candidate.id === inviteSessionId);
-    const leader = team?.members.find(member => member.sessionId === team.id);
-    if (!session || !leader) return;
-    await api.addTeamConversationMember({
-      teamId: sessionId,
-      sessionId: session.id,
-      name: session.title || t("teamConversation.unknownMember"),
-      parentId: leader.id,
-    });
-    setInviteSessionId("");
-    setInviteOpen(false);
+  const updateMember = async (memberId: string, update: { name: string; role: string; instructions: string }) => {
+    await api.updateTeamConversationMember({ teamId: sessionId, memberId, ...update });
     await load();
   };
 
@@ -144,7 +133,9 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
         loading={loading}
         sending={sending}
         sendFailed={sendFailed}
+        status={team?.status}
         onSendMessage={submit}
+        onUpdateMember={updateMember}
         onSelectMemberForTrace={memberId => {
           const member = team?.members.find(candidate => candidate.id === memberId);
           if (!member?.sessionId) return;
@@ -156,21 +147,7 @@ export function TeamConversationSession({ sessionId, active }: { sessionId: stri
             memberName: member.name,
           });
         }}
-        onInviteMember={() => setInviteOpen(open => !open)}
       />
-      {inviteOpen ? (
-        <div className="team-conversation-invite" data-testid="team-conversation-invite">
-          <select
-            aria-label={t("teamConversation.inviteMember")}
-            value={inviteSessionId}
-            onChange={event => setInviteSessionId(event.currentTarget.value)}
-          >
-            <option value="">{t("teamConversation.inviteMember")}</option>
-            {inviteCandidates.map(session => <option key={session.id} value={session.id}>{session.title || session.id}</option>)}
-          </select>
-          <button type="button" disabled={!inviteSessionId} onClick={() => void inviteSelected()}>{t("teamConversation.inviteMember")}</button>
-        </div>
-      ) : null}
     </div>
   );
 }

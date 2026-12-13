@@ -56,4 +56,16 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
     argumentShape: ["{teamId,text,idempotencyKey?}"],
     pluginOnly: true,
   },
+  {
+    id: "team/member/create", channel: "internal:session-collaboration", risk: "write",
+    description: "Create a team-scoped discussion member with dedicated role instructions.",
+    argumentShape: ["{name,role,instructions,modelKey?,idempotencyKey?}"],
+    pluginOnly: true,
+  },
+  {
+    id: "team/member/send", channel: "internal:session-collaboration", risk: "write",
+    description: "Ask an authorized member of this team to contribute to the shared discussion.",
+    argumentShape: ["{targetMemberId,text,idempotencyKey?}"],
+    pluginOnly: true,
+  },
 ];

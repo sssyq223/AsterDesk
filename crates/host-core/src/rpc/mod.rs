@@ -2308,6 +2308,128 @@ async fn handle_request(
             .map_err(session_collaboration_rpc_err)?;
             Ok(json!({ "member": member }))
         }
+        "team.member.create" => {
+            let source_session_id = params
+                .get("sourceSessionId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceSessionId required", "INVALID_PARAMS"))?;
+            let source_turn_id = params
+                .get("sourceTurnId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceTurnId required", "INVALID_PARAMS"))?;
+            let plugin_id = params
+                .get("pluginId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "name required", "INVALID_PARAMS"))?;
+            let role = params
+                .get("role")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "role required", "INVALID_PARAMS"))?;
+            let instructions = params
+                .get("instructions")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let idempotency_key = params
+                .get("idempotencyKey")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "idempotencyKey required", "INVALID_PARAMS"))?;
+            let input = crate::team_conversations::MemberCreateInput {
+                source_session_id: source_session_id.to_owned(),
+                source_turn_id: source_turn_id.to_owned(),
+                name: name.to_owned(),
+                role: role.to_owned(),
+                instructions: instructions.to_owned(),
+                model_key: params
+                    .get("modelKey")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                idempotency_key: idempotency_key.to_owned(),
+            };
+            let st = state.lock().await;
+            let receipt = crate::team_conversations::create_member(&st.db, plugin_id, input)
+                .map_err(session_collaboration_rpc_err)?;
+            Ok(
+                json!({ "member": receipt.member, "entry": receipt.entry, "dispatch": receipt.dispatch }),
+            )
+        }
+        "team.member.send" => {
+            let source_session_id = params
+                .get("sourceSessionId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceSessionId required", "INVALID_PARAMS"))?;
+            let source_turn_id = params
+                .get("sourceTurnId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceTurnId required", "INVALID_PARAMS"))?;
+            let plugin_id = params
+                .get("pluginId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
+            let target_member_id = params
+                .get("targetMemberId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "targetMemberId required", "INVALID_PARAMS"))?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "text required", "INVALID_PARAMS"))?;
+            let key = params
+                .get("idempotencyKey")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "idempotencyKey required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let (entry, dispatch) = crate::team_conversations::send_member_message(
+                &st.db,
+                plugin_id,
+                source_session_id,
+                source_turn_id,
+                target_member_id,
+                text,
+                key,
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "entry": entry, "dispatch": dispatch }))
+        }
+        "team.member.update" => {
+            let team_id = params
+                .get("teamId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "teamId required", "INVALID_PARAMS"))?;
+            let source_session_id = params
+                .get("sourceSessionId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sourceSessionId required", "INVALID_PARAMS"))?;
+            let member_id = params
+                .get("memberId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "memberId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let member = crate::team_conversations::update_member(
+                &st.db,
+                team_id,
+                source_session_id,
+                member_id,
+                params.get("name").and_then(Value::as_str),
+                params.get("role").and_then(Value::as_str),
+                params.get("instructions").and_then(Value::as_str),
+            )
+            .map_err(session_collaboration_rpc_err)?;
+            Ok(json!({ "member": member }))
+        }
         "team.message.append" => {
             if params.get("kind").is_some() {
                 return Err(rpc_err(
@@ -3203,14 +3325,25 @@ async fn handle_request(
             let st = state.lock().await;
             let provider = params.get("providerId").and_then(Value::as_str);
             let model = params.get("modelId").and_then(Value::as_str);
-            let turn_id = match params.get("sessionMessageId").and_then(Value::as_str) {
+            let message_id = params.get("sessionMessageId").and_then(Value::as_str);
+            let context = if message_id.is_none() {
+                crate::team_conversations::leader_context(&st.db, session_id)
+                    .map_err(session_collaboration_rpc_err)?
+            } else {
+                None
+            };
+            let turn_id = match message_id {
                 Some(message_id) => crate::session_collaboration::begin_turn(
                     &st.db, session_id, message_id, provider, model,
                 ),
                 None => sessions::begin_turn(&st.db, session_id, provider, model),
             }
             .map_err(session_collaboration_rpc_err)?;
-            Ok(json!({ "turnId": turn_id }))
+            let mut response = json!({ "turnId": turn_id });
+            if let Some(context) = context {
+                response["teamContext"] = json!(context);
+            }
+            Ok(response)
         }
         "session.endTurn" => {
             let turn_id = params

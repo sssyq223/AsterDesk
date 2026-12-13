@@ -39,12 +39,16 @@ SessionTask 开一个子会话…" / "use SessionTask to open an independent ses
 详细机制见下文 / The full reference — actions, model selection, state and
 recovery — follows below.
 
-In a Host-owned Team Conversation, the leader can use `send` to invite an
-existing Agent session into the discussion. Team messages stay in the shared
-team timeline, while each member keeps its own transcript and permissions.
-Use `publishSummary` to post the final analysis to that timeline. This flow is
-for discussion and analysis; creating implementation work requires a separate
-user request. Nested delegation remains the ordinary Task lifecycle.
+In a Host-owned Team Conversation, the leader creates team-scoped members as
+the question calls for them. Each member receives a short role and dedicated
+instructions for this team, then contributes through the shared discussion.
+Members can ask a teammate for another perspective through that same timeline.
+The role data is supplied only for team deliveries and does not become the
+session's permanent persona or instructions. The leader keeps turns focused,
+invites another perspective only when it adds useful information, and closes
+the discussion with `publishSummary` once the main points, disagreements, and
+open questions are clear. Continue into implementation only after the user
+requests it. Ordinary subagent work outside a Team Conversation uses Task.
 
 ## A normal workflow
 
@@ -75,6 +79,9 @@ authorization. Host-generated completion notices never request another notice.
 | --- | --- |
 | `spawn(task, title?, model?, notifyOnCompletion?)` | Creates a real worker. Pull mode is default; set `notifyOnCompletion: true` to opt into a host callback. |
 | `send(sessionId, message, kind?, notifyOnCompletion?)` | Sends to an existing session, including a busy session's host queue; pull mode is default. |
+| `createTeamMember(name, role, instructions, model?)` | Creates an Agent session attached only to this team and asks it to contribute to the shared discussion. |
+| `sendTeamMessage(targetMemberId, text)` | Sends a focused contribution request to a teammate through the shared discussion. |
+| `publishSummary(summary)` | Posts the leader's analysis and closes the team's discussion. |
 | `models()` | Lists ready model keys, aliases, reasoning metadata, delegation eligibility, and the default. |
 | `status(sessionIds?)` | Reads live host summaries; omission selects this caller's recent references. |
 | `list()` | Reads a bounded host-backed directory of communicable Agent sessions. |
@@ -118,6 +125,15 @@ configuration, active-worker limits (four per creator, sixteen per plugin), and
 the restriction on workers autonomously creating further workers are enforced
 by the host, using durable creation provenance.
 
+Team members use a separate Host-enforced membership and recursion budget.
+Their role and instructions are stored with the team member and projected into
+the Agent Runtime only for a matching team delivery. Ordinary session messages
+do not receive this context. The leader should choose roles from the user's
+question, coordinate focused contributions, and stop recruiting when the
+answer is sufficiently grounded. A member may request a teammate when a
+distinct perspective is needed; Host membership, depth, and delivery limits
+bound that recursion.
+
 ## State and recovery
 
 PI-Desktop's durable session communication ledger is authoritative. Status,
@@ -148,8 +164,8 @@ and cancellation happen only through `SessionTask`.
 
 The manifest retains `engines.piDesktop >=0.14.7`, but version alone does not
 prove this additive capability exists. Each operation checks the host's reviewed
-catalog for `session/collaboration/{spawn,send,list,status,result,cancel}`. An older
-host receives an explicit update-required error; the plugin never falls back
+catalog for its `desktop.control` operation, including `team/member/{create,send}`.
+An older host receives an explicit update-required error; the plugin never falls back
 to untracked create/prompt calls or transcript inference.
 
 | Capability | Data and boundary |
@@ -236,3 +252,10 @@ projectPath guidance update despite sharing its version label. Revision 6 gives
 that existing source change a distinct distributable version. It clarifies
 project-bound work from projectless sessions; runtime code and permissions are
 unchanged from revision 5.
+
+## 0.7.2-asterdesk.8 — team-scoped discussion roles
+
+Team Conversations can create members with role instructions scoped to that
+team. Members contribute through the shared timeline, and the leader publishes
+an analysis summary when discussion is complete. Host verifies membership and
+recursion limits; ordinary session deliveries keep their existing context.

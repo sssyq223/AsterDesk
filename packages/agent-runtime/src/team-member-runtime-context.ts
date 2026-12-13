@@ -1,0 +1,59 @@
+import type { TeamMemberRuntimeContext } from "@asterdesk/shared";
+
+/** Validate Host-projected, turn-scoped team metadata at the sidecar boundary. */
+export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntimeContext | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
+  }
+  const record = value as Record<string, unknown>;
+  const allowedKeys = new Set(["teamId", "memberId", "name", "role", "instructions", "depth", "members", "discussion"]);
+  const strings = [record.teamId, record.memberId, record.name, record.role, record.instructions];
+  const members = record.members === undefined ? undefined : parseTeamRuntimeMembers(record.members);
+  if (Object.keys(record).some((key) => !allowedKeys.has(key)) ||
+      strings.some((item) => typeof item !== "string") ||
+      (record.teamId as string).length < 1 || (record.teamId as string).length > 128 ||
+      (record.memberId as string).length < 1 || (record.memberId as string).length > 128 ||
+      (record.name as string).length < 1 || (record.name as string).length > 80 ||
+      (record.role as string).length > 120 || (record.instructions as string).length > 12_000 ||
+      typeof record.depth !== "number" || !Number.isInteger(record.depth) || record.depth < 0 || record.depth > 4 ||
+      (record.discussion !== undefined && (typeof record.discussion !== "string" || record.discussion.length > 12_000)) ||
+      (record.members !== undefined && members === undefined)) {
+    throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
+  }
+  return {
+    teamId: record.teamId as string,
+    memberId: record.memberId as string,
+    name: record.name as string,
+    role: record.role as string,
+    instructions: record.instructions as string,
+    depth: record.depth,
+    ...(typeof record.discussion === "string" ? { discussion: record.discussion } : {}),
+    ...(members !== undefined ? { members } : {}),
+  };
+}
+
+function parseTeamRuntimeMembers(value: unknown): TeamMemberRuntimeContext["members"] | undefined {
+  if (!Array.isArray(value) || value.length > 32) return undefined;
+  const members: NonNullable<TeamMemberRuntimeContext["members"]> = [];
+  for (const candidate of value) {
+    const member = parseTeamRuntimeMember(candidate);
+    if (!member) return undefined;
+    members.push(member);
+  }
+  return members;
+}
+
+function parseTeamRuntimeMember(value: unknown): NonNullable<TeamMemberRuntimeContext["members"]>[number] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const member = value as Record<string, unknown>;
+  const { id, name, role, depth } = member;
+  if (!Object.keys(member).every((key) => ["id", "name", "role", "depth"].includes(key)) ||
+      typeof id !== "string" || id.length < 1 || id.length > 128 ||
+      typeof name !== "string" || name.length < 1 || name.length > 80 ||
+      typeof role !== "string" || role.length > 120 ||
+      typeof depth !== "number" || !Number.isInteger(depth) || depth < 0 || depth > 4) {
+    return undefined;
+  }
+  return { id, name, role, depth };
+}

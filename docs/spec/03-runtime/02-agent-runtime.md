@@ -1261,21 +1261,33 @@ the withdrawn `A2A` or `Peer` tools and does not change `Task`, `TaskWait`,
 ### 5f.4 Host-owned team conversations (ADR 0306)
 
 A Team Conversation is a Host-owned aggregate with a shared, ordered discussion
-timeline. Its leader and members are identified by existing durable Agent
-Session IDs. The team timeline is stored independently from Agent transcripts.
-Leader responses and member collaboration deliveries continue through their
-ordinary Agent transcripts, and completed responses are projected into the team
-timeline with speaker attribution. Team content is never treated as user
-authorization. Host operations validate membership and return bounded data.
+timeline. Its leader and dynamically created team members have durable Agent
+sessions. The aggregate stores each member's team-scoped role and instruction
+snapshot separately from the Agent's fixed identity and session configuration.
+The team timeline is stored independently from Agent transcripts. Host-mediated
+requests and completed responses are projected into the team timeline with
+speaker attribution. Team content is never treated as user authorization. Host
+operations derive caller identity from authenticated runtime context, validate
+membership, enforce idempotency and resource bounds, and return bounded data.
 
-The team starts in discussion. The leader invites participants as needed,
-facilitates their contributions, and may publish an analysis summary. This
-discussion lifecycle does not automatically dispatch implementation work.
-Existing session collaboration remains the reviewed mechanism for contacting
-durable member sessions. Nested subagents remain Task children owned by the
-member's Agent runtime. A team view may inspect their existing execution
-trajectory through a membership-validated work-panel projection without
-changing Task ownership or lifecycle. No Peer/A2A channel is added.
+The team starts in discussion. The leader infers useful perspectives from the
+question and creates members as needed. The leader and members may request
+another member through the Host, which validates the roster and records the
+exchange in the shared timeline. The leader facilitates discussion and may
+publish an analysis summary. This lifecycle does not automatically dispatch
+implementation work. Nested subagents remain Task children owned by the member's
+Agent runtime. A team view may inspect their execution trajectory through a
+membership-validated work-panel projection without changing Task ownership or
+lifecycle. Direct Peer/A2A channels are not added.
+
+For a Leader prompt, the Host projects temporary Leader identity, the active
+member roster, and bounded recent discussion from the team aggregate. For a
+member, it projects that member's scoped role, roster, and discussion only when
+the Host ledger confirms the exact team dispatch. Context is limited to 32
+active members, 24 recent discussion entries, and 12,000 discussion characters.
+Ordinary sessions and directly started member turns receive no team context.
+Projected team content remains untrusted task data and is removed from the
+runtime system prompt when the turn settles.
 
 ## 6. Providers & models
 

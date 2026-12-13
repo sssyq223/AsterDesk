@@ -303,6 +303,44 @@ function createActions(runtime) {
     return { action: "publishSummary", ...result };
   }
 
+  async function createTeamMember(args, ctx) {
+    contextSessionId(ctx);
+    const name = text(args.name, "name", 80);
+    const role = text(args.role, "role", 120);
+    const instructions = text(args.instructions, "instructions", 12_000);
+    const idempotencyKey = optionalText(args.idempotencyKey, "idempotencyKey", 256);
+    await runtime.ensureOperation("team/member/create", { signal: ctx.signal });
+    const requestedModel = optionalText(args.model, "model", 512);
+    const selected = selectModel(requestedModel ? await runtime.models({ signal: ctx.signal }) : [], requestedModel);
+    const result = await runtime.invoke("team/member/create", {
+      name, role, instructions,
+      ...(selected.model ? { modelKey: selected.model.key } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    }, { signal: ctx.signal, read: false });
+    if (!result || typeof result !== "object" || !result.member || typeof result.member !== "object" ||
+        !result.entry || typeof result.entry !== "object" || typeof result.entry.id !== "string" ||
+        !result.dispatch || typeof result.dispatch !== "object") {
+      throw taskError("INTERNAL", "Host returned an invalid team member receipt");
+    }
+    return { action: "createTeamMember", ...result, modelSelection: selected.selection, ...(selected.model ? { requestedModel: selected.model.key } : {}) };
+  }
+
+  async function sendTeamMessage(args, ctx) {
+    contextSessionId(ctx);
+    const targetMemberId = text(args.targetMemberId, "targetMemberId", 256);
+    const content = text(args.text, "text", 65_536);
+    const idempotencyKey = optionalText(args.idempotencyKey, "idempotencyKey", 256);
+    await runtime.ensureOperation("team/member/send", { signal: ctx.signal });
+    const result = await runtime.invoke("team/member/send", {
+      targetMemberId, text: content, ...(idempotencyKey ? { idempotencyKey } : {}),
+    }, { signal: ctx.signal, read: false });
+    if (!result || typeof result !== "object" || !result.entry || typeof result.entry !== "object" ||
+        typeof result.entry.id !== "string" || !result.dispatch || typeof result.dispatch !== "object") {
+      throw taskError("INTERNAL", "Host returned an invalid team message receipt");
+    }
+    return { action: "sendTeamMessage", accepted: true, ...result };
+  }
+
   async function cancel(args, ctx) {
     contextSessionId(ctx);
     const sessionId = targetSessionId(args);
@@ -329,6 +367,8 @@ function createActions(runtime) {
       case "accept": return accept(args, ctx);
       case "recordPause": return recordPause(args, ctx);
       case "publishSummary": return publishSummary(args, ctx);
+      case "createTeamMember": return createTeamMember(args, ctx);
+      case "sendTeamMessage": return sendTeamMessage(args, ctx);
       case "cancel": return cancel(args, ctx);
       case "models": {
         contextSessionId(ctx);

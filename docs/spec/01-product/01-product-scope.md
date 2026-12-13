@@ -52,11 +52,12 @@ composer, use the work panel for review/browser/files, manage
 notifications, and run scheduled prompts manually or on a remembered cadence.
 
 ### H. Team discussion and analysis
-Create a persistent team conversation to discuss a question with a leader and
-members invited as needed. Keep the shared discussion and leader's analysis
-summary in one team timeline. Discussion does not dispatch implementation
-work automatically. Team members retain their own Agent sessions, and nested
-execution remains within the existing Task subagent boundary.
+Create a persistent team conversation to discuss an open-ended question with a
+leader who infers useful perspectives and creates team-only members as needed.
+Keep exchanges, member requests, and the leader's analysis summary in one team
+timeline. Discussion does not dispatch implementation work automatically. Each
+member has a durable Agent session with team-scoped role instructions, and
+nested execution remains within the existing Task subagent boundary.
 
 ## 4. Current shipped scope
 

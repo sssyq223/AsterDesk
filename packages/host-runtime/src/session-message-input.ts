@@ -3,6 +3,7 @@ import {
   type AgentPromptRequest,
   type SessionCollaborationMessage,
   type SessionMessageOrigin,
+  type TeamMemberRuntimeContext,
 } from "@asterdesk/shared";
 
 type CollaborationHost = {
@@ -12,6 +13,8 @@ type CollaborationHost = {
 export type SessionMessageInput = {
   content: string;
   origin: SessionMessageOrigin;
+  /** Host-projected team role context, present only for a team member delivery. */
+  teamContext?: TeamMemberRuntimeContext;
 };
 
 /** The subset of a prompt request the ledger lookup needs. */
@@ -73,6 +76,7 @@ export async function resolveSessionMessageInput(
       kind: message.kind,
       ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     },
+    ...(message.teamContext ? { teamContext: message.teamContext } : {}),
   };
 }
 

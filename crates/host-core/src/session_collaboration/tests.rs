@@ -355,7 +355,7 @@ fn team_leader_cannot_spawn_and_members_cannot_message_teammates_directly() {
     .unwrap_err();
     assert!(spawned
         .to_string()
-        .contains("team Leaders must invite existing Agent sessions"));
+        .contains("team Leaders must use createTeamMember"));
 
     for (target, key) in [(&first, "invite-first"), (&second, "invite-second")] {
         handle(

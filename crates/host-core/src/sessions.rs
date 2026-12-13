@@ -1587,7 +1587,12 @@ fn first_user_title(db: &Database, session_id: &str) -> Result<Option<String>> {
 }
 
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
+    let sql = format!(
+        "{SUMMARY_SELECT} AND NOT EXISTS (
+            SELECT 1 FROM team_members tm
+            WHERE tm.session_id=s.id AND tm.create_idempotency_key IS NOT NULL
+        ) ORDER BY s.updated_at DESC"
+    );
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map([], summary_from_row)?;
     let mut out = Vec::new();

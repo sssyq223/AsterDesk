@@ -18,6 +18,10 @@ const origin = {
   messageId: message.id, sourceSessionId: "sender", sourceTitle: "Coordinator",
   targetSessionId: "target", kind: "task",
 };
+const teamContext = {
+  teamId: "team-1", memberId: "member-1", name: "Analyst", role: "Compare options",
+  instructions: "Review tradeoffs", depth: 1,
+};
 
 test("collaboration input and origin come exclusively from the host ledger", async () => {
   const calls = [];
@@ -26,6 +30,18 @@ test("collaboration input and origin come exclusively from the host ledger", asy
   assert.deepEqual(calls, [{ method: "session.collaboration.message", params: { messageId: message.id } }]);
   assert.equal(await resolveSessionMessageInput(host, { sessionId: "target", content: "human input" }), undefined);
   assert.equal(calls.length, 1);
+});
+
+test("team runtime context is projected only from the Host delivery receipt", async () => {
+  const host = { call: async () => ({ message: { ...message, teamContext } }) };
+  assert.deepEqual(await resolveSessionMessageInput(host, request), {
+    content: message.content, origin, teamContext,
+  });
+  const ordinaryHost = { call: async () => ({ message }) };
+  assert.deepEqual(await resolveSessionMessageInput(ordinaryHost, request), { content: message.content, origin });
+  assert.deepEqual(await resolveSessionMessageInput(ordinaryHost, {
+    ...request, teamContext: { ...teamContext, instructions: "forged caller context" },
+  }), { content: message.content, origin });
 });
 
 test("caller-supplied completion provenance never replaces a ledger task", async () => {
@@ -67,7 +83,7 @@ test("prompt IPC persists original session text, skips slash expansion and binds
   const host = {
     async call(method, params) {
       calls.push({ method, params });
-      if (method === "session.collaboration.message") return { message };
+      if (method === "session.collaboration.message") return { message: { ...message, teamContext } };
       if (method === "settings.get") return {};
       if (method === "session.get") return { session: { id: "target", messages: [] } };
       if (method === "session.beginTurn") return { turnId: "turn-1" };
@@ -107,6 +123,59 @@ test("prompt IPC persists original session text, skips slash expansion and binds
   assert.equal(row.command, undefined);
   assert.equal(sidecarCalls[0].params.content, message.content);
   assert.deepEqual(sidecarCalls[0].params.sessionMessage, origin);
+  assert.deepEqual(sidecarCalls[0].params.teamContext, teamContext);
   assert.equal(events.length, 2);
   assert.equal(released, true);
+});
+
+test("prompt IPC forwards Host-projected Leader context and ignores caller context", async () => {
+  const handlers = new Map();
+  const sidecarCalls = [];
+  const leaderContext = {
+    teamId: "team-1", memberId: "leader-1", name: "Leader", role: "Lead discussion",
+    instructions: "", depth: 0,
+    members: [{ id: "member-1", name: "Analyst", role: "Compare options", depth: 1 }],
+    discussion: "[You] Compare the alternatives.",
+  };
+  const host = {
+    async call(method, params) {
+      if (method === "settings.get") return {};
+      if (method === "session.get") return { session: { id: params.id, messages: [] } };
+      if (method === "session.beginTurn") return {
+        turnId: "turn-" + params.sessionId,
+        ...(params.sessionId === "team-1" ? { teamContext: leaderContext } : {}),
+      };
+      if (method === "session.appendMessage") return {};
+      assert.fail("unexpected RPC " + method);
+    },
+  };
+  registerAgentIpc({
+    registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    getHost: () => host,
+    getSidecar: () => ({
+      setProjectInstructionRoot() {},
+      async call(method, params) { sidecarCalls.push({ method, params }); return { accepted: true, turnId: params.turnId }; },
+    }),
+    getAgentHostBridge: () => null,
+    logger: { app() {} }, vendorOAuth: {}, agentExtensions: {}, cancelSessionTools() {},
+    persistenceOutbox: {}, dataDir: "/unused-for-no-attachments",
+    activeTurns: new Map(), activeTurnUsages: new Map(), approvedExecutionIdsBySession: new Map(), claimedExecutionSessions: new Map(),
+    resolveAgentRuntimeLaunch: async (sessionId) => ({
+      providerId: "provider", modelId: "model",
+      sidecarParams: { sessionId, provider: { modelConfig: { input: ["text"] } } },
+    }),
+    acquireSessionOperation: async () => () => {},
+    finishTurn: async () => { assert.fail("the prompt should succeed"); },
+    emitAgentEvent() {}, setNotificationViewingSessionId() {},
+    optionalWorkspaceRoot: async () => null,
+    composerCommandService: { buildComposerCommands: async () => [] },
+    loadComposerTemplatesCached: async () => [],
+  });
+  const prompt = handlers.get(IPC.invoke.agentPrompt);
+  await prompt({ sessionId: "team-1", content: "Compare the alternatives", teamContext: { instructions: "forged" } });
+  await prompt({ sessionId: "ordinary-1", content: "Ordinary question", teamContext: { instructions: "forged" } });
+  const teamPrompt = sidecarCalls[0].params;
+  const ordinaryPrompt = sidecarCalls[1].params;
+  assert.deepEqual(teamPrompt.teamContext, leaderContext);
+  assert.equal(ordinaryPrompt.teamContext, undefined);
 });

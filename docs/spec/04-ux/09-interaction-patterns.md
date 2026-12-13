@@ -2,17 +2,20 @@
 
 ## Team discussion
 
-A team conversation opens in discussion state with its leader and current
-members. The leader invites only members relevant to the question. Participants
-contribute in a shared timeline with clear speaker attribution; they do not
-gain a direct peer messaging channel. The leader can publish an analysis
-summary to the same timeline. The team remains available in the normal
-conversation list, where the user can pin it or place it under a project.
+A team conversation opens in discussion state with its leader. From the user's
+question, the leader identifies useful perspectives and creates team-only
+members as needed. The user can inspect and edit a member's name, role, and
+team-specific instructions without changing the member Agent's fixed identity.
+Members can request that the Host bring another member into the discussion.
+The Host checks team membership and resource limits, and records requests and
+responses in the shared timeline with clear speaker attribution. The leader
+publishes an analysis summary to the same timeline. The team remains available
+in the normal conversation list, where the user can pin it or place it under a
+project.
 
 Discussion and summary do not start implementation tasks automatically. A
-member's existing Agent session and nested Task trajectory appear in the work
-panel when selected. Team messages remain separate from those execution
-transcripts.
+member's Agent session and nested Task trajectory appear in the work panel when
+selected. Team messages remain separate from those execution transcripts.
 
 ## Local applications in the global launcher
 

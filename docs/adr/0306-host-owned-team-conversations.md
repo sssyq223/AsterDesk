@@ -21,28 +21,45 @@ roster or shared public discussion record.
 ## Decision
 
 Rust host-core owns a durable Team Conversation aggregate containing its title,
-optional project association, leader, invited members, lifecycle, and ordered
-typed discussion messages. Existing Agent Session IDs identify the leader and
-members. The aggregate references those sessions and does not copy or merge
-their transcripts. Team timeline entries have explicit speaker identity.
-Leader responses and member collaboration deliveries continue through their
-ordinary Agent transcripts, with completed responses projected into the shared
-timeline. Team content is never treated as human authorization.
+optional project association, leader, team-created members, lifecycle, and
+ordered typed discussion messages. The leader and each member have durable
+Agent sessions, while the aggregate owns their team-scoped roles and instruction
+snapshots. Member instructions apply only inside that team's member session and
+cannot change its fixed Agent identity, tools, project, or permission ceiling.
+The aggregate does not copy or merge Agent transcripts. Team timeline entries
+have explicit speaker identity. Completed member responses are projected into
+the shared timeline. Team content is never treated as human authorization.
 
-A team begins in discussion. The leader may invite selected members as the
-question requires, facilitate exchanges, and publish an analysis summary to
-the shared timeline. Creating or discussing a team does not automatically
-create implementation tasks or start code changes. A later user request for
-implementation is outside this discussion-and-summary lifecycle.
+A team begins in discussion. The leader infers the useful perspectives from
+the user's question and creates only the members needed for that discussion.
+The user is not required to choose a preset roster. The leader and members may
+ask the Host to invite another team member. The Host derives the parent identity,
+checks team membership, and enforces resource and recursion limits. Requests
+and completed responses are visible in the shared timeline with speaker
+identity, making exchange and correction between members part of the discussion.
+The leader facilitates the discussion and publishes an analysis summary.
+Creating or discussing a team does not automatically create implementation
+tasks or start code changes.
 
 The host validates team membership and session references and supplies bounded
-projections to the renderer. Existing host-owned session collaboration remains
-the reviewed path for contacting durable member sessions. Team membership or
-team messages do not grant session control, raise permission ceilings, or
-authorize execution. Members cannot message one another through a peer or A2A
-channel. When a member's Agent uses nested subagents, those remain ordinary
-Task children owned by that member's runtime. The work panel may display the
-member's execution tree through a Host-validated projection.
+projections to the renderer. Team create and send operations derive the caller
+from authenticated runtime context rather than model-provided team or parent
+identifiers. The Host records requests and responses and admits delivery within
+team resource limits. Team membership or messages do not grant session control,
+raise permission ceilings, or authorize execution. Members communicate through
+Host-mediated team operations rather than direct peer or A2A channels. When a
+member's Agent uses nested subagents, those remain ordinary Task children owned
+by that member's runtime. The work panel may display the member's execution
+tree through a Host-validated projection.
+
+For a Leader prompt, the Host derives temporary role context from the active
+Leader session and the team's stored roster and discussion. A member receives
+the same bounded roster and recent discussion only when the Host ledger
+identifies the exact delivery as a team dispatch to that member. The projection
+is limited to 32 active members, the latest 24 discussion entries, and 12,000
+discussion characters. Ordinary sessions and directly opened member sessions
+do not receive team role context. The runtime treats all projected team data as
+untrusted and removes the temporary role block after the turn.
 
 Team conversations appear in the ordinary conversation organization surface
 and support its existing pinning and project grouping behavior. Opening one
@@ -71,8 +88,9 @@ does not define an implementation approval or automatic work-dispatch flow.
 ## Validation
 
 Coverage must include additive migration from existing databases, creation and
-reload of a team, ordered messages with distinct speakers, member invitation,
-summary publication, project and pin organization, stale session references,
-permission and membership checks, and a discussion journey that creates no
-implementation task. Member work-panel projections must be bounded, scoped to
-actual team membership, and preserve existing Task lifecycle semantics.
+reload of a team, dynamic member creation with scoped instructions, ordered
+member-to-member exchanges, summary publication, project and pin organization,
+stale session references, idempotent and bounded Host dispatch, permission and
+membership checks, and a discussion journey that creates no implementation
+task. Member work-panel projections must be bounded, scoped to actual team
+membership, and preserve existing Task lifecycle semantics.
