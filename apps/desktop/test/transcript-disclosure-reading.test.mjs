@@ -99,7 +99,7 @@ test("the transcript restores the held title inside its resize observer", () => 
 test("holding a disclosure leaves follow without a delayed grab-back", () => {
   assert.match(
     transcript,
-    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelBottomMotion\(\);\s*cancelFollowScroll\(\);\s*cancelSubmittedMotion\(\);\s*submittedTurnActiveRef\.current = false;\s*pinnedRef\.current = false;\s*userReleasedFollowRef\.current = true;\s*refreshJumpVisibility\(\);/,
+    /const enterDisclosureReading = useCallback\(\(\) => \{[\s\S]*?cancelBottomMotion\(\);\s*cancelFollowScroll\(\);\s*cancelSubmittedMotion\(\);\s*submittedTurnActiveRef\.current = false;\s*pinnedRef\.current = false;\s*userReleasedFollowRef\.current = true;\s*refreshJumpVisibility\(\);/,
   );
   assert.match(
     transcript,
@@ -129,7 +129,7 @@ test("real input, a new turn and every navigation drop the held position", () =>
   );
   assert.match(
     transcript,
-    /if \(becameHidden\) \{\s*releaseDisclosureAnchor\(\);/,
+    /if \(becameHidden\) \{[^}]*releaseDisclosureAnchor\(\);/,
   );
 });
 

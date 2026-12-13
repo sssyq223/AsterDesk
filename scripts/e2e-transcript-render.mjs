@@ -11,6 +11,7 @@ import { resolveElectronBinary } from "./e2e/boot.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sendHandoff = process.argv.includes("--send-handoff");
+const runtimeSlot = process.argv.includes("--runtime-slot");
 const toolRunLayout = process.argv.includes("--tool-run-layout");
 const require = createRequire(
   join(root, "packages/agent-runtime/package.json"),
@@ -142,6 +143,7 @@ app.whenReady().then(async () => {
     await window.loadFile(path.join(__dirname, "index.html"));
     const result = await window.webContents.executeJavaScript(${JSON.stringify(sendHandoff ? "globalThis.sendHandoffProbe()" : toolRunLayout
       ? "globalThis.toolRunLayoutProbe()"
+      : runtimeSlot ? "globalThis.transcriptRuntimeSlotProbe()"
       : "globalThis.transcriptRenderProbe().then((render) => globalThis.transcriptRuntimeSlotProbe().then((slot) => Object.assign({}, render, { runtimeSlot: slot, ok: render.ok && slot.ok })))")});
     console.log("TRANSCRIPT_RENDER_PROBE " + JSON.stringify(result));
     app.quit();
@@ -187,7 +189,7 @@ app.whenReady().then(async () => {
   // The merged result above already carries the geometry snapshots; this turns
   // a failed scenario into a message that names the checks that failed.
   // check can be read from the scenario output alone.
-  if (!toolRunLayout && !sendHandoff) assert.equal(
+  if (!toolRunLayout && !sendHandoff && !runtimeSlot) assert.equal(
     result.runtimeSlot?.ok,
     true,
     `runtime status slot scenario failed: ${JSON.stringify(result.runtimeSlot?.failures)}`,

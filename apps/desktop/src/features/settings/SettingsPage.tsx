@@ -71,6 +71,7 @@ import {
   SettingsRow,
 } from "./primitives";
 import { PromptEnhancementCard } from "./prompt-enhancement-card";
+import { LiveVoiceSettings } from "./voice/LiveVoiceSettings";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
 
@@ -539,6 +540,7 @@ export function SettingsPage() {
                 settings={settings}
                 saveSettings={saveSettings}
               />
+              <LiveVoiceSettings t={t} settings={settings} saveSettings={saveSettings} />
             </div>
           )}
 
