@@ -13,7 +13,6 @@ import {
   type LiveEndReason,
   type LiveEndRequest,
   type LiveMediaReport,
-  type LivePhase,
   type LivePlaybackCursor,
   type LivePrepareRequest,
   type LivePreparedCall,
@@ -25,14 +24,10 @@ import {
 import type { LiveWireEvent } from "@asterdesk/voice-runtime/live";
 import { LiveAuthResolver } from "./auth-resolver";
 import type { LivePcmBridge } from "./audio-port";
+import { createCallSlot, toCallView, transition, type LiveOwner, type Slot } from "./call-state";
 import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./types";
 
-export type LiveOwner = {
-  webContentsId: number;
-  frameProcessId: number;
-  frameRoutingId: number;
-  url: string;
-};
+export type { LiveOwner } from "./call-state";
 
 export type LiveCallServiceDeps = {
   loadSettings: () => Promise<AppSettings>;
@@ -55,45 +50,6 @@ export type LiveCallServiceDeps = {
   acquireMicrophone: (callId: string) => () => void;
   acquireBackgroundThrottlingLease?: (callId: string) => () => void;
   now?: () => number;
-};
-
-type Slot = {
-  callId: string;
-  requestId: string;
-  requestedBindingId: string;
-  owner: LiveOwner;
-  binding: LiveBinding | null;
-  settingsRevision: number;
-  phase: LivePhase;
-  revision: number;
-  abort: AbortController;
-  desiredMuted: boolean;
-  muted: boolean;
-  captureEpoch: number;
-  playbackEpoch: number;
-  microphoneActive: boolean;
-  mediaRelease: "pending" | "confirmed" | "unconfirmed";
-  mediaReleased: Promise<void>;
-  resolveMediaReleased: (() => void) | null;
-  connectedAt?: string;
-  playbackBlocked?: boolean;
-  userSpeaking: boolean;
-  assistantSpeaking: boolean;
-  error?: { code: string; stage?: string; retriable: boolean };
-  notice?: { code: string; retriable: boolean };
-  adapter: LiveAdapter | null;
-  bridge: LivePcmBridge | null;
-  releaseMicrophone: (() => void) | null;
-  releaseBackgroundLease: (() => void) | null;
-  heartbeatAt: number;
-  maxDurationTimer?: ReturnType<typeof setTimeout>;
-  heartbeatTimer?: ReturnType<typeof setTimeout>;
-  reservationTimer?: ReturnType<typeof setTimeout>;
-  connectPromise?: Promise<{ answerSdp?: string; revision: number }>;
-  connectFingerprint?: string;
-  delegationInstructions: Map<string, string>;
-  pendingControls: Map<string, { timer: ReturnType<typeof setTimeout> }>;
-  transcriptLengths: Map<string, number>;
 };
 
 type RequestEntry = { fingerprint: string; promise: Promise<LivePreparedCall> };
@@ -131,25 +87,6 @@ function liveVoiceFromSettings(settings: unknown): { value: LiveVoiceSettings; i
   } catch {
     return { value: { enabled: false, bindings: [] }, invalid: true };
   }
-}
-
-function transition(slot: Slot, next: LivePhase): void {
-  const allowed: Record<LivePhase, readonly LivePhase[]> = {
-    idle: ["preparing"],
-    preparing: ["acquiring-mic", "closing", "failed"],
-    "acquiring-mic": ["negotiating", "connecting", "closing", "failed"],
-    negotiating: ["connecting", "closing", "failed"],
-    connecting: ["connected", "closing", "failed"],
-    connected: ["reconnecting", "closing", "failed"],
-    reconnecting: ["connected", "closing", "failed"],
-    closing: ["ended", "failed"],
-    ended: [],
-    failed: [],
-  };
-  if (slot.phase !== next && !allowed[slot.phase].includes(next)) {
-    throw Object.assign(new Error("Live call state transition is invalid"), { errorCode: "LIVE_PROTOCOL_ERROR" });
-  }
-  slot.phase = next;
 }
 
 function errorCode(error: unknown, fallback = "LIVE_NETWORK_ERROR"): { code: string; retriable: boolean } {
@@ -214,7 +151,7 @@ export class LiveCallService {
       settingsRevision: snapshot.revision,
       ...(snapshot.value.selectedBindingId ? { selectedBindingId: snapshot.value.selectedBindingId } : {}),
       bindings,
-      call: this.current ? this.toView(this.current) : this.terminal,
+      call: this.current ? toCallView(this.current) : this.terminal,
     };
   }
 
@@ -242,7 +179,7 @@ export class LiveCallService {
     if (this.current || this.quarantine) return Promise.reject(liveError(this.quarantine ? "LIVE_MEDIA_RELEASE_UNCONFIRMED" : "LIVE_ALREADY_ACTIVE"));
     if (this.settingsWritePending) return Promise.reject(liveError("LIVE_SETTINGS_IN_USE"));
 
-    const slot = this.makeSlot(owner, request);
+    const slot = createCallSlot(owner, request, () => this.now());
     try {
       // Reserve the process-wide capture lease synchronously with prepare so
       // Dictation cannot begin while the renderer is opening its permission UI.
@@ -293,7 +230,7 @@ export class LiveCallService {
       if (slot.bridge) await slot.bridge.setMuted(request.muted, request.captureEpoch);
       if (slot.adapter?.setInputMuted) await slot.adapter.setInputMuted(request.muted);
       this.assertCurrent(slot);
-      return this.toView(slot);
+      return toCallView(slot);
     } catch (error) {
       if (!request.muted) {
         slot.muted = true;
@@ -338,7 +275,7 @@ export class LiveCallService {
         break;
     }
     this.publish(slot);
-    return this.toView(slot);
+    return toCallView(slot);
   }
 
   reportPlayback(owner: LiveOwner, input: { callId: string; cursors: LivePlaybackCursor[] }): void {
@@ -714,7 +651,7 @@ export class LiveCallService {
     }
     transition(slot, slot.error ? "failed" : "ended");
     this.publish(slot);
-    this.terminal = this.toView(slot);
+    this.terminal = toCallView(slot);
     if (this.current === slot) this.current = null;
   }
 
@@ -792,40 +729,6 @@ export class LiveCallService {
     }
   }
 
-  private makeSlot(owner: LiveOwner, request: LivePrepareRequest): Slot {
-    let resolveMediaReleased: (() => void) | null = null;
-    const mediaReleased = new Promise<void>((resolve) => { resolveMediaReleased = resolve; });
-    return {
-      callId: randomUUID(),
-      requestId: request.requestId,
-      requestedBindingId: request.bindingId,
-      owner: { ...owner },
-      binding: null,
-      settingsRevision: request.expectedSettingsRevision,
-      phase: "preparing",
-      revision: 0,
-      abort: new AbortController(),
-      desiredMuted: request.initialMuted,
-      muted: true,
-      captureEpoch: 0,
-      playbackEpoch: 0,
-      microphoneActive: false,
-      mediaRelease: "confirmed",
-      mediaReleased,
-      resolveMediaReleased,
-      userSpeaking: false,
-      assistantSpeaking: false,
-      adapter: null,
-      bridge: null,
-      releaseMicrophone: null,
-      releaseBackgroundLease: null,
-      heartbeatAt: this.now(),
-      delegationInstructions: new Map(),
-      pendingControls: new Map(),
-      transcriptLengths: new Map(),
-    };
-  }
-
   private requireCurrent(owner: LiveOwner, callId: string, allowClosing = false): Slot {
     const slot = this.current;
     if (!slot || slot.callId !== callId) throw liveError("LIVE_STALE_CALL");
@@ -838,29 +741,10 @@ export class LiveCallService {
     if (this.current !== slot || slot.abort.signal.aborted) throw liveError("LIVE_STALE_CALL");
   }
 
-  private toView(slot: Slot): LiveCallView {
-    return {
-      callId: slot.callId,
-      revision: slot.revision,
-      bindingId: slot.binding?.id ?? "",
-      adapterId: slot.binding?.adapterId ?? "codex-live",
-      phase: slot.phase,
-      muted: slot.muted,
-      microphoneActive: slot.microphoneActive,
-      userSpeaking: slot.userSpeaking,
-      assistantSpeaking: slot.assistantSpeaking,
-      ...(slot.connectedAt ? { connectedAt: slot.connectedAt } : {}),
-      ...(slot.playbackBlocked !== undefined ? { playbackBlocked: slot.playbackBlocked } : {}),
-      mediaRelease: slot.mediaRelease,
-      ...(slot.error ? { error: slot.error } : {}),
-      ...(slot.notice ? { notice: slot.notice } : {}),
-    };
-  }
-
   private publish(slot: Slot): void {
     slot.revision += 1;
     if (this.current === slot) {
-      try { this.deps.sendView(slot.owner, this.toView(slot)); } catch { /* The lifecycle watcher closes a disappeared owner. */ }
+      try { this.deps.sendView(slot.owner, toCallView(slot)); } catch { /* The lifecycle watcher closes a disappeared owner. */ }
     }
   }
 
