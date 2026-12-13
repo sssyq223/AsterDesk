@@ -6,6 +6,7 @@ import { testNetworkProxy } from "../network-proxy";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
+import type { LiveCallService } from "../live-voice/call-service";
 
 export type SettingsIpcDependencies = {
   registrar: IpcRegistrar;
@@ -27,6 +28,7 @@ export type SettingsIpcDependencies = {
   applyDeveloperMode: (settings?: { developerMode?: unknown } | null) => void;
   resolveEffectiveCommandShell: () => Promise<unknown>;
   applyNotificationSound?: (input: unknown) => void;
+  liveVoice?: Pick<LiveCallService, "beginSettingsWrite" | "settingsWritten">;
 };
 
 /** Register app settings and command-shell channels. */
@@ -45,6 +47,7 @@ export function registerSettingsIpc({
   applyDeveloperMode,
   resolveEffectiveCommandShell,
   applyNotificationSound,
+  liveVoice,
 }: SettingsIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -106,7 +109,14 @@ export function registerSettingsIpc({
     if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
       validatedSettings.notificationSound = validateNotificationSound(validatedSettings.notificationSound);
     }
-    const result = await host.call("settings.set", validatedSettings);
+    const releaseLiveSettingsWrite = liveVoice?.beginSettingsWrite(validatedSettings) ?? (() => undefined);
+    let result: unknown;
+    try {
+      result = await host.call("settings.set", validatedSettings);
+      await liveVoice?.settingsWritten(await host.call("settings.get"));
+    } finally {
+      releaseLiveSettingsWrite();
+    }
     if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
       applyNotificationSound?.(validatedSettings.notificationSound);
     }

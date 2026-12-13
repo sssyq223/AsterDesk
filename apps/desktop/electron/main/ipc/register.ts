@@ -35,6 +35,8 @@ import { registerWindowIpc } from "./window-ipc";
 import { createComposerTemplateLoader, registerWorkspaceIpc } from "./workspace-ipc";
 import { registerComposerIpc } from "./composer-ipc";
 import { registerSpeechIpc } from "./speech-ipc";
+import { registerLiveVoiceIpc } from "./live-voice-ipc";
+import type { LiveCallService } from "../live-voice/call-service";
 import type { IpcRegistrar } from "./types";
 import type { createAssistantController } from "../services/assistant-controller";
 import type { createTraySessions } from "../tray-sessions";
@@ -43,6 +45,7 @@ import { observeNativeNotificationResolution } from "../native-notification-reso
 
 export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
+  liveVoice: LiveCallService;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   traySessions: ReturnType<typeof createTraySessions>;
@@ -104,6 +107,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     logger,
     plugins,
     speech,
+    liveVoice,
     wallpaperEngine,
     sessionCapabilityContext,
     enrichSession,
@@ -308,6 +312,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerSettingsIpc({
     registrar,
     applyNotificationSound: dependencies.applyNotificationSound,
+    liveVoice,
     getHost,
     getSidecar,
     dataDir,
@@ -331,6 +336,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     listRuntimeProviders,
     enrichProviderList,
     bindingForModel,
+    onProviderInvalidated: (providerId) => liveVoice.invalidateProvider(providerId),
   });
   const loadComposerTemplatesCached = createComposerTemplateLoader(logger);
   const composerCommandService = registerComposerIpc({
@@ -501,6 +507,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerWallpaperEngineIpc({ registrar, service: wallpaperEngine });
 
   registerSpeechIpc({ registrar, speech });
+  registerLiveVoiceIpc({ registrar, service: liveVoice, getMainWindow });
 
   registerRemoteHostIpc({ registrar });
   registerLanRemoteIpc({ registrar, getLanRemote, getLanRemoteError, reconfigureLanRemote, dataDir });

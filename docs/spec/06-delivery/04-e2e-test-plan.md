@@ -17647,3 +17647,15 @@ and busy rejection retains the slash draft without another host request.
   IPC boundary and renderer search/history tests. Native application discovery
   is covered by injected Windows/macOS/Linux fixtures; this does not claim live
   cross-platform installed-application acceptance.
+### E2E-VOICE-live-provider-call-and-teardown
+
+**Purpose:** Verify the user-visible Live Voice path and its separation from Agent execution.
+
+1. Open Voice settings, enable Live Voice, bind a compatible Codex Live, Gemini Live, or OpenAI Realtime provider, and select the binding.
+2. From the composer, start a call and grant microphone access when prompted. Confirm the call reaches the connected state and the selected provider is shown.
+3. Speak and verify the provider response is audible and any available transcript appears only in the call panel.
+4. Mute, verify capture stops while provider playback remains available, then unmute and end the call.
+5. Confirm the call ends, the microphone is released, the transcript is cleared for the next call, and no Agent turn, tool call, or workspace operation was created.
+6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
+
+This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.

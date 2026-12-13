@@ -1,0 +1,21 @@
+{
+  "name": "@asterdesk/voice-runtime",
+  "version": "0.18.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./live": {
+      "types": "./src/live/index.ts",
+      "import": "./dist/live/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.1",
+    "typescript": "~5.9.3"
+  }
+}
