@@ -306,6 +306,7 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
   let messages = [...history, request];
   let running = true;
   let admitted = false;
+  let paneVisible = true;
   const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   const content = () => host.querySelector<HTMLElement>(".thread-content");
   const scroller = () => host.querySelector<HTMLElement>(".thread-scroll");
@@ -364,7 +365,9 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
   };
   const paint = () => root.render(
     <I18nextProvider i18n={i18n}>
-      <ChatTranscript sessionId={sessionId} messages={messages} isRunning={running} />
+      <div className="session-pane" data-visible={paneVisible}>
+        <ChatTranscript sessionId={sessionId} messages={messages} isRunning={running} paneVisible={paneVisible} />
+      </div>
     </I18nextProvider>,
   );
   const update = (activity: AgentActivity | undefined, completed = false) => flushSync(() => {
@@ -499,6 +502,41 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
     await settle();
     checkCleared("assistant waiting cleared");
     compare("assistant waiting cleared", snapshot("assistant cleared"), toolRest);
+
+    // Inspect a running delegate, fold it again, then let progress arrive in
+    // the retained pane. The title hold must end when leaving the session.
+    const task = message("delegate-task", "tool", "started", {
+      toolName: "Task", toolCallId: "delegate-call", toolStatus: "success",
+      toolArgs: { agent: "explorer", task: "Inspect a module" },
+      toolResult: { details: { delegationId: "delegate", status: "running", startedAt: since } },
+    });
+    const waitingForAgent = { phase: "waiting-subagents", since, subagentCount: 1 } satisfies AgentActivity;
+    messages = [...messages, task];
+    update(waitingForAgent);
+    await settle();
+    const card = host.querySelector<HTMLButtonElement>(".has-subagents .tool-activity-header");
+    const viewport = scroller();
+    assert(card && viewport, "missing delegate card or transcript viewport");
+    const gap = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    check(Math.abs(gap()) <= 1, "delegate card did not start at the bottom");
+    for (const expanded of [true, false]) {
+      flushSync(() => card.click());
+      await settle();
+      check(card.ariaExpanded === String(expanded), "delegate disclosure did not toggle");
+    }
+    paneVisible = false;
+    update(waitingForAgent);
+    await frame();
+    messages = [...messages, message("progress", "assistant", "Checking the remaining modules."),
+      { ...tailTool, id: "later-tool", toolCallId: "later-call" }];
+    update(waitingForAgent);
+    await frame();
+    paneVisible = true;
+    update(waitingForAgent);
+    await settle();
+    checkPhase("delegate revisit", "waiting-subagents");
+    check(Math.abs(gap()) <= 1 && !host.querySelector(".jump-latest-btn"),
+      "delegate revisit lost follow at " + gap() + "px from bottom");
 
     // A resumed answer supersedes even a stale retry payload; completing the
     // runtime must release the latch and leave no active phase or active clock.

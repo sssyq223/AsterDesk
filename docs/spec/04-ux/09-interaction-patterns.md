@@ -1599,6 +1599,10 @@ Project drag/drop follows these patterns:
 - Leaving follow for a disclosure is not a re-pin: after a toggle the transcript
   stays where the reader put it, with the jump-to-latest control visible, until
   real scroll input, that control, a new turn or a navigation releases the hold.
+  When a retained pane is hidden, end a disclosure-only pause. On return,
+  resume the prior bottom follow or the running prompt's remaining answer
+  space. Repeated toggles keep the original mode. A reader who scrolled into
+  history before or after toggling keeps that reading position across switches.
   There is no delayed "take the bottom back" correction (D430).
 - Scroll input is attributed to the scroller that can consume it. A press on a
   row, a control or an editable field is an ordinary click rather than the start
