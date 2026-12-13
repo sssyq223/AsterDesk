@@ -7,6 +7,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 const MAX_IN_FLIGHT_RPC: usize = 32;
 const RESERVED_CONTROL_SLOTS: usize = 4;
+const RESERVED_FINALIZATION_SLOTS: usize = 1;
 const MAX_RPC_METHOD_LABEL_CHARS: usize = 96;
 
 pub(super) fn bounded_rpc_method_label(method: &str) -> String {
@@ -34,6 +35,7 @@ pub(super) fn bounded_rpc_method_label(method: &str) -> String {
 pub(super) struct RpcAdmission {
     general: Arc<Semaphore>,
     control: Arc<Semaphore>,
+    finalization: Arc<Semaphore>,
     active: ActiveRequests,
 }
 
@@ -153,8 +155,11 @@ impl ActiveRequests {
 impl RpcAdmission {
     pub(super) fn new() -> Self {
         Self {
-            general: Arc::new(Semaphore::new(MAX_IN_FLIGHT_RPC - RESERVED_CONTROL_SLOTS)),
+            general: Arc::new(Semaphore::new(
+                MAX_IN_FLIGHT_RPC - RESERVED_CONTROL_SLOTS - RESERVED_FINALIZATION_SLOTS,
+            )),
             control: Arc::new(Semaphore::new(RESERVED_CONTROL_SLOTS)),
+            finalization: Arc::new(Semaphore::new(RESERVED_FINALIZATION_SLOTS)),
             active: ActiveRequests::default(),
         }
     }
@@ -172,6 +177,8 @@ impl RpcAdmission {
         let permit = self.general.clone().try_acquire_owned().or_else(|error| {
             if uses_control_reserve(method) {
                 self.control.clone().try_acquire_owned()
+            } else if uses_finalization_reserve(method) {
+                self.finalization.clone().try_acquire_owned()
             } else {
                 Err(error)
             }
@@ -187,12 +194,16 @@ impl RpcAdmission {
 fn uses_control_reserve(method: &str) -> bool {
     matches!(
         method,
-        // Replies/cancellation release requests already holding general slots.
+        // Replies and cancellation release requests already holding general slots.
         "permissions.resolve" | "tools.abort" | "plugins.resolveExecution"
         // Model selection and its required local metadata follow-ups. No history
         // reads, arbitrary tool execution, or broad domain-prefix exemptions.
         | "session.configure" | "settings.get" | "providers.list"
     )
+}
+
+fn uses_finalization_reserve(method: &str) -> bool {
+    method == "session.endTurn"
 }
 
 #[cfg(test)]
@@ -222,9 +233,10 @@ mod tests {
         "providers.list",
         "plugins.resolveExecution",
     ];
+    const FINALIZATION_METHODS: [&str; 1] = ["session.endTurn"];
 
     fn fill_general(admission: &RpcAdmission) -> Vec<RpcRequestPermit> {
-        (0..28)
+        (0..27)
             .map(|_| admission.try_acquire("tools.execute").unwrap())
             .collect()
     }
@@ -249,14 +261,14 @@ mod tests {
             let permit = admission.try_acquire(method).expect(method);
             drop(permit);
         }
-        assert_eq!(tasks.len(), 28);
+        assert_eq!(tasks.len(), 27);
         for reply in replies {
             reply.send(()).unwrap();
         }
         while let Some(result) = tasks.join_next().await {
             result.unwrap();
         }
-        assert_eq!(fill_general(&admission).len(), 28);
+        assert_eq!(fill_general(&admission).len(), 27);
     }
 
     #[test]
@@ -278,13 +290,16 @@ mod tests {
         for method in CONTROL_METHODS {
             assert!(admission.try_acquire(method).is_ok(), "{method}");
         }
+        for method in FINALIZATION_METHODS {
+            assert!(admission.try_acquire(method).is_ok(), "{method}");
+        }
     }
 
     #[test]
     fn controls_prefer_general_and_total_never_exceeds_32() {
         let admission = RpcAdmission::new();
         let first = admission.try_acquire("session.configure").unwrap();
-        let general: Vec<_> = (0..27)
+        let general: Vec<_> = (0..26)
             .map(|_| admission.try_acquire("tools.execute").unwrap())
             .collect();
         assert!(admission.try_acquire("tools.execute").is_err());
@@ -294,14 +309,16 @@ mod tests {
         for method in CONTROL_METHODS {
             assert!(admission.try_acquire(method).is_err(), "{method}");
         }
+        let finalization = admission.try_acquire("session.endTurn").unwrap();
         drop(first);
         let general_replacement = admission.try_acquire("settings.get").unwrap();
         assert!(admission.try_acquire("providers.list").is_err());
         drop(reserve);
+        assert!(admission.try_acquire("session.endTurn").is_err());
         assert!(admission.try_acquire("tools.execute").is_err());
         assert!(admission.try_acquire("plugins.resolveExecution").is_ok());
-        drop((general, general_replacement));
-        assert_eq!(fill_general(&admission).len(), 28);
+        drop((general, general_replacement, finalization));
+        assert_eq!(fill_general(&admission).len(), 27);
     }
 
     #[test]
