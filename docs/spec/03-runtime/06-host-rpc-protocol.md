@@ -39,17 +39,20 @@ host and is handled by the normal Electron supervision path.
 
 Host-core does not create an unbounded task or subprocess for every request.
 The RPC dispatcher caps active requests at **32 total**, including requests
-waiting for permission, a lock, or a tool execution slot. Of these, 28 are
-general slots and 4 are reserved for an exact allowlist: `permissions.resolve`,
-`tools.abort`, `plugins.resolveExecution`, `session.configure`, `settings.get`,
-and `providers.list`. Allowlisted calls try a general slot first, then a reserved
-slot. The first three methods unblock pending work; the latter three protect
-model selection and its local metadata follow-ups. Bulk requests (including
-`tools.execute`, `session.getContext`, and `session.get`) never borrow reserved
-slots. Exhausting the applicable slots still returns JSON-RPC `-32029` /
-`HOST_OVERLOADED`; request task completion, error, or cancellation returns its
-slot through an owned RAII permit. There is no new request timeout or automatic
-cancellation of admitted writes.
+waiting for permission, a lock, or a tool execution slot. Of these, 27 are
+general slots, 4 are reserved for an exact control allowlist, and 1 is reserved
+for `session.endTurn`. Control calls try a general slot first, then a reserved
+control slot. `permissions.resolve`, `tools.abort`, and
+`plugins.resolveExecution` unblock pending work; `session.configure`,
+`settings.get`, and `providers.list` protect model selection and its local
+metadata follow-ups. `session.endTurn` tries a general slot first, then its
+finalization slot, so another admitted request cannot consume all capacity
+needed to durably settle a turn. Bulk requests (including `tools.execute`,
+`session.getContext`, and `session.get`) never borrow reserved slots. Exhausting
+the applicable slots still returns JSON-RPC `-32029` / `HOST_OVERLOADED`;
+request task completion, error, or cancellation returns its slot through an
+owned RAII permit. There is no new request timeout or automatic cancellation
+of admitted writes.
 
 On RPC admission rejection, host-core logs the rejected method and a summary
 of active requests grouped by method and, for `tools.execute`, a fixed tool
@@ -61,8 +64,9 @@ change admission limits, responses, timeouts, or cancellation behavior.
 
 This is admission protection, not lock priority: all admitted handlers still
 follow the existing global `AppState` lock discipline, and configuration may
-wait behind a lock holder. Four simultaneous reserved requests can exhaust the
-reserve as well; this does not guarantee latency or eliminate every source of
+wait behind a lock holder. Four simultaneous control requests can exhaust the
+control reserve, and an in-flight `session.endTurn` can hold the finalization
+slot. These reserves do not guarantee latency or eliminate every source of
 blocking.
 
 `tools.execute` then enters a separate bounded execution budget:

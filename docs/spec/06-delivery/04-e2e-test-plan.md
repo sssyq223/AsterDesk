@@ -1424,10 +1424,13 @@ on the required platform, retain its status and identify validation still needed
 - Hold the ordinary RPC lane with long-lived calls awaiting permission or tool
   completion. Without releasing those calls, resolve a permission, cancel a
   tool, and configure a session model with its provider/settings metadata reads.
-- These allowlisted control calls may use reserved capacity. History/context
-  reads and tool execution must not borrow that reserve. Total admitted work
-  stays bounded at 32; after all ordinary and reserved permits are held, return
-  the existing `HOST_OVERLOADED` response rather than growing an unbounded queue.
+- These allowlisted control calls may use four reserved control permits.
+  `session.endTurn` may use one separate finalization permit after ordinary
+  capacity is exhausted. History/context reads and tool execution must not
+  borrow either reserve. Total admitted work stays bounded at 32; after all
+  ordinary and reserved permits are held, return the existing `HOST_OVERLOADED`
+  response rather than growing an unbounded queue. Verify turn finalization can
+  still acquire its permit when all general and control permits are occupied.
 - Complete, fail and cancel controlled tasks; subsequent ordinary and control
   calls must recover their permits. Confirm the production dispatcher uses the
   same admission policy tested by the saturation fixture.
