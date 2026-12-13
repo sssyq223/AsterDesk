@@ -489,7 +489,13 @@ export function useTranscriptScroll({
   // changes. Follow mode is left first — re-bottoming the expansion is exactly
   // what dragged the clicked title out of view — and the held position is
   // restored from the observer below for every frame of the height transition.
+  // Remember what the first toggle interrupted. Further toggles move the
+  // held title, but a reader already in history has nothing to resume.
+  const disclosureResumeRef = useRef<"follow" | "reserve" | null>(null);
   const enterDisclosureReading = useCallback(() => {
+    if (!userReleasedFollowRef.current) {
+      disclosureResumeRef.current = submittedTurnActiveRef.current ? "reserve" : "follow";
+    }
     cancelBottomMotion();
     cancelFollowScroll();
     cancelSubmittedMotion();
@@ -505,13 +511,17 @@ export function useTranscriptScroll({
   const {
     notifier: disclosureAnchorNotifier,
     restore: restoreDisclosureAnchor,
-    release: releaseDisclosureAnchor,
+    release: releaseTitle,
     isHeld: isDisclosureAnchorHeld,
   } = useDisclosureAnchor(
     scrollRef,
     enterDisclosureReading,
     recordScrollPosition,
   );
+  const releaseDisclosureAnchor = useCallback(() => {
+    disclosureResumeRef.current = null;
+    releaseTitle();
+  }, [releaseTitle]);
 
   // A user scroll-up gesture always emits input before its scroll events;
   // programmatic follow scrolling and layout clamps (composer collapse on
@@ -686,7 +696,16 @@ export function useTranscriptScroll({
     if (!el) return;
     wasPaneVisibleRef.current = paneVisible;
     if (becameHidden) {
+      // Real scrolling, search and new turns cancel the saved owner. Only
+      // a pause caused by the disclosure itself ends on navigation.
+      const resume = disclosureResumeRef.current;
       releaseDisclosureAnchor();
+      if (resume && !readingWindow) {
+        userReleasedFollowRef.current = false;
+        pinnedRef.current = resume === "follow";
+        submittedTurnActiveRef.current = resume === "reserve";
+        setShowJump(false);
+      }
       settledHistoryAnchorRef.current = null;
       cancelFollowScroll();
       // A wait started before the hide must not place the transcript against a
@@ -732,7 +751,7 @@ export function useTranscriptScroll({
       lastScrollTopRef.current = retained;
       lastLaidOutScrollTopRef.current = retained;
     });
-  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, releaseDisclosureAnchor, scrollToBottom]);
+  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, readingWindow, releaseDisclosureAnchor, scrollToBottom]);
 
   // A revealed pane can first see the previous composer's height. Publish
   // and layout settle over the next two frames; this is a reveal-only repair,

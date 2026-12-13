@@ -111,6 +111,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     applyRememberedComposerDockHeight: dock.applyRememberedComposerDockHeight,
     dockHeightPendingRef: ref(null),
     dockWaitRef: ref(null),
+    disclosureResumeRef: ref(null),
     mountVisibleRef: ref(true),
     settledHistoryAnchorRef: ref(null),
     sessionId: 'session-a',
@@ -134,13 +135,14 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     cancelAnimationFrame: (id) => frames.delete(id),
     setShowJump: (v) => jumps.push(v),
     restoreDisclosureAnchor: () => disclosure,
-    releaseDisclosureAnchor: () => { disclosure = false; },
+    releaseTitle: () => { disclosure = false; },
     isDisclosureAnchorHeld: () => disclosure,
     captureHistoryAnchor: () => null, restoreHistoryAnchor: () => {}, reachTop: () => {},
     readScrollInputContext: (event) => ({ key: event.key, pointerOnScrollSurface: true }),
     scrollToBottom: (...args) => automatic(...args),
   };
   deps.meaningfulDistanceFromBottom = extract('meaningfulDistanceFromBottom', deps);
+  deps.releaseDisclosureAnchor = extract('releaseDisclosureAnchor', deps);
   for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'retainSubmittedReadingPosition', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll', 'placeOnComposerDockHeight']) {
     deps[name] = extract(name, deps);
   }
@@ -299,6 +301,39 @@ test('hidden body growth exhausting runway hands running revisit to natural foll
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
   h.layout.body += 50; h.run();
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+});
+
+test('revisiting after a disclosure restores follow or the remaining answer space', () => {
+  for (const reserve of [false, true]) {
+    const h = retainedHarness({ reserve }); h.run();
+    const before = h.el.scrollTop;
+    const toggle = extract('enterDisclosureReading', h.deps);
+    h.setDisclosure(true); toggle(); toggle();
+    h.layout.body += 80; h.observe(); h.scroll();
+    assert.equal(h.el.scrollTop, before, 'the title stays put while reading');
+    h.setVisible(false); h.layout.body += 60;
+    h.setVisible(true); h.frame();
+    assert.equal(h.deps.submittedTurnActiveRef.current, reserve);
+    assert.equal(h.el.scrollTop, reserve ? before : h.el.scrollHeight - h.el.clientHeight);
+    assert.equal(h.jumps.at(-1), false);
+    h.layout.body += 600; h.observe();
+    assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+  }
+});
+
+test('scrolling into history before or after a disclosure still owns a revisit', () => {
+  for (const scrollFirst of [true, false]) {
+    const h = retainedHarness(); h.run();
+    const toggle = () => { h.setDisclosure(true); extract('enterDisclosureReading', h.deps)(); };
+    if (!scrollFirst) toggle();
+    h.input({ type: 'wheel', deltaY: -120 }); h.el.scrollTop -= 120; h.scroll();
+    if (scrollFirst) toggle();
+    const top = h.el.scrollTop;
+    h.setVisible(false); h.layout.body += 120;
+    h.setVisible(true); h.frame(); h.observe();
+    assert.equal(h.el.scrollTop, top);
+    assert.equal(h.jumps.at(-1), true);
+  }
 });
 
 test('manual takeover keeps the latest native reading position on running revisit', () => {
