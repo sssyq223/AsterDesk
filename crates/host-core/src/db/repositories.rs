@@ -195,7 +195,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -277,6 +277,10 @@ impl Database {
             conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if structured_memory_version == 26 {
             super::memory_v2_migration::migrate_v26_to_v27(&conn, path)?;
+        }
+        let fast_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if fast_version == 27 {
+            super::session_fast_mode_migration::migrate_v27_to_v28(&conn, path)?;
         }
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

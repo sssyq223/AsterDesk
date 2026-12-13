@@ -81,3 +81,5 @@ export * from "./assistant-tasks.js";
 export * from "./turn-step-count.js";
 export * from "./session-link.js";
 export * from "./launcher-apps.js";
+
+export * from "./fast-mode.js";

@@ -1,3 +1,4 @@
+import { localizeBuiltinCommand } from "./builtin-command-label";
 import type {
   LauncherAppEntry,
   SidebarPersistenceState,
@@ -690,7 +691,7 @@ export const api = {
   configureSession: (
     id: string,
     config: Pick<SessionSummary, "mode"> &
-      Partial<Pick<SessionSummary, "providerId" | "modelId" | "thinkingLevel" | "permissionMode">>,
+      Partial<Pick<SessionSummary, "providerId" | "modelId" | "thinkingLevel" | "permissionMode" | "fastMode">>,
   ) =>
     invoke<{ session: SessionSummary }>(
       IPC.invoke.sessionConfigure,
@@ -1414,7 +1415,7 @@ export const api = {
     invoke<{ commands: CommandItem[] }>(
       IPC.invoke.commandPaletteSearch,
       query,
-    ),
+    ).then(result => ({ ...result, commands: result.commands.map(localizeBuiltinCommand) })),
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
@@ -1471,7 +1472,8 @@ export const api = {
       ...(sessionId ? { sessionId } : {}),
     }),
   composerCommands: () =>
-    invoke<{ commands: ComposerCommand[] }>(IPC.invoke.composerCommands),
+    invoke<{ commands: ComposerCommand[] }>(IPC.invoke.composerCommands)
+      .then(result => ({ ...result, commands: result.commands.map(localizeBuiltinCommand) })),
   setWorkPanelReservation: (width: number) =>
     invoke<{ requested: number; reserved: number }>(
       IPC.invoke.windowSetWorkPanelReservation,

@@ -6,10 +6,15 @@
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded
   visible conversation excerpts and can use a separately configured model.
+- Keep historical processes folded during manual context compaction and retain
+  one continuous elapsed indicator at the transcript tail.
 
 - Copy individual Markdown tables or download safe CSV files, expand tables for
   reading, export Mermaid diagrams as standalone SVG, and copy selected formulas
   as TeX while preserving surrounding text.
+
+- Add opt-in OpenAI Fast mode: allow it per model, toggle `/fast` per session,
+  and show the active priority tier in Composer with pricing/usage guidance.
 
 - Search and open installed local applications from the global launcher, with
   pins, recent successful launches and the existing plugin search shortcuts.

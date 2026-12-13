@@ -752,3 +752,19 @@ existing pnpm pi-ai patch until the upstream estimator supports extension blocks
 - Automatic paid-plan discovery for every vendor portal
 - Proprietary non-HTTP SDKs without pi-ai support
 - Cloud-synced provider profiles
+
+## 21. OpenAI Fast mode
+
+Settings → Models → Advanced offers optional `ModelBinding.fastModeAllowed` for
+Responses/Codex Responses models, including relays. Absent/false stays off.
+Hints describe higher token prices or subscription consumption; relays may
+ignore or rebill the field. `/fast` toggles a separate persisted session switch.
+Unsupported wires, models without opt-in and remote sessions refuse the command.
+Drafts carry the switch into their first session; forks retain it. Scheduled
+tasks and delegated workers start off. Composer marks Fast only while both gates
+hold. Active work queues configuration at the existing turn boundary; pending
+approval blocks changes. Launch rechecks both gates, making stale switches inert.
+Only main-session streams request `service_tier: "priority"`. Reused runtimes
+apply the next switch in place; extension model changes clear launch permission.
+Compaction and one-shot requests keep the default tier. See ADR
+[openai-fast-mode](../../adr/openai-fast-mode.md).

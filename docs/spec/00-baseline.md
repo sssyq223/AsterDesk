@@ -227,3 +227,10 @@ details:
 The frozen protocol remains v9 and storage schema remains v10. Future changes
 must preserve the automated M6 scenarios E2E-104 through E2E-117 or update the
 relevant decision record before changing the contract.
+
+## Fast mode storage amendment (2026-12-12)
+
+The current implementation uses protocol v11 and Rust storage schema v28.
+Earlier freeze entries remain historical records. The additive session priority
+switch and backed-up upgrade are described in ADR
+[openai-fast-mode](../adr/openai-fast-mode.md) and the data storage amendment.

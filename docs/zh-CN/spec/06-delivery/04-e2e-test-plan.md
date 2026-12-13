@@ -8542,3 +8542,14 @@ the latest destination. These assertions measure work counts, not device FPS.
 | E2E-MCP-MARKET-SEMANTICS | Registry 记录映射为安装模板时保留包版本、named/positional runtime/package 参数与 required/optional 环境变量语义 | 确定性映射断言 |
 | E2E-MCP-MARKET-INSTALL | 内置目录条目经 `resolveCatalogEntry` 解析并通过宿主 `mcp.upsert` RPC 安装；记录落盘 `~/.agents/servers/` | 真实宿主二进制，隔离临时 HOME |
   `ASTERDESK_CHROME_ARTIFACT_DIR`.
+
+#### E2E-OPENAI-fast-mode
+
+- **前提**：同一候选构建的 host-core 与隔离 Electron，不访问模型或用户实例。
+- **步骤**：模型高级设置验证默认关闭和 `/fast` 拒绝；保存授权、切换命令，检查
+  Composer 及费用提示；重启 Host、重载、关闭、从 Fast 草稿建任务，切换接口。
+- **预期**：授权与会话开关持久化；两个条件同时满足才显示可访问标记，费用提示
+  明确，不支持的接口使旧开关无效。
+- **覆盖**：`node scripts/e2e-fast-mode.mjs` 10 项检查使用真实设置、Composer、
+  preload、IPC、Host 和 SQLite，启动路由由夹具提供；生产命令、启动、运行时、
+  迁移和 RPC 测试覆盖接线、请求、复用、备份、分叉与非法输入。不宣称真实计费或速度。

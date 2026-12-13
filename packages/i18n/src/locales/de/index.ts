@@ -267,6 +267,14 @@ export const de = {
     watchdogStalled: "„{{name}}“ zeigt seit {{elapsed}} keinen Fortschritt und hängt möglicherweise.",
   },
   "chat": {
+    "fastModeToggle": "Fast-Modus umschalten",
+    "fastModeBadge": "Fast",
+    "fastModeOn": "Fast-Modus für diese Sitzung an. Antworten kommen schneller und verbrauchen mehr Nutzungslimit deines Abos.",
+    "fastModeOnUsage": "Fast-Modus für diese Sitzung an. Dieses Modell wird pro Token zum höheren Preis der Prioritätsstufe abgerechnet.",
+    "fastModeOff": "Fast-Modus für diese Sitzung aus.",
+    "fastModeUnsupported": "Der Fast-Modus braucht ein Modell über die OpenAI Responses API oder ein ChatGPT-Abo.",
+    "fastModeNotAllowed": "Für dieses Modell ist der Fast-Modus nicht eingerichtet. Aktiviere ihn unter Einstellungen → Modelle → Erweitert.",
+    "fastModeRemote": "Remote-Sitzungen nutzen die Modellkonfiguration des Hosts, daher ist der Fast-Modus nicht verfügbar.",
     worktree: {
       nonProject: "Kein Projekt",
       editing: "In Bearbeitung",
@@ -887,6 +895,10 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    fastModeAllowed: "Fast-Modus",
+    fastModeAllowedSubscriptionHint: "Erlaubt /fast, für dieses Modell die Prioritätsstufe von OpenAI anzufordern. Antworten kommen schneller und verbrauchen mehr Nutzungslimit deines ChatGPT-Abos.",
+    fastModeAllowedUsageHint: "Erlaubt /fast, für dieses Modell die Prioritätsstufe von OpenAI (service_tier) anzufordern. OpenAI berechnet dafür einen höheren Preis pro Token; ein Relay kann das Feld ignorieren oder anders abrechnen.",
+    fastModeAllowedUnsupported: "Der Fast-Modus braucht die OpenAI Responses API oder ein ChatGPT-Abo.",
     notifications: "Benachrichtigungen",
     notificationSound: "Benachrichtigungston",
     notificationSoundDesc: "Eigene Audiodateien werden unabhängig von Systembenachrichtigungstönen abgespielt. System- und App-Lautstärke gelten weiterhin.",

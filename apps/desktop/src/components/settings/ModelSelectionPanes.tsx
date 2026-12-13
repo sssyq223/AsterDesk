@@ -18,6 +18,7 @@ import {
   formatTokenCount,
   modelMatchesFilter,
   nativeWebSearchSupportedOn,
+  fastModeBillingOn,
   publishedThinkingLevels,
   resolveBindingDefaultThinkingLevel,
   sortThinkingLevels,
@@ -258,6 +259,9 @@ export function ModelSelectionPanes({
   // The hosted web search tool only exists on two wires; on any other
   // style the opt-in cannot work, so the checkbox stays present but disabled
   // with an explanatory hint instead of silently doing nothing.
+  const fastBilling = fastModeBillingOn(apiStyle);
+  const fastHint = !fastBilling ? "settings.fastModeAllowedUnsupported" : fastBilling === "subscription"
+    ? "settings.fastModeAllowedSubscriptionHint" : "settings.fastModeAllowedUsageHint";
   const nativeWebSearchWireCapable = nativeWebSearchSupportedOn(apiStyle);
 
   /**
@@ -881,6 +885,17 @@ export function ModelSelectionPanes({
                                 : "settings.nativeWebSearchUnsupported",
                             )}
                           >
+                            <IconHelp size={13} />
+                          </Tooltip>
+                        </span>
+                        <span className="provider-chosen-delegation">
+                          <label className="provider-chosen-capability">
+                            <input type="checkbox" checked={binding.fastModeAllowed === true}
+                              disabled={!fastBilling}
+                              onChange={event => updateBinding(binding.id, { fastModeAllowed: event.target.checked || undefined })} />
+                            <span>{t("settings.fastModeAllowed")}</span>
+                          </label>
+                          <Tooltip className="provider-chosen-delegation-help" label={t(fastHint)} ariaLabel={t(fastHint)}>
                             <IconHelp size={13} />
                           </Tooltip>
                         </span>

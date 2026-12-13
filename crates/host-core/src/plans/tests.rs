@@ -493,6 +493,7 @@ fn approval_deadline_expires_lazily_and_rejects_late_resolution() {
         None,
         None,
         Some("auto"),
+        None
     )
     .is_ok());
     assert_eq!(
@@ -567,6 +568,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
             None,
             None,
             Some("auto"),
+            None
         )
         .unwrap_err()
         .to_string(),
@@ -580,6 +582,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
         None,
         None,
         Some("auto"),
+        None
     )
     .is_ok());
     for blocked in [
@@ -587,7 +590,18 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
             &db,
             &proposal.session_id,
             "plan",
+            None,
+            None,
+            None,
+            None,
+            Some(true),
+        ),
+        gate_session_configure(
+            &db,
+            &proposal.session_id,
+            "plan",
             Some("other-provider"),
+            None,
             None,
             None,
             None,
@@ -600,6 +614,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
             Some("other-model"),
             None,
             None,
+            None,
         ),
         gate_session_configure(
             &db,
@@ -608,6 +623,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
             None,
             None,
             Some("high"),
+            None,
             None,
         ),
     ] {
@@ -632,9 +648,18 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
         )
         .unwrap();
     assert_eq!(
-        gate_session_configure(&db, &proposal.session_id, "plan", None, None, None, None,)
-            .unwrap_err()
-            .to_string(),
+        gate_session_configure(
+            &db,
+            &proposal.session_id,
+            "plan",
+            None,
+            None,
+            None,
+            None,
+            None
+        )
+        .unwrap_err()
+        .to_string(),
         "PLAN_CONFIGURATION_BLOCKED"
     );
 }
@@ -654,9 +679,43 @@ fn configure_gate_blocks_changes_while_a_turn_is_running() {
     )
     .unwrap();
     let turn = sessions::begin_turn(&db, &session.id, None, None).unwrap();
-    assert!(
-        gate_session_configure(&db, &session.id, "agent", None, None, None, Some("auto"),).is_ok()
+    assert!(gate_session_configure(
+        &db,
+        &session.id,
+        "agent",
+        None,
+        None,
+        None,
+        None,
+        Some(false),
+    )
+    .is_ok());
+    assert_eq!(
+        gate_session_configure(
+            &db,
+            &session.id,
+            "agent",
+            None,
+            None,
+            None,
+            None,
+            Some(true),
+        )
+        .unwrap_err()
+        .to_string(),
+        "PLAN_CONFIGURATION_BLOCKED"
     );
+    assert!(gate_session_configure(
+        &db,
+        &session.id,
+        "agent",
+        None,
+        None,
+        None,
+        Some("auto"),
+        None
+    )
+    .is_ok());
     assert_eq!(
         gate_session_configure(
             &db,
@@ -666,6 +725,7 @@ fn configure_gate_blocks_changes_while_a_turn_is_running() {
             None,
             None,
             None,
+            None
         )
         .unwrap_err()
         .to_string(),
@@ -680,6 +740,7 @@ fn configure_gate_blocks_changes_while_a_turn_is_running() {
         None,
         None,
         None,
+        None
     )
     .is_ok());
 }

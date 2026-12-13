@@ -1,3 +1,4 @@
+import { toggleSessionFastMode } from "./fast-mode-command";
 import i18n from "i18next";
 import { api } from "./api";
 import { useAppStore } from "../stores/app-store";
@@ -12,6 +13,9 @@ import { inheritedSessionModelBinding } from "./session-model";
 export async function runPaletteCommand(commandId: string): Promise<void> {
   const store = useAppStore.getState();
   switch (commandId) {
+    case "builtin.session.fast":
+      await toggleSessionFastMode();
+      break;
     case "builtin.session.new":
       await store.newSession();
       break;

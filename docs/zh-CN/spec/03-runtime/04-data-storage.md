@@ -1,4 +1,4 @@
-# 04. 数据存储（架构 v17）
+# 04. 数据存储（架构 v28）
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/04-data-storage) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
@@ -1334,3 +1334,13 @@ UI投影损失
 Host-core owns updates through `providers.reorder`; missing metadata preserves
 creation order, new IDs follow saved IDs, and deleted IDs are ignored. This
 preference does not rewrite provider configuration or require a schema migration.
+
+## Fast 存储修订（schema v28）
+
+Rust 权威 schema 为 v28。旧标题 v17 与未用于生产逻辑的 shared v16 常量已漂移，
+本次同步。v27 结构化记忆不变。v27 → v28 先创建可读备份，再以事务添加
+`sessions.fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1))`。
+旧会话默认关闭，已有列的部分升级保留当前值。重启保留会话和转录，旧应用拒绝
+v28 数据库。`session.create` 接受可选布尔 `fastMode`，默认 false；configure
+缺省或 null 保留原值，拒绝其他类型。列表、读取、搜索摘要暴露该值，分叉继承。
+模型授权位于已有 provider `config_json`，无需 provider 表迁移。

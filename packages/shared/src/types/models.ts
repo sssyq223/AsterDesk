@@ -122,6 +122,8 @@ export type ModelBinding = {
    * knowledge of the endpoint is the only source.
    */
   nativeWebSearch?: boolean;
+  /** User opt-in for per-session priority requests on Responses wires. */
+  fastModeAllowed?: boolean;
 };
 
 export const MODEL_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const;

@@ -374,3 +374,4 @@ Each ADR includes:
 | verified-collaboration-pause-outcomes | [Verified collaboration pause outcomes](verified-collaboration-pause-outcomes.md) | Accepted for implementation; packaged user acceptance pending |
 | host-authorized-image-reads | [Host-authorized image reads](host-authorized-image-reads.md) | Accepted for implementation |
 | launcher-local-applications | [Launcher-owned discovery and opening of local applications](launcher-local-applications.md) | Accepted |
+| openai-fast-mode | [OpenAI Fast mode with explicit model permission and session intent](openai-fast-mode.md) | Accepted |

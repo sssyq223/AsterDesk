@@ -394,6 +394,14 @@ export const en = {
     watchdogStalled: "\"{{name}}\" has had no progress for {{elapsed}} and may be stalled.",
   },
   chat: {
+    fastModeToggle: "Toggle Fast mode",
+    fastModeBadge: "Fast",
+    fastModeOn: "Fast mode on for this session. Replies come faster and use more of your plan's usage limits.",
+    fastModeOnUsage: "Fast mode on for this session. This model is billed per token at the priority tier's higher price.",
+    fastModeOff: "Fast mode off for this session.",
+    fastModeUnsupported: "Fast mode needs a model on the OpenAI Responses API or a ChatGPT subscription.",
+    fastModeNotAllowed: "Fast mode is not configured for this model. Turn it on in Settings → Models → Advanced.",
+    fastModeRemote: "Remote sessions use the Host's model configuration, so Fast mode is not available.",
     worktree: {
       nonProject: "Non-project",
       editing: "Editing",
@@ -1015,6 +1023,10 @@ export const en = {
     dismiss: "Dismiss",
   },
   settings: {
+    fastModeAllowed: "Fast mode",
+    fastModeAllowedSubscriptionHint: "Let /fast request OpenAI's priority tier for this model. Replies come faster and use more of your ChatGPT plan's usage limits.",
+    fastModeAllowedUsageHint: "Let /fast request OpenAI's priority tier (service_tier) for this model. OpenAI bills the tier at a higher per-token price; a relay may ignore the field or bill it differently.",
+    fastModeAllowedUnsupported: "Fast mode needs the OpenAI Responses API or a ChatGPT subscription.",
     notifications: "Notifications",
     notificationSound: "Notification sound",
     notificationSoundDesc: "Custom audio plays independently of system notification sounds. System and app volume still apply.",

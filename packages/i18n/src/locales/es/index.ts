@@ -267,6 +267,14 @@ export const es = {
     watchdogStalled: "«{{name}}» lleva {{elapsed}} sin progreso y podría estar bloqueada.",
   },
   "chat": {
+    "fastModeToggle": "Alternar modo Fast",
+    "fastModeBadge": "Fast",
+    "fastModeOn": "Modo Fast activado en esta sesión. Las respuestas llegan antes y consumen más del límite de uso de tu plan.",
+    "fastModeOnUsage": "Modo Fast activado en esta sesión. Este modelo se factura por token al precio más alto del nivel prioritario.",
+    "fastModeOff": "Modo Fast desactivado en esta sesión.",
+    "fastModeUnsupported": "El modo Fast necesita un modelo de la API Responses de OpenAI o una suscripción a ChatGPT.",
+    "fastModeNotAllowed": "El modo Fast no está configurado para este modelo. Actívalo en Ajustes → Modelos → Avanzado.",
+    "fastModeRemote": "Las sesiones remotas usan la configuración de modelos del host, así que el modo Fast no está disponible.",
     worktree: {
       nonProject: "Fuera de un proyecto",
       editing: "Editando",
@@ -887,6 +895,10 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    fastModeAllowed: "Modo Fast",
+    fastModeAllowedSubscriptionHint: "Permite que /fast pida el nivel prioritario de OpenAI para este modelo. Las respuestas llegan antes y consumen más del límite de uso de tu plan de ChatGPT.",
+    fastModeAllowedUsageHint: "Permite que /fast pida el nivel prioritario de OpenAI (service_tier) para este modelo. OpenAI lo factura a un precio por token más alto; un relay puede ignorar el campo o facturarlo de otra forma.",
+    fastModeAllowedUnsupported: "El modo Fast necesita la API Responses de OpenAI o una suscripción a ChatGPT.",
     notifications: "Notificaciones",
     notificationSound: "Sonido de notificación",
     notificationSoundDesc: "El audio personalizado se reproduce de forma independiente a los sonidos de notificación del sistema. Se respeta el volumen del sistema y de la aplicación.",

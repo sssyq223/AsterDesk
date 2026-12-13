@@ -54,12 +54,14 @@ test("error-only request retains its clock through manual compaction and continu
       state.manualCompactions = { [sessionId]: { requestId: 1, requestedAt: start + 40000 } };
       state.isRunning = true;
       assertFailedTurn(render());
+      state.manualCompactions[sessionId].compactionId = progress.id;
       state.sessionCompactions = { [sessionId]: [compactionProgressMark(progress)] };
       const running = render();
       assertFailedTurn(running);
       assert.ok(running.indexOf(elapsed) < running.indexOf('data-compaction-id="manual-slot"'),
         "manual progress must be below the original duration header");
-      assert.match(running, /class="turn-process-step"><button[^>]*data-compaction-id="manual-slot"/);
+      assert.match(running, /data-manual-compaction-pending="true" data-compaction-id="manual-slot"/);
+      assert.ok(running.indexOf('data-compaction-id="manual-slot"') > running.indexOf("REQUEST_REJECTED"));
 
       state.isRunning = false;
       state.manualCompactions = {};

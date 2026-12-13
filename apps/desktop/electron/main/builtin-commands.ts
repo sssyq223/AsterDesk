@@ -10,6 +10,7 @@ export type BuiltinCommandDef = CommandItem & {
 };
 
 export const BUILTIN_COMMANDS: BuiltinCommandDef[] = [
+  { id: "builtin.session.fast", title: "Toggle Fast mode", category: "Session", keywords: ["fast", "priority", "service tier"], source: "builtin", slash: "fast" },
   { id: "builtin.session.new", title: "New task", category: "Session", keywords: ["new", "chat", "task"], source: "builtin", slash: "new" },
   { id: "builtin.agent.compact", title: "Compact conversation context", category: "Session", keywords: ["compact", "context", "tokens"], source: "builtin", slash: "compact" },
   { id: "builtin.mode.agent", title: "Switch to Agent mode", category: "Session", keywords: ["mode", "agent"], source: "builtin" },

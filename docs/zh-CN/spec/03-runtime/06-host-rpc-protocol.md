@@ -978,3 +978,11 @@ JSON-RPC 错误携带一个数字 `code` 以及 `data.errorCode`，后者是来�
     产生记录的持久状态和事件
 13. Bash 验证固定 shell ID/dialect，传输 stdout/stderr，强制执行
     60s default/bounded 覆盖，并关闭整个进程树
+
+### Fast 新增字段
+
+`session.create` 接受可选布尔 `fastMode`，默认 false；configure 缺省/null
+保留原值，其他类型返回 `INVALID_PARAMS`。列表、读取、搜索摘要包含该值，
+分叉继承。活动回合和 Plan/Goal 待审批、排队、运行状态继续阻止配置变更，
+同值请求保持幂等。新工作者和计划任务不继承 Fast。protocol 仍为 v11，
+存储以带备份的 v27 → v28 迁移升级。

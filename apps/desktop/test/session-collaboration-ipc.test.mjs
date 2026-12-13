@@ -87,7 +87,10 @@ function rendererApi(invoke) {
     "@asterdesk/shared": shared,
     "@asterdesk/shared/protocol": shared,
   });
-  const { api } = load("../src/lib/api.ts", { "@asterdesk/shared": shared }, {
+  const { api } = load("../src/lib/api.ts", {
+    "@asterdesk/shared": shared,
+    "./builtin-command-label": { localizeBuiltinCommand: command => command },
+  }, {
     window: { piDesktop: bridge },
   });
   return { api, bridge };

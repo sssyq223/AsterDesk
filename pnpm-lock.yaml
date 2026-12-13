@@ -16,7 +16,7 @@ overrides:
 
 patchedDependencies:
   '@earendil-works/pi-agent-core@0.85.1': cab83b648d290efb65825735b21025350edc3ec2123f9714d9fe2383f9246fb9
-  '@earendil-works/pi-ai@0.85.1': d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56
+  '@earendil-works/pi-ai@0.85.1': 8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3
 
 importers:
 
@@ -73,7 +73,7 @@ importers:
         version: link:../../packages/voice-runtime
       '@earendil-works/pi-ai':
         specifier: 0.85.1
-        version: 0.85.1(patch_hash=d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
+        version: 0.85.1(patch_hash=8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(yaml@2.9.0))
@@ -262,7 +262,7 @@ importers:
         version: 0.85.1(patch_hash=cab83b648d290efb65825735b21025350edc3ec2123f9714d9fe2383f9246fb9)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
       '@earendil-works/pi-ai':
         specifier: 0.85.1
-        version: 0.85.1(patch_hash=d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
+        version: 0.85.1(patch_hash=8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
       '@earendil-works/pi-codemode':
         specifier: 1.8.0
         version: 1.8.0
@@ -5473,7 +5473,7 @@ snapshots:
   '@earendil-works/pi-agent-core@0.85.1(patch_hash=cab83b648d290efb65825735b21025350edc3ec2123f9714d9fe2383f9246fb9)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)':
     dependencies:
       '@earendil-works/chord': 0.85.1
-      '@earendil-works/pi-ai': 0.85.1(patch_hash=d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
+      '@earendil-works/pi-ai': 0.85.1(patch_hash=8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
       '@earendil-works/pi-telemetry': 0.85.1
       diff: 8.0.4
       ignore: 7.0.5
@@ -5487,7 +5487,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@0.85.1(patch_hash=d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)':
+  '@earendil-works/pi-ai@0.85.1(patch_hash=8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)':
     dependencies:
       '@anthropic-ai/sdk': 0.123.0(zod@4.4.3)
       '@aws-sdk/client-bedrock-runtime': 3.1048.0
@@ -5515,7 +5515,7 @@ snapshots:
     dependencies:
       '@earendil-works/chord': 0.85.1
       '@earendil-works/pi-agent-core': 0.85.1(patch_hash=cab83b648d290efb65825735b21025350edc3ec2123f9714d9fe2383f9246fb9)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
-      '@earendil-works/pi-ai': 0.85.1(patch_hash=d1e1523937558c68b3747ae34406b7df139b3fb7560b241e3d624dfcda555f56)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
+      '@earendil-works/pi-ai': 0.85.1(patch_hash=8a4c1e89711cf9eb0c185c7f92abdc674b68d6f6d70ff86f2f397c57512e54e3)(supports-color@10.0.0)(ws@8.21.1)(zod@4.4.3)
       '@earendil-works/pi-tui': 0.85.1
       '@silvia-odwyer/photon-node': 0.3.4
       chalk: 5.6.2

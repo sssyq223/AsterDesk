@@ -86,7 +86,7 @@ pub fn search(db: &Database, query: &str, offset: i64) -> Result<SearchPage> {
                 s.updated_at, s.created_at,
                 p.name, COALESCE(matched.count, 0),
                 (pi_search_contains(s.title, ?1) OR pi_search_contains(p.name, ?1)
-                 OR pi_search_contains(p.path, ?1)) AS metadata_match
+                 OR pi_search_contains(p.path, ?1)) AS metadata_match, s.fast_mode
          FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
          WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)

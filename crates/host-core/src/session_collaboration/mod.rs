@@ -328,6 +328,7 @@ fn spawn_record(
     let created = sessions::create_session_with_options(
         db,
         sessions::SessionCreateOptions {
+            fast_mode: false,
             title: Some(
                 input
                     .get("title")

@@ -2469,3 +2469,10 @@ user-facing confirmation. A report cancellation explicitly leaves worker executi
 untouched. Internal state enums remain stable machine contracts; assistant replies
 must use natural language, not echo these enums. Failed/late cancellation must not
 return successful confirmation.
+
+### Fast mode session configuration
+
+Session create/configure IPC accepts optional boolean `fastMode`; summaries may
+expose it. Older hosts omit it and default off. Main resolves the stored switch
+and `ModelBinding.fastModeAllowed` at launch. The additive field keeps protocol
+v11; Rust storage advances to v28. Remote local-command mutation is refused.

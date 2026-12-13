@@ -110,3 +110,10 @@ Run the last command from the repository root. It copies the sidecar, worker
 and WASM outside the repository and uses an offline provider and Host proxy
 fixture. It proves packaging and overlapping proxy calls, not Rust permission
 implementation, real model tool selection, or the packaged Electron UI.
+
+## OpenAI Fast mode
+
+Main resolves session intent and model permission before passing `fastMode`.
+Only supported main-session streams request the priority tier. Reused runtimes
+update it with `setFastMode`; extension model changes clear it. Compaction,
+delegates and one-shot requests keep their default tier.

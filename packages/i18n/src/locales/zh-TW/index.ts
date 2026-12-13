@@ -389,6 +389,14 @@ export const zhTW = {
     watchdogStalled: "「{{name}}」已靜默 {{elapsed}} 無進展，疑似卡住",
   },
   chat: {
+    fastModeToggle: "切換 Fast 模式",
+    fastModeBadge: "Fast",
+    fastModeOn: "已為目前工作階段開啟 Fast 模式：回覆更快，但會更快消耗訂閱額度。",
+    fastModeOnUsage: "已為目前工作階段開啟 Fast 模式：此模型依優先層級的較高單價按 token 計費。",
+    fastModeOff: "已為目前工作階段關閉 Fast 模式。",
+    fastModeUnsupported: "Fast 模式需要使用 OpenAI Responses 介面或 ChatGPT 訂閱的模型。",
+    fastModeNotAllowed: "此模型未設定 Fast 模式，請到「設定 → 模型 → 高階」中開啟。",
+    fastModeRemote: "遠端工作階段使用遠端主機的模型設定，無法開啟 Fast 模式。",
     worktree: {
       nonProject: "非專案",
       editing: "正在修改",
@@ -1011,6 +1019,10 @@ export const zhTW = {
     dismiss: "關閉",
   },
   settings: {
+    fastModeAllowed: "Fast 模式",
+    fastModeAllowedSubscriptionHint: "允許 /fast 為此模型請求 OpenAI 優先層級：回覆更快，但會更快消耗 ChatGPT 訂閱額度。",
+    fastModeAllowedUsageHint: "允許 /fast 為此模型請求 OpenAI 優先層級（service_tier）。OpenAI 以較高的 token 單價計費；中轉服務可能忽略此欄位或另行計費。",
+    fastModeAllowedUnsupported: "Fast 模式需要 OpenAI Responses 介面或 ChatGPT 訂閱。",
     notifications: "通知",
     notificationSound: "通知鈴聲",
     notificationSoundDesc: "自選鈴聲獨立於系統通知提示音播放，仍受系統和應用程式音量控制。",

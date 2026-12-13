@@ -21,6 +21,7 @@ export type SessionThinkingSnapshot = {
 };
 
 export type OptimisticSessionConfiguration = {
+  fastMode?: boolean;
   providerId?: string;
   modelId?: string;
   thinkingLevel?: SessionThinkingLevel;
