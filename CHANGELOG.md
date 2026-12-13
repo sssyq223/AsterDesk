@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Review active long-term memories across conversations in the personal assistant’s
+  profile, inspect sources, edit or delete records, and ask for a summary. The
+  assistant can also use question cards to clarify missing task details before approval.
+
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded

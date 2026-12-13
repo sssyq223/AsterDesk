@@ -8,6 +8,10 @@ export const zhTW = {
     page: "第 {{page}} 頁，共 {{count}} 頁",
   },
   memoryManager: {
+    profile: "個人檔案",
+    profileHelp: "只有個人助理使用這份概覽。已啟用記憶的其他對話仍可讀取單筆長期記憶。",
+    profileEmpty: "目前沒有生效中的長期記憶。",
+    confirmed: "已確認",
     scopeDaily: "日期記憶",
     scopeProject: "專案記憶",
     scopeSession: "對話記憶",

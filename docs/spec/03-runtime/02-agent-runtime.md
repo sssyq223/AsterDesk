@@ -1715,6 +1715,12 @@ external byte change makes continuation fail closed while detail remains
 browseable.
 
 
+### Personal assistant profile and clarification
+
+Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. No history scan or background model runs. Ordinary sessions retain the existing memory directory and tool policy.
+
+When a missing decision materially affects a durable task, the coordinator should clarify it with the existing question card before proposing work. Choosing an answer grants no task, permission, scheduling or spending authority.
+
 ### Assistant reuse of existing session collaboration (2026-10-27)
 
 Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not a parallel executor or assistant-only session partition. The exact tool name is admitted by runtime, reverse-RPC and Host guards; its original schema, risk and plugin authorization remain in effect. Ordinary plugin/MCP behavior is unchanged. No wildcard plugin access, direct Bash/file execution, Plan/Goal execution, or automatic authority upgrade is introduced.

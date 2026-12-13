@@ -6,6 +6,10 @@ export const en = {
     page: "Page {{page}} of {{count}}",
   },
   memoryManager: {
+    profile: "Personal profile",
+    profileHelp: "Only the assistant uses this overview. Other chats with memory access can read individual long-term memories.",
+    profileEmpty: "No active long-term memories yet.",
+    confirmed: "Confirmed",
     scopeDaily: "Daily memory",
     scopeProject: "Project memory",
     scopeSession: "Session memory",

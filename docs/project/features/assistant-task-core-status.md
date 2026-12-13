@@ -1,5 +1,7 @@
 # 私人助理任务内核：实现状态
 
+> Current capability summary is maintained in [assistant-capability-matrix.md](assistant-capability-matrix.md). This file retains dated implementation milestones. Earlier statements such as “there is no production entry” describe the milestone in which they were written and are superseded by later sections and the current matrix.
+
 ## 当前交付边界
 
 - 记忆分支已包含跨端共享聊天基础与远程历史排序修复（`4e1b92dca`）。

@@ -8,6 +8,10 @@ export const zhCN = {
     page: "第 {{page}} 页，共 {{count}} 页",
   },
   memoryManager: {
+    profile: "个人画像",
+    profileHelp: "只有个人助手使用这份概览。已开启记忆的其他会话仍可读取单条长期记忆。",
+    profileEmpty: "暂无生效中的长期记忆。",
+    confirmed: "已确认",
     scopeDaily: "日期记忆",
     scopeProject: "项目记忆",
     scopeSession: "会话记忆",

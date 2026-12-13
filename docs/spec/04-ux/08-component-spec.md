@@ -817,6 +817,10 @@ scopes; it does not classify old records by inferred meaning or move data.
 - This presentation change introduces no quota, retention, automatic cleanup,
   Markdown file write-back, or persisted-space migration.
 
+### Assistant personal profile
+
+The assistant memory dialog provides a Personal profile view backed by active, undeleted global memory records. It aggregates records across source conversations and shows each source. The profile view supports editing and soft deletion, while candidate confirmation and deleted-record restoration continue through the existing manager. The profile view is available only in the host-identified personal assistant dialog. It is an existing-memory projection, not a separate summary or background model. Existing individually authorized global-memory access in ordinary sessions is unchanged. No profile-specific stale marker exists until its state is modeled without borrowing another status.
+
 ## 4. MainChat
 
 ### 4.1 Purpose
