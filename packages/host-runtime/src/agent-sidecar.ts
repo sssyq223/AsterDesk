@@ -52,6 +52,7 @@ export type VendorAuthResolver = (input: {
 // forwarded to host-core) and only for a provider row bound to that same
 // session, so it cannot reach a credential the session was not launched with.
 const HOST_PROXY_ALLOWED = new Set([
+  "assistant.history.search",
   "tools.execute",
   "tools.exec.begin",
   "tools.exec.end",
@@ -544,6 +545,14 @@ export class AgentSidecar {
           );
         }
         const params = (msg.params?.params ?? {}) as Record<string, unknown>;
+        const historyRead = method === "assistant.history.search";
+        const historyResolver = this.assistantSessionResolver;
+        if (historyRead && (!historyResolver || typeof this.sessionId !== "string" ||
+            !this.sessionId.trim() || params.sessionId !== this.sessionId)) {
+          throw Object.assign(new Error("Assistant history requires a bound session"), {
+            code: -32000, data: { errorCode: "PERMISSION_DENIED" },
+          });
+        }
         // Provenance is bound by the parent transport, not chosen by a worker.
         if (this.sessionId !== undefined) {
           const source = msg.params?.sourceSessionId;
@@ -671,6 +680,13 @@ export class AgentSidecar {
         }
         if (!this.host) throw new Error("host unavailable");
         const result = await this.host.call(method, params);
+        if (historyRead && (!historyResolver || this.assistantSessionResolver !== historyResolver ||
+            typeof this.sessionId !== "string" || params.sessionId !== this.sessionId ||
+            !await historyResolver(this.sessionId))) {
+          throw Object.assign(new Error("Assistant history authorization changed"), {
+            code: -32000, data: { errorCode: "PERMISSION_DENIED" },
+          });
+        }
         this.writeToChild(
           JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n",
         );

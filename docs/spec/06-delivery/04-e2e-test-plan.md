@@ -16113,6 +16113,12 @@ worktree. Check that each response omits unrelated ledgers and Git history.
 [context proposal](../../adr/assistant-long-term-context-and-memory.md) and
 [runtime expectations](../03-runtime/02-agent-runtime.md#personal-assistant-context-and-recall).
 
+Run `node scripts/e2e-assistant-context.mjs` after building Host and JS for the
+offline retrieval journey. It verifies three checkpoints, cold restoration,
+source attribution, one-request expansion, worker isolation, withdrawal and
+retirement through a real session-bound sidecar and a loopback provider.
+The scripted replies do not measure the model's recall judgment.
+
 Use a disposable profile, real Host and runtime, a controlled Asia/Shanghai
 clock and a deterministic provider fixture. Start in the personal assistant.
 Capture model-bound messages, recall source IDs, visible replies and durable

@@ -1,3 +1,4 @@
+import { AssistantHistory } from "./assistant-history.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
@@ -1103,6 +1104,7 @@ export type AgentRuntimeOptions = {
    */
   compactionStrategy?: CompactionStrategy;
   assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   /** Plugin agent tools to expose to the model this session. */
@@ -1143,6 +1145,7 @@ export type AgentRuntimeOptions = {
 
 export type RuntimeMatchConfig = {
   assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   mode: Mode;
@@ -1722,6 +1725,7 @@ export class DesktopAgentRuntime {
   private pluginTools: PluginToolDef[];
   private taskProgressEnabled: boolean;
   private readonly assistantCoordinator: boolean;
+  private readonly assistantHistory?: AssistantHistory;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
@@ -2064,6 +2068,7 @@ export class DesktopAgentRuntime {
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
+      this.assistantHistory?.clear();
       for (const wait of this.instructionWaits) wait.abort();
       this.cleanupActiveToolProgress();
     });
@@ -2072,6 +2077,7 @@ export class DesktopAgentRuntime {
     this.pluginTools = opts.pluginTools ?? [];
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
+    if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
     this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
     this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
     this.allowSubagents = opts.allowSubagents !== false;
@@ -2248,15 +2254,17 @@ export class DesktopAgentRuntime {
           // or leave a stale request eligible for a later summary.
           this.lastCompactionRequest = undefined;
         }
+        const projected = this.assistantHistory?.project(context) ?? context;
+        if (projected !== context) this.lastCompactionRequest = undefined;
         const capturedRequest = this.lastCompactionRequest;
         const stream = createProviderRetryStream(
           m,
-          context,
+          projected,
           hookedOptions,
           (retryOptions) =>
             this.thinkingLevel === "omit"
-              ? this.models.stream(omitThinkingModel(m), context, retryOptions)
-              : this.models.streamSimple(m, context, retryOptions),
+              ? this.models.stream(omitThinkingModel(m), projected, retryOptions)
+              : this.models.streamSimple(m, projected, retryOptions),
           {
             toolCallIdentity: this.toolCallIdentity,
             claim: (error, phase) => this.claimProviderRetry(error, phase),
@@ -2382,6 +2390,7 @@ export class DesktopAgentRuntime {
       this.setPlanningState(planningState, details);
       return;
     }
+    this.assistantHistory?.clear();
     this.mode = mode;
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
@@ -2668,6 +2677,7 @@ export class DesktopAgentRuntime {
   matches(config: RuntimeMatchConfig): boolean {
     if (this.taskProgressEnabled !== (config.taskProgressEnabled === true)) return false;
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
+    if (this.assistantCoordinator && !!this.assistantHistory !== (config.assistantHistoryRecall === true)) return false;
     if (this.assistantCoordinator && this.assistantTimeAwareness !== (config.assistantTimeAwareness === true)) return false;
     if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
@@ -4031,7 +4041,7 @@ export class DesktopAgentRuntime {
               Array.isArray(def.planSafeActions) &&
               def.planSafeActions.length > 0,
           );
-    const pluginTools: AgentTool[] = visiblePluginTools.filter(def => def.name !== TASK_PROGRESS_TOOL_NAME).map((def) => {
+    const pluginTools: AgentTool[] = visiblePluginTools.filter(def => def.name !== TASK_PROGRESS_TOOL_NAME && def.name !== "AssistantHistory").map((def) => {
       // Plan/Goal modes annotate the description so the model knows which
       // actions it may actually call.
       const baseDescription =
@@ -4110,7 +4120,10 @@ export class DesktopAgentRuntime {
       ...modeTools,
       ...subagentTools,
       ...contextTools,
-      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME),
+      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
+      ...(this.assistantHistory && this.mode === "agent" && bashScope === "root"
+        ? [this.assistantHistory.tool(this.host, this.sessionId,
+          () => this.mode === "agent" && !this.disposed && !this.runCancelled)] : []),
     ];
   }
 
@@ -8609,6 +8622,7 @@ export class DesktopAgentRuntime {
       this.delegationLifecycle.close();
       await this.delegationLifecycle.settlement;
       if (this.activeRun === run) {
+        this.assistantHistory?.clear();
         this.activeRun = undefined;
         this.imageRetentionRun = undefined;
       }
@@ -9192,6 +9206,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    this.assistantHistory?.clear();
     this.compactionRevision++;
     this.contextCompaction.invalidate();
     for (const wait of this.instructionWaits) wait.abort();

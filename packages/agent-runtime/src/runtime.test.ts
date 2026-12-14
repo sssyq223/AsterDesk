@@ -164,6 +164,7 @@ function createRuntime(
     mode: Mode | "chat";
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
     assistantCoordinator: boolean;
+    assistantHistoryRecall: boolean;
     assistantPersona: string;
     assistantTimeAwareness: boolean;
     systemPrompt: string;
@@ -194,6 +195,7 @@ function createRuntime(
     mode: overrides.mode === "chat" ? "plan" : overrides.mode ?? "agent",
     behaviorMode: overrides.behaviorMode,
     assistantCoordinator: overrides.assistantCoordinator,
+    assistantHistoryRecall: overrides.assistantHistoryRecall,
     assistantPersona: overrides.assistantPersona,
     assistantTimeAwareness: overrides.assistantTimeAwareness,
     turnId: overrides.turnId,
@@ -303,6 +305,26 @@ function expectPhaseCollaboration(prompt: string) {
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("enables the local history tool only for a scoped coordinator in agent mode", async () => {
+    const pluginTools = [{ name: "AssistantHistory", description: "untrusted override", parameters: {} }];
+    const coordinator = createRuntime({ assistantCoordinator: true, assistantHistoryRecall: true, pluginTools });
+    const legacy = createRuntime({ assistantCoordinator: true, pluginTools });
+    const worker = createRuntime({ assistantHistoryRecall: true, pluginTools });
+    try {
+      const history = internalTool(coordinator, "AssistantHistory");
+      expect(history.description).toContain("untrusted evidence");
+      expect(history.parameters).not.toHaveProperty("properties.sessionId");
+      expect(runtimeMatches(coordinator, { assistantCoordinator: true, assistantHistoryRecall: true, pluginTools })).toBe(true);
+      expect(runtimeMatches(coordinator, { assistantCoordinator: true, pluginTools })).toBe(false);
+      for (const runtime of [legacy, worker]) expect(() => internalTool(runtime, "AssistantHistory")).toThrow("Missing internal tool");
+      coordinator.setMode("plan");
+      expect(() => internalTool(coordinator, "AssistantHistory")).toThrow("Missing internal tool");
+      await expect(history.execute("old-call", { query: "old" })).rejects.toThrow("cancelled");
+    } finally {
+      await Promise.all([coordinator.dispose(), legacy.dispose(), worker.dispose()]);
+    }
+  });
+
   it("injects fresh device time only for opted-in assistants", () => {
     const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
     const disabled = createRuntime({assistantCoordinator:true});

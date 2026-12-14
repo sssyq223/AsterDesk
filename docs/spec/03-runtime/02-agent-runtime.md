@@ -1743,6 +1743,30 @@ Lists default to five records and allow up to ten (session metadata uses the
 Host page). Mutations return only the affected schedule. The existing UI
 snapshot, persisted ledgers, grant checks and reminder IPC remain unchanged.
 
+#### Personal conversation source lookup
+
+Desktop enables the runtime-local AssistantHistory tool for its registered
+coordinator in agent mode. The transport binds the session and rechecks its
+identity when the read returns. The Host checks active registration and mode
+under the storage lock. Only this path exposes assistant.history.search.
+No generic session discovery or transcript access is granted to the model.
+
+Choose a literal query (1–128 characters) or a messageId (1–256). The default
+page has three matches and the maximum is five. Prefer user matches and return
+one eligible neighbor on each side when available. A source contains its ID,
+role, UTC milliseconds, revision, up to 600 characters and truncation flag.
+Repeated IDs within one page refer to the first included source. Hidden,
+withdrawn, errored, in-flight and collaboration messages are ineligible.
+
+Keyword discovery covers 8192 recent sequence positions and up to 8 MiB of
+indexed text. Exact ID lookup can reach earlier records. Read at most 128
+candidates, 8 MiB of original records and a 16 MiB cold layout. A partial page
+sets hasMore even when empty. A failed read never means no match. Each user
+turn admits four searches and up to 24 KiB of expanded evidence and queries.
+The next provider request and its transport retries can see the evidence.
+The durable result retains only references. New turns, checkpoint inputs and
+other sessions never inherit a copy of the retrieved exchange from the tool.
+
 #### Assemble a request
 
 Use one chronological conversation across changes of subject. Start the

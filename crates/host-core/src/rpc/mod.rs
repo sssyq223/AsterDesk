@@ -2250,6 +2250,13 @@ async fn handle_request(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
         }
+        "assistant.history.search" => {
+            let st = state.lock().await;
+            if st.shutting_down {
+                return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
+            }
+            crate::assistant_history::search(&st.db, params).map_err(session_collaboration_rpc_err)
+        }
         "session.assistant.is" => {
             let id = params
                 .get("sessionId")
@@ -6088,6 +6095,9 @@ async fn handle_request(
         )),
     }
 }
+
+#[cfg(test)]
+mod assistant_history_tests;
 
 #[cfg(test)]
 mod assistant_restart_tests;

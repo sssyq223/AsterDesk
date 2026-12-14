@@ -687,6 +687,7 @@ export function createSessionLaunchRuntime({
       projectPath,
       sidecarParams: {
         assistantCoordinator,
+        assistantHistoryRecall: assistantCoordinator,
         assistantPersona: assistantCoordinator ? settings.assistantPersona : undefined,
         assistantTimeAwareness: assistantCoordinator && settings.assistantTimeAwareness === true,
         sessionId,
