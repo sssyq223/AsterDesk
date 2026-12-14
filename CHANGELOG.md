@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hide the project worktree status control in the personal assistant composer.
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded

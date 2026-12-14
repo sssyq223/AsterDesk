@@ -1,5 +1,15 @@
 # 04. E2E Test Plan
 
+### E2E-assistant-composer-scope (2026-12-14)
+
+Render the production composer toolbar for the personal assistant while a
+different project is active. Require the project worktree control to stay
+hidden, and require it to remain available in an ordinary project session.
+Switch between the two session kinds and verify the control follows the active
+session without stale popover state. This presentation rule does not change
+project binding, workspace state, or permissions. Use isolated UI fixtures,
+with no live profile or model.
+
 ### E2E-manual-continuation-durable-response (2026-12-12)
 
 Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.

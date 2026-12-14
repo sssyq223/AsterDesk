@@ -227,7 +227,9 @@ export function ComposerToolbar({
         {/* After the permission chip, not before it: the rail reads as
             provenance (+), then the two session-scoped switches — how far the
             agent may go, and where the work is happening. */}
-        <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
+        {!assistantSimple ? (
+          <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
+        ) : null}
       </div>
 
       <div className="composer-right">

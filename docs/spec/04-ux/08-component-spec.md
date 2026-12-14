@@ -4187,6 +4187,8 @@ Sidebar footer                                        Popover (360px max)
     changing native window bounds; its inner divider resizes the panel target
     between 360px and the live budget (shrinking below 360px collapses it), and cancelled divider gestures restore the prior
     panel width (ADR 0151)
+18a. The personal assistant composer omits the project worktree status control;
+    ordinary project-session composers retain it.
 19. Expanded sidebar session titles, project/group titles, and empty-state copy
     use the 13px compact token while primary sidebar actions remain at 14px
 
