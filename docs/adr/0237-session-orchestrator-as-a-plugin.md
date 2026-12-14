@@ -20,7 +20,8 @@ without moving orchestration into host-core.
 
 ## Decision
 
-Ship `pi.session-orchestrator` as an ordinary marketplace plugin. It registers the
+ADR 0306 amends the original marketplace distribution decision. AsterDesk
+now bundles `pi.session-orchestrator` as an official plugin. It registers the
 `SessionTask` Agent Tool with `spawn`, `send`, `supervise`, `status`, `wait`,
 `result`, `accept`, `cancel`, and `list` actions.
 

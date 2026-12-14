@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "pi.session-orchestrator",
-  "name": "Session Orchestrator (AsterDesk local)",
-  "version": "0.7.2-asterdesk.8",
+  "name": "Session Orchestrator",
+  "version": "0.7.2-asterdesk.9",
+  "enabledByDefault": true,
   "description": "Coordinate durable PI-Desktop sessions with pull-first results, opt-in notifications and verified safe-pause outcomes.",
   "i18n": {
     "en": {

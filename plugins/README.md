@@ -18,11 +18,10 @@ plugin ID. Never rename an ID merely to move its source or runtime directory.
 | Source | ID | Role |
 | --- | --- | --- |
 | `aurora-scenic-theme/` | `local.aurora-scenic` | Local theme; preserve local user styling |
-| `session-orchestrator-local/` | `pi.session-orchestrator` | Locally maintained SessionTask integration |
 | `computer-use/` | `cn.star.computer-use` | Existing CUA; retain until explicitly retired |
 | `slipwing-native/` | `cn.star.slipwing-native` | Thin bridge to separately installed, unmodified Slipwing |
 
-Bundled browser, file manager, task progress and Wallpaper Engine are managed by
+Bundled Session Orchestrator, browser, file manager, task progress and Wallpaper Engine are managed by
 the application release; do not relocate their installed resources here.
 
 ## Release and relink

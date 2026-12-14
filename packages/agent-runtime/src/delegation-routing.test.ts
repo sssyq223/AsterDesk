@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ASSISTANT_COORDINATOR_PROMPT, DELEGATION_ROUTING_PROMPT } from "./assistant-prompt.js";
 import { subagentToolsPrompt } from "./subagent.js";
 
-const manifest = JSON.parse(readFileSync(new URL("../../../plugins/session-orchestrator-local/manifest.json", import.meta.url), "utf8"));
+const manifest = JSON.parse(readFileSync(new URL("../../../apps/desktop/resources/plugins/pi.session-orchestrator/manifest.json", import.meta.url), "utf8"));
 const description: string = manifest.contributes.agentTools.find((tool: { name: string }) => tool.name === "SessionTask").description;
 
 describe("Task and independent-session routing", () => {

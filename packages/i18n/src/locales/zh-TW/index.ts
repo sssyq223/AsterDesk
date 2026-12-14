@@ -143,7 +143,7 @@ export const zhTW = {
     cancelled: "已取消",
     failed: "失敗",
     loadFailed: "團隊討論載入失敗，請重新開啟對話。",
-    toolsRequired: "請安裝並啟用支援團隊討論的工作階段協調工具，負責人才能邀請成員。",
+    toolsRequired: "團隊協作暫時無法使用，請在外掛程式中檢查「工作階段協調工具」是否已對此專案啟用。",
     members: "成員",
     edit: "編輯",
     editMember: "編輯 {{name}} 的團隊指令",

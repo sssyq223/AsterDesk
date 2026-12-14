@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
 import { Host, resolveHostBinary } from "./e2e/host.mjs";
@@ -38,7 +39,21 @@ async function completeDelivery(dispatch, response) {
 
 async function main() {
   try {
+    process.env.ASTERDESK_BUILTIN_PLUGINS_DIR = fileURLToPath(new URL("../apps/desktop/resources/plugins/", import.meta.url));
+    const firstRun = new Host(resolveHostBinary(), dataDir);
+    try {
+      await firstRun.start(11);
+      const plugin = (await firstRun.call("plugins.list")).plugins.find(p => p.id === pluginId);
+      assert.ok(plugin?.bundled && plugin.source === "builtin" && plugin.enabled, "A new profile needs the bundled SessionTask tool");
+      assert.deepEqual(plugin.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
+      await firstRun.call("plugins.disable", { id: pluginId });
+    } finally {
+      await firstRun.stop();
+    }
     await host.start(11);
+    const restored = (await host.call("plugins.list")).plugins.find(p => p.id === pluginId);
+    assert.equal(restored.enabled, false, "Restart must respect an explicit disable");
+    await host.call("plugins.enable", { id: pluginId });
     const created = await host.call("team.create", { title: "Project analysis", projectPath });
     const teamId = created.team.id;
     const leaderId = created.team.members[0].id;

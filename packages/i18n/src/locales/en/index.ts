@@ -141,7 +141,7 @@ export const en = {
     cancelled: "Cancelled",
     failed: "Failed",
     loadFailed: "Could not load the discussion. Reopen this conversation.",
-    toolsRequired: "Install and enable a team-capable Session Orchestrator plugin to invite members.",
+    toolsRequired: "Team chat is unavailable. Check that Session Orchestrator is enabled for this project in Plugins.",
     members: "Members",
     edit: "Edit",
     editMember: "Edit {{name}}'s team instructions",

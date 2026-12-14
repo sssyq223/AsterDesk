@@ -9,10 +9,11 @@ durable `sessionId`; follow-up messages keep that session's context and model.
 The host owns delivery, queue admission, execution state, results, and completion
 notifications. The plugin does not infer success from assistant text.
 
-## Install
+## Availability
 
-- **Marketplace**: PI-Desktop → Plugins → Marketplace → Session Orchestrator
-- **Development**: Plugins → Load development plugin → this repository root
+AsterDesk bundles this plugin and enables it on a new profile. In Plugins,
+check that Session Orchestrator is enabled for the team's project. An explicit
+disable or project restriction survives restart and bundled updates.
 
 ## Quick start (how do I use it?)
 
@@ -182,13 +183,10 @@ requests continue to use the user's configured model and normal policy.
 
 ## Development
 
-```bash
-node --test test/*.test.mjs
-```
+Run from the AsterDesk repository root after building the JS packages.
 
-This repository is the source of `pi.session-orchestrator`. Marketplace packages
-are published from [pi-desktop-plugins](https://github.com/vastsa/pi-desktop-plugins).
-
+    node --test apps/desktop/test/session-orchestrator*.test.mjs
+    node scripts/e2e-team-conversation.mjs
 
 ## Worker memory selection
 
@@ -252,6 +250,11 @@ projectPath guidance update despite sharing its version label. Revision 6 gives
 that existing source change a distinct distributable version. It clarifies
 project-bound work from projectless sessions; runtime code and permissions are
 unchanged from revision 5.
+
+## 0.7.2-asterdesk.9 - bundled distribution
+
+The desktop ships the existing tool with the same permissions and plugin ID.
+The composer keeps the draft when the plugin is unavailable in this project.
 
 ## 0.7.2-asterdesk.8 — team-scoped discussion roles
 

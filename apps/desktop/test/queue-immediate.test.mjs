@@ -861,6 +861,45 @@ for (const mode of ["send", "queue", "steer", "immediate"]) {
   });
 }
 
+test("team sends preserve drafts and avoid all dispatch when collaboration is unavailable", async () => {
+  const plugin = { id: "pi.session-orchestrator", enabled: true, status: "ready" };
+  for (const plugins of [[], [{ ...plugin, enabled: false }], [{ ...plugin, status: "load_error" }],
+    [{ ...plugin, scope: { mode: "projects", projects: ["D:/other"] } }]]) {
+    const { get, slice, draft, transcriptOps, toasts } = fixture();
+    Object.assign(get().sessions[0], { kind: "team", projectPath: "D:/work" });
+    Object.assign(get(), { plugins, runningSessions: {}, queuedPrompts: {} });
+    const calls = [];
+    const old = { prompt: api.prompt, queuePrompt: api.queuePrompt, getTeamConversation: api.getTeamConversation };
+    try {
+      api.prompt = api.queuePrompt = api.getTeamConversation = async input => { calls.push(input); return {}; };
+      assert.equal(await slice.sendPrompt(draft.text, draft), false);
+      get().runningSessions.s1 = true;
+      assert.equal(await slice.sendPrompt("Follow up"), false);
+      assert.equal(await slice.sendPrompt("@Ada Check"), false);
+      assert.deepEqual(calls, []);
+      assert.deepEqual(transcriptOps, []);
+      assert.deepEqual(toasts, Array(3).fill(zhCN.teamConversation.toolsRequired));
+      assert.equal(draft.fileReferences[0].name, "x.png");
+    } finally { Object.assign(api, old); }
+  }
+});
+
+test("a Leader mention rechecks plugin scope after loading the roster", async () => {
+  const { get, slice, toasts } = fixture();
+  Object.assign(get().sessions[0], { kind: "team", projectPath: "D:/work" });
+  get().plugins = [{ id: "pi.session-orchestrator", enabled: true, status: "ready" }];
+  const previous = api.getTeamConversation;
+  try {
+    api.getTeamConversation = async () => {
+      get().plugins = [];
+      return { team: { id: "s1", members: [{ id: "l", name: "Leader", sessionId: "s1" }] } };
+    };
+    assert.equal(await slice.sendPrompt("@Leader Compare"), false);
+    assert.deepEqual(toasts, [zhCN.teamConversation.toolsRequired]);
+    assert.equal(get().queuedPrompts.s1.length, 1);
+  } finally { api.getTeamConversation = previous; }
+});
+
 test("team mentions reach only selected members even while the Leader is busy", async () => {
   const { get, slice, toasts } = fixture();
   get().sessions[0].kind = "team";

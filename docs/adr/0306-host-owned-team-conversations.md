@@ -66,6 +66,16 @@ and support its existing pinning and project grouping behavior. Opening one
 shows the shared team timeline, team roster, and work-panel context. It does
 not add a top-level navigation destination.
 
+### Bundled orchestration (2026-12-15)
+
+A fresh installation could open a team without the tool needed to invite
+members. Ship the reviewed Session Orchestrator through the existing built-in
+plugin distribution (ADR 0241), amending the marketplace requirement in ADR
+0237. This makes a high-risk tool available by default on new profiles. It
+retains the existing plugin ID, permissions, project scope and approval path.
+Users can disable the bundled plugin. The composer keeps unsent input and
+explains how to enable the plugin when it is unavailable.
+
 ## Compatibility and migration
 
 The storage change is additive. Existing sessions, transcripts, collaboration

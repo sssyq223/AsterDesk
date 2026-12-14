@@ -1,3 +1,4 @@
+import { teamToolsAvailable } from "../../lib/team-tools";
 import { parseTeamMentions } from "../../features/chat/composer/team-mentions";
 import { queuedTurnStartingMessage } from "../../lib/queued-turn-presentation";
 import i18n from "i18next";
@@ -984,10 +985,21 @@ export function createQueueSlice({
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
         if (get().pendingPlans[sessionId]?.status === "pending") return false;
-        if (content.trimStart().startsWith("@") && get().sessions.some(s => s.id === sessionId && s.kind === "team")) {
+        const session = get().sessions.find(s => s.id === sessionId);
+        if (session?.kind === "team" && !teamToolsAvailable(get().plugins, session.projectPath)) {
+          get().showToast(i18n.t("teamConversation.toolsRequired"), { variant: "error" });
+          return false;
+        }
+        if (session?.kind === "team" && content.trimStart().startsWith("@")) {
           try {
             const { team } = await api.getTeamConversation(sessionId);
             if (!team || team.id !== sessionId) throw new Error("Team unavailable");
+            const current = get().sessions.find(s => s.id === sessionId);
+            if (current?.kind !== "team" || !teamToolsAvailable(get().plugins, current.projectPath)) {
+              get().showToast(i18n.t("teamConversation.toolsRequired"), { variant: "error" });
+              return false;
+            }
+            if (get().pendingPlans[sessionId]?.status === "pending") return false;
             const { memberIds, body, ambiguous } = parseTeamMentions(content, team.members);
             if (ambiguous || (memberIds.length && !body.trim())) {
               get().showToast(i18n.t("teamConversation.addressError"), { variant: "error" });
@@ -998,11 +1010,6 @@ export function createQueueSlice({
                 get().showToast(i18n.t("teamConversation.addressAttachments"), { variant: "error" });
                 return false;
               }
-              if (!get().plugins.some(p => p.id === "pi.session-orchestrator" && p.enabled && p.status === "ready")) {
-                get().showToast(i18n.t("teamConversation.toolsRequired"), { variant: "error" });
-                return false;
-              }
-              if (get().pendingPlans[sessionId]?.status === "pending") return false;
               await api.appendTeamConversationMessage({ teamId: sessionId, text: content,
                 targetMemberIds: memberIds, idempotencyKey: crypto.randomUUID() });
               return true;

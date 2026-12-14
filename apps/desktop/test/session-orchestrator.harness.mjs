@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-export const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+export const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "../resources/plugins/pi.session-orchestrator");
 export const prefix = "session/collaboration/";
 export const model = (key, extra = {}) => {
   const slash = key.indexOf("/");

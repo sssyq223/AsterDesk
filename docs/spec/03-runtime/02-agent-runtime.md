@@ -1270,6 +1270,12 @@ speaker attribution. Team content is never treated as user authorization. Host
 operations derive caller identity from authenticated runtime context, validate
 membership, enforce idempotency and resource bounds, and return bounded data.
 
+Desktop bundles `pi.session-orchestrator` and enables it on first install.
+The existing built-in sync preserves explicit disablement and project scope.
+The team composer and work panel check readiness and project activation. When
+unavailable, ordinary sends, queued follow-ups and mentions keep the draft
+and show recovery guidance without dispatching a turn.
+
 The team starts in discussion. The leader infers useful perspectives from the
 question and creates members as needed. The leader and members may request
 another member through the Host, which validates the roster and records the

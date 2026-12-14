@@ -4,7 +4,9 @@
 
 - **Preconditions**: temporary Host storage; deterministic Agent fixtures for a
   leader and dynamically created members; one member with a nested Task child.
-- **Steps**: create a team conversation from the ordinary conversation list,
+- **Steps**: start with a fresh profile and verify that the built-in Session
+  Orchestrator is enabled. Disable it, restart, and verify the setting persists.
+  Re-enable it, create a team conversation from the ordinary conversation list,
   associate it with a project, pin it, and ask an open-ended question. Have the
   leader create two members with different scoped instructions. Let one member
   request a third member, exchange and challenge messages in the shared
@@ -16,7 +18,9 @@
   two members and the Leader. Retry with the same key. Open a delivery and
   verify its reply across pages. Repeat with @all and failed deliveries.
   Verify a disallowed recipient rolls back the entire send.
-- **Expected**: the team appears in the existing conversation organization and
+- **Expected**: missing, disabled, failed or out-of-scope orchestration keeps
+  the draft and shows recovery guidance for sends, follow-ups and mentions.
+  With the plugin active, the team appears in the existing conversation organization and
   retains its project and pin state. The shared timeline restores stable order,
   distinct speaker identity, and the summary after reload. The original
   composer remains the only input. Each human question appears once from
@@ -13804,7 +13808,7 @@ are withdrawn with ADR 0165.
 
 #### E2E-PLUGIN-session-orchestrator-real-workers: Session Orchestrator creates and coordinates durable sessions
 
-- **Preconditions**: The marketplace `pi.session-orchestrator` plugin is installed and enabled;
+- **Preconditions**: The bundled `pi.session-orchestrator` plugin is installed and enabled;
   the parent Agent session has a configured authenticated provider/model and a
   project path. The parent is in Agent mode.
 - **Steps**: 1) Ask the parent to review Frontend, Electron, and Rust in
@@ -13866,7 +13870,7 @@ are withdrawn with ADR 0165.
 
 #### E2E-SESSION-independent-top-level-communication: SessionTask discovers and communicates with existing sessions
 
-- **Preconditions**: The marketplace `pi.session-orchestrator` plugin is
+- **Preconditions**: The bundled `pi.session-orchestrator` plugin is
   installed and enabled. Two existing Agent sessions were created from the
   normal New Task flow and are not linked as Session Orchestrator workers. The
   caller is an active Agent session with a configured authenticated provider.

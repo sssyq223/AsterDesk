@@ -143,7 +143,7 @@ export const zhCN = {
     cancelled: "已取消",
     failed: "失败",
     loadFailed: "团队讨论加载失败，请重新打开会话。",
-    toolsRequired: "请在插件中安装并启用支持团队讨论的会话编排器，负责人才能邀请成员。",
+    toolsRequired: "团队协作暂不可用，请在插件中检查「会话编排器」是否已对此项目启用。",
     members: "成员",
     edit: "编辑",
     editMember: "编辑 {{name}} 的团队指令",

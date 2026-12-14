@@ -1,6 +1,7 @@
 import { teamIdentities } from "./team-conversation-actions";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { teamToolsAvailable } from "../lib/team-tools";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import { TeamConversationPanel } from "./TeamConversationPanel";
@@ -9,9 +10,10 @@ import { useTeamConversation } from "./use-team-conversation";
 export function TeamConversationSession({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const openTeamMemberTrace = useAppStore(state => state.openTeamMemberTrace);
-  const toolsAvailable = useAppStore(state => state.plugins.some(plugin =>
-    plugin.id === "pi.session-orchestrator" && plugin.enabled && plugin.status === "ready"));
   const { team, reload } = useTeamConversation(sessionId);
+  const toolsAvailable = useAppStore(state => teamToolsAvailable(
+    state.plugins, state.sessions.find(session => session.id === sessionId)?.projectPath,
+  ));
   const identities = useMemo(() => team && teamIdentities(team), [team]);
   const members = (team?.members ?? []).map(member => ({
     tone: identities?.get(member.id)?.tone,
