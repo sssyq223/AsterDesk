@@ -27,6 +27,13 @@ policy — needs no change to allow it.
 
 ## Decision
 
+Amendment (2026-12-14). Startup widgets can interrupt typing when opening
+their window. Let the caller request `focus: false` for that open, since only
+the caller knows whether a user initiated it. A permanently non-focusable
+widget would block later typing. The host shows new or hidden windows
+without activation and respects minimization. Existing callers retain normal
+activation, and the permission and sandbox model is unchanged.
+
 1. A manifest may declare `"ui": { "shape": "widget" }`. `"panel"` stays the
    default; an absent or `"panel"` value keeps today's behavior unchanged.
 2. A widget window is `transparent: true` with a fully transparent

@@ -17634,6 +17634,9 @@ and busy rejection retains the slash draft without another host request.
 
 ## Optional custom plugin Settings window
 
+- With a draft focused, open a widget with `focus: false` on startup, repeat
+  while visible and after hiding it. The draft keeps focus. A subsequent
+  ordinary open activates the widget. Passive opens leave minimized windows minimized.
 - From the installed plugin card menu, open Settings for a plugin declaring
   `ui.settingsView`. Confirm a separate resizable settings window, leaving the
   chat/widget intact. Repeat the action and preserve the settings draft in one
