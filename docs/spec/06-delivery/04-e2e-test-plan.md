@@ -9875,6 +9875,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | Security (imported extension dependencies) | E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency |
 | Quality (imported extension dependencies) | E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency |
 | C — Conversation & stream (Independent session communication) | E2E-SESSION-independent-top-level-communication |
+| C / F / Quality — Assistant task and report panel sections | E2E-260 |
 | D — Plugin security (Independent session communication) | E2E-SESSION-independent-top-level-communication |
 | G — Plugins (Independent session communication) | E2E-SESSION-independent-top-level-communication |
 | Quality (Independent session communication) | E2E-SESSION-independent-top-level-communication, E2E-SESSION-hover-card-model-and-links |
@@ -9913,6 +9914,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (Session list responsiveness) | E2E-SESSION-list-refresh-keeps-desktop-responsive |
 | M6+ (Independent session communication) | E2E-SESSION-independent-top-level-communication, E2E-SESSION-hover-card-model-and-links |
+| M6+ (Assistant task and report panel sections) | E2E-260 |
 | M5 (Chat file references) | E2E-CHAT-shorthand-file-ref-opens-the-matching-file, E2E-CHAT-file-ref-opens-the-surface-that-owns-it |
 | M6+ (Chat file references) | E2E-PLUGIN-file-view-collapse-persists |
 | M6+ (project folder roots) | E2E-PLUGIN-file-view-switches-folder-per-project |
@@ -16437,6 +16439,31 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued/running spin; only the matching durable collaboration message completing gets a check. Failed/cancelled/interrupted and unavailable records remain distinct and never imply success. Completion means the execution receipt, not independent acceptance of the project.
 - Reload after the worker has handled other tasks: the original message ID still resolves the original result. A wrong-session receipt is rejected. A missing worker/link opens no unrelated session and shows a recoverable error. Slow reads show unknown, not an endless claim of running.
 - An independent document request must not pull AsterDesk product-development handoffs solely because the path occurred in debugging. Use focused task memory or delegate the artifact inspection. Keep acknowledgement brief, keep the existing ellipsis waiting indicator, and still give a concise final result.
+
+
+### E2E-260: Assistant task and report panel sections
+
+- **Preconditions:** Isolated browser fixture with a personal assistant snapshot,
+  one pending proposal, one open project, and the reminder/settings surfaces.
+  IPC, task APIs, and model calls use deterministic test doubles.
+- **Steps:** Open the task panel. Move through Tasks, Reports, Reminders, and
+  Settings with pointer and Left/Right/Up/Down/Home/End keys. Expand New task,
+  enter a title, objective, and acceptance criteria, switch to Reports and back,
+  then submit after confirming authorization. Pause and resume the task and open
+  its assistant session. Repeat at a narrow viewport.
+- **Expected:** The panel uses a responsive wide layout, each section scrolls
+  independently, the active tab exposes one visible tabpanel, hidden controls
+  do not enter the keyboard focus loop, and form drafts remain unchanged while
+  switching sections. Existing proposal confirmation, task lifecycle controls,
+  reminder editing, and session navigation retain their behavior.
+- **Specs:** Assistant task core status, assistant panel component and its
+  localized labels.
+- **Acceptance:** C / F / Quality — keyboard-accessible assistant management,
+  bounded scrolling, draft retention and unchanged task lifecycle semantics.
+- **Milestone:** M6+.
+- **Status:** Automated in apps/desktop/test/assistant-panel-layout.test.mjs and
+  the isolated fixture apps/desktop/test/fixtures/assistant-panel-browser-check.cjs.
+  Packaged Electron and live-model acceptance remain pending.
 
 
 ### Combined assistant configuration save (2026-10-29 follow-up)
