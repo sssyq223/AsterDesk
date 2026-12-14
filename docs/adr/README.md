@@ -354,6 +354,7 @@ Each ADR includes:
 | assistant-asktool-local-interaction | [Assistant asktool is local interaction, not execution](assistant-asktool-local-interaction.md) | Accepted |
 | assistant-feedback-clarification | [Assistant feedback is not acceptance, and clarification precedes escalation](assistant-feedback-clarification.md) | Accepted |
 | assistant-git-worktree-authorization | [Assistant Git worktree discovery and authorization](assistant-git-worktree-authorization.md) | Accepted for implementation; packaged user acceptance pending |
+| assistant-long-term-context-and-memory | [Long-term context for the personal assistant](assistant-long-term-context-and-memory.md) | Proposed |
 | assistant-one-shot-reminders | [Local one-shot assistant reminders](assistant-one-shot-reminders.md) | Accepted for the desktop one-shot increment; packaged/live acceptance pending |
 | assistant-reuses-session-collaboration | [Assistant reuses ordinary session collaboration](assistant-reuses-session-collaboration.md) | Accepted implementation direction (user decision, 2026-10-27) |
 | assistant-scheduled-progress-reports | [One-shot scheduled progress reports](assistant-scheduled-progress-reports.md) | Implemented; packaged and real-model acceptance pending |
