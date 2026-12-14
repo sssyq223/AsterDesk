@@ -90,7 +90,7 @@ test('proposal pending registration is not reported as dispatched',async t=>{
  await f.controller.proposeTask('assistant','retry-call',raw);const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];
  f.fail(true);await f.controller.create(input);
  assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registering');
- assert.equal((await f.controller.managementStatus('assistant')).pending[0].status,'registering');
+ assert.equal((await f.controller.managementStatus('assistant',{view:'pending'})).pending[0].status,'registering');
  assert.equal((await f.controller.snapshot()).tasks.length,0);assert.equal(f.grants.size,0);
  f.fail(false);f.time(180000);await f.controller.tick();
  assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registered');assert.equal(f.grants.size,1);
@@ -121,14 +121,14 @@ test('one assistant per environment regardless of selected project, including no
  const f=await fixture(t);const a=await f.controller.open();const b=await f.controller.open('not-a-project');assert.equal(a.sessionId,b.sessionId);assert.notEqual(a.projectPath,f.dir);f.restart();assert.equal((await f.controller.open()).sessionId,a.sessionId);assert.equal(f.calls.filter(([m])=>m==='session.create').length,1);
 });
 test('unified assistant refuses unspecified or unregistered task projects before authorization',async t=>{
- const f=await fixture(t);const {projectPath,...input}=f.input;await assert.rejects(f.controller.create(input),/项目目录/);await assert.rejects(f.controller.proposeTask('assistant','no-project',{title:'a',objective:'b',acceptance:'c'}),/项目目录/);const unknown=join(f.dir,'unknown');await mkdir(unknown);await assert.rejects(f.controller.create({...f.input,projectPath:unknown}),/项目/);assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);const status=await f.controller.managementStatus('assistant');assert.equal(status.environment,'这台电脑');assert.ok(status.projects.some(p=>p.path===f.dir));
+ const f=await fixture(t);const {projectPath,...input}=f.input;await assert.rejects(f.controller.create(input),/项目目录/);await assert.rejects(f.controller.proposeTask('assistant','no-project',{title:'a',objective:'b',acceptance:'c'}),/项目目录/);const unknown=join(f.dir,'unknown');await mkdir(unknown);await assert.rejects(f.controller.create({...f.input,projectPath:unknown}),/项目/);assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);const status=await f.controller.managementStatus('assistant',{view:'projects'});assert.ok(status.projects.some(p=>p.path===f.dir));
 });
 
 test('session lookup is explicit metadata lookup, not automatic history reading or task completion',async t=>{
  const f=await fixture(t);await f.controller.managementStatus('assistant');
  assert.equal(f.calls.some(([m])=>m==='memory.assistantSessions'),false);
  const before=f.calls.length;const status=await f.controller.managementStatus('assistant',{sessionQuery:'Project',offset:20});
- assert.equal(status.sessionLookup.sessions[0].sessionId,'old');assert.equal(status.tasks.length,0);
+ assert.equal(status.sessionLookup.sessions[0].sessionId,'old');assert.deepEqual(Object.keys(status),['sessionLookup']);
  assert.deepEqual(f.calls.slice(before).find(([m])=>m==='memory.assistantSessions')[1],{sessionId:'assistant',sessionQuery:'Project',offset:20});
  assert.equal(f.calls.slice(before).some(([m])=>m==='session.get'||m==='session.history'),false);
  await assert.rejects(f.controller.managementStatus('worker',{sessionQuery:''}),/PERMISSION_DENIED/);
@@ -156,7 +156,7 @@ test('shared Git discovery finds an unregistered worktree and keeps its exact pa
  await f.controller.proposeTask('assistant','worktree-call',raw);assert.equal(f.grants.size,0);
  let snap=await f.controller.snapshot();const {createdAt,...input}=snap.proposals[0];
  assert.equal(await realpath(input.projectPath),await realpath(worktree));
- const taskStatus=await f.controller.managementStatus('assistant');assert.equal(taskStatus.proposals[0].projectPath,input.projectPath);
+ const taskStatus=await f.controller.managementStatus('assistant',{view:'proposals'});assert.equal(taskStatus.proposals[0].projectPath,input.projectPath);
  await assert.rejects(f.controller.create({...input,projectPath:f.dir}));
  await f.controller.create(input);await f.controller.tick();await f.controller.tick();
  snap=await f.controller.snapshot();assert.equal(snap.tasks[0].state,'running');
@@ -422,4 +422,17 @@ test('previously authorized offline registrations still include review after upg
  await f.controller.tick();await f.controller.tick();await f.controller.tick();
  assert.equal((await f.controller.snapshot()).tasks[0].state,'reviewing');
  assert.equal(f.receipts.size,2);
+});
+
+test('status reads only the selected ledger and keeps a missing ID distinct from an error',async t=>{
+ const f=await fixture(t);
+ await f.controller.create(f.input);
+ const before=f.calls.length;
+ const status=args=>f.controller.managementStatus('assistant',args);
+ assert.deepEqual(await status({view:'tasks',countOnly:true}),{count:1});
+ const task=await status({taskId:'task1'});assert.equal(task.task.id,'task1');
+ assert.deepEqual(Object.keys(task),['task']);
+ assert.deepEqual(await status({taskId:'missing'}),{task:null});
+ assert.equal(f.calls.slice(before).some(([m])=>m==='projects.list'),false);
+ for(const args of [{offset:0.5},{limit:11},{sessionQuery:'',taskId:'task1'},{view:'reports',projectPath:f.dir},{view:'unknown'}]) await assert.rejects(status(args));
 });

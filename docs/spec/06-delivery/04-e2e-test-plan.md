@@ -16089,6 +16089,15 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Status:** Automated transport and served-page contract; packaged-phone run required.
 
 
+## E2E-assistant-bounded-reads
+
+With 99 scheduled reminders, ask for local time, a count, and a new reminder.
+Check that clock returns only time and zone, count returns only a number and
+create returns one receipt. List two items, read one and cancel by revision.
+Verify pagination, stale revision rejection and the complete management UI.
+Use AssistantStatus to read one task, count proposals and route to a linked
+worktree. Check that each response omits unrelated ledgers and Git history.
+
 ## E2E-assistant-long-term-context
 
 **Proposed · 2026-12-14 · Pending implementation.** See the
@@ -16275,7 +16284,7 @@ model accuracy.
 
 ### Assistant Git worktree execution scope
 
-Contract: AssistantStatus accepts optional projectPath to query the shared Git worktree service. workspaceLookup returns up to 50 rows plus hasMore/nextOffset; no workspace query is made on ordinary task status reads. Proposal projectPath is an absolute execution directory: a registered project or its verified Git worktree. Confirmation and activation revalidate it; Host independently validates the repository linkage and retains exact-path grants. See [authorization ADR](../../adr/assistant-git-worktree-authorization.md).
+Contract: AssistantStatus accepts optional projectPath to query the shared Git worktree service. workspaceLookup returns up to 10 routing rows plus hasMore/nextOffset; no workspace query is made on ordinary task status reads. Proposal projectPath is an absolute execution directory: a registered project or its verified Git worktree. Confirmation and activation revalidate it; Host independently validates the repository linkage and retains exact-path grants. See [authorization ADR](../../adr/assistant-git-worktree-authorization.md).
 
 - Automated: create a real repository and linked worktree with spaces/non-ASCII characters. Register only the main project. Query worktrees, propose the linked path, verify no grant before confirmation, reject a changed confirmation path, then verify task/grant/worker use the linked path and survive restart.
 - Automated: reject unrelated directories, copied .git markers, nested directories and a worktree removed before confirmation. Host must reject using the worktree grant for a main-checkout worker. Existing grant permission, budget, expiry and plugin-boundary tests must pass.
@@ -16730,7 +16739,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Personal assistant one-shot reminders (2026-10-30)
 
 - Ask the assistant to remind the user to drink water in two minutes. It must
-  call `AssistantReminder list` for the current Host clock/timezone and persist
+  call `AssistantReminder clock` for the current Host clock/timezone and persist
   `create` before claiming registration. The confirmation names the exact local
   date/time; the same row appears in Tasks and Reports. Missing or ambiguous
   important time is clarified, not guessed. Repeat with persona time awareness

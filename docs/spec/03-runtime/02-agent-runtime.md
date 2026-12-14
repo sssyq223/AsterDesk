@@ -1733,6 +1733,16 @@ browseable.
 **Proposed · 2026-12-14.** This section describes the [assistant context proposal](../../adr/assistant-long-term-context-and-memory.md).
 Existing behavior remains in force until implementation and acceptance.
 
+#### Coordination reads
+
+Desktop model tools select a single source. AssistantStatus defaults to tasks.
+Use taskId for one task, view for a collection, countOnly for a total,
+sessionQuery for session metadata or projectPath for worktree routing only.
+AssistantReminder supports clock, count, get and list in addition to mutations.
+Lists default to five records and allow up to ten (session metadata uses the
+Host page). Mutations return only the affected schedule. The existing UI
+snapshot, persisted ledgers, grant checks and reminder IPC remain unchanged.
+
 #### Assemble a request
 
 Use one chronological conversation across changes of subject. Start the

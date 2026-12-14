@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Assistant time checks and schedule edits now return compact receipts.
+  Task and workspace lookups fetch only the requested information.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.

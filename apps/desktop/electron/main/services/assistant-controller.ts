@@ -1,3 +1,4 @@
+import { page, parseStatus, reminderRead, scheduleStatus, taskStatus } from "./assistant-reads";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
@@ -6,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt, type Candidate } from "./assistant-tasks";
-import { readGitProjectPulse, readGitProjectWorktrees } from "../git-project";
+import { readGitProjectWorktrees } from "../git-project";
 import type { AssistantTaskGrant } from "./session-collaboration";
 import type { SessionCollaborationMessage } from "@asterdesk/shared";
 
@@ -179,9 +180,22 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
     },
   });
-  const reminderCommand = async (sessionId: string, key: string, raw: unknown) => {
+  const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false) => {
     await load();
     await assertReminderOwner(sessionId);
+    const clock = () => ({ now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const lookup = !ui && reminderRead(raw);
+    if (lookup) {
+      if (lookup.action === "clock") return clock();
+      const rows = await reminders.list(sessionId);
+      if (lookup.action === "count") return { count: rows.length };
+      if (lookup.action === "get") {
+        const row = rows.find(r => r.id === lookup.id);
+        return { reminder: row ? scheduleStatus(row, true) : null };
+      }
+      const { items, ...pagination } = page(lookup, rows.reverse());
+      return { ...clock(), reminders: items.map(row => scheduleStatus(row)), ...pagination };
+    }
     const input = parseReminderCommand(raw);
     if (input.action === "create" && input.reportTarget) await readOwnedReportReceipt(reminderHost(), sessionId, input.reportTarget);
     let reminder;
@@ -192,10 +206,11 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const { reportContent: _content, ...metadata } = row;
       return metadata;
     };
-    return { ...(input.action === "cancel" && reminder?.state === "cancelled"
+    const result = { ...(input.action === "cancel" && reminder?.state === "cancelled"
         ? { userMessage: reminder.reportTarget ? "已取消，不会再汇报。工作任务不受影响。" : "已取消，不会再提醒。" } : {}),
-      now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ...(reminder ? { reminder: registration(reminder), scheduledFor: new Date(reminder.dueAt).toISOString() } : {}), reminders: (await reminders.list(sessionId)).map(registration) };
+      ...clock(), ...(reminder && { scheduledFor: new Date(reminder.dueAt).toISOString() }) };
+    if (!ui) return { ...result, reminder: reminder && scheduleStatus(reminder, true) };
+    return { ...result, reminder: reminder && registration(reminder), reminders: (await reminders.list(sessionId)).map(registration) };
   };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
     now, getLocale: deps.getLocale,
@@ -298,50 +313,45 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const { requestId, ...input } = raw as Record<string, unknown>;
       if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 256)) throw Error("Invalid reminder request ID");
       if (input.action === "create" && !requestId) throw Error("Reminder registration request ID required");
-      return reminderCommand(state.primarySessionId!, typeof requestId === "string" ? requestId : randomUUID(), input);
+      return reminderCommand(state.primarySessionId!, typeof requestId === "string" ? requestId : randomUUID(), input, true);
     }),
-    managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => serial(async () => {
-      await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
-      if(!source) throw Error("PERMISSION_DENIED: not a registered assistant session");
-      const sessionLookup = typeof lookup?.sessionQuery === "string"
-        ? await host().call("memory.assistantSessions", { sessionId, sessionQuery: lookup.sessionQuery, offset: lookup.offset }) : undefined;
-      const projects = await deps.host()?.call<{projects:{path:string;name?:string}[]}>("projects.list");
-      let workspaceLookup;
-      if (lookup?.projectPath !== undefined) {
-        const projectPath = await resolveProject(lookup.projectPath);
-        const pulse = await readGitProjectPulse(projectPath);
-        const offset = lookup.offset ?? 0;
-        if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw Error("Invalid workspace offset");
-        let activeMemories: unknown;
-        try {
-          const memoryPulse = await host().call<{ memories?: unknown[] }>("memory.assistantProjectPulse", {
-            sessionId,
-            projectPath,
-            limit: 15,
-          });
-          if (Array.isArray(memoryPulse?.memories)) activeMemories = memoryPulse.memories;
-        } catch {
-          // Cross-project read is opt-in; omit activeMemories when disabled or unavailable.
-        }
-        workspaceLookup = {
-          projectPath,
-          ...(pulse.branch ? { branch: pulse.branch } : {}),
-          ...(pulse.head ? { head: pulse.head } : {}),
-          clean: pulse.clean,
-          changedFileCount: pulse.changedFileCount,
-          recentCommits: pulse.recentCommits,
-          recentBranches: pulse.recentBranches,
-          worktrees: pulse.worktrees.slice(offset, offset + 50),
-          hasMore: offset + 50 < pulse.worktrees.length,
-          nextOffset: offset + 50 < pulse.worktrees.length ? offset + 50 : null,
-          ...(activeMemories !== undefined ? { activeMemories } : {}),
-        };
+    managementStatus: (sessionId: string, raw: unknown = {}) => serial(async () => {
+      await load();
+      const source = state.sessions.find(s => s.sessionId === sessionId);
+      if (!source) throw Error("PERMISSION_DENIED: not a registered assistant session");
+      const lookup = parseStatus(raw);
+      if (lookup.sessionQuery !== undefined) {
+        const sessionLookup = await host().call("memory.assistantSessions", { sessionId, sessionQuery: lookup.sessionQuery, offset: lookup.offset });
+        return { sessionLookup };
       }
-      return {environment:"这台电脑", sessionLookup, workspaceLookup, projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
-        pending:state.registrations.filter(r=>r.input.sourceSessionId===sessionId && !r.activated).slice(-10).map(r=>({id:r.input.requestId,title:r.input.title,status:r.cancelled?"cancelled":"registering",summary:r.error?.slice(0,1600)})),
-        tasks:(await tasks()).filter(t=>t.sourceSessionId===sessionId).slice(-20).map(t=>({id:t.id,title:t.title,projectPath:t.projectPath,updatedAt:t.updatedAt,state:t.state,phase:t.phase,independentReview:t.independentReview ?? true,summary:(t.reason ?? t.summary ?? t.workSummary)?.slice(0,1600),workerSessionId:t.receipt?.sessionId})),
-        reports:state.reports.filter(r=>r.sourceSessionId===sessionId).slice(-5).map(r=>({taskId:r.taskId,state:r.state,observedAt:r.observedAt,summary:r.summary?.slice(0,1600)})),
-        proposals:(state.proposals ?? []).filter(p=>p.input.sourceSessionId===sessionId && !p.cancelled && !state.registrations.some(r=>r.input.requestId===p.input.requestId)).slice(-10).map(p=>({id:p.input.requestId,title:p.input.title,projectPath:p.input.projectPath,status:"awaiting_user_confirmation"})), notice:"提案须用户确认才登记任务；以真实任务状态为准，不得把提案说成已派工。"};
+      if (lookup.projectPath !== undefined) {
+        const projectPath = await resolveProject(lookup.projectPath);
+        const { items, ...pagination } = page(lookup, await readGitProjectWorktrees(projectPath));
+        return { workspaceLookup: { projectPath, worktrees: items.map(({path, branch, bare, prunable}) => ({path, branch, bare, prunable})), ...pagination } };
+      }
+      if (lookup.taskId) {
+        const task = (await core.list(sessionId)).find(t => t.id === lookup.taskId);
+        return { task: task ? taskStatus(task, true) : null };
+      }
+      function select<T>(rows: T[], project: (row: T) => unknown) {
+        if (lookup.countOnly) return { count: rows.length };
+        const { items, ...pagination } = page(lookup, rows);
+        return { [lookup.view]: items.map(project), ...pagination };
+      }
+      switch (lookup.view) {
+        case "projects": {
+          const { projects } = await host().call<{projects:{path:string;name?:string}[]}>("projects.list");
+          return select(projects.filter(p => p.path !== source?.projectPath), ({path, name}) => ({path, name}));
+        }
+        case "pending": return select(state.registrations.filter(r => r.input.sourceSessionId === sessionId && !r.activated).reverse(),
+          r => ({id:r.input.requestId, title:r.input.title, status:r.cancelled ? "cancelled" : "registering", reason:r.error?.slice(0,400)}));
+        case "reports": return select(state.reports.filter(r => r.sourceSessionId === sessionId).reverse(),
+          r => ({taskId:r.taskId, state:r.state, observedAt:r.observedAt, reason:r.reason?.slice(0,400), summary:r.summary?.slice(0,400)}));
+        case "proposals": return select((state.proposals ?? []).filter(p => p.input.sourceSessionId === sessionId && !p.cancelled &&
+          !state.registrations.some(r => r.input.requestId === p.input.requestId)).reverse(),
+          p => ({id:p.input.requestId, title:p.input.title, projectPath:p.input.projectPath, status:"awaiting_user_confirmation"}));
+        case "tasks": return select((await core.list(sessionId)).sort((a,b) => b.updatedAt - a.updatedAt), t => taskStatus(t));
+      }
     }),
     snapshot: () => serial(snapshot),
     restart: (input: { requestId: string; confirmed: true }) => {

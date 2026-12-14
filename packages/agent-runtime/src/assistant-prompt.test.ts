@@ -69,7 +69,7 @@ describe("assistant coordinator prompt", () => {
       "material gaps",
       "Avoid duplicate work",
       "AssistantStatus",
-      "call AssistantStatus with projectPath to check live Git commits, branches, worktrees, and active project memories",
+      "AssistantStatus with view=projects or projectPath only for workspace routing",
       "AssistantReminder",
       "asktool",
       "not incidental keyword matches",

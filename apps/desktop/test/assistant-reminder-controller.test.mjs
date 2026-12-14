@@ -15,7 +15,7 @@ async function fixture(t){
  let api=createAssistantController(deps);
  return {calls,messages,events,get api(){return api},reopen(){api=createAssistantController(deps)},advance(){now+=120000},missing(){exists=false},retire(){identity=false},hostUp(value){hostUp=value},input:{action:'create',text:'Drink water',dueAt:new Date(now+60000).toISOString()}};
 }
-test('current assistant owns registration; clock independent of persona; desktop uses same ledger',async t=>{const f=await fixture(t);await assert.rejects(f.api.reminder('worker','x',f.input),/current personal assistant/);const clock=await f.api.reminder('assistant','clock',{action:'list'});assert.ok(clock.now&&clock.timeZone);const created=await f.api.reminder('assistant','x',f.input);assert.equal(created.reminders.length,1);assert.equal((await f.api.snapshot()).reminders[0].id,created.reminder.id);const cancelled=await f.api.reminderFromUi({action:'cancel',id:created.reminder.id,revision:1});assert.equal(cancelled.reminder.state,'cancelled');});
+test('current assistant owns registration; clock independent of persona; desktop uses same ledger',async t=>{const f=await fixture(t);await assert.rejects(f.api.reminder('worker','x',f.input),/current personal assistant/);const clock=await f.api.reminder('assistant','clock',{action:'list'});assert.ok(clock.now&&clock.timeZone);const created=await f.api.reminder('assistant','x',f.input);assert.equal(created.reminders,undefined);assert.equal((await f.api.snapshot()).reminders[0].id,created.reminder.id);const cancelled=await f.api.reminderFromUi({action:'cancel',id:created.reminder.id,revision:1});assert.equal(cancelled.reminder.state,'cancelled');});
 test('Host-only scheduler delivers without model bridge and reopen does not replay',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f.advance();await f.api.tick();assert.equal(f.messages.size,1);assert.equal(f.events.length,1);assert.match([...f.messages.values()][0].content,/Drink water/);assert.equal((await f.api.snapshot()).reminders[0].state,'delivered');assert.ok(f.calls.every(([method])=>!method.includes('dispatch')));f.reopen();await f.api.tick();assert.equal(f.events.length,1);});
 test('Host absence preserves pending reminder and catches up on return',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f.advance();f.hostUp(false);await f.api.tick();assert.equal((await f.api.snapshot()).reminders[0].state,'scheduled');f.hostUp(true);await f.api.tick();assert.equal(f.messages.size,1);});
 test('missing or retired owner is never recreated or delivered',async t=>{for(const stop of ['missing','retire']){const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f[stop]();f.advance();await f.api.tick();assert.equal(f.messages.size,0);assert.equal((await f.api.snapshot()).reminders[0].state,'delivering');assert.ok(f.calls.every(([method])=>method!=='session.create'));}});
@@ -30,4 +30,20 @@ test('cancel returns concise user copy only on successful settlement',async t=>{
  assert.equal((await f.api.reminder('assistant','list',{action:'list'})).userMessage,undefined);
  const g=await fixture(t);const created=await g.api.reminder('assistant','late',g.input);g.advance();await g.api.tick();
  await assert.rejects(g.api.reminder('assistant','cancel',{action:'cancel',id:created.reminder.id,revision:2}));
+});
+
+test('model reads one schedule, a bounded page, a count or only the host clock',async t=>{
+ const f=await fixture(t);
+ const call=(input,key='key')=>f.api.reminder('assistant',key,input);
+ for(let i=0;i<12;i++) await call({...f.input,text:'private reminder '+i},'row-'+i);
+ const clock=await call({action:'clock'});
+ assert.deepEqual(Object.keys(clock).sort(),['now','timeZone']);
+ assert.deepEqual(await call({action:'count'}),{count:12});
+ const page=await call({action:'list',limit:2}); assert.equal(page.reminders.length,2);assert.equal(page.nextOffset,2);
+ const row=page.reminders[0]; assert.equal(row.requestFingerprint,undefined);
+ const exact=await call({action:'get',id:row.id});assert.equal(exact.reminder.id,row.id);assert.equal(exact.reminders,undefined);
+ const cancel=await call({action:'cancel',id:row.id,revision:row.revision});
+ assert.equal(cancel.reminder.state,'cancelled');assert.equal(cancel.reminders,undefined);
+ assert.equal((await f.api.reminderFromUi({action:'list'})).reminders.length,12);
+ for(const bad of [{action:'get'}, {action:'clock',text:'x'}, {action:'list',limit:11},{action:'list',offset:-1}]) await assert.rejects(call(bad));
 });
