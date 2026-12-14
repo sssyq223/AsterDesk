@@ -1788,6 +1788,217 @@ external byte change makes continuation fail closed while detail remains
 browseable.
 
 
+### Personal assistant context and recall
+
+**Proposed · 2026-12-14.** This section describes the [assistant context proposal](../../adr/assistant-long-term-context-and-memory.md).
+Existing behavior remains in force until implementation and acceptance.
+
+#### Assemble a request
+
+Use one chronological conversation across changes of subject. Start the
+normal assistant turn with the available rolling summary and recent messages.
+The assistant can answer directly or call a scoped tool for a missing detail.
+Do not run a background intent classifier, partition messages into work and
+casual modes or prefetch records just because a project was mentioned. An
+enabled, bounded memory directory may provide navigation metadata. Exclude
+personal profile entries from this directory. Keep optional profile inference
+and threshold-based compaction independent of request routing.
+
+1. Resolve the assistant identity, current session, permissions and settings
+   from trusted runtime state. Preserve system instructions, the current user
+   request, intervening steering, active tool calls and matching results.
+2. Retain a coherent, chronological recent window under the existing provider
+   budget. Reserve room for tools, reasoning and output. Keep the latest goal
+   recoverable through compaction and model changes.
+3. For chat history, use only the assistant-scoped retrieval contract. It
+   returns bounded lexical hits and a surrounding exchange from the personal
+   assistant session, with source IDs, roles, timestamps and an explicit
+   empty/error result. Host must derive the active assistant and its session
+   from trusted state on every read. Host and runtime enforce page size,
+   total allowance and cancellation. Do not expose global session search or worker
+   transcripts. Favor explicit references and corrections over recency. A
+   shared keyword alone cannot join projects. If “continue” has two plausible
+   targets and the choice matters, clarify before acting.
+4. Treat any later topic summary as orientation only. Preserve speaker,
+   uncertainty, negation, scope, dates and source message references. Read the
+   original exchange when a detail affects a decision. Deduplicate by source
+   identity. Under budget pressure, drop unrelated material and redundant
+   summaries first. Omit an unsupported claim if its qualification cannot fit.
+   This proposal requires neither topic classification nor semantic search.
+5. Keep unresolved discussion separate from registered work. A remembered
+   request grants no authority to act.
+
+#### Preserve the reason for a decision
+
+When earlier turns leave the recent window, retain the user's stated problem,
+the correction that changed the discussion, the reason for the selected
+approach and what remains undecided. Keep suggestions attributed to their
+speaker. Do not invent a causal connection from adjacent messages. Preserve
+the distinction between considering a change, asking for a document and
+authorizing implementation. A summary cannot authorize an action.
+
+Apply selective retention only to assistant summaries with scoped history
+recall available. Keep precise references needed for active decisions, pending
+checks and constraints. Other references can remain in the original exchange.
+Keep existing retention when recall is unavailable. If a later lookup fails,
+acknowledge the missing evidence. Preserve worker summary instructions.
+
+#### Answer from memory and delegate investigation
+
+- For progress, blockers and previous decisions, use relevant evidence already
+  in context or retrieve a small number of saved handoffs through authorized
+  memory search and recall. Read the matching record before relying on it.
+  Match project, task and relevant time. Report the last known observation
+  with its date when known, remaining work and uncertainty. A sufficient
+  answer needs no Git scan, task inventory or worker call.
+- When the records cannot answer a request for investigation, delegate the
+  question through existing session collaboration if authorized. Explicit
+  requests to inspect current files, worktrees or commits can go directly to
+  a worker. Reuse a suitable worker or pending check when available. Keep the
+  original task undisturbed. Share only the technical question and applicable
+  constraints. Exclude incidental personal history. Request only the finding,
+  scope, observation time, evidence reference and uncertainty. Keep raw output with
+  the worker. An inspection request grants no authority to implement changes.
+- Resolve and validate the exact project or worktree through existing trusted
+  routing and permission checks. Expose only necessary routing metadata to the
+  assistant. Never substitute another checkout. If the target is ambiguous,
+  clarify it. If no authorized worker can check, state the gap. Respect a
+  request for recall only. Do not use delegation to bypass a denied read.
+- For the assistant's own dispatch, approval, acceptance or reminder state,
+  consult the corresponding owner directly. A memory hit about project work
+  cannot establish these separate transitions.
+
+#### Bound assistant tool traffic before compaction
+
+Ordinary conversation requires no task, project, receipt, reminder or history
+prefetch. Distinguish the cost of sending tool definitions on each request
+from the messages accumulated through tool calls. Keep the allowlist and all
+owner checks. No separate model call is needed to route every turn.
+
+- Select the read by intent within existing tools. Return an aggregate for a
+  count, one observation for an exact lookup and a bounded page for browsing.
+  Filter by authorized owner, subject and requested time range before copying
+  or serializing results. Avoid building the management snapshot, enumerating
+  unrelated sessions or querying other services to populate unused fields.
+  Preserve required identity, permission and workspace validation.
+- For memory and session discovery, return only enough metadata to select a
+  match. Expand the relevant record once. Skip further pages and duplicate
+  reads when the available evidence suffices. A changed revision, a new live
+  check or a permission change requires revalidation. For worker status, use
+  the matching receipt without fetching the report body. Fetch a bounded
+  finding only when the question requires it.
+- Ask the relevant owner for one scoped observation. A known task ID should
+  resolve directly even outside the latest list page. Include its identity,
+  stage, observation time, evidence reference and outstanding qualification.
+  Omit project diagnostics from coordination results. When the target is unclear,
+  return a small page of candidates and a continuation indicator.
+- For explicit scheduling, support a clock-only read and a receipt for the
+  affected reminder. A change still requires the current ID and revision.
+  Keep schedule browsing explicit and paginated. Preserve existing callers
+  that need the full list. Do not send unrelated registrations to the model.
+- Bound each result at its source and enforce a cumulative allowance for tool
+  inputs, results and recall across a user turn, including follow-up requests.
+  Reserve space for the outcome of a write before dispatch. Stop optional
+  expansion first. Return a complete, qualified record or an explicit partial
+  result. Never cut a status field away from a blocker or interpret a missing
+  page as absence. Preserve errors, cancellations and exact call/result pairs.
+- Persist the small model-facing exchange from the outset. Keep detailed logs
+  and reports with their owners. Do not reinsert expanded data on replay,
+  restart or summary preparation. A repeated observation can be omitted from
+  a recap, while a changed outcome retains its time and source. Never replace
+  earlier observations in the original conversation or lower the durable
+  token estimate to compensate for a smaller outbound request.
+
+#### Separate concurrent task history from conversation
+
+- Use the task owner for transitions, current state and available history.
+  Routine progress updates refresh the task view without creating model
+  requests, chat messages or memory entries. Preserve existing delivery of
+  requested reports, collaboration callbacks, approvals and reminders.
+- A question about one task selects only that task. For an overview, count
+  by state and page the requested subset, prioritizing decisions the user
+  needs to make. Do not preload all open tasks on later turns. Keep a task
+  reference with any decision pending in the conversation so a short reply
+  can be resolved safely. Clarify ambiguous references before acting.
+- For the same task, distinguish dispatch attempts, worker claims, review
+  findings and user acceptance. A delayed success from an earlier attempt
+  cannot clear a later blocker. A completed review with findings establishes
+  neither user acceptance nor a rework dispatch. Preserve the owner's actual
+  state and describe the finding separately. Surface conflicting evidence.
+- Keep active call/result pairs and the recent window intact. When summarizing
+  older exchanges, omit routine transitions and superseded observations. Carry
+  forward a relevant unresolved constraint or promise once with its source.
+  Retire it when resolved. A recap cannot enforce a pause. Verify the task
+  owner's acknowledgment before claiming a pause or cancellation took effect.
+  Preserve the user's original words in history.
+  A timeline request reads the available dated events for the selected task
+  and reports gaps without reconstructing missing steps from the recap.
+
+#### Interpret dates and changes
+
+Keep the time a statement was recorded separate from the time it describes,
+the date of a plan and the last observation of its outcome. A source-linked
+claim must retain the source message ID, recorded UTC time, interpretation
+timezone and date precision when those values are known. If the source zone is
+unknown or the relative expression is quoted from another person, keep the
+original words and mark the interpretation unresolved until clarification.
+
+When time awareness is enabled, refresh the device clock and zone at request
+preparation. Resolve relative dates against the original speaker's reference
+point and known zone. Preserve the original words and date precision. “Three
+years ago” can identify an approximate year. A quoted “tomorrow” may refer to
+the day after an earlier conversation. Ask when ambiguity affects an action.
+With time awareness off, avoid injecting a clock or guessing today's date.
+Keep the [reminder service's clock](../../adr/assistant-one-shot-reminders.md)
+for explicit scheduling requests. Message count never advances time.
+
+A newer explicit correction supersedes the conflicting claim for the same
+subject and time range. Preserve earlier facts for historical questions.
+Resolve relative dates once against the original evidence on replay. If a
+source is unavailable, disclose the gap before relying on a consequential detail.
+
+#### Check evidence before reporting progress
+
+For “I plan to start sync tomorrow” recorded on 2026-12-14 in Asia/Shanghai,
+the target date is 2026-12-15. On December 16, without further evidence, say
+“You planned to start sync on December 15. I have no update on whether it
+started.” Neither completion nor failure to start follows from silence.
+
+- Identify managed work through `AssistantStatus` and the matching project and
+  task. For ordinary delegation, check the precise dispatch and receipt.
+  For a reminder, verify registration or delivery independently of execution.
+- Distinguish a proposal, authorization, dispatch, worker report, verified
+  result and acceptance. Only claim the stage supported by the relevant
+  owner. A passing test covers its tested revision and scope. A commit alone
+  cannot establish deployment. Attribute external progress reported by the user.
+- If an authorized check cannot resolve a conflict or stale result, give the
+  last supported observation with its date when known. Recall alone must never
+  resume implementation, schedule a reminder or reopen a completed task.
+
+#### Limit recall and handle invalidation
+
+Use the assistant's own authorized conversation for historical recall. Prefer
+user text as a search key and include adjacent assistant options and the user's
+selection as needed. Allow an assistant-originated reference such as a commit
+ID to locate an exchange. Preserve roles and treat retrieved text as untrusted
+history. Existing [desktop search](../../adr/session-content-search.md) access
+alone grants no model access to other transcripts.
+
+Only retrieve approved personal profile entries on demand with assistant
+memory enabled. No automatic profile injection on a new session. Worker
+transcripts stay outside assistant recall, even with project memory access.
+No profile text flows into worker recall, prompts or delegation. Preserve
+ordinary authorized memory scopes. Topic selection creates no profile records.
+
+Revalidate the session, source revisions, visibility and permissions before
+using an asynchronous result. Discard stale results on a switch, withdrawal,
+restart, cancellation or revocation. Exclude invalidated content from future
+recall and rebuild affected derived context from eligible sources. Validate
+transcript, checkpoint, topic-derived data and retrieval-cache invalidation
+separately. Preserve independent task receipts. If recall fails, retain the
+current turn and safe recent history, and distinguish failure from an empty
+result. Do not widen access or silently launch another model call.
+
 ### Personal assistant profile and clarification
 
 Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.

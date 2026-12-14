@@ -1,0 +1,135 @@
+# ADR assistant-long-term-context-and-memory — Long-term context for the personal assistant
+
+- Status: Proposed
+- Date: 2026-12-14
+- Scope: Personal assistant context selection, recall and evidence for status claims
+- Review material: [Proposed runtime behavior](../spec/03-runtime/02-agent-runtime.md#personal-assistant-context-and-recall) and [acceptance scenarios](../spec/06-delivery/04-e2e-test-plan.md#e2e-assistant-long-term-context)
+
+## Context
+
+A person can discuss a job six years ago, a business started three years ago
+and tomorrow's project work in one conversation. A later question such as
+“Where did we leave mobile sync?” can often be answered from the last worker
+handoff. “Has it landed since then?” can require a new observation.
+The number of intervening messages tells us neither how
+much time passed nor what happened outside the conversation.
+
+[ADR 0301](0301-native-pi-recent-window-compaction.md) already preserves a
+coherent recent window alongside a rolling summary. [ADR 0136](0136-active-task-boundary-across-compaction.md)
+records a failure where retaining user requests without their outcomes reopened
+old work. Long-lived personal chat adds a second risk. Successive summaries can
+silently turn “I might start tomorrow” into “I finished it”. A personal profile
+cannot resolve either ambiguity.
+
+## Decision
+
+Keep one visible main conversation for the assistant. Each request uses a
+bounded view of that conversation. The same exchange can connect a personal
+experience, a technical idea and a project decision. Preserve that connection
+when the user makes it explicit. A change of subject creates no session,
+permission, task or background job.
+
+### Start with the conversation
+
+The runtime supplies the assistant's identity and instructions, applicable
+settings and tools, the rolling summary when available, a coherent recent
+window and the current request. Preserve steering and active tool exchanges.
+The assistant model decides during its normal turn whether it needs more
+information. There is no per-turn classifier, automatic search or switch
+between work and casual chat. A bounded memory directory can help locate
+records when memory is enabled. Personal profile content stays on demand.
+
+During compaction, keep the user's stated reason for a decision, corrections,
+constraints, open questions and the stage actually reached. For example,
+confusing two dates may prompt a discussion of compression. “I might use this
+in my project” remains an idea. A later request to draft an ADR authorizes
+that document alone. Preserve uncertainty if the user never connected the two
+subjects. Neither chronological proximity nor a recap establishes intent.
+
+The shared compaction prompt currently carries forward every named reference.
+For the assistant, keep exact references needed for current decisions and
+unresolved commitments. Recover incidental examples from authorized history
+when needed. This trade-off depends on reliable source retrieval. Preserve
+worker compaction, the recent window, retry behavior and active-turn protections.
+
+### Retrieve only the missing information
+
+| Question | Evidence and boundary |
+| --- | --- |
+| What did we say? | Search the assistant's own conversation. Prefer user matches and recover nearby options, answers and corrections with speaker and time. |
+| What do I prefer? | Retrieve relevant approved profile records on demand. Keep them out of worker prompts, tools and handoffs. |
+| Where did work stop? | Use a matching dated handoff when permitted. A session directory entry provides metadata only. A worker may have saved no handoff. |
+| Has anything changed? | Delegate the missing investigation to an authorized worker through [session collaboration](assistant-reuses-session-collaboration.md). Request a concise finding with scope, date and unresolved issues. |
+| What did the assistant arrange? | Check the specific task, receipt or reminder with its owner. A due date passing proves no execution. [Worker feedback](assistant-feedback-clarification.md) alone cannot establish acceptance. |
+
+The existing prompt requires a Git lookup for project progress. Remove that
+requirement. Keep repository inspection and logs in the worker context.
+Preserve exact workspace selection and [authorization](assistant-git-worktree-authorization.md).
+A request to investigate grants no permission to implement a change. If a
+material ambiguity remains, clarify before acting.
+
+### Keep coordination bounded
+
+Current status and clock queries can include whole lists. Clipping the next
+outbound request still leaves the durable compaction estimate high. Have each
+owner return the smallest authorized answer from the outset. Reuse that
+bounded exchange on replay. Keep detailed evidence and UI lists at the source.
+
+Routine transitions stay in the task ledger. Select only relevant tasks or a
+bounded overview. Preserve requested reports, callbacks and approvals. Retain
+an unresolved user decision with its task reference when needed. Retire it
+from the recap when resolved. An older success cannot clear a newer blocker.
+An instruction to wait must remain enforceable by the task owner independently
+of how the assistant remembers it.
+
+### Ownership and scope
+
+Rust Host owns SQLite, source visibility and reference validation. The runtime
+selects context within those limits. Electron Main routes requests to existing
+owners. The renderer keeps the chronological transcript. The proposal preserves
+project permissions, worker isolation and existing task and reminder lifecycles.
+Where personal profiles are supported, approved `assistant-profile` records remain
+assistant-only for model access. The administrative UI retains management access.
+
+The first increment needs bounded coordination reads and a new assistant-scoped
+Host/runtime history contract. Reuse the existing lexical search and transcript
+window reader. Never expose global `search.sessions` or worker transcripts to the
+model. Enable selective reference retention only after original exchanges can
+be recovered within the authorized session. The current rolling summary alone
+cannot restore arbitrary earlier messages.
+
+## Alternatives
+
+- **Classifying each turn as work or chat** adds a routing step and can discard
+  the personal context that explains a later technical decision.
+- **Always loading the profile and open tasks** exposes unrelated personal
+  details and makes every request grow with the workload.
+- **Delegating every question** spends a worker turn even when a dated handoff
+  answers the question. Workers cannot reconstruct unrecorded user intent.
+- **Searching only user messages** loses the options behind “the second one”.
+- **Dropping tool messages after every turn** can lose a pending action or a
+  failure and complicate provider replay after interruption.
+
+## Consequences
+
+On-demand recall can miss a relevant fact when the model does not realize it
+is missing. A directory can reduce that risk but consumes context itself.
+Measure missed corrections, rationale recovery, unsupported progress claims,
+input size and latency. Evaluate model judgment separately from deterministic
+routing and permission checks. Worker checks incur additional latency and cost.
+
+The new reads require contract tests. They can reuse existing storage without
+a schema migration. Existing sessions retain their checkpoints. Missing sources
+remain unknown. Revocation, deletion or withdrawal invalidates affected derived
+context. Falling back to the existing checkpoint path must preserve these
+restrictions. Keep the assistant prompt, memory guidance and tool descriptions
+consistent with this decision.
+
+## Open questions
+
+If repeated compaction still loses essential context, evaluate a bounded
+`assistantContextV1` in checkpoint details with source IDs, revision,
+visibility and time interpretation. This requires atomic invalidation across
+restarts. Evaluate a topic index or semantic retrieval only against measured
+lexical misses. Persistent indexes, additional background summarization and
+wider transcript access require separate review of cost, retention and consent.

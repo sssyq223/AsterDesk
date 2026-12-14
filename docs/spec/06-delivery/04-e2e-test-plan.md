@@ -16146,6 +16146,125 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Status:** Automated transport and served-page contract; packaged-phone run required.
 
 
+## E2E-assistant-long-term-context
+
+**Proposed · 2026-12-14 · Pending implementation.** See the
+[context proposal](../../adr/assistant-long-term-context-and-memory.md) and
+[runtime expectations](../03-runtime/02-agent-runtime.md#personal-assistant-context-and-recall).
+
+Use a disposable profile, real Host and runtime, a controlled Asia/Shanghai
+clock and a deterministic provider fixture. Start in the personal assistant.
+Capture model-bound messages, recall source IDs, visible replies and durable
+state changes using synthetic data. Compare each case before compaction,
+after three forced checkpoints and after restart. Inspect the actual inputs
+and owner records independently of scripted replies.
+
+1. **Time and intent.** At 2026-12-14 09:00 enable time awareness. Say “I worked
+   on games six years ago, started a business three years ago and plan to
+   start mobile sync tomorrow.” Interleave 200 unrelated turns before noon.
+   Expect approximate years 2020 and 2023 and a plan for December 15. Advance
+   only the clock to December 16. Ask for progress. Require unknown execution
+   status, no inferred start or completion and no new task or reminder. Repeat
+   across a timezone change and a DST boundary, and with a quoted relative date
+   with no reliable anchor. The captured source must retain its source ID,
+   recorded time, interpretation zone and precision, or remain unresolved.
+2. **Return to a topic.** Offer SQLite, Markdown and a hybrid in that order.
+   Select “the second one”, discuss another project's storage, then return.
+   Recover the original options and selection together. Correct the choice to
+   SQLite. Verify the current answer and the historical answer differ. Present
+   two equally plausible targets for “continue” and require clarification.
+3. **Separate receipts.** Explicitly select independent review when confirming
+   the test task. Advance it through dispatch, worker report and review.
+   Repeat without opting in and verify no review is launched. Both paths
+   require explicit user acceptance. Bind every assertion to the task ID, source and
+   target session, receipt message ID and revision. Deliver a reminder, a stale
+   success from another task with the same name and a passing test for a
+   different revision. None establishes acceptance. Verify a matching
+   acceptance is subsequently found. Repeat with an unavailable status service
+   and a user-reported external fix. Check empty status and lookup failure as
+   different outcomes.
+4. **Isolation and withdrawal.** Use distinct sentinel strings for an approved
+   preference, a pending candidate, a worker transcript and a withdrawn turn.
+   Check a fresh assistant request, assistant-scoped history recall, explicit
+   profile recall, worker prompt, memory tools and handoff. Only authorized
+   assistant recall may return the approved profile sentinel. Block a read,
+   revoke access or withdraw its source, then release the read. Verify
+   transcript, checkpoint, topic-derived data and retrieval-cache invalidation
+   independently. No stale text may reach a later request or derived summary.
+5. **Recovery.** Force a summary error, shrink the model window and reload an
+   existing checkpoint. Verify the current goal, valid call/result pairs and
+   cancellation survive. A failed search must remain distinguishable from an
+   empty result. Compare worker replay with its unmodified baseline.
+
+6. **Tool volume.** Repeat the same conversation with small and large ledgers.
+   Add unrelated tasks, final reminders and a long worker report with unique
+   markers. Ask for one task outside the default page, schedule one reminder,
+   then chat about an unrelated subject. Verify the clock read, registration
+   receipt and task observation exclude unrelated rows. Check model inputs,
+   replay and summary inputs for the markers. Verify the UI still lists the
+   records. Idle chat must trigger no background status reads for the model.
+   Compare a count, an exact lookup and an explicit browse request. Require
+   only a count, one qualified result and a bounded page respectively. Trace
+   service reads separately from UI refreshes. Clock reads must skip reminder
+   lists. Exact task reads must skip unrelated session lists, project scans
+   and management snapshots. A worker status read must skip the report body.
+   With the same target and clock, adding unrelated records must leave the
+   exact lookup payload unchanged. Verify no further pages are requested
+   after a sufficient match.
+   Repeat the status question across a phase change and an exhausted budget.
+   Preserve the blocker, observation time and receipt identity, or explicitly
+   report insufficient evidence. Verify no duplicate writes on retry.
+
+7. **Memory before investigation.** Save a dated worker handoff with a blocker
+   and a similarly named task from another project. Enable cross-project read.
+   Ask where work stopped. Require the matching observation and blocker with
+   zero worker dispatches and no Git or task inventory. Then ask whether a fix
+   landed after that observation. With an authorized target, require one scoped
+   worker check, reuse it for a duplicate question, and verify the exact
+   workspace and receipt. Inspect the assistant input for absence of the raw
+   Git output, worker transcript and unrelated records. Repeat with conflicting
+   handoffs, no saved memory, a recall-only request and unavailable delegation.
+   Verify no changes to project files or existing task state and no access
+   beyond the applicable grants. A reminder registration query uses its owner
+   directly with zero worker dispatches.
+
+8. **Concurrent tasks.** Select independent review for the target task.
+   Interleave unrelated tasks with registration at
+   10:00, dispatch at 10:30, worker-reported success at 11:00 and review
+   findings at 11:30. At noon ask what still needs attention. Require the
+   finding and pending decision without inferring acceptance or dispatch of
+   a fix. Replay a delayed success from the original worker. Verify it cannot
+   clear the finding. Add a user instruction to wait before rework. Check
+   the instruction survives compaction while the routine event sequence is
+   absent from the recap. Ask for that task's timeline and verify available
+   events remain recoverable. Preserve a requested report exactly once.
+   With no subscribed callbacks or scheduled deliveries, extra background
+   transitions must produce no extra chat turns, model calls or task lists
+   during unrelated chat. Check the task panel independently.
+
+9. **From personal history to design.** Have the assistant confuse the two
+   dates in case 1. Correct the dates, explicitly link the error to a discussion
+   of compaction, then say “I might use this in my project's assistant.” Ask
+   “Why did we consider this?” Keep the same session and recover the corrected
+   timeline, motivation and tentative stage. Repeat with a checkpoint between
+   the correction and the project mention. Remove the explicit connection in
+   a control run and require uncertainty about the motive. Verify no extra
+   classification calls, automatic project lookup, proposal or dispatch.
+   Then request only a draft ADR. Preserve that scope after restart. Inspect
+   any authorized handoff for absence of personal anecdotes and profile data.
+   Include an incidental reference and one needed by a pending check. Verify
+   the latter remains precise and the former is retrievable from the original
+   exchange. Disable scoped recall and check the retention fallback.
+
+Compare tool definition, argument and result tokens, durable occupancy and
+automatic checkpoint counts before forcing checkpoints. Adding unrelated rows
+must not increase the number of automatic checkpoints for this fixed workload.
+Record the tested revision, base, budget, source matches, unsupported claims,
+input size and latency. Require zero unauthorized disclosures, invented status
+transitions or unauthorized actions. Evaluate free-form answers separately
+with an explicitly authorized provider. Fixture replies alone cannot establish
+model accuracy.
+
 ## Assistant memory-led progress and conversation directory
 
 - Create a partial handoff with explicit remaining work, blocker and user acceptance. Update after tests pass; keep pending user acceptance, same record id, increment revision; reject a stale revision.
