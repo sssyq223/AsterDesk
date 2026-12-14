@@ -26,6 +26,7 @@ mod repositories;
 mod schema;
 mod session_collaboration_migration;
 mod session_fast_mode_migration;
+mod team_compat;
 mod team_conversations_migration;
 mod team_roles_migration;
 pub use memory::{MemoryCandidate, MemoryRecord, MemorySearchResult};

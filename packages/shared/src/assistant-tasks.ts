@@ -16,6 +16,8 @@ export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" 
 export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
 export type AssistantTaskView = {
   id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
+  /** Missing only on previously authorized tasks, which included review. */
+  independentReview?: boolean;
   state: AssistantTaskState; phase: AssistantTaskPhase; createdAt: number; updatedAt: number;
   attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
   initialSessionId?: string | null; workSessionId?: string; receipt?: AssistantReceipt; candidates?: AssistantCandidate[];
@@ -26,7 +28,15 @@ export type AssistantTaskView = {
   events: { at: number; state: AssistantTaskState; note: string }[];
 };
 
-export type AssistantCreateInput = { requestId:string; sourceSessionId:string; projectPath?:string; title:string; objective:string; acceptance:string; reportAt?:number; sessionId?:string|null };
+export type AssistantCreateInput = { requestId:string; sourceSessionId:string; projectPath?:string; title:string; objective:string; acceptance:string; reportAt?:number; sessionId?:string|null; independentReview?:boolean };
 export type AssistantControlInput = { id:string; action:"pause"|"resume"|"complete"|"cancel"; sessionId?:string };
 export type AssistantSnapshot = {
-  reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
+  reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (Omit<AssistantCreateInput, "independentReview"> & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
+
+/** Only a successful receipt for the last authorized phase allows acceptance. */
+export function canAcceptAssistantTask(task: AssistantTaskView): boolean {
+  if (task.state !== "needs_confirmation" || !task.receipt || task.resumeState) return false;
+  return task.independentReview === false
+    ? task.phase === "work" && task.receipt.sessionId === task.workSessionId && typeof task.workSummary === "string"
+    : task.phase === "review" && task.receipt.sessionId !== task.workSessionId && typeof task.reviewSummary === "string";
+}

@@ -62,7 +62,8 @@ pub struct TeamRuntimeMember {
 pub(super) const SELECT: &str = "SELECT id,plugin_id,source_session_id,source_title,
  target_session_id,target_title,kind,content,status,notify_on_completion,turn_id,
  reply_to_message_id,result,error,created_at,updated_at,remaining_hops,permission_ceiling,(SELECT outcome_json FROM session_collaboration_outcomes WHERE message_id=session_collaboration_messages.id)
- FROM session_collaboration_messages";
+ FROM (SELECT rowid AS rowid,* FROM session_collaboration_messages
+       WHERE id NOT IN reserved_team_messages) AS session_collaboration_messages";
 
 pub(super) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -117,7 +118,7 @@ pub(super) fn existing(
 pub(super) fn title(db: &Database, id: &str) -> Result<String> {
     db.conn()
         .query_row(
-            "SELECT title FROM sessions WHERE id=?1 AND deleted_at IS NULL",
+            "SELECT title FROM available_sessions WHERE id=?1 AND deleted_at IS NULL",
             params![id],
             |row| row.get(0),
         )

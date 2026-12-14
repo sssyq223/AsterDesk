@@ -100,7 +100,7 @@ pub fn push_with_limit(
     }
     let conn = db.conn();
     let session_exists: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+        "SELECT EXISTS(SELECT 1 FROM available_sessions WHERE id = ?1)",
         params![input.session_id],
         |row| row.get(0),
     )?;
@@ -183,13 +183,15 @@ pub fn push_with_limit(
 /// entries first in click order, then the rest by `position`.
 pub fn list(db: &Database, session_id: Option<&str>) -> Result<Vec<QueuedTurn>> {
     let conn = db.conn();
+    let visible = "session_id IN (SELECT id FROM available_sessions)
+        AND (session_message_id IS NULL OR session_message_id NOT IN reserved_team_messages)";
     let entries = match session_id {
         Some(session_id) => conn
-            .prepare_cached(&format!("{SELECT} WHERE session_id = ?1 {ORDER_BY}"))?
+            .prepare_cached(&format!("{SELECT} WHERE session_id = ?1 AND {visible} {ORDER_BY}"))?
             .query_map(params![session_id], row_to_entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?,
         None => conn
-            .prepare_cached(&format!("{SELECT} ORDER BY session_id ASC, (priority IS NULL) ASC, priority ASC, position ASC"))?
+            .prepare_cached(&format!("{SELECT} WHERE {visible} ORDER BY session_id ASC, (priority IS NULL) ASC, priority ASC, position ASC"))?
             .query_map([], row_to_entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?,
     };

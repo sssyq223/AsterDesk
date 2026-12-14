@@ -34,7 +34,7 @@ test('assistant is projectless and restores the same identity without a hidden p
  assert.deepEqual(f.calls.filter(([method])=>method==='session.assistant.register').map(([,input])=>input),[{sessionId:id},{sessionId:id}]);
 });
 test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
- const f=await fixture(t);let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
+ const f=await fixture(t);f.input.independentReview=true;let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
  await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;
  f.messages.set(work.messageId,{id:work.messageId,status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'reviewing');assert.notEqual(s.tasks[0].receipt.sessionId,work.sessionId);
  const review=s.tasks[0].receipt;f.messages.set(review.messageId,{id:review.messageId,status:'completed',result:'独立核验通过'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');
@@ -183,7 +183,7 @@ test('first proposal confirmation selects reuse and proceeds to a fresh independ
  const raw={projectPath:f.dir,title:'Continue',objective:'Continue existing work',acceptance:'Review evidence',sessionId:'old'};
  await f.controller.proposeTask('assistant','once',raw);
  const {createdAt,candidates,...input}=(await f.controller.snapshot()).proposals[0];
- assert.equal(input.sessionId,'old');assert.equal(candidates.find(c=>c.sessionId==='old').reusable,true);assert.equal(f.grants.size,0);
+ input.independentReview=true;assert.equal(input.sessionId,'old');assert.equal(candidates.find(c=>c.sessionId==='old').reusable,true);assert.equal(f.grants.size,0);
  await f.controller.create(input);await f.controller.create(input);f.restart();
  await f.controller.tick();await f.controller.tick();let task=(await f.controller.snapshot()).tasks[0];
  assert.equal(task.state,'running');assert.equal(task.receipt.sessionId,'old');assert.equal(f.receipts.size,1);
@@ -268,6 +268,7 @@ test('provided invalid project paths and corrupt ledgers block scheduling withou
  invalid.push('{broken',null,{...identityLedger(),version:2},{...identityLedger(),sessions:{}},
   {...identityLedger(),registrations:{}},{...identityLedger(),reports:{}},{...identityLedger(),proposals:{}},
   identityLedger({projectPath:'some-project'}),identityLedger({sessionId:''}),identityLedger(null),
+  {...identityLedger(),registrations:[{input:{requestId:'task',sourceSessionId:'assistant',independentReview:'false'},expiresAt:190000}]},
   {...identityLedger(),registrations:[{input:{requestId:'task',sourceSessionId:'assistant'},expiresAt:'invalid'}]});
  for (const ledger of invalid) {
   const f=await fixture(t,ledger);const path=join(f.dir,'assistant','controller.json');const before=await readFile(path,'utf8');
@@ -370,4 +371,55 @@ test('open fast-paths an already loaded primary assistant without stalling behin
  assert.deepEqual(opened, { sessionId: 'assistant' });
  releaseDrain();
  await slowTick;
+});
+
+test('review belongs to user registration, never model proposals or retries',async t=>{
+ const f=await fixture(t);
+ const raw={projectPath:f.dir,title:'Inspect',objective:'Read only',acceptance:'Report'};
+ await assert.rejects(f.controller.proposeTask('assistant','choice',{...raw,independentReview:true}));
+ await f.controller.proposeTask('assistant','choice',raw);
+ const {createdAt,candidates,...input}=(await f.controller.snapshot()).proposals[0];
+ for(const independentReview of [1,'false',null]) await assert.rejects(f.controller.create({...input,independentReview}));
+ assert.equal(f.grants.size,0);
+ f.fail(true);await f.controller.create(input);f.restart();f.time(180000);f.fail(false);
+ await f.controller.tick();await f.controller.tick();
+ const task=(await f.controller.snapshot()).tasks[0];
+ assert.equal(task.independentReview,false);
+ assert.doesNotMatch(f.calls.find(([name])=>name==='dispatch')[1].content,/会自动安排/);
+ await assert.rejects(f.controller.create({...input,independentReview:true}));
+ f.messages.set(task.receipt.messageId,{id:task.receipt.messageId,status:'completed',result:'Findings'});
+ await f.controller.tick();f.restart();await f.controller.tick();await f.controller.tick();
+ assert.equal(f.receipts.size,1);
+ assert.equal((await f.controller.snapshot()).tasks[0].state,'needs_confirmation');
+ await f.controller.control({id:task.id,action:'complete'});
+ assert.equal((await f.controller.snapshot()).tasks[0].state,'completed');
+ assert.equal(JSON.parse(await readFile(join(f.dir,'assistant','tasks.json'),'utf8')).version,1);
+});
+
+test('older schedulers cannot run unreviewed work, including offline registrations', async t => {
+ const f=await fixture(t);
+ const version=async name=>JSON.parse(await readFile(join(f.dir,'assistant',name+'.json'),'utf8')).version;
+ f.fail(true);await f.controller.create(f.input);
+ assert.equal(await version('controller'),2);
+ f.restart();f.fail(false);f.time(180000);await f.controller.tick();
+ assert.equal(await version('controller'),1);
+ assert.equal(await version('tasks'),2);
+ await f.controller.tick(); // Wait for the dispatch receipt before cancelling.
+ await f.controller.control({id:f.input.requestId,action:'cancel'});await f.controller.tick();
+ assert.equal(await version('tasks'),1);
+});
+
+test('previously authorized offline registrations still include review after upgrade', async t => {
+ const f=await fixture(t);f.fail(true);await f.controller.create({...f.input,independentReview:true});
+ const path=join(f.dir,'assistant','controller.json');
+ const legacy=JSON.parse(await readFile(path,'utf8'));
+ delete legacy.registrations[0].input.independentReview;
+ await writeFile(path,JSON.stringify(legacy));f.restart();f.fail(false);f.time(180000);
+ await f.controller.tick();await f.controller.tick();
+ const task=(await f.controller.snapshot()).tasks[0];
+ assert.equal(task.independentReview,true);
+ f.messages.set(task.receipt.messageId,{id:task.receipt.messageId,status:'completed',result:'Done'});
+ await f.controller.tick();await f.controller.tick();await f.controller.tick();
+ assert.equal((await f.controller.snapshot()).tasks[0].state,'reviewing');
+ assert.equal(f.receipts.size,2);
 });

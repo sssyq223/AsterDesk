@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "team_compat_tests.rs"]
+mod team_compat_tests;
+
 #[test]
 fn project_memory_is_path_scoped_and_bounded() {
     let dir = tempfile::tempdir().unwrap();

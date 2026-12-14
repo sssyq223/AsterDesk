@@ -96,8 +96,7 @@ async fn main() -> anyhow::Result<()> {
                 tracing::warn!(%error, "could not repair missing session transcripts");
             }
         }
-        if let Ok(list) = sessions::list_sessions(&st.db) {
-            let live: std::collections::HashSet<String> = list.into_iter().map(|s| s.id).collect();
+        if let Ok(live) = st.db.live_session_ids() {
             scratch::sweep(&st.scratch_cleanup, &live);
             review::sweep(&data_dir, &live);
         }

@@ -41,6 +41,7 @@ export type OneShotCompleteStream = (
 
 export type OneShotCompleteOptions = {
   signal?: AbortSignal;
+  maxTokens?: number;
   stream?: OneShotCompleteStream;
   emptyErrorCode?: string;
   emptyErrorMessage?: string;
@@ -91,6 +92,7 @@ export async function completeOneShot(
       {
         ...(options.signal ? { signal: options.signal } : {}),
         maxRetries: 0,
+        ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
         ...(thinkingLevel !== "off" ? { reasoning: thinkingLevel } : {}),
         fetch: captureProviderResponse(undefined, (response) => {
           providerStatus = response?.status;

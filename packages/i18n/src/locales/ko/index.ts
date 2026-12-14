@@ -9,6 +9,7 @@ export const ko = {
   },
   memoryManager: en.memoryManager,
   teamConversation: en.teamConversation,
+  assistantPanel: en.assistantPanel,
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",

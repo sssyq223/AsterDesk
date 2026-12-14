@@ -54,6 +54,16 @@
 - **Milestone**: M6+
 - **Status**: Host RPC journey automated by `pnpm test:e2e:team-conversation`; Electron sidebar, pin/project controls, and work-panel rendering remain covered by their targeted component and contract tests.
 
+### E2E-assistant-composer-scope (2026-12-14)
+
+Render the production composer toolbar for the personal assistant while a
+different project is active. Require the project worktree control to stay
+hidden, and require it to remain available in an ordinary project session.
+Switch between the two session kinds and verify the control follows the active
+session without stale popover state. This presentation rule does not change
+project binding, workspace state, or permissions. Use isolated UI fixtures,
+with no live profile or model.
+
 ### E2E-manual-continuation-durable-response (2026-12-12)
 
 Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.
@@ -1478,6 +1488,23 @@ the limitation and leave the gate incomplete. When a scenario is not automated
 on the required platform, retain its status and identify validation still needed.
 
 ## 7. MVP Scenario Catalog
+
+### Assistant and team preview database round trip
+
+1. Use an isolated data directory. Create a project chat in the assistant
+   build and verify schema v28. Close the process before each switch.
+2. Open the directory with the team preview, create a team, link the chat and
+   append a message. Exercise both an upgraded file and a fresh preview file.
+3. Reopen in the assistant. Verify ordinary chat and settings access, create a
+   second chat and change an assistant setting. Team conversations and their
+   pending work stay hidden. Removing the linked project must fail atomically.
+4. Return to the preview. Verify both ordinary chats, settings, membership,
+   team entry and the original preview version. Check foreign key integrity.
+5. Cover both v29 and v30 with schema fixtures. Reject a mismatched layout
+   or unknown newer version before startup recovery can change running turns.
+6. Stop the team build after the v28 to v29 transaction commits. Reopen the
+   database with the team build and verify the upgrade resumes to v30 with the
+   existing chat intact and no unexpected team records.
 
 ### Runtime Resource Governance
 
@@ -9915,6 +9942,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | Security (imported extension dependencies) | E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency |
 | Quality (imported extension dependencies) | E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency |
 | C — Conversation & stream (Independent session communication) | E2E-SESSION-independent-top-level-communication |
+| C / F / Quality — Assistant task and report panel sections | E2E-260 |
 | D — Plugin security (Independent session communication) | E2E-SESSION-independent-top-level-communication |
 | G — Plugins (Independent session communication) | E2E-SESSION-independent-top-level-communication |
 | Quality (Independent session communication) | E2E-SESSION-independent-top-level-communication, E2E-SESSION-hover-card-model-and-links |
@@ -9953,6 +9981,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (Session list responsiveness) | E2E-SESSION-list-refresh-keeps-desktop-responsive |
 | M6+ (Independent session communication) | E2E-SESSION-independent-top-level-communication, E2E-SESSION-hover-card-model-and-links |
+| M6+ (Assistant task and report panel sections) | E2E-260 |
 | M5 (Chat file references) | E2E-CHAT-shorthand-file-ref-opens-the-matching-file, E2E-CHAT-file-ref-opens-the-surface-that-owns-it |
 | M6+ (Chat file references) | E2E-PLUGIN-file-view-collapse-persists |
 | M6+ (project folder roots) | E2E-PLUGIN-file-view-switches-folder-per-project |
@@ -16122,7 +16151,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Create a partial handoff with explicit remaining work, blocker and user acceptance. Update after tests pass; keep pending user acceptance, same record id, increment revision; reject a stale revision.
 - Ask status with only the task name in another authorized context. Require retrieval of the relevant handoff, remaining work and evidence-qualified status; an empty task registry or idle session must not imply completion.
 - Keep assistant cross-project read disabled by default. Enable it explicitly; search then read selected records, and page session metadata without reading transcripts. Deny ordinary-worker cross-scope reads and assistant cross-scope writes. Revoke and verify future reads fail.
-- Confirm no extra model invocation occurs at turn completion/disposal, and no background history scan or consolidation is scheduled.
+- With preference review disabled, confirm no extra model invocation occurs at turn completion/disposal and no history scan or consolidation runs.
 - Withdraw only the latest settled plain-text assistant round. Preserve older paginated history, invalidate model context and refill the question; reject stale ids/running work/collaboration receipts. Warn that durable effects and memories remain.
 - Check waiting and final bubble alignment, non-overlapping toolbar buttons and no duplicated contact title.
 - Fresh live-provider and packaged UI acceptance remain separate from deterministic tests; record exact executed evidence before marking them passed.
@@ -16197,13 +16226,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-controller.test.mjs` loads scratch-only pathless/project-bound ledgers, checks ordinary=false and assistant=true, unchanged bytes/file metadata, source-scoped task listing, explicit-project proposal guards, invalid provided paths and damaged ledgers. The production `resolveAgentRuntimeLaunch` is exercised with the real controller and mocked Host/provider dependencies for both identities and corruption; this is not an Electron/model send test.
 - Packaged acceptance (pending): in an isolated profile with a valid pathless assistant identity, send an ordinary chat and verify its response; reopen the assistant and verify its identity/restrictions remain intact. Repeat checks from "Message deletion and attachment editing regression" below. Do not modify production ledgers or reset user data as a workaround.
 
+### Assistant review authorization
+
+- In a chat proposal, task panel proposal and manual form, verify review is
+  initially off. Toggle it in either direction and check consent is cleared.
+  Verify a model proposal cannot set the flag and a retry cannot change it.
+- Complete a default worker delivery and reload. Expect one worker, its summary,
+  an acceptance action and no further polling. A permission wait or failure
+  has no acceptance action. Verify opt-in and pre-upgrade authorized tasks
+  still use independent review. Both flows require explicit user acceptance.
+- Interrupt registration before the grant, restart and recover the selection.
+  Check v1 schedulers reject the affected ledger until all incompatible work
+  settles. Verify cancellation and completion restore v1 readability.
+
 ### Assistant single confirmation for initial session selection
 
-- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows selection changes only, retaining exact proposal objective, acceptance, directory and schedule checks.
-- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate; independent review uses a fresh session. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
+- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows worker selection and a user-only review choice, retaining exact proposal objective, acceptance, directory and schedule checks.
+- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate; opted-in independent review uses a fresh session. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
 - Revalidate reuse at confirmation and selection. Archived, wrong-directory, assistant-owned, busy or unknown-state sessions are ineligible. Host rechecks status before a new delivery, after idempotent receipt lookup. A dispatch-time SESSION_BUSY conflict pauses immediately without transport retries or silent substitution; explicit recovery may create a fresh worker.
 - Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh review; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
-- Packaged live acceptance remains pending: confirm a read-only proposal once, observe execution in the selected workspace/session and subsequent independent review/report. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
+- Packaged live acceptance remains pending: confirm a read-only proposal once, observe a single worker in the chosen workspace followed by user acceptance. Repeat with independent review selected and verify a fresh reviewer before acceptance. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
 
 ### Message deletion and attachment editing regression (2026-10-29)
 
@@ -16253,7 +16295,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - A fixed, out-of-flow background-task launcher opens the existing task management dialog with execution/review session links. It does not register projects, move sessions, or insert variable-height task history into chat. Pending proposals retain their independent dialog and reopen action.
 - Work and review deliveries explicitly describe the current phase; workers return evidence rather than spawning reviewers or asking the source to create another proposal. Coordinator guidance treats worker messages as internal evidence, not fresh user authority, and checks durable status before acting. This guidance is not a Host-level duplicate-proposal guarantee; nested-worker restrictions remain unchanged.
 - Automated: assistant-visible-messages.test.mjs and assistant-task-dialog.test.mjs cover provenance filtering, original-input preservation, unchanged ordinary chats, transcript integration, and background launcher navigation. Existing controller/core/permission/render regressions also run. Prompt assertions verify wording only, not live-model compliance.
-- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; new task proceeds execution -> independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
+- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; only a task with review enabled proceeds to independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
 
 ### Assistant reuse of ordinary collaboration
 
@@ -16376,9 +16418,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   after two focused attempts, disclose uncertainty and recommend a safe next
   step; only meaningful scope/permission/risk/cost/preference choices go to the
   user in plain language with a concrete recommendation.
-- For a visual task, verify actual independent image inspection against the
-  agreed coverage; screenshot paths and executor self-review alone cannot pass.
-  An image-incapable reviewer must report unmet coverage, not acceptance.
+- Compare a question with sufficient current evidence, a small lookup and an
+  investigation requiring a worker. Check that the assistant qualifies partial
+  results and avoids redundant dispatch. A project's own checks do not trigger
+  extra review. Request independent review explicitly and verify its scope.
 - After an interrupted dispatch and manual worker continuation, ask for status:
   distinguish the old interrupted receipt from the later user-led report, do not
   replay execution or adopt an unrelated newest response, and reconcile remaining
@@ -16463,6 +16506,31 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued/running spin; only the matching durable collaboration message completing gets a check. Failed/cancelled/interrupted and unavailable records remain distinct and never imply success. Completion means the execution receipt, not independent acceptance of the project.
 - Reload after the worker has handled other tasks: the original message ID still resolves the original result. A wrong-session receipt is rejected. A missing worker/link opens no unrelated session and shows a recoverable error. Slow reads show unknown, not an endless claim of running.
 - An independent document request must not pull AsterDesk product-development handoffs solely because the path occurred in debugging. Use focused task memory or delegate the artifact inspection. Keep acknowledgement brief, keep the existing ellipsis waiting indicator, and still give a concise final result.
+
+
+### E2E-260: Assistant task and report panel sections
+
+- **Preconditions:** Isolated browser fixture with a personal assistant snapshot,
+  one pending proposal, one open project, and the reminder/settings surfaces.
+  IPC, task APIs, and model calls use deterministic test doubles.
+- **Steps:** Open the task panel. Move through Tasks, Reports, Reminders, and
+  Settings with pointer and Left/Right/Up/Down/Home/End keys. Expand New task,
+  enter a title, objective, and acceptance criteria, switch to Reports and back,
+  then submit after confirming authorization. Pause and resume the task and open
+  its assistant session. Repeat at a narrow viewport.
+- **Expected:** The panel uses a responsive wide layout, each section scrolls
+  independently, the active tab exposes one visible tabpanel, hidden controls
+  do not enter the keyboard focus loop, and form drafts remain unchanged while
+  switching sections. Existing proposal confirmation, task lifecycle controls,
+  reminder editing, and session navigation retain their behavior.
+- **Specs:** Assistant task core status, assistant panel component and its
+  localized labels.
+- **Acceptance:** C / F / Quality — keyboard-accessible assistant management,
+  bounded scrolling, draft retention and unchanged task lifecycle semantics.
+- **Milestone:** M6+.
+- **Status:** Automated in apps/desktop/test/assistant-panel-layout.test.mjs and
+  the isolated fixture apps/desktop/test/fixtures/assistant-panel-browser-check.cjs.
+  Packaged Electron and live-model acceptance remain pending.
 
 
 ### Combined assistant configuration save (2026-10-29 follow-up)
@@ -16881,6 +16949,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Assistant interaction and work-report delivery regression
 
+- Ask the assistant to clarify an incomplete request. Submit a choice, enter a custom answer and dismiss the card in separate runs. Verify that none of these actions approves a task.
+- Switch among Tasks, Reports, Reminders and Settings with the keyboard and pointer. Verify that drafts survive tab switches, only the current section scrolls, and creating, pausing and resuming work still require the corresponding user action.
+- Compare the assistant composer with a project session. Only the project session should show its worktree control.
+- Open Personal profile, check source details across conversations, edit and delete an entry, and switch to a worker. Verify the profile selection clears. Ask the assistant for a summary and distinguish failed retrieval from an empty profile.
 - In actual assistantCoordinator mode, inspect the exposed tools and invoke asktool with optionDetails; verify a pending request reaches the shared question card and a selected answer resolves it. Ordinary-agent tests alone do not prove assistant access. Continue to deny execution tools, filesystem tools and arbitrary plugins; selection is not purchase/payment authorization.
 - Deliver a worker result through the existing Session Orchestrator receipt callback. Only a Host-validated report turn with matching original task, reverse session relationship and plugin identity is identified as an assistant work report. Ordinary assistant dispatch acknowledgements must not be announced as completed work. A report describes a new result, not certified task acceptance.
 - Persist one notification through the existing turn notification transaction. Duplicate terminal events/replays must not create duplicates; list/read after reopening must retain report metadata and unread state. Ordinary-session and failure notifications keep their behavior.
@@ -17792,3 +17864,11 @@ and busy rejection retains the slash draft without another host request.
 6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
 
 This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.
+
+### E2E-RUNTIME-personal-profile-review
+
+- With an isolated Host database, leave the default profile toggle off and complete a personal-assistant turn. Confirm no profile text is returned and no model request occurs.
+- Enable preference review, complete two plain-text assistant turns, and advance a controlled clock by the idle interval. Verify one no-tools completion uses the exact recorded provider/model and considers both turns. Do not call a live provider in automated validation.
+- Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
+- As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
+- Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.

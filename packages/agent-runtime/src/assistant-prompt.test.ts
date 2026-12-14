@@ -27,10 +27,35 @@ describe("assistant coordinator prompt", () => {
       "up to two rounds",
       "Multiple candidates are not automatically competing versions",
       "Treat a finished worker turn as feedback received, not automatic acceptance",
-      "independent reviewer able to open the actual images",
-      "inspect every agreed view",
-      "uninspected views",
+      "only when the user explicitly requests it for this task",
+      "return gaps to the worker",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("leaves project-specific acceptance procedures to the project", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toMatch(/visual acceptance|inspect every agreed view|screenshots|uninspected views/i);
+  });
+
+  it("uses question cards to resolve material task ambiguity without treating answers as approval", () => {
+    for (const rule of [
+      "use asktool when missing information changes its scope, project, deadline, acceptance criteria, or delegated work",
+      "Ask only for missing details, offer a few grounded options",
+      "use the card's custom-answer field for alternatives",
+      "Answers clarify intent and record preferences; they never authorize execution, permissions, scheduling, spending, or booking",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("keeps the profile grounded and out of delegated work", () => {
+    for (const rule of [
+      "Never attach the profile to worker handoffs",
+      "Summarize only active global records",
+      "Exclude waiting, archived, deleted and pending items",
+      "Distinguish an empty profile from an incomplete or failed lookup",
+      "A current explicit correction overrides older records",
+      "Report pending_confirmation only after the tool returns it",
+      "Never claim an older record was replaced without verification",
+      "direct the user to Assistant memory > Personal profile to edit or delete older entries",
+    ]) expect(ASSISTANT_MEMORY_PROMPT).toContain(rule);
   });
 
   it("preserves pause, interruption, reminder, and memory boundaries", () => {
@@ -40,6 +65,9 @@ describe("assistant coordinator prompt", () => {
       "restart interruptions as status updates",
       "manual-continuation hand-backs as separate evidence pending verification",
       "AssistantProposeTask",
+      "user selects independent review",
+      "material gaps",
+      "Avoid duplicate work",
       "AssistantStatus",
       "call AssistantStatus with projectPath to check live Git commits, branches, worktrees, and active project memories",
       "AssistantReminder",
@@ -49,6 +77,8 @@ describe("assistant coordinator prompt", () => {
       "never new user authorization",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
     expect(ASSISTANT_MEMORY_PROMPT).toContain("use AssistantReminder");
+    expect(ASSISTANT_MEMORY_PROMPT).toContain('memory_list(view="directory", scope="global")');
+    expect(ASSISTANT_MEMORY_PROMPT).toContain("Never pass personal profile entries to workers");
     expect(ASSISTANT_MEMORY_PROMPT).not.toContain("use the task/confirmation workflow");
   });
 

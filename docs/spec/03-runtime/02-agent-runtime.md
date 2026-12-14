@@ -1788,11 +1788,21 @@ external byte change makes continuation fail closed while detail remains
 browseable.
 
 
+### Personal assistant profile and clarification
+
+Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
+
+When a missing decision materially affects a durable task, the coordinator should clarify it with the existing question card before proposing work. Choosing an answer grants no task, permission, scheduling or spending authority.
+
 ### Assistant reuse of existing session collaboration (2026-10-27)
 
 Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not a parallel executor or assistant-only session partition. The exact tool name is admitted by runtime, reverse-RPC and Host guards; its original schema, risk and plugin authorization remain in effect. Ordinary plugin/MCP behavior is unchanged. No wildcard plugin access, direct Bash/file execution, Plan/Goal execution, or automatic authority upgrade is introduced.
 
-Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable automatic-review/recovery/scheduled-report workflows still use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
+Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable tracking, optional review and scheduled reports use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
+
+Answer directly when relevant, current evidence suffices. Use existing lookups for small gaps and qualify the scope of observations. Delegate execution or material investigation, reusing relevant work and requesting missing evidence from the original worker. The project owns its verification procedures. Ordinary coordination requests an independent reviewer only on explicit user request for that task.
+
+In chat proposals, panel proposals and manual creation, independent review starts unchecked. Changing the worker or review choice clears consent. The model cannot set this choice in AssistantProposeTask. After successful execution, the scheduler retains the work receipt and summary for user acceptance unless review was selected. In that case a separate reviewer returns evidence before user acceptance. A permission wait, failure or interrupted delivery cannot be accepted as a successful result. The user marks completion in either flow.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
 
@@ -1828,3 +1838,16 @@ history, estimate context, log content/credentials, force GC or replay work.
 Backpressured diagnostic writes are skipped. The timer does not keep a process
 alive and stops on input closure/exit. These samples do not impose a global memory
 budget or discard resumable state to make idle workers eligible for release.
+
+
+### Personal profile preference review
+
+Personal profile extraction is an opt-in, asynchronous follow-up to the personal assistant's own completed Agent turns. It is independent of compaction and of worker/project/date memory. The setting defaults off, is stored in the existing activeMemory value in kv, and requires assistant memory to be enabled. Enabling it records a lower-bound timestamp so earlier transcript history is never scanned.
+
+After 60 seconds without a new assistant turn, Main may group up to six eligible turn IDs and ask Host to prepare an immutable input snapshot. Only explicit user text from completed, plain-text assistant turns after opt-in is eligible. Exclude steering, retries, collaboration messages, slash commands, attachments, code-like and sensitive content, and explicit requests not to remember. Never inspect worker transcripts. A new input, cancellation, assistant restart, shutdown, disabled setting, host replacement, or a stale transcript/authorization snapshot cancels or invalidates work.
+
+Main resolves the exact provider/model recorded on those turns. It makes one separate no-tools completion with thinking disabled. It does not fall back to another provider or model. The response is parsed as a bounded JSON list of at most two explicit, durable communication or working-style preferences. Every suggestion must cite an exact substring of eligible user text. Invalid, uncertain, sensitive, unsupported, or empty responses create no candidate. Errors are logged by stage only, without transcript or provider details.
+
+Suggestions are ordinary pending global memory candidates with source assistant-profile; they do not become profile records until the user reviews and accepts them. An identical suggestion is skipped even after rejection. Confirmed profile records retain this source marker. The assistant may retrieve them only through explicit memory tools when relevant. Do not inject profile contents into new session prompts or worker prompts. Host tool list, search, full-text fallback, recall, get, and directory views filter the marker for every non-assistant session; automatic memory directories always omit profile records. Administrative memory management can still show and edit them.
+
+The toggle is off by default. Model invocation may incur provider usage only after the user opts in. Transcript storage is unchanged. No profile-specific transcript copy, database table, or schema migration is introduced.

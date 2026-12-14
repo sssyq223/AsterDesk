@@ -9,6 +9,7 @@ export const es = {
   },
   memoryManager: en.memoryManager,
   teamConversation: en.teamConversation,
+  assistantPanel: en.assistantPanel,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Socio de codificación de IA local",

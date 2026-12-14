@@ -87,7 +87,7 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
       {proposals.map(p => <details key={p.requestId} className="assistant-proposal-fold">
         <summary><span>{p.title}</span><small>待确认 · 展开详情</small></summary>
         <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
-        onConfirm={sessionId => { const { createdAt, candidates, ...input } = p; void run(() => api.assistantCreate({ ...input, sessionId })); }}
+        onConfirm={(sessionId, independentReview) => { const { createdAt, candidates, ...input } = p; void run(() => api.assistantCreate({ ...input, sessionId, independentReview })); }}
         onDiscard={() => { void run(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} /></details>)}
     </ProposalDialog>}
   </>;

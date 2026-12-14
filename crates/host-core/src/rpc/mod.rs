@@ -4252,6 +4252,12 @@ async fn handle_request(
             Ok(json!({ "runs": runs }))
         }
 
+        "memory.profile.prepare" | "memory.profile.submit" => {
+            let st = state.lock().await;
+            st.db
+                .profile_digest(&params, method == "memory.profile.submit")
+                .map_err(|e| rpc_err(1003, e.to_string(), "MEMORY_MANAGEMENT_FAILED"))
+        }
         "memory.manage" => {
             let st = state.lock().await;
             st.db
@@ -4302,6 +4308,7 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let mut result = json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
                 "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active,
+                "profileDigest": settings["profileDigest"] == true,
                 "assistantEnabled": settings.get("assistantEnabled").and_then(Value::as_bool).unwrap_or(true),
                 "assistantCrossProjectRead": settings.get("assistantCrossProjectRead").and_then(Value::as_bool).unwrap_or(false),
                 "assistant": crate::assistant_identity::is_assistant(&st.db, session_id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?});
@@ -4361,7 +4368,8 @@ async fn handle_request(
                     "INVALID_PARAMS",
                 ));
             }
-            let touches_assistant = params.get("assistantEnabled").is_some()
+            let touches_assistant = params.get("profileDigest").is_some()
+                || params.get("assistantEnabled").is_some()
                 || params.get("assistantCrossProjectRead").is_some();
             if patch_enabled.is_none()
                 && patch_ids.is_none()
@@ -4493,7 +4501,21 @@ async fn handle_request(
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
             };
-            let value = json!({"enabled": enabled, "sessionIds": session_ids, "assistantEnabled": assistant_enabled, "assistantCrossProjectRead": cross_project_read});
+            let old = previous.as_ref().unwrap_or(&Value::Null);
+            let digest = match params.get("profileDigest") {
+                Some(v) => v.as_bool().ok_or_else(|| {
+                    rpc_err(-32602, "profileDigest must be boolean", "INVALID_PARAMS")
+                })?,
+                None => old["profileDigest"] == true,
+            } && assistant_enabled;
+            let mut value = json!({"enabled": enabled, "sessionIds": session_ids, "assistantEnabled": assistant_enabled, "assistantCrossProjectRead": cross_project_read});
+            if digest {
+                value["profileDigest"] = json!(true);
+                value["profileDigestSince"] = json!(old["profileDigestSince"]
+                    .as_i64()
+                    .filter(|_| old["profileDigest"] == true)
+                    .unwrap_or_else(crate::db::now_ms));
+            }
             st.db
                 .set_setting("activeMemory", &value)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;

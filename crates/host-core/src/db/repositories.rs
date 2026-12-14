@@ -196,8 +196,8 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 => {}
-            SCHEMA_VERSION => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 => {}
+            29 | SCHEMA_VERSION => super::team_compat::validate(&conn, version)?,
             other => {
                 return Err(anyhow!(
                     "database schema version {other} is newer than supported {SCHEMA_VERSION}"
@@ -292,11 +292,21 @@ impl Database {
         if team_roles_version == 29 {
             super::team_roles_migration::migrate_v29_to_v30(&conn, path)?;
         }
+        super::team_compat::install(&conn)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;
         Ok(db)
+    }
+
+    /// Orphan cleanup must retain sessions hidden from this build's UI.
+    pub(crate) fn live_session_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM sessions WHERE deleted_at IS NULL")?;
+        let ids = stmt.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
     }
 
     /// App data directory hosting the DB and the transcript file store.

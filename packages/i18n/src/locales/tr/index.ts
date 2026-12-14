@@ -9,6 +9,7 @@ export const tr = {
   },
   memoryManager: en.memoryManager,
   teamConversation: en.teamConversation,
+  assistantPanel: en.assistantPanel,
   app: {
     shellName: "AsterDesk",
     tagline: "Yerel AI kodlama ortağı",

@@ -17,7 +17,7 @@ fn creator(db: &Database, session_id: &str) -> Result<Option<Value>> {
         .query_row(
             "SELECT l.created_by_session_id,COALESCE(NULLIF(s.title,''),l.created_by_session_id),
         (s.id IS NOT NULL AND s.deleted_at IS NULL)
-        FROM session_collaboration_links l LEFT JOIN sessions s ON s.id=l.created_by_session_id
+        FROM session_collaboration_links l LEFT JOIN available_sessions s ON s.id=l.created_by_session_id
         WHERE l.session_id=?1",
             params![session_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -31,7 +31,7 @@ fn creator(db: &Database, session_id: &str) -> Result<Option<Value>> {
 fn created_sessions(db: &Database, session_id: &str) -> Result<Vec<Value>> {
     let mut statement = db.conn().prepare_cached(
         "SELECT s.id,COALESCE(NULLIF(s.title,''),s.id)
-        FROM session_collaboration_links l JOIN sessions s ON s.id=l.session_id
+        FROM session_collaboration_links l JOIN available_sessions s ON s.id=l.session_id
         WHERE l.created_by_session_id=?1 AND s.deleted_at IS NULL
         ORDER BY l.created_at DESC,l.session_id DESC LIMIT ?2",
     )?;
@@ -68,7 +68,7 @@ fn available_sessions(db: &Database, session_ids: &[String]) -> Result<HashSet<S
         .collect::<Vec<_>>()
         .join(",");
     let mut statement = db.conn().prepare_cached(&format!(
-        "SELECT id FROM sessions WHERE id IN ({placeholders}) AND deleted_at IS NULL"
+        "SELECT id FROM available_sessions WHERE id IN ({placeholders}) AND deleted_at IS NULL"
     ))?;
     let rows = statement.query_map(rusqlite::params_from_iter(distinct), |row| {
         row.get::<_, String>(0)
@@ -87,7 +87,7 @@ fn model_fields(
         Option<String>,
     ) = db.conn().query_row(
         "SELECT s.provider_id,s.model_id,p.name,m.display_name
-        FROM sessions s
+        FROM available_sessions s
         LEFT JOIN providers p ON p.id=s.provider_id
         LEFT JOIN models m ON m.provider_id=s.provider_id AND m.model_id=s.model_id
         WHERE s.id=?1",
@@ -267,7 +267,7 @@ pub(super) fn list(db: &Database) -> Result<Value> {
     let mut statement = db.conn().prepare_cached(
         "SELECT s.id,COALESCE(NULLIF(s.title,''),s.id),s.provider_id,s.model_id,
             p.name,m.display_name,s.updated_at
-        FROM sessions s
+        FROM available_sessions s
         LEFT JOIN providers p ON p.id=s.provider_id
         LEFT JOIN models m ON m.provider_id=s.provider_id AND m.model_id=s.model_id
         WHERE s.deleted_at IS NULL AND s.mode='agent'

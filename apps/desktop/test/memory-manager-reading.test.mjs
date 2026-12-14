@@ -111,7 +111,7 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     if (args.action === 'update') {
       const memory = records.find(item => item.id === args.id);
       assert.equal(args.revision, memory.revision, 'host revision contract');
-      Object.assign(memory, { title: args.title, content: args.content, kind: args.kind, pinned: args.pinned, revision: memory.revision + 1 });
+      Object.assign(memory, { title: args.title ?? memory.title, content: args.content ?? memory.content, kind: args.kind ?? memory.kind, pinned: args.pinned ?? memory.pinned, status: args.status ?? memory.status, revision: memory.revision + 1 });
       return { ...baseResult(), memory: { ...memory } };
     }
     if (args.action === 'save' || args.action === 'accept') {
@@ -130,7 +130,7 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
       const overridden = intercept?.(args, respond);
       return overridden === undefined ? respond(args) : overridden;
     },
-    async memorySettingsGet() { return { ...settingsState, sessionIds: [...settingsState.sessionIds] }; },
+    async memorySettingsGet(id) { return { ...settingsState, assistant: settingsState.assistant && id === initialProps.sessionId, sessionIds: [...settingsState.sessionIds] }; },
     async memorySettingsSet(args) {
       // The host merges a partial update and echoes the stored value back.
       calls.push({ action: 'settings', ...args });
@@ -331,6 +331,78 @@ test('creation requires a partition, saves in that partition and opens the saved
 }));
 
 const candidate = (id, overrides = {}) => ({ ...fixture(id), status: 'pending', sessionId: 'source-one', ...overrides });
+test('a memory-enabled worker has no personal profile entry', () => run({
+  sessionId: 'worker', settings: { enabled: true, sessionIds: ['worker'], assistant: false },
+}, async h => {
+  assert.equal(h.nodes().some(n => n.type === 'button' && h.text(n) === 'Personal profile'), false);
+}));
+
+test('changing the managed session discards the assistant profile and its selection', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: [fixture('personal', { scope: 'global', scopeKey: '' })],
+}, async h => {
+  await h.click('Personal profile');
+  assert.equal(h.rows().length, 1);
+  h.props.sessionId = 'worker';
+  await h.flush();
+  assert.equal(h.calls.at(-1).sourceSessionId, 'worker');
+  assert.equal(h.reading(), undefined);
+  assert.equal(h.rows().length, 0);
+  assert.ok(!h.nodes().some(n => h.text(n) === 'Personal profile'));
+}));
+
+test('profile distinguishes failed reads from an empty list and retries', () => {
+  let failed = true;
+  return run({ sessionId: 'assistant', settings: { assistant: true }, records: [],
+    intercept: args => args.status === 'active' && failed ? Promise.reject(new Error('offline')) : undefined,
+  }, async h => {
+    await h.click('Personal profile');
+    assert.ok(h.nodes().some(n => n.props.role === 'alert'));
+    assert.ok(!h.nodes().some(n => h.text(n) === 'No active long-term memories yet.'));
+    failed = false;
+    await h.click('Refresh');
+    assert.ok(h.nodes().some(n => h.text(n) === 'No active long-term memories yet.'));
+  });
+});
+
+test('assistant profile lists active global records across sources, with edit, deletion, and restore', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: [fixture('project'), ...['waiting', 'reference', 'done', 'abandoned'].map(status => fixture(status, { scope: 'global', scopeKey: '', status })),
+    fixture('deleted', { scope: 'global', deletedAt: 3 }),
+    fixture('tone', { scope: 'global', scopeKey: '', content: 'Use short replies.', kind: 'preference' })],
+  candidates: [candidate('pending', { scope: 'global', scopeKey: '' })],
+}, async h => {
+  await h.click('Personal profile');
+  assert.equal(h.rows().length, 1);
+  assert.match(h.text(h.rows()[0]), /Use short replies/);
+  assert.equal(h.reading(), 'Use short replies.');
+  assert.ok(h.nodes().some(n => n.type === 'dd' && h.text(n) === 'Source conversation'));
+  await h.click('Edit');
+  await h.change('Content', 'Use detailed replies.');
+  await h.click('Save');
+  assert.equal(h.reading(), 'Use detailed replies.');
+  await h.click('Delete');
+  await h.click('Confirm deletion');
+  assert.equal(h.calls.filter(c => c.action === 'forget').at(-1).revision, 2);
+  assert.equal(h.rows().length, 0);
+  assert.equal(h.reading(), undefined);
+  await h.click('Long-term user memory');
+  const showDeleted = h.nodes().find(n => n.type === 'label' && h.text(n) === 'Show deleted').props.children[0];
+  showDeleted.props.onChange({ target: { checked: true } });
+  await h.flush();
+  await h.click('Rule tone');
+  await h.click('Restore');
+  await h.click('Personal profile');
+  assert.equal(h.rows().length, 1);
+  assert.match(h.text(h.rows()[0]), /Use detailed replies/);
+  await h.click('Awaiting confirmation');
+  await h.click('Rule pending');
+  await h.click('Confirm and save');
+  await h.click('Personal profile');
+  assert.equal(h.rows().length, 2);
+  assert.ok(h.rows().some(row => /Rule pending/.test(h.text(row))));
+}));
+
 for (const action of ['accept', 'reject']) {
   test(`candidate deep link opens its requested record and supports ${action}`, () => run({
     candidateId: 'target', candidates: [candidate('first'), candidate('target', { content: 'Requested candidate' })],

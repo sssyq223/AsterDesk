@@ -46,6 +46,7 @@ import { readTaskProgressActivation } from "../task-progress-plugin";
 import { observeNativeNotificationResolution } from "../native-notification-resolution";
 
 export type RegisterIpcDependencies = {
+  profileDigest?: import("../services/assistant-profile-digest").AssistantProfileDigest;
   ipcMain: IpcMain;
   composerSuggestion: import("../services/composer-suggestion").ComposerSuggestionRelay;
   visibleSession: import("../services/visible-session").VisibleSession;
@@ -264,7 +265,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       [IPC.invoke.assistantReminder, (input: unknown) => assistant.reminderFromUi(input)],
       [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],
       [IPC.invoke.assistantOpen, (value: any) => assistant.open(value)],
-      [IPC.invoke.assistantRestart, (value: any) => assistant.restart(value)],
+      [IPC.invoke.assistantRestart, (value: any) => { dependencies.profileDigest?.cancel(); return assistant.restart(value); }],
       [IPC.invoke.assistantCreate, (value: any) => assistant.create(value)],
       [IPC.invoke.assistantControl, (value: any) => assistant.control(value)],
     ] as const) handleWithEvent(channel, async (event, value) => { assertMainWindowSender(event); return action(value); });
@@ -380,6 +381,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     scheduledRunsBySession,
   });
   registerWorkspaceIpc({
+    cancelProfileDigest: dependencies.profileDigest?.cancel,
     registrar,
     getHost,
     getSidecar,
@@ -419,6 +421,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
   });
   registerAgentIpc({
+    profileDigest: dependencies.profileDigest,
     registrar,
     getHost,
     getSidecar,
