@@ -73,6 +73,9 @@
 
 - Show full, wrapping Tab predictions in the composer without a visible keyboard
   hint. Long predictions use the normal composer height limit and scrolling.
+- Move Voice chat from the composer to the conversation top bar. Manage the
+  bundled plugin per project and turn on calls in Settings → AI. Opening the
+  waveform shows call controls without requesting microphone access.
 
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
@@ -142,6 +145,10 @@
 - Keep mobile Settings controls scrollable when browser chrome reduces height.
 - Show the first mobile message while its conversation is being created and
   reduce transcript rendering work before sending messages.
+
+- Move Voice chat from the composer to the conversation top bar. Manage the
+  bundled plugin per project and turn on calls in Settings → AI. Opening the
+  waveform shows call controls without requesting microphone access.
 
 ## 0.18.0 — 2026-12-07
 

@@ -24,6 +24,25 @@ persist transcripts. Transcripts stay in a bounded renderer memory buffer for
 the current call. Provider delegation/function-call requests have no execution
 bridge and are rejected or cause a protocol error.
 
+## Bundled plugin and entry point
+
+The desktop ships `pi.live-voice` in `apps/desktop/resources/plugins`.
+The registry entry is enabled by default to preserve existing preferences.
+It controls availability and project scope without plugin permissions. The
+desktop retains the call UI, media and credentials. No separate installation
+or SDK access to these resources is required.
+
+Settings → AI shows Voice chat when the bundled built-in plugin is ready
+and active for the current project. Enabling voice chat there adds a waveform
+to the conversation top bar. Opening it shows the selected provider without
+requesting microphone access. Start voice chat requires a selectable binding
+and an explicit click. Calls start muted. Collapsing the panel keeps the call
+active, and controls remain reachable in settings and maximized work panels.
+
+Disabling the plugin or leaving its activation scope hides the controls,
+ends any call and releases media. Main rejects new calls while unavailable.
+Reactivation preserves settings and never dials automatically.
+
 ## Ownership and security
 
 Electron Main owns the one-call slot, selected account, credential resolution,
@@ -84,7 +103,7 @@ stops all local tracks, playback and ports before releasing the lease.
 
 ## Settings and compatibility
 
-The Voice settings page lets the user bind an existing compatible Provider,
+Settings → AI lets the user bind an existing compatible Provider,
 choose the next-call binding, and set model, voice and Realtime profile. A
 currently active binding cannot be rewritten while its call is running. Turning
 Live Voice off ends the call. Provider credentials stay in the existing

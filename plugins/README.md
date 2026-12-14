@@ -22,8 +22,9 @@ plugin ID. Never rename an ID merely to move its source or runtime directory.
 | `computer-use/` | `cn.star.computer-use` | Existing CUA; retain until explicitly retired |
 | `slipwing-native/` | `cn.star.slipwing-native` | Thin bridge to separately installed, unmodified Slipwing |
 
-Bundled browser, file manager, task progress and Wallpaper Engine are managed by
-the application release; do not relocate their installed resources here.
+The application ships bundled plugins such as the browser, file manager, task
+progress, voice chat and Wallpaper Engine from `apps/desktop/resources/plugins/`.
+Keep their source there and update them with the desktop release.
 
 ## Release and relink
 

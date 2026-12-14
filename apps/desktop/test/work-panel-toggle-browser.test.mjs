@@ -33,7 +33,9 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -253,7 +255,7 @@ const toggleNow = () => document.querySelector('.app-work-panel-toggle');
 const longTitle = 'Workspace layout review and conversation title wrapping across narrow chat panes';
 const checkTitle = () => {
   const title = document.querySelector('.ct-title');
-  const action = document.querySelector('.sideask-panel-toggle') ?? toggleNow();
+  const action = document.querySelector('.live-voice-control button') ?? document.querySelector('.sideask-panel-toggle') ?? toggleNow();
   const gap = rect(action).left - rect(title).right;
   check(near(gap, 12, 1), 'the title ends just before the first visible action, gap: ' + gap);
   const lead = document.querySelector('.ct-lead[aria-hidden="false"]');
@@ -703,6 +705,51 @@ const keyboardOpenChecks = async () => {
   return true;
 };
 
+const voiceChecks = async () => {
+  const original = useAppStore.getState();
+  const plugin = { id: 'pi.live-voice', enabled: true, source: 'builtin', bundled: true, status: 'ready' };
+  const launcher = () => document.querySelector('.conversation-topbar .live-voice-control button');
+  const panel = () => document.querySelector('[role="dialog"][aria-label="Voice chat"]');
+  const status = { enabled: true, bindings: [{ bindingId: 'other', selectable: true }], selectedBindingId: 'chosen' };
+  const events = [];
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+    getUserMedia: async () => { throw new DOMException('Fixture permission denied', 'NotAllowedError'); },
+  } });
+  window.piDesktop.on = () => () => {};
+  window.piDesktop.invoke = async (channel) => {
+    events.push(channel);
+    if (channel.endsWith('/status')) return { ok: true, data: structuredClone(status) };
+    return { ok: false, error: { code: 'LIVE_MICROPHONE_DENIED' } };
+  };
+  const update = (patch) => flushSync(() => useAppStore.setState(patch));
+  update({ plugins: [plugin] });
+  check(!launcher(), 'voice chat stays hidden until opted in');
+  update({ settings: { ...original.settings, liveVoice: { enabled: true } } });
+  const button = await waitFor(launcher, 'the waveform appears in the top bar');
+  checkTitle();
+  const next = document.querySelector('.sideask-panel-toggle') ?? toggleNow();
+  check(near(rect(button).right, rect(next).left, 1), 'voice chat clears the other toolbar controls');
+  check(button.getAttribute('aria-label') === 'Voice chat' && button.querySelector('svg'), 'the voice entry has a visible icon and accessible name: ' + button.getAttribute('aria-label'));
+  button.click();
+  await waitFor(() => panel()?.textContent.includes('Choose a voice provider'), 'prompt for the unavailable selected provider');
+  const start = () => [...panel().querySelectorAll('button')].find(b => b.textContent === 'Start voice chat');
+  check(start().disabled, 'another available account cannot authorize the selected one');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await waitFor(() => !panel() && document.activeElement === button, 'Escape restores focus to the waveform');
+  status.bindings.push({ bindingId: 'chosen', adapterId: 'codex-live', selectable: true, providerLabel: 'Test voice' });
+  button.click();
+  await waitFor(() => panel()?.textContent.includes('Test voice') && !start().disabled, 'reopening refreshes the selected account');
+  check(events.every(name => name.endsWith('/status')), 'opening controls never prepares a call');
+  check(rect(panel()).left >= 0 && rect(panel()).right <= innerWidth, 'the call panel stays on screen');
+  start().click();
+  await waitFor(() => events.some(name => name.endsWith('/prepare')), 'the explicit start reaches the host');
+  await waitFor(() => panel()?.querySelector('[role="alert"]') && start() && !start().disabled, 'a rejected call reports a recoverable error and allows retry');
+  check(events.filter(name => name.endsWith('/prepare')).length === 1, 'an explicit start prepares one call');
+  update({ plugins: [{ ...plugin, enabled: false }] });
+  check(!launcher() && !panel(), 'disabling the plugin removes both launcher and panel');
+  update({ plugins: original.plugins, settings: original.settings });
+};
+
 const widthSweepChecks = async ({ expectPane }) => {
   await waitFor(() => dockNow() && rect(paneNow()).width > 0, 'the dock is open for the width sweep');
   await waitFor(() => !document.querySelector('.app-shell')?.getAnimations({ subtree: true })
@@ -731,10 +778,12 @@ const widthSweepChecks = async ({ expectPane }) => {
   if (band) check(toggleBox.right <= rect(band).left + 0.5, 'the toggle clears the window control band at a ' + expectPane + 'px pane');
   const sideAsk = document.querySelector('.sideask-panel-toggle');
   check(rect(sideAsk).right <= toggleBox.left + 1, 'SideAsk never overlaps the toggle at a ' + expectPane + 'px pane');
+  await voiceChecks();
   const title = checkTitle();
   if (expectPane === 450) check(title.scrollWidth > title.clientWidth, 'the narrow pane exercises real title overflow');
   flushSync(() => useAppStore.setState({ sessions: [{ id: 'fixture-session', title: longTitle }] }));
   check(!document.querySelector('.sideask-panel-toggle'), 'a conversation without side questions only shows the work-panel toggle');
+  await voiceChecks();
   checkTitle();
   const sample = {
     state: 'width', paneWidth: paneBox.width, dockWidth: dockBox.width,
@@ -812,16 +861,26 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
     child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
       '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
     browserClosed = new Promise((done) => child.once('close', done));
-    const endpoint = await new Promise((done, fail) => {
-      let stderr = '';
-      child.stderr.on('data', (data) => {
-        stderr += data;
-        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-        if (match) done(match[1]);
-      });
-      child.once('error', fail);
-      child.once('exit', (code) => fail(new Error('Browser exited ' + code + ': ' + stderr)));
-    });
+    // Edge can hand off to a new process on Windows. The isolated profile
+    // identifies the browser even when the original launcher exits cleanly.
+    let launchError;
+    child.once('error', error => { launchError = error; });
+    child.stderr.resume();
+    const deadline = Date.now() + 15000;
+    let endpoint;
+    while (!endpoint && Date.now() < deadline) {
+      if (launchError) throw launchError;
+      if (child.exitCode) throw new Error('Browser exited ' + child.exitCode);
+      try {
+        const address = await readFile(join(dir, 'profile', 'DevToolsActivePort'), 'utf8');
+        const [port, path] = address.trim().split(/\r?\n/);
+        if (port && path) endpoint = 'ws://127.0.0.1:' + port + path;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      if (!endpoint) await delay(50);
+    }
+    assert.ok(endpoint, 'the isolated browser published its debugging port');
     socket = new WebSocket(endpoint);
     await new Promise((done, fail) => { socket.once('open', done); socket.once('error', fail); });
     let id = 0;
@@ -1053,7 +1112,12 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
     console.log(`Window control actions: ${JSON.stringify(summary.windowControl)}`);
   } finally {
     if (consoleEntries.length) console.log(`Page console (bounded): ${JSON.stringify(consoleEntries, null, 2)}`);
+    if (child?.exitCode === 0 && socket?.readyState === WebSocket.OPEN) {
+      const closed = new Promise(resolve => socket.once('close', resolve));
+      socket.send(JSON.stringify({ id: 0, method: 'Browser.close' }));
+      await Promise.race([closed, delay(5000, undefined, { ref: false })]);
+    }
     await closeFixtureBrowser(child, socket, browserClosed);
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 });

@@ -71,6 +71,7 @@ import {
   SettingsRow,
 } from "./primitives";
 import { PromptEnhancementCard } from "./prompt-enhancement-card";
+import { useVoicePlugin } from "../voice/live/useVoicePlugin";
 import { LiveVoiceSettings } from "./voice/LiveVoiceSettings";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -95,6 +96,7 @@ export function SettingsPage() {
   const setSettingsAnchor = useAppStore((s) => s.setSettingsAnchor);
   const setPage = useAppStore((s) => s.setPage);
   const settings = useAppStore((s) => s.settings);
+  const voicePlugin = useVoicePlugin();
   const version = useAppStore((s) => s.version);
   const refreshProviders = useAppStore((s) => s.refreshProviders);
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
@@ -540,7 +542,7 @@ export function SettingsPage() {
                 settings={settings}
                 saveSettings={saveSettings}
               />
-              <LiveVoiceSettings t={t} settings={settings} saveSettings={saveSettings} />
+              {voicePlugin && <LiveVoiceSettings t={t} settings={settings} saveSettings={saveSettings} />}
             </div>
           )}
 

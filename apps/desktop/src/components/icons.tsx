@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   AtSign,
+  AudioLines,
   Bell,
   Lightbulb,
   BookOpen,
@@ -55,6 +56,8 @@ import {
   ListChecks,
   LogOut,
   Mic,
+  MicOff,
+  PhoneOff,
   Minus,
   MessageSquare,
   MessageCircle,
@@ -336,6 +339,9 @@ export const IconVideo = icon(Video);
 export const IconReview = icon(RefreshCw);
 export const IconKeyboard = icon(Keyboard);
 export const IconMic = icon(Mic);
+export const IconMicOff = icon(MicOff);
+export const IconVoiceChat = icon(AudioLines);
+export const IconEndCall = icon(PhoneOff);
 export const IconPlug = icon(Plug);
 export const IconSlash = icon(Slash);
 export const IconUser = icon(UserRound);

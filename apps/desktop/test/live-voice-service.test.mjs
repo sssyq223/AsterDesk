@@ -44,6 +44,7 @@ function dependencies(overrides = {}) {
     supportedThinkingLevels: [],
   };
   const deps = {
+    getWorkspacePath: () => state.workspacePath,
     loadSettings: async () => state.settings,
     authResolver: {
       provider: async (providerId) => providerId === provider.id ? { provider } : null,
@@ -76,6 +77,7 @@ test("Live call follows prepare, connect, mute, in-memory transcript, reject-onl
   const { LiveCallService } = await loadModules(t);
   const { deps, state } = dependencies();
   const service = new LiveCallService(deps);
+  await service.setVoicePlugin(voicePlugin);
   const status = await service.status();
   assert.equal(status.enabled, true);
   assert.equal(status.bindings[0].selectable, true);
@@ -156,6 +158,7 @@ test("PCM Live service waits for the port lease, gates capture, and forwards out
     };
   };
   const service = new LiveCallService(deps);
+  await service.setVoicePlugin(voicePlugin);
   const status = await service.status();
   assert.equal(status.bindings[0].selectable, true);
   const pcmRequestId = "bd56d49e-aef0-47e1-a2df-630003fa0f35";
@@ -194,6 +197,7 @@ test("an active binding cannot be rewritten by settings save, while unrelated se
   const { LiveCallService } = await loadModules(t);
   const { deps } = dependencies();
   const service = new LiveCallService(deps);
+  await service.setVoicePlugin(voicePlugin);
   const status = await service.status();
   const prepared = await service.prepare(owner, { requestId, bindingId: binding.id, expectedSettingsRevision: status.settingsRevision, initialMuted: true });
   let ended = false;
@@ -217,6 +221,7 @@ test("cancel by requestId tombstones an in-flight prepare before it can acquire 
   const { LiveCallService } = await loadModules(t);
   const { deps, state } = dependencies();
   const service = new LiveCallService(deps);
+  await service.setVoicePlugin(voicePlugin);
   const status = await service.status();
   let resolveSettings;
   deps.loadSettings = () => new Promise((resolve) => { resolveSettings = resolve; });
@@ -245,4 +250,38 @@ test("the microphone lease prevents Live and Dictation from owning capture toget
   assert.equal(leases.isHeld(), true);
   releaseLive();
   assert.equal(leases.isHeld(), false);
+});
+
+const voicePlugin = { id: "pi.live-voice", bundled: true, source: "builtin", enabled: true, status: "ready" };
+
+test("only the enabled bundled voice plugin can reserve capture, and revocation releases the current call", async (t) => {
+  const { LiveCallService } = await loadModules(t);
+  const { deps, state } = dependencies();
+  const service = new LiveCallService(deps);
+  const request = { requestId, bindingId: binding.id, expectedSettingsRevision: 1, initialMuted: true };
+  for (const plugin of [undefined, { ...voicePlugin, source: "dev" }, { ...voicePlugin, bundled: false },
+    { ...voicePlugin, enabled: false }, { ...voicePlugin, status: "load_error" }, { ...voicePlugin, id: "other" }]) {
+    await service.setVoicePlugin(plugin);
+    assert.equal((await service.status()).enabled, false);
+    await assert.rejects(service.prepare(owner, request), { errorCode: "LIVE_DISABLED" });
+    assert.equal(service.hasMicrophoneReservation(owner), false);
+  }
+  assert.equal(state.events.length, 0);
+  const scoped = { ...voicePlugin, scope: { mode: "projects", projects: ["D:/work"] } };
+  await service.setVoicePlugin(scoped);
+  await assert.rejects(service.prepare(owner, request), { errorCode: "LIVE_DISABLED" });
+  state.workspacePath = "D:/work/project";
+  assert.equal((await service.status()).enabled, true);
+  const prepared = await service.prepare(owner, request);
+  await service.connect(owner, { callId: prepared.callId, offerSdp: "v=0\r\n" });
+  state.workspacePath = "D:/another";
+  const ending = service.workspaceChanged();
+  const disabling = service.setVoicePlugin(undefined);
+  assert.equal(state.controls.at(-1).kind, "release-media");
+  service.reportMedia(owner, { callId: prepared.callId, kind: "released" });
+  await Promise.all([ending, disabling]);
+  assert.equal(state.controls.filter((item) => item.kind === "release-media").length, 1);
+  assert.equal(state.events.at(-1).phase, "ended");
+  assert.deepEqual(state.releasedMic, [prepared.callId]);
+  assert.equal(state.settings.liveVoice.enabled, true);
 });

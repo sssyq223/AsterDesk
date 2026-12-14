@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-test("Live Voice remains reachable while disabled and exposes toggle state accessibly", async (t) => {
+test("the waveform opens a voice chat dialog without starting a call", async (t) => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -35,8 +35,9 @@ test("Live Voice remains reachable while disabled and exposes toggle state acces
   const { LiveVoiceControls } = await server.ssrLoadModule("/src/features/voice/live/LiveVoiceControls.tsx");
   const html = renderToStaticMarkup(React.createElement(LiveVoiceControls, { t: (key) => key }));
 
-  assert.match(html, /aria-label="liveVoice\.start"/);
-  assert.match(html, /aria-pressed="false"/);
+  assert.match(html, /aria-label="liveVoice\.title"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.equal(renderToStaticMarkup(React.createElement(LiveVoiceControls, { t: (key) => key, activeOnly: true })), "");
   assert.match(html, /aria-haspopup="dialog"/);
   assert.doesNotMatch(html, /<button[^>]*disabled(?:="")?/);
 });

@@ -28,7 +28,6 @@ import {
   PERMISSION_MODE_I18N_KEYS,
 } from "./model";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
-import { LiveVoiceControls } from "../../voice/live/LiveVoiceControls";
 
 type ModelMenuController = ReturnType<typeof useComposerModelMenu>;
 type ContextUsage = Parameters<typeof ContextUsageInspector>[0];
@@ -233,7 +232,6 @@ export function ComposerToolbar({
       </div>
 
       <div className="composer-right">
-        <LiveVoiceControls t={t} />
         {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
         {!assistantSimple ? <ComposerModelPicker
           t={t}

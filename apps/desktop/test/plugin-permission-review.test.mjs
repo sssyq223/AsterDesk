@@ -40,6 +40,7 @@ const { code: ipcCode } = await transformWithEsbuild(pluginIpcSrc, "plugin-ipc.t
 const dependencies = {
   electron: { dialog: {} },
   "@asterdesk/shared": shared,
+  "../../shared/live-voice-plugin": await import("../electron/shared/live-voice-plugin.ts"),
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
   "../plugin-runtime": runtimeModule,

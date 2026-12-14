@@ -4,6 +4,7 @@ import { useAppStore } from "../stores/app-store";
 import {
   IconSidebar,
 } from "./icons";
+import { VoiceChatLauncher } from "../features/voice/live/LiveVoiceControls";
 import { TooltipButton } from "./ui";
 
 function projectName(path?: string | null, name?: string | null) {
@@ -77,6 +78,7 @@ export function ConversationTopbar({
             <span className="ct-title">{taskTitle}</span>
           </div>
         ) : null}
+        <VoiceChatLauncher t={t} />
       </div>
     </div>
   );

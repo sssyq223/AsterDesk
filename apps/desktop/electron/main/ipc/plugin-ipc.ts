@@ -1,5 +1,7 @@
 import { dialog } from "electron";
-import { IPC, TASK_PROGRESS_PLUGIN_ID, type ActivationScope } from "@asterdesk/shared";
+import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
+import type { LiveCallService } from "../live-voice/call-service";
+import { IPC, TASK_PROGRESS_PLUGIN_ID, type ActivationScope, type PluginSummary } from "@asterdesk/shared";
 import { isTemplateName, scaffold } from "@asterdesk/plugin-devkit";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { BrowserHost } from "../browser-host";
@@ -25,6 +27,7 @@ export type PluginIpcDependencies = {
   rememberPluginScopes: (list: any[]) => void;
   sendToRenderer: (channel: string, payload?: unknown) => void;
   logger: Pick<Logger, "app">;
+  liveVoice: Pick<LiveCallService, "setVoicePlugin">;
   refreshTaskProgress?: () => Promise<void>;
 };
 
@@ -40,9 +43,17 @@ export function registerPluginIpc({
   rememberPluginScopes,
   sendToRenderer,
   logger,
+  liveVoice,
   refreshTaskProgress,
 }: PluginIpcDependencies): void {
   let host: HostProcess | null = null;
+  // A list requested before a mutation must never restore revoked microphone access.
+  let voiceRevision = 0;
+  const updateVoice = async (id: string, row?: PluginSummary) => {
+    if (id !== LIVE_VOICE_PLUGIN_ID) return;
+    voiceRevision++;
+    await liveVoice.setVoicePlugin(row);
+  };
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, async (...args) => {
       host = getHost();
@@ -119,7 +130,12 @@ export function registerPluginIpc({
   };
   handle(IPC.invoke.pluginList, async () => {
     if (!host) throw new Error("host unavailable");
-    const result = await host.call<{ plugins: any[] }>("plugins.list");
+    const listingHost = host;
+    const revision = ++voiceRevision;
+    const result = await listingHost.call<{ plugins: PluginSummary[] }>("plugins.list");
+    if (revision === voiceRevision && listingHost === getHost()) {
+      await liveVoice.setVoicePlugin(result.plugins.find((row) => row.id === LIVE_VOICE_PLUGIN_ID));
+    }
     rememberPluginScopes(result.plugins ?? []);
     const pluginsWithSettings = await Promise.all(
       (result.plugins ?? []).map(async (plugin) => {
@@ -331,7 +347,8 @@ export function registerPluginIpc({
 
   handle(IPC.invoke.pluginEnable, async (id: string) => {
     if (!host) throw new Error("host unavailable");
-    const res = await host.call<{ plugin: any }>("plugins.enable", { id });
+    const res = await host.call<{ plugin?: PluginSummary }>("plugins.enable", { id });
+    await updateVoice(id, res.plugin);
     if (res.plugin?.path) {
       await plugins.loadFromPath(res.plugin.path, res.plugin.permissions ?? [], {
         development: res.plugin.source === "dev",
@@ -352,6 +369,7 @@ export function registerPluginIpc({
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin disabled", { pluginId: id });
     const res = await host.call("plugins.disable", { id });
+    await updateVoice(id);
     if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "disable", pluginId: id });
     return res;
@@ -363,6 +381,7 @@ export function registerPluginIpc({
     await plugins.unload(id);
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
     const res = await host.call("plugins.uninstall", { id });
+    await updateVoice(id);
     if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });
     return res;
@@ -380,7 +399,7 @@ export function registerPluginIpc({
     IPC.invoke.pluginSetScope,
     async (payload: { id: string; scope: ActivationScope }) => {
       if (!host) throw new Error("host unavailable");
-      const res = await host.call<{ plugin?: { id?: string; scope?: ActivationScope } }>(
+      const res = await host.call<{ plugin?: PluginSummary }>(
         "plugins.setScope",
         { id: payload.id, scope: payload.scope },
       );
@@ -392,6 +411,7 @@ export function registerPluginIpc({
         pluginId: payload.id,
         data: { mode: payload.scope?.mode, projects: payload.scope?.projects?.length ?? 0 },
       });
+      await updateVoice(payload.id, res.plugin);
       if (payload.id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scope", pluginId: payload.id });
       return res;

@@ -17,6 +17,7 @@ type BackgroundLease = { webContents: WebContents; previous: boolean; count: num
 
 export function createLiveCallService(input: {
   getHost: () => HostProcess | null;
+  getWorkspacePath: () => string | null;
   getMainWindow: () => BrowserWindow | null;
   vendorOAuth: Pick<VendorOAuth, "resolveAuth">;
   microphoneLeases: MicrophoneLeaseRegistry;
@@ -32,6 +33,7 @@ export function createLiveCallService(input: {
   });
 
   return new LiveCallService({
+    getWorkspacePath: input.getWorkspacePath,
     loadSettings: async () => {
       const host = input.getHost();
       if (!host) throw Object.assign(new Error("host unavailable"), { errorCode: "LIVE_PROVIDER_NOT_FOUND" });

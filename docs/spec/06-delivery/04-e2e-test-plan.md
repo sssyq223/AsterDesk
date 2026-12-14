@@ -18122,12 +18122,13 @@ and busy rejection retains the slash draft without another host request.
 
 **Purpose:** Verify the user-visible Live Voice path and its separation from Agent execution.
 
-1. Open Voice settings, enable Live Voice, bind a compatible Codex Live, Gemini Live, or OpenAI Realtime provider, and select the binding.
-2. From the composer, start a call and grant microphone access when prompted. Confirm the call reaches the connected state and the selected provider is shown.
-3. Speak and verify the provider response is audible and any available transcript appears only in the call panel.
-4. Mute, verify capture stops while provider playback remains available, then unmute and end the call.
-5. Confirm the call ends, the microphone is released, the transcript is cleared for the next call, and no Agent turn, tool call, or workspace operation was created.
-6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
+1. Check that Voice chat is bundled and enabled in Plugins. With fresh settings the waveform is absent. In Settings → AI, enable Voice chat and select a compatible Codex Live, Gemini Live or OpenAI Realtime provider.
+2. Open the waveform in the conversation top bar. Confirm the composer has no call button and opening the panel requests no microphone access. Start stays unavailable if the selected binding is unavailable.
+3. Choose Start voice chat and grant microphone access when prompted. Confirm the selected provider is shown and the connected call starts muted. Unmute, speak and verify audible replies and any available transcript in the call panel.
+4. Collapse and reopen the panel without ending the call. Verify mute stops input while playback continues. Check that call controls remain available in Settings and with the work panel maximized.
+5. Hang up and verify microphone release, a clear transcript on the next call and no Agent turn, tool call or workspace operation.
+6. Repeat teardown by disabling voice chat, changing the bound provider, disabling the plugin or switching to a project outside its scope. Check that calls end and media is released.
+7. With the plugin inactive, confirm both the waveform and voice settings are hidden. Reactivate it and verify the previous selection returns without automatically starting a call.
 
 This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.
 

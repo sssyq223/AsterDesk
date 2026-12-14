@@ -339,7 +339,7 @@ does not trigger automatic provider or billing fallback.
 
 | code | retriable | meaning |
 |---|---|---|
-| `LIVE_DISABLED` | no | Live Voice is disabled in settings |
+| `LIVE_DISABLED` | no | Voice chat is disabled in settings or its bundled plugin is unavailable in this project |
 | `LIVE_NOT_CONFIGURED` | no | no valid Live Voice binding is selected |
 | `LIVE_PROVIDER_NOT_FOUND` | no | the selected Provider is missing, disabled, or changed while resolving credentials |
 | `LIVE_AUTH_KIND_UNSUPPORTED` | no | the selected Provider credential type is incompatible with the adapter |
