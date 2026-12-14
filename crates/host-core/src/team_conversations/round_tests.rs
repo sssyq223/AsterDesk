@@ -131,6 +131,39 @@ fn a_new_user_question_renews_the_dispatch_budget_after_48_requests() {
 }
 
 #[test]
+fn feedback_wait_is_scoped_to_the_running_leader_turn() {
+    let (_dir, db, team, turn) = setup();
+    assert!(!awaiting_feedback(&db, &team).unwrap());
+    let member = invite(&db, &team, &turn, "Reviewer");
+    assert!(awaiting_feedback(&db, &team).unwrap());
+    let member_turn = claim(&db, &member.dispatch);
+    assert!(awaiting_feedback(&db, &team).unwrap());
+    assert!(!awaiting_feedback(&db, &member.dispatch.target_session_id).unwrap());
+    finish(&db, &turn);
+    let next = sessions::begin_turn(&db, &team, None, None).unwrap();
+    assert!(!awaiting_feedback(&db, &team).unwrap());
+    finish(&db, &member_turn);
+    let (_, request) = send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &next,
+        &member.member.id,
+        "Review again",
+        "follow-up",
+    )
+    .unwrap();
+    assert!(awaiting_feedback(&db, &team).unwrap());
+    collaboration::handle(
+        &db,
+        "session.collaboration.cancel",
+        &json!({"sessionId": request.target_session_id, "messageId": request.id}),
+    )
+    .unwrap();
+    assert!(!awaiting_feedback(&db, &team).unwrap());
+}
+
+#[test]
 fn leader_waits_for_nested_work_and_can_summarize_after_failure() {
     let (_dir, db, team, turn) = setup();
     let member = invite(&db, &team, &turn, "Researcher");
@@ -142,6 +175,7 @@ fn leader_waits_for_nested_work_and_can_summarize_after_failure() {
         "Reviewer",
     );
     finish(&db, &member_turn);
+    assert!(awaiting_feedback(&db, &team).unwrap());
     assert!(publish_summary(&db, &team, &team, &turn, "Too early", None).is_err());
     finish(&db, &turn);
     assert_eq!(pending(&db, &team), 0);

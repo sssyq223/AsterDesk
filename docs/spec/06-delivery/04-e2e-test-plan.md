@@ -18,6 +18,10 @@
   two members and the Leader. Retry with the same key. Open a delivery and
   verify its reply across pages. Repeat with @all and failed deliveries.
   Verify a disallowed recipient rolls back the entire send.
+  In a temporary project with authorized implementation, read a draft and
+  try native edits immediately after inviting two reviewers, after one reply,
+  then after both replies. Also invite a reviewer during pending write approval.
+  Approve the original write once and inspect the project on disk.
 - **Expected**: missing, disabled, failed or out-of-scope orchestration keeps
   the draft and shows recovery guidance for sends, follow-ups and mentions.
   With the plugin active, the team appears in the existing conversation organization and
@@ -40,6 +44,9 @@
   current roster, and discussion. A dispatched member receives only the
   Host-recorded team role, roster, and bounded discussion. Ordinary sessions
   and directly started member turns receive no team role context.
+  Reads remain available. Native Write and Edit return TEAM_FEEDBACK_PENDING
+  before review completes, including when an invitation races approval. The
+  target file stays absent until a permitted retry after the final reply.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f.4,
   `03-runtime/04-data-storage.md` §4.6d, `04-ux/01-ui-ia.md`,
   `04-ux/09-interaction-patterns.md`, ADR 0306.

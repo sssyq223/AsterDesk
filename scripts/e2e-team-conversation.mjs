@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,9 @@ import { Host, resolveHostBinary } from "./e2e/host.mjs";
 
 const dataDir = mkdtempSync(join(tmpdir(), "asterdesk-e2e-team-"));
 const host = new Host(resolveHostBinary(), dataDir);
-const projectPath = process.cwd();
+const projectPath = join(dataDir, "project");
+mkdirSync(projectPath);
+writeFileSync(join(projectPath, "review.txt"), "Initial draft");
 const pluginId = "pi.session-orchestrator";
 
 function uiMessage(role, content) {
@@ -37,6 +39,37 @@ async function completeDelivery(dispatch, response) {
   await host.call("session.collaboration.settle", { turnId: turn.turnId });
 }
 
+async function approvalRace() {
+  const { team } = await host.call("team.create", { title: "Concurrent review", projectPath });
+  await host.call("session.configure", { id: team.id, mode: "agent", permissionMode: "ask" });
+  const { turnId } = await host.call("session.beginTurn", { sessionId: team.id });
+  const toolCallId = randomUUID();
+  const approval = host.call("tools.execute", {
+    sessionId: team.id, turnId, toolCallId, mode: "agent", toolName: "Write",
+    args: { path: "race.txt", content: "Unreviewed" },
+  });
+  try {
+    const deadline = Date.now() + 10_000;
+    let request;
+    while (!request && Date.now() < deadline) {
+      request = host.matchingNotifications("permissions.request", n => n.params.toolCallId === toolCallId)[0];
+      if (!request) await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(request, "Write should wait for user approval");
+    const { dispatch } = await host.call("team.member.create", {
+      pluginId, sourceSessionId: team.id, sourceTurnId: turnId, name: "Reviewer",
+      role: "Review", instructions: "Check scope.", idempotencyKey: "review-during-approval",
+    });
+    await host.call("permissions.resolve", { requestId: request.params.requestId, decision: "allow-once" });
+    assert.equal((await approval).errorCode, "TEAM_FEEDBACK_PENDING");
+    assert.equal(existsSync(join(projectPath, "race.txt")), false);
+    await host.call("session.collaboration.fail", { messageId: dispatch.id, error: "Unavailable" });
+    await host.call("session.endTurn", { turnId, status: "completed", createNotification: false });
+  } finally {
+    await Promise.allSettled([approval]);
+  }
+}
+
 async function main() {
   try {
     process.env.ASTERDESK_BUILTIN_PLUGINS_DIR = fileURLToPath(new URL("../apps/desktop/resources/plugins/", import.meta.url));
@@ -57,6 +90,7 @@ async function main() {
     const created = await host.call("team.create", { title: "Project analysis", projectPath });
     const teamId = created.team.id;
     const leaderId = created.team.members[0].id;
+    await host.call("session.configure", { id: teamId, mode: "agent", permissionMode: "accept-edits" });
     const userEntry = await host.call("team.message.append", {
       teamId, text: "Compare the project options and report UI trade-offs.", idempotencyKey: "user-entry-1",
     });
@@ -77,6 +111,15 @@ async function main() {
     };
     const researcher = await host.call("team.member.create", researchInvite);
     const repeatedInvite = await host.call("team.member.create", researchInvite);
+    const leaderTool = (toolName, args) => host.call("tools.execute", {
+      sessionId: teamId, turnId: leaderTurn.turnId, toolCallId: randomUUID(), mode: "agent", toolName, args,
+    });
+    const write = () => leaderTool("Write", { path: "answer.txt", content: "Reviewed" });
+    assert.equal((await leaderTool("Read", { path: "review.txt" })).ok, true);
+    assert.equal((await write()).errorCode, "TEAM_FEEDBACK_PENDING");
+    assert.equal((await leaderTool("Edit", { path: "review.txt", tag: "ABCD", ops: "PUT 1.=1:" })).errorCode,
+      "TEAM_FEEDBACK_PENDING");
+    assert.equal(existsSync(join(projectPath, "answer.txt")), false);
     assert.equal(repeatedInvite.entry.id, researcher.entry.id);
     assert.equal(repeatedInvite.entry.invitation, true);
     const reviewer = await host.call("team.member.create", {
@@ -114,7 +157,10 @@ async function main() {
     assert.ok(listedAfterLegacyAdd.sessions.some((session) => session.id === legacySession.session.id));
 
     await completeDelivery(researcher.dispatch, "The options differ mainly in project scope and staffing.");
+    assert.equal((await write()).errorCode, "TEAM_FEEDBACK_PENDING");
     await completeDelivery(reviewer.dispatch, "The simpler option has the clearer user journey.");
+    assert.equal((await write()).ok, true);
+    assert.equal(readFileSync(join(projectPath, "answer.txt"), "utf8"), "Reviewed");
 
     const researcherTurn = await host.call("session.beginTurn", { sessionId: researcher.member.sessionId });
     assert.equal(researcherTurn.teamContext, undefined);
@@ -235,6 +281,7 @@ async function main() {
     const sessions = await host.call("session.list");
     assert.equal(sessions.sessions.find((session) => session.id === teamId).kind, "team");
 
+    await approvalRace();
     console.log("PASS E2E-TEAM-conversation-discussion-summary — dynamic member creation, scoped context, peer discussion, sidebar projection, and idempotent summary");
   } finally {
     await host.stop();

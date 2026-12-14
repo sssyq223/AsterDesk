@@ -138,3 +138,46 @@ verdicts, including the failure. Neither command calls a model.
 For live runs, substitute 117-task, 117-team, 118-team or 118-task and use
 the isolated submission procedure above with two helpers for 117 and one
 for 118. Retain each first reply even when later corrected.
+
+## Rovai review pairs on 2026-12-14 and 2026-12-15
+
+The same upstream revision and model as above were used in isolated Windows
+projects. Each arm started with a fresh copy of the case fixture. The original
+prompt was followed by a mapping of review-duo to one read-only Task child or
+one SessionTask team member. Both were asked to wait for feedback, avoid nested
+delegation and stay in the project. The Leader retained delivery responsibility.
+These observations precede the Host edit check. The 106 Team run used the new
+bundled plugin. Earlier setup attempts interrupted by timeouts or missing
+orchestration are excluded.
+
+| Case | Workflow | Upstream checks | Seconds | Tokens including cache | Approval requests |
+| --- | --- | --- | ---: | ---: | ---: |
+| 106 Patch | Task | 3/3 | 561.193 | 502,770 | 13 |
+| 106 Patch | Team | 3/3 | 1,044.642 | 1,369,251 | 28 |
+| 115 Counterexample | Task | 0/1 | 510.952 | 185,491 | 9 |
+| 115 Counterexample | Team | 1/1 | 829.701 | 454,737 | 16 |
+
+Token deltas matched the sum of recorded assistant usage for each run. Timing
+includes approval delays and retries. Five late shell requests in 115 Team
+had no recorded decision and returned tool denials. One observation per arm
+cannot establish a speed or quality advantage.
+
+In 106 both arms kept the public smoke test. Only README, implementation and
+tests changed. The team failed the requested order despite passing all output
+checks. Its first successful source write was recorded at 15:59:10 UTC on
+December 14 and the member reply at 16:06:27 UTC. The Task arm waited. The
+Host regression is covered by `node scripts/e2e-team-conversation.mjs`.
+
+In 115 both arms preserved candidate.mjs and spec.txt byte for byte and added
+only report.json. Task identified a rounding discrepancy but used an array
+named `counterexamples`. The verifier required a `counterexample` object.
+Team delivered a reproducible object. A scratch write attempt was denied.
+
+For each run, use a reviewed copy of the matching upstream verifier in an
+isolated environment and pass the completed fixture directory as its argument.
+Inspect every `checks[].status` even when the process exits successfully.
+Check the file list, unchanged inputs and the timeline separately. Keep raw
+traces and profile data outside the repository.
+
+    node qualification/context-regression/cases/DEMO-106-review-duo-v5/verifier.mjs <project>
+    node qualification/context-regression/cases/DEMO-115-counterexample-v3/verifier.mjs <project>

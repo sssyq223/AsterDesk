@@ -1061,6 +1061,33 @@ fn command_shell_catalog(state: &AppState) -> Result<tools::shell::ShellCatalog,
     Ok(tools::shell::catalog(configured_id))
 }
 
+fn pending_team_edit(
+    db: &crate::db::Database,
+    p: &ToolsExecuteParams,
+    mode: &str,
+    started: std::time::Instant,
+) -> Result<Option<Value>, JsonRpcError> {
+    if mode != "agent"
+        || !matches!(p.tool_name.as_str(), "Write" | "Edit")
+        || !crate::team_conversations::awaiting_feedback(db, &p.session_id)
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+    {
+        return Ok(None);
+    }
+    let code = "TEAM_FEEDBACK_PENDING";
+    Ok(Some(json!({
+        "toolCallId": p.tool_call_id,
+        "ok": false,
+        "isError": true,
+        "content": {
+            "code": code,
+            "error": "Team feedback is pending. Continue read-only analysis or wait for the invited members. Review their results before making authorized changes. Do not switch tools to edit."
+        },
+        "durationMs": started.elapsed().as_millis() as u64,
+        "errorCode": code
+    })))
+}
+
 fn shell_failure_result(
     p: &ToolsExecuteParams,
     error_code: &str,
@@ -2458,9 +2485,13 @@ async fn handle_request(
             if let Some(ids) = params.get("targetMemberIds") {
                 let recipients: Vec<String> = serde_json::from_value(ids.clone())
                     .map_err(|_| rpc_err(1002, "Invalid member IDs", "INVALID_PARAMS"))?;
-                let key = params.get("idempotencyKey").and_then(Value::as_str).unwrap_or_default();
-                let entry = crate::team_conversations::address(&st.db, team_id, text, key, &recipients)
-                    .map_err(session_collaboration_rpc_err)?;
+                let key = params
+                    .get("idempotencyKey")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let entry =
+                    crate::team_conversations::address(&st.db, team_id, text, key, &recipients)
+                        .map_err(session_collaboration_rpc_err)?;
                 return Ok(json!({ "entry": entry }));
             }
             let entry = crate::team_conversations::append_entry(
@@ -4970,6 +5001,9 @@ async fn handle_request(
                     if st.shutting_down {
                         return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
                     }
+                    if let Some(result) = pending_team_edit(&st.db, &p, &durable_mode, call_started)? {
+                        return Ok(result);
+                    }
                     st.permissions.expire_stale();
                     // Effective permission mode (D115): per-session override
                     // unless it is `inherit`, then the global settings default,
@@ -5405,6 +5439,10 @@ async fn handle_request(
                     let st = state.lock().await;
                     crate::assistant_identity::require_tool(&st.db, &p.session_id, &p.tool_name)
                         .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+                    // A parallel invitation may have arrived during approval.
+                    if let Some(result) = pending_team_edit(&st.db, &p, &durable_mode, call_started)? {
+                        return Ok(result);
+                    }
                 }
                 // Cover cancellation racing admission or the subsequent state
                 // locks, before handing ownership to the side-effecting runner.

@@ -4341,6 +4341,24 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     await runtime.dispose();
   });
 
+  it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {
+    const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    const basePrompt = agent.state.systemPrompt;
+    let instructions = "";
+    vi.spyOn(agent, "prompt").mockImplementation(async () => {
+      instructions = agent.state.systemPrompt;
+      throw new Error("stop after projection");
+    });
+    await expect(runtime.prompt({ text: "Review then implement", teamContext: { ...teamContext, depth: 0 } },
+      "leader-user", "leader-turn")).rejects.toThrow("stop after projection");
+    expect(instructions).toContain("keep all work read-only until the replies arrive");
+    expect(instructions).toContain("Review the replies before editing");
+    expect(instructions).toContain("already authorized");
+    expect(agent.state.systemPrompt).toBe(basePrompt);
+    await runtime.dispose();
+  });
+
   it("removes team context when the model prompt rejects", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;

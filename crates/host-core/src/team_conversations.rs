@@ -299,6 +299,28 @@ pub fn get(
     Ok(conversation)
 }
 
+/// Follow only invitations rooted in the running Leader turn. Older questions
+/// and requests addressed back to the Leader cannot hold up this turn.
+pub(crate) fn awaiting_feedback(db: &Database, session_id: &str) -> Result<bool> {
+    Ok(db.conn().query_row(
+        "WITH RECURSIVE requests(id) AS (
+            SELECT d.message_id FROM team_dispatches d
+            JOIN turns t ON t.id=d.source_turn_id AND t.session_id=?1 AND t.status='running'
+            WHERE d.team_session_id=?1 AND d.source_session_id=?1
+            UNION
+            SELECT d.message_id FROM requests r
+            JOIN session_collaboration_messages parent ON parent.id=r.id
+            JOIN team_dispatches d ON d.team_session_id=?1 AND d.source_session_id=parent.target_session_id
+                AND d.source_turn_id=parent.turn_id
+            WHERE parent.target_session_id<>?1
+        ) SELECT EXISTS(SELECT 1 FROM requests r
+            JOIN session_collaboration_messages m ON m.id=r.id
+            WHERE m.target_session_id<>?1 AND m.status IN ('queued','running'))",
+        [session_id],
+        |row| row.get(0),
+    )?)
+}
+
 mod receipts;
 pub(crate) use receipts::address;
 mod membership;

@@ -1286,6 +1286,17 @@ Agent runtime. A team view may inspect their execution trajectory through a
 membership-validated work-panel projection without changing Task ownership or
 lifecycle. Direct Peer/A2A channels are not added.
 
+After requesting feedback, the Leader keeps work read-only until the replies
+arrive. In Agent mode the Host returns `Write` and `Edit` tool failures with
+`TEAM_FEEDBACK_PENDING` while an invitation from the running Leader turn or
+a descendant request to a member is queued or running. Check on admission and
+again after approval. Requests back to the Leader and older turns do not block
+edits. Terminal failures and cancellations release the wait. The Leader reports
+missing feedback and respects any required review. Settlement grants no new
+permissions. The Leader continues only work already authorized by the user.
+This workflow check covers native edits. Shell and external tools retain their
+ordinary permission checks and rely on the Leader's read-only guidance.
+
 Each user question renews the 48-dispatch budget. A single Agent turn can
 issue five requests. A user may address eight non-Leader members at once.
 At most eight dispatches may be active. Leader callbacks wait for member
