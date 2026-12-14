@@ -11625,6 +11625,23 @@ describe("memory directory on prompt entry", () => {
 });
 
 describe("authorized memory lifecycle", () => {
+  it.each([true, false])("limits assistant handoff searches without narrowing worker queries (assistant=%s)", async assistantCoordinator => {
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active: true } : { ok: true, content: "[]" });
+    const runtime = createRuntime({ assistantCoordinator, host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as unknown as { refreshActiveMemory(): Promise<void>; buildToolDefinitions(): AgentTool[] };
+    try {
+      await internal.refreshActiveMemory();
+      for (const name of ["memory_search", "memory_recall"]) {
+        const tool = internal.buildToolDefinitions().find(t => t.name === name)!;
+        for (const limit of [undefined, 1, 50]) {
+          const query = { query: "mobile sync", ...(limit && { limit }) };
+          await tool.execute("handoff-" + name + limit, query);
+          const args = assistantCoordinator ? { ...query, limit: limit === undefined ? 3 : Math.min(limit, 5) } : query;
+          expect(call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName: name, args }));
+        }
+      }
+    } finally { await runtime.dispose(); }
+  });
   it.each([false, true])("injects role-specific checkpoints into real prompts (assistant=%s), without post-turn model calls", async assistantCoordinator => {
     let active = true;
     const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {

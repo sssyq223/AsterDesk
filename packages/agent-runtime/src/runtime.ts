@@ -235,7 +235,7 @@ import {
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
 import { stampUserMessagesForLlm } from "./message-timestamps.js";
-import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
+import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, assistantMemoryQuery, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -3291,11 +3291,11 @@ export class DesktopAgentRuntime {
           Type.Literal("daily"),
         ])),
         includeGlobal: Type.Optional(Type.Boolean({ description: "Include global memories when searching project or session scope." })),
-        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: this.assistantCoordinator ? 5 : 50 })),
       },
       memory_recall: {
         query: Type.String({ minLength: 1, description: "Query for visible project, session, and global memories." }),
-        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: this.assistantCoordinator ? 5 : 50 })),
       },
       memory_get: {
         id: Type.String({ minLength: 1 }),
@@ -3415,7 +3415,8 @@ export class DesktopAgentRuntime {
         }
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
-        const hostParams = hostCall.args;
+        const hostParams = this.assistantCoordinator && isMemoryTool(hostToolName)
+          ? assistantMemoryQuery(hostToolName, hostCall.args) : hostCall.args;
         const isBash = hostToolName === "Bash";
         const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;

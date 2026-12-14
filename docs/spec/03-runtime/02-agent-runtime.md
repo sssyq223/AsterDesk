@@ -1795,6 +1795,10 @@ acknowledge the missing evidence. Preserve worker summary instructions.
 
 #### Answer from memory and delegate investigation
 
+Assistant memory search and recall default to three records and return at most
+five per call. Worker limits and authorization stay unchanged. Evidence choice
+is a policy for the current turn. No background classification runs.
+
 - For progress, blockers and previous decisions, use relevant evidence already
   in context or retrieve a small number of saved handoffs through authorized
   memory search and recall. Read the matching record before relying on it.

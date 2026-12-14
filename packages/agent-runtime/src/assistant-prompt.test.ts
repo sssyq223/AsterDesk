@@ -45,6 +45,13 @@ describe("assistant coordinator prompt", () => {
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
   });
 
+  it("answers from dated handoffs and limits a new investigation to the evidence gap", () => {
+    expect(ASSISTANT_MEMORY_PROMPT).toContain("read the matching handoff with memory_get");
+    expect(ASSISTANT_MEMORY_PROMPT).not.toContain("For project progress use AssistantStatus");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Stop when the dated evidence suffices");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Investigation never authorizes implementation");
+  });
+
   it("keeps the profile grounded and out of delegated work", () => {
     for (const rule of [
       "Never attach the profile to worker handoffs",

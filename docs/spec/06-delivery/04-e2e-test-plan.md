@@ -16089,6 +16089,15 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Status:** Automated transport and served-page contract; packaged-phone run required.
 
 
+## E2E-assistant-handoff-routing
+
+Seed an authorized, dated handoff with a blocker. Ask where work stopped.
+Inspect the first request and tools. The assistant can read a matching record
+without loading Git or scheduling work. Request an up-to-date branch check,
+verify an authorized read-only investigation reuses the correct workspace,
+and ensure the worker receives no personal context. Disable cross-project
+reads and repeat. A failed search cannot establish completion.
+
 ## E2E-assistant-bounded-reads
 
 With 99 scheduled reminders, ask for local time, a count, and a new reminder.
