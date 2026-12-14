@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reopen ordinary projects, chats and settings in the assistant build after
+  using team preview v29 or v30. Team conversations stay in the preview and
+  the assistant leaves the database version unchanged.
+
 - Switch between Tasks, Reports, Reminders and Settings without losing task
   drafts. The assistant composer hides the project worktree control.
 - Clarify missing task details with question cards before approving work.

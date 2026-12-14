@@ -1417,6 +1417,20 @@ on the required platform, retain its status and identify validation still needed
 
 ## 7. MVP Scenario Catalog
 
+### Assistant and team preview database round trip
+
+1. Use an isolated data directory. Create a project chat in the assistant
+   build and verify schema v28. Close the process before each switch.
+2. Open the directory with the team preview, create a team, link the chat and
+   append a message. Exercise both an upgraded file and a fresh preview file.
+3. Reopen in the assistant. Verify ordinary chat and settings access, create a
+   second chat and change an assistant setting. Team conversations and their
+   pending work stay hidden. Removing the linked project must fail atomically.
+4. Return to the preview. Verify both ordinary chats, settings, membership,
+   team entry and the original preview version. Check foreign key integrity.
+5. Cover both v29 and v30 with schema fixtures. Reject a mismatched layout
+   or unknown newer version before startup recovery can change running turns.
+
 ### Runtime Resource Governance
 
 #### Host RPC control capacity under saturation

@@ -1537,7 +1537,7 @@ const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.side_ask_parent_json,
             s.updated_at, s.created_at, s.fast_mode
-     FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+     FROM available_sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
@@ -1946,7 +1946,7 @@ fn conversation_window(
 /// Attachment imports only need this indexed lookup, regardless of history size.
 pub fn session_exists(db: &Database, id: &str) -> Result<bool> {
     Ok(db.conn().query_row(
-        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM available_sessions WHERE id = ?1 AND deleted_at IS NULL)",
         params![id],
         |row| row.get(0),
     )?)
@@ -4775,7 +4775,7 @@ pub fn begin_turn(
         .prepare_cached(
             "INSERT INTO turns (id, session_id, provider_id, model_id, started_at)
              SELECT ?1, ?2, ?3, ?4, ?5
-             WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?2)
+             WHERE EXISTS (SELECT 1 FROM available_sessions WHERE id = ?2)
                AND NOT EXISTS (
                  SELECT 1 FROM turns WHERE session_id = ?2 AND status = 'running'
                )",
@@ -4793,7 +4793,7 @@ pub fn begin_turn(
         })?;
     if inserted == 0 {
         let session_exists: bool = db.conn().query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+            "SELECT EXISTS(SELECT 1 FROM available_sessions WHERE id = ?1)",
             params![session_id],
             |row| row.get(0),
         )?;
@@ -4928,7 +4928,7 @@ pub fn search_messages(db: &Database, query: &str, limit: i64) -> Result<Vec<Sea
                     snippet(messages_fts, 0, '', '', '…', 16)
              FROM messages_fts
              JOIN messages m ON m.mid = messages_fts.rowid
-             JOIN sessions s ON s.id = m.session_id
+             JOIN available_sessions s ON s.id = m.session_id
              WHERE messages_fts MATCH ?1
              ORDER BY m.created_at DESC LIMIT ?2",
         )?;
@@ -4952,7 +4952,7 @@ pub fn search_messages(db: &Database, query: &str, limit: i64) -> Result<Vec<Sea
             "SELECT m.id, m.session_id, s.title, m.role, m.created_at,
                     substr(m.text, 1, 160)
              FROM messages m
-             JOIN sessions s ON s.id = m.session_id
+             JOIN available_sessions s ON s.id = m.session_id
              WHERE m.text LIKE '%' || ?1 || '%' ESCAPE '\\'
              ORDER BY m.created_at DESC LIMIT ?2",
         )?;

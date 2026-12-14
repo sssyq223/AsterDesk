@@ -26,6 +26,7 @@ mod repositories;
 mod schema;
 mod session_collaboration_migration;
 mod session_fast_mode_migration;
+mod team_compat;
 pub use memory::{MemoryCandidate, MemoryRecord, MemorySearchResult};
 pub(crate) use migrations::{
     archive_legacy_db, create_migration_backup, migrate_and_validate_top_level_mode,

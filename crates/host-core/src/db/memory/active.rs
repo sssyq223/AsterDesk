@@ -344,7 +344,7 @@ impl Database {
             .min(100000) as i64;
         let mut stmt = self.conn.prepare_cached("SELECT s.id, s.title, p.path, s.updated_at,
             EXISTS(SELECT 1 FROM turns t WHERE t.session_id=s.id AND t.status='running')
-            FROM sessions s LEFT JOIN projects p ON p.id=s.project_id
+            FROM available_sessions s LEFT JOIN projects p ON p.id=s.project_id
             WHERE s.deleted_at IS NULL AND s.id<>?1
             AND (?2='' OR instr(lower(COALESCE(s.title,'')),lower(?2))>0 OR instr(lower(COALESCE(p.path,'')),lower(?2))>0)
             ORDER BY s.updated_at DESC, s.id LIMIT 21 OFFSET ?3")?;
