@@ -24,6 +24,10 @@ export type TeamConversationEntry = {
   teamId: string;
   kind: TeamConversationMessageKind;
   speakerKind: TeamConversationSpeakerKind;
+  /** Membership event already represented in the roster. */
+  invitation?: boolean;
+  replyToEntryId?: string;
+  deliveries?: Array<{ memberId: string; status: import("./session-collaboration").SessionMessageStatus }>;
   speakerMemberId?: string | null;
   text: string;
   createdAt: string;
@@ -90,6 +94,8 @@ export type TeamConversationMessageAppendInput = {
   teamId: string;
   /** Renderer-authored messages are always attributed to the user. */
   text: string;
+  /** Human-addressed contributions. Including the Leader requests a summary. */
+  targetMemberIds?: string[];
   /** Reuses the stored entry when a renderer retries delivery. */
   idempotencyKey?: string;
 };

@@ -1,6 +1,6 @@
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { DecisionHistory } from "../../../components/DecisionHistory";
-import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
+import { MemberTraceContext, ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
@@ -329,6 +329,7 @@ export const AssistantTurn = memo(function AssistantTurn({
 }: AssistantTurnProps) {
   const assistant = useContext(AssistantPresentationContext);
   const paneSessionId = useContext(ToolDetailSessionContext);
+  const inMemberTrace = useContext(MemberTraceContext);
   const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
@@ -374,6 +375,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
     !isActive && !hasError && Boolean(content) && Boolean(actionMessage);
+  const canActOnAnswer = complete && !inMemberTrace;
   const metaActions = !isActive && actionMessage ? (
     <div className="message-meta-actions">
       <ChatTimestamp
@@ -384,50 +386,54 @@ export const AssistantTurn = memo(function AssistantTurn({
       {!assistant && complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
-          <TooltipButton
-            className="copy-btn icon"
-            tooltip={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
-            ariaLabel={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
-            disabled={forkPending}
-            aria-busy={forkPending}
-            onClick={() => void forkAssistantMessage(actionMessage!.id)}
-          >
-            <IconBranch size={13} />
-          </TooltipButton>
-          <TooltipButton
-            className="copy-btn icon"
-            tooltip={t("chat.sideAsk")}
-            ariaLabel={t("chat.sideAsk")}
-            onPointerDown={(event) => {
-              // PointerDown runs before the browser collapses the text
-              // selection; keep this as the earliest capture path.
-              sideAskSelectionRef.current = rememberAssistantSelection(
-                event.currentTarget.closest<HTMLElement>(".message-row"),
-              );
-            }}
-            onMouseDown={(event) => {
-              sideAskSelectionRef.current = rememberAssistantSelection(
-                event.currentTarget.closest<HTMLElement>(".message-row"),
-              );
-            }}
-            onClick={(event) => {
-              openSideAskPanel(actionMessage!.id, {
-                selectedText:
-                  sideAskSelectionRef.current ??
-                  rememberAssistantSelection(event.currentTarget.closest<HTMLElement>(".message-row")),
-              });
-            }}
-          >
-            <IconChat size={13} />
-          </TooltipButton>
-          <TooltipButton
-            className="copy-btn icon"
-            tooltip={t("chat.retry")}
-            ariaLabel={t("chat.retry")}
-            onClick={() => void retryAssistantMessage(actionMessage!.id)}
-          >
-            <IconReview size={13} />
-          </TooltipButton>
+          {canActOnAnswer && (
+            <>
+              <TooltipButton
+                className="copy-btn icon"
+                tooltip={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+                ariaLabel={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+                disabled={forkPending}
+                aria-busy={forkPending}
+                onClick={() => void forkAssistantMessage(actionMessage!.id)}
+              >
+                <IconBranch size={13} />
+              </TooltipButton>
+              <TooltipButton
+                className="copy-btn icon"
+                tooltip={t("chat.sideAsk")}
+                ariaLabel={t("chat.sideAsk")}
+                onPointerDown={(event) => {
+                  // PointerDown runs before the browser collapses the text
+                  // selection; keep this as the earliest capture path.
+                  sideAskSelectionRef.current = rememberAssistantSelection(
+                    event.currentTarget.closest<HTMLElement>(".message-row"),
+                  );
+                }}
+                onMouseDown={(event) => {
+                  sideAskSelectionRef.current = rememberAssistantSelection(
+                    event.currentTarget.closest<HTMLElement>(".message-row"),
+                  );
+                }}
+                onClick={(event) => {
+                  openSideAskPanel(actionMessage!.id, {
+                    selectedText:
+                      sideAskSelectionRef.current ??
+                      rememberAssistantSelection(event.currentTarget.closest<HTMLElement>(".message-row")),
+                  });
+                }}
+              >
+                <IconChat size={13} />
+              </TooltipButton>
+              <TooltipButton
+                className="copy-btn icon"
+                tooltip={t("chat.retry")}
+                ariaLabel={t("chat.retry")}
+                onClick={() => void retryAssistantMessage(actionMessage!.id)}
+              >
+                <IconReview size={13} />
+              </TooltipButton>
+            </>
+          )}
         </>
       ) : null}
     </div>
@@ -456,7 +462,7 @@ export const AssistantTurn = memo(function AssistantTurn({
               ".message-bubble",
             ),
           ].at(-1) ?? null,
-        complete: complete && Boolean(actionMessage),
+        complete: canActOnAnswer,
         actions: { copyText, selectText },
         onRegenerate: () => {
           if (actionMessage) void retryAssistantMessage(actionMessage.id);

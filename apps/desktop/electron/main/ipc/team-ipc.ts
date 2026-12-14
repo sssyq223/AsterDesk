@@ -5,6 +5,7 @@ import type { IpcRegistrar } from "./types";
 export function registerTeamIpc(
   registrar: IpcRegistrar,
   getHost: () => HostProcess | null,
+  onAddressed: () => void,
 ): void {
   const call = async <T>(method: string, input?: unknown): Promise<T> => {
     const host = getHost();
@@ -46,7 +47,9 @@ export function registerTeamIpc(
       instructions: typeof value.instructions === "string" ? value.instructions : undefined,
     });
   });
-  registrar.handle(IPC.invoke.teamMessageAppend, async (input) =>
-    call("team.message.append", input),
-  );
+  registrar.handle(IPC.invoke.teamMessageAppend, async (input) => {
+    const result = await call("team.message.append", input);
+    if (input && typeof input === "object" && "targetMemberIds" in input) onAddressed();
+    return result;
+  });
 }

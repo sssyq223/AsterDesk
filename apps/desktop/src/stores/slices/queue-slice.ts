@@ -1,3 +1,4 @@
+import { parseTeamMentions } from "../../features/chat/composer/team-mentions";
 import { queuedTurnStartingMessage } from "../../lib/queued-turn-presentation";
 import i18n from "i18next";
 import type {
@@ -983,6 +984,34 @@ export function createQueueSlice({
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
         if (get().pendingPlans[sessionId]?.status === "pending") return false;
+        if (content.trimStart().startsWith("@") && get().sessions.some(s => s.id === sessionId && s.kind === "team")) {
+          try {
+            const { team } = await api.getTeamConversation(sessionId);
+            if (!team || team.id !== sessionId) throw new Error("Team unavailable");
+            const { memberIds, body, ambiguous } = parseTeamMentions(content, team.members);
+            if (ambiguous || (memberIds.length && !body.trim())) {
+              get().showToast(i18n.t("teamConversation.addressError"), { variant: "error" });
+              return false;
+            }
+            if (memberIds.some(id => team.members.find(m => m.id === id)?.sessionId !== sessionId)) {
+              if (draft?.fileReferences.length) {
+                get().showToast(i18n.t("teamConversation.addressAttachments"), { variant: "error" });
+                return false;
+              }
+              if (!get().plugins.some(p => p.id === "pi.session-orchestrator" && p.enabled && p.status === "ready")) {
+                get().showToast(i18n.t("teamConversation.toolsRequired"), { variant: "error" });
+                return false;
+              }
+              if (get().pendingPlans[sessionId]?.status === "pending") return false;
+              await api.appendTeamConversationMessage({ teamId: sessionId, text: content,
+                targetMemberIds: memberIds, idempotencyKey: crypto.randomUUID() });
+              return true;
+            }
+          } catch {
+            get().showToast(i18n.t("teamConversation.addressFailed"), { variant: "error" });
+            return false;
+          }
+        }
         // Queue promotion/admission can precede the running-status event. A
         // fresh composer send must not bypass older accepted input in that gap.
         const queueHandoff = (get().queuedPrompts[sessionId] ?? []).length > 0 ||

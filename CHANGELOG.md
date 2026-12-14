@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep team questions and replies in the standard transcript across session
+  switches. Address members from the composer, see delivery status and open
+  read-only member and nested Task traces from the work panel. Include the
+  Leader or use @all to request a summary.
+
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded

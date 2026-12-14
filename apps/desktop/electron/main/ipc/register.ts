@@ -315,7 +315,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
   });
-  registerTeamIpc(registrar, getHost);
+  registerTeamIpc(registrar, getHost, () => {
+    sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" });
+    void dependencies.drainSessionCollaboration().catch(() => {
+      logger.app("warn", "Could not drain addressed team messages");
+    });
+  });
   registerSettingsIpc({
     registrar,
     applyNotificationSound: dependencies.applyNotificationSound,

@@ -615,6 +615,16 @@ Electron main after plugin permission and manifest-source checks:
   `sessionsChanged` renderer event; the renderer refreshes the session list,
   and plugins do not emit this UI synchronization event.
 
+Desktop team operations use the Host-owned roster. The optional
+`targetMemberIds` on `team.message.append` requires an idempotency key
+and at least one active non-Leader member. The Host resolves roster IDs,
+stores one user entry and enqueues all deliveries atomically. Including the
+Leader requests a summary. Retries must match the text, recipients and
+notification choice. Omitting the field retains ordinary append behavior.
+`team.get` entries may expose `invitation`, `deliveries` (memberId and
+status), and `replyToEntryId` even when the request is on an earlier page.
+`session.configure` preserves the team discriminator on the Leader session.
+
 Host-internal session collaboration methods are additive to protocol v11 and
 are called by Electron main only after the reviewed plugin gateway has checked
 the plugin permission and active Agent tool invocation. They are not renderer

@@ -430,6 +430,7 @@ export function createWorkPanelSlice({
     const sessionId = state.activeSessionId;
     if (!sessionId || !state.workPanelOpen) return;
     set({
+      teamMemberTrace: null,
       workPanelOpen: false,
       workPanelContexts: {
         ...state.workPanelContexts,

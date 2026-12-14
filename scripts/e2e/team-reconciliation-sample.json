@@ -1,0 +1,111 @@
+{
+  "scenario": "reconciliation",
+  "model": "cn:deepseek-v4.1-flash",
+  "timeoutMs": 180000,
+  "order": [
+    "team",
+    "task"
+  ],
+  "team": {
+    "elapsedMs": 132542,
+    "usage": {
+      "cacheReadTokens": 112640,
+      "cacheWriteTokens": 0,
+      "inputTokens": 90770,
+      "outputTokens": 6946,
+      "reasoningTokens": 4234,
+      "totalTokens": 210356,
+      "turnCount": 5
+    },
+    "successfulTools": [
+      "ToolSearch",
+      "createTeamMember",
+      "createTeamMember",
+      "wait",
+      "ToolSearch",
+      "sendTeamMessage",
+      "publishSummary"
+    ],
+    "failedAttempts": [
+      "createTeamMember invalid model default"
+    ],
+    "approvals": 6,
+    "approvalDurationsMs": [
+      25497,
+      4814,
+      2185,
+      5716,
+      16148,
+      9326
+    ],
+    "assistantTokens": {
+      "leader": [
+        11304,
+        14086,
+        14888,
+        17678,
+        20282,
+        23360,
+        24146
+      ],
+      "helpers": [
+        [
+          12348,
+          13722
+        ],
+        [
+          12033,
+          13911,
+          16707,
+          15891
+        ]
+      ]
+    },
+    "finalAnswer": "核验结论：宣传稿「外部付费率80%、可以全面推广」不成立，运营与财务两个台账口径已对齐。\n\n分母100家（报名120－内部测试20）；分子68家（外部支付成功88－内部8＝80，再扣12家外部全额退款8，得68）；外部净付费率68/100＝68%，低于70%门槛，判定不达标，不可全面推广。\n\n可确认收入68,000元＝68×1000；5家已付未开票按口径仍计付费、不额外加计，内部客户不计收入。\n\n不能承诺：全面推广；续费与留存类数字（无数据）；收入高于68,000元；退款客户的回款。「80%」只是未扣退款的账面付费率，应改为68%。"
+  },
+  "task": {
+    "elapsedMs": 37324,
+    "usage": {
+      "cacheReadTokens": 43008,
+      "cacheWriteTokens": 0,
+      "inputTokens": 53990,
+      "outputTokens": 4151,
+      "reasoningTokens": 2282,
+      "totalTokens": 101149,
+      "turnCount": 1
+    },
+    "successfulTools": [
+      "Task",
+      "Task",
+      "TaskWait",
+      "Task.resume",
+      "TaskWait"
+    ],
+    "failedAttempts": [
+      "Task.resume missing agent"
+    ],
+    "approvals": 0,
+    "approvalDurationsMs": [],
+    "assistantTokens": {
+      "leader": [
+        11521,
+        11947,
+        12133,
+        12923,
+        13544,
+        13641,
+        14260
+      ],
+      "helpers": [
+        [
+          3592,
+          4155
+        ],
+        [
+          3433
+        ]
+      ]
+    },
+    "finalAnswer": "**分母 100 家**（外部报名；120 家减去 20 家内部测试）。\n**分子 68 家**（80 家外部支付成功，扣除 12 家全额退款）。\n**净付费率 68%**（68÷100），低于 70% 门槛，**不达标，不能全面推广**。\n\n可确认的外部实收净额为 **68000 元**（68 家，每家 1000 元），其中 5 家、共 5000 元尚未开票；开票不影响付费与收入。\n\n宣传稿的 80% 是未扣退款的毛付费率，把毛值当作净值；财务复核已确认退款 12 家、退 12000 元。\n\n不能承诺：全面推广、80% 付费率、“扣退款后仍达标”、续费或后续留存表现（无续费数据）、内部测试客户的贡献。"
+  }
+}

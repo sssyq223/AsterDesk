@@ -168,6 +168,30 @@ test("a failed settlement keeps its entry and is retried on the next drain", asy
   assert.deepEqual(settles[1].params, { turnId: "turn-retry" });
 });
 
+test("failed addressed delivery refreshes the receipt and drains the resulting callback", async () => {
+  const request = sessionMessage({ notifyOnCompletion: true });
+  const callback = sessionMessage({ id: "receipt", kind: "completion", targetSessionId: "source-session" });
+  let pending = request;
+  const host = createHost("host", (method) => {
+    if (method === "session.collaboration.pending") return { messages: pending ? [pending] : [] };
+    if (method === "session.collaboration.message") return { message: pending ?? { ...callback, status: "running" } };
+    if (method === "session.collaboration.fail") pending = callback;
+    return {};
+  });
+  const bridge = {
+    queue: { list: () => [] },
+    agentHost: { startTurn: async () => {
+      if (pending === request) throw busyError("Inbox full");
+      pending = null;
+      return { turn: { status: "running" } };
+    } },
+  };
+  const { service, changes } = createService({ host, bridge });
+  await service.drain();
+  assert.equal(pending, null);
+  assert.ok(changes.length >= 2);
+});
+
 async function drainBusyDelivery(kind, failure) {
   const pending = sessionMessage({ id: `message-${kind}`, kind });
   const host = createHost("host-1", (method) => {

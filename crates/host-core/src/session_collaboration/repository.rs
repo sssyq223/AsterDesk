@@ -186,9 +186,33 @@ pub(super) fn latest_incoming(
 }
 
 pub fn pending_callbacks(db: &Database, session_id: Option<&str>) -> Result<Vec<Message>> {
+    // Leader receipts share a timeline. Admit one at a time, once all member
+    // requests (including peer requests) settle. A fresh user mention must
+    // still reach its recipient while the Leader or other members are busy.
+    let pending_work = crate::team_conversations::PENDING_MEMBER_WORK_SQL;
     let mut statement = db.conn().prepare_cached(&format!(
-        "{SELECT}
-        WHERE kind='completion' AND status='queued' AND (?1 IS NULL OR target_session_id=?1)
+        "WITH leader_callbacks AS (
+            SELECT receipt.id, d.team_session_id,
+                   ROW_NUMBER() OVER (PARTITION BY d.team_session_id ORDER BY receipt.created_at, receipt.rowid) AS position
+            FROM session_collaboration_messages receipt
+            JOIN team_dispatches d ON d.message_id=receipt.reply_to_message_id
+              AND d.team_session_id=receipt.target_session_id
+            WHERE receipt.kind='completion' AND receipt.status='queued'
+        )
+        {SELECT}
+        WHERE status='queued' AND (?1 IS NULL OR target_session_id=?1)
+        AND ((kind='completion' AND NOT EXISTS (
+            SELECT 1 FROM leader_callbacks c
+            WHERE c.id=session_collaboration_messages.id AND (
+              c.position>1 OR EXISTS (SELECT 1 FROM turns t WHERE t.session_id=c.team_session_id AND t.status='running')
+              OR EXISTS (SELECT 1 FROM ({pending_work}) w WHERE w.team_session_id=c.team_session_id)
+            )
+        )) OR (kind='message' AND EXISTS (
+            SELECT 1 FROM team_dispatches d WHERE d.message_id=session_collaboration_messages.id
+              AND d.source_turn_id GLOB 'user:*' AND d.source_session_id=d.team_session_id
+        ) AND NOT EXISTS (
+            SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id
+        )))
         ORDER BY created_at LIMIT 64"
     ))?;
     let values = statement

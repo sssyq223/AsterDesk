@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
 
 import { AssistantChatIdentity, AssistantWelcome } from "./AssistantChatIdentity";
@@ -77,6 +77,13 @@ export const ChatSurface = memo(function ChatSurface() {
       ? state.sessions.find((session) => session.id === state.activeSessionId)
       : undefined,
   );
+
+  useEffect(() => {
+    if (activeSession?.kind !== "team" || selectingSessionId) return;
+    const state = useAppStore.getState();
+    if (state.activeSessionId !== activeSession.id || state.workPanelContexts[activeSession.id]) return;
+    state.openWorkPanelTabForSession(activeSession.id, { id: "team", kind: "team" });
+  }, [activeSession?.id, activeSession?.kind, selectingSessionId]);
 
   // A pending permission or ask is itself transcript content, so the empty
   // state must yield to it. Each pane subscribes to its own queues; the surface

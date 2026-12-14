@@ -1509,6 +1509,7 @@ export function Sidebar({
   const createTeamConversation = async () => {
     try {
       const team = await api.createTeamConversation({
+        title: t("nav.newTeamConversation"),
         projectPath: activeSession?.projectPath ?? activeProjectPathState ?? null,
       });
       await refreshSessions();
@@ -1776,7 +1777,9 @@ export function Sidebar({
           aria-describedby={sessionHoverCard?.session.id === session.id ? `session-hover-${session.id}` : undefined}
         >
           <SidebarSessionContent
-            icon={options?.projectPath ? (
+            icon={session.kind === "team" ? (
+            <IconUsers size={14} className="thread-item-icon" aria-label={t("teamConversation.discussion")} />
+          ) : options?.projectPath ? (
             <span className="thread-item-icon-placeholder" aria-hidden />
           ) : (
             <IconChat size={14} className="thread-item-icon" aria-hidden />

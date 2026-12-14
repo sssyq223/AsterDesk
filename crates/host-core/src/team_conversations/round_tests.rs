@@ -1,0 +1,344 @@
+use super::*;
+use crate::session_collaboration::{self as collaboration, Message};
+use serde_json::json;
+
+const PLUGIN: &str = "pi.session-orchestrator";
+
+fn setup() -> (tempfile::TempDir, Database, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let team = create(&db, CreateInput::default()).unwrap();
+    append_entry(
+        &db,
+        &team.id,
+        "message",
+        "user",
+        None,
+        "Compare options.",
+        None,
+    )
+    .unwrap();
+    let turn = sessions::begin_turn(&db, &team.id, None, None).unwrap();
+    (dir, db, team.id, turn)
+}
+
+fn invite(db: &Database, source: &str, turn: &str, name: &str) -> TeamDispatchReceipt {
+    create_member(
+        db,
+        PLUGIN,
+        MemberCreateInput {
+            source_session_id: source.into(),
+            source_turn_id: turn.into(),
+            name: name.into(),
+            role: "Reviewer".into(),
+            instructions: "Assess feasibility".into(),
+            idempotency_key: name.into(),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn finish(db: &Database, turn: &str) {
+    sessions::end_turn_settling(db, turn, "completed", None, None, false, false).unwrap();
+    collaboration::settle_turn(db, turn).unwrap();
+}
+
+fn claim(db: &Database, message: &Message) -> String {
+    collaboration::begin_turn(db, &message.target_session_id, &message.id, None, None).unwrap()
+}
+
+fn pending(db: &Database, target: &str) -> usize {
+    collaboration::handle(
+        db,
+        "session.collaboration.pending",
+        &json!({"sessionId": target}),
+    )
+    .unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn five_members_can_be_invited_in_one_leader_turn() {
+    let (_dir, db, team, turn) = setup();
+    let mut members = Vec::new();
+    for i in 0..5 {
+        members.push(invite(&db, &team, &turn, &format!("Reviewer {i}")));
+    }
+    let err = send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &turn,
+        &members[0].member.id,
+        "One more",
+        "extra",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("per-turn"));
+}
+
+#[test]
+fn a_new_user_question_renews_the_dispatch_budget_after_48_requests() {
+    let (_dir, db, team, mut turn) = setup();
+    let member = invite(&db, &team, &turn, "Researcher");
+    finish(&db, &claim(&db, &member.dispatch));
+    for index in 1..48 {
+        if index % 4 == 0 {
+            finish(&db, &turn);
+            turn = sessions::begin_turn(&db, &team, None, None).unwrap();
+        }
+        let (_, dispatch) = send_member_message(
+            &db,
+            PLUGIN,
+            &team,
+            &turn,
+            &member.member.id,
+            "Check",
+            &format!("request-{index}"),
+        )
+        .unwrap();
+        finish(&db, &claim(&db, &dispatch));
+    }
+    finish(&db, &turn);
+    turn = sessions::begin_turn(&db, &team, None, None).unwrap();
+    let err = send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &turn,
+        &member.member.id,
+        "Check",
+        "blocked",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("team dispatch budget"));
+    finish(&db, &turn);
+    append_entry(&db, &team, "message", "user", None, "What changed?", None).unwrap();
+    turn = sessions::begin_turn(&db, &team, None, None).unwrap();
+    send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &turn,
+        &member.member.id,
+        "Check again",
+        "another",
+    )
+    .unwrap();
+}
+
+#[test]
+fn leader_waits_for_nested_work_and_can_summarize_after_failure() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Researcher");
+    let member_turn = claim(&db, &member.dispatch);
+    let nested = invite(
+        &db,
+        &member.dispatch.target_session_id,
+        &member_turn,
+        "Reviewer",
+    );
+    finish(&db, &member_turn);
+    assert!(publish_summary(&db, &team, &team, &turn, "Too early", None).is_err());
+    finish(&db, &turn);
+    assert_eq!(pending(&db, &team), 0);
+    collaboration::handle(
+        &db,
+        "session.collaboration.fail",
+        &json!({
+            "messageId": nested.dispatch.id, "error": "Unavailable"
+        }),
+    )
+    .unwrap();
+    assert_eq!(pending(&db, &team), 1);
+    let final_turn = sessions::begin_turn(&db, &team, None, None).unwrap();
+    publish_summary(&db, &team, &team, &final_turn, "Review unavailable", None).unwrap();
+    finish(&db, &final_turn);
+    assert_eq!(pending(&db, &team), 0);
+}
+
+#[test]
+fn only_one_leader_callback_is_admitted_and_an_incoming_question_does_not_deadlock() {
+    let (_dir, db, team, turn) = setup();
+    let first = invite(&db, &team, &turn, "First");
+    let second = invite(&db, &team, &turn, "Second");
+    let first_turn = claim(&db, &first.dispatch);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let (_, to_leader) = send_member_message(
+        &db,
+        PLUGIN,
+        &first.dispatch.target_session_id,
+        &first_turn,
+        &leader,
+        "Do you agree?",
+        "ask-leader",
+    )
+    .unwrap();
+    finish(&db, &first_turn);
+    finish(&db, &turn);
+    assert_eq!(pending(&db, &team), 0);
+    finish(&db, &claim(&db, &second.dispatch));
+    assert_eq!(pending(&db, &team), 1);
+    let leader_turn = claim(&db, &to_leader);
+    assert_eq!(pending(&db, &team), 0);
+    publish_summary(&db, &team, &team, &leader_turn, "Agreed", None).unwrap();
+    finish(&db, &leader_turn);
+    assert_eq!(pending(&db, &team), 0);
+}
+
+#[test]
+fn human_mentions_use_the_outbox_even_while_leader_is_active() {
+    let (_dir, db, team, turn) = setup();
+    let first = invite(&db, &team, &turn, "First");
+    let second = invite(&db, &team, &turn, "Second");
+    let target = &first.dispatch.target_session_id;
+    assert_eq!(pending(&db, target), 0);
+    let ids = [first.member.id, second.member.id];
+    for _ in 0..2 {
+        address(&db, &team, "Check both", "mention", &ids).unwrap();
+    }
+    assert_eq!(pending(&db, target), 1);
+    assert_eq!(pending(&db, &second.dispatch.target_session_id), 1);
+    let messages = collaboration::handle(
+        &db,
+        "session.collaboration.pending",
+        &json!({"sessionId": target}),
+    )
+    .unwrap();
+    let id = messages["messages"][0]["id"].as_str().unwrap();
+    let request = collaboration::get(&db, id).unwrap().unwrap();
+    assert!(!request.notify_on_completion);
+    assert_eq!(request.content, "Check both");
+    crate::turn_queue::push(
+        &db,
+        crate::turn_queue::QueuedTurnInput {
+            id: None,
+            session_id: target.clone(),
+            principal: "desktop".into(),
+            idempotency_key: None,
+            input_hash: "mention".into(),
+            content: request.content,
+            session_message_id: Some(request.id),
+            attachments: None,
+            permission_mode: "ask".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(pending(&db, target), 0);
+    assert_eq!(pending(&db, &second.dispatch.target_session_id), 1);
+}
+
+#[test]
+fn user_can_address_eight_members_and_oversized_fanout_rolls_back() {
+    let (_dir, db, team, _turn) = setup();
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let mut ids: Vec<String> = Vec::new();
+    let mut parent = leader.clone();
+    for i in 0..9 {
+        let name = format!("Reviewer {i}");
+        let session =
+            sessions::create_session(&db, Some(name.clone()), None, None, None, None).unwrap();
+        if i == 5 {
+            parent = ids[0].clone();
+        }
+        let member = add_member(&db, &team, &session.id, &name, None, Some(&parent)).unwrap();
+        ids.push(member.id);
+    }
+    let entries = get(&db, &team, None, None).unwrap().entries.len();
+    assert!(address(&db, &team, "Too many", "overflow", &ids).is_err());
+    assert_eq!(get(&db, &team, None, None).unwrap().entries.len(), entries);
+    ids.truncate(8);
+    ids.push(leader);
+    address(&db, &team, "All reviewers", "eight", &ids).unwrap();
+    let outbox = collaboration::handle(&db, "session.collaboration.pending", &json!({})).unwrap();
+    let messages = outbox["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 8);
+    assert!(messages
+        .iter()
+        .all(|message| message["notifyOnCompletion"] == true));
+    assert!(address(&db, &team, "Too soon", "full", &ids[..1]).is_err());
+    assert_eq!(
+        get(&db, &team, None, None).unwrap().entries.len(),
+        entries + 1
+    );
+}
+
+fn next_delivery(db: &Database, target: &str) -> Message {
+    let result = collaboration::handle(
+        db,
+        "session.collaboration.pending",
+        &json!({"sessionId": target}),
+    )
+    .unwrap();
+    collaboration::get(db, result["messages"][0]["id"].as_str().unwrap())
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn addressed_completion_has_leader_context_and_one_summary_per_question() {
+    let (_dir, db, team, turn) = setup();
+    finish(&db, &turn);
+    let mut ids = vec![get(&db, &team, None, None).unwrap().members[0].id.clone()];
+    let mut sessions = Vec::new();
+    for name in ["Ops", "Finance"] {
+        let s = sessions::create_session(&db, Some(name.into()), None, None, None, None).unwrap();
+        ids.push(add_member(&db, &team, &s.id, name, None, None).unwrap().id);
+        sessions.push(s.id);
+    }
+    for key in ["first", "second", "failed"] {
+        address(&db, &team, key, key, &ids).unwrap();
+        for id in &sessions {
+            let request = next_delivery(&db, id);
+            if key == "failed" {
+                collaboration::handle(
+                    &db,
+                    "session.collaboration.fail",
+                    &json!({"messageId":request.id,"error":"Unavailable"}),
+                )
+                .unwrap();
+            } else {
+                finish(&db, &claim(&db, &request));
+            }
+        }
+    }
+    for (key, remaining) in [("first", 1), ("second", 1), ("failed", 0)] {
+        let callback = next_delivery(&db, &team);
+        let context = callback.team_context.as_ref().unwrap();
+        assert_eq!(context.depth, 0);
+        assert_eq!(context.team_id, team);
+        assert!(context
+            .discussion
+            .lines()
+            .rev()
+            .nth(2)
+            .is_some_and(|line| line == format!("[Question] {key}")));
+        assert!(!context.discussion.contains("Unavailable"));
+        if key == "failed" {
+            assert!(context.discussion.contains("[Ops] failed"));
+            assert!(context.discussion.contains("[Finance] failed"));
+        }
+        let turn = claim(&db, &callback);
+        let reply = serde_json::from_value(json!({
+            "id": Uuid::new_v4().to_string(), "role": "assistant",
+            "content": "Verified", "createdAt": crate::db::ms_to_ts(crate::db::now_ms())
+        }))
+        .unwrap();
+        sessions::append_message(&db, &team, &reply, Some(&turn)).unwrap();
+        finish(&db, &turn);
+        collaboration::settle_turn(&db, &turn).unwrap();
+        assert_eq!(pending(&db, &team), remaining);
+    }
+    let result = get(&db, &team, None, None).unwrap();
+    assert_eq!(
+        result
+            .entries
+            .iter()
+            .filter(|e| e.kind == "summary")
+            .count(),
+        3
+    );
+}

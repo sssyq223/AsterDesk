@@ -376,7 +376,7 @@ pub fn update_member(
         .ok_or_else(|| anyhow!("NOT_FOUND: team member not found"))
 }
 
-fn check_dispatch_budget(
+pub(super) fn check_dispatch_budget(
     db: &Database,
     team_id: &str,
     plugin_id: &str,
@@ -393,12 +393,19 @@ fn check_dispatch_budget(
     if replay {
         return Ok(());
     }
+    // Use timeline order, not wall time. Several invitations and a follow-up
+    // can share a millisecond. Each explicit user target counts separately.
     let total: i64 = db.conn().query_row(
-        "SELECT COUNT(*) FROM team_dispatches WHERE team_session_id=?1",
+        &format!(
+            "SELECT COUNT(*) FROM {} WHERE d.team_session_id=?1 AND e.seq >= COALESCE((
+                SELECT MAX(seq) FROM team_entries WHERE team_session_id=?1 AND speaker_kind='user'
+            ), 0)",
+            super::receipts::DISPATCH_ENTRY_JOIN
+        ),
         [team_id],
         |row| row.get(0),
     )?;
-    if total >= MAX_TEAM_DISPATCHES {
+    if total >= MAX_DISPATCHES_PER_QUESTION {
         return Err(anyhow!(
             "LIMIT_EXCEEDED: team dispatch budget reached; publish an analysis summary"
         ));
@@ -407,7 +414,12 @@ fn check_dispatch_budget(
         "SELECT COUNT(*) FROM team_dispatches WHERE team_session_id=?1 AND source_session_id=?2 AND source_turn_id=?3",
         params![team_id, source_session_id, source_turn_id], |row| row.get(0),
     )?;
-    if turn_count >= MAX_DISPATCHES_PER_TURN {
+    let limit = if source_session_id == team_id && source_turn_id.starts_with("user:") {
+        MAX_ACTIVE_DISPATCHES
+    } else {
+        MAX_DISPATCHES_PER_TURN
+    };
+    if turn_count >= limit {
         return Err(anyhow!(
             "LIMIT_EXCEEDED: per-turn team dispatch budget reached"
         ));
@@ -425,7 +437,7 @@ fn check_dispatch_budget(
     Ok(())
 }
 
-fn record_dispatch_budget(
+pub(super) fn record_dispatch_budget(
     db: &Database,
     team_id: &str,
     plugin_id: &str,
@@ -522,7 +534,9 @@ fn entry_for_key(db: &Database, team_id: &str, key: &str) -> Result<Option<TeamE
     Ok(db
         .conn()
         .query_row(
-            "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at FROM team_entries
+            "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at,
+                idempotency_key GLOB 'team-create-entry:*' AND source_turn_id IS NOT NULL
+         FROM team_entries
          WHERE team_session_id=?1 AND idempotency_key=?2",
             params![team_id, key],
             |row| entry_from_row(row, team_id),

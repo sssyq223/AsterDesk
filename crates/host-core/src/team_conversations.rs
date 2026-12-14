@@ -80,9 +80,17 @@ const MAX_MEMBER_INSTRUCTIONS_CHARS: usize = 12_000;
 const MAX_TEAM_MEMBERS: i64 = 32;
 const MAX_CHILDREN_PER_MEMBER: i64 = 5;
 const MAX_MEMBER_DEPTH: i64 = 4;
-const MAX_TEAM_DISPATCHES: i64 = 48;
-const MAX_DISPATCHES_PER_TURN: i64 = 4;
+const MAX_DISPATCHES_PER_QUESTION: i64 = 48;
+const MAX_DISPATCHES_PER_TURN: i64 = 5;
 const MAX_ACTIVE_DISPATCHES: i64 = 8;
+
+// A message to the Leader may itself be the current Leader turn. Neither
+// that message nor a completion notice should make the Leader wait on itself.
+pub(crate) const PENDING_MEMBER_WORK_SQL: &str = "
+    SELECT work.team_session_id FROM team_dispatches work
+    JOIN session_collaboration_messages delivery ON delivery.id=work.message_id
+    WHERE delivery.target_session_id<>work.team_session_id
+      AND delivery.status IN ('queued','running')";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +136,12 @@ pub struct TeamEntry {
     pub team_id: String,
     pub kind: String,
     pub speaker_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<receipts::TeamDelivery>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to_entry_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speaker_member_id: Option<String>,
     pub text: String,
@@ -272,29 +286,24 @@ pub fn get(
     }
     let limit = limit.unwrap_or(100).clamp(1, 500);
     let mut statement = db.conn().prepare(
-        "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at
+        "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at,
+                idempotency_key GLOB 'team-create-entry:*' AND source_turn_id IS NOT NULL
          FROM team_entries WHERE team_session_id=?1 AND seq>?2 ORDER BY seq LIMIT ?3",
     )?;
     let rows = statement.query_map(
         params![team_id, after_seq.unwrap_or(0), limit as i64],
-        |row| {
-            let created_at: i64 = row.get(5)?;
-            Ok(TeamEntry {
-                id: row.get(0)?,
-                team_id: team_id.to_owned(),
-                kind: row.get(1)?,
-                speaker_kind: row.get(2)?,
-                speaker_member_id: row.get(3)?,
-                text: row.get(4)?,
-                created_at: crate::db::ms_to_ts(created_at),
-            })
-        },
+        |row| entry_from_row(row, team_id),
     )?;
     conversation.entries = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    receipts::project(db, &mut conversation, after_seq.unwrap_or(0))?;
     Ok(conversation)
 }
 
+mod receipts;
+pub(crate) use receipts::address;
 mod membership;
+#[cfg(test)]
+mod round_tests;
 pub use membership::{create_member, send_member_message, update_member};
 
 pub fn add_member(
@@ -684,6 +693,29 @@ pub(crate) fn project_leader_turn(db: &Database, turn_id: &str, text: &str) -> R
         return Ok(());
     }
     let idempotency_key = format!("leader-turn:{turn_id}");
+    // A plain final answer to a human-requested recap is itself the recap.
+    // A follow-up dispatch or a still-running member keeps discussion open.
+    if receipts::addressed_round(db, &team_id, turn_id)?.is_some() {
+        let waiting: bool = db.conn().query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM ({PENDING_MEMBER_WORK_SQL}) WHERE team_session_id=?1
+             UNION ALL SELECT 1 FROM team_dispatches WHERE team_session_id=?1 AND source_turn_id=?2)"),
+            params![team_id,turn_id], |row| row.get(0))?;
+        if !waiting {
+            append_entry_in_transaction(
+                db,
+                AppendEntryInput {
+                    team_id: &team_id,
+                    kind: "summary",
+                    speaker_kind: "leader",
+                    speaker_member_id: Some(&leader_id),
+                    text: &text,
+                    idempotency_key: Some(&idempotency_key),
+                    source_turn_id: Some(turn_id),
+                },
+            )?;
+            return Ok(());
+        }
+    }
     if let Some(existing) = db
         .conn()
         .query_row(
@@ -719,6 +751,28 @@ pub(crate) fn project_leader_turn(db: &Database, turn_id: &str, text: &str) -> R
     db.conn().execute(
         "UPDATE sessions SET updated_at=?2 WHERE id=?1",
         params![team_id, now],
+    )?;
+    Ok(())
+}
+
+/// Called inside the transcript index transaction. Replayed messages never
+/// reach this point, and agent receipts stay in the private transcript.
+pub(crate) fn project_user_input(db: &Database, session_id: &str, text: &str) -> Result<()> {
+    if text.trim().is_empty() || !is_team_leader_session(db, session_id)? {
+        return Ok(());
+    }
+    let bounded: String = text.trim().chars().take(MAX_TEXT_CHARS).collect();
+    append_entry_in_transaction(
+        db,
+        AppendEntryInput {
+            team_id: session_id,
+            kind: "message",
+            speaker_kind: "user",
+            speaker_member_id: None,
+            text: &bounded,
+            idempotency_key: None,
+            source_turn_id: None,
+        },
     )?;
     Ok(())
 }
@@ -785,7 +839,8 @@ fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Re
     let existing = if let Some(key) = idempotency_key {
         db.conn()
             .query_row(
-                "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at
+                "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at,
+                    idempotency_key GLOB 'team-create-entry:*' AND source_turn_id IS NOT NULL
              FROM team_entries WHERE team_session_id=?1 AND idempotency_key=?2",
                 params![team_id, key],
                 |row| entry_from_row(row, team_id),
@@ -805,6 +860,20 @@ fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Re
             ));
         }
         return Ok(entry);
+    }
+    if kind == "summary" {
+        let pending: bool = db.conn().query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM ({PENDING_MEMBER_WORK_SQL}) WHERE team_session_id=?1)"
+            ),
+            [team_id],
+            |row| row.get(0),
+        )?;
+        if pending {
+            return Err(anyhow!(
+                "CONFLICT: team contributions are still pending. Wait for completion before publishing a summary."
+            ));
+        }
     }
     let (member_id, speaker_name) =
         match speaker_kind {
@@ -868,11 +937,33 @@ fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Re
         "UPDATE sessions SET updated_at=?2 WHERE id=?1",
         params![team_id, now],
     )?;
+    if kind == "summary" {
+        // A separate addressed question must keep its own callback.
+        let round = source_turn_id
+            .map(|id| receipts::addressed_round(db, team_id, id))
+            .transpose()?
+            .flatten();
+        db.conn().execute(
+            "UPDATE session_collaboration_messages SET status='cancelled', updated_at=?2
+             WHERE kind='completion' AND target_session_id=?1 AND status='queued' AND turn_id IS NULL
+             AND reply_to_message_id IN (
+               SELECT d.message_id FROM team_dispatches d JOIN session_collaboration_messages m ON m.id=d.message_id
+               WHERE d.team_session_id=?1 AND (
+                 (?3 IS NULL AND d.source_turn_id NOT GLOB 'user:*' AND m.status='completed')
+                 OR (d.source_turn_id=?3 AND m.status NOT IN ('queued','running'))))",
+            params![team_id, now, round],
+        )?;
+    }
     Ok(TeamEntry {
         id,
         team_id: team_id.to_owned(),
         kind: kind.to_owned(),
         speaker_kind: speaker_kind.to_owned(),
+        deliveries: Vec::new(),
+        reply_to_entry_id: None,
+        invitation: idempotency_key
+            .filter(|key| source_turn_id.is_some() && key.starts_with("team-create-entry:"))
+            .map(|_| true),
         speaker_member_id: member_id,
         text,
         created_at: crate::db::ms_to_ts(now),
@@ -956,6 +1047,9 @@ fn entry_from_row(row: &rusqlite::Row<'_>, team_id: &str) -> rusqlite::Result<Te
         team_id: team_id.to_owned(),
         kind: row.get(1)?,
         speaker_kind: row.get(2)?,
+        deliveries: Vec::new(),
+        reply_to_entry_id: None,
+        invitation: row.get::<_, Option<bool>>(6)?.filter(|flag| *flag),
         speaker_member_id: row.get(3)?,
         text: row.get(4)?,
         created_at: crate::db::ms_to_ts(created_at),
@@ -981,6 +1075,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn composer_input_is_shared_exactly_once_before_leader_completion() {
+        let (_dir, db) = db();
+        let team = create(&db, CreateInput::default()).unwrap();
+        for id in ["first", "first", "second"] {
+            let message = serde_json::from_value(serde_json::json!({
+                "id": id, "role": "user", "content": "What changed?",
+                "createdAt": "2026-12-14T01:02:03.000Z"
+            }))
+            .unwrap();
+            crate::sessions::append_message(&db, &team.id, &message, None).unwrap();
+        }
+        let loaded = get(&db, &team.id, None, None).unwrap();
+        assert_eq!(loaded.entries.len(), 2);
+        assert!(loaded
+            .entries
+            .iter()
+            .all(|e| e.speaker_kind == "user" && e.text == "What changed?"));
     }
 
     #[test]

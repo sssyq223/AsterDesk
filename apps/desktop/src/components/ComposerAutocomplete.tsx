@@ -19,8 +19,10 @@ import {
   IconSlash,
   IconSparkles,
   IconTarget,
+  IconUsers,
   IconWrench,
 } from "./icons";
+import { TeamAvatar } from "./TeamAvatar";
 import { AnchoredMenu } from "./settings/AnchoredMenu";
 
 /**
@@ -116,10 +118,6 @@ export function ComposerAutocomplete({
     const active = index === ac.highlight;
     const rowClass = `composer-plus-item composer-ac-item ${active ? "kb-active" : ""}`;
     const commonProps = {
-      key:
-        item.kind === "command"
-          ? `c:${item.command.kind}:${item.command.name}`
-          : `p:${item.entry.path}`,
       type: "button" as const,
       role: "option" as const,
       "aria-selected": active,
@@ -132,9 +130,18 @@ export function ComposerAutocomplete({
       },
       onMouseMove: () => ac.setHighlight(index),
     };
+    if (item.kind === "mention") {
+      return (
+        <button key={`m:${item.id}`} {...commonProps}>
+          {item.id === "all" ? <IconUsers size={16} aria-hidden /> : <TeamAvatar name={item.name} tone={item.tone} />}
+          <span className="composer-ac-name">@<Highlighted text={item.name} ranges={item.match.ranges} /></span>
+          {item.role && item.role !== item.name ? <span className="composer-ac-hint">{item.role}</span> : null}
+        </button>
+      );
+    }
     if (item.kind === "command") {
       return (
-        <button {...commonProps}>
+        <button key={`c:${item.command.kind}:${item.command.name}`} {...commonProps}>
           <span className="composer-ac-icon">
             <CommandIcon command={item.command} />
           </span>
@@ -158,6 +165,7 @@ export function ComposerAutocomplete({
     const displayName = `${name}${isDir ? "/" : ""}`;
     return (
       <button
+        key={`p:${item.entry.path}`}
         {...commonProps}
         aria-label={`${displayName} — ${item.entry.path}`}
         title={item.entry.path}
@@ -173,6 +181,14 @@ export function ComposerAutocomplete({
   const rows: React.ReactNode[] = [];
   let lastGroup: string | null = null;
   ac.items.forEach((item, index) => {
+    if (ac.mentions && item.kind !== "command" && item.kind !== lastGroup) {
+      lastGroup = item.kind;
+      rows.push(
+        <div key={`g:${item.kind}`} className="composer-model-group-label">
+          {t(item.kind === "mention" ? "teamConversation.members" : "chat.fileMenu")}
+        </div>,
+      );
+    }
     if (item.kind === "command") {
       const group = item.command.kind;
       if (group !== lastGroup) {
@@ -187,7 +203,7 @@ export function ComposerAutocomplete({
     rows.push(renderRow(item, index));
   });
 
-  const emptyKey =
+  const emptyKey = ac.mentions ? "teamConversation.mentionEmpty" :
     ac.mode === "file"
       ? ac.noWorkspace
         ? "chat.fileNoWorkspace"
@@ -202,7 +218,7 @@ export function ComposerAutocomplete({
       anchorRef={anchorRef}
       positionAnchorRef={positionAnchorRef}
       menuClassName="composer-autocomplete"
-      label={t(ac.mode === "file" ? "chat.fileMenu" : "chat.slashMenu")}
+      label={t(ac.mentions ? "teamConversation.mentionMenu" : ac.mode === "file" ? "chat.fileMenu" : "chat.slashMenu")}
       role="listbox"
       side="top"
       matchAnchorWidth

@@ -65,13 +65,16 @@ function element(type, props, key) {
 }
 
 let hookIndex = 0;
+let pendingUpdates;
 const hookValues = [];
 const fakeReact = {
   useState(initial) {
     const index = hookIndex++;
     if (!(index in hookValues)) hookValues[index] = initial;
     return [hookValues[index], value => {
-      hookValues[index] = typeof value === "function" ? value(hookValues[index]) : value;
+      const apply = () => { hookValues[index] = typeof value === "function" ? value(hookValues[index]) : value; };
+      if (pendingUpdates) pendingUpdates.push(apply);
+      else apply();
     }];
   },
 };
@@ -89,6 +92,7 @@ new Function("exports", "require", compiled)(exports, spec => {
   if (spec === "react/jsx-runtime") return jsxRuntime;
   if (spec === "react-i18next") return { useTranslation: () => translations };
   if (spec === "./icons") return icons;
+  if (spec === "./TeamAvatar") return { TeamAvatar: () => null };
   if (spec.endsWith(".css")) return {};
   throw new Error(`Unexpected import ${spec}`);
 });
@@ -146,16 +150,16 @@ const baseProps = {
   onUpdateMember() {},
 };
 
-test("discussion view labels participants and shows the Leader as the source of a summary", () => {
+test("project and standalone team rows expose a group icon", () => {
+  const sidebar = readFileSync(join(root, "src/components/Sidebar.tsx"), "utf8");
+  assert.match(sidebar, /session\.kind === "team"\s*\?\s*\(\s*<IconUsers/);
+});
+
+test("the workspace roster never renders a second discussion or composer", () => {
   const tree = render(baseProps);
-  assert.equal(find(tree, "team-conversation-panel").props["data-testid"], "team-conversation-panel");
-  assert.match(textContent(find(tree, "team-conversation-entry-message-1")) + textContent(tree), /You/);
-  assert.match(textContent(find(tree, "team-conversation-entry-message-2")), /Morgan/);
-  const summary = find(tree, "team-conversation-summary-summary-1");
-  assert.match(textContent(summary), /Leader summary/);
-  assert.match(textContent(summary), /Summary prepared by Avery/);
-  assert.match(textContent(summary), /common architecture/);
-  assert.doesNotMatch(textContent(tree), /start implementation|assign tasks/i);
+  assert.ok(find(tree, "team-conversation-roster"));
+  assert.equal(Boolean(find(tree, "team-conversation-input")), false);
+  assert.doesNotMatch(textContent(tree), /Review three projects/);
 });
 
 test("selecting a member requests that member's right-side trace", () => {
@@ -182,6 +186,26 @@ test("editing a member saves only the team-scoped name, role, and instructions",
     value: { name: "Morgan Lee", role: "Product research", instructions: "Compare user impact." },
   });
   assert.equal(find(render(props), "team-conversation-member-editor"), undefined);
+});
+
+test("deferred edits survive React releasing the change event", () => {
+  resetHooks();
+  find(render(baseProps), "team-conversation-edit-member-research-1").props.onClick();
+  const editor = render(baseProps);
+  const fields = ["name", "role", "instructions"];
+  const updates = [];
+  pendingUpdates = updates;
+  for (const field of fields) {
+    const event = { currentTarget: { value: field } };
+    find(editor, "team-conversation-member-" + field + "-input").props.onChange(event);
+    event.currentTarget = null;
+  }
+  pendingUpdates = undefined;
+  updates.forEach(apply => apply());
+  const result = render(baseProps);
+  for (const field of fields) {
+    assert.equal(find(result, "team-conversation-member-" + field + "-input").props.value, field);
+  }
 });
 
 test("a failed member save stays open and can be retried", async () => {
@@ -215,61 +239,50 @@ test("an empty role cannot be saved", () => {
 
 test("loading and empty states have stable accessible markers", () => {
   const loading = render({ ...baseProps, entries: [], members: [], loading: true });
-  assert.ok(find(loading, "team-conversation-loading"));
   assert.ok(find(loading, "team-conversation-roster-loading"));
-  const empty = render({ ...baseProps, entries: [], members: [] });
-  assert.match(textContent(find(empty, "team-conversation-empty")), /Describe what you want to discuss/);
-  assert.ok(find(empty, "team-conversation-no-members"));
+  assert.ok(find(render({ ...baseProps, members: [] }), "team-conversation-no-members"));
 });
 
-test("sending preserves a draft and exposes an error when delivery fails", async () => {
-  resetHooks();
-  let rejectSend;
-  let sent;
-  const tree = render({
-    ...baseProps,
-    onSendMessage: text => { sent = text; return new Promise((_, reject) => { rejectSend = reject; }); },
-  });
-  const input = find(tree, "team-conversation-input");
-  input.props.onChange({ currentTarget: { value: "Please compare the projects" } });
-  const readyTree = render({
-    ...baseProps,
-    onSendMessage: text => { sent = text; return new Promise((_, reject) => { rejectSend = reject; }); },
-  });
-  const form = find(readyTree, "team-conversation-composer");
-  form.props.onSubmit({ preventDefault() {} });
-  assert.equal(sent, "Please compare the projects");
-  assert.equal(find(readyTree, "team-conversation-send").props.disabled, false);
-  rejectSend(new Error("offline"));
-  await Promise.resolve();
-  await Promise.resolve();
-  const failedTree = render(baseProps);
-  assert.match(textContent(find(failedTree, "team-conversation-send-error")), /draft is still here/);
-  assert.equal(find(failedTree, "team-conversation-input").props.value, "Please compare the projects");
+test("first send, persisted replay, repeated prompt and shared replies use one transcript", () => {
+  const question = { id: "q1", role: "user", content: "Compare", createdAt: "2026-12-14T01:00:00Z" };
+  const hidden = { ...question, id: "receipt", sessionMessage: {}, content: "private" };
+  const messages = [question, hidden, { ...question, role: "tool", id: "tool" }];
+  assert.deepEqual(actionsExports.projectTeamDiscussion(messages, null), [question]);
+  const team = { members: baseProps.members, entries: [
+    { id: "u", speakerKind: "user", text: "Compare", createdAt: question.createdAt },
+    { id: "invite", invitation: true, speakerKind: "leader", text: "Invited", createdAt: question.createdAt },
+    { id: "r", speakerKind: "member", speakerMemberId: "research-1", text: "**Research**", createdAt: "2026-12-14T01:00:01Z" },
+    { id: "s", speakerKind: "leader", kind: "summary", text: "Done", createdAt: "2026-12-14T01:00:02Z" },
+  ] };
+  const rows = actionsExports.projectTeamDiscussion([...messages, { ...question, id: "q2", createdAt: "2026-12-14T01:00:03Z" }], team);
+  assert.deepEqual(rows.map(row => row.content), ["Compare", "**Research**", "Done", "Compare"]);
+  assert.equal(rows[1].discussion.name, "Morgan");
+  assert.equal(rows[2].discussion.summary, true);
 });
 
-test("the shared record is durable before Leader dispatch and retry reuses its idempotency key", async () => {
-  const pending = { text: "Compare these projects", idempotencyKey: "stable-key", accepted: false };
-  const calls = [];
-  const append = async input => { calls.push(["append", input.idempotencyKey]); };
-  const reload = async () => { calls.push(["reload"]); };
-  let prompts = 0;
-  const prompt = async () => {
-    calls.push(["prompt"]);
-    prompts += 1;
-    if (prompts === 1) throw new Error("temporarily unavailable");
-    return true;
-  };
-  await assert.rejects(actionsExports.dispatchTeamMessage("team-1", pending, append, reload, prompt));
-  await actionsExports.dispatchTeamMessage("team-1", pending, append, reload, prompt);
-  assert.deepEqual(calls, [
-    ["append", "stable-key"], ["reload"], ["prompt"],
-    ["append", "stable-key"], ["reload"], ["prompt"],
-  ]);
-  assert.equal(pending.accepted, true);
-  assert.ok(sessionSource.includes("pending = { text, idempotencyKey: crypto.randomUUID(), accepted: false }"));
-  assert.ok(sessionSource.includes("dispatchTeamMessage("));
-  assert.ok(sessionSource.includes("loadLatestTeam("));
+test("team speaker identities distinguish peers and link replies to the correct trace", () => {
+  const members = [
+    { id: "lead", sessionId: "team", name: "Leader", createdAt: "01" },
+    { id: "one", sessionId: "a", name: "Product Owner", createdAt: "02" },
+    { id: "two", sessionId: "b", name: "Design", createdAt: "03" },
+  ];
+  const team = { id: "team", members, entries: members.map((member, i) => ({
+    id: member.id, speakerMemberId: member.id, speakerKind: i ? "member" : "leader",
+    text: "Reply", createdAt: "2026-12-14T01:00:00Z",
+  })) };
+  const [lead, one, two] = actionsExports.projectTeamDiscussion([], team).map(row => row.discussion);
+  assert.equal(lead.tone, "leader");
+  assert.notEqual(one.tone, two.tone);
+  assert.equal(one.trace.memberSessionId, "a");
+  assert.equal(one.trace.memberId, "one");
+  assert.equal(actionsExports.teamInitials(one.name), "PO");
+  assert.equal(actionsExports.teamInitials("安全负责人"), "安全");
+  members.reverse();
+  members[0].name = "Visual Design";
+  members[0].sessionId = null;
+  const renamed = actionsExports.projectTeamDiscussion([], team)[2].discussion;
+  assert.equal(renamed.tone, two.tone);
+  assert.equal(renamed.trace, undefined);
 });
 
 test("a late team load cannot overwrite a newer result", async () => {
@@ -299,9 +312,8 @@ test("a late team load cannot overwrite a newer result", async () => {
 test("member trace can return to the shared work panel Task view", () => {
   assert.ok(workPanelSource.includes('data-testid="work-panel-team-task-return"'));
   assert.ok(workPanelSource.includes("onClick={closeTeamMemberTrace}"));
-  assert.ok(workPanelSource.includes('t("panel.subagentTask")'));
-  assert.ok(sessionSource.includes("setSelectedMemberId(memberId)"));
-  assert.ok(sessionSource.includes("openTeamMemberTrace({"));
+  assert.ok(workPanelSource.includes('t("teamConversation.members")'));
+  assert.ok(sessionSource.includes("openTeamMemberTrace(trace)"));
 });
 
 test("member tree follows parentId and preserves orphaned members", () => {
@@ -315,4 +327,26 @@ test("member tree follows parentId and preserves orphaned members", () => {
   assert.equal(tree[0].id, "parent");
   assert.equal(tree[0].children[0].id, "child");
   assert.equal(tree[1].id, "orphan");
+});
+
+test("addressed questions and replies keep distinct links across repeated text and roster edits", () => {
+  const team = { id: "t", members: [{ id: "m", name: "Ada", sessionId: "a" }], entries: [
+    { id: "q", speakerKind: "user", text: "Verify", deliveries: [{ memberId: "m", status: "completed" }] },
+    { id: "r", speakerKind: "member", speakerMemberId: "m", text: "Verified", replyToEntryId: "q" },
+  ] };
+  const rows = actionsExports.projectTeamDiscussion([], team);
+  assert.equal(rows[0].discussion.recipients[0].trace.memberSessionId, "a");
+  assert.equal(rows[0].discussion.recipients[0].status, "completed");
+  assert.equal(rows[1].discussion.replyTo.user, true);
+  assert.equal(rows[1].discussion.replyTo.text, "Verify");
+});
+
+test("a member inviting a teammate never adds a recipient to the user's question", () => {
+  const team = { id: "t", members: [{ id: "m", name: "Ada", sessionId: "a" }], entries: [
+    { id: "q", speakerKind: "user", text: "Verify" },
+    { id: "i", speakerKind: "member", invitation: true, deliveries: [{ memberId: "m", status: "running" }] },
+  ] };
+  const rows = actionsExports.projectTeamDiscussion([], team);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].discussion.recipients?.length ?? 0, 0);
 });

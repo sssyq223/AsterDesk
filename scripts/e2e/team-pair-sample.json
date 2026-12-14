@@ -1,0 +1,80 @@
+{
+  "model": "cn:deepseek-v4.1-flash",
+  "timeoutMs": 180000,
+  "order": [
+    "task",
+    "team"
+  ],
+  "task": {
+    "elapsedMs": 48043,
+    "usage": {
+      "cacheReadTokens": 12800,
+      "cacheWriteTokens": 0,
+      "inputTokens": 29049,
+      "outputTokens": 5440,
+      "reasoningTokens": 4194,
+      "totalTokens": 47289,
+      "turnCount": 1
+    },
+    "successfulTools": [
+      "Task",
+      "Task",
+      "TaskWait"
+    ],
+    "approvals": 0,
+    "assistantTokens": {
+      "leader": [
+        12801,
+        13070,
+        14322
+      ],
+      "helpers": [
+        [
+          3237
+        ],
+        [
+          3859
+        ]
+      ]
+    },
+    "finalAnswer": "**A 云桥｜负责网关缓存**：在相同压测条件下，P95 延迟从 400ms 降至 260ms，降幅 35%。\n\n**B 星河｜参与迁移（非负责人）**：试点每月成本从 10 万元降至 7.5 万元，降幅 25%；未全量推广。\n\n**C 晨光｜主导统一认证**：与云桥共用同一批 120 家企业，个人用户数无记录。\n\n**待核实**：A 的降幅统计口径；B 全量推广后的年化节省；C 的个人用户数及 120 家企业的归属。\n\n（两位助手意见：数据方面，54% 和“全年 30 万”不成立，A/C 的 120 家去重后为 120 家；职责方面，A 用“负责”、B 用“参与（非负责人）”、C 用“主导”，各自限定词已保留。）"
+  },
+  "team": {
+    "elapsedMs": 97225,
+    "usage": {
+      "cacheReadTokens": 60416,
+      "cacheWriteTokens": 0,
+      "inputTokens": 46302,
+      "outputTokens": 3749,
+      "reasoningTokens": 2174,
+      "totalTokens": 110467,
+      "turnCount": 3
+    },
+    "successfulTools": [
+      "ToolSearch",
+      "createTeamMember",
+      "createTeamMember",
+      "wait",
+      "publishSummary"
+    ],
+    "approvals": 4,
+    "assistantTokens": {
+      "leader": [
+        10941,
+        13484,
+        17508,
+        21959,
+        22470
+      ],
+      "helpers": [
+        [
+          11952
+        ],
+        [
+          12153
+        ]
+      ]
+    },
+    "finalAnswer": "三条简历经历\n1. 云桥：负责网关缓存方案与压测调优，相同压测条件下 P95 由 400ms 降至 260ms，降幅约 35%。\n2. 星河：参与迁移项目（非负责人），试点期月成本由 10 万元降至 7.5 万元，降约 25%，收益仅限试点范围。\n3. 晨光：主导统一认证落地，覆盖 120 家企业（与云桥为同一批，不重复计）。\n待核实：54% 降幅、全年节省 30 万、240 家企业数与个人用户数，均无原始依据。"
+  }
+}

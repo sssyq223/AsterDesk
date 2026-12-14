@@ -1280,11 +1280,23 @@ Agent runtime. A team view may inspect their execution trajectory through a
 membership-validated work-panel projection without changing Task ownership or
 lifecycle. Direct Peer/A2A channels are not added.
 
+Each user question renews the 48-dispatch budget. A single Agent turn can
+issue five requests. A user may address eight non-Leader members at once.
+At most eight dispatches may be active. Leader callbacks wait for member
+work including peer requests to settle and run serially. For addressed
+questions requesting synthesis, one summary consumes outstanding terminal
+callbacks for that question, including failures. The Leader's final reply
+can supply that summary if none was published explicitly.
+
 For a Leader prompt, the Host projects temporary Leader identity, the active
 member roster, and bounded recent discussion from the team aggregate. For a
 member, it projects that member's scoped role, roster, and discussion only when
 the Host ledger confirms the exact team dispatch. Context is limited to 32
 active members, 24 recent discussion entries, and 12,000 discussion characters.
+Individual entries use at most 4,000 characters. For verified Leader
+callbacks on a user-addressed round, reserve space within these bounds for
+its question, each recipient's status and up to 750 characters of each result.
+Never include raw delivery errors in this projection.
 Ordinary sessions and directly started member turns receive no team context.
 Projected team content remains untrusted task data and is removed from the
 runtime system prompt when the turn settles.

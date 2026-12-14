@@ -640,8 +640,8 @@ export const api = {
     ).then((result) => result.team),
   listTeamConversations: () =>
     invoke<{ teams: TeamConversation[] }>(IPC.invoke.teamList),
-  getTeamConversation: (teamId: string) =>
-    invoke<{ team: TeamConversation | null }>(IPC.invoke.teamGet, { teamId }),
+  getTeamConversation: (teamId: string, afterSeq = 0) =>
+    invoke<{ team: TeamConversation | null }>(IPC.invoke.teamGet, { teamId, afterSeq }),
   updateTeamConversationMember: (input: { teamId: string; memberId: string; name?: string; role?: string; instructions?: string }) =>
     invoke<{ member: TeamConversationMember }>(IPC.invoke.teamMemberUpdate, input),
   appendTeamConversationMessage: (input: TeamConversationMessageAppendInput) =>

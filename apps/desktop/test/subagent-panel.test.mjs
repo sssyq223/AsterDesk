@@ -72,13 +72,15 @@ test("the side panel re-finds live rows instead of storing a stale render snapsh
   assert.match(panelSource, /<SubagentDetail/);
   assert.match(panelSource, /data-testid="subagent-panel"/);
   assert.match(panelSource, /selected\.item\.message/);
+  assert.match(panelSource, /id="subagent-panel-title"[^>]*>\s*\{selected\s*\?/);
 });
 
 test("the work-panel dock hosts subagent details without creating a resource tab", () => {
   assert.match(workPanelSource, /subagentPanel\?: SubagentPanelSelection \| null/);
-  assert.match(workPanelSource, /\{subagentPanel \? <SubagentPanel selection=\{subagentPanel\} \/> : null\}/);
   assert.match(workPanelSource, /<SubagentPanel selection=\{subagentPanel\} \/>/);
-  assert.match(workPanelSource, /!subagentPanel && teamMemberTrace \? <TeamMemberTracePanel selection=\{teamMemberTrace\} \/> : null/);
+  assert.match(workPanelSource, /<TeamMemberTracePanel key=\{teamMemberTrace.memberSessionId\} selection=\{teamMemberTrace\}/);
+  assert.match(teamTraceSource, /<SubagentPanel selection=\{child\} memberMessages=\{messages\}/);
+  assert.match(teamTraceSource, /const TRANSCRIPT_LIMIT = 50/);
   assert.match(workPanelSource, /teamMemberTrace\?: TeamMemberTraceSelection \| null/);
   assert.match(workPanelSource, /!detailPanel && activeTab\?\.kind === "review"/);
   assert.doesNotMatch(workPanelSource, /onCloseSubagentPanel|work-panel-subagent-back/);
@@ -158,4 +160,13 @@ test("a settled delegate that failed explains itself at the foot of the dock", (
     workPanelCss,
     /\.subagent-detail > \.subagent-failure\s*\{[\s\S]*?margin:\s*0 16px;/,
   );
+});
+
+test("read-only team traces retain completed-turn and nested-task presentation", async () => {
+  const assistantSource = await readFile(new URL("../src/features/chat/transcript/AssistantTurn.tsx", import.meta.url), "utf8");
+  assert.match(assistantSource, /const complete =\s*!isActive && !hasError && Boolean\(content\)/);
+  assert.match(assistantSource, /const canActOnAnswer = complete && !inMemberTrace/);
+  assert.match(assistantSource, /complete: canActOnAnswer/);
+  assert.match(assistantSource, /canActOnAnswer && [(]/);
+  assert.match(teamTraceSource, /<MemberTraceContext\.Provider value=\{true\}>/);
 });

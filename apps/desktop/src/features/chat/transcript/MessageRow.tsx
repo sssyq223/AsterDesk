@@ -1,3 +1,6 @@
+import { TeamAvatar } from "../../../components/TeamAvatar";
+import { MemberTraceContext } from "../../../lib/tool-detail-session-context";
+import type { DiscussionRow } from "../../../components/team-conversation-actions";
 import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
@@ -11,7 +14,6 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { UiMessage } from "@asterdesk/shared";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { splitChatText } from "../../../lib/chat-links";
 import { useAppStore } from "../../../stores/app-store";
@@ -41,11 +43,46 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 
+function DiscussionSpeaker({ speaker }: { speaker: NonNullable<DiscussionRow["discussion"]> }) {
+  const { t } = useTranslation();
+  const openTrace = useAppStore(state => state.openTeamMemberTrace);
+  const name = speaker.name || t(speaker.leader ? "teamConversation.leader" : "teamConversation.unknownMember");
+  const trace = speaker.trace;
+  const label = <>
+    <TeamAvatar name={name} tone={speaker.tone ?? (speaker.leader ? "leader" : undefined)} />
+    <span>{name}</span>
+    {speaker.summary && <span className="team-summary-mark">{t("teamConversation.summary")}</span>}
+  </>;
+  return trace ? (
+    <button type="button" className="team-discussion-speaker" data-testid="team-discussion-speaker"
+      title={t("teamConversation.showMemberTrace", { name })} onClick={() => openTrace(trace)}>
+      {label}
+    </button>
+  ) : <div className="team-discussion-speaker">{label}</div>;
+}
+
+function DeliveryRecipients({ discussion }: { discussion?: DiscussionRow["discussion"] }) {
+  const { t } = useTranslation();
+  const openTrace = useAppStore(state => state.openTeamMemberTrace);
+  if (!discussion?.recipients?.length) return null;
+  return <div className="team-recipients" data-testid="team-recipients">
+    {discussion.recipients.map(({ name, tone, trace, status }, index) => (
+      <button key={trace?.memberId ?? index} type="button" disabled={!trace} data-status={status}
+        title={trace ? t("teamConversation.showMemberTrace", { name }) : undefined}
+        onClick={() => trace && openTrace(trace)}>
+        <TeamAvatar name={name} tone={tone} />
+        <span>{name}</span>
+        <span>{t(`teamConversation.${status}`)}</span>
+      </button>
+    ))}
+  </div>;
+}
+
 export const MessageRow = memo(function MessageRow({
   message,
   isRunning,
 }: {
-  message: UiMessage;
+  message: DiscussionRow;
   isRunning: boolean;
 }) {
   const { t } = useTranslation();
@@ -58,7 +95,9 @@ export const MessageRow = memo(function MessageRow({
   const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
-  const editableUserMessage = isUser;
+  const speaker = message.discussion;
+  const inMemberTrace = useContext(MemberTraceContext);
+  const editableUserMessage = isUser && !speaker && !inMemberTrace;
   const deletion = useMessageDeleteConfirmation(message, isRunning || Boolean(assistant) || !editableUserMessage);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
@@ -126,7 +165,7 @@ export const MessageRow = memo(function MessageRow({
     Branch items that live on the turn.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (assistant || !isUser) return;
+    if (assistant || !editableUserMessage) return;
     openTranscriptMenu(event, {
       label: t("chat.messageMenu"),
       items: userMessageMenuItems({
@@ -149,8 +188,8 @@ export const MessageRow = memo(function MessageRow({
     });
   };
   return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
-    rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
-      "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
+    rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : speaker ? "assistant" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
+      "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : isUser ? "user" : "assistant",
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
     bubbleProps={{
       "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,
@@ -266,11 +305,19 @@ export const MessageRow = memo(function MessageRow({
                     )}
                   </CollapsibleMessageText>
                 ) : null}
+                <DeliveryRecipients discussion={speaker} />
               </>
             ) : (
-              <div className="prose-chat">
-                <Markdown source={displayed} />
-              </div>
+              <>
+                {speaker && <DiscussionSpeaker speaker={speaker} />}
+                {speaker?.replyTo && <div className="team-reply-context">
+                  {t("teamConversation.replyTo", { name: speaker.replyTo.user
+                    ? t("teamConversation.you") : speaker.replyTo.name ?? t("teamConversation.unknownMember") })}
+                  <span>{speaker.replyTo.text}</span>
+                </div>}
+                <div className="prose-chat"><Markdown source={displayed} /></div>
+                <DeliveryRecipients discussion={speaker} />
+              </>
             )}
     actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (assistant ? (
           <div className="message-meta-actions"><ChatTimestamp value={message.createdAt} kind={isUser ? "user" : "assistant"} className="message-action-timestamp" /></div>

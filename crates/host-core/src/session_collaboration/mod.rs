@@ -116,7 +116,7 @@ fn apply_memory_choice(db: &Database, input: &Value, message: &Message) -> Resul
     Ok(())
 }
 
-fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result<Message> {
+pub(crate) fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result<Message> {
     send_record_with_hops(db, input, target, kind, None)
 }
 

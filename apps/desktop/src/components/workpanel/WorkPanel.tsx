@@ -35,6 +35,7 @@ import { TooltipButton } from "../ui";
 import type { IconProps } from "../icons";
 import {
   IconBot,
+  IconUsers,
   IconChevronLeft,
   IconChevronRight,
   IconClose,
@@ -52,6 +53,8 @@ import { PluginViewTab } from "./PluginViewTab";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import type { TeamMemberTraceSelection } from "../../stores/app-state";
+import { TeamConversationSession } from "../TeamConversationSession";
+import { TeamAvatar } from "../TeamAvatar";
 import { TeamMemberTracePanel } from "./TeamMemberTracePanel";
 import {
   MAIN_PANE_MIN_WIDTH,
@@ -67,6 +70,7 @@ import {
 
 const TAB_ICONS = {
   new: IconPlus,
+  team: IconUsers,
   review: IconDiff,
   file: IconFileText,
   plugin: IconPlug,
@@ -142,6 +146,7 @@ function tabLabel(
     // back to its id rather than leaving the tab blank until it closes.
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
+  if (tab.kind === "team") return t("teamConversation.members");
   if (tab.kind === "new") return t("panel.new.title");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
@@ -277,6 +282,7 @@ export function WorkPanel({
   const closeTab = useAppStore((s) => s.closeWorkPanelTab);
   const openWorkPanelTab = useAppStore((s) => s.openWorkPanelTab);
   const openNewWorkPanelTab = useAppStore((s) => s.openNewWorkPanelTab);
+  const closeSubagentPanel = useAppStore(s => s.closeSubagentPanel);
   const closeTeamMemberTrace = useAppStore((s) => s.closeTeamMemberTrace);
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
@@ -284,7 +290,9 @@ export function WorkPanel({
   const browserTabActive =
     activeTab?.kind === "plugin" && activeTab.resource === "pi.browser/browser";
   const tabOrderKey = tabs.map((tab) => tab.id).join("\u001f");
+  const isTeam = useAppStore(s => s.sessions.some(session => session.id === activeSessionId && session.kind === "team"));
   const tools = workPanelTools(t, pluginViews);
+  if (isTeam) tools.unshift({ id: "team", tab: toolWorkPanelTab("team"), label: t("teamConversation.members"), icon: IconUsers });
   const [observedBrowserState, setBrowserState] = useState<BrowserState | null>(null);
   const browserState = observedBrowserState?.tabId === activeTabId ? observedBrowserState : null;
 
@@ -919,16 +927,23 @@ export function WorkPanel({
             {detailPanel ? (
               <>
                 <div className="work-panel-subagent-heading" aria-label={subagentPanel ? t("panel.subagent") : t("teamConversation.members")}>
-                  <IconBot size={15} />
+                  {teamMemberTrace && !subagentPanel
+                    ? <TeamAvatar name={teamMemberTrace.memberName} tone={teamMemberTrace.tone} />
+                    : <IconBot size={15} />}
                   <span>{subagentPanel ? t("panel.subagent") : teamMemberTrace?.memberName}</span>
                 </div>
+                {subagentPanel && teamMemberTrace ? (
+                  <button type="button" className="work-panel-team-task-return" onClick={closeSubagentPanel}>
+                    {teamMemberTrace.memberName}
+                  </button>
+                ) : null}
                 {!subagentPanel && teamMemberTrace ? (
                   <button
                     type="button"
                     className="work-panel-team-task-return"
                     data-testid="work-panel-team-task-return"
                     onClick={closeTeamMemberTrace}
-                  >{t("panel.subagentTask")}</button>
+                  >{t("teamConversation.members")}</button>
                 ) : null}
               </>
             ) : (
@@ -1102,8 +1117,12 @@ export function WorkPanel({
           </div>
         </header>
         <div className="work-panel-body">
-          {subagentPanel ? <SubagentPanel selection={subagentPanel} /> : null}
-          {!subagentPanel && teamMemberTrace ? <TeamMemberTracePanel selection={teamMemberTrace} /> : null}
+          {teamMemberTrace ? (
+            <TeamMemberTracePanel key={teamMemberTrace.memberSessionId} selection={teamMemberTrace} />
+          ) : subagentPanel ? <SubagentPanel selection={subagentPanel} /> : null}
+          {!detailPanel && isTeam && activeSessionId && activeTab?.kind === "team" && (
+            <TeamConversationSession key={activeSessionId} sessionId={activeSessionId} />
+          )}
           {!detailPanel && activeTab?.kind === "review" && (
             <div
               id={`work-panel-surface-${activeTab.id}`}

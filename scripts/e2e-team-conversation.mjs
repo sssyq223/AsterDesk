@@ -51,7 +51,7 @@ async function main() {
     assert.equal(leaderTurn.teamContext?.memberId, leaderId);
     assert.equal(leaderTurn.teamContext.depth, 0);
     assert.ok(leaderTurn.teamContext.discussion.includes("report UI trade-offs"));
-    const researcher = await host.call("team.member.create", {
+    const researchInvite = {
       pluginId,
       sourceSessionId: teamId,
       sourceTurnId: leaderTurn.turnId,
@@ -59,7 +59,11 @@ async function main() {
       role: "Compare project options",
       instructions: "Focus on project scope and trade-offs.",
       idempotencyKey: "create-researcher-1",
-    });
+    };
+    const researcher = await host.call("team.member.create", researchInvite);
+    const repeatedInvite = await host.call("team.member.create", researchInvite);
+    assert.equal(repeatedInvite.entry.id, researcher.entry.id);
+    assert.equal(repeatedInvite.entry.invitation, true);
     const reviewer = await host.call("team.member.create", {
       pluginId,
       sourceSessionId: teamId,
@@ -138,6 +142,8 @@ async function main() {
     assert.equal(peerReplay.dispatch.id, peerMessage.dispatch.id);
     assert.equal(peerReplay.entry.id, peerMessage.entry.id);
     await completeDelivery(peerMessage.dispatch, "The smaller scope still needs a keyboard navigation check.");
+    const beforeSummary = await host.call("session.collaboration.pending", { sessionId: teamId });
+    assert.equal(beforeSummary.messages.length, 0, "active leader must not queue duplicate contributions");
     await host.call("session.endTurn", { turnId: leaderTurn.turnId, status: "completed", createNotification: false });
     await host.call("session.collaboration.settle", { turnId: leaderTurn.turnId });
 
@@ -158,6 +164,8 @@ async function main() {
       idempotencyKey: "leader-summary-1",
     });
     assert.equal(summary.entry.id, replay.entry.id);
+    const callbacks = await host.call("session.collaboration.pending", { sessionId: teamId });
+    assert.equal(callbacks.messages.length, 0, "summarized contributions must not wake the leader again");
     await host.call("session.endTurn", { turnId: leaderSummaryTurn.turnId, status: "completed", createNotification: false });
     await host.call("session.collaboration.settle", { turnId: leaderSummaryTurn.turnId });
 
@@ -171,7 +179,44 @@ async function main() {
     ]);
     assert.ok(loaded.team.entries.some((entry) => entry.text.includes("keyboard navigation check")));
     assert.equal(loaded.team.entries.filter((entry) => entry.text.includes("keyboard navigation check")).length, 1);
+    assert.ok(loaded.team.entries.some(entry => entry.invitation && entry.speakerKind === "leader"));
     assert.equal(loaded.team.entries.at(-1).id, summary.entry.id);
+    const request = loaded.team.entries.find(e => e.id === peerMessage.entry.id);
+    assert.deepEqual(request.deliveries, [{ memberId: reviewer.member.id, status: "completed" }]);
+    assert.ok(loaded.team.entries.some(e => e.replyToEntryId === request.id && e.speakerMemberId === reviewer.member.id));
+    const direct = { teamId, text: "@Researcher Check dates", targetMemberIds: [researcher.member.id], idempotencyKey: randomUUID() };
+    await assert.rejects(host.call("team.message.append", { ...direct, targetMemberIds: [reviewer.member.id, randomUUID()] }), /member/);
+    const receipt = await host.call("team.message.append", direct);
+    const retry = await host.call("team.message.append", direct);
+    assert.equal(retry.entry.id, receipt.entry.id);
+    await assert.rejects(host.call("team.message.append", { ...direct, targetMemberIds: [reviewer.member.id] }), /CONFLICT|different/);
+    const pending = await host.call("session.collaboration.pending", { sessionId: researcher.member.sessionId });
+    const deliveries = pending.messages.filter(m => m.content === direct.text);
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].notifyOnCompletion, false);
+    const routed = (await host.call("team.get", { teamId })).team.entries;
+    assert.equal(routed.filter(e => e.text === direct.text).length, 1);
+    assert.deepEqual(routed.at(-1).deliveries, [{ memberId: researcher.member.id, status: "queued" }]);
+    const dispatched = await host.call("session.collaboration.message", { messageId: deliveries[0].id });
+    await completeDelivery(dispatched.message, "Dates confirmed");
+    const answered = (await host.call("team.get", { teamId })).team.entries;
+    assert.equal(answered.at(-1).replyToEntryId, receipt.entry.id);
+    assert.equal(answered.at(-2).deliveries[0].status, "completed");
+    const page = await host.call("team.get", { teamId, afterSeq: answered.length - 1, limit: 1 });
+    assert.equal(page.team.entries[0].replyToEntryId, receipt.entry.id);
+    const multi = await host.call("team.message.append", { ...direct, text: "@all Check facts", targetMemberIds: [leaderId, researcher.member.id, reviewer.member.id], idempotencyKey: randomUUID() });
+    const group = (await host.call("team.get", { teamId })).team.entries.at(-1);
+    assert.equal(multi.entry.id, group.id);
+    assert.equal(group.deliveries.length, 2);
+    const pendingGroup = (await host.call("session.collaboration.pending", {})).messages
+      .filter(m => m.content === group.text && m.notifyOnCompletion);
+    assert.equal(pendingGroup.length, 2);
+    await host.call("session.collaboration.cancel", {
+      sessionId: pendingGroup[0].targetSessionId, messageId: pendingGroup[0].id,
+    });
+    await host.call("session.collaboration.fail", { messageId: pendingGroup[1].id, error: "Unavailable" });
+    const settled = (await host.call("team.get", { teamId })).team.entries.at(-1);
+    assert.deepEqual(settled.deliveries.map(d => d.status).sort(), ["cancelled", "failed"]);
     const sessions = await host.call("session.list");
     assert.equal(sessions.sessions.find((session) => session.id === teamId).kind, "team");
 

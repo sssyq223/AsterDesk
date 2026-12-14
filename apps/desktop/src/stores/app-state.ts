@@ -76,6 +76,7 @@ export type TeamMemberTraceSelection = {
   memberId: string;
   memberSessionId: string;
   memberName: string;
+  tone?: string;
 };
 
 export type ToastOptions = {

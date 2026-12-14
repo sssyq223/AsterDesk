@@ -13,6 +13,15 @@ publishes an analysis summary to the same timeline. The team remains available
 in the normal conversation list, where the user can pin it or place it under a
 project.
 
+Leading @mentions select active members by exact name. Quote names with
+spaces. Search by name or role and chain multiple recipients. Later mentions
+remain ordinary prompt content. Unrecognized names leave file completion
+available. Reject ambiguous names, missing text and attached file references
+on direct member sends without losing the draft. Direct member questions do
+not wake the Leader unless also addressed. @all includes the Leader. A
+Leader-only prompt uses normal conversation routing. Show delivery states
+on the original question and open the selected member's trace on click.
+
 Discussion and summary do not start implementation tasks automatically. A
 member's Agent session and nested Task trajectory appear in the work panel when
 selected. Team messages remain separate from those execution transcripts.

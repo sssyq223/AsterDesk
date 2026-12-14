@@ -20,11 +20,14 @@ import { TooltipButton } from "../ui";
 import { SubagentDetail } from "../ChatTranscript";
 import { ToolDetailSessionContext } from "../../lib/tool-detail-session-context";
 
-export function SubagentPanel({ selection }: { selection: SubagentPanelSelection }) {
+export function SubagentPanel({ selection, memberMessages }: {
+  selection: SubagentPanelSelection;
+  memberMessages?: ReturnType<typeof useTranscriptView>["messages"];
+}) {
   const { t } = useTranslation();
   const activeSessionId = useAppStore((state) => state.activeSessionId);
   const transcript = useTranscriptView(selection.sessionId);
-  const { messages } = transcript;
+  const messages = memberMessages ?? transcript.messages;
   const searchTarget = selection.searchRequestId === transcript.focus?.requestId ? transcript.focus : null;
   const isRunning = useAppStore(
     (state) => state.runningSessions[selection.sessionId] ?? false,
@@ -107,7 +110,7 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
       >
         <div ref={contentRef}>
           {selected ? (
-            <ToolDetailSessionContext.Provider value={activeSessionId === selection.sessionId ? selection.sessionId : undefined}>
+            <ToolDetailSessionContext.Provider value={memberMessages || activeSessionId === selection.sessionId ? selection.sessionId : undefined}>
             <SubagentDetail
               message={selected.item.message}
               {...(selected.item.delegate
@@ -137,7 +140,7 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
         </TooltipButton>
       ) : null}
       <span id="subagent-panel-title" className="sr-only">
-        {activeSessionId === selection.sessionId
+        {selected
           ? t("panel.subagent")
           : t("panel.subagentEmpty")}
       </span>

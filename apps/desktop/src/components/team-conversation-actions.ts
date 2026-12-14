@@ -1,8 +1,4 @@
-export type PendingTeamMessage = {
-  text: string;
-  idempotencyKey: string;
-  accepted: boolean;
-};
+import type { TeamConversation, UiMessage } from "@asterdesk/shared";
 
 export type LatestRequestGate = ReturnType<typeof createLatestRequestGate>;
 
@@ -32,17 +28,103 @@ export async function loadLatestTeam<T>(
   }
 }
 
-export async function dispatchTeamMessage(
-  teamId: string,
-  pending: PendingTeamMessage,
-  appendMessage: (input: { teamId: string; text: string; idempotencyKey: string }) => Promise<unknown>,
-  reloadTeam: () => Promise<unknown>,
-  sendPrompt: (text: string, sessionId: string) => Promise<boolean>,
-): Promise<void> {
-  await appendMessage({ teamId, text: pending.text, idempotencyKey: pending.idempotencyKey });
-  await reloadTeam();
-  if (pending.accepted) return;
-  const accepted = await sendPrompt(pending.text, teamId);
-  if (!accepted) throw new Error("team prompt was not accepted");
-  pending.accepted = true;
+export function teamInitials(name: string): string {
+  const parts = name.trim().split(/\s+/u);
+  const initials = parts.length > 1 && parts.every(part => /^[a-z]/i.test(part))
+    ? parts[0][0] + parts[1][0]
+    : Array.from(parts[0]).slice(0, 2).join("");
+  return initials.toUpperCase() || "?";
+}
+
+export function teamIdentities(team: TeamConversation) {
+  const members = [...team.members].sort((a, b) =>
+    (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id));
+  let index = 0;
+  return new Map(members.map(member => {
+    const leader = member.sessionId === team.id && Boolean(team.id);
+    const tone = leader ? "leader" : String(index++ % 8);
+    const trace = member.sessionId ? {
+      teamSessionId: team.id, memberSessionId: member.sessionId,
+      memberName: member.name, memberId: member.id, tone,
+    } : undefined;
+    return [member.id, { name: member.name, leader, tone, trace }] as const;
+  }));
+}
+
+export type DiscussionRow = UiMessage & {
+  discussion?: {
+    name?: string;
+    leader: boolean;
+    summary: boolean;
+    recipients?: Array<{
+      name: string;
+      tone: string;
+      trace?: import("../stores/app-state").TeamMemberTraceSelection;
+      status: import("@asterdesk/shared").SessionMessageStatus;
+    }>;
+    replyTo?: { user: boolean; name?: string; text: string };
+    tone?: string;
+    trace?: import("../stores/app-state").TeamMemberTraceSelection;
+  };
+};
+
+/** The leader transcript supplies immediate human input, files and failures.
+ * Shared replies are standalone display rows, never editable agent turns. */
+export function projectTeamDiscussion(messages: UiMessage[], team: TeamConversation | null): DiscussionRow[] {
+  const visible = messages.filter(m => !m.parentToolCallId && !m.sessionMessage &&
+    (m.role === "user" || m.status === "error" || m.status === "aborted" || m.status === "streaming"));
+  if (!team) return visible;
+  const identities = teamIdentities(team);
+  const leader = [...identities.values()].find(identity => identity.leader);
+  const inputs = new Map<string, UiMessage[]>();
+  for (const message of visible) {
+    if (message.role !== "user") continue;
+    const key = message.content.trim();
+    const matches = inputs.get(key) ?? [];
+    matches.push(message);
+    inputs.set(key, matches);
+  }
+  const rows: DiscussionRow[] = [...visible];
+  const entries = new Map(team.entries.map(e => [e.id, e]));
+  let question: DiscussionRow | undefined;
+  for (const entry of team.entries) {
+    const user = entry.speakerKind === "user";
+    const recipients = entry.deliveries?.flatMap(d => {
+      const identity = identities.get(d.memberId);
+      return identity ? [{ ...identity, status: d.status }] : [];
+    });
+    if (entry.invitation) {
+      if (entry.speakerKind === "leader" && question && recipients?.length) {
+        question.discussion ??= { leader: false, summary: false };
+        (question.discussion.recipients ??= []).push(...recipients);
+      }
+      continue;
+    }
+    const request = entry.replyToEntryId ? entries.get(entry.replyToEntryId) : undefined;
+    const matched = user && !recipients?.length && inputs.get(entry.text.trim())?.shift();
+    if (matched) {
+      question = { ...matched };
+      rows[rows.indexOf(matched)] = question;
+      continue;
+    }
+    rows.push({
+      id: "team:" + entry.id,
+      role: user ? "user" : "system",
+      content: entry.text,
+      createdAt: entry.createdAt,
+      discussion: {
+        ...(entry.speakerMemberId ? identities.get(entry.speakerMemberId) : entry.speakerKind === "leader" ? leader : undefined),
+        leader: entry.speakerKind === "leader",
+        summary: entry.kind === "summary",
+        recipients,
+        replyTo: request && !request.invitation ? {
+          user: request.speakerKind === "user",
+          name: request.speakerMemberId ? identities.get(request.speakerMemberId)?.name : undefined,
+          text: request.text,
+        } : undefined,
+      },
+    });
+    if (user) question = rows.at(-1);
+  }
+  return rows.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }

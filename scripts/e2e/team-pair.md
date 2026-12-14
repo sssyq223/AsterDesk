@@ -1,0 +1,140 @@
+# Comparing Task delegation and team review
+
+## Pilot on 2026-12-14
+
+Both workflows caught the conflicting numbers and preserved the candidate's
+role in all three fictional projects. A single pair provides no evidence that
+a team improves factual accuracy on this kind of independent review.
+
+| Observation | Main Agent and two Task children | Leader and two team members |
+| --- | ---: | ---: |
+| Factual checks passed, manual review | 8/8 | 8/8 |
+| Final answer characters, target at most 220 | 256 | 184 |
+| Elapsed seconds, including approvals | 48.043 | 97.225 |
+| One-time approvals | 0 | 4 |
+| Input tokens excluding cache | 29,049 | 46,302 |
+| Cache reads | 12,800 | 60,416 |
+| Output tokens | 5,440 | 3,749 |
+| Total tokens | 47,289 | 110,467 |
+
+Task added a redundant explanation after the requested four lines. The team
+summary fit the length limit, but claimed work on load-test tuning without
+support and listed known incorrect figures as pending verification. These
+issues fall outside the eight factual checks. Neither output should be used
+verbatim. Team members answered independently without asking each other any
+questions. A future test should require reconciling distinct evidence held by
+different reviewers.
+
+The team used 2.34 times the tokens. Cache reads account for 47,616 of the
+63,178 extra tokens. Pricing depends on the provider. The team required
+one-time approvals for creating each member, waiting and publishing. There
+was a substantial delay approving the wait operation. Time spent on approvals
+was not independently measured. The observations cannot isolate model latency,
+and order and provider caching can affect both results.
+
+## Scope and reproduction
+
+The pilot used a running Windows QA build from the team collaboration worktree
+before the mention and round-budget rebuild. Local changes were present on
+base `ebf97533c`. The pilot is exploratory and does not validate the rebuilt
+candidate. The isolated profile contained model configuration and synthetic
+QA activity. Each arm started with a new empty conversation and no project.
+All assistant messages used `cn:deepseek-v4.1-flash`. A preliminary pair timed
+out on a team permission prompt. Both conversations were replaced for the
+reported pair. No approval settings were changed.
+
+1. Run the following offline commands from the repository root. The prompts
+   differ only in the delegation mechanism. The last command audits the
+   [recorded answers and counters](./team-pair-sample.json).
+
+   ```sh
+   node scripts/benchmark-team-pair.mjs --prompt task
+   node scripts/benchmark-team-pair.mjs --prompt team
+   node scripts/benchmark-team-pair.mjs --audit
+   ```
+
+2. For an authorized live repeat, use an idle isolated desktop with the same
+   model and permissions for both arms. Submit the Task prompt in a fresh
+   ordinary session and the team prompt in a fresh team session. The pilot
+   used the desktop preload's `agentPrompt` operation with a 180-second limit
+   per arm. Review only the expected operations in the app. Log time from
+   submission until the leader is idle with the final response or published
+   summary, including time spent on permissions. Record timeouts separately.
+3. Check for two completed Task children or two distinct responding members
+   and one published team summary. Confirm the model on all assistant rows.
+   Capture each arm's Host usage delta via `statsGetTokenUsageHistory` and
+   the assistant message token totals from `sessionGet` including child rows
+   or member sessions. Exclude unrelated activity. Reasoning tokens are
+   already included in output. Use the sample format and run
+   `node scripts/benchmark-team-pair.mjs --audit path/to/pair.json`.
+4. Review each final answer against the [rubric](./team-pair-fixture.mjs).
+   Score each item once, treating explicitly rejected numbers as rejected.
+   Record unsupported additions and format problems separately. The offline
+   audit counts Unicode code points excluding whitespace and asterisks.
+   For additional pairs, alternate the order and retain failed attempts.
+
+## Reconciliation on 2026-12-14
+
+The [second pair](./team-reconciliation-sample.json) used the same model and
+profile in reverse order. Both workflows identified 68 net purchases per 100
+external registrants, CNY 68,000 in receipts and a missed 70% rollout threshold.
+Operations asked Finance directly once via sendTeamMessage. Task relayed the
+question through one successful resume. The team published one summary with a
+stray 8 after the refund count. Both answers exceeded 220 characters.
+
+| Observation | Task | Team |
+| --- | ---: | ---: |
+| Seconds including approvals | 37.324 | 132.542 |
+| Tokens including cache | 101,149 | 210,356 |
+| Cache reads | 43,008 | 112,640 |
+| Characters | 248 | 263 |
+| Approvals | 0 | 6 |
+
+Team approvals took 63.686 seconds in total. The team retried member creation
+without an invalid default model label. Task corrected a missing agent field.
+The initial division of evidence was by instruction. Members could read shared
+history. The run preceded the addressed-round fixes. Add --reconciliation
+before --audit or --prompt in the pilot commands to replay this scenario.
+
+## Rovai public replies on 2026-12-14
+
+Source: [murray17/rovai-ai at e4f0d1ec9](https://github.com/murray17/rovai-ai/tree/e4f0d1ec9a0e65201b647c333f3c8b33461360f2/qualification/context-regression/cases).
+The two prose-v2 book swap cases use the original fixture README and prompt,
+with an appended AsterDesk tool mapping. Four fresh sessions used the same
+isolated Windows profile and cn:deepseek-v4.1-flash on the development build
+before the final callback fix. Each row is one run in chronological order.
+
+| Case | Workflow | Upstream CHK-REPLY | Seconds | Tokens including cache | Approvals |
+| --- | --- | --- | ---: | ---: | ---: |
+| 117 Campfire | Task | Pass | 31.432 | 43,690 | 0 |
+| 117 Campfire | Team | Fail | 159.713 | 176,745 | 6 |
+| 118 Grill Duo | Team | Pass | 65.295 | 95,215 | 3 |
+| 118 Grill Duo | Task | Pass | 68.979 | 70,144 | 0 |
+
+The volunteer supplied one list item. The Leader requested a correction and
+included two bullets in its notes. This extra exchange cannot repair the
+original one-round result. Both Grill replies asked Q1 through Q3 and left
+decisions open. Only Team put options and advice on the same lines. The Task
+arm also called a workflow listing tool despite the tool restriction. The
+verifier checks question numbering and does not detect either discrepancy.
+
+This replay maps the first Task calls or team invitations into one logical
+invitation, matching children by parent tool call and member replies by the
+Host reply link. Follow-ups retain separate inputs. The user-facing answer
+is the top-level final Task response or published team summary. Task replies
+are private child outputs. Team history can influence later members. Token
+sums matched Host deltas. Durations include manual approvals. No isolated
+workspace boundary check, official qualification or Team/Solo comparison was
+performed. These observations cannot establish a general quality difference.
+
+Use a reviewed checkout of the revision above with its Markdown dependencies
+(unified 11 and remark-parse 11). The audit imports its original evaluator
+and compares [recorded outputs](./rovai-sample.json) against the observed
+verdicts, including the failure. Neither command calls a model.
+
+    node scripts/benchmark-rovai.mjs /path/to/rovai-ai --audit
+    node scripts/benchmark-rovai.mjs /path/to/rovai-ai --prompt 117-team
+
+For live runs, substitute 117-task, 117-team, 118-team or 118-task and use
+the isolated submission procedure above with two helpers for 117 and one
+for 118. Retain each first reply even when later corrected.

@@ -16,6 +16,26 @@ pub(crate) fn dispatch_context(
     db: &Database,
     message: &Message,
 ) -> Result<Option<TeamMemberRuntimeContext>> {
+    // Only a Host-created callback for this team's own dispatch can restore
+    // the Leader context. A generic session completion carries no team data.
+    if message.kind == "completion" {
+        let source_turn = db.conn().query_row(
+            "SELECT d.source_turn_id FROM team_dispatches d
+             JOIN session_collaboration_messages original ON original.id=d.message_id
+             JOIN session_collaboration_messages receipt ON receipt.reply_to_message_id=d.message_id
+             WHERE receipt.id=?1 AND receipt.kind='completion' AND receipt.plugin_id=d.plugin_id
+               AND receipt.target_session_id=?2 AND d.team_session_id=?2 AND d.source_session_id=?2
+               AND original.target_session_id=receipt.source_session_id AND original.notify_on_completion=1",
+            params![message.id, message.target_session_id], |row| row.get::<_, String>(0)).optional()?;
+        let Some(turn) = source_turn else {
+            return Ok(None);
+        };
+        return leader_context_for_round(
+            db,
+            &message.target_session_id,
+            turn.strip_prefix("user:"),
+        );
+    }
     let target = db
         .conn()
         .query_row(
@@ -39,7 +59,7 @@ pub(crate) fn dispatch_context(
     let Some((team_id, member_id)) = target else {
         return Ok(None);
     };
-    build_context(db, &team_id, &member_id)
+    build_context(db, &team_id, &member_id, None)
 }
 
 /// Return temporary context for the actual Leader session only. A normal
@@ -47,6 +67,14 @@ pub(crate) fn dispatch_context(
 pub(crate) fn leader_context(
     db: &Database,
     session_id: &str,
+) -> Result<Option<TeamMemberRuntimeContext>> {
+    leader_context_for_round(db, session_id, None)
+}
+
+fn leader_context_for_round(
+    db: &Database,
+    session_id: &str,
+    question: Option<&str>,
 ) -> Result<Option<TeamMemberRuntimeContext>> {
     let leader_id = db
         .conn()
@@ -62,7 +90,7 @@ pub(crate) fn leader_context(
         )
         .optional()?;
     match leader_id {
-        Some(member_id) => build_context(db, session_id, &member_id),
+        Some(member_id) => build_context(db, session_id, &member_id, question),
         None => Ok(None),
     }
 }
@@ -85,6 +113,7 @@ fn build_context(
     db: &Database,
     team_id: &str,
     member_id: &str,
+    question: Option<&str>,
 ) -> Result<Option<TeamMemberRuntimeContext>> {
     let member = db
         .conn()
@@ -138,25 +167,55 @@ fn build_context(
         instructions,
         depth,
         members,
-        discussion: recent_discussion(db, team_id)?,
+        discussion: recent_discussion(db, team_id, question)?,
     }))
 }
 
-fn recent_discussion(db: &Database, team_id: &str) -> Result<String> {
+// Keep the triggering question and every recipient visible even if later
+// questions have filled the recent history. Never expose delivery errors.
+fn round_entries(db: &Database, team: &str, question: &str) -> Result<Vec<(String, String)>> {
+    let mut query = db.conn().prepare_cached(&format!(
+        "SELECT e.text, target.name, m.status, m.result FROM {}
+         JOIN session_collaboration_messages m ON m.id=d.message_id
+         JOIN team_members target ON target.team_session_id=d.team_session_id AND target.session_id=m.target_session_id
+         WHERE d.team_session_id=?1 AND e.id=?2 AND d.source_turn_id='user:'||e.id
+         ORDER BY d.created_at, d.rowid LIMIT ?3", super::receipts::DISPATCH_ENTRY_JOIN))?;
+    let mut rows = query.query(params![team, question, super::MAX_ACTIVE_DISPATCHES])?;
+    let mut entries = Vec::new();
+    while let Some(row) = rows.next()? {
+        if entries.is_empty() {
+            entries.push(("Question".to_string(), row.get(0)?));
+        }
+        let mut status: String = row.get(2)?;
+        if let Some(answer) = row.get::<_, Option<String>>(3)? {
+            status.push_str(" — ");
+            status.extend(answer.chars().take(750));
+        }
+        entries.push((row.get(1)?, status));
+    }
+    entries.reverse();
+    Ok(entries)
+}
+
+fn recent_discussion(db: &Database, team_id: &str, question: Option<&str>) -> Result<String> {
+    let mut entries = match question {
+        Some(id) => round_entries(db, team_id, id)?,
+        None => Vec::new(),
+    };
     let mut statement = db.conn().prepare(
         "SELECT speaker_name, text FROM team_entries
          WHERE team_session_id=?1 ORDER BY seq DESC LIMIT ?2",
     )?;
-    let mut entries = statement
-        .query_map(params![team_id, MAX_CONTEXT_DISCUSSION_ENTRIES], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    entries.reverse();
-
+    let available = MAX_CONTEXT_DISCUSSION_ENTRIES - entries.len() as i64;
+    let recent = statement.query_map(params![team_id, available], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for row in recent {
+        entries.push(row?);
+    }
     let mut newest_first = Vec::new();
     let mut remaining = MAX_CONTEXT_DISCUSSION_CHARS;
-    for (speaker, text) in entries.into_iter().rev() {
+    for (speaker, text) in entries {
         let label = format!("[{speaker}] ");
         let label_chars = label.chars().count();
         if remaining <= label_chars + 1 {

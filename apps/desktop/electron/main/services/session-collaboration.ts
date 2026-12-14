@@ -248,7 +248,13 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           await host.call("session.collaboration.fail", {
             messageId: message.id,
             error: persisted.slice(0, 2000),
-          }).catch((persistenceError: unknown) => deps.log("Session delivery failure could not be saved", {
+          }).then(() => {
+            if (deps.getHost() !== host || deps.isQuitting()) return;
+            // A failed admission has no agent_end event to refresh the UI or
+            // deliver the new failure callback during this outbox pass.
+            if (message.kind === "message" && message.notifyOnCompletion && draining) dirty = true;
+            deps.onChanged();
+          }, (persistenceError: unknown) => deps.log("Session delivery failure could not be saved", {
             messageId: message.id, error: String(persistenceError),
           }));
         }
@@ -322,6 +328,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
               await host.call("session.collaboration.settle", { turnId });
               settlements.delete(turnId);
             }
+            deps.onChanged();
           }
           const pending = await host.call<{ messages: SessionCollaborationMessage[] }>("session.collaboration.pending", {});
           checkCurrent(host);

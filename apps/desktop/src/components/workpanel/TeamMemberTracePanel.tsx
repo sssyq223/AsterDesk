@@ -3,12 +3,15 @@ import type { SessionDetail } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import type { TeamMemberTraceSelection } from "../../stores/app-state";
+import { SubagentPanel } from "./SubagentPanel";
+import { MemberTraceContext } from "../../lib/tool-detail-session-context";
 import { ChatTranscript } from "../ChatTranscript";
 
-const TRANSCRIPT_LIMIT = 200;
+const TRANSCRIPT_LIMIT = 50;
 
 /** Read-only member transcript hosted beside the shared team discussion. */
 export function TeamMemberTracePanel({ selection }: { selection: TeamMemberTraceSelection }) {
+  const child = useAppStore(state => state.subagentPanel);
   const [messages, setMessages] = useState<SessionDetail["messages"]>([]);
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
@@ -16,7 +19,6 @@ export function TeamMemberTracePanel({ selection }: { selection: TeamMemberTrace
 
   const refresh = useCallback(async () => {
     const currentRequest = ++requestId.current;
-    setLoading(true);
     try {
       const result = await api.getSession(selection.memberSessionId, {
         conversationLimit: TRANSCRIPT_LIMIT,
@@ -51,15 +53,21 @@ export function TeamMemberTracePanel({ selection }: { selection: TeamMemberTrace
   }, [refresh, selection.memberSessionId]);
 
   return (
-    <section className="subagent-panel" data-testid="team-member-trace-panel" aria-label={selection.memberName}>
-      <ChatTranscript
-        sessionId={selection.memberSessionId}
-        messages={messages}
-        isRunning={isRunning}
-        sessionLoading={loading}
-        settleInitial={messages.length > 0}
-        paneVisible
-      />
-    </section>
+    <MemberTraceContext.Provider value={true}>
+      {child?.sessionId === selection.memberSessionId ? (
+        <SubagentPanel selection={child} memberMessages={messages} />
+      ) : (
+        <section className="subagent-panel" data-testid="team-member-trace-panel" aria-label={selection.memberName}>
+          <ChatTranscript
+            sessionId={selection.memberSessionId}
+            messages={messages}
+            isRunning={isRunning}
+            sessionLoading={loading}
+            settleInitial={messages.length > 0}
+            paneVisible
+          />
+        </section>
+      )}
+    </MemberTraceContext.Provider>
   );
 }

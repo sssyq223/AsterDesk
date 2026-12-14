@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { teamIdentities } from "../components/team-conversation-actions";
+import { useTeamConversation } from "../components/use-team-conversation";
+import { formatTeamMention, teamMentionCandidates } from "../features/chat/composer/team-mentions";
 import {
   applyCompletion,
   compareMatches,
@@ -28,6 +32,7 @@ const MAX_FILE_ITEMS = 50;
 const SOURCE_TTL_MS = 10_000;
 
 export type AutocompleteItem =
+  | { kind: "mention"; id: string; name: string; role?: string; tone?: string; match: FuzzyMatch }
   | { kind: "command"; command: ComposerCommand; match: FuzzyMatch }
   | { kind: "path"; entry: FsIndexEntry; match: FuzzyMatch };
 
@@ -141,6 +146,10 @@ export function useComposerAutocomplete({
   enabled: boolean;
 }) {
   const workspaceKey = useAppStore((s) => s.workspace?.path ?? "");
+  const { t } = useTranslation();
+  const teamId = useAppStore(s => s.activeSessionId && !s.selectingSessionId &&
+    s.sessions.some(session => session.id === s.activeSessionId && session.kind === "team")
+      ? s.activeSessionId : undefined);
   const hasWorkspace = workspaceKey !== "";
   const [commands, setCommands] = useState<ComposerCommand[] | null>(null);
   const [files, setFiles] = useState<{
@@ -164,6 +173,31 @@ export function useComposerAutocomplete({
 
   const triggerKey = trigger ? `${trigger.mode}:${trigger.tokenStart}` : null;
   const dismissed = triggerKey !== null && triggerKey === dismissedKey;
+  const { team } = useTeamConversation(trigger?.mode === "file" && !dismissed ? teamId : undefined);
+  const mentions = useMemo(() => {
+    if (!team || trigger?.mode !== "file") return null;
+    const prefix = value.slice(0, trigger.tokenStart);
+    const candidates = teamMentionCandidates(prefix, team.members);
+    if (!candidates) return null;
+    const identities = teamIdentities(team);
+    const matches: AutocompleteItem[] = [];
+    for (const { id, name, role } of candidates) {
+      const match = fuzzyMatchCommand(trigger.query, name);
+      if (!match && !(role && fuzzyMatchCommand(trigger.query, role))) continue;
+      matches.push({ kind: "mention", id, name, role, tone: identities.get(id)?.tone,
+        match: match ?? { score: -1, ranges: [] } });
+    }
+    matches.sort((a, b) => b.match.score - a.match.score);
+    if (!prefix.trim()) {
+      const role = t("teamConversation.mentionAll");
+      const match = fuzzyMatchCommand(trigger.query, "all");
+      if (match || fuzzyMatchCommand(trigger.query, role)) {
+        matches.push({ kind: "mention", id: "all", name: "all", role,
+          match: match ?? { score: 0, ranges: [] } });
+      }
+    }
+    return matches;
+  }, [team, trigger, value, t]);
 
   // Escape-dismissal clears once the trigger token goes away.
   useEffect(() => {
@@ -234,8 +268,9 @@ export function useComposerAutocomplete({
     if (trigger.mode === "slash") {
       return commands ? filterCommands(commands, trigger.query) : [];
     }
-    return files ? filterFiles(files.entries, trigger.query) : [];
-  }, [trigger, dismissed, commands, files]);
+    const paths = files ? filterFiles(files.entries, trigger.query) : [];
+    return mentions ? [...mentions, ...paths] : paths;
+  }, [trigger, dismissed, commands, files, mentions]);
 
   // New query or mode restarts keyboard navigation at the top hit.
   const itemsKey = trigger ? `${trigger.mode}:${trigger.query}` : "";
@@ -245,7 +280,7 @@ export function useComposerAutocomplete({
 
   const sourceReady =
     !!trigger &&
-    (trigger.mode === "slash" ? commands !== null : files !== null);
+    (trigger.mode === "slash" ? commands !== null : files !== null || !!mentions?.length);
   const open = !!trigger && !dismissed && sourceReady;
 
   const close = useCallback(() => {
@@ -265,6 +300,9 @@ export function useComposerAutocomplete({
       if (!trigger) return null;
       const item = items[index];
       if (!item) return null;
+      if (item.kind === "mention") {
+        return applyCompletion(value, trigger, formatTeamMention(item.name));
+      }
       if (item.kind === "path" && item.entry.kind === "file") {
         return {
           ...applyCompletion(value, trigger, ""),
@@ -285,6 +323,7 @@ export function useComposerAutocomplete({
 
   return {
     open,
+    mentions: mentions !== null,
     mode: open && trigger ? trigger.mode : null,
     query: open && trigger ? trigger.query : "",
     items: open ? items : [],

@@ -860,3 +860,25 @@ for (const mode of ["send", "queue", "steer", "immediate"]) {
     } finally { Object.assign(api, original); }
   });
 }
+
+test("team mentions reach only selected members even while the Leader is busy", async () => {
+  const { get, slice, toasts } = fixture();
+  get().sessions[0].kind = "team";
+  get().plugins = [{ id: "pi.session-orchestrator", enabled: true, status: "ready" }];
+  const previous = [api.getTeamConversation, api.appendTeamConversationMessage];
+  const posted = [];
+  const members = [{ id: "l", name: "Leader", sessionId: "s1" }, { id: "a", name: "Ada", sessionId: "sa" }];
+  try {
+    api.getTeamConversation = async () => ({ team: { id: "s1", members } });
+    api.appendTeamConversationMessage = async input => { posted.push(input); };
+    assert.equal(await slice.sendPrompt("@Ada Confirm"), true);
+    assert.deepEqual(posted[0].targetMemberIds, ["a"]);
+    assert.equal(await slice.sendPrompt("@all Compare"), true);
+    assert.deepEqual(posted[1].targetMemberIds, ["l", "a"]);
+    members.push({ id: "b", name: "Ada", sessionId: "sb" });
+    assert.equal(await slice.sendPrompt("@Ada Confirm"), false);
+    assert.equal(toasts.length, 1);
+    assert.equal(posted.length, 2);
+    assert.equal(get().queuedPrompts.s1.length, 1);
+  } finally { [api.getTeamConversation, api.appendTeamConversationMessage] = previous; }
+});

@@ -2455,6 +2455,14 @@ async fn handle_request(
                 .and_then(Value::as_str)
                 .ok_or_else(|| rpc_err(1002, "text required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            if let Some(ids) = params.get("targetMemberIds") {
+                let recipients: Vec<String> = serde_json::from_value(ids.clone())
+                    .map_err(|_| rpc_err(1002, "Invalid member IDs", "INVALID_PARAMS"))?;
+                let key = params.get("idempotencyKey").and_then(Value::as_str).unwrap_or_default();
+                let entry = crate::team_conversations::address(&st.db, team_id, text, key, &recipients)
+                    .map_err(session_collaboration_rpc_err)?;
+                return Ok(json!({ "entry": entry }));
+            }
             let entry = crate::team_conversations::append_entry(
                 &st.db,
                 team_id,
@@ -2862,7 +2870,13 @@ async fn handle_request(
                     let _ = st.resolve_permission(&request_id, PermissionDecision::AllowOnce);
                 }
             }
-            Ok(json!({ "session": session }))
+            let mut result = json!({ "session": session });
+            if crate::team_conversations::is_team_leader_session(&st.db, id)
+                .map_err(session_collaboration_rpc_err)?
+            {
+                result["session"]["kind"] = json!("team");
+            }
+            Ok(result)
         }
         "session.delete" => {
             let started = std::time::Instant::now();
@@ -6419,6 +6433,15 @@ mod tests {
         .unwrap();
         let team_id = created["team"]["id"].as_str().unwrap();
         assert_eq!(created["team"]["title"], "Project review");
+        let configured = handle_request(
+            state.clone(),
+            "session.configure",
+            json!({"id":team_id,"mode":"agent"}),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(configured["session"]["kind"], "team");
 
         let listed = handle_request(state, "session.list", json!({}), tx)
             .await

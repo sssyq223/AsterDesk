@@ -4,7 +4,8 @@ import { useAppStore } from "../stores/app-store";
 import { headPermission, sessionPermissions } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 import { useTranscriptView } from "../hooks/use-transcript-view";
-import { TeamConversationSession } from "./TeamConversationSession";
+import { useTeamConversation } from "./use-team-conversation";
+import { projectTeamDiscussion } from "./team-conversation-actions";
 
 /**
  * One retained conversation pane (ADR 0137).
@@ -30,6 +31,10 @@ export const SessionPane = memo(function SessionPane({
   const isTeamConversation = useAppStore((state) =>
     state.sessions.find((session) => session.id === sessionId)?.kind === "team",
   );
+  const { team } = useTeamConversation(isTeamConversation && visible ? sessionId : undefined);
+  const messages = useMemo(() => isTeamConversation && !transcript.historical
+    ? projectTeamDiscussion(transcript.messages, team)
+    : transcript.messages, [isTeamConversation, transcript.historical, transcript.messages, team]);
   const sessionHasHistory = useAppStore((state) => {
     const summary = state.sessions.find((session) => session.id === sessionId);
     // A missing summary is the creation/reveal window, not evidence that this
@@ -76,9 +81,9 @@ export const SessionPane = memo(function SessionPane({
       aria-hidden={visible ? undefined : true}
       inert={visible ? undefined : true}
     >
-      {isTeamConversation ? <TeamConversationSession sessionId={sessionId} active={visible} /> : <ChatTranscript
+      <ChatTranscript
         sessionId={sessionId}
-        messages={transcript.messages}
+        messages={messages}
         hasMoreBefore={transcript.hasMoreBefore}
         onLoadOlder={() => loadTranscriptPage(sessionId, "before")}
         searchTarget={searchTarget}
@@ -95,7 +100,7 @@ export const SessionPane = memo(function SessionPane({
         askPending={transcript.historical ? false : askPending}
         planningState={transcript.historical ? undefined : planningState}
         paneVisible={visible}
-      />}
+      />
     </div>
   );
 });

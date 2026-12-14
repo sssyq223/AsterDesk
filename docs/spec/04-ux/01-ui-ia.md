@@ -261,9 +261,15 @@ destination, chat as the home surface, tools and permissions inline.
 - **Team conversations**: appear in the existing Sessions or project-owned
   conversation list and use its pinning and project-group behavior. The row is
   visibly identified as a team and retains the team's title. Opening it shows
-  the shared team discussion and roster in the conversation surface. It does
-  not add a top-level destination. Selecting a member exposes that member's
-  bounded Agent and nested Task trajectory in the existing work panel.
+  shared Markdown replies in the standard transcript with the existing composer.
+  Leading member mentions use the same composer. Delivery indicators open
+  the corresponding trace. Replies link to their originating question.
+  The first question stays visible while the team loads. The work panel hosts
+  the member tree. The same colored initials or Leader icon and name identify
+  speakers there and in the discussion, including the labeled summary. Selecting
+  a linked speaker or roster entry opens the member's bounded, read-only Agent
+  trajectory. Nested Task views return to the member, then to the roster. The
+  team adds no top-level destination or separate sidebar rows for new members.
 - **Standalone sessions**: path-less sessions remain in the separate Sessions
   section and never inherit the last active project's workspace.
 - **Concurrency**: the shell selects one visible project at a time, while

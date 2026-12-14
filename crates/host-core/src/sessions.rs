@@ -3477,6 +3477,16 @@ fn append_record(
         return Err(anyhow!("session not found: {session_id}"));
     };
     insert_index_row(&tx, session_id, seq - 1, turn_id, record, text)?;
+    if record.role == "user"
+        && !record_is_nested(record)
+        && record
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get("sessionMessage"))
+            .is_none()
+    {
+        crate::team_conversations::project_user_input(db, session_id, text.unwrap_or_default())?;
+    }
     tx.commit()?;
     Ok(())
 }

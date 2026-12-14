@@ -9,11 +9,23 @@
   leader create two members with different scoped instructions. Let one member
   request a third member, exchange and challenge messages in the shared
   discussion, publish an analysis summary, then reopen the team. Edit a member's
-  scoped instructions and select them to inspect the work panel.
+  scoped instructions and select them to inspect the work panel. Send a
+  follow-up through the original composer, switch to a regular session and
+  back, restart, and open a speaker's trace from the discussion. Enter a
+  nested Task and return to the member and roster. Address one member, then
+  two members and the Leader. Retry with the same key. Open a delivery and
+  verify its reply across pages. Repeat with @all and failed deliveries.
+  Verify a disallowed recipient rolls back the entire send.
 - **Expected**: the team appears in the existing conversation organization and
   retains its project and pin state. The shared timeline restores stable order,
-  distinct speaker identity, and the summary after reload. Member and leader
-  transcripts remain unchanged by team messages. The work panel shows only the
+  distinct speaker identity, and the summary after reload. The original
+  composer remains the only input. Each human question appears once from
+  first send through restart. Speaker avatars and names match the work panel.
+  A direct question produces one entry and one delivery per target. Only
+  requests including the Leader need a synthesis. Two unanswered questions
+  keep separate callbacks. Failures remain visible and do not loop.
+  Invitations stay in the roster and settled replies do not trigger redundant
+  Leader turns after summary. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and
   discussing the team, including publishing a summary, creates no implementation
   task or implementation dispatch. Member creation and messages are
