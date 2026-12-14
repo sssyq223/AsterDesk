@@ -1768,3 +1768,16 @@ history, estimate context, log content/credentials, force GC or replay work.
 Backpressured diagnostic writes are skipped. The timer does not keep a process
 alive and stops on input closure/exit. These samples do not impose a global memory
 budget or discard resumable state to make idle workers eligible for release.
+
+
+### Personal profile preference review
+
+Personal profile extraction is an opt-in, asynchronous follow-up to the personal assistant's own completed Agent turns. It is independent of compaction and of worker/project/date memory. The setting defaults off, is stored in the existing activeMemory value in kv, and requires assistant memory to be enabled. Enabling it records a lower-bound timestamp so earlier transcript history is never scanned.
+
+After 60 seconds without a new assistant turn, Main may group up to six eligible turn IDs and ask Host to prepare an immutable input snapshot. Only explicit user text from completed, plain-text assistant turns after opt-in is eligible. Exclude steering, retries, collaboration messages, slash commands, attachments, code-like and sensitive content, and explicit requests not to remember. Never inspect worker transcripts. A new input, cancellation, assistant restart, shutdown, disabled setting, host replacement, or a stale transcript/authorization snapshot cancels or invalidates work.
+
+Main resolves the exact provider/model recorded on those turns. It makes one separate no-tools completion with thinking disabled. It does not fall back to another provider or model. The response is parsed as a bounded JSON list of at most two explicit, durable communication or working-style preferences. Every suggestion must cite an exact substring of eligible user text. Invalid, uncertain, sensitive, unsupported, or empty responses create no candidate. Errors are logged by stage only, without transcript or provider details.
+
+Suggestions are ordinary pending global memory candidates with source assistant-profile; they do not become profile records until the user reviews and accepts them. An identical suggestion is skipped even after rejection. Confirmed profile records retain this source marker. The assistant may retrieve them only through explicit memory tools when relevant. Do not inject profile contents into new session prompts or worker prompts. Host tool list, search, full-text fallback, recall, get, and directory views filter the marker for every non-assistant session; automatic memory directories always omit profile records. Administrative memory management can still show and edit them.
+
+The toggle is off by default. Model invocation may incur provider usage only after the user opts in. Transcript storage is unchanged. No profile-specific transcript copy, database table, or schema migration is introduced.

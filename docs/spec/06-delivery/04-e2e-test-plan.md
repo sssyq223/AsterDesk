@@ -16060,7 +16060,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Create a partial handoff with explicit remaining work, blocker and user acceptance. Update after tests pass; keep pending user acceptance, same record id, increment revision; reject a stale revision.
 - Ask status with only the task name in another authorized context. Require retrieval of the relevant handoff, remaining work and evidence-qualified status; an empty task registry or idle session must not imply completion.
 - Keep assistant cross-project read disabled by default. Enable it explicitly; search then read selected records, and page session metadata without reading transcripts. Deny ordinary-worker cross-scope reads and assistant cross-scope writes. Revoke and verify future reads fail.
-- Confirm no extra model invocation occurs at turn completion/disposal, and no background history scan or consolidation is scheduled.
+- With preference review disabled, confirm no extra model invocation occurs at turn completion/disposal and no history scan or consolidation runs.
 - Withdraw only the latest settled plain-text assistant round. Preserve older paginated history, invalidate model context and refill the question; reject stale ids/running work/collaboration receipts. Warn that durable effects and memories remain.
 - Check waiting and final bubble alignment, non-overlapping toolbar buttons and no duplicated contact title.
 - Fresh live-provider and packaged UI acceptance remain separate from deterministic tests; record exact executed evidence before marking them passed.
@@ -17730,3 +17730,12 @@ and busy rejection retains the slash draft without another host request.
 6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
 
 This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.
+
+
+### E2E-RUNTIME-personal-profile-review
+
+- With an isolated Host database, leave the default profile toggle off and complete a personal-assistant turn. Confirm no profile text is returned and no model request occurs.
+- Enable preference review, complete two plain-text assistant turns, and advance a controlled clock by the idle interval. Verify one no-tools completion uses the exact recorded provider/model and considers both turns. Do not call a live provider in automated validation.
+- Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
+- As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
+- Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.

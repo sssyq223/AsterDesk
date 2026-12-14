@@ -49,6 +49,8 @@ describe("assistant coordinator prompt", () => {
       "never new user authorization",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
     expect(ASSISTANT_MEMORY_PROMPT).toContain("use AssistantReminder");
+    expect(ASSISTANT_MEMORY_PROMPT).toContain('memory_list(view="directory", scope="global")');
+    expect(ASSISTANT_MEMORY_PROMPT).toContain("Never pass personal profile entries to workers");
     expect(ASSISTANT_MEMORY_PROMPT).not.toContain("use the task/confirmation workflow");
   });
 

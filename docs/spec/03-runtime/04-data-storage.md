@@ -1632,3 +1632,8 @@ its values. Restart preserves sessions/transcripts. Older apps refuse v28.
 `session.configure` preserves it when omitted/null and rejects malformed values.
 List/get/search summaries expose it; forks copy it. Model opt-in uses existing
 provider `config_json`, requiring no provider-table migration.
+
+
+### Personal assistant preference candidates
+
+The existing activeMemory value in kv may contain profileDigest (default false) and, while enabled, profileDigestSince as a millisecond timestamp. The Host reads original completed assistant user messages at execution time; Main retains only recent turn IDs during the idle interval. Snapshot hashes bind the eligible text, turn IDs, session, model binding, and opt-in boundary. Candidate content and exact evidence are validated before the existing memory_candidates insert. Accepted profile memories use memory_records.source='assistant-profile' so Host tool authorization can suppress them from worker reads without affecting ordinary global memories. There is no schema-version change or new transcript store.

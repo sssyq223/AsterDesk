@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in asynchronous personal-preference review for the personal assistant.
+  After 60 seconds of idle time, a separate no-tools model call can propose
+  up to two evidence-backed memory candidates. Nothing is saved as confirmed
+  profile memory until the user approves it. Worker conversations are excluded.
+
 - Ordinary chats now look up active memories on demand. The personal assistant
   still receives a recent memory directory when its memory is enabled.
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.

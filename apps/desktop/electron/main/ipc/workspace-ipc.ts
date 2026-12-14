@@ -80,6 +80,7 @@ export function createComposerTemplateLoader(
 }
 
 export type WorkspaceIpcDependencies = {
+  cancelProfileDigest?: () => void;
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
@@ -99,6 +100,7 @@ export type WorkspaceIpcDependencies = {
 };
 
 export function registerWorkspaceIpc({
+  cancelProfileDigest,
   registrar,
   getHost,
   getSidecar,
@@ -519,7 +521,13 @@ export function registerWorkspaceIpc({
     return host.call(method, input);
   };
   handle(IPC.invoke.memorySettingsGet, (input: unknown = {}) => memoryRpc("memory.settings.get", input));
-  handle(IPC.invoke.memorySettingsSet, (input: unknown = {}) => memoryRpc("memory.settings.set", input));
+  handle(IPC.invoke.memorySettingsSet, async (input: unknown = {}) => {
+    const result = await memoryRpc("memory.settings.set", input);
+    if (result && typeof result === "object" && (!("profileDigest" in result) || result.profileDigest !== true)) {
+      cancelProfileDigest?.();
+    }
+    return result;
+  });
   handle(IPC.invoke.memoryManage, (input: unknown = {}) => memoryRpc("memory.manage", input));
   handle(IPC.invoke.memoryList, (input: unknown = {}) => memoryRpc("memory.list", input));
   handle(IPC.invoke.memorySearch, (input: unknown = {}) => memoryRpc("memory.search", input));

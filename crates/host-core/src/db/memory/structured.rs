@@ -187,16 +187,17 @@ impl Database {
         session_id: &str,
         project_path: Option<&str>,
         cross_project: bool,
+        allow_profile: bool,
     ) -> Result<(i64, i64)> {
         if cross_project {
             let hot: i64 = self.conn.query_row(
-                "SELECT COUNT(*) FROM memory_records WHERE deleted_at IS NULL AND status IN ('active', 'waiting')",
-                [],
+                "SELECT COUNT(*) FROM memory_records WHERE deleted_at IS NULL AND (?1 OR source != 'assistant-profile') AND status IN ('active', 'waiting')",
+                [allow_profile],
                 |r| r.get(0),
             )?;
             let cold: i64 = self.conn.query_row(
-                "SELECT COUNT(*) FROM memory_records WHERE deleted_at IS NULL AND status IN ('done', 'abandoned', 'reference')",
-                [],
+                "SELECT COUNT(*) FROM memory_records WHERE deleted_at IS NULL AND (?1 OR source != 'assistant-profile') AND status IN ('done', 'abandoned', 'reference')",
+                [allow_profile],
                 |r| r.get(0),
             )?;
             return Ok((hot, cold));
@@ -205,7 +206,7 @@ impl Database {
             .and_then(canonical_project_path)
             .unwrap_or_default();
         let sample_daily_key = self.session_daily_memory_key(session_id, project_path, None)?;
-        let where_visible = "deleted_at IS NULL AND (
+        let where_visible = "deleted_at IS NULL AND (?4 OR source != 'assistant-profile') AND (
             (scope = 'global' AND scope_key = '')
             OR (scope = 'session' AND scope_key = ?1)
             OR (?2 != '' AND scope = 'project' AND scope_key = ?2)
@@ -213,12 +214,12 @@ impl Database {
         )";
         let hot: i64 = self.conn.query_row(
             &format!("SELECT COUNT(*) FROM memory_records WHERE {where_visible} AND status IN ('active', 'waiting')"),
-            params![session_id, project_key, sample_daily_key],
+            params![session_id, project_key, sample_daily_key,allow_profile],
             |r| r.get(0),
         )?;
         let cold: i64 = self.conn.query_row(
             &format!("SELECT COUNT(*) FROM memory_records WHERE {where_visible} AND status IN ('done', 'abandoned', 'reference')"),
-            params![session_id, project_key, sample_daily_key],
+            params![session_id, project_key, sample_daily_key,allow_profile],
             |r| r.get(0),
         )?;
         Ok((hot, cold))

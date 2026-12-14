@@ -110,6 +110,7 @@ import { createSessionCollaborationWatchdog } from "./services/session-collabora
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
+import { createAssistantProfileDigest } from "./services/assistant-profile-digest";
 import { createAssistantController } from "./services/assistant-controller";
 import { readSessionCollaboration } from "./services/session-collaboration";
 import {
@@ -494,6 +495,12 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   normalizeThinkingLevel,
 });
 state.sessionLaunchRuntime = createdSessionLaunchRuntime;
+const profileDigest = createAssistantProfileDigest({
+  getHost: () => state.host,
+  resolveProvider: createdSessionLaunchRuntime.resolveProfileProvider,
+  notify: (notification) => sendToRenderer(IPC.event.notificationChanged, { notification }),
+  warn: (stage) => logger.app("runtime", "warn", "Assistant preference digest failed", { data: stage }),
+});
 const {
   refreshUserMcp,
   activeUserSkills,
@@ -869,7 +876,7 @@ const planRuntime = createPlanRuntime({
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
   onTurnStarted: pluginServices.composerSuggestion.noteTurnStarted,
-  announceTurnEnded,
+  announceTurnEnded: (payload) => { profileDigest.ended(payload); announceTurnEnded(payload); },
   emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
   acquireSessionOperation,
   resolveAgentRuntimeLaunch,
@@ -997,6 +1004,7 @@ function registerIpc() {
     hasReservation: (owner) => liveVoice.hasMicrophoneReservation(owner),
   });
   return registerIpcHandlers({
+    profileDigest,
     composerSuggestion: pluginServices.composerSuggestion,
     visibleSession: pluginServices.visibleSession,
     assistantController,
@@ -1187,6 +1195,7 @@ registerApplicationStartup({
 
 registerShutdownHandlers({
   stopAssistant: () => {
+    profileDigest.dispose();
     collaborationWatchdog.dispose();
     return assistantController.stop();
   },

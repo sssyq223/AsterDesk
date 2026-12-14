@@ -63,6 +63,8 @@ export const zhTW = {
     close: "關閉",
     settings: "記憶設定",
     masterSwitch: "啟用記憶（全局）",
+    profileDigest: "背景歸納個人偏好",
+    profileDigestHelp: "需開啟助理記憶。個人助理對話閒置 60 秒後，使用本輪模型歸納你近期傳給助理的文字，可能額外計費。請在記憶管理中確認候選，確認後僅個人助理可按需檢索。",
     masterSwitchHelp: "只影響已加入的對話（目前 {{count}} 個）。關閉後這些對話暫停使用記憶，名單保留，重新開啟只恢復原來那些對話；Assistant 記憶單獨控制。",
     recordsTitle: "記憶紀錄",
     manageRecords: "管理記憶",

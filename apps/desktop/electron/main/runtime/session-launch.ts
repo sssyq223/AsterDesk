@@ -343,6 +343,30 @@ export function createSessionLaunchRuntime({
     return resolveModelMetadata(provider, modelId, vendorBinding).config;
   }
 
+  /** Rebind only the model that received this text. Never select a fallback. */
+  async function resolveProfileProvider(providerId: string, modelId: string): Promise<RuntimeProviderConfig | null> {
+    const host = runtimeState.host;
+    if (!host || !modelId || trustedExtensionAgentKeyFromProviderId(providerId)) return null;
+    await modelsDevCatalog.ensureLoaded();
+    const { providers } = await host.call<{ providers: RuntimeProvider[] }>("providers.list", { includeDisabled: false });
+    const provider = providers.find((row) => row.id === providerId && row.enabled !== false);
+    if (!provider || provider.extensionAgentKey) return null;
+    if (provider.models?.length && !provider.models.some(model => model.id === modelId) &&
+        provider.defaultModelId !== modelId && provider.modelId !== modelId) return null;
+    const oauth = provider.authKind === OAUTH_AUTH_KIND;
+    const binding = oauth ? await vendorOAuth.bindingFor(providerId, modelId) : undefined;
+    if (oauth && !binding) return null;
+    const apiKey = oauth || provider.authKind === "none" ? "" :
+      (await host.call<{ value?: string }>("providers.getSecret", { id: providerId })).value;
+    if (!oauth && provider.authKind !== "none" && !apiKey) return null;
+    return {
+      ...resolveModelMetadata(provider, modelId, binding).config,
+      apiKey: apiKey ?? "",
+      ...optionalProviderHeaders(provider.headers),
+      ...(oauth ? { resolveAuth: () => vendorOAuth.resolveAuth(providerId) } : {}),
+    };
+  }
+
   async function resolveAgentRuntimeLaunch(
     sessionId: string,
     session: any,
@@ -743,5 +767,6 @@ export function createSessionLaunchRuntime({
     resolveEffectiveCommandShell,
     resolveAgentRuntimeLaunch,
     resolveContextProvider,
+    resolveProfileProvider,
   };
 }
