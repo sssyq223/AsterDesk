@@ -16,6 +16,7 @@ import { WorkPanel } from "../../components/workpanel/WorkPanel";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
+import { VoiceChatLauncher } from "../voice/live/LiveVoiceControls";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 
 const SettingsPage = lazy(() =>
@@ -310,6 +311,9 @@ export function AppShell() {
       {shell}
       {/* Outside pane stacking; skip splash so the band cannot cover boot chrome. */}
       {ready && !showSplash && <WindowControls />}
+      {ready && !showSplash && (page !== "chat" || workPanelMaximized) && (
+        <VoiceChatLauncher t={t} activeOnly />
+      )}
       <ProjectCreateDialog />
       {splash}
     </div>

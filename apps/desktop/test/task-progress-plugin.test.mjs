@@ -19,6 +19,7 @@ async function loadModule(path, dependencies) {
 const { readTaskProgressActivation } = await loadModule("../electron/main/task-progress-plugin.ts", { "@asterdesk/shared": shared });
 const { registerPluginIpc } = await loadModule("../electron/main/ipc/plugin-ipc.ts", {
   "@asterdesk/shared": shared,
+  "../../shared/live-voice-plugin": await loadModule("../electron/shared/live-voice-plugin.ts", { "@asterdesk/shared": shared }),
   electron: { dialog: {} },
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
@@ -89,4 +90,45 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   assert.deepEqual(order, ["plugins.setScope", "runtime", "renderer"]);
   assert.deepEqual(activations.at(-1).scope, scope);
   assert.deepEqual(scopes.get(record.id), scope);
+});
+
+test("voice plugin activation follows catalog, scope and disable even with an older list in flight", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../resources/plugins/pi.live-voice/manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.id, "pi.live-voice");
+  assert.deepEqual(manifest.permissions, []);
+  assert.equal(manifest.enabledByDefault, true);
+  const row = { ...manifest, bundled: true, source: "builtin", status: "ready", enabled: true };
+  const handlers = new Map();
+  let current;
+  let pendingList;
+  const host = { async call(method, params) {
+    if (method === "plugins.list") return pendingList ?? { plugins: [row] };
+    if (method === "plugins.setScope") return { plugin: { ...row, scope: params.scope } };
+    if (method === "plugins.disable") return { plugin: { ...row, enabled: false } };
+    if (method === "plugins.enable") return { plugin: row };
+    throw new Error(method);
+  } };
+  registerPluginIpc({
+    registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    getHost: () => host, plugins: { getAgentExtensions: () => [], async unload() {} },
+    pluginViews: { closePlugin() {} }, pluginScopes: new Map(), rememberPluginScopes() {},
+    logger: { app() {} }, sendToRenderer() {},
+    liveVoice: { async setVoicePlugin(plugin) { current = plugin; } },
+  });
+  const invoke = (name, payload) => handlers.get(shared.IPC.invoke[name])(payload);
+  await invoke("pluginList");
+  assert.equal(current.id, row.id);
+  const scope = { mode: "projects", projects: ["D:/work"] };
+  await invoke("pluginSetScope", { id: row.id, scope });
+  assert.deepEqual(current.scope, scope);
+  let complete;
+  pendingList = new Promise(resolve => { complete = resolve; });
+  const stale = invoke("pluginList");
+  await invoke("pluginDisable", row.id);
+  assert.equal(current, undefined);
+  complete({ plugins: [row] });
+  await stale;
+  assert.equal(current, undefined);
+  await invoke("pluginEnable", row.id);
+  assert.equal(current.enabled, true);
 });

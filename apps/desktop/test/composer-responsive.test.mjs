@@ -6,7 +6,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as shared from "@asterdesk/shared";
-import * as liveVoiceRuntime from "@asterdesk/voice-runtime/live";
 import { zhCN } from "../../../packages/i18n/src/locales/zh-CN/index.ts";
 import { loadStyles } from "./helpers/styles.mjs";
 
@@ -33,8 +32,6 @@ function loadTs(url) {
     }
     if (specifier === "react-i18next") return { useTranslation: () => ({ t }) };
     if (specifier === "@asterdesk/shared") return shared;
-    // This CommonJS SSR loader shares ESM exports and translates Vite assets.
-    if (specifier === "@asterdesk/voice-runtime/live") return liveVoiceRuntime;
     if (specifier.endsWith(".css")) return {};
     if (specifier.endsWith("?url")) {
       return { default: new URL(specifier.slice(0, -4), url).href };
@@ -58,7 +55,6 @@ function render(overrides = {}) {
       platform: "win32",
       invoke: async () => ({ ok: true, data: { enabled: false, bindings: [] } }),
       on: () => () => {},
-      onLiveVoicePort: () => () => {},
     },
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -87,6 +83,12 @@ function rule(selector) {
   assert.ok(found.length, `missing scoped rule ${selector}`);
   return found.at(-1)[2];
 }
+
+test("the composer has no voice chat launcher in either layout", () => {
+  for (const assistantSimple of [false, true]) {
+    assert.doesNotMatch(render({ assistantSimple }), /live-voice-control|语音对话|实时语音/);
+  }
+});
 
 test("toolbar stays on one row and compacts labels using its actual composer width", () => {
   assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/);

@@ -44,6 +44,7 @@ export type Slot = {
   reservationTimer?: ReturnType<typeof setTimeout>;
   connectPromise?: Promise<{ answerSdp?: string; revision: number }>;
   connectFingerprint?: string;
+  ending?: Promise<void>;
   delegationInstructions: Map<string, string>;
   pendingControls: Map<string, { timer: ReturnType<typeof setTimeout> }>;
   transcriptLengths: Map<string, number>;

@@ -22,6 +22,7 @@ import {
   validateLiveVoiceSettings,
 } from "@asterdesk/shared";
 import type { LiveWireEvent } from "@asterdesk/voice-runtime/live";
+import { voicePluginActive, type VoicePlugin } from "../../shared/live-voice-plugin";
 import { LiveAuthResolver } from "./auth-resolver";
 import type { LivePcmBridge } from "./audio-port";
 import { createCallSlot, toCallView, transition, type LiveOwner, type Slot } from "./call-state";
@@ -30,6 +31,7 @@ import type { LiveAdapter, LiveAdapterContext, LiveResolvedAuth } from "./types"
 export type { LiveOwner } from "./call-state";
 
 export type LiveCallServiceDeps = {
+  getWorkspacePath: () => string | null;
   loadSettings: () => Promise<AppSettings>;
   authResolver: LiveAuthResolver;
   createAdapter: (context: LiveAdapterContext) => LiveAdapter;
@@ -104,6 +106,7 @@ function errorCode(error: unknown, fallback = "LIVE_NETWORK_ERROR"): { code: str
 }
 
 export class LiveCallService {
+  private plugin?: VoicePlugin;
   private current: Slot | null = null;
   private terminal: LiveCallView | null = null;
   private quarantine: { owner: LiveOwner; releaseMicrophone: (() => void) | null } | null = null;
@@ -119,7 +122,21 @@ export class LiveCallService {
     this.now = deps.now ?? Date.now;
   }
 
+  private pluginActive(): boolean {
+    return voicePluginActive(this.plugin, this.deps.getWorkspacePath());
+  }
+
+  setVoicePlugin(plugin: VoicePlugin | undefined): Promise<void> {
+    this.plugin = plugin;
+    return this.workspaceChanged();
+  }
+
+  async workspaceChanged(): Promise<void> {
+    if (this.current && !this.pluginActive()) await this.endForLifecycle("disabled");
+  }
+
   async status(): Promise<LiveStatus> {
+    if (!this.pluginActive()) return { enabled: false, bindings: [], settingsRevision: 0, call: null };
     const snapshot = await this.readSettings();
     const bindings: LiveBindingReadiness[] = [];
     for (const binding of snapshot.value.bindings) {
@@ -146,6 +163,7 @@ export class LiveCallService {
       if (snapshot.invalid) item = { ...item, selectable: false, reason: "invalid-settings" };
       bindings.push(item);
     }
+    if (!this.pluginActive()) return { enabled: false, bindings: [], settingsRevision: 0, call: null };
     return {
       enabled: snapshot.value.enabled && !snapshot.invalid,
       settingsRevision: snapshot.revision,
@@ -158,7 +176,7 @@ export class LiveCallService {
   hasMicrophoneReservation(owner: LiveOwner): boolean {
     const slot = this.current;
     return Boolean(
-      slot &&
+      slot && this.pluginActive() &&
       ownerKey(slot.owner) === ownerKey(owner) &&
       slot.releaseMicrophone &&
       ["preparing", "acquiring-mic", "negotiating", "connecting", "connected", "reconnecting"].includes(slot.phase),
@@ -167,6 +185,7 @@ export class LiveCallService {
 
   prepare(owner: LiveOwner, request: LivePrepareRequest): Promise<LivePreparedCall> {
     validatePrepareRequest(request);
+    if (!this.pluginActive()) return Promise.reject(liveError("LIVE_DISABLED"));
     const key = `${ownerKey(owner)}:${request.requestId}`;
     const requestFingerprint = fingerprint(request);
     const existing = this.requests.get(key);
@@ -617,7 +636,13 @@ export class LiveCallService {
     });
   }
 
-  private async endSlot(slot: Slot, reason: LiveEndReason, ownerGone = false): Promise<void> {
+  private endSlot(slot: Slot, reason: LiveEndReason, ownerGone = false): Promise<void> {
+    // Plugin revocation can race cancel, a rejected handshake or window teardown.
+    slot.ending ??= this.finishSlot(slot, reason, ownerGone);
+    return slot.ending;
+  }
+
+  private async finishSlot(slot: Slot, reason: LiveEndReason, ownerGone: boolean): Promise<void> {
     if (slot.phase === "ended" || slot.phase === "failed") return;
     if (slot.phase !== "closing") transition(slot, "closing");
     slot.muted = true;
@@ -656,7 +681,7 @@ export class LiveCallService {
   }
 
   private async failAndCleanup(slot: Slot, error: unknown, stage: string): Promise<void> {
-    if (this.current !== slot) return;
+    if (this.current !== slot || slot.ending) return;
     if (!slot.error) slot.error = { ...errorCode(error), stage };
     await this.endSlot(slot, slot.error.code === "LIVE_TIMEOUT" ? "timeout" : slot.error.code === "LIVE_AUDIO_BACKPRESSURE" ? "audio-backpressure" : "network-error");
   }

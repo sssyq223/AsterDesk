@@ -55,6 +55,7 @@ export class LiveCallController {
   private readonly disposers: Array<() => void> = [];
   private readonly terminalCallIds = new Set<string>();
   private generation = 0;
+  private statusRequest = 0;
 
   constructor() {
     this.disposers.push(
@@ -76,11 +77,12 @@ export class LiveCallController {
   };
 
   async refreshStatus(): Promise<void> {
+    const request = ++this.statusRequest;
     try {
       const status = await liveVoiceApi.status();
-      this.patch({ status });
+      if (request === this.statusRequest) this.patch({ status });
     } catch (error) {
-      this.patch({ errorCode: errorCode(error) });
+      if (request === this.statusRequest) this.patch({ status: null, errorCode: errorCode(error) });
     }
   }
 
@@ -535,7 +537,7 @@ function stopStream(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();
 }
 
-function isLive(phase?: LiveCallView["phase"]): boolean {
+export function isLive(phase?: LiveCallView["phase"]): boolean {
   return phase !== undefined && !["idle", "ended", "failed"].includes(phase);
 }
 

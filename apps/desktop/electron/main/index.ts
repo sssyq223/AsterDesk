@@ -400,6 +400,7 @@ const liveVoice = createLiveCallService({
   getMainWindow: () => state.mainWindow,
   vendorOAuth,
   microphoneLeases,
+  getWorkspacePath: currentWorkspacePath,
 });
 
 const wallpaperEngine = new WallpaperEngineService(() => {
@@ -528,9 +529,9 @@ function broadcastPluginPanelEvent(event: string, payload: unknown): void {
 }
 
 function setCurrentWorkspacePath(path: string | null): void {
-  const previous = currentWorkspacePath();
+  if (currentWorkspacePath() === path) return;
   (globalThis as { __piWorkspacePath?: string | null }).__piWorkspacePath = path;
-  if (previous === path) return;
+  void liveVoice.workspaceChanged();
   const payload = pluginWorkspaceInfo(path);
   broadcastPluginPanelEvent("workspace:changed", payload);
   plugins.broadcastEvent("workspace:changed", [payload]);

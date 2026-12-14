@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "pi.live-voice",
+  "name": "Voice chat",
+  "version": "1.0.0",
+  "description": "Talk with AI and hear its replies. Enable voice chat in Settings → AI to show the waveform in the top bar.",
+  "i18n": {
+    "en": {
+      "name": "Voice chat",
+      "description": "Talk with AI and hear its replies. Enable voice chat in Settings → AI to show the waveform in the top bar."
+    },
+    "zh-CN": {
+      "name": "语音对话",
+      "description": "与 AI 实时通话，听取语音回复。在“设置 → AI”中启用后，顶部会显示声波按钮。"
+    },
+    "zh-TW": {
+      "name": "語音對話",
+      "description": "與 AI 即時通話並聆聽語音回覆。在「設定 → AI」中啟用後，頂部會顯示聲波按鈕。"
+    },
+    "de": {
+      "name": "Sprachchat",
+      "description": "Sprich mit der KI und höre ihre Antworten. Aktiviere den Sprachchat unter Einstellungen → KI, um das Wellensymbol oben einzublenden."
+    },
+    "fr": {
+      "name": "Conversation vocale",
+      "description": "Parlez à l’IA et écoutez ses réponses. Activez la conversation vocale dans Paramètres → IA pour afficher l’icône audio en haut."
+    },
+    "es": {
+      "name": "Chat de voz",
+      "description": "Habla con la IA y escucha sus respuestas. Activa el chat de voz en Ajustes → IA para ver el icono de ondas en la barra superior."
+    },
+    "ko": {
+      "name": "음성 대화",
+      "description": "AI와 대화하고 음성으로 답변을 들으세요. 설정 → AI에서 음성 대화를 켜면 상단에 파형 버튼이 표시됩니다."
+    },
+    "tr": {
+      "name": "Sesli sohbet",
+      "description": "Yapay zekâyla konuşun ve yanıtlarını dinleyin. Üst çubukta ses dalgası simgesini görmek için Ayarlar → Yapay zekâ bölümünde sesli sohbeti açın."
+    }
+  },
+  "author": "AsterDesk",
+  "main": "main.js",
+  "enabledByDefault": true,
+  "permissions": [],
+  "engines": {
+    "piDesktop": ">=0.18.0"
+  }
+}

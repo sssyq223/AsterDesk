@@ -117,6 +117,7 @@ test("renderer and Main complete a Codex Live user path without invoking an Agen
     const { LiveCallService } = await server.ssrLoadModule("/electron/main/live-voice/call-service.ts");
     const { getLiveCallController } = await server.ssrLoadModule("/src/features/voice/live/live-call-controller.ts");
     service = new LiveCallService({
+      getWorkspacePath: () => null,
       loadSettings: async () => settings,
       authResolver: {
         provider: async (id) => id === provider.id ? { provider } : null,
@@ -133,6 +134,8 @@ test("renderer and Main complete a Codex Live user path without invoking an Agen
       ownerAlive: () => true,
       acquireMicrophone: () => () => undefined,
     });
+    const plugin = { id: "pi.live-voice", enabled: true, bundled: true, status: "ready", source: "builtin" };
+    await service.setVoicePlugin(plugin);
     controller = getLiveCallController();
     await controller.refreshStatus();
     delete settings.liveVoice.selectedBindingId;
@@ -169,8 +172,16 @@ test("renderer and Main complete a Codex Live user path without invoking an Agen
     await controller.end();
     assert.equal(controller.getSnapshot().call.phase, "ended");
     assert.equal(tracks[0].stopped, true);
+    tracks[0].stopped = false;
+    await controller.start();
+    assert.equal(controller.getSnapshot().call.phase, "connected");
+    assert.equal(controller.getSnapshot().transcripts.length, 0);
+    await service.setVoicePlugin({ ...plugin, enabled: false });
+    assert.equal((await service.status()).enabled, false);
+    assert.equal(controller.getSnapshot().call.phase, "ended");
+    assert.equal(tracks[0].stopped, true);
     assert.equal(sentViews.at(-1).phase, "ended");
-    assert.equal(controller.getSnapshot().transcripts.length, 1);
+    assert.equal(controller.getSnapshot().transcripts.length, 0);
     assert.doesNotMatch(JSON.stringify(controller.getSnapshot()), /opaque-test-token/);
   } finally {
     if (controller) await controller.end().catch(() => undefined);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Move Voice chat from the composer to the conversation top bar. Manage the
+  bundled plugin per project and turn on calls in Settings → AI. Opening the
+  waveform shows call controls without requesting microphone access.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.
