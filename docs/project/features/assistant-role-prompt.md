@@ -1,5 +1,17 @@
 # Personal assistant role prompt
 
+## Structured clarification cards
+
+When a missing detail would materially change a durable task's scope, project, deadline, acceptance criteria, or delegated work, the coordinator asks only for the needed information with the existing asktool question card before proposing or dispatching the task. It offers a few grounded choices when useful and relies on the card's custom-answer field for alternatives. Casual conversation, already-provided details, and choices that do not change the outcome stay in natural chat.
+
+An answer records user input. It does not approve task execution, grant permissions, schedule work, or authorize spending. Task proposals and permission requests keep their existing explicit confirmation flows.
+
+## Personal-assistant-only profile
+
+Open **Personal assistant > Assistant memory > Personal profile** to view active long-term memories across conversations. Select a record to inspect its source, edit it in place or delete it. Restore deleted entries from **Long-term user memory > Show deleted**. Use **Awaiting confirmation** to review proposed preferences separately. Changes affect the underlying shared records. Workers cannot read assistant-profile records. Only the coordinator receives the profile guidance, which tells it to keep summaries out of worker handoffs.
+
+When asked for a user profile, the coordinator summarizes only active confirmed global memories on demand. Project, daily, and session memories remain separate and are not profile evidence. An explicit correction takes precedence in the current conversation. A stable preference update proposed by the model remains a pending candidate until the user confirms it. The existing memory manager provides source review, editing, and deletion. The separate opt-in background review considers recent eligible assistant turns and suggests preferences for confirmation. Accepting a correction can add a separate record. Edit the original directly to replace it.
+
 ## Current ownership
 
 - `packages/agent-runtime/src/assistant-prompt.ts`: built-in coordinator identity, conversational style, evidence reconciliation, paused-work handling, task and permission boundaries.
