@@ -181,3 +181,22 @@ traces and profile data outside the repository.
 
     node qualification/context-regression/cases/DEMO-106-review-duo-v5/verifier.mjs <project>
     node qualification/context-regression/cases/DEMO-115-counterexample-v3/verifier.mjs <project>
+
+## Rovai 106 team replays on 2026-12-15
+
+These isolated replays use the same model, upstream revision, original prompt
+and tool mapping as the review pairs. Each starts with a new fixture and one
+read-only reviewer. Times include approval delays. Compare the Host entry time
+with the successful write completion in the application log. The tool row can
+predate approval and completion.
+
+| AsterDesk build | Upstream checks | Local tests | Seconds | Tokens including cache | Approval requests |
+| --- | --- | --- | ---: | ---: | ---: |
+| b092c269c | 3/3 | 23/23 | 439.004 | 468,763 | 13 |
+
+On b092c269c the member replied at 17:35:31.892 UTC on December 14. The
+first successful source write completed 46.560 seconds later. The Leader
+published one summary. The reviewer reported missing requirements that were
+present in the invitation. A runtime regression test reproduced loss of the
+team question and role after reading a file. The upstream verifier measures
+workspace behavior and does not check that handoff.

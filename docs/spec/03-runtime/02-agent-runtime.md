@@ -1315,8 +1315,12 @@ callbacks on a user-addressed round, reserve space within these bounds for
 its question, each recipient's status and up to 750 characters of each result.
 Never include raw delivery errors in this projection.
 Ordinary sessions and directly started member turns receive no team context.
-Projected team content remains untrusted task data and is removed from the
-runtime system prompt when the turn settles.
+Projected team content remains untrusted task data. Refreshing project rules
+after a file read must preserve the current question, roster and role exactly
+once for both Leaders and members. When the turn settles, the runtime removes
+this block and discards any cached provider request containing it. A later
+history summary can still use the ordinary transcript without replaying the
+expired role.
 
 ## 6. Providers & models
 

@@ -22,6 +22,9 @@
   try native edits immediately after inviting two reviewers, after one reply,
   then after both replies. Also invite a reviewer during pending write approval.
   Approve the original write once and inspect the project on disk.
+  Have the Leader and a member read a file under scoped project rules. Inspect
+  the next provider requests, then summarize history after the turn and start
+  an ordinary prompt in the same session.
 - **Expected**: missing, disabled, failed or out-of-scope orchestration keeps
   the draft and shows recovery guidance for sends, follow-ups and mentions.
   With the plugin active, the team appears in the existing conversation organization and
@@ -42,8 +45,10 @@
   deleted session references are not silently rebound. No peer/A2A route is
   available. The Leader's first prompt receives the Host-projected question,
   current roster, and discussion. A dispatched member receives only the
-  Host-recorded team role, roster, and bounded discussion. Ordinary sessions
-  and directly started member turns receive no team role context.
+  Host-recorded team role, roster, and bounded discussion. File reads preserve
+  that context exactly once alongside the latest project rules. Later history
+  summaries, ordinary sessions and directly started member turns receive no
+  expired team role context.
   Reads remain available. Native Write and Edit return TEAM_FEEDBACK_PENDING
   before review completes, including when an invitation races approval. The
   target file stays absent until a permitted retry after the final reply.

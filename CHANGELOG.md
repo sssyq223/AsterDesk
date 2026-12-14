@@ -5,7 +5,9 @@
 - Keep team questions and replies in the standard transcript across session
   switches. Address members from the composer, see delivery status and open
   read-only member and nested Task traces from the work panel. Include the
-  Leader or use @all to request a summary.
+  Leader or use @all to request a summary. Team members retain the original
+  question and their role while reading files. The Leader waits for requested
+  reviews before using native file edits.
 
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing

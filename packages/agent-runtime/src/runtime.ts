@@ -1782,6 +1782,8 @@ export class DesktopAgentRuntime {
   /** The prompt this runtime composed last, so a mid-turn refresh can tell its
    * own prompt from a transient variant it must not clobber. */
   private composedSystemPrompt?: string;
+  // Keep the turn overlay out of the reusable base when file reads refresh project instructions.
+  private activeTeamRole = "";
   /** Set when a refresh was skipped because a transient prompt variant owned the
    * live prompt; that variant's cleanup applies it once the prompt is restored. */
   private resumablePromptStale = false;
@@ -2471,7 +2473,7 @@ export class DesktopAgentRuntime {
       ].join("\n\n"),
     );
     this.composedSystemPrompt = withTaskProgressContext(composed, this.fullEntries, currentTools.has(TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction);
-    return this.composedSystemPrompt;
+    return this.composedSystemPrompt + this.activeTeamRole;
   }
 
   /** Refresh resumable delegations and task progress at safe boundaries. A
@@ -8868,7 +8870,6 @@ export class DesktopAgentRuntime {
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
     this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
-    let temporaryTeamContext: { block: string } | undefined;
     try {
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {
@@ -8968,9 +8969,8 @@ export class DesktopAgentRuntime {
       await this.extensionBeforeAgentStart(modelInput);
       const teamContext = typeof modelInput === "string" ? undefined : modelInput.teamContext;
       if (teamContext) {
-        const block = teamRoleContextBlock(teamContext);
-        temporaryTeamContext = { block };
-        this.agent.state.systemPrompt += block;
+        this.activeTeamRole = teamRoleContextBlock(teamContext);
+        this.agent.state.systemPrompt += this.activeTeamRole;
       }
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {
@@ -9007,9 +9007,17 @@ export class DesktopAgentRuntime {
       if (classifiedError.code === "TURN_ABORTED") throw err;
       throw Object.assign(new Error(diagnosticError.message), diagnosticError);
     } finally {
-      if (temporaryTeamContext) {
+      if (this.activeTeamRole) {
         const livePrompt = this.agent.state.systemPrompt;
-        this.agent.state.systemPrompt = livePrompt.replace(temporaryTeamContext.block, "");
+        const start = livePrompt.lastIndexOf(this.activeTeamRole);
+        if (start >= 0) {
+          this.agent.state.systemPrompt = livePrompt.slice(0, start) + livePrompt.slice(start + this.activeTeamRole.length);
+        }
+        // A later compaction must not replay this turn's temporary system prompt.
+        if (this.lastCompactionRequest?.context.systemPrompt?.includes(this.activeTeamRole)) {
+          this.lastCompactionRequest = undefined;
+        }
+        this.activeTeamRole = "";
         this.applyPendingResumablePrompt();
       }
     }

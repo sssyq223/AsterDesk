@@ -4341,6 +4341,51 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     await runtime.dispose();
   });
 
+  it.each([0, 1])("keeps the team question through file reads at depth %i and clears it for an ordinary prompt", async (depth) => {
+    const call = vi.fn(async (method: string) => {
+      if (method === "tools.exec.begin") return { scope: "fixture-scope" };
+      if (method === "project.instructions.resolve") {
+        return { entries: [{ source: "src/AGENTS.md", content: "Apply source rules." }] };
+      }
+      if (method === "tools.execute") return { ok: true, content: "fixture source" };
+      return {};
+    });
+    const runtime = createRuntime({ host: { call }, projectPath: "/workspace/project" });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const prompts: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      prompts.push(context.systemPrompt ?? "");
+      const read = prompts.length === 1;
+      const message = assistantMessage({
+        content: read
+          ? [{ type: "toolCall", id: "read-source", name: "exec", arguments: { code: 'text(await tools.Read({path:"src/file.ts"}));' } }]
+          : [{ type: "text", text: "Review complete." }],
+        stopReason: read ? "toolUse" : "stop",
+      }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason: read ? "toolUse" : "stop", message });
+      return stream;
+    };
+    try {
+      await runtime.prompt({ text: "Review the file", teamContext: { ...teamContext, depth } }, "team-user", "team-turn");
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("Apply source rules.");
+      for (const prompt of prompts) {
+        expect(prompt).toContain("Compare the alternatives.");
+        expect(prompt).toContain(teamContext.instructions);
+        expect(prompt).toContain("member-2");
+        expect(prompt.match(/# Temporary role for this team discussion/g)).toHaveLength(1);
+      }
+      expect(agent.state.systemPrompt).not.toContain(teamContext.instructions);
+      await runtime.prompt("Ordinary follow-up", "ordinary-user", "ordinary-turn");
+      expect(prompts).toHaveLength(3);
+      expect(prompts[2]).not.toContain("Compare the alternatives.");
+      expect(prompts[2]).not.toContain(teamContext.instructions);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;
@@ -11911,7 +11956,7 @@ describe("read-only cold context estimate", () => {
 
 
 describe("DesktopAgentRuntime cached suffix compaction", () => {
-  async function fixture() {
+  async function fixture(primeRequest = true) {
     const runtime = createRuntime({ provider: { ...provider, headers: { "X-Team": "cache-test" } } });
     const r = runtime as any;
     r.appendLiveEntry("old", { role: "user", content: "old facts ".repeat(15_000), timestamp: 1 });
@@ -11928,11 +11973,30 @@ describe("DesktopAgentRuntime cached suffix compaction", () => {
       return stream;
     });
     r.models = { streamSimple, completeSimple };
-    // Use the real runtime stream boundary, including executable AgentTools.
-    const stream = await r.agent.streamFunction(r.model, context, { cacheRetention: "long", reasoning: "medium" });
-    await stream.result();
+    if (primeRequest) {
+      // Use the real runtime stream boundary, including executable AgentTools.
+      const stream = await r.agent.streamFunction(r.model, context, { cacheRetention: "long", reasoning: "medium" });
+      await stream.result();
+    }
     return { runtime, r, context, completeSimple };
   }
+
+  it("does not reuse a settled team role for a later history summary", async () => {
+    const { runtime, r, completeSimple } = await fixture(false);
+    try {
+      const teamContext = {
+        teamId: "team-1", memberId: "member-1", name: "Reviewer", role: "Review",
+        depth: 1, instructions: "Turn-only review brief", discussion: "Turn-only question",
+      };
+      await runtime.prompt({ text: "Review the change", teamContext }, "review-user", "review-turn");
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      const request = completeSimple.mock.calls.at(-1)![1];
+      expect(JSON.stringify(request)).not.toContain(teamContext.instructions);
+      expect(JSON.stringify(request)).not.toContain(teamContext.discussion);
+      expect(JSON.stringify(request)).toContain("old facts");
+    } finally { await runtime.dispose(); }
+  });
 
   it("captures the real normal request, preserves headers/hooks and keeps future turns out of a frozen job", async () => {
     const { runtime, r, context, completeSimple } = await fixture();
