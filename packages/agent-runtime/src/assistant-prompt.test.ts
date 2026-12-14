@@ -27,10 +27,13 @@ describe("assistant coordinator prompt", () => {
       "up to two rounds",
       "Multiple candidates are not automatically competing versions",
       "Treat a finished worker turn as feedback received, not automatic acceptance",
-      "independent reviewer able to open the actual images",
-      "inspect every agreed view",
-      "uninspected views",
+      "only when the user explicitly requests it for this task",
+      "return gaps to the worker",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("leaves project-specific acceptance procedures to the project", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toMatch(/visual acceptance|inspect every agreed view|screenshots|uninspected views/i);
   });
 
   it("uses question cards to resolve material task ambiguity without treating answers as approval", () => {
@@ -62,6 +65,9 @@ describe("assistant coordinator prompt", () => {
       "restart interruptions as status updates",
       "manual-continuation hand-backs as separate evidence pending verification",
       "AssistantProposeTask",
+      "user selects independent review",
+      "material gaps",
+      "Avoid duplicate work",
       "AssistantStatus",
       "call AssistantStatus with projectPath to check live Git commits, branches, worktrees, and active project memories",
       "AssistantReminder",

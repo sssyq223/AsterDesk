@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose independent review per assistant task. New tasks default to a single
+  worker and wait for your acceptance after the result arrives. Existing
+  authorizations retain their original review step.
+
 - Reopen ordinary projects, chats and settings in the assistant build after
   using team preview v29 or v30. Team conversations stay in the preview and
   the assistant leaves the database version unchanged.

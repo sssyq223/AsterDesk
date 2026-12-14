@@ -135,6 +135,15 @@ export const zhTW = {
     emptyHelp: "選擇記錄查看或管理；來源對話刪除後，記憶仍保留在這裡。",
   },
   assistantPanel: {
+    emptyTaskHint: "確認提案時可選擇工作對話，也可以依需要開啟獨立評審。",
+    independentReview: "獨立評審（選填）",
+    reviewHint: "執行結束後，另開對話進行唯讀核驗，再交給你驗收。",
+    taskConsent: "授權依上述選擇在所選目錄內背景派工，最長 24 小時、最多 8 次。新對話沿用助理的權限上限和模型，未設定時使用應用程式預設模型。沿用對話保留原模型。",
+    newTaskHint: "此表單會新建工作對話。如需沿用現有對話，請在聊天提案中選擇。",
+    workReceived: "已收到工作結果，等待你驗收。",
+    awaitingAcceptance: "待驗收",
+    acceptTask: "我已核驗，確認完成",
+    invalidReview: "獨立評審選項無效。",
     title: "任務與彙報",
     subtitle: "個人助理 · 任務管理",
     tabs: {

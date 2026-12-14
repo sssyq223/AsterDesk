@@ -17,7 +17,7 @@ test("project scope belongs to the manual task form, not the assistant entry", (
   const project = panel.indexOf("本次任务的项目");
   assert.ok(formStart >= 0 && project > formStart && project < panel.indexOf("</form>"));
   assert.match(panel, /assistant-panel-intro/);
-  assert.match(panel, /assistant-consent/);
+  assert.match(panel, /<TaskConsent /);
   assert.match(panel, /disabled=\{!project\s*\|\|\s*!consent\}/);
 });
 

@@ -135,6 +135,15 @@ export const zhCN = {
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
   },
   assistantPanel: {
+    emptyTaskHint: "确认提案时可选择工作会话，也可以按需开启独立评审。",
+    independentReview: "独立评审（可选）",
+    reviewHint: "执行结束后，另开会话进行只读核验，再交给你验收。",
+    taskConsent: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助理的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。",
+    newTaskHint: "此表单会新建工作会话。如需复用已有会话，请在聊天提案中选择。",
+    workReceived: "已收到工作结果，等待你验收。",
+    awaitingAcceptance: "待验收",
+    acceptTask: "我已核验，确认完成",
+    invalidReview: "独立评审选项无效。",
     title: "任务与汇报",
     subtitle: "个人助手 · 任务管理",
     tabs: {

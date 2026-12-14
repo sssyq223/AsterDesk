@@ -18,9 +18,9 @@ function setup() {
   const create=extra=>api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Task',objective:'Implement',acceptance:'Tests and independent review',...extra});
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
-async function running(s){const task=await s.create();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
-test('work completion triggers independent review; only explicit user acceptance completes',async()=>{
- const s=setup(),task=await running(s);
+async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('opted-in work completion triggers independent review; only explicit user acceptance completes',async()=>{
+ const s=setup(),task=await running(s,{independentReview:true});
  s.ports.outcome=async task=>({status:'completed',summary:task.phase==='work'?'tests passed':'review evidence'});
  await s.api.tick();assert.equal((await s.task()).state,'selecting');assert.equal((await s.task()).workSummary,'tests passed');
  s.reset();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'reviewing');assert.equal((await s.task()).receipt.sessionId,'reviewer');
@@ -75,7 +75,7 @@ test('failed ledger write leaves original state and prevents dispatch',async()=>
 });
 test('file ledger survives reopening, keeps evidence and fails closed on corruption',async()=>{
  assert.ok(process.env.PI_SCRATCH_DIR,'PI_SCRATCH_DIR required for test artifacts');const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-task-test-'));
- try{const path=join(dir,'tasks.json'),s=setup();let api=new AssistantTasks(new FileTaskStore(path),s.ports);const task=await api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Test',objective:'Implement',acceptance:'Test'});api=new AssistantTasks(new FileTaskStore(path),s.ports);assert.equal((await api.list('source'))[0].id,task.id);assert.equal(JSON.parse(await readFile(path,'utf8')).version,1);await writeFile(path,'{broken');await assert.rejects(new AssistantTasks(new FileTaskStore(path),s.ports).list('source'));}
+ try{const path=join(dir,'tasks.json'),s=setup();let api=new AssistantTasks(new FileTaskStore(path),s.ports);const task=await api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Test',objective:'Implement',acceptance:'Test'});api=new AssistantTasks(new FileTaskStore(path),s.ports);assert.equal((await api.list('source'))[0].id,task.id);assert.equal(JSON.parse(await readFile(path,'utf8')).version,2);await writeFile(path,'{broken');await assert.rejects(new AssistantTasks(new FileTaskStore(path),s.ports).list('source'));}
  finally{await rm(dir,{recursive:true,force:true})}
 });
 test('concurrent creates and ticks are serialized',async()=>{
@@ -83,7 +83,7 @@ test('concurrent creates and ticks are serialized',async()=>{
 });
 
 test('pause and resume preserve review acceptance and transport recovery states',async()=>{
- const s=setup(),task=await running(s);s.ports.outcome=async()=>({status:'completed',summary:'verified'});
+ const s=setup(),task=await running(s,{independentReview:true});s.ports.outcome=async()=>({status:'completed',summary:'verified'});
  await s.api.tick();await s.api.tick();await s.api.tick();await s.api.tick();await s.api.pause('source',task.id);s.reset();await s.api.confirm('source',task.id,{action:'resume',note:'resume'});await s.api.confirm('source',task.id,{action:'complete',note:'accepted'});assert.equal((await s.task()).state,'completed');
 });
 test('report retries replay a persisted snapshot even after task progress changes',async()=>{
@@ -102,4 +102,46 @@ test('dispatch-time busy conflict pauses immediately and allows explicit fresh-s
  f.reset();f.ports.dispatch=dispatch;
  await f.api.confirm('source',task.id,{action:'resume',note:'Create a fresh session'});await f.api.tick();
  current=(await f.api.list('source'))[0];assert.equal(current.state,'running');assert.notEqual(current.receipt.sessionId,'old');
+});
+test('default work awaits user acceptance without dispatching review across restart', async () => {
+ const s=setup(), task=await running(s);
+ s.ports.outcome=async()=>({status:'waiting_user'});
+ await s.api.tick();
+ await assert.rejects(s.api.confirm('source',task.id,{action:'complete',note:'premature'}));
+ s.ports.outcome=async()=>({status:'completed',summary:'Findings'});
+ await s.api.tick();
+ assert.equal((await s.task()).state,'needs_confirmation');
+ s.reset();
+ s.ports.outcome=async()=>{throw Error('unexpected repeat poll')};
+ assert.deepEqual((await s.api.tick()).errors,[]);
+ assert.equal((await s.task()).workSummary,'Findings');
+ assert.equal((await s.task()).reviewSummary,undefined);
+ assert.equal(s.calls.length,1);
+ await s.api.confirm('source',task.id,{action:'complete',note:'accepted'});
+ assert.equal((await s.task()).state,'completed');
+});
+
+test('legacy authorized tasks retain review and inconsistent choices fail closed', async () => {
+ const s=setup();await running(s);
+ const old=await s.store.load(); delete old.tasks[0].independentReview; old.version=1;
+ await s.store.save(old);s.reset();s.ports.outcome=async()=>({status:'completed',summary:'Done'});
+ await s.api.tick();await s.api.tick();await s.api.tick();
+ assert.equal((await s.task()).state,'reviewing');
+ const saved=await s.store.load();
+ for(const choice of [false,'false',null]) {
+  saved.tasks[0].independentReview=choice;await s.store.save(saved);s.reset();
+  await assert.rejects(s.api.list('source'));
+ }
+});
+
+test('failed work and missing receipts cannot bypass user acceptance checks', async () => {
+ const s=setup(), task=await running(s);
+ const complete=()=>s.api.confirm('source',task.id,{action:'complete',note:'accepted'});
+ s.ports.outcome=async()=>({status:'failed',summary:'No result'});
+ await s.api.tick();await assert.rejects(complete(),/evidence/);
+ s.ports.outcome=async()=>({status:'completed',summary:'Findings'});
+ await s.api.tick();await s.api.pause('source',task.id);await assert.rejects(complete(),/confirmation/);
+ await s.api.confirm('source',task.id,{action:'resume',note:'resume'});
+ const saved=await s.store.load();delete saved.tasks[0].receipt;
+ await s.store.save(saved);s.reset();await assert.rejects(complete(),/evidence/);
 });

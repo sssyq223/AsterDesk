@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import type { AssistantSnapshot } from "@asterdesk/shared";
 import { Button } from "./ui";
@@ -7,10 +8,11 @@ export function ProposalCard({ proposal: p, projectPath, busy, onConfirm, onDisc
   proposal: NonNullable<AssistantSnapshot["proposals"]>[number];
   projectPath?: string;
   busy: boolean;
-  onConfirm: (sessionId: string | null) => void;
+  onConfirm: (sessionId: string | null, independentReview: boolean) => void;
   onDiscard: () => void;
 }) {
   const [consent, setConsent] = useState(false);
+  const [independentReview, setIndependentReview] = useState(false);
   const [sessionId, setSessionId] = useState(p.sessionId ?? "");
   const candidates = p.candidates ?? [];
   const selected = candidates.find(candidate => candidate.sessionId === sessionId);
@@ -32,16 +34,36 @@ export function ProposalCard({ proposal: p, projectPath, busy, onConfirm, onDisc
         </option>)}
       </select>
     </label>
-    <p>本次确认同时确定工作会话；执行结束后新建独立评审会话，不会再次询问同一选择。</p>
     <p>工具权限在助理菜单「角色与设置 → 工具执行权限」中设置。默认每次询问时，Bash 仍需到工作会话批准；本次确认只授权派工，不会自动开启完全访问。修改权限后请重新确认新任务，已有工作会话和任务授权不会自动变更。</p>
-    <label className="assistant-consent"><input type="checkbox" disabled={busy || !eligible} checked={consent} onChange={event => setConsent(event.target.checked)} />
-      授权在所选目录内后台派工与独立评审，最长 24 小时、最多 8 次派工。新会话沿用助理会话的权限上限及模型，未配置时使用应用默认模型；复用会话保留原模型，不自动切换。
-    </label>
+    <TaskConsent disabled={busy || !eligible} {...{ consent, setConsent, independentReview, setIndependentReview }} />
     <footer>
       <Button disabled={busy || !consent || !projectPath || !eligible} onClick={() => {
-        if (!busy && consent && projectPath && eligible) onConfirm(sessionId || null);
+        if (!busy && consent && projectPath && eligible) onConfirm(sessionId || null, independentReview);
       }}>确认并派工</Button>
       <Button disabled={busy} onClick={onDiscard}>丢弃提案</Button>
     </footer>
   </article>;
+}
+
+export function TaskConsent({ disabled, consent, setConsent, independentReview, setIndependentReview }: {
+  disabled: boolean;
+  consent: boolean;
+  setConsent: (value: boolean) => void;
+  independentReview: boolean;
+  setIndependentReview: (value: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return <>
+    <label className="assistant-consent">
+      <input name="independentReview" type="checkbox" disabled={disabled} checked={independentReview} onChange={event => {
+        setIndependentReview(event.target.checked);
+        setConsent(false);
+      }} />
+      <span>{t("assistantPanel.independentReview", { defaultValue: "独立评审（可选）" })}<br /><small>{t("assistantPanel.reviewHint", { defaultValue: "执行结束后，另开会话进行只读核验，再交给你验收。" })}</small></span>
+    </label>
+    <label className="assistant-consent">
+      <input name="consent" type="checkbox" disabled={disabled} checked={consent} onChange={event => setConsent(event.target.checked)} />
+      {t("assistantPanel.taskConsent", { defaultValue: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助理的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。" })}
+    </label>
+  </>;
 }

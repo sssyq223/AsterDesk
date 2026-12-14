@@ -1,3 +1,5 @@
+import { canAcceptAssistantTask, type AssistantTaskView } from "@asterdesk/shared";
+import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -8,21 +10,16 @@ export type Candidate = { sessionId: string; projectPath: string; summary: strin
 export type TaskReceipt = { sessionId: string; messageId: string };
 export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
-export type AssistantTask = {
-  id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
-  state: TaskState; phase: TaskPhase; createdAt: number; updatedAt: number;
-  attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
-  initialSessionId?: string | null; workSessionId?: string; receipt?: TaskReceipt; candidates?: Candidate[];
-  summary?: string; workSummary?: string; reviewSummary?: string; reason?: string; reportAt?: number; reported?: boolean;
-  resumeState?: TaskState; transportFailures?: number; transportRetryAt?: number; lastError?: string;
-  reportFailures?: number; reportRetryAt?: number; reportError?: string; preparedReport?: TaskReport;
-  pausedState?: TaskState; pausedReason?: string;
-  events: { at: number; state: TaskState; note: string }[];
-};
-export type TaskLedger = { version: 1; tasks: AssistantTask[] };
+export type AssistantTask = AssistantTaskView;
+export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[] };
+// A v1 scheduler would start review without consent. Restore v1 once safe.
+function ledgerVersion(tasks: AssistantTask[]): TaskLedger["version"] {
+  return tasks.some(task => task.independentReview === false && task.state !== "completed" && task.state !== "cancelled") ? 2 : 1;
+}
 export interface TaskStore { load(): Promise<TaskLedger>; save(ledger: TaskLedger): Promise<void>; }
 export interface TaskPorts {
   now(): number;
+  getLocale?(): string;
   candidates(task: AssistantTask): Promise<Candidate[]>;
   // Adapter MUST persist this idempotencyKey and return the same receipt on replay.
   dispatch(task: AssistantTask, idempotencyKey: string): Promise<TaskReceipt>;
@@ -40,7 +37,7 @@ function bounded(value: string, name: string, max: number): string {
 const states = new Set<TaskState>(["pending", "selecting", "dispatching", "running", "reviewing", "retry_wait", "needs_confirmation", "paused", "cancelling", "completed", "cancelled"]);
 export function validateLedger(value: unknown): asserts value is TaskLedger {
   const ledger = value as TaskLedger;
-  if (!ledger || ledger.version !== 1 || !Array.isArray(ledger.tasks)) throw new Error("Invalid assistant task ledger; refusing to reset it");
+  if (!ledger || !Array.isArray(ledger.tasks) || ledger.version !== ledgerVersion(ledger.tasks)) throw new Error("Invalid assistant task ledger; refusing to reset it");
   const ids = new Set<string>();
   for (const task of ledger.tasks) {
     if (!task || !task.id || ids.has(task.id) || !states.has(task.state) || !["work", "review"].includes(task.phase) ||
@@ -51,6 +48,8 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     for (const key of ["reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
       if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
     }
+    if (task.independentReview !== undefined && typeof task.independentReview !== "boolean") throw new Error("Invalid independent review choice");
+    if (task.independentReview === false && (task.phase !== "work" || task.state === "reviewing" || task.reviewSummary !== undefined)) throw new Error("Review outside task authorization");
     if (task.initialSessionId !== undefined && task.initialSessionId !== null && (typeof task.initialSessionId !== "string" || !task.initialSessionId.trim() || task.initialSessionId.length > 200)) throw new Error("Invalid initial session selection");
     if (task.receipt && (!task.receipt.sessionId || !task.receipt.messageId)) throw new Error("Invalid task receipt");
     if (task.phase === "review" && task.receipt?.sessionId === task.workSessionId) throw new Error("Review receipt is not independent");
@@ -123,18 +122,22 @@ export class AssistantTasks {
     const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
     if (!task) throw new Error("Task not found");
     change(task); task.updatedAt = this.ports.now();
+    next.version = ledgerVersion(next.tasks);
     await this.store.save(next); this.ledger = next; return copy(task);
   }
   private transition(task: AssistantTask, state: TaskState, note: string) {
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt" | "initialSessionId">, registrationId?: string): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
       const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
+      const { independentReview = false } = input;
+      if (typeof independentReview !== "boolean") throw new Error("Invalid independent review choice");
       const existing = this.ledger.tasks.find(task => task.id === id);
       if (existing) {
+        if ((existing.independentReview ?? true) !== independentReview) throw new Error("Task registration idempotency conflict");
         for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt", "initialSessionId"] as const) {
           if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
         }
@@ -143,13 +146,14 @@ export class AssistantTasks {
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || (input.reportAt < now && !registrationId))) throw new Error("reportAt must be a future absolute timestamp");
       if (input.initialSessionId != null) bounded(input.initialSessionId, "initial session", 200);
       const task: AssistantTask = {
-        id, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
+        id, independentReview, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
         title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
         state: "pending", phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}), events: [{ at: now, state: "pending", note: "任务已保存，等待安排工作会话" }],
       };
-      const next = copy(this.ledger); next.tasks.push(task); await this.store.save(next); this.ledger = next; return copy(task);
+      const next = copy(this.ledger); next.tasks.push(task); next.version = ledgerVersion(next.tasks);
+      await this.store.save(next); this.ledger = next; return copy(task);
     });
   }
   async list(sourceSessionId: string): Promise<AssistantTask[]> {
@@ -187,7 +191,7 @@ export class AssistantTasks {
       }
       if (task.state !== "needs_confirmation") throw new Error("Task is not waiting for confirmation");
       if (decision.action === "complete") {
-        if (task.phase !== "review" || task.reviewSummary === undefined || !task.receipt) throw new Error("Review evidence is required before completion");
+        if (!canAcceptAssistantTask(task)) throw new Error("Task evidence is required before completion");
         return this.update(id, row => this.transition(row, "completed", decision.note));
       }
       if (task.resumeState) {
@@ -243,7 +247,7 @@ export class AssistantTasks {
       if (task.phase === "review" && receipt.sessionId === task.workSessionId) throw new Error("Review must use an independent session");
       await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); }); return;
     }
-    if (!["running", "reviewing", "needs_confirmation"].includes(task.state) || !task.receipt || task.resumeState !== undefined || task.reviewSummary !== undefined) return;
+    if (!["running", "reviewing", "needs_confirmation"].includes(task.state) || !task.receipt || task.resumeState !== undefined || canAcceptAssistantTask(task)) return;
     const outcome = await this.ports.outcome(copy(task), task.receipt);
     if (outcome.status === "pending" || outcome.status === "running") {
       if (task.state === "needs_confirmation") await this.update(task.id, row => this.transition(row, row.phase === "work" ? "running" : "reviewing", "工作会话已恢复"));
@@ -253,8 +257,19 @@ export class AssistantTasks {
     if (outcome.status === "completed") {
       await this.update(task.id, row => {
         row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
-        if (row.phase === "work") { row.workSummary = row.summary; row.phase = "review"; row.attempt = 0; row.receipt = undefined; row.selectedSessionId = undefined; row.dispatchKey = `${row.id}:review:0`; this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成"); }
-        else { row.reviewSummary = row.summary; this.transition(row, "needs_confirmation", "评审结束，等待用户验收"); }
+        if (row.phase === "review") {
+          row.reviewSummary = row.summary;
+          this.transition(row, "needs_confirmation", "评审结束，等待用户验收");
+          return;
+        }
+        row.workSummary = row.summary;
+        if (row.independentReview === false) {
+          this.transition(row, "needs_confirmation", catalogs[resolveLocale(this.ports.getLocale?.())].assistantPanel.workReceived);
+          return;
+        }
+        row.phase = "review"; row.attempt = 0; row.receipt = undefined; row.selectedSessionId = undefined;
+        row.dispatchKey = row.id + ":review:0";
+        this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成");
       }); return;
     }
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {

@@ -133,6 +133,15 @@ export const en = {
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
   assistantPanel: {
+    emptyTaskHint: "Choose a worker when confirming a proposal. Independent review is optional.",
+    independentReview: "Independent review (optional)",
+    reviewHint: "After the worker finishes, request a read-only check in a separate session before you accept the result.",
+    taskConsent: "Authorize the selected background work in this directory for up to 24 hours and 8 dispatches. New sessions use the assistant’s permission ceiling and model or the app default. Reused sessions keep their model.",
+    newTaskHint: "This form starts a new worker. To reuse an existing conversation, choose it in a chat proposal.",
+    workReceived: "Work received. Awaiting your acceptance.",
+    awaitingAcceptance: "Awaiting acceptance",
+    acceptTask: "I verified the result. Mark complete",
+    invalidReview: "Invalid independent review choice.",
     title: "Tasks & reports",
     subtitle: "Personal assistant · Task management",
     tabs: {

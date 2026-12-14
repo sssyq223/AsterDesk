@@ -845,6 +845,7 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  getLocale: () => state.updaterLocale,
   readReportStatus: sessionId => {
     if (!state.host) throw new Error("Local Host unavailable");
     return readSessionCollaboration(state.host, state.sidecar, sessionId);

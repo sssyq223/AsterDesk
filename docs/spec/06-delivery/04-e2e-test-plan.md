@@ -16149,13 +16149,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-controller.test.mjs` loads scratch-only pathless/project-bound ledgers, checks ordinary=false and assistant=true, unchanged bytes/file metadata, source-scoped task listing, explicit-project proposal guards, invalid provided paths and damaged ledgers. The production `resolveAgentRuntimeLaunch` is exercised with the real controller and mocked Host/provider dependencies for both identities and corruption; this is not an Electron/model send test.
 - Packaged acceptance (pending): in an isolated profile with a valid pathless assistant identity, send an ordinary chat and verify its response; reopen the assistant and verify its identity/restrictions remain intact. Repeat checks from "Message deletion and attachment editing regression" below. Do not modify production ledgers or reset user data as a workaround.
 
+### Assistant review authorization
+
+- In a chat proposal, task panel proposal and manual form, verify review is
+  initially off. Toggle it in either direction and check consent is cleared.
+  Verify a model proposal cannot set the flag and a retry cannot change it.
+- Complete a default worker delivery and reload. Expect one worker, its summary,
+  an acceptance action and no further polling. A permission wait or failure
+  has no acceptance action. Verify opt-in and pre-upgrade authorized tasks
+  still use independent review. Both flows require explicit user acceptance.
+- Interrupt registration before the grant, restart and recover the selection.
+  Check v1 schedulers reject the affected ledger until all incompatible work
+  settles. Verify cancellation and completion restore v1 readability.
+
 ### Assistant single confirmation for initial session selection
 
-- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows selection changes only, retaining exact proposal objective, acceptance, directory and schedule checks.
-- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate; independent review uses a fresh session. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
+- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows worker selection and a user-only review choice, retaining exact proposal objective, acceptance, directory and schedule checks.
+- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate; opted-in independent review uses a fresh session. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
 - Revalidate reuse at confirmation and selection. Archived, wrong-directory, assistant-owned, busy or unknown-state sessions are ineligible. Host rechecks status before a new delivery, after idempotent receipt lookup. A dispatch-time SESSION_BUSY conflict pauses immediately without transport retries or silent substitution; explicit recovery may create a fresh worker.
 - Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh review; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
-- Packaged live acceptance remains pending: confirm a read-only proposal once, observe execution in the selected workspace/session and subsequent independent review/report. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
+- Packaged live acceptance remains pending: confirm a read-only proposal once, observe a single worker in the chosen workspace followed by user acceptance. Repeat with independent review selected and verify a fresh reviewer before acceptance. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
 
 ### Message deletion and attachment editing regression (2026-10-29)
 
@@ -16205,7 +16218,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - A fixed, out-of-flow background-task launcher opens the existing task management dialog with execution/review session links. It does not register projects, move sessions, or insert variable-height task history into chat. Pending proposals retain their independent dialog and reopen action.
 - Work and review deliveries explicitly describe the current phase; workers return evidence rather than spawning reviewers or asking the source to create another proposal. Coordinator guidance treats worker messages as internal evidence, not fresh user authority, and checks durable status before acting. This guidance is not a Host-level duplicate-proposal guarantee; nested-worker restrictions remain unchanged.
 - Automated: assistant-visible-messages.test.mjs and assistant-task-dialog.test.mjs cover provenance filtering, original-input preservation, unchanged ordinary chats, transcript integration, and background launcher navigation. Existing controller/core/permission/render regressions also run. Prompt assertions verify wording only, not live-model compliance.
-- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; new task proceeds execution -> independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
+- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; only a task with review enabled proceeds to independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
 
 ### Assistant reuse of ordinary collaboration
 
@@ -16328,9 +16341,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   after two focused attempts, disclose uncertainty and recommend a safe next
   step; only meaningful scope/permission/risk/cost/preference choices go to the
   user in plain language with a concrete recommendation.
-- For a visual task, verify actual independent image inspection against the
-  agreed coverage; screenshot paths and executor self-review alone cannot pass.
-  An image-incapable reviewer must report unmet coverage, not acceptance.
+- Compare a question with sufficient current evidence, a small lookup and an
+  investigation requiring a worker. Check that the assistant qualifies partial
+  results and avoids redundant dispatch. A project's own checks do not trigger
+  extra review. Request independent review explicitly and verify its scope.
 - After an interrupted dispatch and manual worker continuation, ask for status:
   distinguish the old interrupted receipt from the later user-led report, do not
   replay execution or adopt an unrelated newest response, and reconcile remaining
