@@ -200,7 +200,7 @@ the bound provider key and must stay on that origin.
 ### ui
 
 ```ts
-pi.ui.openPanel(options?: { title?: string }): Promise<void>
+pi.ui.openPanel(options?: { title?: string; focus?: boolean }): Promise<void>
 pi.ui.closePanel(): Promise<void>
 pi.ui.showToast(message: string, level?: "info"|"warn"|"error"): Promise<void>
 pi.ui.notify(input: { title: string; body?: string }): Promise<void>
@@ -213,6 +213,11 @@ pi.ui.showNativeNotification(input: {
 
 type PluginNotificationPermission = "granted" | "denied" | "unknown" | "unsupported"
 ```
+
+Use `pi.ui.openPanel({ focus: false })` for passive startup. New or hidden
+windows show without requesting focus. Visible or minimized windows stay as
+they are. Omitting the flag or passing true uses normal activation, including
+restore. This option applies to one call. Older hosts may ignore it.
 
 `ui.notify` remains an in-app Toast. Native delivery is opt-in through
 `ui.showNativeNotification` and is guarded by the same manifest `notify`

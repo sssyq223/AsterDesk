@@ -5099,9 +5099,10 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: 1) Open the session in dark theme. 2) Inspect user and assistant
   rows at rest and on hover. 3) Start a streaming assistant answer. 4) Switch
   to light theme and repeat. 5) Focus the copy control with the keyboard.
-- **Expected**: User turns are right-aligned, theme-neutral soft plates capped
-  near 560px, derived from each theme's primary text ink rather than an accent
-  tint, with a subtle border; assistant answers remain transparent full-width
+  6) In Appearance, select Black for User messages, then select Default.
+- **Expected**: Right-aligned desktop user bubbles default to white on black
+  in dark mode and `#202124` on `#ebebeb` in light mode. Black and Default
+  update both the swatch and existing bubbles. Assistant answers remain transparent full-width
   prose in the 720px content band, including while they stream — no left rail
   and no whole-turn `--ds-tile` (D323). The tile belongs only to a
   subagent/delegation card (D319). Row spacing is denser (~10px). Copy chips are
@@ -5112,7 +5113,8 @@ on the required platform, retain its status and identify validation still needed
   decisions-log D101, D323
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
-- **Status**: Unit-covered (`transcript-style.test.mjs`); full visual scenario Draft
+- **Status**: `transcript-style.test.mjs` and the Electron palette checks in
+  `node scripts/e2e-transcript-render.mjs --runtime-slot`. Full visual scenario Draft.
 
 #### E2E-CHAT-transcript-context-menu: Right-click a message or the transcript
 
@@ -11212,7 +11214,10 @@ This test plan spec is accepted when:
      as plain text — no `Output` heading, no bordered card, no per-block copy
      button — and that the command is not repeated inside the body, with no
      argument list in its place.
-  2) Confirm each row's head states its outcome to the right of the summary:
+  2) Run `node scripts/e2e-transcript-render.mjs --tool-run-layout` after the
+     desktop build. Check that the elapsed time is vertically centered with
+     the script or command preview, including truncated commands at narrow widths.
+     For rows without timing, confirm the outcome to the right of the summary:
      `Done`, `Failed`, `Denied`, or `Working…`, each with a dot in the matching
      tint, and that the running row shows the pulsing dot instead of the row
      spinner.
@@ -16113,6 +16118,21 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Packaged live-provider follow-up: repeat the user's memory-worktree progress question without supplying keywords; verify newer handoffs are retrieved and pending acceptance is preserved. Deterministic retrieval tests alone do not establish live-agent freshness selection or concise responses.
 
 
+### E2E-RUNTIME-memory-directory — Worker and personal assistant prompts
+
+- Use an isolated mock host with active memory and a synthetic card. Capture
+  provider requests locally. See the Agent runtime spec §7.
+- Greet an enrolled worker, then ask to continue a task. Check that the worker
+  requests authorization only and retains search, read and save tools. Even if
+  the host returns the card, its ID, title and preview must stay out of the
+  request unless explicitly retrieved with a tool.
+- Repeat as the personal assistant. Update the card between turns and verify
+  that the new directory replaces the previous one. Revoke each role's grant
+  and verify its next request omits the tools, guidance and directory.
+- Automated in runtime.test.ts under opt-in active memory, memory directory on
+  prompt entry and authorized memory lifecycle. Desktop enrollment is covered
+  by session-memory-enrollment.test.mjs.
+
 ### Assistant authorized directory and quiet lookup
 
 - With assistant cross-project read enabled, the opening directory and memory_list directory view expose bounded indexes across authorized global/project/session scopes and daily partitions. Default daily coverage remains seven local dates; explicit dates and offsets browse older records. Full content stays behind memory_get. Existing byte budgets, page caps, forgotten-record exclusion and write restrictions remain in force.
@@ -17672,6 +17692,9 @@ and busy rejection retains the slash draft without another host request.
 
 ## Optional custom plugin Settings window
 
+- With a draft focused, open a widget with `focus: false` on startup, repeat
+  while visible and after hiding it. The draft keeps focus. A subsequent
+  ordinary open activates the widget. Passive opens leave minimized windows minimized.
 - From the installed plugin card menu, open Settings for a plugin declaring
   `ui.settingsView`. Confirm a separate resizable settings window, leaving the
   chat/widget intact. Repeat the action and preserve the settings draft in one

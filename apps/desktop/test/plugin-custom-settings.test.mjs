@@ -43,12 +43,21 @@ function fixture(t, { custom = true, granted = ["ui.panel", "ui.view"] } = {}) {
   writeFileSync(join(directory, "main.js"), `module.exports = { onPanelInvoke: async channel => {
     if (channel === 'fixture.open') return pi.ui.openSettings();
     if (channel === 'fixture.chat') return pi.ui.openPanel();
+    if (channel === 'fixture.startup') return pi.ui.openPanel({focus:false});
     if (channel === 'fixture.close') return pi.ui.closePanel();
   } };`);
   for (const name of ["chat.html", "settings.html"]) writeFileSync(join(directory, name), "<!doctype html><p>fixture</p>");
   t.after(async () => { await runtime.unload(manifest.id); rmSync(directory, { recursive: true, force: true }); });
   return { runtime, directory, manifest, windows, closed, load: () => runtime.loadFromPath(directory, granted) };
 }
+
+test("a passive widget request does not change subsequent manual opens", async t => {
+  const f = fixture(t); await f.load();
+  await f.runtime.invokePanelBridge(f.manifest.id, "fixture.startup");
+  await f.runtime.invokePanelBridge(f.manifest.id, "fixture.chat");
+  assert.equal(f.windows[0].focus, false);
+  assert.notEqual(f.windows[1].focus, false);
+});
 
 test("custom Settings opens the declared isolated page independently of chat and closes on unload", async t => {
   const f = fixture(t); await f.load();

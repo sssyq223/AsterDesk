@@ -203,6 +203,7 @@ export type RegisteredPluginTheme = {
 
 export type PluginPanelRequest = {
   surface?: "settings";
+  focus?: boolean;
   pluginId: string;
   title: string;
   width: number;
@@ -5047,7 +5048,7 @@ export class PluginRuntime {
         getDataPath: async () => dataPath(),
       },
       ui: {
-        openPanel: async (options?: { title?: string }) => {
+        openPanel: async (options?: { title?: string; focus?: boolean }) => {
           this.assertPermission(loaded, "ui.panel");
           const panel = loaded.manifest.ui?.panel;
           if (!panel) throw apiError("NOT_FOUND", "plugin does not declare ui.panel");
@@ -5060,6 +5061,7 @@ export class PluginRuntime {
           }
           await this.services.openPanel({
             pluginId,
+            ...(options?.focus === false ? { focus: false } : {}),
             title:
               options?.title ||
               resolvePluginLocalizedString(

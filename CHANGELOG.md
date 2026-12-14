@@ -7,6 +7,8 @@
   read-only member and nested Task traces from the work panel. Include the
   Leader or use @all to request a summary.
 
+- Ordinary chats now look up active memories on demand. The personal assistant
+  still receives a recent memory directory when its memory is enabled.
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded

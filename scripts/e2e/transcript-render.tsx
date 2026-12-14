@@ -7,6 +7,8 @@ import { en } from "@asterdesk/i18n";
 import type { AgentActivity, AppSettings, UiMessage } from "@asterdesk/shared";
 import { AssistantTurn } from "../../apps/desktop/src/features/chat/transcript/AssistantTurn";
 import { ChatTranscript } from "../../apps/desktop/src/features/chat/transcript/ChatTranscript";
+import { AppearanceColorRows } from "../../apps/desktop/src/components/settings/AppearanceColorRows";
+import { applyAppearanceColors } from "../../apps/desktop/src/lib/appearance-colors";
 import { buildTranscriptEntries } from "../../apps/desktop/src/lib/assistant-turns";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { ToolRow } from "../../apps/desktop/src/features/chat/transcript/ToolRow";
@@ -413,15 +415,56 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
     checkCleared("pre-stream clock only");
     check((pending.scrollTop ?? 0) > 0 && pending.rows.length > 8,
       "fixture does not exercise overflowing, bottom-followed history");
+    const bubble = host.querySelector(".message-row.user .message-bubble");
+    assert(bubble, "missing user message");
     for (const theme of ["dark", "light"]) {
       document.documentElement.dataset.theme = theme;
       await frame();
+      const ink = getComputedStyle(bubble);
+      check(ink.backgroundColor === (theme === "light" ? "rgb(235, 235, 235)" : "rgb(0, 0, 0)") &&
+        ink.color === (theme === "light" ? "rgb(32, 33, 36)" : "rgb(255, 255, 255)"),
+        `${theme}: unexpected user bubble ${ink.backgroundColor} / ${ink.color}`);
       const element = lane();
       assert(element, "pre-stream timing lane missing");
       const style = getComputedStyle(element);
       check(style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderTopWidth === "0px" &&
         style.borderBottomWidth === "0px" && style.boxShadow === "none",
       `${theme}: pre-stream lane paints an unwanted surface`);
+    }
+    const controls = document.createElement("div");
+    document.body.append(controls);
+    const colorsRoot = createRoot(controls);
+    let settings: AppSettings = { ...fixtureSettings, theme: "light" };
+    const renderColors = () => flushSync(() => colorsRoot.render(
+      <I18nextProvider i18n={i18n}>
+        <AppearanceColorRows settings={settings} saveSettings={async patch => {
+          settings = { ...settings, ...patch };
+          applyAppearanceColors(document.documentElement, settings);
+          renderColors();
+        }} />
+      </I18nextProvider>,
+    ));
+    try {
+      renderColors();
+      const trigger = controls.querySelector<HTMLButtonElement>('[aria-label="User messages"]');
+      assert(trigger, "user palette missing");
+      const swatch = (item: Element) => getComputedStyle(item.querySelector(".appearance-color-dot")!).backgroundColor;
+      for (const [label, expected] of [["Black", "rgb(0, 0, 0)"], ["Default", "rgb(235, 235, 235)"]]) {
+        trigger.click();
+        await frame();
+        const options = [...document.querySelectorAll<HTMLButtonElement>(".appearance-color-option")];
+        const choice = options.find(item => item.textContent?.trim() === label);
+        assert(choice, "missing palette option " + label);
+        check(swatch(choice) === expected, label + " preview disagrees with bubble palette");
+        choice.click();
+        await frame();
+        check(swatch(trigger) === expected && getComputedStyle(bubble).backgroundColor === expected,
+          label + " selection did not update the swatch and bubble together");
+      }
+    } finally {
+      colorsRoot.unmount();
+      controls.remove();
+      document.documentElement.style.removeProperty("--ds-text-link");
     }
     document.documentElement.dataset.theme = "dark";
     // Publish admission after the request's pending clock, as on direct send.
@@ -593,13 +636,31 @@ globalThis.toolRunLayoutProbe = async () => {
     return element;
   };
   const click = (selector: string) => flushSync(() => get(selector).click());
+  const checkDuration = (context: string) => {
+    const label = get(".tool-row-summary").getBoundingClientRect();
+    const duration = get(".tool-row-state").getBoundingClientRect();
+    const offset = duration.top + duration.height / 2 - (label.top + label.height / 2);
+    assert(Math.abs(offset) <= 1, `${context}: duration offset by ${offset}px`);
+  };
   try {
+    const script = message("script", "tool", "", {
+      toolName: "exec", toolCallId: "script", toolStatus: "success", toolDurationMs: 16000,
+      toolArgs: { code: "const value = 'long script preview'; ".repeat(30) },
+    });
+    flushSync(() => root.render(
+      <I18nextProvider i18n={i18n}>
+        <div className="thread-content"><ToolRow message={script} /></div>
+      </I18nextProvider>,
+    ));
+    assert(get(".tool-row-state").textContent === "16s", "script duration missing");
+    checkDuration("completed script");
     for (const width of [720, 450, 320]) {
       host.style.width = `${width}px`;
       for (const mode of ["direct", "group", "embedded"] as const) {
         for (const toolStatus of ["running", "success", "error"] as const) {
           const tool = message("long-command", "tool", "", {
             toolName: "Bash", toolCallId: "long-command", toolArgs: { command }, toolStatus,
+            toolDurationMs: toolStatus === "running" ? undefined : 4000,
           });
           flushSync(() => root.render(
             <I18nextProvider i18n={i18n}>
@@ -635,6 +696,7 @@ globalThis.toolRunLayoutProbe = async () => {
           assert(summary.scrollWidth > summary.clientWidth, "long command is not constrained");
           assert(getComputedStyle(summary).textOverflow === "ellipsis", "summary lacks ellipsis");
           assert(head.right <= column.right + 4.5, "run head exceeds prose width");
+          checkDuration(`${width}/${mode}/${toolStatus}`);
           for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-caret"]) {
             const box = get(selector).getBoundingClientRect();
             assert(box.width > 0 && box.left >= head.left && box.right <= head.right, `${selector} squeezed off row`);

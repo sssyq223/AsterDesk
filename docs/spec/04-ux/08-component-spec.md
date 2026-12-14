@@ -1785,8 +1785,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Double-click resets to 760px. Arrow keys step the width; Home restores the
   default; End fills the pane.
 
-- User: right-aligned, theme-neutral soft plate (`color-mix` on primary ink,
-  never a fixed accent tint), borderless, `radius-lg-plus` with a tighter
+- User: right-aligned. In the desktop light theme the default bubble uses
+  `#ebebeb` with `#202124` text, independent of shell tint. The Default swatch
+  previews that background. Explicit black and custom colors remain available.
+  Dark mode keeps white on black. The plate is borderless, `radius-lg-plus` with a tighter
   bottom-right corner, capped at `min(82%, 600px)` so short prompts read as
   chat turns rather than full-width blocks. The plate shrinks to the
   prompt's max-content rather than stretching to that ceiling; inline file
@@ -2675,7 +2677,10 @@ things the body no longer offers move up into the head.
   tool call around it came back fine, and a killed shell that reports no code at
   all is `Failed` too. Tools that report no exit code fall back to the call's
   status; a row with neither states nothing rather than claiming `Done`.
-- **The outcome is stated, success included**: a toned dot plus `Done`,
+- **Command and script durations** sit at the right edge, vertically centered
+  with the single-line preview and disclosure chevron. When a duration is
+  available it replaces the visible status dot and label.
+- **Without a duration**, the outcome uses a toned dot plus `Done`,
   `Failed`, `Denied`, or `Working…`. A `run` row shows no spinner; the running
   dot pulses instead, and holds still under `prefers-reduced-motion`. The label
   carries the meaning, so the dot's hue is never the only signal. A failing

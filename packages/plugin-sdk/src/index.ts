@@ -1118,7 +1118,8 @@ export type PluginHostApi = {
     unregisterAdapter: (protocol: string) => Promise<void>;
   };
   ui: {
-    openPanel: (opts?: { title?: string }) => Promise<void>;
+    /** Pass focus: false on startup to show the panel without activating it. */
+    openPanel: (opts?: { title?: string; focus?: boolean }) => Promise<void>;
     /** Open this plugin's optional isolated settings window. */
     openSettings: () => Promise<{ opened: boolean }>;
     closePanel: () => Promise<void>;

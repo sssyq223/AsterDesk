@@ -38,11 +38,25 @@ const request = {pluginId:'fixture.settings',title:'Chat',locale:'en',theme:'lig
   shape:'widget',htmlPath:${JSON.stringify(join(dir, "page.html"))}};
 const find = title => BrowserWindow.getAllWindows().find(w => w.getTitle() === title);
 try {
-  await host.open(request);
-  const chat = find('Chat');
   const settingsRequest = {...request,surface:'settings',shape:'panel',title:'Settings',width:900,height:720};
   await host.open(settingsRequest);
   const settings = find('Settings');
+  await settings.webContents.executeJavaScript("document.querySelector('#draft').focus()");
+  const passive = {...request,focus:false,alwaysOnTop:true};
+  let activated = false;
+  app.on('browser-window-focus', (_, win) => { if (win.getTitle() === 'Chat') activated = true; });
+  await host.open(passive);
+  const chat = find('Chat');
+  assert.equal(chat.isVisible(),true,'first passive open must show the widget');
+  await host.open(passive);
+  chat.hide();
+  await host.open(passive);
+  assert.equal(chat.isVisible(),true,'hidden widget should reappear');
+  assert.equal(activated,false,'passive widget activated during typing');
+  assert.equal(await settings.webContents.executeJavaScript("document.hasFocus() && document.activeElement.id === 'draft'"),true,'draft lost focus');
+  await host.open(request);
+  assert.equal(chat.isFocused(),true,'manual open should activate');
+  checks.push('passive widget opens preserve typing and a manual open activates the widget');
   assert.notEqual(chat.id,settings.id);
   assert.equal(settings.isResizable(),true);
   assert.equal(settings.webContents.getLastWebPreferences().sandbox,true);
@@ -87,7 +101,7 @@ try {
       { env, timeout: 45000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const report = JSON.parse(readFileSync(result, "utf8"));
     assert.equal(report.error, undefined, JSON.stringify(report));
-    assert.equal(report.checks.length, 4);
+    assert.equal(report.checks.length, 5);
   } finally {
     assert.ok(resolve(dir).startsWith(scratch + sep));
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

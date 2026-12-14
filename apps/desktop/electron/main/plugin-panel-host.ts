@@ -19,6 +19,7 @@ import {
 } from "../shared/plugin-panel-chrome";
 
 export type PluginPanelOpenRequest = {
+  focus?: boolean;
   /** Settings has its own window, independent of the plugin chat/widget panel. */
   surface?: "settings";
   pluginId: string;
@@ -423,6 +424,11 @@ export class PluginPanelHost {
       this.applyEgressPolicy(existing.webContents.session, request);
       await ensureOsMicrophone(request.allowMicrophone);
       if (existing.isDestroyed() || this.windows.get(key) !== existing) throw new Error("plugin window closed while opening");
+      if (request.focus === false) {
+        // Restoring a minimized window can activate it. Respect the user's minimize action.
+        if (!existing.isMinimized() && !existing.isVisible()) existing.showInactive();
+        return;
+      }
       if (existing.isMinimized()) existing.restore();
       existing.show();
       existing.focus();
@@ -514,7 +520,8 @@ export class PluginPanelHost {
     try {
       await win.loadURL(pathToFileURL(request.htmlPath).toString());
       if (win.isDestroyed() || this.windows.get(key) !== win) throw new Error("plugin window closed while loading");
-      win.show();
+      if (request.focus === false) win.showInactive();
+      else win.show();
     } catch (error) {
       if (!win.isDestroyed()) win.destroy();
       throw error;

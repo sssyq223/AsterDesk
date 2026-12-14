@@ -1395,6 +1395,19 @@ bindings and does not change command execution or wait/yield semantics.
 + [optional user custom instructions]
 ```
 
+The runtime refreshes active memory authorization before each Agent prompt.
+New desktop conversations keep their default enrollment. When both enrollment
+and the global switch allow memory, ordinary workers receive memory tools and
+usage guidance. They omit `includeDirectory` from `memory.settings.get` and
+ignore any unsolicited directory in the response. Workers should skip lookups
+for greetings and self-contained questions and use the tools when earlier work
+is relevant. Explicitly configured project context (ADR 0234) is independent.
+
+Only the personal assistant coordinator requests the bounded directory at
+prompt time. Its own memory grant controls whether the runtime includes that
+index in the system prompt. Revocation or a failed authorization check removes
+active memory tools, guidance and the index on the next prompt.
+
 The base prompt states collaboration rules explicitly, because omitting them
 is what produced silent sessions: "prefer concise, actionable answers" was the
 only relevant line, and a reasoning model executed it as saying nothing at all.

@@ -6612,3 +6612,9 @@ that was sitting at the bottom — including after the turn had finished.
   preference format, and host/session contracts unchanged. See
   `04-ux/01-ui-ia.md`, `04-ux/08-component-spec.md` §6.4, and
   `06-delivery/04-e2e-test-plan.md` US-UI-57 for behavior and regression coverage.
+
+## 2026-12-14 — Default light user messages to neutral gray
+
+Match the neutral sidebar gray on the white conversation surface. Keep the
+message default independent of shell tint so changing one setting cannot
+recolor the other. Explicit palette choices and dark mode retain their behavior.
