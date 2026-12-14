@@ -713,8 +713,16 @@ revocation, and a persisted restart.
   1000 characters and significant leading/trailing whitespace.
 - Clear selection and reopen: Copy returns the whole message. A selection in a
   different message must not override the clicked message. Existing edit/delete
-  and SideAsk actions remain unchanged. Automated isolated Chromium coverage:
+  and SideAsk actions remain unchanged. Automated isolated Electron coverage:
   `transcript-selection-copy.test.mjs`.
+
+For a user message with an inline URL followed by Chinese punctuation and
+prose, drag from the end of the prose back across the URL, then drag within
+the URL. Both ranges must remain selectable. Right-click Copy uses the current
+selection without opening the URL. A plain click still opens it. The trusted
+renderer may write to the clipboard while Live Voice is inactive; clipboard
+reads and permission requests from other frames remain denied. The same
+isolated Electron test covers this path.
 
 ### Assistant citation markers in transcript
 
