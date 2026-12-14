@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reorganize the personal assistant task surface into Tasks, Reports, Reminders,
+  and Settings tabs. Each section owns its scroll area, task drafts survive tab
+  switches, and the tab strip supports keyboard navigation.
+
 - Add the opt-in Tab Prediction plugin and permission-gated composer suggestions.
   After a completed reply, an empty composer can show a suggested next message;
   Tab accepts it into the draft and Escape dismisses it. Predictions use bounded

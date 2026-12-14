@@ -126,6 +126,18 @@ export const en = {
     emptyTitle: "Your memory library",
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
+  assistantPanel: {
+    title: "Tasks & reports",
+    subtitle: "Personal assistant · Task management",
+    tabs: {
+      ariaLabel: "Assistant management sections",
+      tasks: "Tasks",
+      reports: "Reports",
+      reminders: "Reminders",
+      settings: "Settings",
+    },
+    close: "Close",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "Local AI coding partner",

@@ -18,17 +18,30 @@ test("project scope belongs to the manual task form, not the assistant entry", (
   assert.ok(formStart >= 0 && project > formStart && project < panel.indexOf("</form>"));
   assert.match(panel, /assistant-panel-intro/);
   assert.match(panel, /assistant-consent/);
-  assert.match(panel, /disabled=\{!project\|\|!consent\}/);
+  assert.match(panel, /disabled=\{!project\s*\|\|\s*!consent\}/);
 });
 
 test("panel keeps responsive sizing, bounded scrolling and explicit empty states", () => {
-  assert.match(css, /width:\s*min\(480px, calc\(100vw - 32px\)\)/);
+  assert.match(css, /width:\s*min\(920px, calc\(100vw - 32px\)\)/);
   assert.match(css, /@media \(max-width: 520px\)/);
   assert.match(css, /overscroll-behavior:\s*contain/);
+  assert.match(css, /\.assistant-panel-tabs/);
+  assert.match(css, /\.assistant-panel-view\s*\{[^}]*overflow:\s*auto/);
+  assert.match(panel, /role="tablist"/);
+  assert.match(panel, /role="tabpanel"/);
+  assert.match(panel, /hidden=\{activeTab !== "tasks"\}/);
   assert.match(panel, /assistant-managed-title/);
   assert.match(panel, /assistant-inbox-title/);
   assert.match(panel, /还没有任务/);
   assert.match(panel, /暂无汇报/);
+});
+
+test("panel keeps task drafts mounted while switching independent views", () => {
+  assert.match(panel, /const \[activeTab, setActiveTab\] = useState<PanelTab>\("tasks"\)/);
+  assert.match(panel, /assistant-panel-tabpanel-reminders/);
+  assert.match(panel, /assistant-panel-tabpanel-settings/);
+  assert.match(panel, /onKeyDown=\{event => moveTab\(event, tab\.id\)\}/);
+  assert.match(css, /\.assistant-panel-view\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });
 
 test("all assistant management views share the central dialog shell", () => {

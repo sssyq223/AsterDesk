@@ -128,6 +128,18 @@ export const zhCN = {
     emptyTitle: "你的记忆库",
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
   },
+  assistantPanel: {
+    title: "任务与汇报",
+    subtitle: "个人助手 · 任务管理",
+    tabs: {
+      ariaLabel: "助理管理分区",
+      tasks: "任务",
+      reports: "汇报",
+      reminders: "提醒",
+      settings: "设置",
+    },
+    close: "关闭",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "本地 AI 编程助手",

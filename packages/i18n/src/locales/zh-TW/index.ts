@@ -128,6 +128,18 @@ export const zhTW = {
     emptyTitle: "你的記憶庫",
     emptyHelp: "選擇記錄查看或管理；來源對話刪除後，記憶仍保留在這裡。",
   },
+  assistantPanel: {
+    title: "任務與彙報",
+    subtitle: "個人助理 · 任務管理",
+    tabs: {
+      ariaLabel: "助理管理分區",
+      tasks: "任務",
+      reports: "彙報",
+      reminders: "提醒",
+      settings: "設定",
+    },
+    close: "關閉",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "本地 AI 程式設計助手",
