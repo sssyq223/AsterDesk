@@ -11169,7 +11169,10 @@ This test plan spec is accepted when:
      as plain text — no `Output` heading, no bordered card, no per-block copy
      button — and that the command is not repeated inside the body, with no
      argument list in its place.
-  2) Confirm each row's head states its outcome to the right of the summary:
+  2) Run `node scripts/e2e-transcript-render.mjs --tool-run-layout` after the
+     desktop build. Check that the elapsed time is vertically centered with
+     the script or command preview, including truncated commands at narrow widths.
+     For rows without timing, confirm the outcome to the right of the summary:
      `Done`, `Failed`, `Denied`, or `Working…`, each with a dot in the matching
      tint, and that the running row shows the pulsing dot instead of the row
      spinner.

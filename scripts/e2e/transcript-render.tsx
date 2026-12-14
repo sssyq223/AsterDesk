@@ -593,13 +593,31 @@ globalThis.toolRunLayoutProbe = async () => {
     return element;
   };
   const click = (selector: string) => flushSync(() => get(selector).click());
+  const checkDuration = (context: string) => {
+    const label = get(".tool-row-summary").getBoundingClientRect();
+    const duration = get(".tool-row-state").getBoundingClientRect();
+    const offset = duration.top + duration.height / 2 - (label.top + label.height / 2);
+    assert(Math.abs(offset) <= 1, `${context}: duration offset by ${offset}px`);
+  };
   try {
+    const script = message("script", "tool", "", {
+      toolName: "exec", toolCallId: "script", toolStatus: "success", toolDurationMs: 16000,
+      toolArgs: { code: "const value = 'long script preview'; ".repeat(30) },
+    });
+    flushSync(() => root.render(
+      <I18nextProvider i18n={i18n}>
+        <div className="thread-content"><ToolRow message={script} /></div>
+      </I18nextProvider>,
+    ));
+    assert(get(".tool-row-state").textContent === "16s", "script duration missing");
+    checkDuration("completed script");
     for (const width of [720, 450, 320]) {
       host.style.width = `${width}px`;
       for (const mode of ["direct", "group", "embedded"] as const) {
         for (const toolStatus of ["running", "success", "error"] as const) {
           const tool = message("long-command", "tool", "", {
             toolName: "Bash", toolCallId: "long-command", toolArgs: { command }, toolStatus,
+            toolDurationMs: toolStatus === "running" ? undefined : 4000,
           });
           flushSync(() => root.render(
             <I18nextProvider i18n={i18n}>
@@ -635,6 +653,7 @@ globalThis.toolRunLayoutProbe = async () => {
           assert(summary.scrollWidth > summary.clientWidth, "long command is not constrained");
           assert(getComputedStyle(summary).textOverflow === "ellipsis", "summary lacks ellipsis");
           assert(head.right <= column.right + 4.5, "run head exceeds prose width");
+          checkDuration(`${width}/${mode}/${toolStatus}`);
           for (const selector of [".tool-row-icon", ".tool-row-state", ".tool-row-caret"]) {
             const box = get(selector).getBoundingClientRect();
             assert(box.width > 0 && box.left >= head.left && box.right <= head.right, `${selector} squeezed off row`);
