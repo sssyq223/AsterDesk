@@ -14,8 +14,9 @@ const styles = await loadStyles();
 const require = createRequire(import.meta.url);
 const modules = new Map();
 const t = (key) => key.split(".").reduce((value, part) => value?.[part], zhCN) ?? key;
-// Render real toolbar, picker, context ring, icons, tooltips and anchored triggers;
-// only the external store/translation hooks are isolated from application boot.
+// Render the real toolbar, picker, context ring, icons, tooltips and anchored
+// triggers. The worktree chip is a sentinel here so its inclusion can be tested
+// without mounting its independent store/API lifecycle.
 function loadTs(url) {
   if (modules.has(url.href)) return modules.get(url.href);
   const exports = {};
@@ -27,6 +28,9 @@ function loadTs(url) {
     if (specifier.endsWith("/stores/app-store")) return { useAppStore: (select) => select({
       settings: {}, providers: [], sessions: [], activeSessionId: null, draftConfiguration: undefined,
     }) };
+    if (specifier === "./ComposerWorktreeChip") {
+      return { ComposerWorktreeChip: () => React.createElement("div", { "data-testid": "worktree-chip" }) };
+    }
     if (specifier === "react-i18next") return { useTranslation: () => ({ t }) };
     if (specifier === "@asterdesk/shared") return shared;
     // This CommonJS SSR loader shares ESM exports and translates Vite assets.
@@ -71,6 +75,12 @@ function render(overrides = {}) {
     }));
   } finally { globalThis.window = previous; }
 }
+
+test("personal assistant composer omits the worktree control", () => {
+  assert.match(render(), /data-testid="worktree-chip"/);
+  assert.doesNotMatch(render({ assistantSimple: true }), /data-testid="worktree-chip"/);
+});
+
 const rules = [...styles.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
 function rule(selector) {
   const found = rules.filter(([, selectors]) => selectors.trim().split(/,\s*/).includes(selector));

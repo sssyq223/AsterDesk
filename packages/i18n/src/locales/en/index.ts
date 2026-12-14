@@ -6,6 +6,10 @@ export const en = {
     page: "Page {{page}} of {{count}}",
   },
   memoryManager: {
+    profile: "Personal profile",
+    profileHelp: "Only the assistant uses this overview. Other chats with memory access can read individual long-term memories.",
+    profileEmpty: "No active long-term memories yet.",
+    confirmed: "Confirmed",
     scopeDaily: "Daily memory",
     scopeProject: "Project memory",
     scopeSession: "Session memory",
@@ -61,6 +65,8 @@ export const en = {
     close: "Close",
     settings: "Memory settings",
     masterSwitch: "Memory enabled",
+    profileDigest: "Suggest personal preferences",
+    profileDigestHelp: "Requires assistant memory. After 60 seconds of inactivity, the assistant model reviews recent user messages in assistant chats. Extra model charges may apply. Review suggestions in Memory before the assistant can retrieve them.",
     masterSwitchHelp: "Applies to every enrolled conversation ({{count}} now). Turning it off pauses recall for them and keeps the enrollment list, so turning it back on restores the same conversations. Assistant memory is controlled separately.",
     recordsTitle: "Memory records",
     manageRecords: "Manage memories",
@@ -125,6 +131,18 @@ export const en = {
     cancel: "Cancel",
     emptyTitle: "Your memory library",
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
+  },
+  assistantPanel: {
+    title: "Tasks & reports",
+    subtitle: "Personal assistant · Task management",
+    tabs: {
+      ariaLabel: "Assistant management sections",
+      tasks: "Tasks",
+      reports: "Reports",
+      reminders: "Reminders",
+      settings: "Settings",
+    },
+    close: "Close",
   },
   app: {
     shellName: "AsterDesk",

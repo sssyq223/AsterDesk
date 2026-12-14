@@ -8,6 +8,10 @@ export const zhCN = {
     page: "第 {{page}} 页，共 {{count}} 页",
   },
   memoryManager: {
+    profile: "个人画像",
+    profileHelp: "只有个人助手使用这份概览。已开启记忆的其他会话仍可读取单条长期记忆。",
+    profileEmpty: "暂无生效中的长期记忆。",
+    confirmed: "已确认",
     scopeDaily: "日期记忆",
     scopeProject: "项目记忆",
     scopeSession: "会话记忆",
@@ -63,6 +67,8 @@ export const zhCN = {
     close: "关闭",
     settings: "记忆设置",
     masterSwitch: "启用记忆（全局）",
+    profileDigest: "后台归纳个人偏好",
+    profileDigestHelp: "需开启助理记忆。个人助手对话空闲 60 秒后，使用本轮模型归纳你近期发给助理的文字，可能额外计费。请在记忆管理中确认候选，确认后仅个人助手可按需检索。",
     masterSwitchHelp: "只影响已加入的会话（当前 {{count}} 个）。关闭后这些会话暂停使用记忆，名单保留，重新打开只恢复原来那些会话；Assistant 记忆单独控制。",
     recordsTitle: "记忆记录",
     manageRecords: "管理记忆",
@@ -127,6 +133,18 @@ export const zhCN = {
     cancel: "取消",
     emptyTitle: "你的记忆库",
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
+  },
+  assistantPanel: {
+    title: "任务与汇报",
+    subtitle: "个人助手 · 任务管理",
+    tabs: {
+      ariaLabel: "助理管理分区",
+      tasks: "任务",
+      reports: "汇报",
+      reminders: "提醒",
+      settings: "设置",
+    },
+    close: "关闭",
   },
   app: {
     shellName: "AsterDesk",

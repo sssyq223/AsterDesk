@@ -1,6 +1,7 @@
 use super::*;
 
 mod active;
+mod profile;
 mod search;
 mod structured;
 
@@ -228,7 +229,11 @@ impl Database {
                 title.unwrap_or(&candidate.title),
                 content.unwrap_or(&candidate.content),
                 kind.unwrap_or(&candidate.kind),
-                "user-confirmed",
+                if candidate.source == profile::SOURCE {
+                    profile::SOURCE
+                } else {
+                    "user-confirmed"
+                },
                 confidence.or(candidate.confidence),
                 false,
                 MemoryMeta::default(),
@@ -439,6 +444,7 @@ impl Database {
                 .query_row(
                     "SELECT id FROM memory_records
                  WHERE scope=?1 AND scope_key=?2 AND title=?3 AND content=?4 AND kind=?5
+                   AND (source = 'assistant-profile') = (?9 = 'assistant-profile')
                    AND status=?6 AND COALESCE(topic_key,'')=COALESCE(?7,'')
                    AND COALESCE(project_tag,'')=COALESCE(?8,'') AND deleted_at IS NULL
                  LIMIT 1",
@@ -450,7 +456,8 @@ impl Database {
                         kind,
                         status,
                         topic_key,
-                        project_tag
+                        project_tag,
+                        source
                     ],
                     |row| row.get(0),
                 )
@@ -670,6 +677,17 @@ impl Database {
         include_deleted: bool,
         limit: usize,
     ) -> Result<Vec<MemoryRecord>> {
+        self.memory_list_visible(scope, scope_key, include_deleted, limit, true)
+    }
+
+    fn memory_list_visible(
+        &self,
+        scope: &str,
+        scope_key: &str,
+        include_deleted: bool,
+        limit: usize,
+        allow_profile: bool,
+    ) -> Result<Vec<MemoryRecord>> {
         let (scope, scope_key) = normalize_memory_scope(scope, scope_key)?;
         let limit = limit.clamp(1, MAX_MEMORY_RESULTS) as i64;
         let deleted = if include_deleted {
@@ -681,11 +699,14 @@ impl Database {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
                     topic_key, status, project_tag
-             FROM memory_records WHERE scope = ?1 AND scope_key = ?2{deleted}
+             FROM memory_records WHERE scope = ?1 AND scope_key = ?2{deleted} AND (?4 OR source != 'assistant-profile')
              ORDER BY pinned DESC, updated_at DESC LIMIT ?3"
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![scope, scope_key, limit], memory_from_row)?;
+        let rows = stmt.query_map(
+            params![scope, scope_key, limit, allow_profile],
+            memory_from_row,
+        )?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -736,14 +757,31 @@ impl Database {
         include_global: bool,
         limit: usize,
     ) -> Result<Vec<MemorySearchResult>> {
+        self.memory_search_visible(query, scope, scope_key, include_global, limit, true)
+    }
+
+    fn memory_search_visible(
+        &self,
+        query: &str,
+        scope: &str,
+        scope_key: &str,
+        include_global: bool,
+        limit: usize,
+        allow_profile: bool,
+    ) -> Result<Vec<MemorySearchResult>> {
         let (scope, scope_key) = normalize_memory_scope(scope, scope_key)?;
         let scope_clause = if include_global {
             "((m.scope = ?2 AND m.scope_key = ?3) OR (m.scope = 'global' AND m.scope_key = ''))"
         } else {
             "m.scope = ?2 AND m.scope_key = ?3"
         };
+        let scope_clause = if allow_profile {
+            scope_clause.to_owned()
+        } else {
+            format!("({scope_clause}) AND m.source != 'assistant-profile'")
+        };
         let results =
-            self.search_memory_index(query, scope_clause, &scope, &scope_key, "", limit)?;
+            self.search_memory_index(query, &scope_clause, &scope, &scope_key, "", limit)?;
         for result in &results {
             self.conn.execute(
                 "UPDATE memory_records SET accessed_at = ?1 WHERE id = ?2",
@@ -807,7 +845,14 @@ impl Database {
                 candidates.push((item, 2.0_f64));
             }
         }
-        for item in self.memory_search(query, "global", "", false, MAX_MEMORY_RESULTS)? {
+        for item in self.memory_search_visible(
+            query,
+            "global",
+            "",
+            false,
+            MAX_MEMORY_RESULTS,
+            crate::assistant_identity::is_assistant(self, session_id)?,
+        )? {
             candidates.push((item, 1.0_f64));
         }
         let mut results = candidates.into_iter().map(|(item, scope_boost)| {

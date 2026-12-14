@@ -16060,7 +16060,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Create a partial handoff with explicit remaining work, blocker and user acceptance. Update after tests pass; keep pending user acceptance, same record id, increment revision; reject a stale revision.
 - Ask status with only the task name in another authorized context. Require retrieval of the relevant handoff, remaining work and evidence-qualified status; an empty task registry or idle session must not imply completion.
 - Keep assistant cross-project read disabled by default. Enable it explicitly; search then read selected records, and page session metadata without reading transcripts. Deny ordinary-worker cross-scope reads and assistant cross-scope writes. Revoke and verify future reads fail.
-- Confirm no extra model invocation occurs at turn completion/disposal, and no background history scan or consolidation is scheduled.
+- With preference review disabled, confirm no extra model invocation occurs at turn completion/disposal and no history scan or consolidation runs.
 - Withdraw only the latest settled plain-text assistant round. Preserve older paginated history, invalidate model context and refill the question; reject stale ids/running work/collaboration receipts. Warn that durable effects and memories remain.
 - Check waiting and final bubble alignment, non-overlapping toolbar buttons and no duplicated contact title.
 - Fresh live-provider and packaged UI acceptance remain separate from deterministic tests; record exact executed evidence before marking them passed.
@@ -16819,6 +16819,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Assistant interaction and work-report delivery regression
 
+- Ask the assistant to clarify an incomplete request. Submit a choice, enter a custom answer and dismiss the card in separate runs. Verify that none of these actions approves a task.
+- Switch among Tasks, Reports, Reminders and Settings with the keyboard and pointer. Verify that drafts survive tab switches, only the current section scrolls, and creating, pausing and resuming work still require the corresponding user action.
+- Compare the assistant composer with a project session. Only the project session should show its worktree control.
+- Open Personal profile, check source details across conversations, edit and delete an entry, and switch to a worker. Verify the profile selection clears. Ask the assistant for a summary and distinguish failed retrieval from an empty profile.
 - In actual assistantCoordinator mode, inspect the exposed tools and invoke asktool with optionDetails; verify a pending request reaches the shared question card and a selected answer resolves it. Ordinary-agent tests alone do not prove assistant access. Continue to deny execution tools, filesystem tools and arbitrary plugins; selection is not purchase/payment authorization.
 - Deliver a worker result through the existing Session Orchestrator receipt callback. Only a Host-validated report turn with matching original task, reverse session relationship and plugin identity is identified as an assistant work report. Ordinary assistant dispatch acknowledgements must not be announced as completed work. A report describes a new result, not certified task acceptance.
 - Persist one notification through the existing turn notification transaction. Duplicate terminal events/replays must not create duplicates; list/read after reopening must retain report metadata and unread state. Ordinary-session and failure notifications keep their behavior.
@@ -17730,3 +17734,11 @@ and busy rejection retains the slash draft without another host request.
 6. Repeat teardown by disabling Live Voice or changing the bound provider during a call; the active call must end and release media before the setting takes effect.
 
 This scenario requires a dedicated test provider and microphone-capable environment. Automated provider fixtures cover protocol and lifecycle behavior without using real credentials or incurring provider usage; `verify:ui:*` remains opt-in under the repository policy.
+
+### E2E-RUNTIME-personal-profile-review
+
+- With an isolated Host database, leave the default profile toggle off and complete a personal-assistant turn. Confirm no profile text is returned and no model request occurs.
+- Enable preference review, complete two plain-text assistant turns, and advance a controlled clock by the idle interval. Verify one no-tools completion uses the exact recorded provider/model and considers both turns. Do not call a live provider in automated validation.
+- Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
+- As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
+- Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.

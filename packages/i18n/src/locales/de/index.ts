@@ -8,6 +8,7 @@ export const de = {
     page: "Seite {{page}} von {{count}}",
   },
   memoryManager: en.memoryManager,
+  assistantPanel: en.assistantPanel,
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Lokaler AI-Codierungspartner",

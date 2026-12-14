@@ -16,10 +16,13 @@ impl Database {
         offset: usize,
         limit: usize,
     ) -> Result<Value> {
-        self.active_memory_directory_with_options(session_id, scope, date, offset, limit, false)
+        self.active_memory_directory_with_options(
+            session_id, scope, date, offset, limit, false, false,
+        )
     }
 
-    pub fn active_memory_directory_with_options(
+    #[allow(clippy::too_many_arguments)]
+    fn active_memory_directory_with_options(
         &self,
         session_id: &str,
         scope: Option<&str>,
@@ -27,6 +30,7 @@ impl Database {
         offset: usize,
         limit: usize,
         include_archived: bool,
+        allow_profile: bool,
     ) -> Result<Value> {
         self.require_active_memory(session_id)?;
         let mode: String = self.conn.query_row(
@@ -116,6 +120,11 @@ impl Database {
             ""
         } else {
             " AND status IN ('active', 'waiting')"
+        };
+        let status_clause = if allow_profile {
+            status_clause.to_owned()
+        } else {
+            format!("{status_clause} AND source != 'assistant-profile'")
         };
         let mut groups = Vec::new();
         // Reserve ample space for bounded group headers. Count UTF-8 bytes,
@@ -247,8 +256,12 @@ impl Database {
                 }));
             }
         }
-        let (hot_count, cold_count) =
-            self.count_visible_hot_and_cold(session_id, project.as_deref(), cross_project)?;
+        let (hot_count, cold_count) = self.count_visible_hot_and_cold(
+            session_id,
+            project.as_deref(),
+            cross_project,
+            allow_profile,
+        )?;
         let directory = serde_json::json!({
             "version": 1,
             "today": today.to_string(),
@@ -530,6 +543,7 @@ impl Database {
         {
             return self.assistant_memory_read(tool_name, args, session_id);
         }
+        let allow_profile = crate::assistant_identity::is_assistant(self, session_id)?;
         let directory = args.get("view").and_then(Value::as_str) == Some("directory")
             || (args.get("view").is_none()
                 && args.get("scope").is_none()
@@ -544,6 +558,7 @@ impl Database {
                 args.get("includeArchived")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                allow_profile,
             );
         }
         let target = args
@@ -552,6 +567,13 @@ impl Database {
             .map(|id| self.memory_get(id, true))
             .transpose()?
             .flatten();
+        if !allow_profile
+            && target
+                .as_ref()
+                .is_some_and(|record| record.source == profile::SOURCE)
+        {
+            return Err(anyhow!("memory not found"));
+        }
         let scope = args
             .get("scope")
             .and_then(Value::as_str)
@@ -608,6 +630,15 @@ impl Database {
             return Ok(Value::Array(items));
         }
         if scope == "global" && tool_name == "memory_save" {
+            let kind = args
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("preference");
+            let source = if allow_profile && kind == "preference" {
+                profile::SOURCE.to_owned()
+            } else {
+                format!("agent:{session_id}")
+            };
             let candidate = self.memory_candidate_create(
                 session_id,
                 "global",
@@ -618,10 +649,8 @@ impl Database {
                 args.get("content")
                     .and_then(Value::as_str)
                     .unwrap_or_default(),
-                args.get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("preference"),
-                &format!("agent:{session_id}"),
+                kind,
+                &source,
                 args.get("confidence").and_then(Value::as_f64),
             )?;
             return Ok(
@@ -667,7 +696,7 @@ impl Database {
             }
             "memory_search" => {
                 let items = self
-                    .memory_search(
+                    .memory_search_visible(
                         args.get("query")
                             .and_then(Value::as_str)
                             .unwrap_or_default(),
@@ -677,6 +706,7 @@ impl Database {
                             .and_then(Value::as_bool)
                             .unwrap_or(true),
                         args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                        allow_profile,
                     )?
                     .into_iter()
                     .map(|r| {
@@ -691,11 +721,12 @@ impl Database {
             }
             "memory_list" => {
                 let items = self
-                    .memory_list(
+                    .memory_list_visible(
                         scope,
                         &scope_key,
                         false,
                         args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
+                        allow_profile,
                     )?
                     .into_iter()
                     .map(|r| {
@@ -730,8 +761,12 @@ impl Database {
                     },
                 )?;
                 let mut value = serde_json::to_value(&saved)?;
-                let (hot_count, _) =
-                    self.count_visible_hot_and_cold(session_id, project_path, false)?;
+                let (hot_count, _) = self.count_visible_hot_and_cold(
+                    session_id,
+                    project_path,
+                    false,
+                    allow_profile,
+                )?;
                 if let Some(guidance) =
                     build_memory_write_guidance(&saved.content, &saved.status, hot_count)
                 {
@@ -757,8 +792,12 @@ impl Database {
                     },
                 )?;
                 let mut value = serde_json::to_value(&updated)?;
-                let (hot_count, _) =
-                    self.count_visible_hot_and_cold(session_id, project_path, false)?;
+                let (hot_count, _) = self.count_visible_hot_and_cold(
+                    session_id,
+                    project_path,
+                    false,
+                    allow_profile,
+                )?;
                 if let Some(guidance) =
                     build_memory_write_guidance(&updated.content, &updated.status, hot_count)
                 {
