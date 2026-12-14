@@ -1785,8 +1785,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Double-click resets to 760px. Arrow keys step the width; Home restores the
   default; End fills the pane.
 
-- User: right-aligned, theme-neutral soft plate (`color-mix` on primary ink,
-  never a fixed accent tint), borderless, `radius-lg-plus` with a tighter
+- User: right-aligned. In the desktop light theme the default bubble uses
+  `#ebebeb` with `#202124` text, independent of shell tint. The Default swatch
+  previews that background. Explicit black and custom colors remain available.
+  Dark mode keeps white on black. The plate is borderless, `radius-lg-plus` with a tighter
   bottom-right corner, capped at `min(82%, 600px)` so short prompts read as
   chat turns rather than full-width blocks. The plate shrinks to the
   prompt's max-content rather than stretching to that ceiling; inline file

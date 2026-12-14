@@ -536,6 +536,8 @@
     from var(--ds-shell-seed) var(--ds-shell-l-quiet-light) var(--ds-shell-chroma) h
   );
   --ds-text-primary: #202124;
+  --ds-user-message-bg: #ebebeb;
+  --ds-user-message-fg: #202124;
   --ds-text-secondary: #4b5d71;
   --ds-text-muted: #657386;
   --ds-text-faint: #8f9baa;

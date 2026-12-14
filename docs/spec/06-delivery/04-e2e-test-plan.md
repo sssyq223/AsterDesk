@@ -5056,9 +5056,10 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: 1) Open the session in dark theme. 2) Inspect user and assistant
   rows at rest and on hover. 3) Start a streaming assistant answer. 4) Switch
   to light theme and repeat. 5) Focus the copy control with the keyboard.
-- **Expected**: User turns are right-aligned, theme-neutral soft plates capped
-  near 560px, derived from each theme's primary text ink rather than an accent
-  tint, with a subtle border; assistant answers remain transparent full-width
+  6) In Appearance, select Black for User messages, then select Default.
+- **Expected**: Right-aligned desktop user bubbles default to white on black
+  in dark mode and `#202124` on `#ebebeb` in light mode. Black and Default
+  update both the swatch and existing bubbles. Assistant answers remain transparent full-width
   prose in the 720px content band, including while they stream — no left rail
   and no whole-turn `--ds-tile` (D323). The tile belongs only to a
   subagent/delegation card (D319). Row spacing is denser (~10px). Copy chips are
@@ -5069,7 +5070,8 @@ on the required platform, retain its status and identify validation still needed
   decisions-log D101, D323
 - **Acceptance**: C (chat stream), Quality
 - **Milestone**: M5
-- **Status**: Unit-covered (`transcript-style.test.mjs`); full visual scenario Draft
+- **Status**: `transcript-style.test.mjs` and the Electron palette checks in
+  `node scripts/e2e-transcript-render.mjs --runtime-slot`. Full visual scenario Draft.
 
 #### E2E-CHAT-transcript-context-menu: Right-click a message or the transcript
 

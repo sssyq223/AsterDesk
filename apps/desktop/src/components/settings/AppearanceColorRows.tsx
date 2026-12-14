@@ -50,6 +50,7 @@ function ColorRow({ target, settings, saveSettings }: Props & { target: Appearan
   const selected = custom ? "custom" : stored;
   const choices = ["default", ...Object.keys(APPEARANCE_PRESETS), "custom"];
   const color = resolveAppearanceColor(custom ? draft : stored);
+  const defaultColor = target === "userMessageColor" ? "var(--ds-user-message-bg)" : "var(--ds-bg-sidebar)";
   return (
     <div className="settings-row appearance-color-row">
       <div className="settings-row-copy"><div className="settings-row-title">{t(`settings.appearanceColors.${target}`)}</div></div>
@@ -67,7 +68,7 @@ function ColorRow({ target, settings, saveSettings }: Props & { target: Appearan
           }}
           trigger={ref => <button ref={ref} type="button" className="settings-theme-trigger appearance-color-trigger" aria-haspopup="menu" aria-expanded={open}
             aria-label={t(`settings.appearanceColors.${target}`)} disabled={saving} onClick={() => setOpen(!open)}>
-            {selected !== "custom" && <span className="appearance-color-dot" style={{ backgroundColor: color ?? "var(--ds-text-primary)" }} />}
+            {selected !== "custom" && <span className="appearance-color-dot" style={{ backgroundColor: color ?? defaultColor }} />}
             {t(`settings.appearanceColors.${selected}`)}<IconChevronDown size={12} />
           </button>}>
           <div role="menu" aria-label={t(`settings.appearanceColors.${target}`)}>
@@ -77,7 +78,7 @@ function ColorRow({ target, settings, saveSettings }: Props & { target: Appearan
                 if (choice === "custom") { const value = normalizeHex(draft) ?? "#3A83F7"; setDraft(value); setCustom(true); void persist(value); }
                 else { setCustom(false); void persist(choice); }
               }}>
-              {choice !== "custom" && <span className="appearance-color-dot" style={{ backgroundColor: resolveAppearanceColor(choice) ?? "var(--ds-text-primary)" }} />}
+              {choice !== "custom" && <span className="appearance-color-dot" style={{ backgroundColor: resolveAppearanceColor(choice) ?? defaultColor }} />}
               <span>{t(`settings.appearanceColors.${choice}`)}</span>{selected === choice && <IconCheck size={14} />}
             </button>)}
           </div>

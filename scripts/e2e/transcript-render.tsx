@@ -7,6 +7,8 @@ import { en } from "@asterdesk/i18n";
 import type { AgentActivity, AppSettings, UiMessage } from "@asterdesk/shared";
 import { AssistantTurn } from "../../apps/desktop/src/features/chat/transcript/AssistantTurn";
 import { ChatTranscript } from "../../apps/desktop/src/features/chat/transcript/ChatTranscript";
+import { AppearanceColorRows } from "../../apps/desktop/src/components/settings/AppearanceColorRows";
+import { applyAppearanceColors } from "../../apps/desktop/src/lib/appearance-colors";
 import { buildTranscriptEntries } from "../../apps/desktop/src/lib/assistant-turns";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { ToolRow } from "../../apps/desktop/src/features/chat/transcript/ToolRow";
@@ -413,15 +415,56 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
     checkCleared("pre-stream clock only");
     check((pending.scrollTop ?? 0) > 0 && pending.rows.length > 8,
       "fixture does not exercise overflowing, bottom-followed history");
+    const bubble = host.querySelector(".message-row.user .message-bubble");
+    assert(bubble, "missing user message");
     for (const theme of ["dark", "light"]) {
       document.documentElement.dataset.theme = theme;
       await frame();
+      const ink = getComputedStyle(bubble);
+      check(ink.backgroundColor === (theme === "light" ? "rgb(235, 235, 235)" : "rgb(0, 0, 0)") &&
+        ink.color === (theme === "light" ? "rgb(32, 33, 36)" : "rgb(255, 255, 255)"),
+        `${theme}: unexpected user bubble ${ink.backgroundColor} / ${ink.color}`);
       const element = lane();
       assert(element, "pre-stream timing lane missing");
       const style = getComputedStyle(element);
       check(style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderTopWidth === "0px" &&
         style.borderBottomWidth === "0px" && style.boxShadow === "none",
       `${theme}: pre-stream lane paints an unwanted surface`);
+    }
+    const controls = document.createElement("div");
+    document.body.append(controls);
+    const colorsRoot = createRoot(controls);
+    let settings: AppSettings = { ...fixtureSettings, theme: "light" };
+    const renderColors = () => flushSync(() => colorsRoot.render(
+      <I18nextProvider i18n={i18n}>
+        <AppearanceColorRows settings={settings} saveSettings={async patch => {
+          settings = { ...settings, ...patch };
+          applyAppearanceColors(document.documentElement, settings);
+          renderColors();
+        }} />
+      </I18nextProvider>,
+    ));
+    try {
+      renderColors();
+      const trigger = controls.querySelector<HTMLButtonElement>('[aria-label="User messages"]');
+      assert(trigger, "user palette missing");
+      const swatch = (item: Element) => getComputedStyle(item.querySelector(".appearance-color-dot")!).backgroundColor;
+      for (const [label, expected] of [["Black", "rgb(0, 0, 0)"], ["Default", "rgb(235, 235, 235)"]]) {
+        trigger.click();
+        await frame();
+        const options = [...document.querySelectorAll<HTMLButtonElement>(".appearance-color-option")];
+        const choice = options.find(item => item.textContent?.trim() === label);
+        assert(choice, "missing palette option " + label);
+        check(swatch(choice) === expected, label + " preview disagrees with bubble palette");
+        choice.click();
+        await frame();
+        check(swatch(trigger) === expected && getComputedStyle(bubble).backgroundColor === expected,
+          label + " selection did not update the swatch and bubble together");
+      }
+    } finally {
+      colorsRoot.unmount();
+      controls.remove();
+      document.documentElement.style.removeProperty("--ds-text-link");
     }
     document.documentElement.dataset.theme = "dark";
     // Publish admission after the request's pending clock, as on direct send.
