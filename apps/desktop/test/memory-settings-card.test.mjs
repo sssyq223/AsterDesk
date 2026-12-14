@@ -62,17 +62,18 @@ function harness({ settings, failSet = false, pendingSet = null, failGet = false
         pendingGets.push({ promise: new Promise((yes) => { resolve = yes; }), resolve });
         return pendingGets.at(-1).promise;
       }
-      return { enabled: state.enabled, sessionIds: [...state.sessionIds] };
+      return { ...state, sessionIds: [...state.sessionIds] };
     },
     async memorySettingsSet(args) {
       calls.push({ ...args });
       if (pendingSet) await pendingSet.promise;
       if (failSet) throw new Error("host rejected the change");
       // The host merges a partial update; ids it pruned are returned here.
+      if (typeof args.profileDigest === "boolean") state.profileDigest = args.profileDigest;
       if (typeof args.enabled === "boolean") state.enabled = args.enabled;
       if (args.sessionIds) state.sessionIds = [...args.sessionIds];
       if (args.sessionIds) state.sessionIds = state.sessionIds.filter((id) => id !== "stale");
-      return { enabled: state.enabled, sessionIds: [...state.sessionIds] };
+      return { ...state, sessionIds: [...state.sessionIds] };
     },
   };
   const jsx = (type, props) => ({ type, props });
@@ -212,4 +213,16 @@ test("a superseded load cannot overwrite the newest state", async () => {
 
   assert.equal(h.switchOf().props["aria-checked"], false, "the newest response wins");
   assert.match(h.text(h.rowOf("Memory enabled").props.description), /\(2 now\)/);
+});
+
+test("profile digest is opt-in and independent of worker enrollment", async () => {
+  const h = harness({ settings: { enabled: false, sessionIds: ["worker"] } });
+  await h.flush();
+  const toggle = () => h.nodes().find(n => n.props?.["aria-label"] === "Suggest personal preferences");
+  assert.equal(toggle().props["aria-checked"], false);
+  toggle().props.onClick();
+  await h.flush();
+  assert.deepEqual(h.calls, [{ profileDigest: true }]);
+  assert.equal(toggle().props["aria-checked"], true);
+  assert.equal(h.switchOf().props["aria-checked"], false);
 });

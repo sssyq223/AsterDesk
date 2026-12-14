@@ -1632,3 +1632,39 @@ its values. Restart preserves sessions/transcripts. Older apps refuse v28.
 `session.configure` preserves it when omitted/null and rejects malformed values.
 List/get/search summaries expose it; forks copy it. Model opt-in uses existing
 provider `config_json`, requiring no provider-table migration.
+
+
+### Personal assistant preference candidates
+
+The existing activeMemory value in kv may contain profileDigest (default false) and, while enabled, profileDigestSince as a millisecond timestamp. The Host reads original completed assistant user messages at execution time; Main retains only recent turn IDs during the idle interval. Snapshot hashes bind the eligible text, turn IDs, session, model binding, and opt-in boundary. Candidate content and exact evidence are validated before the existing memory_candidates insert. Accepted profile memories use memory_records.source='assistant-profile' so Host tool authorization can suppress them from worker reads without affecting ordinary global memories. There is no schema-version change or new transcript store.
+
+### Managed task review selection
+
+New confirmed registrations in assistant/controller.json and their corresponding
+assistant/tasks.json entries store independentReview as a boolean. Omission on
+an existing registration or task preserves prior authorization for review.
+Pending proposals confer no authorization. Replay must retain the same choice.
+Only the final successful phase receipt and summary allow user acceptance.
+
+Unactivated, uncancelled registrations without review require controller version
+2 until activation or cancellation. The task ledger requires version 2 whenever
+any nonterminal task has review disabled. The task write precedes activation,
+so a crash cannot expose an unsupported choice to a v1 scheduler. Each ledger
+returns to v1 when its condition clears. Readers validate without rewriting
+restart backups. This does not change the SQLite schema.
+
+### Team preview compatibility in the assistant build
+
+The assistant creates v28 databases and retains the existing migrations through
+v28. It can read and write shared records in the additive team preview layouts
+v29 and v30. It checks team tables, member columns, the source-turn index and
+required shared columns before boot maintenance. An unknown higher version or
+mismatched signature fails to open. The assistant never stamps a preview
+version, downgrades the file or installs persistent team objects.
+
+Connection-local projections exclude team leaders and preview-created workers
+from ordinary session discovery. Existing chats linked to a team stay usable.
+Team messages, callbacks and queued work stay with the preview. Session deletion
+and bulk project removal must preserve team membership and associated data.
+Orphan cleanup still sees all live session IDs. Quit one build before opening
+the same profile with the other.

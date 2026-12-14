@@ -87,7 +87,7 @@ pub fn search(db: &Database, query: &str, offset: i64) -> Result<SearchPage> {
                 p.name, COALESCE(matched.count, 0),
                 (pi_search_contains(s.title, ?1) OR pi_search_contains(p.name, ?1)
                  OR pi_search_contains(p.path, ?1)) AS metadata_match, s.fast_mode
-         FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+         FROM available_sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
          WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)
          ORDER BY s.updated_at DESC, s.id ASC LIMIT 31 OFFSET ?3"
@@ -253,7 +253,7 @@ pub fn context(
     let exists = db
         .conn()
         .query_row(
-            "SELECT 1 FROM sessions s JOIN messages m ON m.session_id = s.id
+            "SELECT 1 FROM available_sessions s JOIN messages m ON m.session_id = s.id
          WHERE s.id = ?1 AND m.id = ?2 AND s.deleted_at IS NULL",
             params![session_id, message_id],
             |_| Ok(()),

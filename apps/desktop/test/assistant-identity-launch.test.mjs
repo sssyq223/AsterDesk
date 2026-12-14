@@ -60,7 +60,7 @@ async function fixture(t, corrupt) {
     bindingForModel: (row, id) => row.models.find(m => m.id === id), modelsDevModelFor: () => undefined,
     normalizeThinkingLevel: () => 'off',
   });
-  return { root, files, controller, calls, catalog,
+  return { root, files, controller, calls, catalog, resolveProfileProvider: runtime.resolveProfileProvider,
     fail(error) { failure = error; }, respond(value) { response = value; },
     launch: id => runtime.resolveAgentRuntimeLaunch(id, { providerId: provider.id, modelId: 'model', mode: 'agent', permissionMode: 'ask' }, { assistantPersona: 'Only the assistant' }),
   };
@@ -129,4 +129,15 @@ test('Host lookup failure or invalid response fails launch closed before provide
     await assert.rejects(f.launch('assistant'), /invalid assistant identity/);
   }
   assert.ok(f.calls.every(([method]) => method === 'session.assistant.is'));
+});
+
+
+test('background preference review resolves only the original model without launching a session', async t => {
+  const f = await fixture(t, 'tasks.json');
+  const config = await f.resolveProfileProvider('fixture', 'model');
+  assert.equal(config.id, 'fixture');
+  assert.equal(config.modelId, 'model');
+  assert.equal(await f.resolveProfileProvider('missing', 'model'), null);
+  assert.equal(await f.resolveProfileProvider('fixture', 'removed'), null);
+  assert.ok(f.calls.every(([method]) => method === 'providers.list'));
 });

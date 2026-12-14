@@ -880,22 +880,24 @@ export const api = {
       projectPath,
       entries,
     }),
-  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
+  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; profileDigest?: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
   // Partial update: only the fields a caller owns are sent. Omitted fields keep
   // their stored value, so one surface cannot overwrite another's choice.
   memorySettingsSet: (input: {
     enabled?: boolean;
     sessionIds?: string[];
     sessionEnrollment?: { id: string; enrolled: boolean };
+    profileDigest?: boolean;
     assistantEnabled?: boolean;
     assistantCrossProjectRead?: boolean;
   } & (
     | { enabled: boolean }
     | { sessionIds: string[] }
     | { sessionEnrollment: { id: string; enrolled: boolean } }
+    | { profileDigest: boolean }
     | { assistantEnabled: boolean }
     | { assistantCrossProjectRead: boolean }
-  )) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
+  )) => invoke<{ enabled: boolean; sessionIds: string[]; profileDigest?: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
   listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
     invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
   searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>

@@ -38,8 +38,8 @@ test('restored and new proposals stay collapsed until explicitly opened',()=>{
 });
 test('confirmation is guarded synchronously and closes only after successful reconciliation',async()=>{
  const h=harness();h.view.snapshot.proposals=[proposal];find(h.render(),'Button').props.onClick();let tree=h.render();
- const card=find(tree,'ProposalCard');card.props.onConfirm(null);card.props.onConfirm(null);dialog(tree).props.onClose();
- assert.equal(h.calls.length,1);assert.ok(dialog(h.render()));assert.equal(h.calls[0].sessionId,null);assert.equal(h.calls[0].candidates,undefined);
+ const card=find(tree,'ProposalCard');card.props.onConfirm(null,true);card.props.onConfirm(null,false);dialog(tree).props.onClose();
+ assert.equal(h.calls.length,1);assert.ok(dialog(h.render()));assert.equal(h.calls[0].sessionId,null);assert.equal(h.calls[0].independentReview,true);assert.equal(h.calls[0].candidates,undefined);
  h.resolve({...h.view.snapshot,proposals:[]});await new Promise(ok=>setImmediate(ok));assert.equal(h.render(),null);
 });
 test('dialog uses native overlay protection and portal shell; launcher is outside document flow',()=>{

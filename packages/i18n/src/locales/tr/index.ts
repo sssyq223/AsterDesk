@@ -8,6 +8,7 @@ export const tr = {
     page: "Sayfa {{page}} / {{count}}",
   },
   memoryManager: en.memoryManager,
+  assistantPanel: en.assistantPanel,
   app: {
     shellName: "AsterDesk",
     tagline: "Yerel AI kodlama ortağı",

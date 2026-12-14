@@ -11663,6 +11663,8 @@ describe("authorized memory lifecycle", () => {
         expect(prompt).toContain("The session directory locates conversations; topic cards explain current status");
         expect(prompt).toContain("Missing or omitted remaining work is unknown, not complete");
       }
+      expect(prompt.includes("Never pass personal profile entries to workers")).toBe(assistantCoordinator);
+      expect(prompt.includes('memory_list(view="directory", scope="global")')).toBe(assistantCoordinator);
       expect(prompt).toContain(assistantCoordinator ? "Assistant role:" : "Worker role:");
       expect(prompt).not.toContain(assistantCoordinator ? "Worker role:" : "Assistant role:");
       expect(call.mock.calls.some(([method]) => method === "memory.autoSave" || method === "session.history")).toBe(false);
@@ -11670,6 +11672,7 @@ describe("authorized memory lifecycle", () => {
       await runtime.prompt("Memory disabled; answer without remembering this.");
       expect(prompts).toHaveLength(2);
       expect(prompts[1]).not.toContain("Memory lifecycle: opening, working, structured cards");
+      expect(prompts[1]).not.toContain("Never pass personal profile entries to workers");
       expect(agent.state.tools.some(tool => tool.name.startsWith("memory_"))).toBe(false);
     } finally { await runtime.dispose(); }
     expect(prompts).toHaveLength(2);

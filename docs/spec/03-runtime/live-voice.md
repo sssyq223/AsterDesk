@@ -33,6 +33,11 @@ media and transient transcript display. IPC derives ownership from the invoking
 trusted main frame; payloads cannot provide an owner identity. Live events are
 sent only to the frame that owns the call.
 
+The default-session permission handlers continue to allow sanitized clipboard
+writes from the trusted main frame while a call is idle. This keeps transcript
+and composer copy actions available. Clipboard reads and requests from
+subframes or untrusted frames remain denied.
+
 OAuth tokens and API keys remain in Main. SDP, audio and transcript content are
 not logged. Main WebSocket endpoints are validated before connection and use
 the configured desktop network proxy. Unsupported proxy routes fail closed.

@@ -8,6 +8,7 @@ export const ko = {
     page: "{{count}}페이지 중 {{page}}페이지",
   },
   memoryManager: en.memoryManager,
+  assistantPanel: en.assistantPanel,
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",
