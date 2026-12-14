@@ -633,7 +633,15 @@ export function LinkifiedText({ text, attachments, sourceOffset = 0 }: { text: s
             {...position}
             tooltip={t("chat.previewUrl")}
             ariaLabel={segment.text}
-            onClick={() => openTarget(segment.target)}
+            onClick={(event) => {
+              const selection = event.currentTarget.ownerDocument.getSelection();
+              // Chromium also dispatches a click after selecting text inside a button.
+              if (
+                event.detail > 0 && selection && !selection.isCollapsed &&
+                selection.containsNode(event.currentTarget, true)
+              ) return;
+              openTarget(segment.target);
+            }}
           >
             {segment.text}
           </TooltipButton>
