@@ -16075,6 +16075,21 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Packaged live-provider follow-up: repeat the user's memory-worktree progress question without supplying keywords; verify newer handoffs are retrieved and pending acceptance is preserved. Deterministic retrieval tests alone do not establish live-agent freshness selection or concise responses.
 
 
+### E2E-RUNTIME-memory-directory — Worker and personal assistant prompts
+
+- Use an isolated mock host with active memory and a synthetic card. Capture
+  provider requests locally. See the Agent runtime spec §7.
+- Greet an enrolled worker, then ask to continue a task. Check that the worker
+  requests authorization only and retains search, read and save tools. Even if
+  the host returns the card, its ID, title and preview must stay out of the
+  request unless explicitly retrieved with a tool.
+- Repeat as the personal assistant. Update the card between turns and verify
+  that the new directory replaces the previous one. Revoke each role's grant
+  and verify its next request omits the tools, guidance and directory.
+- Automated in runtime.test.ts under opt-in active memory, memory directory on
+  prompt entry and authorized memory lifecycle. Desktop enrollment is covered
+  by session-memory-enrollment.test.mjs.
+
 ### Assistant authorized directory and quiet lookup
 
 - With assistant cross-project read enabled, the opening directory and memory_list directory view expose bounded indexes across authorized global/project/session scopes and daily partitions. Default daily coverage remains seven local dates; explicit dates and offsets browse older records. Full content stays behind memory_get. Existing byte budgets, page caps, forgotten-record exclusion and write restrictions remain in force.

@@ -8780,9 +8780,13 @@ export class DesktopAgentRuntime {
     let directory = "";
     try {
       if (this.mode === "agent") {
-        const status = await this.host.call("memory.settings.get", { sessionId: this.sessionId, includeDirectory: true });
+        const status = await this.host.call("memory.settings.get", {
+          sessionId: this.sessionId,
+          ...(this.assistantCoordinator ? { includeDirectory: true } : {}),
+        });
         enabled = activeMemoryEnabled(status);
-        directory = activeMemoryDirectoryPrompt(status);
+        // Ignore unsolicited previews even if a host returns them with authorization.
+        if (this.assistantCoordinator) directory = activeMemoryDirectoryPrompt(status);
       }
     } catch { console.warn("[active-memory] Authorization/directory unavailable; memory disabled for this turn."); }
     if (enabled === this.activeMemory && directory === this.memoryDirectoryPrompt) return;

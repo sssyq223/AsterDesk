@@ -11517,10 +11517,14 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
 
 
 describe("opt-in active memory", () => {
-  it("serializes active memory guidance and tools into the actual provider request", async () => {
+  it.each([false, true])("serializes tools for both roles and records only for the assistant (assistant=%s)", async assistantCoordinator => {
     let active = true;
-    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "directory-wire-record", title: "Stored navigation" }] }] } } : {});
-    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    // Return a directory even when the worker did not ask for it.
+    const entry = { id: "directory-wire-record", title: "Stored navigation", preview: "private-preview" };
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {
+      active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [entry] }] },
+    } : {});
+    const runtime = createRuntime({ assistantCoordinator, host: { call, onNotification: vi.fn(() => () => {}) } });
     const internal = runtime as any;
     try {
       for (const enabled of [true, false]) {
@@ -11542,9 +11546,12 @@ describe("opt-in active memory", () => {
         expect(requests).toHaveLength(1);
         const request = JSON.stringify(requests[0]);
         expect(request.includes("Active memory is enabled")).toBe(enabled);
-        expect(request.includes("directory-wire-record")).toBe(enabled);
-        expect(request.includes('"name":"memory_save"')).toBe(enabled);
-        expect(request.includes('"name":"memory_recall"')).toBe(enabled);
+        for (const marker of ["<untrusted_memory_directory>", entry.id, entry.title, entry.preview]) {
+          expect(request.includes(marker)).toBe(enabled && assistantCoordinator);
+        }
+        for (const name of ["memory_save", "memory_recall", "memory_search", "memory_list", "memory_get"]) {
+          expect(request.includes(`"name":"${name}"`)).toBe(enabled);
+        }
       }
     } finally { await runtime.dispose(); }
   });
@@ -11580,15 +11587,15 @@ describe("opt-in active memory", () => {
 
 
 describe("memory directory on prompt entry", () => {
-  it("refreshes the memory directory on real prompt entry without toggling opt-in", async () => {
+  it.each([false, true])("refreshes authorization and preloads only for the assistant (assistant=%s)", async assistantCoordinator => {
     let active = true;
     let title = "directory-first-record";
     const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {
       active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "record-1", title }] }] },
     } : {});
-    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const runtime = createRuntime({ assistantCoordinator, host: { call, onNotification: vi.fn(() => () => {}) } });
     const agent = (runtime as any).agent as Agent;
-    const captured: any[] = [];
+    const captured: Parameters<Agent["streamFunction"]>[1][] = [];
     agent.streamFunction = (_model, context) => {
       captured.push(context);
       const stream = createAssistantMessageEventStream();
@@ -11598,18 +11605,21 @@ describe("memory directory on prompt entry", () => {
       return stream;
     };
     try {
-      await runtime.prompt("Continue my earlier task without repeating its original keywords.");
-      expect(call).toHaveBeenCalledWith("memory.settings.get", { sessionId: "session-1", includeDirectory: true });
-      expect(captured.at(-1).systemPrompt).toContain(title);
-      expect(captured.at(-1).systemPrompt).toContain('"projectAvailable":false');
+      await runtime.prompt("Hi");
+      const expectedSettings = assistantCoordinator
+        ? { sessionId: "session-1", includeDirectory: true }
+        : { sessionId: "session-1" };
+      expect(call).toHaveBeenCalledWith("memory.settings.get", expectedSettings);
+      expect(captured.at(-1)?.systemPrompt?.includes(title)).toBe(assistantCoordinator);
+      expect(captured.at(-1)?.systemPrompt?.includes('"projectAvailable":false')).toBe(assistantCoordinator);
       title = "directory-updated-record";
-      await runtime.prompt("Continue again.");
-      expect(captured.at(-1).systemPrompt).toContain(title);
-      expect(captured.at(-1).systemPrompt).not.toContain("directory-first-record");
+      await runtime.prompt("Continue my earlier task without repeating its original keywords.");
+      expect(captured.at(-1)?.systemPrompt?.includes(title)).toBe(assistantCoordinator);
+      expect(captured.at(-1)?.systemPrompt).not.toContain("directory-first-record");
       active = false;
       await runtime.prompt("Memory is now disabled.");
-      expect(captured.at(-1).systemPrompt).not.toContain(title);
-      expect(captured.at(-1).tools.some((t: any) => t.name.startsWith("memory_"))).toBe(false);
+      expect(captured.at(-1)?.systemPrompt).not.toContain(title);
+      expect(captured.at(-1)?.tools?.some(tool => tool.name.startsWith("memory_"))).toBe(false);
     } finally { await runtime.dispose(); }
   });
 });
@@ -11636,7 +11646,8 @@ describe("authorized memory lifecycle", () => {
       expect(prompts).toHaveLength(1);
       const prompt = prompts[0];
       expect(prompt).toContain("Memory lifecycle: opening, working, structured cards");
-      expect(prompt).toContain("Opening: before substantial work");
+      expect(prompt.includes("check the supplied hot directory")).toBe(assistantCoordinator);
+      if (!assistantCoordinator) expect(prompt).toContain("Skip memory lookups for greetings");
       expect(prompt).toContain("Working: persist a meaningful accepted decision");
       expect(prompt).toContain("Structured cards (strict conciseness):");
       expect(prompt).toContain("Topic upsert & hot/cold layering:");
