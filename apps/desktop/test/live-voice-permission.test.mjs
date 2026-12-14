@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-test("Live Voice media permission requires the trusted main frame and an active microphone lease", async (t) => {
+test("the trusted main frame can copy without a voice lease but needs one for microphone access", async (t) => {
   const previousRendererUrl = process.env.ELECTRON_RENDERER_URL;
   process.env.ELECTRON_RENDERER_URL = "http://localhost:5173/";
   t.after(() => {
@@ -59,4 +59,27 @@ test("Live Voice media permission requires the trusted main frame and an active 
   leaseActive = false;
   assert.equal(requestDecision({ requestingUrl: trustedUrl, isMainFrame: true, mediaTypes: ["audio"] }), false);
   assert.equal(checkDecision({ mediaType: "audio" }), false);
+
+  const mainFrame = { requestingUrl: trustedUrl, isMainFrame: true };
+  const write = "clipboard-sanitized-write";
+  const origin = new URL(trustedUrl).origin;
+  assert.equal(requestDecision(mainFrame, write), true);
+  assert.equal(checkDecision(mainFrame, origin, write), true);
+  assert.equal(checkDecision(mainFrame, trustedUrl, write), true);
+  assert.equal(checkDecision({ isMainFrame: true }, origin, write), false);
+  assert.equal(checkDecision(mainFrame, origin, write, null), false);
+  for (const permission of ["clipboard-read", "deprecated-sync-clipboard-read", "notifications"]) {
+    assert.equal(requestDecision(mainFrame, permission), false);
+    assert.equal(checkDecision(mainFrame, origin, permission), false);
+  }
+  for (const details of [
+    { ...mainFrame, isMainFrame: false },
+    { ...mainFrame, requestingUrl: "https://outside.example/" },
+  ]) {
+    assert.equal(requestDecision(details, write), false);
+    assert.equal(checkDecision(details, origin, write), false);
+  }
+  assert.equal(checkDecision(mainFrame, "https://outside.example", write), false);
+  assert.equal(requestDecision(mainFrame, write, {}), false);
+  assert.equal(checkDecision(mainFrame, origin, write, {}), false);
 });

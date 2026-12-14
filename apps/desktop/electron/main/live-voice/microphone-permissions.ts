@@ -26,6 +26,11 @@ export function installLiveMicrophonePermissionHandlers(input: {
 }): void {
   input.targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const owner = requestOwner(input.getMainWindow(), contents, details.requestingUrl, details.isMainFrame);
+    // The default session also handles Copy when no voice call is active.
+    if (permission === "clipboard-sanitized-write") {
+      callback(owner !== null);
+      return;
+    }
     const allowed = allowsLiveMicrophonePermission({
       permission,
       ownerValid: owner !== null,
@@ -37,6 +42,15 @@ export function installLiveMicrophonePermissionHandlers(input: {
   });
 
   input.targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    if (permission === "clipboard-sanitized-write") {
+      if (!contents || !details.requestingUrl) return false;
+      const owner = requestOwner(input.getMainWindow(), contents, details.requestingUrl, details.isMainFrame);
+      if (!owner) return false;
+      // Electron serializes clipboard origins with a trailing slash, including file:///.
+      const url = new URL(owner.url);
+      const origin = url.protocol === "file:" ? "file://" : url.origin;
+      return requestingOrigin === origin || requestingOrigin === origin + "/";
+    }
     const owner = contents ? checkOwner(input.getMainWindow(), contents, requestingOrigin) : null;
     return allowsLiveMicrophonePermission({
       permission,

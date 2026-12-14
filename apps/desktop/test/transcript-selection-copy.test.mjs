@@ -1,25 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { build } from 'vite';
-import WebSocket from 'ws';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
-const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const modulePath = path => JSON.stringify(path.replaceAll('\\', '/'));
 
-// Real transcript rows and context menu in isolated Chromium; only clipboard IO is substituted.
+// Real transcript rows and context menu in isolated Electron with clipboard and URL IO captured.
 test('right-click Copy uses the current selection in real transcript rows', {
-  skip: !existsSync(browser), timeout: 90000,
+  timeout: 120000,
 }, async () => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'transcript-selection-copy-'));
-  let child, socket;
   try {
     const entry = join(dir, 'entry.jsx');
     writeFileSync(entry, `
@@ -49,7 +46,7 @@ const select=(el,start=0,end=el.textContent.length)=>{
  range.setStart(...boundary(start));range.setEnd(...boundary(end));
  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
 };
-const open=async el=>{el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50}));await frame();await frame();check(!!document.querySelector('[data-context-menu-item="copy"]'),'copy menu opened');};
+const open=async el=>{el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50,button:2,buttons:2,detail:1}));await frame();await frame();check(!!document.querySelector('[data-context-menu-item="copy"]'),'copy menu opened');};
 const copy=async()=>{document.querySelector('[data-context-menu-item="copy"]').click();await frame();};
 window.resultPromise=(async()=>{
  await i18n.init({lng:'en',resources:{en:{translation:{chat:{copy:'Copy',copied:'Copied'}}}}});
@@ -71,7 +68,18 @@ window.resultPromise=(async()=>{
  check(copied===selected && copied.startsWith('  ') && copied.endsWith('  '),'multiline copy preserves whitespace and full length');
  select(body,2,10);await open(body);select(body,12,18);await copy();
  check(copied==='selected','selection is captured at menu opening, not action click');
- root.unmount();return {checks};
+ const url='https://example.org/project';
+ const opened=[];
+ window.piDesktop={invoke:async (_channel,{url})=>{opened.push(url);return {ok:true}}};
+ message={...message,id:'user-link',content:url+'，看看这个群聊项目'};
+ render();await frame();await frame();
+ const link=document.querySelector('.chat-text-link');
+ check(link?.textContent===url,'URL excludes the following Chinese punctuation');
+ const bounds=document.createRange();bounds.selectNodeContents(link.parentElement);
+ const {left,right,top,height}=bounds.getBoundingClientRect();
+ const rect=link.getBoundingClientRect();
+ window.linkFixture={opened,async copySelection(){copied=undefined;await open(link);await copy();return copied}};
+ return {checks,url,content:message.content,start:left+1,end:right-1,linkEnd:rect.right-1,y:top+height/2};
 })().catch(error=>({error:String(error),stack:error.stack,checks}));
 `);
     const bundle = await build({
@@ -82,37 +90,73 @@ window.resultPromise=(async()=>{
     });
     const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
     const script = output.find(item => item.type === 'chunk').code;
-    const css = readFileSync(join(root, '../../packages/chat-ui/src/messages.css'), 'utf8');
-    const page = join(dir, 'test.html');
+    const css = ['src/styles/base.css', '../../packages/chat-ui/src/messages.css', 'src/styles/chat-links.css']
+      .map(file => readFileSync(join(root, file), 'utf8')).join('\n');
+    // Match the packaged renderer path so the real window identity check runs.
+    await build({
+      configFile: false, root, logLevel: 'silent',
+      build: {
+        ssr: join(root, 'electron/main/live-voice/microphone-permissions.ts'),
+        outDir: join(dir, 'main'), emptyOutDir: false,
+        rollupOptions: { output: { format: 'cjs', entryFileNames: 'permissions.cjs' } },
+      },
+    });
+    mkdirSync(join(dir, 'renderer'));
+    const page = join(dir, 'renderer/index.html');
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>${css}
 body{margin:0;font:16px/24px sans-serif;--leading-chat:24px;--font-scale:1;--chat-prose-max-width:100%;--text-sm:13px}#root{width:600px}.message-bubble{max-width:100%}</style><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script>`);
-    child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
-      '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], {stdio:['ignore','ignore','pipe']});
-    const endpoint = await new Promise((resolve, reject) => {
-      let stderr='';
-      child.stderr.on('data', data => { stderr+=data; const match=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/); if(match) resolve(match[1]); });
-      child.once('error', reject);
-      child.once('exit', code => reject(new Error('Browser exited '+code+': '+stderr)));
+    const main = join(dir, 'main.cjs');
+    writeFileSync(main, `
+const { app, BrowserWindow } = require('electron');
+const assert = require('node:assert/strict');
+const { join } = require('node:path');
+app.setPath('userData', join(__dirname, 'profile'));
+app.disableHardwareAcceleration();
+app.whenReady().then(async () => {
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, backgroundThrottling: false } });
+    const contents = win.webContents;
+    const evaluate = expression => contents.executeJavaScript(expression);
+    contents.debugger.attach();
+    require('./main/permissions.cjs').installLiveMicrophonePermissionHandlers({
+      targetSession: contents.session, getMainWindow: () => win, hasReservation: () => false,
     });
-    socket = new WebSocket(endpoint);
-    await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
-    let id=0; const pending=new Map();
-    socket.on('message', raw=>{const msg=JSON.parse(raw);if(msg.id){const p=pending.get(msg.id);pending.delete(msg.id);msg.error?p.reject(msg.error):p.resolve(msg.result);}});
-    const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{pending.set(++id,{resolve,reject});socket.send(JSON.stringify({id,method,params,sessionId}));});
-    const {targetId}=await send('Target.createTarget',{url:'about:blank'});
-    const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
-    await send('Page.enable',{},sessionId);
-    const loaded=new Promise(resolve=>{const listener=raw=>{const msg=JSON.parse(raw);if(msg.method==='Page.loadEventFired'&&msg.sessionId===sessionId){socket.off('message',listener);resolve();}};socket.on('message',listener);});
-    await send('Page.navigate',{url:pathToFileURL(page).href},sessionId); await loaded;
-    const evaluated=await send('Runtime.evaluate',{expression:'window.resultPromise',awaitPromise:true,returnByValue:true},sessionId);
-    assert.equal(evaluated.exceptionDetails,undefined,JSON.stringify(evaluated));
-    const result=evaluated.result.value;
+    await win.loadFile(join(__dirname, 'renderer/index.html'));
+    const permission = name => evaluate('navigator.permissions.query({name:' + JSON.stringify(name) + '}).then(p=>p.state)');
+    assert.equal(await permission('clipboard-write'), 'granted');
+    assert.equal(await permission('clipboard-read'), 'denied');
+    const result = await evaluate('window.resultPromise');
     assert.ok(result,'browser fixture result missing');
     assert.equal(result.error,undefined,JSON.stringify(result,null,2));
-    console.log('Chromium assertions: '+result.checks.length);
+    const { start, end, linkEnd, y, url, content } = result;
+    const mouse = (type, x) => contents.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: type === 'mouseMoved' ? 0 : 1,
+    });
+    const drag = async (from, to) => {
+      await mouse('mousePressed', from);
+      await mouse('mouseMoved', (from + to) / 2);
+      await mouse('mouseMoved', to);
+      await mouse('mouseReleased', to);
+      return evaluate('getSelection().toString()');
+    };
+    assert.equal(await drag(end, start), content, 'drag left across the URL');
+    assert.equal(await evaluate('linkFixture.copySelection()'), content);
+    await evaluate('getSelection().removeAllRanges()');
+    assert.equal(await drag(start, linkEnd), url, 'drag within the URL');
+    assert.deepEqual(await evaluate('linkFixture.opened'), [], 'dragging never opens the URL');
+    assert.equal(await evaluate('linkFixture.copySelection()'), url);
+    await evaluate('getSelection().removeAllRanges()');
+    await mouse('mousePressed', start);
+    await mouse('mouseReleased', start);
+    assert.deepEqual(await evaluate('linkFixture.opened'), [url], 'a plain click still opens the URL');
+    assert.equal(await evaluate('linkFixture.copySelection()'), content, 'cleared selection copies the whole message');
+    app.quit();
+}).catch(error => { console.error(error); app.exit(1); });
+`);
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    execFileSync(require('electron'), [main], { env, timeout: 45000, windowsHide: true });
   } finally {
-    socket?.close();
-    if(child && child.exitCode===null) { child.kill(); await new Promise(resolve=>child.once('exit',resolve)); }
     assert.equal(dirname(resolve(dir)),resolve(process.env.PI_SCRATCH_DIR ?? tmpdir()));
     assert.ok(basename(dir).startsWith('transcript-selection-copy-'));
     rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:200});
