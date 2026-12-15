@@ -18,6 +18,8 @@ mod admission_tests;
 mod exec_read_tests;
 mod exec_reads;
 mod project_remove;
+mod request_budget;
+use request_budget::handle_request;
 #[cfg(test)]
 mod project_remove_tests;
 mod session_links;
@@ -1623,7 +1625,8 @@ fn parse_capability_target(
         .map_err(|error| capability_err(error.to_string()))
 }
 
-async fn handle_request(
+async fn dispatch_request(
+    registration: Option<oneshot::Sender<tokio::sync::watch::Sender<bool>>>,
     state: Arc<Mutex<AppState>>,
     method: &str,
     params: Value,
@@ -4641,30 +4644,34 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
-            let cancellation_receiver =
-                if shell_start || p.tool_name == "ViewImage" || tools::is_native_file(&p.tool_name)
-                {
-                    let mut st = state.lock().await;
-                    match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
-                        Ok(receiver) => Some(receiver),
-                        Err(error_code) => {
-                            let result = shell_failure_result(
-                                &p,
-                                &error_code,
-                                format!(
-                                    "another {} call is already active for this tool call ID",
-                                    p.tool_name
-                                ),
-                                command_shell_id.clone(),
-                                call_started,
-                            );
-                            return serde_json::to_value(result)
-                                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
+            let cancellation_receiver = {
+                let mut st = state.lock().await;
+                match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
+                    Ok(receiver) => {
+                        if let Some(registration) = registration {
+                            let key = (p.session_id.clone(), p.tool_call_id.clone());
+                            if let Some(cancel) = st.active_bash_cancellations.get(&key) {
+                                let _ = registration.send(cancel.clone());
+                            }
                         }
+                        Some(receiver)
                     }
-                } else {
-                    None
-                };
+                    Err(error_code) => {
+                        let result = shell_failure_result(
+                            &p,
+                            &error_code,
+                            format!(
+                                "another {} call is already active for this tool call ID",
+                                p.tool_name
+                            ),
+                            command_shell_id.clone(),
+                            call_started,
+                        );
+                        return serde_json::to_value(result)
+                            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
+                    }
+                }
+            };
 
             let outcome: Result<Value, JsonRpcError> = async {
                 let (

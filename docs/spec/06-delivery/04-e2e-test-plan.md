@@ -1463,6 +1463,14 @@ on the required platform, retain its status and identify validation still needed
 - Hold a filesystem worker, queue a Write or Edit, cancel it, release the
   worker and verify the original file and mutation capacity are intact.
 
+#### Host RPC deadlines
+
+- Hold the application lock with 27 admitted session lookups. Advance the
+  controlled clock across 135 seconds. Verify all receive `HOST_RPC_TIMEOUT`
+  and a new request succeeds after unlocking.
+- Expire a timed Write before its worker starts. Check that the RPC retires,
+  the worker keeps its permit until cleanup and the client never replays it.
+
 #### Host RPC control capacity under saturation
 
 - Hold the ordinary RPC lane with long-lived calls awaiting permission or tool

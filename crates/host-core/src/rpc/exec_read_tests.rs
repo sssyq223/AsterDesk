@@ -466,3 +466,39 @@ fn upstream_stop_prevents_mutations_waiting_for_a_worker() {
         }
     });
 }
+
+#[test]
+fn upstream_expired_write_keeps_the_permit_until_the_worker_retires() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (data,state,session,_) = fixture().await;
+        sessions::configure_session_with_thinking(&state.lock().await.db,&session,"agent",None,None,None,Some("auto")).unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = tokio::task::spawn_blocking(move || wait.recv());
+        let (tx,mut rx) = mpsc::unbounded_channel();
+        let params = json!({"sessionId":session,"toolCallId":"deadline","toolName":"Write","timeoutMs":1,"mode":"agent","args":{"path":"inside.txt","content":"changed"}});
+        let pending = handle_request(state.clone(), "tools.execute",params,tx);
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            result = &mut pending => panic!("write ran inline: {result:?}"),
+            _ = std::future::ready(()) => {}
+        }
+        tokio::time::advance(Duration::from_secs(211)).await;
+        assert_eq!(pending.await.unwrap_err().code, -32030);
+        assert_eq!(state.lock().await.tool_budget.snapshot().mutations,1);
+        release.send(()).unwrap();
+        worker.await.unwrap().unwrap();
+        // The cleanup future owns the last notification sender until it exits.
+        while rx.recv().await.is_some() {}
+        let app = state.lock().await;
+        assert!(app.active_bash_cancellations.is_empty());
+        assert_eq!(app.tool_budget.snapshot().mutations,0);
+        assert_eq!(std::fs::read_to_string(data.path().join("project/inside.txt")).unwrap(),"inside");
+    });
+}

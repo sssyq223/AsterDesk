@@ -51,8 +51,14 @@ needed to durably settle a turn. Bulk requests (including `tools.execute`,
 `session.getContext`, and `session.get`) never borrow reserved slots. Exhausting
 the applicable slots still returns JSON-RPC `-32029` / `HOST_OVERLOADED`;
 request task completion, error, or cancellation returns its slot through an
-owned RAII permit. There is no new request timeout or automatic cancellation
-of admitted writes.
+owned RAII permit. Ordinary RPCs have a 135-second Host deadline. For
+`tools.execute`, use the effective tool timeout plus 120 seconds for approval
+and 90 seconds of grace. Bash defaults to 60 seconds of execution time. Tools
+without an effective timeout have no outer deadline. Existing client limits
+remain unchanged. A deadline returns `-32030` / `HOST_RPC_TIMEOUT` and releases
+the RPC slot. Signal the registered invocation and allow it to finish cleanup
+with its tool permit. A timeout does not prove a mutation failed and must never
+trigger automatic replay. See [the deadline decision](../../adr/host-rpc-deadlines.md).
 
 On RPC admission rejection, host-core logs the rejected method and a summary
 of active requests grouped by method and, for `tools.execute`, a fixed tool

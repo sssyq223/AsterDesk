@@ -165,3 +165,48 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
     assert_eq!(recovered.len(), 27);
     assert!(!data_dir.path().join("outside.txt").exists());
 }
+
+#[tokio::test(start_paused = true)]
+async fn upstream_budget_releases_all_blocked_session_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppState::open(dir.path()).unwrap();
+    app.handshook = true;
+    let state = Arc::new(Mutex::new(app));
+    let guard = state.lock().await;
+    let admission = RpcAdmission::new();
+    let mut tasks = JoinSet::new();
+    for _ in 0..27 {
+        let permit = admission.try_acquire("session.assistant.is").unwrap();
+        let state = state.clone();
+        tasks.spawn(async move {
+            let _permit = permit;
+            handle_request(
+                state,
+                "session.assistant.is",
+                json!({"sessionId":"one"}),
+                mpsc::unbounded_channel().0,
+            )
+            .await
+        });
+    }
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_secs(134)).await;
+    assert!(admission.try_acquire("session.get").is_err());
+    tokio::time::advance(Duration::from_secs(2)).await;
+    while let Some(task) = tokio::time::timeout(Duration::from_secs(1), tasks.join_next())
+        .await
+        .expect("stuck RPC did not release its slot")
+    {
+        let error = task.unwrap().unwrap_err();
+        assert_eq!(error.code, -32030);
+        assert_eq!(error.data.unwrap()["errorCode"], "HOST_RPC_TIMEOUT");
+    }
+    assert!(admission.active_summary().is_empty());
+    drop(guard);
+    assert_eq!(
+        admitted_request(&admission, &state, "app.health", json!({}))
+            .await
+            .unwrap()["ok"],
+        true
+    );
+}
