@@ -1861,6 +1861,22 @@ prefetch. Distinguish the cost of sending tool definitions on each request
 from the messages accumulated through tool calls. Keep the allowlist and all
 owner checks. No separate model call is needed to route every turn.
 
+The assistant runtime meters 64 KiB of new management and document tool
+exchange per run and admits up to 32 calls. Reads leave at least one call
+and 8 KiB for writes. Reserve 4 KiB per write before dispatch. Tool catalog
+refresh, steering, model retries and provider continuations share this
+allowance. History has its own budget. Answer cards remain interactive.
+Oversized successful reads may yield an explicit partial result. Already
+generated arguments, committed receipts and real errors can exceed the
+allowance. This is not a cap on the full provider request.
+
+Only the assistant adapter reduces SessionTask responses. Lists include up
+to ten sessions. Status and batch waits omit report bodies. A single result
+or single wait includes at most one complete finding of up to 4 KiB. Larger
+findings are marked omitted and require a concise handoff. Preserve receipt,
+acceptance and pause evidence. The plugin can still collect full status
+internally. Ordinary workers retain its original contract.
+
 - Select the read by intent within existing tools. Return an aggregate for a
   count, one observation for an exact lookup and a bounded page for browsing.
   Filter by authorized owner, subject and requested time range before copying
@@ -1871,7 +1887,7 @@ owner checks. No separate model call is needed to route every turn.
   match. Expand the relevant record once. Skip further pages and duplicate
   reads when the available evidence suffices. A changed revision, a new live
   check or a permission change requires revalidation. For worker status, use
-  the matching receipt without fetching the report body. Fetch a bounded
+  the matching receipt without including the report body. Fetch a bounded
   finding only when the question requires it.
 - Ask the relevant owner for one scoped observation. A known task ID should
   resolve directly even outside the latest list page. Include its identity,

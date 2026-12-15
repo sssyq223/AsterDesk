@@ -1,4 +1,5 @@
 import { AssistantHistory } from "./assistant-history.js";
+import { AssistantToolBudget } from "./assistant-tool-budget.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
@@ -1731,6 +1732,7 @@ export class DesktopAgentRuntime {
   private taskProgressEnabled: boolean;
   private readonly assistantCoordinator: boolean;
   private readonly assistantHistory?: AssistantHistory;
+  private readonly assistantToolBudget?: AssistantToolBudget;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
@@ -2082,6 +2084,7 @@ export class DesktopAgentRuntime {
     this.pluginTools = opts.pluginTools ?? [];
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
+    if (this.assistantCoordinator) this.assistantToolBudget = new AssistantToolBudget();
     if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
     this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
     this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
@@ -4145,7 +4148,7 @@ export class DesktopAgentRuntime {
       // independent inspection work. Mutations, shell commands and mode
       // transitions stay sequential because ordering and permissions matter.
       catalog.set(tool.name, {
-        ...tool,
+        ...(this.assistantToolBudget?.wrap(tool) ?? tool),
         executionMode: executionModeForTool(tool.name),
       });
     }
@@ -7228,6 +7231,14 @@ export class DesktopAgentRuntime {
   private checkpointDetails(preparation: ShapedPreparation) {
     return checkpointDetails(preparation);
   }
+  private compactionBinding(): CompactionBinding {
+    return {
+      model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId,
+      assistantCoordinator: this.assistantCoordinator,
+      assistantHistoryRecall: !!this.assistantHistory,
+    };
+  }
+
   private checkpointInput(snapshot?: CompactionSnapshot): ContextCheckpointInput {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
@@ -7239,7 +7250,7 @@ export class DesktopAgentRuntime {
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
-      binding: { model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId },
+      binding: this.compactionBinding(),
       enabled: this.compactionEnabled, strategy: this.compactionStrategy, thinkingLevel: this.thinkingLevel,
       details: {
         ...(taskProgress ? { taskProgress } : {}),
@@ -7647,7 +7658,7 @@ export class DesktopAgentRuntime {
   }
 
   private generateCompaction(preparation: ShapedPreparation, signal: AbortSignal,
-    binding: CompactionBinding = { model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId },
+    binding: CompactionBinding = this.compactionBinding(),
   ) {
     return generateCompactionText(binding, preparation, signal);
   }
@@ -8638,6 +8649,7 @@ export class DesktopAgentRuntime {
       await this.delegationLifecycle.settlement;
       if (this.activeRun === run) {
         this.assistantHistory?.clear();
+        this.assistantToolBudget?.clear();
         this.activeRun = undefined;
         this.imageRetentionRun = undefined;
       }
@@ -9369,6 +9381,7 @@ export class DesktopAgentRuntime {
   async dispose(): Promise<void> {
     // Close admission before any asynchronous extension teardown can yield.
     this.disposed = true;
+    this.assistantToolBudget?.clear();
     const retirement = this.abort();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;

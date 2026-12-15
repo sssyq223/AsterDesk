@@ -180,6 +180,9 @@ try {
     const [request] = await exercise([summary], () => sidecar.call("agent.compact", configuration(assistant)));
     const source = JSON.stringify(request.messages);
     assert.ok(source.includes("Switch to topic " + round), "compaction omitted new messages");
+    assert.ok(source.includes("Preserve the user's stated reasons"), "assistant-specific retention not applied");
+    assert.ok(source.includes("[Recorded at 2026-01-01T00:00:00.000Z]"), "missing UTC source time");
+    assert.ok(source.includes("no fresh evidence of progress or authorization"));
     if (round === 1) assert.ok(source.includes("Cedar-9427"));
     if (round > 1) assert.ok(source.includes("Discuss open topic " + (round - 1)));
     const { session } = await host.call("session.getContext", { id: assistant });

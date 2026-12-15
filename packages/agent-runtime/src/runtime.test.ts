@@ -417,6 +417,47 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
     finally { runtime.dispose(); }
   });
+  it("budgets assistant reads across continuations and releases the allowance on the next turn", async () => {
+    const payloads = ["first", "omitted-marker", "new-turn"];
+    const call = vi.fn(async (method: string) => method === "tools.execute"
+      ? { ok: true, content: { marker: payloads.shift(), text: "x".repeat(30_000) } } : {});
+    const events: AgentEventEnvelope[] = [];
+    const runtime = createRuntime({
+      assistantCoordinator: true, host: { call, onNotification: vi.fn(() => {}) },
+      pluginTools: [{ name: "AssistantStatus", description: "Task status", parameters: { type: "object", properties: {} } }],
+      onEvent: event => events.push(event as AgentEventEnvelope),
+    });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push(JSON.stringify(context.messages));
+      const index = requests.length;
+      const read = [1, 2, 4].includes(index);
+      const reason = read ? "toolUse" : "stop";
+      const message = assistantMessage({
+        content: read ? [{ type: "toolCall", name: "AssistantStatus", id: "lookup-" + index, arguments: {} }]
+          : [{ type: "text", text: "Reported available evidence." }],
+        stopReason: reason,
+      }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason, message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Compare task observations.");
+      expect(requests).toHaveLength(3);
+      expect(requests[1].includes("first")).toBe(true);
+      expect(requests[2].includes("assistant_tool_budget")).toBe(true);
+      expect(requests[2].includes("omitted-marker")).toBe(false);
+      await runtime.prompt("Check again.");
+      expect(requests).toHaveLength(5);
+      expect(requests[4].includes("new-turn")).toBe(true);
+      expect(JSON.stringify(events).includes("omitted-marker")).toBe(false);
+      expect(payloads).toHaveLength(0);
+    } finally { await runtime.dispose(); }
+  });
+
   it("assistant coordinator exposes management and local interaction tools but rejects execution", async () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[

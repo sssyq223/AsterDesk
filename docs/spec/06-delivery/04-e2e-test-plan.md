@@ -16185,6 +16185,11 @@ and owner records independently of scripted replies.
    Repeat the status question across a phase change and an exhausted budget.
    Preserve the blocker, observation time and receipt identity, or explicitly
    report insufficient evidence. Verify no duplicate writes on retry.
+   Use two 30 KiB successful reads in separate provider requests of one
+   turn. Expect an explicit partial response on the second read and a fresh
+   allowance on the next turn. Check receipt headroom and preserve failure
+   details. Require the same selective retention rules and UTC recording
+   instants on cached, plain and chunked summary paths.
 
 7. **Memory before investigation.** Save a dated worker handoff with a blocker
    and a similarly named task from another project. Enable cross-project read.
