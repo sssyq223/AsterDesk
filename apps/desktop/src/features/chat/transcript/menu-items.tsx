@@ -210,6 +210,7 @@ export function conversationMenuItems({
   contentRef,
   actions,
   onReturnToLatest,
+  viewExecution,
   withdrawRound,
   followUpWork,
 }: {
@@ -220,11 +221,17 @@ export function conversationMenuItems({
   contentRef: { current: HTMLElement | null };
   actions: MenuItemActions;
   onReturnToLatest: () => void;
+  viewExecution?: () => void;
   withdrawRound?: { disabled: boolean; onSelect: () => void };
   followUpWork?: { label: string; onSelect: () => void };
 }): ContextMenuItem[] {
   if (withdrawRound) {
     return [
+      ...(viewExecution ? [{
+        id: "view-execution",
+        label: t("chat.viewExecution"),
+        onSelect: viewExecution,
+      }] : []),
       {
         id: "withdraw-assistant-round",
         label: t("chat.withdrawAssistantRound", { defaultValue: "撤回最近一轮" }),

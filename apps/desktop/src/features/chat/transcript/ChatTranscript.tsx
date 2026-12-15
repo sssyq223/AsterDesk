@@ -3,6 +3,7 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { createAssistantFollowUpPrefill } from "../../../lib/assistant-work-overview";
+import { useAssistantExecution } from "./AssistantExecution";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
@@ -424,7 +425,13 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
-  const assistantWaiting = <div className="message-row assistant assistant-waiting-row" data-row-role="assistant"><div className="message-col"><div className="assistant-chat-replies"><div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div></div></div></div>;
+  const execution = useAssistantExecution(assistant && paneVisible ? sessionId : undefined,
+    request?.id, historyEntries, tailEntry, tailAfterEntries, assistant && paneVisible && transcriptRunning ? {
+      entry: hasAssistantTail ? tailEntry : undefined,
+      activity: specializedActivity,
+      startedAt: request ? timingRef.current.timings.get(request.id)?.startedAt ?? Date.parse(request.createdAt) : runtimeTurnStartedAt,
+      waitingFor: pendingPermission || approvalPending ? "confirmation" : askPending ? "answer" : undefined,
+    } : undefined);
   const runtimeStatusRow = runtimeStatusLane ? (assistant ? null : (
     <div
       className="transcript-runtime-status"
@@ -489,6 +496,7 @@ function TranscriptBody({
         scrollRef,
         contentRef,
         actions: { copyText, selectText },
+        viewExecution: execution.menuAction(event.target),
         withdrawRound: assistant ? {
           disabled: transcriptRunning || readingWindow || !messages.some((message) => message.role === "user"),
           onSelect: withdrawal.request,
@@ -516,6 +524,7 @@ function TranscriptBody({
     <StreamingRevealContext.Provider value={latestRevealMessageId(messages, paneVisible && !readingWindow)}>
     <TranscriptSearchContext.Provider value={searchTarget}>
     {withdrawal.dialog}
+    {execution.dialog}
     <TurnProcessDisclosureContext.Provider key={sessionId} value={disclosuresRef.current.choices}>
     <TurnProcessTimingContext.Provider value={timingRef.current.timings}>
     <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
@@ -585,7 +594,7 @@ function TranscriptBody({
               <RunActivityIndicator activity={{ phase: "compacting", since: manualCompactionSince, reason: "manual" }} />
             </div>
           ) : null}
-          {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}
+          {execution.row}
           {runtimeStatusDocked ? (assistant ? null : (
             <div
               className="transcript-runtime-status"

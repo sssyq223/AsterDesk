@@ -100,7 +100,7 @@ function mergeThinkingText(previous: string, next: string): string {
 
 /** Native providers may emit one thinking message per delta. Render the run as
  * one disclosure while retaining the complete text for the latest-line label. */
-function aggregateThinkingItems(items: readonly ActivityItem[]): ActivityItem[] {
+export function aggregateThinkingItems(items: readonly ActivityItem[]): ActivityItem[] {
   const aggregated: ActivityItem[] = [];
   for (const item of items) {
     const previous = aggregated.at(-1);

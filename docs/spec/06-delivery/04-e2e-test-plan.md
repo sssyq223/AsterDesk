@@ -16501,7 +16501,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Assistant in-turn user steering remains visible
 
-- During the assistant typing indicator, send real user steering; verify it is
+- During live assistant progress, send real user steering; verify it is
   shown once in the user lane before the final assistant reply, both while busy
   and after completion/history reload. Repeat before the first assistant frame,
   with multiple steering inputs and with an attachment-only input. Request ID
@@ -16575,10 +16575,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: runtime.test.ts, assistant-prompt.test.ts, session-message-context.test.ts and assistant-work-links.test.mjs. Live packaged comparison is pending until the user manually restarts into the repaired build; do not count old installed code or mock-provider tests as live acceptance.
 
 
-### Assistant waiting dots cycle without layout shifts
+### Personal assistant live progress and execution history
 
-- Both pre-answer and active-turn assistant waiting bubbles reveal one, two, then three dots in a 1.2-second loop. Keep bubble width stable and retain the accessible status label; reduced-motion uses static dots. Ordinary conversation indicators are unchanged.
-- Browser fixture: `apps/desktop/test/fixtures/assistant-dots-check.cjs` checks production CSS at each animation phase and repeat, fixed width, both source slots and reduced-motion fallback. Packaged Electron acceptance remains pending.
+- Run the isolated Edge fixture in `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs`. Wait for the first model event, advance the clock by 32 seconds and confirm a quiet duration without a failure claim. Open the running status. Stream thinking, a tool call, its result and an answer. Check that the dialog updates and only the answer remains in chat after completion.
+- Right-click older and newer bubbles and check their distinct timelines. Hide thinking, verify that tool arguments and results stay private, then switch sessions with the dialog open. Verify Escape and the close control.
+- Check retry, approval, guidance during parallel tools, tool denial, interruption and hosted search with `assistant-execution.test.mjs`. Preserve ordinary session behavior, conversation copy, withdrawal and worker links. Confirm with a packaged test profile before live acceptance.
 
 
 ### Assistant bubble spacing remains uniform across turns
@@ -16587,7 +16588,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
 - Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
 - Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
-- Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
+- Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. Full packaged Electron acceptance is pending.
 
 
 ### Explicit assistant model settings

@@ -819,6 +819,20 @@ scopes; it does not classify old records by inferred meaning or move data.
 
 ### Personal assistant controls
 
+A single progress button follows the newest message while the personal
+assistant runs. It reports elapsed time and the observed state, including
+model waits, thinking, tool names, retries, reply streaming and user input.
+After 30 seconds without visible progress, show the quiet duration without
+inferring a provider failure. Suppress this warning during user input.
+
+Click the button to follow this turn in a modal timeline. After completion,
+remove the button and keep the existing reply bubbles and actionable cards.
+Right-click a reply bubble and choose **View execution details** to reopen
+its timeline. Show only recorded events for that turn. Thinking text follows
+**Show thinking**. Show tool identifiers, outcomes and available durations,
+excluding inputs, raw results, provider replay and internal collaboration
+records. These projections never enter the model context or saved transcript.
+
 The assistant panel provides Tasks, Reports, Reminders and Settings tabs with
 keyboard navigation and independent scrolling. Switching tabs preserves drafts.
 A question card can clarify missing details before a task proposal. Answering

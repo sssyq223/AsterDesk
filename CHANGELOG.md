@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The personal assistant now shows live progress and time since the last
+  update. Click the status or right-click a reply to review that turn's
+  thinking and tool activity.
+
 - Personal assistant tasks update when their worker finishes. Cancelling a
   task waits for the worker to stop and survives lost receipts and restarts.
 
