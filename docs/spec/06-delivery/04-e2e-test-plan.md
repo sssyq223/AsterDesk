@@ -19,7 +19,7 @@ and profile guidance back home and start a conversation there.
 
 With the local clock fixed, check centered assistant time labels for today,
 this week, another week and another year. Cross midnight with a two-minute
-gap. Verify a 30-minute gap adds no marker and a 31-minute gap with a hidden
+gap. Verify a 4m59s gap adds no marker and a five-minute gap with a hidden
 worker report does. Prepend nearby history and check the first label moves.
 Resume on the next day and verify the labels refresh. Switch to a regular
 chat and check that assistant markers disappear.
@@ -16574,7 +16574,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant bubble spacing remains uniform across turns
 
 - Assistant conversation: use the narrower existing user-to-assistant spacing for subsequent assistant-to-user transitions too. Remove the settled-turn bonus margin, use symmetric assistant row padding and match the user metadata gap. Preserve hover timestamps and prose line height.
-- Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
+- Only rendered time markers add a larger separation; use at least five minutes or a local day change. Ordinary coding and collaboration transcript spacing is unchanged.
 - Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
 - Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
 - Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
@@ -17981,6 +17981,12 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+### Assistant chat times and receipts
+
+- Hover over both desktop bubble types and hold a mobile bubble to check
+  seconds. Dragging cancels the hold. Verify yesterday across year and week
+  boundaries. Ordinary worker metadata stays visible.
 
 ### Mobile assistant and floating navigation
 

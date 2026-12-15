@@ -96,7 +96,7 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
  const inlineAttachments = user ? attachments.filter(item => !isImage(item)) : attachments;
  const renderAttachment = ({ attachment, index }: typeof attachments[number]) => <RemoteAttachment attachment={attachment} messageId={message.id} index={index} load={props.loadAttachmentImage} key={`${attachment.id || index}:${attachment.ref || ""}`} />;
  if (!message.text?.trim() && !attachments.length && !message.displayTruncated) return null;
- return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
+ return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, 'data-exact-time': !showMetadata ? time?.full : undefined, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
   showBubble={!!(message.text || inlineAttachments.length)}
   before={<>
    {['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
@@ -224,12 +224,59 @@ const AssistantTimeMarker = memo(function AssistantTimeMarker({ at, now }: { at:
  return <div className="assistant-time-marker"><time dateTime={at}>{assistantTimeLabel(at, now)}</time></div>;
 });
 
+function useMessageTime() {
+ const [time, setTime] = useState("");
+ const timer = useRef<number | undefined>(undefined);
+ const point = useRef({ x: 0, y: 0 });
+ const cancel = () => window.clearTimeout(timer.current);
+ useEffect(() => {
+  const close = () => { cancel(); setTime(""); };
+  document.addEventListener("asterdesk:viewchange", close);
+  document.addEventListener("visibilitychange", close);
+  return () => {
+   cancel();
+   document.removeEventListener("asterdesk:viewchange", close);
+   document.removeEventListener("visibilitychange", close);
+  };
+ }, []);
+ function timestamp(target: EventTarget) {
+  if (!(target instanceof Element) || target.closest("a,button,input,textarea,summary")) return;
+  return target.closest<HTMLElement>("[data-exact-time]")?.dataset.exactTime;
+ }
+ const handlers: React.HTMLAttributes<HTMLDivElement> = {
+  onPointerDown(event) {
+   cancel();
+   const value = timestamp(event.target);
+   if (!value || !event.isPrimary || event.pointerType === "mouse") return;
+   point.current = { x: event.clientX, y: event.clientY };
+   timer.current = window.setTimeout(() => setTime(value), 500);
+  },
+  onPointerMove(event) {
+   if (Math.hypot(event.clientX - point.current.x, event.clientY - point.current.y) > 10) cancel();
+  },
+  onPointerUp: cancel, onPointerCancel: cancel,
+  onContextMenu(event) {
+   const value = timestamp(event.target);
+   if (!value || window.getSelection()?.toString()) return;
+   event.preventDefault();
+   cancel();
+   setTime(value);
+  },
+ };
+ return { handlers, menu: time && <dialog className="assistant-message-time" aria-label="消息时间"
+   ref={node => { if (node && !node.open) node.showModal(); }} onClose={() => setTime("")}>
+   <time>{time}</time><form method="dialog"><button>关闭</button></form>
+ </dialog> };
+}
+
 function AssistantConversation({ props }: { props: Props }) {
  const now = useTranscriptDay();
  const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1));
  const breaks = assistantTimeBreaks(rows);
  const retrying = props.turnState.active && props.turnState.providerReconnect;
- return <div className="personal-assistant-chat">
+ const { handlers, menu } = useMessageTime();
+ return <div className="personal-assistant-chat" {...handlers}>
+  {menu}
   {props.hasMoreHistory && !props.loadingHistory && !props.historyLoadError ?
    <button className="history-retry" type="button" onClick={props.onHistory}>加载更早消息</button> : null}
   {rows.map(message => {

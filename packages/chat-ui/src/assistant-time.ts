@@ -12,7 +12,7 @@ export function assistantTimeBreaks(rows: Iterable<{ id: string; createdAt?: str
   for (const message of rows) {
     const at = Date.parse(message.createdAt ?? "");
     if (!Number.isFinite(at)) continue;
-    if (previous === undefined || at - previous > 30 * 60_000 || localDayKey(at) !== localDayKey(previous)) {
+    if (previous === undefined || at - previous >= 5 * 60_000 || localDayKey(at) !== localDayKey(previous)) {
       result.set(message.id, new Date(at).toISOString());
     }
     previous = at;
@@ -27,6 +27,10 @@ export function assistantTimeLabel(value: string, now = Date.now(), locale = "zh
   const today = new Date(now);
   const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
   if (localDayKey(at.getTime()) === localDayKey(now)) return time;
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (localDayKey(at.getTime()) === localDayKey(yesterday.getTime())) {
+    return `${new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day")} ${time}`;
+  }
   const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
   const nextMonday = new Date(monday);

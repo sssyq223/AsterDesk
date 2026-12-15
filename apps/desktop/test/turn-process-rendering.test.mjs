@@ -89,11 +89,15 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     const plainHtml=renderPlain(plainEntry);
     assert.match(plainHtml,/assistant-chat-bubble/);
     assert.match(plainHtml,/PLAIN_REPLY/);
-    assert.match(plainHtml,/message-action-timestamp/);
+    assert.doesNotMatch(plainHtml,/message-action-timestamp/);
+    assert.match(plainHtml,/assistant-chat-bubble" title="[^"]*\d{2}:\d{2}:\d{2}/);
     assert.doesNotMatch(plainHtml,/<button/);
     const { MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx");
     const userHtml = renderToStaticMarkup(h(I18nextProvider, {i18n}, h(AssistantPresentationContext.Provider, {value:true}, h(MessageRow, {message:plainMessages[0],isRunning:false}))));
-    assert.match(userHtml,/message-action-timestamp/);
+    assert.doesNotMatch(userHtml,/message-action-timestamp/);
+    assert.match(userHtml,/title="[^"]*\d{2}:\d{2}:\d{2}/);
+    const workerHtml = renderToStaticMarkup(h(I18nextProvider, {i18n}, h(AssistantPresentationContext.Provider, {value:false}, h(MessageRow, {message:plainMessages[0],isRunning:false}))));
+    assert.match(workerHtml,/message-action-timestamp/);
     assert.doesNotMatch(userHtml,/<button/);
     assert.doesNotMatch(plainHtml,/assistant-execution-details|MODEL_MUST_NOT_SHOW|turn-process-label|message-meta-model|查看执行详情/);
     const pendingEntry={...plainEntry,parts:[],messages:[]};

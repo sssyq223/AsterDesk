@@ -142,19 +142,19 @@ let socket,closeBrowser;try{
  transcript=new Map([
   timed('older','2025-10-19T16:59:00'),timed('last week','2026-10-18T16:59:00'),
   timed('this week','2026-10-20T23:59:00'),timed('today','2026-10-21T00:01:00'),
-  timed('answer','2026-10-21T00:31:00','assistant'),
-  timed('hidden','2026-10-21T00:50:00','user',{sessionMessage:{sourceSessionId:'worker'}}),
-  timed('later','2026-10-21T01:02:00')]);
+  timed('answer','2026-10-21T00:05:59','assistant'),
+  timed('hidden','2026-10-21T00:09:00','user',{sessionMessage:{sourceSessionId:'worker'}}),
+  timed('later','2026-10-21T00:10:59')]);
  currentSessionMeta={personalAssistant:true};renderTranscript()`);
  await settle();
  const labels=()=>evaluate("Array.from(document.querySelectorAll('#chat .assistant-time-marker time'),t=>t.textContent)");
- assert.deepEqual(await labels(),['2025年10月19日 16:59','10月18日 16:59','星期二 23:59','00:01','01:02']);
+ assert.deepEqual(await labels(),['2025年10月19日 16:59','10月18日 16:59','昨天 23:59','00:01','00:10']);
  assert.ok(await evaluate("Array.from(document.querySelectorAll('#chat .assistant-time-marker time')).every(t=>Math.abs(t.getBoundingClientRect().x+t.getBoundingClientRect().width/2-innerWidth/2)<1)"));
  await evaluate("transcript=new Map([timed('earlier','2025-10-19T16:55:00'),...transcript]);renderTranscript()");
- assert.deepEqual(await labels(),['2025年10月19日 16:55','10月18日 16:59','星期二 23:59','00:01','01:02']);
+ assert.deepEqual(await labels(),['2025年10月19日 16:55','10月18日 16:59','昨天 23:59','00:01','00:10']);
  await evaluate("Date.now=()=>new Date(2026,9,22,8).getTime();document.dispatchEvent(new Event('visibilitychange'))");
  await settle();
- assert.equal((await labels()).at(-1),'星期三 01:02');
+ assert.equal((await labels()).at(-1),'昨天 00:10');
  await evaluate('Date.now=realNow;currentSessionMeta={};renderTranscript()');
  assert.deepEqual(await labels(),[]);
  await checkMobileAssistant({call,evaluate,html,directory,scratch,settle});

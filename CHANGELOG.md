@@ -5,8 +5,8 @@
 - Start or continue chatting from the mobile Assistant home screen. Task,
   report, reminder and profile pages no longer repeat the chat button.
 
-- Show the same time markers in mobile and desktop assistant chats after
-  long pauses and at the start of a new day.
+- Group personal assistant messages by five-minute gaps or local day changes.
+  Hover on desktop or hold a message on mobile to see its exact time.
 
 - Keep mobile messages and the input bar steady while the keyboard opens.
   Restore its position when returning from the background. Assistant chats

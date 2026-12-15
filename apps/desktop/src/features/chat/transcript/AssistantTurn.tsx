@@ -1,3 +1,4 @@
+import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
@@ -330,7 +331,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const assistant = useContext(AssistantPresentationContext);
   const paneSessionId = useContext(ToolDetailSessionContext);
   const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
@@ -374,14 +375,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
     !isActive && !hasError && Boolean(content) && Boolean(actionMessage);
-  const metaActions = !isActive && actionMessage ? (
+  const metaActions = !assistant && !isActive && actionMessage ? (
     <div className="message-meta-actions">
       <ChatTimestamp
         value={actionMessage?.createdAt}
         kind="assistant"
         className="message-action-timestamp"
       />
-      {!assistant && complete ? (
+      {complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
@@ -650,13 +651,12 @@ export const AssistantTurn = memo(function AssistantTurn({
             ) : part.message.role === "user" ? (
               <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
             ) : (
-              <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
+              <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble" title={formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full}>
                 <StreamingAssistantMessage message={part.message} isActive={isActive} />
               </div></Fragment>
             ))}
             {isActive && !entry.parts.some(part => part.kind === "message" && part.message.role === "assistant" && part.message.status === "streaming" && part.message.content?.trim()) ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
           </div>
-            {metaActions}
           </>
         ) : groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current) ? (
           <>

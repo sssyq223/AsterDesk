@@ -85,3 +85,7 @@
  overflow-wrap: anywhere;
 }
 #chat .personal-assistant-chat .history-retry { align-self: center; }
+
+#chat .assistant-message-time { border: 0; border-radius: 18px; background: var(--surface); color: var(--text); padding: 20px; text-align: center; }
+#chat .assistant-message-time::backdrop { background: #0005; }
+#chat .assistant-message-time button { width: 100%; min-height: 44px; border-radius: 14px; background: var(--surface-raised); margin-top: 14px; }

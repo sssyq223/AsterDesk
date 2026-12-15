@@ -682,11 +682,15 @@ input card over the generic busy indicator, without a running timer. Other
 sessions retain their agent transcript.
 
 Mobile assistant chats share the desktop time markers. Center a label above
-the first valid visible timestamp, after a gap strictly over 30 minutes or
+the first valid visible timestamp, after a gap of at least five minutes or
 on a local day change. Hidden rows never consume a break. Recompute after
-loading history. Show hours and minutes today, add the weekday within the
+loading history. Show hours and minutes today, label yesterday explicitly,
+then add the weekday within the
 current Monday-based week, otherwise add month and day, including the year
 for other years. Refresh the viewing day on focus and visibility changes.
+
+A long press on a mobile assistant message opens its full local date and
+time, including seconds. Scrolling cancels the gesture.
 
 The mobile Assistant tab shares the desktop primary conversation. Its home
 screen has one action to start or continue that conversation. Subpages use
