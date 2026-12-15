@@ -448,6 +448,11 @@ manual reading position when the keyboard opens or closes. Both assistant
 and regular conversations scroll within their own visible bounds. Following
 replies, positioning submitted prompts and restoring older history must not
 scroll the page. Clip messages above the opaque, shadow-free composer.
+Recheck the visible viewport after foregrounding, page restoration and
+prompt focus changes even when no viewport event fires. With the keyboard
+open, keep a small gap above the visible viewport edge. In assistant chats,
+place the draft above the attachment, model and submit controls. The model
+shortcut opens the existing session options. Regular chats stay compact.
 
 ### 5.5 Approval and input request
 

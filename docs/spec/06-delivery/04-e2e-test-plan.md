@@ -23,7 +23,11 @@ stay at zero scroll, the header and composer must remain in place relative
 to the visible viewport and the last line must stay above the composer.
 Scroll back manually. Check that text is clipped above the opaque input bar
 and that focusing the input adds no shadow. On a phone, repeat with the
-system keyboard in a regular and assistant chat.
+system keyboard in a regular and assistant chat. With the prompt focused,
+background and restore the assistant. Simulate the visual viewport growing
+from 402 to 456 px without a resize event, then a page restore with a
+changed offset. Check a 5 px gap above the visible bottom edge, retained
+focus and a two-row composer with a working session model shortcut.
 
 Run the mobile collaboration and event recovery tests for deferred usage,
 stale selections, recent previews, reconnects, approval and input cards.

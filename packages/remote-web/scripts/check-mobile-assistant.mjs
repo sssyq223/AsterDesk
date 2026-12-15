@@ -17,6 +17,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     rpc=async (socket,method,input={})=>{
       if(method==='session/get'&&typeof input.sessionId!=='string')throw Error('Invalid session');
       calls.push({method,...input});
+      if(method==='session/list')return {sessions:[primary]};
+      if(method==='model/list')return {models:[{providerId:'demo',modelId:'demo',label:'Demo',thinkingLevels:['low','high']}]};
       if(method==='assistant/snapshot')return structuredClone(snapshot);
       if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(profile);
       if(method==='assistant/command'){
@@ -95,6 +97,28 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
   assert.equal(await evaluate("calls.find(c=>c.method==='session/get').sessionId"),'a');
   await screenshot('assistant-chat');
+  // Returning to a focused chat can change keyboard bounds without a resize.
+  await act(`$('#prompt').focus({preventScroll:true});
+    Object.defineProperties(visualViewport,{height:{configurable:true,value:402},offsetTop:{configurable:true,value:0}});
+    visualViewport.dispatchEvent(new Event('resize'))`);
+  await settle();
+  await act(`Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;
+    Object.defineProperty(visualViewport,'height',{configurable:true,value:456});
+    document.dispatchEvent(new Event('visibilitychange'))`);
+  await settle();
+  const keyboardGap=()=>evaluate("visualViewport.height+visualViewport.offsetTop-$('.composer-shell').getBoundingClientRect().bottom");
+  const gap=await keyboardGap();
+  assert.ok(gap>=0&&gap<=6,'Restored gap: '+gap);
+  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().bottom<=$('#send').getBoundingClientRect().top"));
+  assert.ok(await evaluate("document.activeElement===$('#prompt')"));
+  await act(`Object.defineProperties(visualViewport,{height:{configurable:true,value:413},offsetTop:{configurable:true,value:17}});
+    window.dispatchEvent(new Event('pageshow'))`);
+  assert.ok(Math.abs(await keyboardGap()-5)<=1);
+  assert.equal(await evaluate("$('#assistantModel span').textContent"),'Demo');
+  await act("$('#assistantModel').click()");
+  assert.ok(await evaluate("chatSheetOpen()&&!!$('#chatSheet #modelThinkingTrigger')"));
+  await act("$('#chatSheetCancel').click()");
   // A focused prompt and a long reply must never compete for the page scroll position.
   await act("$('#prompt').focus({preventScroll:true});$('#prompt').value='查看进展';$('#prompt').dispatchEvent(new Event('input'));$('#send').click()");
   assert.ok(await evaluate("calls.some(c=>c.method==='turn/start'&&c.input.text==='查看进展')"));
@@ -122,6 +146,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("$('.conversation').getBoundingClientRect().bottom<=$('#composer').getBoundingClientRect().top+1"));
   assert.ok(await evaluate("getComputedStyle($('#composer')).backgroundColor===getComputedStyle(document.body).backgroundColor && getComputedStyle($('.composer-shell')).boxShadow==='none'"));
   await screenshot('assistant-keyboard');
+  await act("document.documentElement.dataset.theme='light'");
+  await screenshot('assistant-keyboard-light');
   await act("$('#prompt').blur();delete visualViewport.height;delete visualViewport.offsetTop;visualViewport.dispatchEvent(new Event('resize'))");
   await act("$('#assistantTasks').click()");await press('汇报');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);

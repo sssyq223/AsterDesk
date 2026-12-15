@@ -312,9 +312,9 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #openSessions:active{background:var(--surface-raised)}
 #openSessions svg{width:20px;height:20px}
 
-/* ---------- 输入条：单行胶囊（＋ / 输入 / 圆形发送） ---------- */
+/* Regular chats use a compact composer. Assistant chats put actions below the draft. */
 .composer{bottom:var(--composer-occlusion,0px);
-  padding:6px var(--mobile-gutter,12px) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-occlusion,0px) - var(--conversation-pan,0px)));border-top:0;
+  padding:4px var(--mobile-gutter,12px) max(5px,calc(8px + env(safe-area-inset-bottom) - var(--composer-occlusion,0px) - var(--conversation-pan,0px)));border-top:0;
   background:var(--page)}
 .composer-shell{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid var(--line);
   border-radius:999px;background:var(--surface);box-shadow:none;overflow:visible}
@@ -342,8 +342,22 @@ body[data-view="chat"] main{padding:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
 #enhance,#closeMobileSettings{display:none}
-/* 审批 / 模型 / 上下文搬进 ··· 弹层后，这里只剩 ＋ 与发送 */
 .composer-toolbar{min-width:0}
+.composer.assistant-input .composer-shell{display:grid;grid-template-columns:minmax(0,1fr) auto;
+  gap:6px;padding:8px;border-radius:24px}
+.assistant-input .composer-row{order:0;grid-column:1/-1;padding-inline:6px}
+.assistant-input .toolbar-left{gap:7px}
+.assistant-input .composer-shell:focus-within{border-color:var(--line)}
+.assistant-input #attach,.assistant-input #assistantModel{height:32px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
+.assistant-input #attach{width:32px}
+.assistant-input #attach svg{width:20px;height:20px}
+#assistantModel{display:none}
+.assistant-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;
+  padding:0 10px;font-size:13px;font-weight:600}
+#assistantModel span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#assistantModel small{font-size:12px;font-weight:400;color:var(--muted)}
+#assistantModel::after{content:'';width:5px;height:5px;flex:none;border:solid var(--muted);
+  border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
 /* 菜单和面板一律向上开：弹层贴在屏幕底部，向下开会出屏。 */
 #chatSheet #contextPanel{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:6;
   width:min(280px,72vw);margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
@@ -506,7 +520,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
     <button id="drawerScrim" class="drawer-scrim" aria-label="关闭会话列表"></button>
     <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></section>
   </section>
-  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
+  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><button type="button" id="assistantModel" aria-haspopup="dialog" aria-controls="chatSheet"><span>模型</span><small></small></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
   <div id="selectionToolbar" class="selection-toolbar" role="toolbar" aria-label="选中文字操作" hidden><button id="copySelection" type="button">复制</button><button id="sideAskSelection" type="button">Side Ask</button></div>
   <div id="sideAskOverlay" class="sideask-overlay" hidden><button id="sideAskBackdrop" class="sideask-backdrop" type="button" aria-label="关闭 Side Ask"></button><section class="sideask-sheet" role="dialog" aria-modal="true" aria-labelledby="sideAskTitle"><div class="sideask-head"><div><h2 id="sideAskTitle">Side Ask</h2><p id="sideAskSubtitle">在原会话旁单独询问</p></div><button id="closeSideAsk" class="icon-button" type="button" aria-label="关闭 Side Ask">×</button></div><div id="sideAskHistory" class="sideask-history" hidden></div><div id="sideAskCompose" class="sideask-compose"><blockquote id="sideAskSelectionPreview" class="sideask-selection-preview"></blockquote><label for="sideAskQuestion">你想追问什么？</label><textarea id="sideAskQuestion" rows="3" maxlength="2000" placeholder="针对这条回复提问"></textarea><div class="sideask-actions"><button id="cancelSideAsk" class="secondary" type="button">取消</button><button id="submitSideAsk" type="button">发送</button></div></div></section></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -611,7 +625,7 @@ function syncComposerInset(){
  requestAnimationFrame(()=>{
   composerInsetPending=false;
   const composer=$('#composer');
-  if(!composer||composer.hidden)return;
+  if(document.hidden||!composer||composer.hidden)return;
   const layout=document.documentElement,style=layout.style,viewport=window.visualViewport;
   // Move both edges together on focus pan so the scrollport keeps its height.
   const inset=viewport&&viewport.scale===1&&viewport.height>0
@@ -629,6 +643,15 @@ function syncComposerInset(){
  });
 }
 let composerInsetPending=false;
+// Restoring a page or its focused field can change keyboard geometry without
+// a viewport event. Recheck after the keyboard transition, even when offline.
+let composerSettleTimer;
+function restoreComposerInset(){
+ clearTimeout(composerSettleTimer);
+ if(document.hidden||$('#composer').hidden)return;
+ syncComposerInset();
+ composerSettleTimer=setTimeout(syncComposerInset,350);
+}
 function statusLabel(value){return value==='running'?'运行中':value==='waiting_approval'?'等待审批':value==='waiting_input'?'等待输入':value==='queued'?'排队中':value==='error'?'出错':value==='idle'?'就绪':value||'就绪'}
 function safeJson(value){if(value===undefined||value===null)return '';if(typeof value==='string')return value;try{return JSON.stringify(value,null,2)}catch{return String(value)}}
 function messageText(value){if(typeof value==='string')return value;if(Array.isArray(value))return value.map(messageText).filter(Boolean).join('\\n');if(!value||typeof value!=='object')return '';if(typeof value.text==='string')return value.text;if(typeof value.content==='string')return value.content;if(value.content!==undefined)return messageText(value.content);if(value.message!==undefined)return messageText(value.message);return ''}
@@ -1019,6 +1042,8 @@ function renderControlMenus(chosen,levels,permissionMode,disabled){
   const config=currentSessionMeta||newConversationConfig;const selectedThinking=levels.includes(config.thinkingLevel)?config.thinkingLevel:levels[0];
   $('#modelLabel').textContent=chosen?formatModelDisplayName(chosen.label||chosen.modelId):'无可用模型';
   $('#thinkingLabel').textContent=THINKING_LABELS[selectedThinking]||selectedThinking;
+  $('#assistantModel span').textContent=chosen?$('#modelLabel').textContent:'模型';
+  $('#assistantModel small').textContent=chosen&&levels.length>1?$('#thinkingLabel').textContent:'';
   renderModelMenu(chosen,levels);
   $('#permissionTrigger').disabled=disabled;$('#modelThinkingTrigger').disabled=disabled||!models.length;if(disabled)closeControlMenus();
 }
@@ -1862,6 +1887,12 @@ document.addEventListener('click',event=>{if(openSwipeRow&&!event.target.closest
 $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,126)+'px';saveDraft(currentSession,event.target.value);renderSubmitControl();syncComposerInset()});
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset).observe($('#composer'));new ResizeObserver(()=>scrollIfPinned(followTranscriptBottom)).observe($('#chat'))}
+document.addEventListener('visibilitychange',restoreComposerInset);
+window.addEventListener('pageshow',restoreComposerInset);
+window.addEventListener('pagehide',()=>clearTimeout(composerSettleTimer));
+window.addEventListener('focus',restoreComposerInset);
+$('#prompt').addEventListener('focus',restoreComposerInset);
+$('#prompt').addEventListener('blur',restoreComposerInset);
 window.addEventListener('resize',syncComposerInset);
 window.visualViewport?.addEventListener('resize',syncComposerInset);
 window.visualViewport?.addEventListener('scroll',syncComposerInset);
@@ -1967,6 +1998,7 @@ function bindListSwipe(){
       event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
 /* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
 function syncHeaderState(){
+  $('#composer').classList.toggle('assistant-input',currentSessionMeta?.personalAssistant===true);
   const tasksButton=$('#assistantTasks');if(tasksButton)tasksButton.hidden=!currentSessionMeta?.personalAssistant;
   const node=$('#headerState'),text=$('#headerStateText');
   if(!node||!text)return;
@@ -2133,6 +2165,7 @@ function syncThemeSwitch(){
   const label=node.lastElementChild;if(label)label.textContent=dark?'深色':'浅色'}
 function bindMobileChrome(){
   const more=$('#chatMore');if(more)more.onclick=toggleChatSheet;
+  $('#assistantModel').onclick=()=>{$('#prompt').blur();openChatSheet()};
   const scrim=$('#chatSheetScrim');if(scrim)scrim.onclick=closeChatSheet;
   const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
   const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();

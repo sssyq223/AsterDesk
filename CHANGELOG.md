@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Keep mobile messages and the input bar steady while the keyboard opens.
-  Chat text now stops above the input bar, which no longer casts a shadow.
+  Restore its position when returning from the background. Assistant chats
+  place actions below the draft. Chat text stops above the input bar.
 
 - Open the personal assistant from the new mobile Assistant tab. Paired
   owners can manage tasks, read reports, schedule one-time reminders and
