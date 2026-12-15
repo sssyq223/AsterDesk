@@ -16223,6 +16223,13 @@ and owner records independently of scripted replies.
    and check focus restoration. Check narrow layouts, session switching
    and a single shared snapshot subscription in the chat and panel.
 
+   Restart between freezing and delivering a scheduled report. Verify one
+   snapshot with the original observation time. Repeat with the model bridge
+   offline. Test a projectless coordinator against an authorized workspace
+   and reject a substituted project, foreign source and an old attempt on
+   the same grant. Recover the same receipt read-only after revocation.
+   Run the real Host journey with `assistant-controller-host-check.mjs`.
+
 9. **From personal history to design.** Have the assistant confuse the two
    dates in case 1. Correct the dates, explicitly link the error to a discussion
    of compaction, then say “I might use this in my project's assistant.” Ask

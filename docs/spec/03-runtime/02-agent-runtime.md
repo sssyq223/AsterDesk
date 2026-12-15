@@ -1942,6 +1942,30 @@ internally. Ordinary workers retain its original contract.
   A timeline request reads the available dated events for the selected task
   and reports gaps without reconstructing missing steps from the recap.
 
+#### Observe managed work and deliver reports
+
+Use one serialized scheduler pass to observe owned receipts and publish
+one panel refresh per changed batch. Preserve each separately requested
+delivery and its idempotency key. Ignore identical blockers on the same
+receipt. A due report freezes the last observed state once and retries
+with the same snapshot. Without a model bridge the scheduler can save
+due reports from the ledger but cannot dispatch, resume or retry work.
+Keep active tasks ahead of closed history in the 100-row panel.
+
+A desktop grant for an authenticated projectless assistant must use an
+explicit registered project or verified Git worktree. The source project
+remains required without that override. Verify the plugin, source, target,
+current attempt and exact message. Bind live permission waits to its turn.
+A completed receipt carrying a recorded pause remains a user decision.
+
+The Host-only `session.collaboration.taskGrant.ownsReceipt` accepts an
+optional `idempotencyKey` to restrict an existing grant and message check
+to one delivery. `session.collaboration.taskGrant.lookupDelivery` matches
+the grant, plugin, source and delivery key and returns only the receipt
+IDs or null for an absent delivery. Missing linked evidence fails closed.
+Reconciliation after revocation cannot create or execute a delivery.
+Neither operation adds a model tool or a plugin permission.
+
 #### Interpret dates and changes
 
 On assistant requests the runtime prefixes each genuine user turn with

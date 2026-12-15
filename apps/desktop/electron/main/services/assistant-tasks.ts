@@ -11,6 +11,7 @@ export type Candidate = { sessionId: string; projectPath: string; summary: strin
 export type TaskReceipt = { sessionId: string; messageId: string };
 export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
+type TickError = { taskId: string; error: string };
 export type AssistantTask = AssistantTaskView;
 export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[] };
 // A v1 scheduler would start review without consent. Restore v1 once safe.
@@ -21,6 +22,8 @@ export interface TaskStore { load(): Promise<TaskLedger>; save(ledger: TaskLedge
 export interface TaskPorts {
   now(): number;
   getLocale?(): string;
+  // Notify once per scheduler pass, including a partially committed pass.
+  tickChanged?(): void;
   candidates(task: AssistantTask): Promise<Candidate[]>;
   // Adapter MUST persist this idempotencyKey and return the same receipt on replay.
   dispatch(task: AssistantTask, idempotencyKey: string): Promise<TaskReceipt>;
@@ -260,7 +263,6 @@ export class AssistantTasks {
       if (task.state === "needs_confirmation") await this.update(task.id, row => this.transition(row, row.phase === "work" ? "running" : "reviewing", "工作会话已恢复"));
       return;
     }
-    if (outcome.status === "waiting_user") { if (task.state !== "needs_confirmation") await this.update(task.id, row => this.transition(row, "needs_confirmation", "工作会话等待用户确认；不自动批准")); return; }
     if (outcome.status === "completed") {
       await this.update(task.id, row => {
         row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
@@ -286,45 +288,72 @@ export class AssistantTasks {
         this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
       }); return;
     }
-    await this.update(task.id, row => this.transition(row, "needs_confirmation", (outcome.summary || `执行${outcome.status}，需要用户处理`).slice(0, 2000)));
+    const reason = (outcome.summary || (outcome.status === "waiting_user"
+      ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
+    // A repeated observation of the current receipt must not append another event.
+    if (task.state === "needs_confirmation" && task.reason === reason) return;
+    await this.update(task.id, row => this.transition(row, "needs_confirmation", reason));
   }
-  async tick(): Promise<{ errors: { taskId: string; error: string }[] }> {
+  private async advance(task: AssistantTask, errors: TickError[]) {
+    const { id } = task;
+    try {
+      await this.run(task);
+      if (task.transportFailures) await this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; row.lastError = undefined; });
+    } catch (error) {
+      errors.push({ taskId: id, error: String(error) });
+      await this.update(id, row => {
+        if (row.state === "dispatching" && !row.receipt && String(error).includes("SESSION_BUSY:")) {
+          row.transportFailures = 0; row.transportRetryAt = undefined; row.resumeState = undefined;
+          row.lastError = String(error).slice(0, 2000); row.selectedSessionId = undefined; row.candidates = [];
+          this.transition(row, "needs_confirmation", "原选会话在派工前变忙，未派工；可选择新建会话继续");
+          return;
+        }
+        row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
+        if (row.transportFailures >= 3) { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
+        else row.transportRetryAt = this.ports.now() + 60_000 * 2 ** (row.transportFailures - 1);
+      });
+    }
+  }
+  private async reportDue(task: AssistantTask, errors: TickError[]) {
+    const { id } = task;
+    if (task.reportAt === undefined || task.reported || task.reportAt > this.ports.now() || (task.reportRetryAt ?? 0) > this.ports.now()) return;
+    try {
+      if (!task.preparedReport) task = await this.update(id, row => {
+        row.preparedReport = {
+          taskId: row.id, sourceSessionId: row.sourceSessionId, title: row.title, state: row.state,
+          summary: row.phase === "review" ? row.reviewSummary : row.summary,
+          reason: row.reason, observedAt: this.ports.now(),
+        };
+      });
+      await this.ports.report(copy(task.preparedReport!), `${id}:scheduled-report`);
+      await this.update(id, row => { row.reported = true; row.reportError = undefined; row.reportRetryAt = undefined; });
+    } catch (error) {
+      errors.push({ taskId: id, error: String(error) });
+      await this.update(id, row => {
+        row.reportFailures = (row.reportFailures || 0) + 1; row.reportError = String(error).slice(0, 2000);
+        row.reportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.reportFailures - 1, 5));
+      });
+    }
+  }
+  async tick(mode: "run" | "reports" = "run") {
     return this.serial(async () => {
-      await this.load(); const errors: { taskId: string; error: string }[] = [];
-      for (const id of this.ledger.tasks.map(task => task.id)) {
-        let task = copy(this.ledger.tasks.find(row => row.id === id)!);
-        // Reports are independent of model availability and task success.
-        if (task.reportAt !== undefined && task.reportAt <= this.ports.now() && !task.reported && (task.reportRetryAt ?? 0) <= this.ports.now()) {
-          try {
-            if (!task.preparedReport) task = await this.update(id, row => { row.preparedReport = { taskId: row.id, sourceSessionId: row.sourceSessionId, title: row.title, state: row.state, summary: row.summary, reason: row.reason, observedAt: this.ports.now() }; });
-            await this.ports.report(copy(task.preparedReport!), `${id}:scheduled-report`);
-            task = await this.update(id, row => { row.reported = true; row.reportError = undefined; row.reportRetryAt = undefined; });
-          }
-          catch (error) {
-            errors.push({ taskId: id, error: String(error) });
-            task = await this.update(id, row => { row.reportFailures = (row.reportFailures || 0) + 1; row.reportError = String(error).slice(0, 2000); row.reportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.reportFailures - 1, 5)); });
-          }
+      await this.load();
+      const errors: TickError[] = [], before = this.ledger;
+      try {
+        // Updates replace the ledger without changing order. Observe existing
+        // workers before freezing new evidence, never dispatch just to report.
+        for (const [index, task] of before.tasks.entries()) {
+          const runnable = mode === "run" && !["completed", "cancelled", "paused"].includes(task.state) &&
+            !(task.state === "needs_confirmation" && task.resumeState !== undefined) && (task.transportRetryAt ?? 0) <= this.ports.now();
+          const observeFirst = runnable && task.receipt && !task.preparedReport && task.state !== "cancelling";
+          if (observeFirst) await this.advance(task, errors);
+          await this.reportDue(this.ledger.tasks[index], errors);
+          if (runnable && !observeFirst) await this.advance(this.ledger.tasks[index], errors);
         }
-        if (["completed", "cancelled", "paused"].includes(task.state) || (task.state === "needs_confirmation" && task.resumeState !== undefined) || (task.transportRetryAt ?? 0) > this.ports.now()) continue;
-        try {
-          await this.run(task);
-          if (task.transportFailures) await this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; row.lastError = undefined; });
-        } catch (error) {
-          errors.push({ taskId: id, error: String(error) });
-          await this.update(id, row => {
-            if (row.state === "dispatching" && !row.receipt && String(error).includes("SESSION_BUSY:")) {
-              row.transportFailures = 0; row.transportRetryAt = undefined; row.resumeState = undefined;
-              row.lastError = String(error).slice(0, 2000); row.selectedSessionId = undefined; row.candidates = [];
-              this.transition(row, "needs_confirmation", "原选会话在派工前变忙，未派工；可选择新建会话继续");
-              return;
-            }
-            row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
-            if (row.transportFailures >= 3) { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
-            else row.transportRetryAt = this.ports.now() + 60_000 * 2 ** (row.transportFailures - 1);
-          });
-        }
+        return { errors };
+      } finally {
+        if (before !== this.ledger) this.ports.tickChanged?.();
       }
-      return { errors };
     });
   }
 }

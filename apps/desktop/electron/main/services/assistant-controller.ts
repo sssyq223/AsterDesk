@@ -8,8 +8,7 @@ import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promise
 import { dirname, isAbsolute, join } from "node:path";
 import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt, type Candidate } from "./assistant-tasks";
 import { readGitProjectWorktrees } from "../git-project";
-import type { AssistantTaskGrant } from "./session-collaboration";
-import type { SessionCollaborationMessage } from "@asterdesk/shared";
+import { DESKTOP_ASSISTANT, type AssistantTaskGrant } from "./session-collaboration";
 
 type RestartReceipt = { sessionId: string; retiredSessionIds: string[] };
 type RestartIntent = { version: 1; requestId: string; confirmed: true; backupHash: string; receipt?: RestartReceipt; completed?: true; rejected?: true };
@@ -27,7 +26,7 @@ function registrationVersion(rows: Registration[]): State["version"] {
 export type AssistantControllerDependencies = {
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage) => void;
-  readReportStatus?: (sessionId: string) => Promise<SessionCollaborationSummary>;
+  readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant>;
@@ -155,6 +154,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     if (!path || !(await sessionCandidates(path,input.sourceSessionId,undefined,input.sessionId)).some(c => c.reusable)) throw Error("所选会话已不可复用（忙碌、归档、目录不符或状态未知）；请在确认卡改选，未派工");
   }
   const reminderHost = () => { const value = deps.host(); if (!value) throw Error("Local Host unavailable"); return value; };
+  // The controller serializes ticks and UI mutations. Only panel invalidations
+  // share a batch. Every requested delivery still has its own durable identity.
+  let batch: { changed: boolean; drain?: Promise<void> } | undefined;
+  function panelChanged() {
+    if (batch) batch.changed = true;
+    else deps.changed();
+  }
   async function assertReminderOwner(sessionId: string) {
     if (!sessionId || sessionId !== state.primarySessionId) throw Error("Only the current personal assistant can manage reminders");
     const client = reminderHost();
@@ -164,7 +170,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     if (result?.session?.id !== sessionId) throw Error("Reminder owner session no longer exists");
   }
   const reminders = new AssistantReminders({
-    path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: deps.changed, log: deps.log,
+    path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: panelChanged, log: deps.log,
     prepareReport: async row => {
       await assertReminderOwner(row.sourceSessionId);
       if (!row.reportTarget) throw Error("Report target required");
@@ -213,7 +219,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     return { ...result, reminder: reminder && registration(reminder), reminders: (await reminders.list(sessionId)).map(registration) };
   };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
-    now, getLocale: deps.getLocale,
+    now, getLocale: deps.getLocale, tickChanged: panelChanged,
     candidates: task => sessionCandidates(task.projectPath, task.sourceSessionId, task.workSessionId, task.phase === "work" ? task.initialSessionId ?? undefined : undefined),
     dispatch: async (task, key) => {
       const r = registration(task.id); if (r.cancelled) throw Error("任务已撤销");
@@ -226,15 +232,29 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n当前阶段职责：只完成本次执行/初查并返回证据和未完成事项。总目标中的独立评审、继续派工和最终汇报由持久任务协调器负责，你返回后会自动安排。不要创建评审会话，不要通过跨会话消息要求源助理再次生成评审提案或请求重复确认；不必为后续评审等待或自行派工。遇到重大架构变更或缺少授权时明确返回阻碍，不擅自扩大范围。`;
       return deps.collaboration.dispatchTaskGrant(r.grant!.id, { content, idempotencyKey: key, sessionId: task.selectedSessionId, title: `${task.phase === "review" ? "评审" : "执行"} · ${task.title}`.slice(0, 80) });
     },
-    outcome: async (_task, receipt) => {
-      await deps.collaboration.drain();
-      const { message } = await host().call<{ message: SessionCollaborationMessage }>("session.collaboration.result", { sessionId: receipt.sessionId, messageId: receipt.messageId });
-      if (!message || message.id !== receipt.messageId) throw Error("任务回执不匹配");
+    outcome: async (task, receipt) => {
+      if (!batch) throw Error("Task observation outside scheduler tick");
+      await (batch.drain ??= deps.collaboration.drain());
+      const message = await readOwnedReportReceipt(host(), task.sourceSessionId, receipt);
+      const grant = registration(task.id).grant!;
+      if (message.pluginId !== DESKTOP_ASSISTANT || grant.pluginId !== DESKTOP_ASSISTANT ||
+          grant.taskId !== task.id || grant.sourceSessionId !== task.sourceSessionId ||
+          (await host().call<{ owned: boolean }>("session.collaboration.taskGrant.ownsReceipt", {
+            grantId: grant.id, messageId: message.id, idempotencyKey: task.dispatchKey,
+          })).owned !== true) {
+        throw Error("任务回执不匹配");
+      }
       const status = message.status;
       if (status === "queued") return { status: "pending" };
       if (status === "running") {
-        const live = await host().call<{ status: string }>("session.collaboration.status", { sessionId: receipt.sessionId });
-        return { status: live.status === "waiting_permission" ? "waiting_user" : "running" };
+        const live = message.turnId && deps.readReportStatus ? await deps.readReportStatus(receipt.sessionId, message.id) : undefined;
+        const waiting = live?.status === "waiting_permission" && live.sessionId === receipt.sessionId &&
+          live.result?.messageId === message.id && live.result.turnId === message.turnId && live.result.status === "running";
+        return { status: waiting ? "waiting_user" : "running" };
+      }
+      if (status === "completed" && message.taskOutcome?.state === "paused") {
+        const label = catalogs[resolveLocale(deps.getLocale?.())].sessionCollaboration.statusPaused;
+        return { status: "waiting_user", summary: [label, message.taskOutcome.note].filter(Boolean).join(" · ") };
       }
       if (status === "completed") return { status, summary: message.result || "工作会话未提供结果摘要，请核验会话" };
       if (status === "cancelled") return { status, summary: message.error };
@@ -243,7 +263,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     },
     report: async (report, key) => {
       if (state.reports.some(r => r.key === key)) return;
-      const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); deps.changed();
+      const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
     },
     cancel: async (task, receipt) => { await deps.collaboration.cancelDesktopTask(registration(task.id).grant!.id, receipt); },
   });
@@ -276,7 +296,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined });
   }
   async function snapshot() {
-    await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
+    await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
     // Identity is Host-owned, independent of task/restart recovery and its scheduling queue.
@@ -440,19 +460,33 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     tick: () => serial(async () => {
       if (stopped || !deps.host()) return;
       await load();
-      await reminders.tick();
-      if (!deps.available()) return;
-      const before = JSON.stringify(await snapshot());
-      for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
-        try { if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记"); await activate(r); }
-        catch (error) { await updateRegistration(r.input.requestId,{error:String(error).slice(0,2000),retryAt:now()+60000}); }
+      const current = { changed: false };
+      batch = current;
+      try {
+        await reminders.tick();
+        const available = deps.available();
+        if (available) {
+          for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
+            try {
+              if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记");
+              await activate(r); panelChanged();
+            } catch (error) {
+              const reason = String(error).slice(0, 2000);
+              await updateRegistration(r.input.requestId, { error: reason, retryAt: now() + 60000 });
+              if (r.error !== reason) panelChanged();
+            }
+          }
+          for (const r of state.registrations.filter(r => r.cancelled && r.grant && !r.revoked)) {
+            try { await deps.collaboration.cancelDesktopTask(r.grant!.id); await updateRegistration(r.input.requestId,{revoked:true}); }
+            catch(error) { deps.log(error); }
+          }
+        }
+        const result = await core.tick(available ? "run" : "reports");
+        for (const error of result.errors) deps.log(error);
+      } finally {
+        batch = undefined;
+        if (current.changed) deps.changed();
       }
-      for (const r of state.registrations.filter(r => r.cancelled && r.grant && !r.revoked)) {
-        try { await deps.collaboration.cancelDesktopTask(r.grant!.id); await updateRegistration(r.input.requestId,{revoked:true}); }
-        catch(error) { deps.log(error); }
-      }
-      const result = await core.tick(); for (const error of result.errors) deps.log(error);
-      if (JSON.stringify(await snapshot()) !== before) deps.changed();
     }),
     start() { if (timer || stopped) return; const next = () => { timer=setTimeout(()=>{timer=undefined;void api.tick().catch(deps.log).finally(()=>{if(!stopped)next()})},3000); timer.unref?.(); }; next(); },
     async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await tail; },

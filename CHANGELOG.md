@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The personal assistant can dispatch confirmed work to a registered project
+  without a workspace of its own. Scheduled reports retain the original
+  observation on retry, and old receipts cannot clear a later blocker.
+
 - A live task card highlights pending decisions and opens the matching task
   in Tasks and reports. Status changes leave the chat scroll position intact.
 

@@ -145,3 +145,43 @@ test('failed work and missing receipts cannot bypass user acceptance checks', as
  const saved=await s.store.load();delete saved.tasks[0].receipt;
  await s.store.save(saved);s.reset();await assert.rejects(complete(),/evidence/);
 });
+
+test('repeated blockers survive restart without event churn and a changed decision still arrives',async()=>{
+ const s=setup();await running(s);
+ for(const status of ['failed','cancelled','interrupted','waiting_user']) {
+  const note=status+' evidence';
+  s.ports.outcome=async()=>({status,summary:note});
+  await s.api.tick();const blocked=await s.task();
+  assert.equal(blocked.state,'needs_confirmation');assert.equal(blocked.reason,note);
+  s.reset();s.advance(3000);await s.api.tick();assert.deepEqual(await s.task(),blocked);
+ }
+ s.ports.outcome=async()=>({status:'completed',summary:'resolved'});
+ await s.api.tick();assert.equal((await s.task()).workSummary,'resolved');
+});
+
+test('a due review snapshot uses new findings and never labels work evidence as the review result',async()=>{
+ const s=setup(), reports=[];await running(s,{independentReview:true,reportAt:2000});
+ s.ports.report=async report=>{reports.push(report);if(reports.length===1)throw Error('lost acknowledgment')};
+ s.ports.outcome=async()=>({status:'completed',summary:'old success'});
+ await s.api.tick();await s.api.tick();await s.api.tick();
+ s.ports.outcome=async()=>({status:'failed',summary:'review blocked'});
+ s.advance(1000);await s.api.tick();
+ assert.equal(reports[0].state,'needs_confirmation');assert.equal(reports[0].reason,'review blocked');
+ assert.equal(reports[0].summary,undefined);assert.equal((await s.task()).workSummary,'old success');
+ s.reset();s.advance(60000);s.ports.outcome=async()=>({status:'completed',summary:'revised finding'});
+ await s.api.tick();assert.deepEqual(reports[1],reports[0]);assert.equal((await s.task()).reviewSummary,'revised finding');
+});
+
+test('a later persistence failure cannot hide a committed update for another task',async()=>{
+ const s=setup();let changes=0;
+ await s.create({initialSessionId:null});const other=await s.create({initialSessionId:null});
+ s.ports.tickChanged=()=>{changes++};const save=s.store.save;
+ // Both the transition and its transport-error record fail on a full disk.
+ s.store.save=async ledger=>{
+  const row=ledger.tasks.find(row=>row.id===other.id);
+  if(row.state!=='pending'||row.transportFailures) throw Error('disk full');
+  return save(ledger);
+ };
+ await assert.rejects(s.api.tick(),/disk full/);
+ assert.equal(changes,1);s.reset();assert.equal((await s.task()).state,'dispatching');
+});

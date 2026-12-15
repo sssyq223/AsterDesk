@@ -15,7 +15,7 @@ async function fixture(t) {
  await mkdir(join(dataDir, 'assistant'));
  await writeFile(join(dataDir, 'assistant/controller.json'), JSON.stringify({ version: 1, primarySessionId: 'assistant', sessions: [{ sessionId: 'assistant' }], registrations: [], reports: [] }));
  let now = Date.parse('2026-10-31T00:00:00Z');
- const state = { message: receipt(), live: { status: 'running' }, calls: [], messages: new Map(), deliveries: [], lostReply: false, unavailable: false };
+ const state = { changes:0, message: receipt(), live: { status: 'running' }, calls: [], messages: new Map(), deliveries: [], lostReply: false, unavailable: false };
  const host = { async call(method, input) {
    state.calls.push([method, input]);
    if (method === 'session.assistant.is') return { isAssistant: input.sessionId === 'assistant' };
@@ -25,7 +25,7 @@ async function fixture(t) {
    if (method === 'session.appendMessage') { state.deliveries.push(input.message); state.messages.set(input.message.id, input.message); if (state.lostReply) { state.lostReply = false; throw Error('reply lost'); } return {}; }
    throw Error('Unexpected call: ' + method);
  } };
- const deps = { dataDir, host: () => host, available: () => false, now: () => now, changed() {}, log() {}, collaboration: {} };
+ const deps = { dataDir, host: () => host, available: () => false, now: () => now, changed() { state.changes++; }, log() {}, collaboration: {} };
  let api = createAssistantController(deps);
  return { state, host, get api() { return api; }, advance(ms = 120000) { now += ms; }, reopen() { api = createAssistantController(deps); }, input: { action: 'create', text: '项目进展', dueAt: new Date(now + 60000).toISOString(), reportTarget: target } };
 }
@@ -43,6 +43,14 @@ test('reject wrong source, target, receipt or non-task before persisting', async
    await assert.rejects(f.api.reminder('assistant', 'key', f.input), /当前助理/);
    assert.equal((await f.api.snapshot()).reminders.length, 0);
  }
+});
+
+test('distinct subscriptions for the same receipt each deliver once and share one panel refresh',async t=>{
+ const f=await fixture(t);
+ for(const key of ['first','second','first']) await f.api.reminder('assistant',key,f.input);
+ const before=f.state.changes;f.advance();await f.api.tick();f.reopen();await f.api.tick();
+ assert.equal(f.state.messages.size,2);assert.equal(f.state.deliveries.length,2);
+ assert.equal(f.state.changes,before+1);
 });
 test('target is revalidated at due time and cannot silently redirect', async t => {
  const f = await fixture(t); await f.api.reminder('assistant','key',f.input); f.state.message.sourceSessionId = 'other'; f.advance(); await f.api.tick();
