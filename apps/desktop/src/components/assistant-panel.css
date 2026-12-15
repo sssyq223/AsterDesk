@@ -101,7 +101,7 @@
 .assistant-panel .assistant-environment-note { margin: 12px 0; }
 .assistant-panel .assistant-environment-settings > [role="status"] { margin-bottom: 0; font-size: 12px; }
 .assistant-panel .assistant-form-field { display: grid; min-width: 0; gap: 8px; margin: 0; font-size: 13px; line-height: 1.6; }
-.assistant-panel .assistant-form-field :is(input, textarea, select) {
+.assistant-panel .assistant-form-field :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -172,8 +172,9 @@
 .assistant-reminder-form { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; min-width: 0; }
 .assistant-reminder-inline-edit { padding-top: 12px; border-top: 1px solid var(--ds-border-subtle, #ddd); }
 .assistant-reminder-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
-.assistant-reminder-weekdays { display: flex; flex-wrap: wrap; gap: 10px; }
-.assistant-reminder-weekday { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.assistant-reminder-weekdays { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.assistant-reminder-weekday { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
+.assistant-reminder-weekday input[type="checkbox"] { flex: 0 0 15px; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--ds-text-primary); }
 .assistant-reminder-edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .assistant-reminder-list { display: grid; gap: 8px; margin: 10px 0 12px; }
 .assistant-panel .assistant-reminder-card { margin: 0; padding: 12px 14px; }
