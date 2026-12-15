@@ -46,6 +46,8 @@ test('dispatch-only turns own the time break before later cards and replies',()=
  const after=[...before,second,msg('reply',at(21,13,5),'assistant')];
  assert.deepEqual([...assistantTimeBreaks(before).keys()],['history','tool-1']);
  assert.deepEqual([...assistantTimeBreaks(after).keys()],['history','tool-1']);
+ assert.deepEqual([...assistantTimeBreaks(after,new Set(['tool-1'])).keys()],['history','tool-2']);
+ assert.deepEqual([...assistantTimeBreaks(after,new Set(['tool-1','tool-2'])).keys()],['history','reply']);
  const cards=assistantVisibleParts([{kind:'activity',items:[{message:first},{message:second}]}]);
  assert.deepEqual(cards.map(p=>p.messageId),['tool-1','tool-2']);
  assert.equal(assistantTimeBreaks(after).get(cards[0].messageId),first.createdAt);

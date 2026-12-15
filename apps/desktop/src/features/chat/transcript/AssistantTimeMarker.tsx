@@ -1,23 +1,36 @@
-import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { assistantTimeBreaks, assistantTimeLabel } from "../../../lib/assistant-time-markers";
 import { useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
 import { conversationTimeBreaks, conversationTimeLabel } from "../../../lib/conversation-time-breaks";
 
+export const WorkVisibilityContext = createContext<((id: string, hidden: boolean) => void) | undefined>(undefined);
 const empty = new Map<string, string | null>();
 const TimeContext = createContext({ breaks: empty as ReadonlyMap<string, string | null>, now: 0, conversation: false });
 
 export function AssistantTimeProvider({ messages, children, conversation = false }: { messages: readonly UiMessage[]; children: ReactNode; conversation?: boolean }) {
   const now = useTranscriptDay();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const updateVisibility = useCallback((id: string, hide: boolean) => {
+    setHidden(previous => {
+      if (previous.has(id) === hide) return previous;
+      const next = new Set(previous);
+      if (hide) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const stable = useRef<ReadonlyMap<string, string | null>>(empty);
   const breaks = useMemo(() => {
-    const next = conversation ? conversationTimeBreaks(messages) : assistantTimeBreaks(messages);
+    const next = conversation ? conversationTimeBreaks(messages) : assistantTimeBreaks(messages, hidden);
     if (next.size !== stable.current.size || [...next].some(([id, value]) => stable.current.get(id) !== value)) stable.current = next;
     return stable.current;
-  }, [messages, conversation]);
+  }, [messages, conversation, hidden]);
   const value = useMemo(() => ({ breaks, now, conversation }), [breaks, now, conversation]);
-  return <TimeContext.Provider value={value}>{children}</TimeContext.Provider>;
+  return <WorkVisibilityContext.Provider value={updateVisibility}>
+    <TimeContext.Provider value={value}>{children}</TimeContext.Provider>
+  </WorkVisibilityContext.Provider>;
 }
 
 export function useConversationMessageSpacing(messageId: string): boolean {

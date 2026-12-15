@@ -53,6 +53,7 @@ export function AssistantWorkOverview({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(12);
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary>>({});
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => readDismissedOverviewIds(sessionId));
@@ -77,8 +78,9 @@ export function AssistantWorkOverview({
         pendingPermissions,
         summaries,
         dismissedMessageIds: dismissedIds,
+        maxItems: limit,
       }),
-    [messages, sessions, runningSessions, pendingPermissions, summaries, dismissedIds],
+    [messages, sessions, runningSessions, pendingPermissions, summaries, dismissedIds, limit],
   );
 
   const itemsRef = useRef<AssistantWorkOverviewItem[]>(overview.items);
@@ -92,7 +94,7 @@ export function AssistantWorkOverview({
   }, [sessionId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setLimit(12); return; }
     let disposed = false;
 
     const refresh = (onlyActive: boolean) => {
@@ -123,7 +125,7 @@ export function AssistantWorkOverview({
       clearInterval(timer);
       clearInterval(clock);
     };
-  }, [open, sessionId]);
+  }, [open, sessionId, limit]);
 
   useEffect(() => {
     if (!open) return;
@@ -387,6 +389,10 @@ export function AssistantWorkOverview({
                 </article>
               );
             })}
+            {overview.total > limit && <button type="button" className="assistant-work-overview-link-btn"
+              onClick={() => setLimit(value => value + 12)}>
+              {t("nav.loadMoreCount", { count: Math.min(12, overview.total - limit) })}
+            </button>}
           </div>
         </section>
       )}

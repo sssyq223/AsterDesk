@@ -691,9 +691,18 @@ for other years. Refresh the viewing day on focus and visibility changes.
 
 A long press on a mobile assistant message opens its full local date and
 time, including seconds. Scrolling cancels the gesture. Show each accepted
-SessionTask send or spawn once at its tool row. These cards and pending
-proposals participate in the time grouping. A returned receipt means the
-worker reported back. Acceptance requires the existing task workflow.
+SessionTask send or spawn once at its tool row while active or requiring
+attention. Keep paused, failed and interrupted work visible. Move returned
+and cancelled receipts to delegation history without removing transcript
+records. Group time markers using only visible rows. A returned receipt
+means the worker reported back. Acceptance requires the existing task workflow.
+
+On desktop, the delegation overview preserves separate receipts for reused
+workers and reveals more records in batches of twelve. On mobile, collapse
+pending proposals to a single summary until expanded. Keep touch targets at
+least 44 CSS pixels high. A single history button opens returned and cancelled
+receipts from the loaded conversation, newest first, with work session links.
+Neither receipt updates nor proposals automatically open a dialog.
 
 The mobile Assistant tab shares the desktop primary conversation. Its home
 screen has one action to start or continue that conversation. Subpages use

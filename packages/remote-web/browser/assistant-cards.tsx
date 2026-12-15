@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RemoteAssistantChat, RemoteAssistantCommand } from "@asterdesk/shared";
-import { assistantReceiptState, assistantWorkMeta, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
+import { isHistoricalWork, assistantReceiptState, assistantWorkMeta, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 import { ProposalCard } from "./assistant";
 
 type Receipt = RemoteAssistantChat["receipts"][number];
@@ -14,6 +14,33 @@ export type ChatAccess = {
 };
 const labels = { running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
   interrupted: "已中断", failed: "失败", cancelled: "已取消" };
+
+export function historicalReceipt(link: AssistantWorkLink, receipt?: Receipt) {
+  return receipt?.sessionId === link.sessionId && isHistoricalWork(assistantReceiptState(receipt.status, receipt.paused))
+    ? receipt : undefined;
+}
+
+export function WorkHistory({ records, access }: {
+  records: { link: AssistantWorkLink; receipt: Receipt }[]; access?: ChatAccess;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const close = () => setOpen(false);
+    document.addEventListener("asterdesk:viewchange", close);
+    return () => document.removeEventListener("asterdesk:viewchange", close);
+  }, []);
+  return <>
+    <button type="button" className="work-history-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      委派记录 · {records.length}
+    </button>
+    {open && <dialog className="work-history" aria-label="委派记录" onClose={() => setOpen(false)}
+      ref={node => { if (node && !node.open) node.showModal(); }}>
+      <header><strong>委派记录</strong><form method="dialog"><button className="work-history-close">关闭</button></form></header>
+      {records.slice().reverse().map(({ link, receipt }) =>
+        <WorkCard key={link.messageId} link={link} receipt={receipt} access={access} pending={false} />)}
+    </dialog>}
+  </>;
+}
 
 export function WorkCard({ link, access, receipt, pending }: {
   link: AssistantWorkLink; access?: ChatAccess; receipt?: Receipt; pending: boolean;
@@ -121,8 +148,9 @@ export function useAssistantCards(access: ChatAccess | undefined, ids: string[],
   return {
     data,
     error: failure && <button className="history-retry" onClick={() => { setFailure(""); reload(value => value + 1); }}>{failure}</button>,
-    proposal: (p: Proposal) => <fieldset className="assistant-proposal" disabled={busy}>
-      <ProposalCard proposal={p} execute={execute} />
-    </fieldset>,
+    proposal: (p: Proposal) => <details className="assistant-proposal">
+      <summary><strong>{p.title}</strong><small>待确认派工</small></summary>
+      <fieldset disabled={busy}><ProposalCard proposal={p} execute={execute} /></fieldset>
+    </details>,
   };
 }

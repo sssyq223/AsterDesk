@@ -58,15 +58,16 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  mocks['turn-process'] = mocks['turn-process'].replace('projectThinkingVisibility=()=>({})','projectThinkingVisibility=()=>[]');
  mocks['app-store'] = mocks['app-store'].replace('const state={','const state={sessions:[],sessionMeta:{},');
  mocks['app-store'] = mocks['app-store'].replace('sessionMeta:{},','sessionMeta:{worker:{}},');
- mocks['session-collaboration-reader'] = `export const observeSessionCollaboration=o=>{let active=true;o.read(o.sessionId,o.messageId).then(s=>{if(active)o.onSummary(s)});return()=>{active=false}};`;
+ mocks['session-collaboration-reader'] = `export const observeSessionCollaboration=o=>{let active=true;const settle=event=>{const {id,status,outcome}=event.detail;const receipts=window.receiptStates??={};receipts[id]={messageId:id,status,taskOutcome:outcome};o.onSummary({recentExchanges:Object.values(receipts)})};window.addEventListener('fixture-receipt',settle);o.read(o.sessionId,o.messageId).then(s=>{if(active)o.onSummary(s)});return()=>{active=false;window.removeEventListener('fixture-receipt',settle)}};`;
  mocks['react-i18next'] = mocks['react-i18next'].replace('({t:', "({i18n:{language:'zh-CN'},t:");
  mocks.Markdown = `import React from'react';export const Markdown=({source})=><div>{source}</div>;`;
  mocks.api = mocks.api.replace("preview:'唯一当前任务'", "text:'唯一当前任务'");
  mocks['react-i18next'] = mocks['react-i18next'].replace('sessionCollaboration.recentExchange', 'sessionCollaboration.recentMessages');
  await build({stdin:{contents:entry,resolveDir:root+'/apps/desktop',loader:'tsx'},bundle:true,platform:'browser',format:'iife',outfile:dir+'/app.js',jsx:'automatic',loader:{'.css':'empty'},plugins:[{name:'isolated-ui',setup(b){b.onResolve({filter:/.*/},args=>{if(args.path.startsWith('@'))return;const key=args.path==='react-i18next'?'react-i18next':args.path.split('/').pop();if(mocks[key])return{path:key,namespace:'mock'}});b.onLoad({filter:/.*/,namespace:'mock'},args=>({contents:mocks[args.path],loader:'tsx',resolveDir:root+'/apps/desktop'}));}}]});
- fs.writeFileSync(dir+'/index.html',`<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;color:#222;padding:24px}.message{max-width:720px}.reply,.assistant-status-message{padding:16px;margin:12px 0;background:#f4f6f8;border-radius:18px}.assistant-status-message{color:#803d20}.assistant-work-links button{padding:14px;border:1px solid #ccd5df;background:white;border-radius:22px;display:flex;align-items:center;gap:8px}.assistant-work-links svg{width:20px}.sidebar-session-hover-card{background:white;border:1px solid #ccd5df;border-radius:16px;padding:18px;box-shadow:0 5px 24px #ccc;max-width:320px}.sidebar-session-hover-card-section{margin:12px 0}.sidebar-session-hover-card-section>span{display:block}.sidebar-session-hover-card-section-label{font-weight:bold}#anchor{position:absolute;left:800px;top:30px;width:80px;height:30px}.sidebar-session-hover-card-footer{font-size:12px}</style><div id="anchor">侧栏会话</div><div id="root"></div><script src="app.js"></script>`);
+ fs.writeFileSync(dir+'/index.html',`<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;color:#222;padding:24px}.message{max-width:720px}.reply,.assistant-status-message{padding:16px;margin:12px 0;background:#f4f6f8;border-radius:18px}.assistant-status-message{color:#803d20}.sidebar-session-hover-card{background:white;border:1px solid #ccd5df;border-radius:16px;padding:18px;box-shadow:0 5px 24px #ccc;max-width:320px}.sidebar-session-hover-card-section{margin:12px 0}.sidebar-session-hover-card-section>span{display:block}.sidebar-session-hover-card-section-label{font-weight:bold}#anchor{position:absolute;left:800px;top:30px;width:80px;height:30px}.sidebar-session-hover-card-footer{font-size:12px}</style><div id="anchor">侧栏会话</div><div id="root"></div><script src="app.js"></script>`);
  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});try{
  const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('file:///'+dir.replace(/\\/g,'/')+'/index.html');
+ await page.addStyleTag({content:fs.readFileSync(root+'/apps/desktop/src/components/assistant-work-links.css','utf8')});
  await page.waitForSelector('.assistant-work-links button',{timeout:4000}).catch(e=>{throw Error(errors.join(', ')||e.message)});await page.waitForSelector('.sidebar-session-hover-card');await page.waitForTimeout(150);
  const before=await page.locator('.assistant-work-links').boundingBox();await page.evaluate(()=>window.originalChip=document.querySelector('.assistant-work-links'));
  await page.evaluate(()=>window.renderTrial(true));await page.getByText('检查已完成。',{exact:true}).waitFor();const after=await page.locator('.assistant-work-links').boundingBox();
@@ -95,6 +96,18 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const centered=await page.locator('.assistant-time-marker').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return Math.abs(r.x+r.width/2-innerWidth/2)<1}));
  assert.ok(centered.every(Boolean));
  await page.screenshot({path:dir+'/task-time-verified.png',fullPage:true});
+ const height=(await page.locator('.assistant-work-link').first().boundingBox()).height;
+ assert.ok(height>=30 && height<=36, String(height));
+ const receiptUpdate=(id,status,outcome)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent('fixture-receipt',{detail})),{id,status,outcome});
+ await receiptUpdate('delivery','completed');
+ await page.waitForFunction(()=>document.querySelectorAll('.assistant-work-links').length===1);
+ assert.deepEqual(await page.locator('.assistant-time-marker').allTextContents(),['11:00','13:05']);
+ await receiptUpdate('supplement','cancelled');
+ await page.waitForFunction(()=>!document.querySelector('.assistant-work-links'));
+ assert.deepEqual(await page.locator('.assistant-time-marker').allTextContents(),['11:00','13:05']);
+ await receiptUpdate('delivery','completed',{state:'paused'});
+ await page.waitForSelector('.assistant-work-pill[data-state="paused"]');
+ assert.deepEqual(await page.locator('.assistant-time-marker').allTextContents(),['11:00','13:04']);
  await page.addStyleTag({content:fs.readFileSync(root+'/packages/chat-ui/src/messages.css','utf8').replace('@import "./queued-prompts.css";',fs.readFileSync(root+'/packages/chat-ui/src/queued-prompts.css','utf8'))});
  for(const [settled,reload] of [[false,false],[true,false],[true,true]]) {
   await page.evaluate(([a,b])=>window.renderSteeringTrial(a,b),[settled,reload]);

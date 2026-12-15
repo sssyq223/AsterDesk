@@ -1,7 +1,7 @@
 import type { UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "./assistant-turns";
 import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
-export { assistantWorkLink, assistantWorkMeta, assistantWorkState, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
+export { isHistoricalWork, assistantWorkLink, assistantWorkMeta, assistantWorkState, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 
 // Bound concurrent receipt reads across inline cards and the orchestration overview
 // so long assistant transcripts never saturate the Rust Host's general RPC semaphore.

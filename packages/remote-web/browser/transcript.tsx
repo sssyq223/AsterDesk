@@ -4,7 +4,7 @@ import { projectMobileActivityParts, type MobileActivityItem } from "./activity-
 import { MobileSubagents, SubagentMessagePreview } from "./subagents";
 import { assistantTimeBreaks, assistantTimeLabel, useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
 import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
-import { WorkCard, useAssistantCards, type ChatAccess } from "./assistant-cards";
+import { WorkCard, WorkHistory, historicalReceipt, useAssistantCards, type ChatAccess } from "./assistant-cards";
 import type { RemoteAssistantChat } from "@asterdesk/shared";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
@@ -283,8 +283,16 @@ function useMessageTime() {
 function AssistantConversation({ props }: { props: Props }) {
  const now = useTranscriptDay();
  const receipts = new Set<string>();
- const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1, receipts));
+ const allRows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1, receipts));
  const cards = useAssistantCards(props.assistantAccess, [...receipts], props.turnState.active);
+ const history: { link: AssistantWorkLink; receipt: RemoteAssistantChat["receipts"][number] }[] = [];
+ const rows = allRows.filter(({ link }) => {
+  if (!link) return true;
+  const receipt = historicalReceipt(link, cards.data?.receipts.get(link.messageId));
+  if (!receipt) return true;
+  history.push({ link, receipt });
+  return false;
+ });
  for (const proposal of cards.data?.proposals ?? []) {
   const index = rows.findIndex(row => Date.parse(row.createdAt ?? "") > proposal.createdAt);
   rows.splice(index < 0 ? rows.length : index, 0, { id: "proposal-" + proposal.requestId, role: "proposal", proposal,
@@ -307,8 +315,9 @@ function AssistantConversation({ props }: { props: Props }) {
       : <MessageView message={message} props={props} showMetadata={false} />}
    </Fragment>;
   })}
+  {!!history.length && <WorkHistory records={history} access={props.assistantAccess} />}
   {cards.error}
-  {!rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
+  {!history.length && !rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
   {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}
  </div>;
 }

@@ -156,12 +156,16 @@ export function buildAssistantWorkOverview(input: {
   const sessionMap = new Map<string, AssistantWorkSessionMeta>();
   for (const session of sessions) sessionMap.set(session.id, session);
 
+  const seenReceipts = new Set<string>();
   const seenSessions = new Set<string>();
   const collected: AssistantWorkOverviewItem[] = [];
 
   for (let i = messages.length - 1; i >= 0; i--) {
     const link = assistantWorkLink(messages[i]);
-    if (!link || seenSessions.has(link.sessionId)) continue;
+    if (!link || seenReceipts.has(link.messageId)) continue;
+    seenReceipts.add(link.messageId);
+    // A live worker signal belongs only to its newest dispatch.
+    const latest = !seenSessions.has(link.sessionId);
     seenSessions.add(link.sessionId);
 
     const session = sessionMap.get(link.sessionId);
@@ -172,8 +176,8 @@ export function buildAssistantWorkOverview(input: {
       : "unknown";
     const state = resolveAssistantWorkLiveState(receiptState, {
       hasReceipt: Boolean(summary),
-      isRunning: Boolean(runningSessions?.[link.sessionId]),
-      hasPendingPermission: Boolean(pendingPermissions?.[link.sessionId]?.length),
+      isRunning: latest && Boolean(runningSessions?.[link.sessionId]),
+      hasPendingPermission: latest && Boolean(pendingPermissions?.[link.sessionId]?.length),
     });
     const active = isActiveWorkState(state);
     // Active tasks always surface even if an older receipt was dismissed; only

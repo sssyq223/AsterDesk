@@ -31,6 +31,7 @@
 
 
 .assistant-conversation .assistant-chat-replies { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; }
+.assistant-conversation .assistant-turn[data-turn-settled="true"]:has(> .message-col > .assistant-chat-replies:only-child:empty) { display: none; }
 /* In-turn user guidance uses the same right-aligned lane as top-level user input. */
 .assistant-conversation .assistant-chat-replies > .message-row.user { align-self: stretch; }
 .assistant-conversation .assistant-chat-bubble .assistant-turn-fragment { margin: 0; padding: 0; background: transparent; width: auto; max-width: 100%; }

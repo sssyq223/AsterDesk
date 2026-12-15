@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep assistant work cards compact and move returned or cancelled work to
+  delegation history. Expand mobile proposals only when ready to review.
+
 - Start or continue chatting from the mobile Assistant home screen. Task,
   report, reminder and profile pages no longer repeat the chat button.
 

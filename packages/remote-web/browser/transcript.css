@@ -89,11 +89,35 @@
 #chat .assistant-work-card, #chat .assistant-proposal {
   align-self: flex-start; width: min(92%, 420px); min-width: 0; box-sizing: border-box;
   color: var(--text); background: var(--surface-raised); border: 1px solid var(--line);
-  border-radius: 16px; padding: 12px 14px; margin: 0; text-align: left; overflow-wrap: anywhere;
+  border-radius: 14px; padding: 0; margin: 0; text-align: left; overflow-wrap: anywhere;
 }
-#chat .assistant-work-card { display: flex; align-items: center; gap: 10px; }
-#chat .work-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
-#chat .work-copy strong { font-size: 15px; font-weight: 550; }
+#chat .assistant-work-card, #chat .assistant-proposal summary {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 12px; box-sizing: border-box;
+}
+#chat .work-copy { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+#chat .work-copy strong, #chat .assistant-proposal summary strong {
+  font-size: 15px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#chat .work-copy small { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat .work-status, #chat .assistant-proposal summary small { flex: none; }
+#chat .assistant-proposal summary { cursor: pointer; list-style: none; }
+#chat .assistant-proposal summary::-webkit-details-marker { display: none; }
+#chat .assistant-proposal summary strong { flex: 1; }
+#chat .assistant-proposal summary::after { content: "›"; transform: rotate(90deg); }
+#chat .assistant-proposal[open] summary::after { transform: rotate(-90deg); }
+#chat .assistant-proposal fieldset { min-width: 0; border: 0; padding: 0 12px 10px; margin: 0; }
+#chat .assistant-proposal[open] summary strong { white-space: normal; }
+#chat .assistant-proposal article > :is(small,h3) { display: none; }
+#chat .work-history-trigger, #chat .work-history-close {
+  align-self: center; color: var(--muted); background: transparent; min-height: 44px; padding: 0 10px; font-size: 14px;
+}
+#chat .work-history { width: min(92vw, 440px); max-height: 70dvh; padding: 0 12px 12px; box-sizing: border-box;
+  border: 0; border-radius: 18px; background: var(--surface); color: var(--text); overscroll-behavior: contain; }
+#chat .work-history::backdrop { background: #0005; }
+#chat .work-history header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; background: var(--surface); }
+#chat .work-history .assistant-work-card { width: 100%; margin-top: 6px; }
+#chat .work-history .work-copy { display: grid; gap: 2px; }
+#chat .work-history .work-copy :is(strong,small) { max-width: 100%; white-space: normal; }
 #chat .work-copy small, #chat .work-status, #chat .assistant-proposal small { font-size: 13px; color: var(--muted); }
 #chat .work-status[data-state="running"] { color: var(--accent); }
 #chat .assistant-proposal :is(h3,p) { white-space: pre-wrap; margin: 6px 0; font-size: 15px; }

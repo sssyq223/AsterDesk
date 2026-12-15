@@ -43,6 +43,10 @@ export function assistantWorkMeta(
 export function assistantReceiptState(status: NonNullable<SessionCollaborationSummary["result"]>["status"], paused: boolean) {
   return status === "completed" ? (paused ? "paused" : "returned") : status;
 }
+/** Keep actionable outcomes such as pauses in the conversation. */
+export function isHistoricalWork(state: string): state is "returned" | "cancelled" {
+  return state === "returned" || state === "cancelled";
+}
 export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
   const receipt = summary?.result?.messageId === id ? summary.result : summary?.recentExchanges.find(row => row.messageId === id);
   if (receipt?.status === "running" && summary?.result?.messageId === id && summary?.status === "waiting_permission") return "waiting_permission";

@@ -16612,7 +16612,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant settings tabs and delegated work links (2026-10-29)
 
 - Open assistant settings: Role / Model and Permissions tabs keep drafts mounted; only the selected panel scrolls. Arrow/Home/End navigation and Tab trapping exclude hidden controls. Shared save locks prevent concurrent writes and closing during save. Ordinary model/permission application behavior is unchanged.
-- Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued/running spin; only the matching durable collaboration message completing gets a check. Failed/cancelled/interrupted and unavailable records remain distinct and never imply success. Completion means the execution receipt, not independent acceptance of the project.
+- Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued and running items spin. Returned and cancelled receipts move to delegation history. Failed, interrupted and unavailable records remain visible and distinct. Completion means the execution receipt, not independent acceptance of the project.
 - Reload after the worker has handled other tasks: the original message ID still resolves the original result. A wrong-session receipt is rejected. A missing worker/link opens no unrelated session and shows a recoverable error. Slow reads show unknown, not an endless claim of running.
 - An independent document request must not pull AsterDesk product-development handoffs solely because the path occurred in debugging. Use focused task memory or delegate the artifact inspection. Keep acknowledgement brief, keep the existing ellipsis waiting indicator, and still give a concise final result.
 
@@ -17989,8 +17989,15 @@ This scenario requires a dedicated test provider and microphone-capable environm
   boundaries. Ordinary worker metadata stays visible.
 - Interleave dispatch, duplicate receipt, proposal, review and dialogue.
   Check marker placement, model and distinct receipt states for one worker.
-  Confirm with review selected, check the proposal clears, refresh a running
-  receipt to returned and follow the work link. Verify no raw tool content.
+  Expand a compact proposal, confirm with review selected and check it clears.
+  After a receipt returns, check that the card disappears and the next visible
+  message owns the time break. Open history manually, verify separate records
+  for the same worker, close, reopen and follow the work link. Keep cancelled
+  work in history and show a late pause inline. Verify no raw tool content.
+- On desktop, verify the compact live pill, retry recovery, terminal removal,
+  late pause and time markers in the coordination, retry and pause fixtures.
+  Expand the overview past twelve receipts. A reused worker's live permission
+  must not add a stop button to a previous returned receipt.
 - Reject viewer reads, oversized and duplicate ID lists. Omit unrelated
   source sessions and plugins. Check the original empty snapshot and chat
   projection through the paired LAN WebSocket.

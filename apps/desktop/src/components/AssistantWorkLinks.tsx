@@ -1,11 +1,12 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
-import { useEffect, useRef, useState } from "react";
-import { MessageSquare, CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import {
+  isHistoricalWork,
   assistantWorkMeta,
   assistantWorkState,
   assistantWorkTitle,
@@ -20,11 +21,13 @@ import {
 import "./assistant-work-links.css";
 import { ManualContinuationAction } from "./ManualContinuationAction";
 
-export function AssistantWorkLinks({ links }: { links: AssistantWorkLink[] }) {
-  return links.length ? <div className="assistant-work-links">{links.map(link => <WorkLink key={link.messageId} link={link} />)}</div> : null;
+type Visibility = { onVisibility?: (id: string, hidden: boolean) => void };
+
+export function AssistantWorkLinks({ links, onVisibility }: { links: AssistantWorkLink[] } & Visibility) {
+  return links.map(link => <WorkLink key={link.messageId} link={link} onVisibility={onVisibility} />);
 }
 
-function WorkLink({ link }: { link: AssistantWorkLink }) {
+function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibility) {
   const { t } = useTranslation();
   const [summary, setSummary] = useState<SessionCollaborationSummary>();
   const [failedRead, setFailedRead] = useState(false);
@@ -96,23 +99,28 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
     ? nowMs - activeSinceRef.current
     : 0;
   const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
-  const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
+  const hidden = isHistoricalWork(state);
+  useLayoutEffect(() => {
+    if (!hidden || !onVisibility) return;
+    onVisibility(link.messageId, true);
+    return () => onVisibility(link.messageId, false);
+  }, [hidden, link.messageId, onVisibility]);
+  if (hidden) return null;
+  const failed = ["failed", "interrupted", "unavailable", "waiting_permission"].includes(state);
   const baseLabel = t({
     loading: "sessionCollaboration.loading",
     unavailable: "sessionCollaboration.unavailable",
     waiting_permission: "sessionCollaboration.statusPermission",
     paused: "sessionCollaboration.statusPaused",
-    returned: "sessionCollaboration.statusReturned",
     queued: "sessionCollaboration.statusQueued",
     retrying: "sessionCollaboration.statusRetrying",
     running: "sessionCollaboration.statusRunning",
     failed: "sessionCollaboration.statusFailed",
-    cancelled: "sessionCollaboration.statusCancelled",
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
   const label = `${baseLabel}${elapsedSuffix}`;
-  const Icon = state === "paused" ? PauseCircle : state === "returned" ? MessageSquare : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
+  const Icon = state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
@@ -120,7 +128,7 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const canStop = ["queued", "running", "retrying", "waiting_permission"].includes(state) && Boolean(session);
   const canFollowUp = Boolean(owner) && Boolean(session);
   const showHandback = state === "interrupted" && Boolean(owner);
-  return <div>
+  return <div className="assistant-work-links">
     <div
       className="assistant-work-pill"
       data-state={state}
