@@ -24,6 +24,7 @@ async function fixture(t, initialLedger) {
   },
   collaboration:{
    async drain(){calls.push(['drain'])},
+   async settle(sessionId,turnId){calls.push(['settle',sessionId,turnId])},
    async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},
    async dispatchTaskGrant(grant,input){
     if(!receipts.has(input.idempotencyKey)){
@@ -41,6 +42,45 @@ async function fixture(t, initialLedger) {
  let controller=createAssistantController(deps);if(initialLedger === undefined)await controller.open(dir);
  return {dir,calls,sessions,messages,receipts,grants,identities,collaboration:deps.collaboration,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
+test('only the matching worker turn advances, and a paused receipt waits for resume', async t => {
+ const f = await fixture(t);
+ await f.controller.create(f.input);
+ await f.controller.tick(); await f.controller.tick();
+ await f.controller.create({...f.input,requestId:'second'});
+ const message = f.messages.get('message-1');
+ Object.assign(message,{status:'completed',result:'Ready for acceptance'});
+ const first = async () => (await f.controller.snapshot()).tasks.find(task=>task.id==='task1');
+ await f.controller.settle(message.targetSessionId,'older-turn');
+ assert.equal((await first()).state,'running');
+ await f.controller.control({id:'task1',action:'pause'});
+ await f.controller.settle(message.targetSessionId,message.turnId);
+ assert.equal((await first()).state,'paused');
+ await f.controller.control({id:'task1',action:'resume'});
+ await f.controller.settle(message.targetSessionId,message.turnId);
+ assert.equal((await first()).state,'needs_confirmation');
+ assert.equal((await f.controller.snapshot()).tasks.find(task=>task.id==='second').state,'pending');
+ assert.equal(f.receipts.size,1);
+});
+
+test('a ledger saved before the activation marker recovers even after grant expiry',async t=>{
+ const f=await fixture(t);
+ await f.controller.create(f.input);
+ const path=join(f.dir,'assistant','controller.json');
+ const state=JSON.parse(await readFile(path,'utf8'));
+ state.version=2;
+ delete state.registrations[0].activated;
+ await writeFile(path,JSON.stringify(state));
+ f.time(state.registrations[0].expiresAt+1);
+ f.restart();
+ await f.controller.control({id:'task1',action:'cancel'});
+ await f.controller.tick();
+ const {pending,tasks}=await f.controller.snapshot();
+ assert.equal(pending.length,0);
+ assert.equal(tasks.length,1);
+ assert.equal(tasks[0].state,'cancelled');
+ assert.equal(f.receipts.size,0);
+});
+
 test('assistant is projectless and restores the same identity without a hidden project',async t=>{
  const f=await fixture(t);
  const creates=f.calls.filter(([method])=>method==='session.create');

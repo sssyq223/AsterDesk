@@ -882,7 +882,7 @@ const planRuntime = createPlanRuntime({
   acquireSessionOperation,
   resolveAgentRuntimeLaunch,
   isQuitting: () => state.quitting,
-  onTurnSettled: sessionCollaboration.settle,
+  onTurnSettled: assistantController.settle,
 });
 const {
   finishTurn,

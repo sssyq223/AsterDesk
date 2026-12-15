@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Personal assistant tasks update when their worker finishes. Cancelling a
+  task waits for the worker to stop and survives lost receipts and restarts.
+
 - The personal assistant can dispatch confirmed work to a registered project
   without a workspace of its own. Scheduled reports retain the original
   observation on retry, and old receipts cannot clear a later blocker.

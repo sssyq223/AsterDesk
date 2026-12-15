@@ -31,7 +31,9 @@ export type AssistantControllerDependencies = {
   collaboration: {
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant>;
     dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string }): Promise<TaskReceipt>;
-    cancelDesktopTask(grant: string, receipt?: TaskReceipt): Promise<void>;
+    cancelDesktopTask(grant: string, receipt?: TaskReceipt,
+      delivery?: { taskId: string; sourceSessionId: string; idempotencyKey: string }): Promise<void | "pending">;
+    settle(sessionId: string, turnId: string): Promise<void>;
     drain(): Promise<void>;
   };
   changed(): void; log(error: unknown): void;
@@ -117,11 +119,28 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       deps.changed(); return intent.receipt!;
     });
   }
+  let recoveryRequired = true;
   async function load() {
     await loadState();
     const intent = await readIntent();
     if (intent && !intent.completed && !intent.rejected) await finishRestart(intent);
     else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) throw Error("助理重启记录与当前身份不符，已停止调度");
+    if (recoveryRequired) {
+      // The task file may have committed before the registration's final write.
+      // Recover by the original ID without asking the Host for another grant.
+      const candidates = state.registrations.filter(r => r.grant && (!r.activated || r.cancelled));
+      const byId = new Map(candidates.length ? (await tasks()).map(task => [task.id, task]) : []);
+      for (const r of candidates) {
+        const task = byId.get(r.input.requestId);
+        if (!task || task.sourceSessionId !== r.input.sourceSessionId) continue;
+        if (!r.activated) await registerTask(r);
+        if (r.cancelled && !terminal(task) && task.state !== "cancelling") {
+          const note = catalogs[resolveLocale(deps.getLocale?.())].assistantPanel.taskState.cancelling;
+          await core.confirm(task.sourceSessionId, task.id, { action: "cancel", note });
+        }
+      }
+      recoveryRequired = false;
+    }
   }
   async function save(next: State) {
     next.version = registrationVersion(next.registrations);
@@ -222,7 +241,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     now, getLocale: deps.getLocale, tickChanged: panelChanged,
     candidates: task => sessionCandidates(task.projectPath, task.sourceSessionId, task.workSessionId, task.phase === "work" ? task.initialSessionId ?? undefined : undefined),
     dispatch: async (task, key) => {
-      const r = registration(task.id); if (r.cancelled) throw Error("任务已撤销");
+      const r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
       if ((r.input.independentReview ?? true) !== (task.independentReview ?? true)) throw Error("Task review authorization mismatch");
       // Retain the exact prior payload for replay of existing delivery keys.
       const content = task.phase === "review"
@@ -265,8 +284,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (state.reports.some(r => r.key === key)) return;
       const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
     },
-    cancel: async (task, receipt) => { await deps.collaboration.cancelDesktopTask(registration(task.id).grant!.id, receipt); },
+    cancel: cancelTask,
   });
+  async function cancelTask(task: AssistantTask) {
+    const r = registration(task.id);
+    const status = await deps.collaboration.cancelDesktopTask(r.grant!.id, task.receipt, {
+      taskId: task.id, sourceSessionId: task.sourceSessionId, idempotencyKey: task.dispatchKey,
+    });
+    if (!r.revoked || !r.cancelled) await updateRegistration(task.id, { cancelled: true, revoked: true });
+    return status;
+  }
   async function resolveProject(value: unknown) {
     const path = clean(value,4096);
     if (!isAbsolute(path)) throw Error("Task workspace must be an absolute path");
@@ -290,10 +317,14 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const id = r.input.requestId;
     if (r.input.projectPath) await resolveProject(r.input.projectPath);
     if (!r.grant) { const grant = await deps.collaboration.createDesktopTaskGrant(r.input.sourceSessionId, { taskId: id, expiresAt: r.expiresAt, ...(r.input.projectPath ? {projectPath:r.input.projectPath} : {}) }); await updateRegistration(id, { grant }); r = registration(id); }
-    const { requestId: _, sessionId, ...input } = r.input;
+    await registerTask(r);
+  }
+  async function registerTask(r: Registration) {
+    const { requestId: id, sessionId, ...input } = r.input;
     // An accepted registration may recover after its report deadline; report on the next tick.
     await core.create({ ...input, independentReview: input.independentReview ?? true, initialSessionId: sessionId, projectPath: r.grant!.projectPath }, id);
-    await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined });
+    try { await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined }); }
+    catch (error) { recoveryRequired = true; throw error; }
   }
   async function snapshot() {
     await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
@@ -453,10 +484,34 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       else {
         await core.confirm(task.sourceSessionId,id,{action:input.action, sessionId:input.sessionId, note:input.action === "complete" ? "用户在桌面任务面板核验通过" : "用户在桌面任务面板确认操作"});
         // Stop barrier is persisted before revoking the Host grant. Running receipt is cancelled by the core.
-        if (input.action === "cancel") { await updateRegistration(id,{cancelled:true}); await deps.collaboration.cancelDesktopTask(r.grant!.id,task.receipt); await updateRegistration(id,{revoked:true}); }
+        if (input.action === "cancel") {
+          try { await cancelTask(task); }
+          catch (error) { deps.log(error); } // The durable stop barrier owns retries.
+        }
       }
       deps.changed(); return snapshot();
     }),
+    async settle(sessionId: string, turnId: string) {
+      // Ordinary collaboration settlement must never depend on assistant storage.
+      await deps.collaboration.settle(sessionId, turnId);
+      await serial(async () => {
+        if (stopped || !turnId || !deps.available() || !deps.host()) return;
+        await load();
+        const current = { changed: false, drain: Promise.resolve() };
+        batch = current;
+        try {
+          for (const receipt of await core.activeReceipts(sessionId)) {
+            const { message } = await host().call<{ message?: { turnId?: string } }>("session.collaboration.message", { messageId: receipt.messageId });
+            if (message?.turnId !== turnId) continue;
+            const result = await core.settle(receipt);
+            for (const error of result.errors) deps.log(error);
+          }
+        } finally {
+          batch = undefined;
+          if (current.changed) deps.changed();
+        }
+      });
+    },
     tick: () => serial(async () => {
       if (stopped || !deps.host()) return;
       await load();
@@ -476,7 +531,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
               if (r.error !== reason) panelChanged();
             }
           }
-          for (const r of state.registrations.filter(r => r.cancelled && r.grant && !r.revoked)) {
+          for (const r of state.registrations.filter(r => !r.activated && r.cancelled && r.grant && !r.revoked)) {
             try { await deps.collaboration.cancelDesktopTask(r.grant!.id); await updateRegistration(r.input.requestId,{revoked:true}); }
             catch(error) { deps.log(error); }
           }

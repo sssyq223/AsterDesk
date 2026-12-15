@@ -67,8 +67,83 @@ test('pause blocks new dispatch and survives restart',async()=>{
 test('cancellation barrier is persisted before cancel and recovered after restart',async()=>{
  const s=setup(),task=await running(s);await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});assert.equal((await s.task()).state,'cancelling');s.reset();await s.api.tick();assert.equal((await s.task()).state,'cancelled');assert.equal(s.cancelled[0].messageId,s.calls[0].key);assert.equal(s.calls.length,1);
 });
-test('unknown dispatch outcome cannot be declared cancelled',async()=>{
- const s=setup();s.ports.dispatch=async()=>{throw Error('lost response')};const task=await s.create();await s.api.tick();await s.api.tick();await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});assert.equal((await s.task()).state,'needs_confirmation');assert.equal((await s.task()).resumeState,'dispatching');
+test('a lost dispatch is reconciled only by cancellation, even when paused before restart', async () => {
+ const s=setup(), dispatch=s.ports.dispatch, task=await s.create();
+ s.ports.dispatch=async (...args)=>{await dispatch(...args);throw Error('lost response')};
+ await s.api.tick();await s.api.tick();await s.api.pause('source',task.id);
+ await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});
+ assert.equal((await s.task()).state,'cancelling');
+ s.ports.cancel=async (row,receipt)=>{
+  assert.equal(row.dispatchKey,task.dispatchKey);assert.equal(receipt,undefined);
+  return 'pending';
+ };
+ s.reset();assert.deepEqual((await s.api.tick()).errors,[]);s.advance(60000);assert.deepEqual((await s.api.tick()).errors,[]);
+ assert.equal((await s.task()).state,'cancelling');
+ await assert.rejects(s.api.confirm('source',task.id,{action:'resume',note:'continue'}));
+ s.ports.cancel=async()=>{};s.reset();await s.api.tick();
+ assert.equal((await s.task()).state,'cancelled');assert.equal(s.calls.length,1);
+});
+test('a pending cancellation survives repeated transport failures and ignores stale work success', async () => {
+ const s=setup(), task=await running(s,{independentReview:true}), {receipt}=await s.task();
+ s.ports.outcome=async()=>({status:'completed',summary:'Finished work'});
+ s.ports.cancel=async()=>{throw Error('unavailable')};
+ await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});
+ for(const backoff of [60000,120000,240000]) {
+  assert.equal((await s.api.tick()).errors.length,1);
+  s.reset();assert.equal((await s.task()).state,'cancelling');
+  s.advance(backoff);
+ }
+ s.ports.cancel=async()=>'pending';assert.deepEqual((await s.api.tick()).errors,[]);
+ await s.api.settle(receipt);assert.equal((await s.task()).state,'cancelling');
+ s.ports.cancel=async()=>{};s.reset();await s.api.tick();
+ assert.equal((await s.task()).state,'cancelled');assert.equal((await s.task()).workSummary,undefined);
+ assert.equal(s.calls.length,1);
+});
+test('legacy cancellation barriers cannot be resumed as dispatches after reopening',async()=>{
+ for(const resumeState of ['dispatching','cancelling']) for(const paused of [true,false]) {
+  const s=setup(), task=await s.create();await s.api.tick();
+  const saved=await s.store.load(), row=saved.tasks[0];
+  row.state='needs_confirmation';row.resumeState=resumeState;
+  row.reason=resumeState==='dispatching'?'派工结果尚未确认，需先核对派工回执，不能声称已取消':'transport failure';
+  if(paused) {row.pausedState=row.state;row.pausedReason=row.reason;row.state='paused';row.reason='paused'}
+  await s.store.save(saved);s.reset();
+  await assert.rejects(s.api.confirm('source',task.id,{action:'resume',note:'continue'}));
+  await s.api.tick();assert.equal((await s.task()).state,'cancelled');assert.equal(s.calls.length,0);
+  assert.deepEqual(s.cancelled,[undefined]);
+ }
+});
+test('settlement observes one matching receipt, leaving other work and reports to the clock',async()=>{
+ const s=setup();await running(s,{independentReview:true});const {receipt}=await s.task();
+ const other=await s.create({reportAt:1000});let changes=0;
+ s.ports.tickChanged=()=>changes++;
+ s.ports.outcome=async()=>({status:'completed',summary:'Executor evidence'});
+ assert.deepEqual(await s.api.activeReceipts('other'),[]);
+ const active=await s.api.activeReceipts(receipt.sessionId);assert.deepEqual(active,[receipt]);
+ active[0].messageId='mutated';assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[receipt]);
+ await s.api.settle({...receipt,messageId:'previous'});await s.api.settle({...receipt,sessionId:'other'});
+ assert.equal((await s.task()).state,'running');assert.equal(changes,0);
+ await Promise.all([s.api.settle(receipt),s.api.settle(receipt)]);
+ const [first,second]=await s.api.list('source');
+ assert.equal(first.phase,'review');assert.equal(first.state,'selecting');assert.equal(first.workSummary,'Executor evidence');
+ assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
+ assert.deepEqual(second,other);assert.equal(s.calls.length,1);assert.deepEqual(s.reports,[]);assert.equal(changes,1);
+});
+test('settlement honors pause, transport backoff and old attempts on a reused worker',async()=>{
+ const s=setup(), task=await running(s), {receipt}=await s.task();
+ s.ports.outcome=async()=>{throw Error('offline')};
+ await s.api.pause('source',task.id);assert.deepEqual((await s.api.settle(receipt)).errors,[]);
+ assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
+ await s.api.confirm('source',task.id,{action:'resume',note:'continue'});
+ assert.equal((await s.api.settle(receipt)).errors[0].taskId,task.id);
+ s.reset();assert.deepEqual((await s.api.settle(receipt)).errors,[]);
+ assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
+ s.advance(60000);s.ports.outcome=async()=>({status:'failed',retryable:true});await s.api.settle(receipt);
+ assert.equal((await s.task()).state,'retry_wait');s.advance(60000);await s.api.tick();
+ const next=(await s.task()).receipt;assert.equal(next.sessionId,receipt.sessionId);assert.notEqual(next.messageId,receipt.messageId);
+ s.ports.outcome=async()=>({status:'completed',summary:'Latest result'});await s.api.settle(receipt);
+ assert.equal((await s.task()).state,'running');await s.api.settle(next);
+ assert.equal((await s.task()).workSummary,'Latest result');
+ assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
 });
 test('failed ledger write leaves original state and prevents dispatch',async()=>{
  const s=setup();s.store.save=async()=>{throw Error('disk full')};await assert.rejects(s.create(),/disk full/);assert.deepEqual(await s.api.list('source'),[]);await s.api.tick();assert.equal(s.calls.length,0);

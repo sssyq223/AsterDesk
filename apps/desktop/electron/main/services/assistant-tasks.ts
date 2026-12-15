@@ -30,8 +30,17 @@ export interface TaskPorts {
   outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
   // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
   report(report: TaskReport, idempotencyKey: string): Promise<void>;
-  // Cancel only this receipt, never a session's unrelated/newer turn.
-  cancel(task: AssistantTask, receipt: TaskReceipt): Promise<void>;
+  // Revoke first. Resolve a missing receipt by its original key without dispatch.
+  // Return pending until the exact delivery has stopped or is proven absent.
+  cancel(task: AssistantTask, receipt?: TaskReceipt): Promise<void | "pending">;
+}
+// Older ledgers encoded a lost-dispatch cancellation as a retryable decision.
+// Only this exact local reason distinguishes it from a normal dispatch failure.
+function legacyCancellation(task: AssistantTask) {
+  const paused = task.state === "paused";
+  if ((paused ? task.pausedState : task.state) !== "needs_confirmation") return false;
+  return task.resumeState === "cancelling" || (task.resumeState === "dispatching" && !task.receipt &&
+    (paused ? task.pausedReason : task.reason) === "派工结果尚未确认，需先核对派工回执，不能声称已取消");
 }
 const copy = <T>(value: T): T => structuredClone(value);
 function bounded(value: string, name: string, max: number): string {
@@ -105,14 +114,25 @@ export class AssistantTasks {
     const result = this.tail.then(action); this.tail = result.catch(() => undefined); return result;
   }
   private async load() {
-    if (!this.ready) { const value = await this.store.load(); validateLedger(value); this.ledger = copy(value); this.ready = true; }
+    if (this.ready) return;
+    const ledger = copy(await this.store.load()); validateLedger(ledger);
+    const legacy = ledger.tasks.filter(legacyCancellation);
+    if (legacy.length) {
+      const note = catalogs[resolveLocale(this.ports.getLocale?.())].assistantPanel.taskState.cancelling;
+      for (const task of legacy) {
+        this.beginCancellation(task, note);
+        task.updatedAt = this.ports.now();
+      }
+      await this.store.save(ledger);
+    }
+    this.ledger = ledger; this.ready = true;
   }
   /** Hold the task queue across the Host reset and durable local commit. */
   exclusiveRestart<T>(action: (ledger: TaskLedger, clear: () => Promise<void>) => Promise<T>): Promise<T> {
     return this.serial(async () => {
       // Re-read disk: recovery must not trust a cached pre-reset ledger.
-      const ledger = await this.store.load(); validateLedger(ledger);
-      this.ledger = copy(ledger); this.ready = true;
+      this.ready = false; await this.load();
+      const ledger = this.ledger;
       if (ledger.tasks.some(task => task.state !== "completed" && task.state !== "cancelled")) {
         throw Error("请先在任务与汇报中完成或取消所有未结束任务（包括暂停、待确认及撤销中的任务），再重启助理");
       }
@@ -132,6 +152,11 @@ export class AssistantTasks {
   private transition(task: AssistantTask, state: TaskState, note: string) {
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
+  }
+  private beginCancellation(task: AssistantTask, note: string) {
+    task.pausedState = undefined; task.pausedReason = undefined; task.resumeState = undefined;
+    task.transportFailures = 0; task.transportRetryAt = undefined; task.lastError = undefined;
+    this.transition(task, "cancelling", note);
   }
   async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
@@ -189,12 +214,8 @@ export class AssistantTasks {
       if (task.state === "completed" || task.state === "cancelled") throw new Error("Task is already terminal");
       if (decision.action === "cancel") {
         // Persist a stop barrier before touching the worker, so a crash cannot re-dispatch.
-        // Unknown dispatch outcome must be reconciled by idempotency key before
-        // cancelling; otherwise a worker might be running without its receipt.
-        if (!task.receipt && (task.state === "dispatching" || task.pausedState === "dispatching" || task.resumeState === "dispatching")) {
-          return this.update(id, row => { row.resumeState = "dispatching"; this.transition(row, "needs_confirmation", "派工结果尚未确认，需先核对派工回执，不能声称已取消"); });
-        }
-        return this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; this.transition(row, "cancelling", decision.note); });
+        if (task.state === "cancelling") return copy(task);
+        return this.update(id, row => this.beginCancellation(row, decision.note));
       }
       if (task.state === "paused" && decision.action === "resume") {
         return this.update(id, row => { const state = row.pausedState || "pending"; const reason = row.pausedReason || decision.note; row.pausedState = undefined; row.pausedReason = undefined; this.transition(row, state, reason); });
@@ -217,7 +238,7 @@ export class AssistantTasks {
   }
   private async run(task: AssistantTask) {
     if (task.state === "cancelling") {
-      if (task.receipt) await this.ports.cancel(copy(task), task.receipt);
+      if (await this.ports.cancel(copy(task), task.receipt) === "pending") return;
       await this.update(task.id, row => this.transition(row, "cancelled", "任务已取消，工作会话保留")); return;
     }
     if (task.state === "pending" || task.state === "selecting") {
@@ -309,8 +330,8 @@ export class AssistantTasks {
           return;
         }
         row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
-        if (row.transportFailures >= 3) { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
-        else row.transportRetryAt = this.ports.now() + 60_000 * 2 ** (row.transportFailures - 1);
+        if (row.transportFailures >= 3 && row.state !== "cancelling") { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
+        else row.transportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.transportFailures - 1, 5));
       });
     }
   }
@@ -335,11 +356,36 @@ export class AssistantTasks {
       });
     }
   }
-  async tick(mode: "run" | "reports" = "run") {
+  private activeReceipt(task: AssistantTask) {
+    if (!task.receipt || !["running", "reviewing", "needs_confirmation", "cancelling"].includes(task.state) ||
+        task.resumeState !== undefined || canAcceptAssistantTask(task) || (task.transportRetryAt ?? 0) > this.ports.now()) return;
+    return task.receipt;
+  }
+  activeReceipts(sessionId: string): Promise<TaskReceipt[]> {
+    return this.serial(async () => {
+      await this.load();
+      return this.ledger.tasks.flatMap(task => {
+        const receipt = this.activeReceipt(task);
+        return receipt?.sessionId === sessionId ? [copy(receipt)] : [];
+      });
+    });
+  }
+  settle(receipt: TaskReceipt) { return this.pass(copy(receipt)); }
+  tick(mode: "run" | "reports" = "run") { return this.pass(mode); }
+  private pass(mode: "run" | "reports" | TaskReceipt) {
     return this.serial(async () => {
       await this.load();
       const errors: TickError[] = [], before = this.ledger;
       try {
+        // Events only reconcile their own attempt. The clock owns all new work and reports.
+        if (typeof mode !== "string") {
+          const task = before.tasks.find(row => {
+            const receipt = this.activeReceipt(row);
+            return receipt?.sessionId === mode.sessionId && receipt.messageId === mode.messageId;
+          });
+          if (task) await this.advance(task, errors);
+          return { errors };
+        }
         // Updates replace the ledger without changing order. Observe existing
         // workers before freezing new evidence, never dispatch just to report.
         for (const [index, task] of before.tasks.entries()) {

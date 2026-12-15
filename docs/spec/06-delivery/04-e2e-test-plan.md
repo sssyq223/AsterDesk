@@ -16230,6 +16230,17 @@ and owner records independently of scripted replies.
    the same grant. Recover the same receipt read-only after revocation.
    Run the real Host journey with `assistant-controller-host-check.mjs`.
 
+   Run `node apps/desktop/test/fixtures/assistant-follow-up-host-check.mjs`
+   with the built Host and JS packages. Complete one worker while another
+   task is pending. Duplicate and unrelated turn events must leave that
+   task pending. Pause before review, restart, resume and check that only
+   one independent reviewer runs. Deliver the requested report once.
+   Lose the review dispatch acknowledgement and cancel. Verify revocation,
+   cancellation of the exact queued review and retention of the original
+   work receipt. Restart the controller with a running cancellation and
+   wait for the aborted turn before showing cancellation as complete.
+   Check for zero assistant turns and no repeated admissions after restart.
+
 9. **From personal history to design.** Have the assistant confuse the two
    dates in case 1. Correct the dates, explicitly link the error to a discussion
    of compaction, then say “I might use this in my project's assistant.” Ask

@@ -1966,6 +1966,20 @@ IDs or null for an absent delivery. Missing linked evidence fails closed.
 Reconciliation after revocation cannot create or execute a delivery.
 Neither operation adds a model tool or a plugin permission.
 
+After collaboration settlement, reconcile only active receipts bound to
+the settled worker session and turn. The scheduler remains responsible for
+new dispatch, consented review, retries and requested reports. A missed
+event falls back to the next scheduler observation. Paused tasks stay paused.
+Routine observations neither start an assistant turn nor append chat messages.
+
+Persist cancellation before revoking the grant. Resolve missing dispatch
+acknowledgements by the original delivery key after revocation. Keep a
+running worker in cancellation until the exact receipt is terminal. Retry
+unavailable evidence with capped backoff, including across restarts. On
+startup reconcile interrupted registration writes by original task ID and
+honor earlier cancellation requests without replaying dispatch. Explicit
+assistant reset still requires all managed work to be terminal.
+
 #### Interpret dates and changes
 
 On assistant requests the runtime prefixes each genuine user turn with

@@ -615,10 +615,11 @@ Electron main after plugin permission and manifest-source checks:
   `sessionsChanged` renderer event; the renderer refreshes the session list,
   and plugins do not emit this UI synchronization event.
 
-Host-internal session collaboration methods are additive to protocol v11 and
-are called by Electron main only after the reviewed plugin gateway has checked
-the plugin permission and active Agent tool invocation. They are not renderer
-or general MCP operations:
+Host-internal session collaboration methods are additive to protocol v11.
+Electron main checks the plugin permission and active Agent tool invocation
+for plugin requests. The desktop assistant controller uses its reserved
+principal and a user-confirmed task grant for managed work. Neither path
+exposes these methods directly to the renderer or general MCP clients.
 
 - `session.collaboration.spawn` — create a bounded Agent worker session that
   inherits the source project's, thinking, and permission configuration, create
@@ -638,8 +639,17 @@ or general MCP operations:
   Electron drain; `fail` records a dispatch failure and creates the requested
   failure callback once; `settle` derives the result from the persisted turn
   and creates at most one completion callback.
-- `session.collaboration.cancel` — cancel queued deliveries or interrupt their
-  exact currently-bound turns while retaining the target session and history.
+- `session.collaboration.taskGrant.ownsReceipt` — check a grant and message
+  ID, optionally restricting the match to one `idempotencyKey`.
+- `session.collaboration.taskGrant.lookupDelivery` — read the desktop grant's
+  exact delivery by `grantId`, `pluginId`, `sourceSessionId` and `idempotencyKey`,
+  even after revocation. The response contains `receipt` with `sessionId` and
+  `messageId`, or `null` if no delivery exists. A mismatched owner or missing
+  linked message raises an error. Lookup never creates or starts work.
+- `session.collaboration.cancel` — cancel queued deliveries and return the
+  exact `runningTurnIds` for Electron main to interrupt. The acknowledgement
+  alone does not establish that a running turn stopped. Verify the delivery's
+  terminal status before confirming cancellation. Retain the session and history.
 
 The ledger is durable across a host restart. A queued entry with its
 `turn_queue.session_message_id` remains held for a new Agent Host controller;
