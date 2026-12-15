@@ -6,9 +6,12 @@ export function useAssistantPresentation(sessionId?: string) {
   const [identified, setIdentified] = useState<string>();
   useEffect(() => {
     let disposed = false;
-    if (sessionId) void api.assistantSnapshot().then(snapshot => {
-      if (!disposed) setIdentified(snapshot.sessions.some(s => s.sessionId === sessionId) ? sessionId : undefined);
-    }).catch(() => { if (!disposed) setIdentified(undefined); });
+    if (sessionId && typeof api.assistantSnapshot === "function") {
+      void api.assistantSnapshot().then(snapshot => {
+        const matched = snapshot?.primarySessionId === sessionId || Boolean(snapshot?.sessions?.some(s => s.sessionId === sessionId));
+        if (!disposed) setIdentified(matched ? sessionId : undefined);
+      }).catch(() => { if (!disposed) setIdentified(undefined); });
+    }
     return () => { disposed = true; };
   }, [sessionId]);
   return Boolean(sessionId && identified === sessionId);

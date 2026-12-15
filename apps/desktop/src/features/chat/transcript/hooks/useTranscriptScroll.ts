@@ -75,6 +75,8 @@ type UseTranscriptScrollOptions = {
   paneVisible: boolean;
   searchTarget: TranscriptSearchTarget | null;
   readingWindow: boolean;
+  /** IM-style conversations follow the bottom directly without the 80% submitted-turn runway. */
+  disableSubmittedRunway?: boolean;
 };
 
 function meaningfulDistanceFromBottom(
@@ -180,6 +182,7 @@ export function useTranscriptScroll({
   paneVisible,
   searchTarget,
   readingWindow,
+  disableSubmittedRunway = false,
 }: UseTranscriptScrollOptions) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -323,6 +326,7 @@ export function useTranscriptScroll({
   // A visible tail with space below it is not a request to jump to the bottom.
   // Adopt the reader's current viewport as the new answer-canvas anchor.
   const retainSubmittedReadingPosition = useCallback(() => {
+    if (disableSubmittedRunway) return false;
     const el = scrollRef.current;
     const content = contentRef.current;
     const anchor = submittedTurnAnchorOffsetRef.current;
@@ -341,14 +345,14 @@ export function useTranscriptScroll({
     pinnedRef.current = false;
     setShowJump(false);
     return true;
-  }, [readingWindow]);
+  }, [disableSubmittedRunway, readingWindow]);
 
   // Codex leaves room for the answer below a newly submitted prompt. Keep the
   // prompt near the top of the reading window while the reserve is available;
   // once the real transcript consumes that reserve, hand control to the normal
   // bottom-follow path so streamed output stays above the composer.
   const positionSubmittedTurn = useCallback(() => {
-    if (!paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return false;
+    if (disableSubmittedRunway || !paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return false;
     const scroller = scrollRef.current;
     const content = contentRef.current;
     // A steering prompt deliberately does not become the anchor. Re-anchoring
@@ -462,7 +466,7 @@ export function useTranscriptScroll({
       write(targetTop);
     }
     return true;
-  }, [clearSubmittedTurnRunway, messages, paneVisible, scrollToBottom]);
+  }, [clearSubmittedTurnRunway, disableSubmittedRunway, messages, paneVisible, scrollToBottom]);
 
   const cancelFollowScroll = useCallback(() => {
     cancelAnimationFrame(followFrameRef.current);
@@ -1063,6 +1067,15 @@ export function useTranscriptScroll({
     submittedTurnReadingPositionRef.current = false;
     followLayoutRef.current = null;
     layoutHeldRef.current = false;
+    if (disableSubmittedRunway) {
+      clearSubmittedTurnRunway();
+      positionedSubmittedUserIdRef.current = undefined;
+      pinnedRef.current = true;
+      userReleasedFollowRef.current = false;
+      setShowJump(false);
+      followScrollNow();
+      return;
+    }
     submittedTurnActiveRef.current = true;
     positionedSubmittedUserIdRef.current = undefined;
     pinnedRef.current = false;
@@ -1080,9 +1093,20 @@ export function useTranscriptScroll({
     messages,
     readingWindow,
     clearSubmittedTurnRunway,
+    disableSubmittedRunway,
     paneVisible,
     releaseDisclosureAnchor,
   ]);
+
+  useLayoutEffect(() => {
+    if (!disableSubmittedRunway || (!submittedTurnActiveRef.current && submittedTurnRunwayRef.current === 0)) return;
+    clearSubmittedTurnRunway();
+    if (!userReleasedFollowRef.current) {
+      pinnedRef.current = true;
+      setShowJump(false);
+      followScrollNow();
+    }
+  }, [clearSubmittedTurnRunway, disableSubmittedRunway, followScrollNow]);
 
   // Both optimistic direct insertion and durable queue dispatch own the runway
   // before runtime acknowledgement; neither needs to wait for isRunning.

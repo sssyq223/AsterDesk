@@ -300,6 +300,7 @@ function TranscriptBody({
     paneVisible,
     searchTarget,
     readingWindow,
+    disableSubmittedRunway: assistant,
   });
   // Preparation gates floating controls on warm entries too, never their body.
   const veilCovering = transcriptOverlayCovering;
