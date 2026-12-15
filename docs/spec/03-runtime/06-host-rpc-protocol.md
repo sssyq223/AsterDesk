@@ -99,12 +99,15 @@ counts can include partial reservations waiting for total capacity.
 Queue accounting is decremented exactly once on admission, rejection, timeout,
 or future/task cancellation. Partial permits are released on unsuccessful
 admission, or transferred to the admitted call until its completion.
-`tools.abort` also interrupts a Bash admission wait through its existing
-cancellation receiver and returns `TOOL_ABORTED` without starting the runner
+`tools.abort` accepts an optional tool name for diagnostics. Session and tool
+call IDs identify the invocation. Stop interrupts permission and capacity waits
+for native files, shell commands and desktop-dispatched tools and returns `TOOL_ABORTED` without starting the runner
 or waiting for the admission timeout.
 Cancellation is checked again before runner handoff; already-started work keeps
 its existing runner-owned cancellation and cleanup. This does not introduce
 global RPC cancellation, change limits, or bypass permission checks.
+The runtime may stop waiting for read-only file and image results. Mutations
+and plugin or MCP calls retain their execution outcome once started.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as
 retryable backpressure for renderer-facing calls. It waits 50, 100, 200, and

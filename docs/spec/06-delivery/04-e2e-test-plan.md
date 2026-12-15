@@ -1463,6 +1463,13 @@ on the required platform, retain its status and identify validation still needed
 - Hold a filesystem worker, queue a Write or Edit, cancel it, release the
   worker and verify the original file and mutation capacity are intact.
 
+#### Stop during a native tool call
+
+- Hold Read, Glob, Grep and Write results. Interrupt each call and confirm the
+  Host receives the session, call ID and native tool name. With cancellation
+  acknowledged, reads retire immediately. A started Write still reports its
+  committed result.
+
 #### Host RPC deadlines
 
 - Hold the application lock with 27 admitted session lookups. Advance the

@@ -1689,6 +1689,36 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
   });
 
+  it.each(["Read", "Glob", "Grep", "Write"])("upstream Stop preserves the settlement boundary for %s", async (toolName) => {
+    let finish!: (value: unknown) => void;
+    const execution = new Promise((resolve) => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => method === "tools.execute" ? execution : Promise.resolve({ entries: [] })) };
+    const runtime = createRuntime({ host });
+    const controller = new AbortController();
+    const args = toolName === "Write" ? { path: "fixture.txt", content: "new" } : toolName === "Read" ? { path: "fixture.txt" } : { pattern: "needle" };
+    const pending = internalTool(runtime, toolName).execute("stop-me", args, controller.signal);
+    let settled = false;
+    void pending.then(() => { settled = true; }, () => { settled = true; });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName }));
+      controller.abort();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.call).toHaveBeenCalledWith("tools.abort", { sessionId: "session-1", toolCallId: "stop-me", toolName });
+      expect(settled).toBe(toolName !== "Write");
+      if (toolName !== "Write") {
+        await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+      } else {
+        finish({ ok: true, content: { path: "fixture.txt" } });
+        await expect(pending).resolves.toMatchObject({ details: { path: "fixture.txt" } });
+      }
+    } finally {
+      finish({ ok: true, content: { path: "fixture.txt" } });
+      await pending.catch(() => undefined);
+      await runtime.dispose();
+    }
+  });
+
   it("propagates a tools.abort protocol error instead of hiding it", async () => {
     let finishExecution!: (value: { ok: boolean; content: unknown }) => void;
     const execution = new Promise<{ ok: boolean; content: unknown }>((resolve) => {
