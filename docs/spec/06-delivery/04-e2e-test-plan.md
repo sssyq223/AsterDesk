@@ -12,6 +12,11 @@ first bubble clears the header. While running, show approval and input cards
 in turn and verify the untimed header matches the visible card, returning to
 the busy state when it clears.
 
+Check that the mobile Assistant home has one chat entry. Visit Tasks,
+Reports, Reminders and Profile and verify none repeats it. Return home and
+continue the conversation. Without a primary session, follow the reminder
+and profile guidance back home and start a conversation there.
+
 With the local clock fixed, check centered assistant time labels for today,
 this week, another week and another year. Cross midnight with a two-minute
 gap. Verify a 30-minute gap adds no marker and a 31-minute gap with a hidden

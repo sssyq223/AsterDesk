@@ -222,14 +222,13 @@ function Assistant({ api, settings, navigate, initial }: Props) {
         {data && page === "tasks" && <Tasks data={data} execute={execute} open={open}/>}
         {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : data.reports.map((r, index) =>
           <article key={r.taskId + ":" + index}><small>{date(r.observedAt)} · {status[r.state]}</small><h3>{r.title}</h3><p>{r.summary || r.reason}</p></article>))}
-        {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先打开一次助手对话。</p>}
+        {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
         {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
         {page === "profile" && profile && <>
           {!profile.total && <p>暂无已确认的画像</p>}
           {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
           {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
         </>}
-        {data && page !== "home" && <button className="ah-return" onClick={() => open()}>打开助手对话</button>}
       </fieldset>}
     </div>
   </>;

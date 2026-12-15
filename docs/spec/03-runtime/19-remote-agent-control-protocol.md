@@ -688,8 +688,10 @@ loading history. Show hours and minutes today, add the weekday within the
 current Monday-based week, otherwise add month and day, including the year
 for other years. Refresh the viewing day on focus and visibility changes.
 
-The mobile Assistant tab shares the desktop primary conversation. Chat hides
-bottom navigation and offers a task shortcut. Messages and settings remain
+The mobile Assistant tab shares the desktop primary conversation. Its home
+screen has one action to start or continue that conversation. Subpages use
+back navigation to reach it. Task cards retain their own work session links.
+Chat hides bottom navigation and offers a task shortcut. Messages and settings remain
 available without a connection. Only paired owners can use assistant management.
 Hosts without this optional port return `METHOD_NOT_FOUND`. Both LAN and relay
 use the same operation handlers and desktop controller.

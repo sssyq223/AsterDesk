@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Start or continue chatting from the mobile Assistant home screen. Task,
+  report, reminder and profile pages no longer repeat the chat button.
+
 - Show the same time markers in mobile and desktop assistant chats after
   long pauses and at the start of a new day.
 

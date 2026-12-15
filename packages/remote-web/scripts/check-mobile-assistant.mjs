@@ -79,17 +79,27 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await press('任务');
   assert.equal(await evaluate("$('input[name=review]').checked"),false);
   await act("$('input[name=review]').click();press('确认派工')");
+  const chatEntries=()=>evaluate(
+    "Array.from(document.querySelectorAll('#mobileAssistant button'),b=>b.textContent.match(/^(开始对话|继续对话|打开助手对话)/)?.[0]).filter(Boolean)"
+  );
+  assert.deepEqual(await chatEntries(),['继续对话']);
   assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p',independentReview:true});
+  assert.deepEqual(await chatEntries(),[]);
   await press('暂停调度');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/恢复调度/);
-  await press('返回助手');await press('汇报');
+  await press('汇报');
+  assert.deepEqual(await chatEntries(),[]);
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
-  await press('返回助手');await press('定时提醒');await press('修改');
+  await press('提醒');
+  assert.deepEqual(await chatEntries(),[]);
+  await press('修改');
   await act("updateText('测试结果')");await press('保存提醒');
   assert.equal(await evaluate("calls.find(c=>c.action==='updateReminder').revision"),1);
   await press('取消提醒');await press('＋ 新建提醒');await act("updateText('开会')");await press('保存提醒');
   assert.ok(await evaluate("calls.find(c=>c.action==='createReminder').requestId.startsWith('mobile-')"));
-  await press('返回助手');await press('用户画像');await press('编辑');
+  await press('返回助手');await press('用户画像');
+  assert.deepEqual(await chatEntries(),[]);
+  await press('编辑');
   await act("updateText('用中文回答')");await press('保存画像');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/用中文回答/);
   await press('归档');assert.equal(await evaluate("calls.find(c=>c.action==='archive').revision"),3);
@@ -161,3 +171,14 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await act('detachMobileSocket(ws)');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
 }
+  await act("delete snapshot.primarySessionId;press('刷新')");
+  assert.deepEqual(await chatEntries(),['开始对话']);
+  for(const page of ['定时提醒','用户画像']){
+    await press(page);
+    assert.deepEqual(await chatEntries(),[]);
+    assert.match(await evaluate("$('#mobileAssistant').innerText"),/返回助手首页.*开始对话/);
+    await press('返回助手');
+  }
+  await press('开始对话');
+  assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant"));
+  await act("$('#openSessions').click()");

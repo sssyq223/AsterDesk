@@ -29,7 +29,6 @@
 #mobileAssistant p{color:var(--muted);white-space:pre-wrap;line-height:1.65;margin:8px 0 12px}
 #mobileAssistant article button,#mobileAssistant form button{margin:4px 6px 0 0}
 #mobileAssistant .ah-primary{background:var(--button);color:var(--button-text)}
-#mobileAssistant .ah-return{color:var(--ah-accent);background:var(--ah-tint);margin:20px 0;width:100%}
 #mobileAssistant label{display:block;margin:8px 0 16px}
 #mobileAssistant :is(input,textarea){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
 #mobileAssistant textarea{min-height:110px;resize:vertical}
