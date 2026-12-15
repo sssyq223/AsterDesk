@@ -8,6 +8,7 @@ import { useAppStore } from "../stores/app-store";
 import { CentralDialog } from "./CentralDialog";
 import { ProposalCard } from "./AssistantProposalCard";
 import { AssistantPanelView } from "./AssistantPanel";
+import { AssistantReminderPopover } from "./AssistantReminderPopover";
 import { AssistantTaskCard } from "./AssistantTaskCard";
 import { AssistantWorkOverview } from "./AssistantWorkOverview";
 import { Button } from "./ui";
@@ -58,9 +59,10 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
-  const scheduledReminders = source
-    ? (snapshot?.reminders ?? []).filter(r => r.sourceSessionId === sessionId && (r.state === "scheduled" || r.state === "delivering"))
+  const sessionReminders = source
+    ? (snapshot?.reminders ?? []).filter(r => r.sourceSessionId === sessionId)
     : [];
+  const scheduledReminders = sessionReminders.filter(r => r.state === "scheduled" || r.state === "delivering");
   const hasDelegations = useAppStore(state => {
     const list = state.activeSessionId === sessionId ? state.messages : state.retainedTranscripts?.[sessionId];
     return Boolean(list?.some(message => Boolean(assistantWorkLink(message))));
@@ -94,7 +96,7 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
         restoreTaskFocus.current = true;
         setManaging({ initialTaskId });
       }} />}
-      {!!scheduledReminders.length && <Button onClick={() => setManaging({ initialTab: "reminders" })} aria-haspopup="dialog">提醒 {scheduledReminders.length}</Button>}
+      {!!scheduledReminders.length && <AssistantReminderPopover enabled={Boolean(snapshot?.primarySessionId)} reminders={sessionReminders} onChanged={async () => { await refresh(); }} />}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
     </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>

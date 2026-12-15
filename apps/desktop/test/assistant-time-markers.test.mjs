@@ -15,7 +15,7 @@ test('midnight creates a marker even below five minutes',()=>{
 });
 test('today, yesterday, current calendar week, previous week and previous year',()=>{
  const now=new Date(2026,9,21,18).getTime();
- assert.equal(assistantTimeLabel(at(21,16,59),now),'16:59');
+ assert.equal(assistantTimeLabel(at(21,16,59),now),'今天 16:59');
  assert.equal(assistantTimeLabel(at(20,16,59),now),'昨天 16:59');
  assert.equal(assistantTimeLabel(at(19,16,59),now),'星期一 16:59');
  assert.equal(assistantTimeLabel(at(18,16,59),now),'10月18日 16:59');
@@ -23,7 +23,7 @@ test('today, yesterday, current calendar week, previous week and previous year',
 });
 test('historical labels update relative to viewing date',()=>{
  const value=at(21,16,59);
- assert.equal(assistantTimeLabel(value,new Date(2026,9,21,18).getTime()),'16:59');
+ assert.equal(assistantTimeLabel(value,new Date(2026,9,21,18).getTime()),'今天 16:59');
  assert.equal(assistantTimeLabel(value,new Date(2026,9,22,18).getTime()),'昨天 16:59');
  assert.equal(assistantTimeLabel(value,new Date(2026,9,23,18).getTime()),'星期三 16:59');
  assert.equal(assistantTimeLabel(value,new Date(2026,9,26,18).getTime()),'10月21日 16:59');

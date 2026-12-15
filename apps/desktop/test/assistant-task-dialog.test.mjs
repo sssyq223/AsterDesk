@@ -23,7 +23,7 @@ function harness(){
   if(name.endsWith('/assistant-work-links'))return {assistantWorkLink:m=>m?.isDelegation?{messageId:m.id,sessionId:'worker',title:'Delegated'}:undefined};
   if(name.endsWith('/app-store'))return {useAppStore:selector=>selector(store)};
   if(name.endsWith('/use-assistant-task-snapshot'))return {useAssistantTaskSnapshot:()=>view};
-  return {AssistantPanel:'AssistantPanel',AssistantPanelView:'AssistantPanel',AssistantWorkOverview:'AssistantWorkOverview',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
+  return {AssistantPanel:'AssistantPanel',AssistantPanelView:'AssistantPanel',AssistantReminderPopover:'AssistantReminderPopover',AssistantWorkOverview:'AssistantWorkOverview',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
  };
  const cardSource=readFileSync(new URL('../src/components/AssistantTaskCard.tsx',import.meta.url),'utf8');
  new Function('require','exports',ts.transpileModule(cardSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,card);
@@ -114,4 +114,21 @@ test('SessionTask delegations surface AssistantWorkOverview in the floating laun
  tree=h.render();
  assert.ok(find(tree,'AssistantPanel'));
  assert.equal(find(tree,'portal'),undefined);
+});
+
+test('scheduled reminders surface the dedicated AssistantReminderPopover instead of opening the tasks panel',()=>{
+ const h=harness();
+ h.view.snapshot.primarySessionId='assistant';
+ h.view.snapshot.reminders=[
+  {id:'r1',sourceSessionId:'assistant',text:'运动',dueAt:Date.now()+60_000,createdAt:1,state:'scheduled',revision:1},
+  {id:'r2',sourceSessionId:'assistant',text:'喝口水',dueAt:Date.now()-86_400_000,createdAt:1,state:'delivered',revision:2},
+  {id:'r3',sourceSessionId:'other',text:'其他会话',dueAt:Date.now()+60_000,createdAt:1,state:'scheduled',revision:1},
+ ];
+ const tree=h.render();
+ assert.ok(find(tree,'portal'));
+ const popover=find(tree,'AssistantReminderPopover');
+ assert.ok(popover);
+ assert.equal(popover.props.enabled,true);
+ assert.deepEqual(popover.props.reminders.map(r=>r.id),['r1','r2']);
+ assert.equal(find(tree,'AssistantPanel'),undefined);
 });

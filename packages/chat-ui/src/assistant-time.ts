@@ -26,7 +26,9 @@ export function assistantTimeLabel(value: string, now = Date.now(), locale = "zh
   if (!Number.isFinite(at.getTime())) return "";
   const today = new Date(now);
   const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
-  if (localDayKey(at.getTime()) === localDayKey(now)) return time;
+  if (localDayKey(at.getTime()) === localDayKey(now)) {
+    return `${new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "day")} ${time}`;
+  }
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   if (localDayKey(at.getTime()) === localDayKey(yesterday.getTime())) {
     return `${new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day")} ${time}`;

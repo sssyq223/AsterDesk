@@ -114,4 +114,4 @@
 .assistant-conversation .assistant-chat-bubble .prose-chat > :first-child { margin-top: 0; }
 .assistant-conversation .assistant-chat-bubble .prose-chat > :last-child { margin-bottom: 0; }
 
-.assistant-conversation .assistant-time-marker { width: 100%; align-self: stretch; flex: none; margin: 12px 0 6px; text-align: center; color: var(--ds-text-muted); font-size: var(--text-sm, 12px); line-height: var(--leading-snug, 1.4); font-weight: var(--font-weight-normal, 400); }
+.assistant-conversation .assistant-time-marker { width: 100%; align-self: stretch; flex: none; margin: 22px 0 6px; text-align: center; color: var(--ds-text-muted); font-size: var(--text-sm, 12px); line-height: var(--leading-snug, 1.4); font-weight: var(--font-weight-normal, 400); }

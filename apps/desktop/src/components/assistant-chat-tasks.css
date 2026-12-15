@@ -13,9 +13,11 @@
 }
 .assistant-task-confirm-launcher > * { pointer-events: auto; max-width: 100%; }
 .assistant-task-confirm-launcher > button,
-.assistant-task-confirm-launcher .assistant-work-overview-trigger { box-shadow: 0 4px 18px rgba(0,0,0,.12); }
-/* Anchor the overview to the full launcher, even when another button shares the row. */
-.assistant-task-confirm-launcher .assistant-work-overview { position: static; }
+.assistant-task-confirm-launcher .assistant-work-overview-trigger,
+.assistant-task-confirm-launcher .assistant-reminder-trigger { box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+/* Anchor floating popovers to the full launcher, even when another button shares the row. */
+.assistant-task-confirm-launcher .assistant-work-overview,
+.assistant-task-confirm-launcher .assistant-reminder-popover-wrap { position: static; }
 .assistant-task-card {
   display: inline-flex;
   align-items: center;

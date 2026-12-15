@@ -1,29 +1,13 @@
 import { useRef, useState } from "react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
+import {
+  formatRecurrenceLabel,
+  formatReminderStateLabel,
+  REMINDER_WEEKDAY_NAMES,
+  toLocalDatetimeInput,
+} from "../lib/assistant-reminder-format";
 import { Button } from "./ui";
-
-const labels = { scheduled: "待提醒", delivering: "正在送达", delivered: "已提醒", cancelled: "已取消", failed: "送达失败" };
-const weekdayNames = ["一", "二", "三", "四", "五", "六", "日"];
-
-function formatRecurrenceLabel(recurrence: AssistantReminderRecurrence): string {
-  const rule = typeof recurrence === "string" ? { frequency: recurrence, interval: 1 } : { interval: 1, ...recurrence };
-  const interval = rule.interval ?? 1;
-  if (rule.frequency === "daily") return interval === 1 ? "每天" : `每 ${interval} 天`;
-  if (rule.frequency === "weekly") {
-    const prefix = interval === 1 ? "每周" : `每 ${interval} 周`;
-    if (rule.weekdays?.length) return `${prefix}${rule.weekdays.map(d => weekdayNames[d - 1]).join("、")}`;
-    return prefix;
-  }
-  const prefix = interval === 1 ? "每月" : `每 ${interval} 月`;
-  if (rule.monthDays?.length) return `${prefix} ${rule.monthDays.join("、")} 日`;
-  return prefix;
-}
-
-function localInput(time: number) {
-  const date = new Date(time);
-  return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-}
 
 type Props = { enabled: boolean; reminders: AssistantReminder[]; onChanged: () => Promise<void> };
 export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props) {
@@ -80,7 +64,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
     <div className="assistant-reminder-list">
       {sorted.map(row => {
         const isEditing = editing?.id === row.id;
-        const statusLabel = row.reportTarget && row.state === "delivered" ? "已汇报" : labels[row.state];
+        const statusLabel = formatReminderStateLabel(row);
         return <article key={row.id} className="assistant-task assistant-reminder-card" data-state={row.state}>
           <div className="assistant-reminder-row">
             <div className="assistant-reminder-main">
@@ -99,7 +83,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
               {enabled && row.state === "scheduled" && !isEditing && <>
                 <Button disabled={busy} onClick={() => {
                   const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
-                  setEditing(row); setText(row.text); setDueAt(localInput(row.dueAt)); setFrequency(rule?.frequency ?? ""); setWeekdays(rule?.weekdays ?? []); requestId.current = crypto.randomUUID(); setError("");
+                  setEditing(row); setText(row.text); setDueAt(toLocalDatetimeInput(row.dueAt)); setFrequency(rule?.frequency ?? ""); setWeekdays(rule?.weekdays ?? []); requestId.current = crypto.randomUUID(); setError("");
                 }}>编辑</Button>
                 <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>
               </>}
@@ -119,7 +103,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
             {!editing.reportTarget && frequency === "weekly" && <div className="assistant-form-field" role="group" aria-label="重复星期">
               <span>重复星期（不选则按提醒日每周循环）</span>
               <div className="assistant-reminder-weekdays">
-                {weekdayNames.map((name, idx) => {
+                {REMINDER_WEEKDAY_NAMES.map((name, idx) => {
                   const day = idx + 1;
                   const checked = weekdays.includes(day);
                   return <label key={day} className="assistant-reminder-weekday">
