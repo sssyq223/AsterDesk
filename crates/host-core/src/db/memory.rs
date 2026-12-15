@@ -5,11 +5,14 @@ mod profile;
 mod search;
 mod structured;
 
-pub(crate) use search::{candidate_matches_query, filter_and_rank_memory_records};
+pub(crate) use search::{
+    candidate_matches_query, filter_and_rank_memory_records, text_matches_lexical_query,
+};
 pub use structured::{
-    build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_minute,
-    normalize_project_tag, normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta,
-    MemoryMetaPatch, CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES,
+    build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_iso,
+    ms_to_local_minute, normalize_project_tag, normalize_status, normalize_topic_key,
+    status_recall_boost, MemoryMeta, MemoryMetaPatch, CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT,
+    MEMORY_STATUSES,
 };
 use structured::{
     ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,

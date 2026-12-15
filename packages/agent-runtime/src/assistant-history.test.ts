@@ -30,6 +30,7 @@ describe("assistant source recall", () => {
     const projected = JSON.stringify(f.history.project(context));
     expect(projected.match(/Oak or Cedar/g)).toHaveLength(1);
     expect(projected.match(/second option/g)).toHaveLength(1);
+    expect(projected).toContain(new Date(match.createdAt).toISOString());
     expect(JSON.stringify(context)).not.toContain("Cedar");
     expect(f.history.project(context)).toBe(context);
   });

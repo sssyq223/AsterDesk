@@ -44,6 +44,7 @@ struct Message {
     role: String,
     text: String,
     created_at: i64,
+    created_at_utc: String,
     revision: String,
     truncated: bool,
 }
@@ -96,44 +97,39 @@ fn discover(db: &Database, request: &Request, page: &mut Page) -> Result<Vec<Can
         page.has_more = end > MAX_ROWS;
         (end.saturating_sub(MAX_ROWS).max(0), end)
     };
-    let mut stmt = db.conn().prepare(
-        "SELECT id,seq,role,octet_length(text),mid FROM messages
-         WHERE session_id=?1 AND seq BETWEEN ?2 AND ?3 AND role IN ('user','assistant')
+    let mut stmt = db.conn().prepare_cached(
+        "SELECT id,seq,role,octet_length(text),text FROM messages
+         WHERE session_id=?1 AND seq BETWEEN ?2 AND ?3 AND role=?4
            AND text IS NOT NULL AND tool_name IS NULL AND is_error=0
-         ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END, seq DESC",
+         ORDER BY seq DESC",
     )?;
-    // Fetch the body only after charging its size. Sorting the metadata must
-    // never materialize a large text payload in SQLite's temporary storage.
-    let mut body = db
-        .conn()
-        .prepare("SELECT text FROM messages WHERE session_id=?1 AND mid=?2")?;
-    let mut rows = stmt.query(params![session, start, end])?;
     let mut remaining = MAX_DISCOVERY_BYTES;
-    let folded = request.query.as_ref().map(|s| s.to_lowercase());
     let mut candidates = Vec::new();
-    while let Some(row) = rows.next()? {
-        if let Some(query) = &folded {
-            let bytes = usize::try_from(row.get::<_, i64>(3)?)?;
-            if bytes > remaining {
+    'roles: for role_filter in ["user", "assistant"] {
+        let mut rows = stmt.query(params![session, start, end, role_filter])?;
+        while let Some(row) = rows.next()? {
+            if let Some(query) = request.query.as_deref() {
+                let bytes = usize::try_from(row.get::<_, i64>(3)?)?;
+                if bytes > remaining {
+                    page.has_more = true;
+                    continue;
+                }
+                remaining -= bytes;
+                let text = row.get_ref(4)?.as_str()?;
+                if crate::db::text_matches_lexical_query(text, query).is_none() {
+                    continue;
+                }
+            }
+            if candidates.len() == MAX_CANDIDATES {
                 page.has_more = true;
-                continue;
+                break 'roles;
             }
-            remaining -= bytes;
-            if !body.query_row(params![session, row.get::<_, i64>(4)?], |r| {
-                Ok(r.get_ref(0)?.as_str()?.to_lowercase().contains(query))
-            })? {
-                continue;
-            }
+            candidates.push(Candidate {
+                id: row.get(0)?,
+                seq: row.get(1)?,
+                role: row.get(2)?,
+            });
         }
-        if candidates.len() == MAX_CANDIDATES {
-            page.has_more = true;
-            break;
-        }
-        candidates.push(Candidate {
-            id: row.get(0)?,
-            seq: row.get(1)?,
-            role: row.get(2)?,
-        });
     }
     Ok(candidates)
 }
@@ -208,13 +204,21 @@ impl Source<'_> {
         let Some(text) = sessions::record_index_text(&record) else {
             return Ok(None);
         };
-        if text.trim().is_empty()
-            || query.is_some_and(|q| !text.to_lowercase().contains(&q.to_lowercase()))
-        {
+        if text.trim().is_empty() {
             return Ok(None);
         }
-        let created_at =
-            chrono::DateTime::parse_from_rfc3339(&record.created_at)?.timestamp_millis();
+        let matched_needle = match query {
+            Some(q) => match crate::db::text_matches_lexical_query(&text, q) {
+                Some((_, needle)) => needle,
+                None => return Ok(None),
+            },
+            None => String::new(),
+        };
+        let parsed_dt = chrono::DateTime::parse_from_rfc3339(&record.created_at)?;
+        let created_at = parsed_dt.timestamp_millis();
+        let created_at_utc = parsed_dt
+            .with_timezone(&chrono::Utc)
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(
             self.session,
             &record.id,
@@ -225,7 +229,7 @@ impl Source<'_> {
         ))?));
         let truncated = text.chars().count() > MAX_CHARS;
         let text = if truncated {
-            session_search::excerpt(&text, query.unwrap_or_default(), MAX_CHARS - 2)
+            session_search::excerpt(&text, &matched_needle, MAX_CHARS - 2)
         } else {
             text
         };
@@ -234,6 +238,7 @@ impl Source<'_> {
             role: record.role,
             text,
             created_at,
+            created_at_utc,
             revision,
             truncated,
         }))

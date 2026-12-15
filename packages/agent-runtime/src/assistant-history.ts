@@ -33,11 +33,13 @@ function source(value: unknown) {
       typeof value.text !== "string" || !value.text || value.text.length > 1200 || Array.from(value.text).length > 600 ||
       typeof value.revision !== "string" || !/^[0-9a-f]{64}$/.test(value.revision) ||
       typeof value.createdAt !== "number" || !Number.isSafeInteger(value.createdAt) ||
-      !Number.isFinite(new Date(value.createdAt).getTime()) || typeof value.truncated !== "boolean") {
+      !Number.isFinite(new Date(value.createdAt).getTime()) || typeof value.truncated !== "boolean" ||
+      (value.createdAtUtc !== undefined && (typeof value.createdAtUtc !== "string" || !Number.isFinite(Date.parse(value.createdAtUtc))))) {
     throw new Error("Invalid history source");
   }
   const { messageId, role, text, createdAt, revision, truncated } = value;
-  return { messageId, role, text, createdAt, revision, truncated };
+  const createdAtUtc = typeof value.createdAtUtc === "string" ? value.createdAtUtc : new Date(createdAt).toISOString();
+  return { messageId, role, text, createdAt, createdAtUtc, revision, truncated };
 }
 
 function page(value: unknown, input: NonNullable<ReturnType<typeof request>>) {

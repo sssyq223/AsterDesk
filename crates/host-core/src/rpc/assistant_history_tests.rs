@@ -79,6 +79,7 @@ async fn assistant_history_recovers_the_exchange_after_checkpoints_and_reopen() 
     assert_eq!(hit["match"]["role"], "user");
     assert_eq!(hit["match"]["text"], "选第二个");
     assert_eq!(hit["match"]["createdAt"], 1767225600000_i64);
+    assert_eq!(hit["match"]["createdAtUtc"], "2026-01-01T00:00:00Z");
     assert_eq!(hit["match"]["truncated"], false);
     assert_eq!(hit["match"]["revision"].as_str().unwrap().len(), 64);
     assert_eq!(hit["before"]["text"], "A: now. B: tomorrow.");
@@ -93,6 +94,55 @@ async fn assistant_history_recovers_the_exchange_after_checkpoints_and_reopen() 
     let reply = find(&st, &session, json!({"query":"B8E0C7"})).await;
     assert_eq!(reply["hits"][0]["match"], hit["after"]);
     assert_eq!(std::fs::read(path).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn assistant_history_supports_cjk_mixed_multi_term_and_bilingual_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = open(dir.path());
+    let session = create(&st, true).await;
+    append(
+        &st,
+        &session,
+        msg(
+            "job",
+            "user",
+            "帮我上BOSS直聘找杭州1-3年的Agent应用工程师岗位要求",
+        ),
+    )
+    .await;
+    append(
+        &st,
+        &session,
+        msg("cua", "user", "AsterDesk CUA 后台输入抢鼠标根因是强制前台"),
+    )
+    .await;
+    append(
+        &st,
+        &session,
+        msg(
+            "wt",
+            "assistant",
+            "Git worktree isolation keeps branches clean.",
+        ),
+    )
+    .await;
+
+    for (query, expected_id) in [
+        ("杭州 Agent", "job"),
+        ("CUA抢鼠标", "cua"),
+        ("后台抢鼠标", "cua"),
+        ("工作树", "wt"),
+    ] {
+        let res = find(&st, &session, json!({"query": query})).await;
+        let hits = res["hits"].as_array().unwrap();
+        assert_eq!(hits.len(), 1, "query={query:?} got {hits:?}");
+        assert_eq!(
+            hits[0]["match"]["messageId"], expected_id,
+            "query={query:?}"
+        );
+        assert_eq!(hits[0]["match"]["createdAtUtc"], "2026-01-01T00:00:00Z");
+    }
 }
 
 #[tokio::test]
