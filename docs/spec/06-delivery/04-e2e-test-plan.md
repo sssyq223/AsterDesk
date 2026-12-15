@@ -1,5 +1,23 @@
 # 04. E2E Test Plan
 
+### E2E-mobile-session-view (2026-12-15)
+
+Build remote-web and run `node packages/remote-web/scripts/check-transcript-layout.mjs`
+with an isolated browser profile. Open a partial turn with 41 steps and
+67 seconds of work. Check the full totals, the older-step control and live
+increments. Switch to a registered personal assistant and require visible
+user and assistant bubbles, with no process header, model, worker report,
+child output or thinking. Mount the production mobile controls and verify the
+first bubble clears the header. While running, show approval and input cards
+in turn and verify the untimed header matches the visible card, returning to
+the busy state when it clears.
+
+Run the mobile collaboration and event recovery tests for deferred usage,
+stale selections, recent previews, reconnects, approval and input cards.
+Run the RACP transport and host-port tests with a viewer, then the host-core
+strict history tests for bounded reads, anchored turns and index updates.
+Use disposable fixtures without a live model or user profile.
+
 ### E2E-assistant-composer-scope (2026-12-14)
 
 Render the production composer toolbar for the personal assistant while a

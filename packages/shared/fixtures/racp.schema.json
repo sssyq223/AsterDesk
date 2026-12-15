@@ -37,6 +37,9 @@
       "updatedAt"
     ],
     "properties": {
+      "personalAssistant": {
+        "type": "boolean"
+      },
       "id": {
         "type": "string",
         "minLength": 1
@@ -689,6 +692,9 @@
       "generatedAt"
     ],
     "properties": {
+      "contextUsageDeferred": {
+        "type": "boolean"
+      },
       "providerWaiting": {
         "type": "object",
         "required": [
@@ -760,6 +766,9 @@
           "updatedAt"
         ],
         "properties": {
+          "personalAssistant": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "minLength": 1

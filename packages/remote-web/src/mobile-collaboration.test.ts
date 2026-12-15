@@ -87,7 +87,7 @@ describe("shared mobile collaboration presentation", () => {
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
     let props: any;const notices: string[]=[];
-    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
+    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',currentSessionMeta={},transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
       const historyPaging={error:false},readMobileMessageChunk=()=>{};
       let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{},syncHeaderState=()=>{};
@@ -136,10 +136,17 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
     const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
-    const window={scrollBy:()=>{}},requestAnimationFrame=callback=>callback();
-    const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
+    const recentHistory=new WeakMap();let transcriptScrollSignature=null;const window={scrollBy:()=>{},scrollTo:()=>{}},requestAnimationFrame=callback=>callback();
+    const resetSubmittedReading=()=>{},applyRemoteContextUsage=value=>{remoteContextUsage=value},renderContext=()=>{};let remoteContextUsage=null;
     ${section('function recordCompaction(', 'function startCompaction(', source)}
-    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,projectKeyFor=s=>s.id;
+    const localStorage=new Map(),draftVersions=new Map(),DRAFT_KEY_PREFIX="test-";
+    localStorage.getItem=key=>localStorage.get(key);
+    localStorage.setItem=(key,value)=>localStorage.set(key,value);
+    localStorage.removeItem=key=>localStorage.delete(key);
+    const renderSubmitControl=noop;
+    $("#prompt").style={};
+    ${section("function draftKey(", "function syncComposerInset(", source)}
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
@@ -150,7 +157,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),state:()=>({view,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
+    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {
@@ -161,6 +168,80 @@ function deferred<T = any>() {
 
 describe("mobile session entry", () => {
   for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: switching during attach preserves the draft of each session`, async () => {
+      const slow = deferred();
+      const api = selectionHarness(async (method, params) => {
+        if (method === "session/attach" && params.sessionId === "b") return slow.promise;
+        return method === "session/attach" ? {snapshot:{}} : {subscriptionId:"sub"};
+      }, mode);
+      await api.selectSession({id:"a"});
+      api.node("#prompt").value = "Draft for A";
+      const pending = api.selectSession({id:"b"});
+      expect(api.node("#prompt").value).toBe("");
+      await api.selectSession({id:"a"});
+      slow.resolve({snapshot:{}});
+      await pending;
+      expect(api.node("#prompt").value).toBe("Draft for A");
+    });
+
+    it(`${mode}: displays messages before usage and ignores late usage from another session`, async () => {
+      const usage = deferred();
+      const calls: string[] = [];
+      const api = selectionHarness(async (method, params) => {
+        calls.push(method);
+        if (method === "session/attach") return {snapshot: {
+          contextUsageDeferred: params.deferContextUsage, items: [{id:params.sessionId, content:{role:"assistant",content:"Hello"}}],
+        }};
+        if (method === "session/history" && params.projection === "usage") return usage.promise;
+        return {subscriptionId:"sub"};
+      }, mode);
+      await api.selectSession({id:"one"});
+      expect(calls).toEqual(["session/attach", "events/subscribe", "session/history"]);
+      expect(api.state().transcript.get("one")?.text).toBe("Hello");
+      expect(api.node("#composer").hidden).toBe(false);
+      api.disconnect();
+      usage.resolve({contextUsage:{contextTokens:77}});
+      await usage.promise;
+      await Promise.resolve();
+      expect(api.state().remoteContextUsage).toBeFalsy();
+    });
+
+    it(`${mode}: applies delayed usage without replacing the current messages`, async () => {
+      const usage = deferred();
+      const api = selectionHarness(async method => {
+        if (method === "session/attach") return {snapshot: {contextUsageDeferred:true, items:[{id:"a",content:{role:"assistant",content:"Ready"}}]}};
+        if (method === "session/history") return usage.promise;
+        return {subscriptionId:"sub"};
+      }, mode);
+      await api.selectSession({id:"s"});
+      usage.resolve({contextUsage:{contextTokens:77}});
+      await usage.promise;
+      await Promise.resolve();
+      expect(api.state().remoteContextUsage).toEqual({contextTokens:77});
+      expect(api.state().transcript.get("a")?.text).toBe("Ready");
+    });
+
+    it(`${mode}: previews recent settled messages only within one connection`, async () => {
+      const refresh = deferred();
+      let visits = 0;
+      const api = selectionHarness(async (method, params) => {
+        if (method !== "session/attach") return {subscriptionId:"sub"};
+        if (params.sessionId === "one" && ++visits === 2) return refresh.promise;
+        return { snapshot: { items: [{id:params.sessionId,content:{role:"assistant",content:"Hello"}}] } };
+      }, mode);
+      await api.selectSession({id:"one"});
+      await api.selectSession({id:"two"});
+      const pending = api.selectSession({id:"one"});
+      expect([...api.state().transcript.keys()]).toEqual(["one"]);
+      refresh.resolve({snapshot:{items:[{id:"new",content:{role:"assistant",content:"Updated"}}]}});
+      await pending;
+      expect([...api.state().transcript.keys()]).toEqual(["new"]);
+      api.reconnect();
+      const reconnect = api.selectSession({id:"one"});
+      expect(api.state().transcript.size).toBe(0);
+      await reconnect;
+    });
+
     it(`${mode}: restores compaction progress from attach status without an active item`, async () => {
       const api=selectionHarness(async method=>method==='session/attach'?{
         session:{id:'s',status:'running'},status:{compactionProgress:{id:'recovered',throughMessageId:'a',phase:'running',attempt:1}},

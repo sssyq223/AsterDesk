@@ -709,15 +709,39 @@ function messageModelLabel(modelId,providerId){if(!modelId)return '';const selec
 function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
 function groupTranscriptTurns(values){return AsterDeskSidebar.groupHistoryTurns(values,[...historyTurns.values()])}
 function turnProcessMetrics(group,active=false){const responses=group.responses||[],parts=[];let activity=[];const flush=()=>{if(activity.length){parts.push({kind:'activity',items:activity});activity=[]}};for(const message of responses){if(message.parentToolCallId||message.role==='user')continue;if(message.role==='tool'){activity.push({kind:'tool'});continue}if(message.role!=='assistant')continue;const projected={content:message.text||'',thinking:message.thinking,status:message.status,error:message.error};if(projected.thinking?.trim())activity.push({kind:'thinking',message:projected});if(!message.error)for(const round of hostedSearchRounds(message.hostedSearch))activity.push({kind:'hostedSearch'});if(projected.content.trim()||!projected.thinking?.trim()&&(message.error||message.status==='streaming'||message.status==='aborted'||message.status==='error'||message.hostedSearch)){flush();parts.push({kind:'message',message:projected})}}flush();const last=parts.at(-1),answer=last?.kind==='message'&&(last.message.content.trim()||last.message.error||last.message.status==='aborted'||last.message.status==='error')?last:null,process=answer?parts.slice(0,-1):parts;const responseStarted=Boolean(answer?.message.content.trim());const steps=countTurnProcessSteps(process,active,responseStarted,false);const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
-let transcriptScrollSignature='';
-function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
+let transcriptScrollSignature=null;
+function transcriptContentSignature(values){
+ // Keep references to immutable payloads, including the previous text of a streaming row.
+ const previous=transcriptScrollSignature;
+ const rows=values.map(m=>[m.id,m.role,m.text,m.thinking,m.status,m.toolArgs,m.toolResult,m.toolStatus,m.attachments]);
+ if(previous?.session===currentSession&&previous.rows.length===rows.length&&rows.every((row,i)=>row.every((value,j)=>value===previous.rows[i][j])))return previous;
+ return {session:currentSession,rows};
+}
+function mobileGroupMetrics(group,active){
+ const metrics=turnProcessMetrics(group,active);
+ // Persisted rows contribute to the host total already. Only add the change
+ // introduced by live overlays, including a previous answer becoming a step.
+ if(group.history?.steps!=null&&group.responses.some(m=>!m.historyTurnId)){
+  const persisted=group.responses.filter(m=>m.historyTurnId);
+  const base=turnProcessMetrics({...group,responses:persisted});
+  metrics.steps=Math.max(metrics.steps,group.history.steps+metrics.steps-base.steps);
+ }
+ return metrics;
+}
 function renderTranscript(previewMessage=null){
  const renderStarted=Date.now();
  if(!currentSession&&!previewMessage)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
  const messages=previewMessage?[previewMessage]:[...transcript.values()];
- const values=positionCompactionMessages(messages.filter(visibleMessage)),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
- const grouped=groupTranscriptTurns(positionCompactionMessages(messages.filter(storableMessage))),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
- AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
+ const personalAssistant=currentSessionMeta?.personalAssistant===true;
+ const stored=positionCompactionMessages(messages.filter(storableMessage));
+ const values=stored.filter(visibleMessage),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
+ const grouped=groupTranscriptTurns(stored);
+ const groups=grouped.map((group,index)=>({
+  ...group,
+  responses:personalAssistant?group.responses:group.responses.filter(visibleMessage),
+  metrics:personalAssistant?{steps:0,durationMs:0}:mobileGroupMetrics(group,turnState.active&&index===grouped.length-1)
+ }));
+ AsterDeskSidebar.renderTranscript(chat,{groups,personalAssistant,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
@@ -745,7 +769,18 @@ function renderContext(){const model=selectedModel();const usage=latestUsage();c
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
 function applyHistoryTurns(page,reset=false){
  if(reset)historyTurns=new Map();
- for(const header of page.historyTurns||[]){const previous=historyTurns.get(header.turnId);historyTurns.set(header.turnId,{...header,liveTurnId:header.liveTurnId||previous?.liveTurnId,request:header.request?normalizeMessage(header.request):previous?.request,partialBefore:previous?.partialBefore===false?false:header.partialBefore,partialAfter:previous?.partialAfter===false?false:header.partialAfter})}
+ for(const header of page.historyTurns||[]){
+  const previous=historyTurns.get(header.turnId);
+  historyTurns.set(header.turnId,{
+   ...header,
+   steps:header.partialAfter?previous?.steps??header.steps:header.steps,
+   durationMs:header.partialAfter?previous?.durationMs??header.durationMs:header.durationMs,
+   liveTurnId:header.liveTurnId||previous?.liveTurnId,
+   request:header.request?normalizeMessage(header.request):previous?.request,
+   partialBefore:previous?.partialBefore===false?false:header.partialBefore,
+   partialAfter:previous?.partialAfter===false?false:header.partialAfter
+  });
+ }
 }
 function readMobileMessageChunk(sessionId,messageId,offset){return call('session/message/read',{sessionId,messageId,offset,limit:16384})}
 async function completeHistoryTurn(page,sessionId,isCurrent){
@@ -760,14 +795,14 @@ async function loadOlderHistory(){
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
     const requestedCursor=historyCursor;
-    const page=await call('session/history',{sessionId,...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    const page=await call('session/history',{sessionId,projection:'messages',...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
     if(!isCurrent())return;
     const result=await completeHistoryTurn(page,sessionId,isCurrent);
     if(!result||!isCurrent())return;
     if(result.hasMore&&((result.nextCursor&&result.nextCursor===requestedCursor)||(!result.nextCursor&&(!result.items?.length||result.items[0]?.id===oldestItemId))))throw new Error('历史消息分页未前进，请重试');
     applyHistoryTurns(result);historyCursor=result.nextCursor||null;
     const older=new Map();
-    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
+    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,{...message,historyTurnId:message.turnId})}
     for(const [id,message] of transcript)older.set(id,message);
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
@@ -905,12 +940,14 @@ async function resolveInteraction(item,payload){
   finally{resolvingInteractions.delete(item.key);renderInteractions()}
 }
 function renderInteractions(){
- const root=$('#interactionStack'),items=pendingInteractions.filter(item=>!item.request.sessionId||item.request.sessionId===currentSession),item=items[0]||null;
+ const root=$('#interactionStack'),items=pendingInteractions.filter(isCurrentInteraction),item=items[0]||null;
  root.hidden=!item;
  AsterDeskSidebar.renderInteractions(root,{item,queued:Math.max(0,items.length-1),busy:!!item&&resolvingInteractions.has(item.key),connected:!!ws&&ws.readyState===WebSocket.OPEN,workspace:currentSessionMeta?.projectPath,
  resolve:payload=>resolveInteraction(item,payload),onError:error=>showToast(error instanceof Error?error.message:String(error))});
+ if(currentSessionMeta?.personalAssistant)syncHeaderState();
  syncComposerInset();
 }
+function isCurrentInteraction(item){return !item.request.sessionId||item.request.sessionId===currentSession}
 function tickInteractions(){} // Shared mounted cards own expiry without discarding answer drafts.
 function renderSubmitControl(){const button=$('#send');const hasDraft=Boolean($('#prompt').value.trim()||pendingAttachments.length);const stopping=turnState.active&&!hasDraft;button.dataset.action=stopping?'stop':'send';button.disabled=creatingConversation||!stopping&&(!hasDraft||!ws||ws.readyState!==WebSocket.OPEN);button.setAttribute('aria-label',stopping?'停止':'发送');button.title=stopping?'停止':'发送';}
 const PERMISSION_LABELS={ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'};const THINKING_LABELS={off:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最大',ultra:'超高'};
@@ -1066,6 +1103,7 @@ function applyMessageEvent(event,status,envelope={}){
 function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;scheduleTranscriptRender()}
 function clearProviderReconnectOnOutput(event,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;for(const key of ['providerReconnect','providerWaiting'])if(turnState[key]&&providerOutputClearsReconnect(event,turnState[key].since,envelopeTime(envelope)))turnState[key]=undefined}
 const selectedSessionSync={revision:0,lastEventAt:0,lastAttemptAt:0,pending:null};
+const recentHistory=new WeakMap();
 const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
 function trackEventSubscription(socket,id,scope,sessionId){
  if(!id||socket!==ws)return;
@@ -1092,6 +1130,7 @@ function receiveEventNotification(socket,message){
  if(message.method==='session/event'){
   const envelope=message.params;
   if(envelope?.kind==='resync.required'){void reconcileSelectedSession(true);return}
+  if(envelope?.sessionId)recentHistory.get(socket)?.delete(envelope.sessionId);
   try{handleSessionEvent(envelope)}finally{acknowledgeSessionEvent(socket,envelope)}
  }else if(message.method==='events/closed'){
   const id=message.params?.subscriptionId,subscription=eventDelivery.subscriptions.get(id);eventDelivery.subscriptions.delete(id);
@@ -1219,13 +1258,14 @@ function detachMobileSocket(socket){
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
-  const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true});
+  const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
   if(!isCurrent())return;
   const {snapshot}=applySelectedSnapshot(attached,true);
   const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId,...(snapshot.cursor?{after:snapshot.cursor}:{})});
   if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
   currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
   $('#composer').hidden=false;renderQueue();renderInteractions();renderComposerControls();
+  if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,sessionId,isCurrent);
 }
 const LAN_TRANSPORT_STORAGE_KEY='asterdesk.lan.transport.v1';
 function loadLanTransportMode(){
@@ -1461,6 +1501,15 @@ async function selectSession(session,element,options={}){
   load.selection=sessionSelection;
   return load.promise
 }
+// A preview is never a replay cursor or a source of interactive state.
+function rememberHistory(socket,session,history,snapshot){
+ let cache=recentHistory.get(socket);
+ if(!cache){cache=new Map();recentHistory.set(socket,cache)}
+ cache.delete(session.id);
+ if(snapshot.activeTurn||session.activeTurnId||snapshot.pendingApprovals?.length||snapshot.pendingInputs?.length||!history.items.length||history.items.length>50)return;
+ cache.set(session.id,{updatedAt:session.updatedAt,revision:session.revision,assistant:session.personalAssistant,history});
+ if(cache.size>4)cache.delete(cache.keys().next().value);
+}
 async function loadSelectedSession(session,element,options={}){
   const loadStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('load-start',{sessionId:session.id});
   resetSubmittedReading();remoteContextUsage=null;
@@ -1471,17 +1520,32 @@ async function loadSelectedSession(session,element,options={}){
   const previousSubscription=currentSubscription;currentSubscription=null;
   if(previousSubscription)eventDelivery.subscriptions.delete(previousSubscription);
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
+  transcript=new Map();historyTurns=new Map();historyCursor=null;
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
   historyPaging={error:false,nextAutoAt:0,touchY:null};
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
   renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);
-  if(options.initialMessage){transcript=new Map();upsertMessage(options.initialMessage);renderTranscript()}
+  window.scrollTo(0,0);
+  transcriptScrollSignature=null;
+  // Bind the input before the first await so a second selection saves the right draft.
+  applyDraft(loadDraft(session.id));
+  pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==session.id);
+  renderInteractions();
+  const preview=recentHistory.get(socket)?.get(session.id);
+  if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
+  else if(preview&&preview.updatedAt===session.updatedAt&&preview.revision===session.revision&&preview.assistant===session.personalAssistant){
+    const page=preview.history;
+    applyHistoryTurns(page,true);
+    transcript=mergeTranscriptHistory(page.items.map(normalizeItem),[],page.hasMore);
+    renderTranscript();scrollToLatest();
+    globalThis.__asterdeskMobileDiagnostics?.record('history-preview',{sessionId:session.id});
+  }
   else{chat.className='thread-content timeline placeholder';chat.textContent='正在加载历史对话…'}
   $('#composer').hidden=true;
   try{
-    const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true});
+    const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true,deferContextUsage:true});
     globalThis.__asterdeskMobileDiagnostics?.record('attach-end',{sessionId:session.id,durationMs:Date.now()-loadStarted,outcome:isCurrent()?'current':'stale'});
     if(!isCurrent())return;
     const {snapshot,history}=applySelectedSnapshot(attached,false,options.initialMessage);
@@ -1492,24 +1556,13 @@ async function loadSelectedSession(session,element,options={}){
     currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',session.id);
     $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
     globalThis.__asterdeskMobileDiagnostics?.record('composer-ready',{sessionId:session.id,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-loadStarted});
-    if(history.hasMore)void hydrateSelectedHistory(history,session.id,isCurrent);
+    rememberHistory(socket,currentSessionMeta,history,snapshot);
+    if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,session.id,isCurrent);
   }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
+    recentHistory.get(socket)?.delete(session.id);transcript=new Map();historyTurns=new Map();AsterDeskSidebar.clearTranscript(chat);
     chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error);
     const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
   }}
-}
-async function hydrateSelectedHistory(page,sessionId,isCurrent){
-  const historyStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('history-start',{sessionId});
-  loadingHistory=true;
-  try{
-    const history=await completeHistoryTurn(page,sessionId,isCurrent);
-    if(!history||!isCurrent())return;
-    transcript=mergeTranscriptHistory(history.items.map(normalizeItem),[...transcript.values()],history.hasMore);
-    oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;
-    applyHistoryTurns(history);historyCursor=history.nextCursor||null;
-    renderTranscript();
-  }catch(error){if(isCurrent())showToast('较早历史加载失败，可向上滚动重试')}
-  finally{globalThis.__asterdeskMobileDiagnostics?.record('history-end',{sessionId,durationMs:Date.now()-historyStarted,outcome:isCurrent()?'current':'stale'});if(isCurrent()){loadingHistory=false;renderTranscript()}}
 }
 function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=null){
  currentSessionMeta=attached.session||currentSessionMeta;
@@ -1552,6 +1605,17 @@ function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=nul
  renderTranscript();renderComposerControls();
  return {snapshot,history};
 }
+async function refreshContextUsage(socket,sessionId,isCurrent){
+ const previous=remoteContextUsage;
+ try{
+  const {contextUsage}=await rpc(socket,'session/history',{sessionId,projection:'usage'});
+  if(!isCurrent()||!contextUsage)return;
+  applyRemoteContextUsage(previous===remoteContextUsage?contextUsage:{display:contextUsage.display});
+  renderContext();
+ }catch{
+  if(isCurrent())globalThis.__asterdeskMobileDiagnostics?.record('context-usage',{sessionId,outcome:'error'});
+ }
+}
 async function reconcileSelectedSession(force=false){
  const socket=ws,sessionId=currentSession,selection=sessionSelection,now=Date.now();
  if(!sessionId||document.hidden||currentView!=='chat'||!socket||socket.readyState!==WebSocket.OPEN||sessionLoad)return;
@@ -1564,7 +1628,7 @@ async function reconcileSelectedSession(force=false){
  const work={socket,sessionId,selection,promise:null};selectedSessionSync.pending=work;
  work.promise=(async()=>{
   try{
-   const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true});
+   const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
    if(!isCurrent()||selectedSessionSync.revision!==revision)return;
    const {snapshot}=applySelectedSnapshot(attached,true);
    renderQueue();renderInteractions();
@@ -1575,6 +1639,7 @@ async function reconcileSelectedSession(force=false){
    currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
    if(previous&&previous!==currentSubscription){eventDelivery.subscriptions.delete(previous);void rpc(socket,'events/unsubscribe',{subscriptionId:previous}).catch(()=>{})}
    selectedSessionSync.lastEventAt=Date.now();
+   if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,sessionId,isCurrent);
   }catch(error){
    if(isCurrent()&&error instanceof Error&&error.message.includes('加载超时'))socket.close(1000,'状态同步超时');
   }finally{if(selectedSessionSync.pending===work)selectedSessionSync.pending=null}
@@ -1806,6 +1871,7 @@ function timeLabel(value){const date=new Date(value);if(Number.isNaN(date.getTim
   if(date.getFullYear()===now.getFullYear())return (date.getMonth()+1)+'月'+date.getDate()+'日';
   return date.getFullYear()+'年'+(date.getMonth()+1)+'月'}
 function sessionMetaLine(session){
+  if(session.personalAssistant)return '个人助手 · '+statusLabel(session.status||'idle');
   const activity=AsterDeskSidebar.sessionActivityPreview(session.activity);if(activity)return activity;
   const project=session.projectId?projectLabelFor(session):'';
   const state=statusLabel(session.status||'idle');
@@ -1887,6 +1953,14 @@ function syncHeaderState(){
     label='等待确认';kind='waiting';live=true}
   else if(currentSessionMeta&&currentSessionMeta.status==='running'){label='运行中';kind='running';live=true}
   node.hidden=!label;node.dataset.kind=kind;text.textContent=label;
+  if(currentSessionMeta?.personalAssistant){
+    const pending=pendingInteractions.find(isCurrentInteraction);
+    if(pending){
+      node.hidden=false;node.dataset.kind='waiting';
+      text.textContent=pending.type==='approval'?'等待审批':'等待输入';
+    }else if(live&&kind==='running')text.textContent='处理中';
+    return;
+  }
   if(live&&turnState.active&&turnState.startedAt){
     const seconds=AsterDeskSidebar.elapsedSeconds(AsterDeskSidebar.getTranscriptClock()-turnState.startedAt);
     text.textContent=label+' · '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}}

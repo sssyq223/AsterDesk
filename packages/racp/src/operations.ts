@@ -58,6 +58,7 @@ const AttachParams = Type.Object({
   role: Type.Optional(Type.Union([Type.Literal("viewer"), Type.Literal("controller"), Type.Literal("approver"), Type.Literal("owner")])),
   after: Type.Optional(RacpCursorSchema),
   includeSnapshot: Type.Optional(Type.Boolean()),
+  deferContextUsage: Type.Optional(Type.Boolean()),
 });
 const SubscribeParams = Type.Object({
   scope: Type.Union([Type.Literal("session"), Type.Literal("host")]),
@@ -78,6 +79,7 @@ const TurnStartParams = Type.Object({
   context: RacpRequestContextSchema,
 });
 const HistoryParams = Type.Object({
+  projection: Type.Optional(Type.Union([Type.Literal("messages"), Type.Literal("usage")])),
   sessionId: Type.String({ minLength: 1 }),
   beforeItemId: Type.Optional(Type.String()),
   beforeCursor: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
@@ -227,6 +229,7 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
       sessionId: input.sessionId,
       ...(input.role ? { role: input.role } : {}),
       ...(input.after ? { after: input.after } : {}),
+      ...(input.deferContextUsage ? { deferContextUsage: true } : {}),
       ...(input.includeSnapshot !== undefined ? { includeSnapshot: input.includeSnapshot } : {}),
     });
   });

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Mobile opens messages before loading context usage, previews recent chats
+  on the same connection and shows whole-turn totals across history pages.
+  Personal assistants use simple conversation bubbles with approval and
+  question cards.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.

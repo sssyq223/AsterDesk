@@ -19,11 +19,11 @@ import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type Message = { id: string; role: string; turnId?: string; displayTruncated?: boolean; text?: string; status?: string; createdAt?: string; parentToolCallId?: string; toolCallId?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
+type Message = { id: string; role: string; turnId?: string; displayTruncated?: boolean; text?: string; status?: string; error?: unknown; createdAt?: string; parentToolCallId?: string; toolCallId?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
 type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
+ personalAssistant?: boolean; groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
@@ -157,7 +157,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const active = latest && props.turnState.active;
  const observedSteps = useRef(0);
  if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
- const stableSteps = Math.max(group.metrics.steps, observedSteps.current);
+ const stableSteps = Math.max(group.history?.steps ?? 0, group.metrics.steps, observedSteps.current);
  // Only a successfully completed turn can promote its last reply to a conclusion.
  const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
@@ -169,7 +169,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
   : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
  const metadata = [...group.responses].reverse().find(m => !m.parentToolCallId && (m.modelId || m.providerId));
- const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
+ const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.history?.durationMs ?? group.metrics.durationMs;
  // Match desktop waiting-row ownership: tool activity and streamed replies already
  // show progress; later visible output also replaces an older waiting snapshot.
  const tail = projectMobileActivityParts(parts, active).at(-1);
@@ -180,21 +180,60 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const waitingReplaced = outputAt && props.turnState.providerWaiting && Date.parse(outputAt) >= props.turnState.providerWaiting.since;
  const showProviderWaiting = !toolActivity && !answering && !waitingReplaced;
  const partial = group.history?.partialBefore || group.history?.partialAfter;
+ const loadedOnly = partial && group.history?.steps == null;
  const historyHint = partial ? <span className="turn-history-hint"> · 部分历史</span> : null;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={!partial && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${partial ? '已加载 ' : ''}${stableSteps} 个步骤` : partial ? '已加载的步骤' : undefined} />{historyHint}</span>;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{loadedOnly ? '已加载 ' : ''}{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={(!partial || group.history?.durationMs != null) && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${loadedOnly ? '已加载 ' : ''}${stableSteps} 个步骤` : loadedOnly ? '已加载的步骤' : undefined} />{historyHint}</span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
    <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
+   {group.history?.partialBefore && props.hasMoreHistory && !props.loadingHistory ?
+    <button type="button" className="history-retry" onClick={props.onHistory}>加载更早步骤</button> : null}
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>
  </section>;
 }
+function assistantRows(group: Group, active: boolean): Message[] {
+ const rows: Message[] = [];
+ let failure: string | undefined;
+ for (const message of [group.request, ...group.responses]) {
+  if (!message || message.parentToolCallId || message.sessionMessage) continue;
+  if (message.role === 'tool') {
+   if (message.toolStatus === 'denied') failure = '这项操作未获授权，未执行。';
+   else if (message.isError || message.toolStatus === 'error') failure = '操作未完成，可以让我重试。';
+   continue;
+  }
+  if (message.role !== 'user' && message.role !== 'assistant') continue;
+  if (message.role === 'assistant') {
+   if (message.error || message.status === 'error' || message.status === 'aborted') {
+    failure = message.status === 'aborted' ? '回复已停止。' : '回复失败，请重试。';
+    continue;
+   }
+   if (message.text?.trim()) failure = undefined;
+  }
+  if (message.text?.trim() || message.attachments?.length || message.displayTruncated) rows.push(message);
+ }
+ if (!active && failure) rows.push({ id: 'failure-' + (group.turnId || group.responses.at(-1)?.id), role: 'assistant', text: failure });
+ return rows;
+}
+
+function AssistantConversation({ props }: { props: Props }) {
+ const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1));
+ const retrying = props.turnState.active && props.turnState.providerReconnect;
+ return <div className="personal-assistant-chat">
+  {props.hasMoreHistory && !props.loadingHistory && !props.historyLoadError ?
+   <button className="history-retry" type="button" onClick={props.onHistory}>加载更早消息</button> : null}
+  {rows.map(message => <MessageView key={message.id} message={message} props={props} showMetadata={false} />)}
+  {!rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
+  {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}
+ </div>;
+}
+
 export function renderTranscript(element: HTMLElement, props: Props) {
  updateTranscriptClock(Date.now());
- mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+ mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
 }
 
 const labels: Record<string, string> = {

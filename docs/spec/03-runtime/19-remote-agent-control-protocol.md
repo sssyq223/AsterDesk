@@ -648,6 +648,26 @@ custom authorization headers, or secret-bearing provider settings.
 
 ### 7.1 `session/attach`
 
+A client can request `deferContextUsage: true` to render a bounded message
+window before reconstructing model context. Hosts that defer the read signal
+`snapshot.contextUsageDeferred: true`. Live usage may still be present.
+After subscribing from the returned cursor, mobile reads the optional usage
+projection separately. A failed or stale read cannot replace the conversation
+or newer live counts. Omitting the flag preserves the original snapshot.
+
+The optional session field `personalAssistant: true` reflects registration on
+the host. It is independent of title and mode and grants no permissions.
+Mobile presents top-level conversation bubbles, attachments, short failure
+messages and pending interactions. Internal session messages, child output,
+tool details, model metadata, elapsed time and process steps stay out of
+assistant bubbles. The assistant header prioritizes the visible approval or
+input card over the generic busy indicator, without a running timer. Other
+sessions retain their agent transcript.
+
+Mobile can preview up to four recent settled first pages in connection-local
+memory while reattaching. Only the new snapshot and subscription establish
+active state, pending interactions and replay position.
+
 Request:
 
 ```json
@@ -863,12 +883,21 @@ requests SHOULD pass the previous `nextCursor` as `beforeCursor`; that opaque,
 session-bound physical cursor also advances across empty visible pages.
 `beforeItemId` remains available to older clients.
 
-The mobile Host adapter caps a serialized history response at 512 KiB. It does
-not extend a page to complete a turn. `historyTurns` independently carries the
+With `projection: "messages"`, the mobile Host adapter requests a 256 KiB
+history budget and 2,048-character tool previews without reconstructing
+context usage. With `projection: "usage"` it returns `contextUsage`, an empty
+item list and `hasMore: false` without reading a message page. This result
+leaves the caller's pagination state intact. Omitting the projection keeps
+the 512 KiB history budget and inline usage. The host never extends a page
+to complete a turn. `historyTurns` independently carries the
 opening user request and `partialBefore` / `partialAfter` flags, so the viewer
 can group partial turns without fetching their whole prefixes. Request anchors
 are presentation metadata and MUST NOT advance the physical item cursor.
-Whole-turn step/duration statistics are optional on partial turns. The attach
+The host computes whole-turn steps and elapsed time from the transcript
+index, including on partial pages. Steps cover top-level tools, search
+rounds and intermediate replies. The final answer and child activity are
+excluded. Missing or ambiguous totals fall back to a loaded-only count.
+Mobile requests older details by cursor on demand. The attach
 snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
 
 A message with `displayTruncated` is a display preview. Its canonical transcript

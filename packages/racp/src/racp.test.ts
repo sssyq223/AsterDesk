@@ -136,6 +136,23 @@ it("delivers a queued prompt immediately through the mobile protocol", async () 
 });
 
 describe("RACP-WS turns, events, and approvals", () => {
+  it("keeps assistant identity independent of the title and supports deferred context reads", async () => {
+    const h = await harness();
+    const { client } = await h.connect(VIEWER_TOKEN);
+    h.sessions.set("s1", { ...h.sessions.get("s1")!, title: "Renamed", personalAssistant: true });
+    expect(await client.request("session/list")).toMatchObject({sessions: [{personalAssistant: true}]});
+    const attached = await client.request<{snapshot: RacpSessionSnapshot}>("session/attach", {
+      sessionId: "s1", deferContextUsage: true,
+    });
+    expect(attached.snapshot.session.personalAssistant).toBe(true);
+    expect(attached.snapshot.contextUsageDeferred).toBe(true);
+    expect(await client.request("session/history", {sessionId:"s1", projection:"usage"}))
+      .toMatchObject({items: [], hasMore: false});
+    await expect(client.request("session/history", {sessionId:"s1", projection:"other"}))
+      .rejects.toMatchObject({code:"INVALID_ARGUMENT"});
+    await client.close();
+  });
+
   it("runs a turn end to end: attach, subscribe, start, ordered durable events, completion", async () => {
     const h = await harness();
     const { client, events } = await h.connect(OWNER_TOKEN);

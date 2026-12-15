@@ -108,6 +108,7 @@ export type RacpRequestContext = Static<typeof RacpRequestContextSchema>;
 // ---------------------------------------------------------------------------
 
 export const RacpSessionSchema = Type.Object({
+  personalAssistant: Type.Optional(Type.Boolean()),
   id: Type.String({ minLength: 1 }),
   title: Type.String(),
   projectId: Type.Optional(Type.String()),
@@ -425,6 +426,7 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  contextUsageDeferred: Type.Optional(Type.Boolean()),
   providerWaiting: Type.Optional(Type.Object({ since: Type.Number() })),
   providerReconnect: Type.Optional(Type.Object({
     attempt: Type.Integer({ minimum: 1 }),
