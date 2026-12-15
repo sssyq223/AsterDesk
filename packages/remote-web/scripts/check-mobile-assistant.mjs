@@ -10,7 +10,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     const snapshot={primarySessionId:'a',tasks:[{id:'t',title:'验证手机端断线重连',state:'running',updatedAt:Date.now()}],
       proposals:[{requestId:'p',title:'整理本周发布说明',objective:'整理本周完成的功能。',acceptance:'提供可核对的清单。',projectPath:'D:/Example'}],
       pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
-      reminders:[{id:'r',revision:1,text:'检查重连测试结果',state:'scheduled',dueAt:Date.now()+3600000}]};
+      reminders:[{id:'r',revision:1,text:'检查重连测试结果',recurrence:{frequency:'weekly',weekdays:[1,3]},state:'scheduled',dueAt:Date.now()+3600000}]};
     const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
     const worker={id:'w',title:'测试项目',modelId:'Demo',status:'running'};
     const chatCards={proposals:[],receipts:[{messageId:'r',sessionId:'w',status:'running'},{messageId:'review',sessionId:'w',status:'completed'}]};
@@ -94,6 +94,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.deepEqual(await chatEntries(),[]);
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
   await press('提醒');
+  assert.match(await evaluate("document.querySelector('#mobileAssistant').innerText"), /每周一、三/);
   assert.deepEqual(await chatEntries(),[]);
   await press('修改');
   await act("updateText('测试结果')");await press('保存提醒');
