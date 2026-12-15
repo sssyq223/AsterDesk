@@ -565,6 +565,7 @@ export const es = {
     "toolFailed": "Fallido",
     "toolDenied": "Denegado",
     "toolCompleted": "Hecho",
+    "toolOutputLive": "{{chars}} caracteres · {{line}}",
     "toolCall": "Herramienta",
     "toolInput": "Entrada",
     execCompleted: "Script ejecutado",

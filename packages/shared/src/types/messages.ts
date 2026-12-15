@@ -110,6 +110,12 @@ export type UiMessage = {
   toolCallId?: string;
   toolStatus?: "running" | "success" | "error" | "denied";
   toolArgs?: unknown;
+  /**
+   * Transient: the model is still streaming this call's arguments and
+   * `toolArgs` holds the progressively parsed partial object. Cleared when
+   * the execution starts (`tool_start`).
+   */
+  toolArgsStreaming?: boolean;
   toolResult?: unknown;
   /** Estimated tokens occupied by this tool call and its result. */
   toolUsage?: ToolTokenUsage;

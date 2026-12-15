@@ -714,6 +714,7 @@ export const en = {
     toolFailed: "Failed",
     toolDenied: "Denied",
     toolCompleted: "Done",
+    toolOutputLive: "{{chars}} chars · {{line}}",
     toolCall: "Tool",
     toolInput: "Input",
     execCompleted: "Ran script",

@@ -782,6 +782,7 @@ export function racpKindForAgentEvent(
     case "tool_start":
       return { kind: "item.started", durable: true, itemType: "tool" };
     case "tool_update":
+    case "tool_call_delta":
       return { kind: "tool.progress", durable: false, itemType: "tool" };
     case "tool_end":
       return { kind: "item.completed", durable: true, itemType: "tool" };
@@ -814,6 +815,7 @@ export const LOCAL_AGENT_EVENT_TYPES: readonly AgentEvent["type"][] = [
   "user_message_persisted",
   "tool_start",
   "tool_update",
+  "tool_call_delta",
   "tool_end",
   "planning_state",
   "tool_permission_request",

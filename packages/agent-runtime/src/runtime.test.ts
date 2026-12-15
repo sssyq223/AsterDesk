@@ -4576,6 +4576,75 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
+  it("emits cumulative tool-call arguments while the model streams them", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+
+    await handleAgentEvent({
+      type: "message_start",
+      message: { role: "assistant", content: [] },
+    });
+    const withCall = (toolCall: Record<string, unknown>) => [
+      { type: "text", text: "" },
+      { type: "toolCall", name: "Bash", ...toolCall },
+    ];
+    const sendToolcall = (
+      type: "toolcall_start" | "toolcall_delta",
+      toolCall: Record<string, unknown>,
+    ) =>
+      handleAgentEvent({
+        type: "message_update",
+        message: { role: "assistant", content: withCall(toolCall) },
+        assistantMessageEvent: {
+          type,
+          contentIndex: 1,
+          partial: { role: "assistant", content: withCall(toolCall) },
+        },
+      });
+
+    await sendToolcall("toolcall_start", { id: "call_args", arguments: {} });
+    await sendToolcall("toolcall_delta", {
+      id: "call_args",
+      arguments: { command: "pnpm" },
+    });
+    // Providers may announce a call before its id arrives; a frameless id
+    // cannot key a transcript row and must not emit one.
+    await handleAgentEvent({
+      type: "message_update",
+      message: { role: "assistant", content: withCall({ id: "" }) },
+      assistantMessageEvent: {
+        type: "toolcall_delta",
+        contentIndex: 1,
+        delta: "{",
+        partial: {
+          role: "assistant",
+          content: withCall({ id: "", arguments: { command: "x" } }),
+        },
+      },
+    });
+
+    const deltas = onEvent.mock.calls
+      .map(([envelope]) => (envelope as any).event)
+      .filter((event) => event.type === "tool_call_delta");
+    expect(deltas).toEqual([
+      {
+        type: "tool_call_delta",
+        toolCallId: "call_args",
+        toolName: "Bash",
+        args: {},
+      },
+      {
+        type: "tool_call_delta",
+        toolCallId: "call_args",
+        toolName: "Bash",
+        args: { command: "pnpm" },
+      },
+    ]);
+
+    await runtime.dispose();
+  });
+
   it("recognizes the Bedrock prompt-too-long response and defers the terminal error", async () => {
     const onEvent = vi.fn();
     const runtime = createRuntime({ onEvent });

@@ -128,6 +128,13 @@ export function mergeAgentEventEnvelopes(
   next: AgentEventEnvelope,
 ): AgentEventEnvelope {
   if (
+    previous.event.type === "tool_call_delta" &&
+    next.event.type === "tool_call_delta" &&
+    previous.event.toolCallId === next.event.toolCallId
+  ) {
+    return next;
+  }
+  if (
     previous.event.type !== "message_update" ||
     next.event.type !== "message_update" ||
     previous.event.message.id !== next.event.message.id

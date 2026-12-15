@@ -712,6 +712,7 @@ export const zhTW = {
     toolFailed: "失敗",
     toolDenied: "已拒絕",
     toolCompleted: "已完成",
+    toolOutputLive: "{{chars}} 字元 · {{line}}",
     toolCall: "工具",
     toolInput: "輸入",
     execCompleted: "已執行指令碼",

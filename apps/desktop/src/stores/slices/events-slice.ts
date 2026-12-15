@@ -303,6 +303,14 @@ export function createEventsSlice({
           );
           return;
         }
+        if (event.type === "tool_call_delta") {
+          streamUpdates.enqueue(
+            `toolargs:${envelope.sessionId}:${event.toolCallId}`,
+            envelope,
+            mergeAgentEventEnvelopes,
+          );
+          return;
+        }
         streamUpdates.flushNow();
       }
       if (event.type === "user_message_persisted") {
@@ -359,6 +367,7 @@ export function createEventsSlice({
         event.type === "message_update" ||
         event.type === "message_end" ||
         event.type === "tool_start" ||
+        event.type === "tool_call_delta" ||
         event.type === "tool_update" ||
         event.type === "tool_end"
       ) {
@@ -635,8 +644,11 @@ export function createEventsSlice({
 
       if (event.type === "tool_start") {
         // Keep the first start timestamp when the same execution is redelivered.
+        // A provisional row that only streamed arguments is not a tracked
+        // execution yet, so its promotion still records the start time.
+        const toolCallRow = findToolCallRow(envelope.sessionId, event.toolCallId);
         if (!runtime.getToolStart(event.toolCallId) &&
-            !findToolCallRow(envelope.sessionId, event.toolCallId)) {
+            (!toolCallRow || toolCallRow.toolArgsStreaming === true)) {
           runtime.recordToolStart(event.toolCallId, {
             toolName: event.toolName,
             args: event.args,
@@ -814,10 +826,75 @@ export function createEventsSlice({
             runtime.forgetOptimisticUserMessage?.(envelope.sessionId, event.message.id);
           }
           break;
-        case "tool_start":
+        case "tool_call_delta": {
+          // The model streams a tool call's arguments before execution starts.
+          // Keep one provisional running row per call so its head can render
+          // the growing command/arguments; `tool_start` promotes it.
+          set((state) => {
+            const index = state.messages.findIndex(
+              (message) => message.toolCallId === event.toolCallId,
+            );
+            if (index >= 0) {
+              const existing = state.messages[index];
+              if (
+                existing.toolStatus !== "running" ||
+                existing.toolArgsStreaming !== true
+              ) {
+                return state;
+              }
+              const updated: UiMessage = {
+                ...existing,
+                toolName: event.toolName || existing.toolName,
+                toolArgs: event.args,
+              };
+              return {
+                messages: state.messages.map((message, messageIndex) =>
+                  messageIndex === index ? updated : message,
+                ),
+              };
+            }
+            const provisional: UiMessage = {
+              id: event.toolCallId,
+              role: "tool",
+              content: "",
+              createdAt: new Date(envelope.ts).toISOString(),
+              toolCallId: event.toolCallId,
+              ...(event.toolName ? { toolName: event.toolName } : {}),
+              toolArgs: event.args,
+              toolArgsStreaming: true,
+              toolStatus: "running",
+              status: "streaming",
+              ...(envelope.parentToolCallId
+                ? { parentToolCallId: envelope.parentToolCallId }
+                : {}),
+              ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
+            };
+            return { messages: [...state.messages, provisional] };
+          });
+          break;
+        }
+        case "tool_start": {
           // A replayed start belongs to the row already tracking this execution;
-          // it must not duplicate it or revive a completed row.
-          if (findToolCallRow(envelope.sessionId, event.toolCallId)) break;
+          // it must not duplicate it or revive a completed row. A provisional
+          // row still streaming arguments is promoted to the real execution.
+          const existingRow = findToolCallRow(envelope.sessionId, event.toolCallId);
+          if (existingRow) {
+            if (existingRow.toolArgsStreaming !== true) break;
+            set((state) => ({
+              messages: state.messages.map((message) =>
+                message.toolCallId === event.toolCallId
+                  ? {
+                      ...message,
+                      toolName: event.toolName || message.toolName,
+                      toolArgs: event.args,
+                      toolStatus: "running",
+                      toolArgsStreaming: undefined,
+                    }
+                  : message,
+              ),
+            }));
+            break;
+          }
           set((state) => ({
             messages: [
               ...state.messages,
@@ -839,6 +916,7 @@ export function createEventsSlice({
             ],
           }));
           break;
+        }
         case "tool_update":
           if (event.partialResult === undefined) break;
           set((state) => ({
@@ -880,6 +958,7 @@ export function createEventsSlice({
                   : JSON.stringify(event.result, null, 2),
               createdAt: toolStart?.createdAt ?? completedAt,
               toolCallId: event.toolCallId,
+              toolArgsStreaming: undefined,
               ...(toolStart?.toolName ? { toolName: toolStart.toolName } : {}),
               ...(toolStart ? { toolArgs: toolStart.args } : {}),
               ...(toolStart?.parentToolCallId
@@ -955,6 +1034,7 @@ export function createEventsSlice({
                 message.role === "tool" && message.toolStatus === "running"
                   ? {
                       ...message,
+                      toolArgsStreaming: undefined,
                       toolStatus: "error" as const,
                       status: "error" as const,
                       isError: true,

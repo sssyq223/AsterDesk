@@ -574,6 +574,7 @@ export const tr = {
     toolFailed: "Başarısız",
     toolDenied: "Reddedildi",
     toolCompleted: "Bitti",
+    toolOutputLive: "{{chars}} karakter · {{line}}",
     toolCall: "Araç",
     toolInput: "Girdi",
     execCompleted: "Betik çalıştırıldı",

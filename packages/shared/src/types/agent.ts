@@ -262,6 +262,17 @@ export type AgentEvent =
   | { type: "tool_start"; toolCallId: string; toolName: string; args: unknown }
   | { type: "tool_update"; toolCallId: string; partialResult?: unknown }
   | {
+      /**
+       * Cumulative partially parsed arguments while the model is still
+       * emitting a tool call, before `tool_start`. The renderer shows a
+       * provisional running row and lets the arguments stream in.
+       */
+      type: "tool_call_delta";
+      toolCallId: string;
+      toolName: string;
+      args: unknown;
+    }
+  | {
       type: "tool_end";
       toolCallId: string;
       result: unknown;

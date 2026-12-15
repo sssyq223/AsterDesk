@@ -7,6 +7,8 @@ const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts
 
 const iso = (ts) => new Date(ts).toISOString();
 
+let slice;
+
 function fixture(activeSessionId = "s") {
   const toolStarts = new Map();
   const cacheCalls = [];
@@ -22,6 +24,8 @@ function fixture(activeSessionId = "s") {
     pendingPermissions: {},
     pendingAsks: {},
     isRunning: false,
+    // The frame batcher replays coalesced events through the store action.
+    handleAgentEvent: (envelope) => slice.handleAgentEvent(envelope),
   };
   const runtime = {
     submittedComposerDrafts: new Map(),
@@ -32,7 +36,7 @@ function fixture(activeSessionId = "s") {
     getToolStart: (toolCallId) => toolStarts.get(toolCallId),
     removeToolStart: (toolCallId) => toolStarts.delete(toolCallId),
   };
-  const slice = createEventsSlice({
+  slice = createEventsSlice({
     get: () => state,
     set: (update) => {
       state = { ...state, ...(typeof update === "function" ? update(state) : update) };
@@ -215,4 +219,50 @@ test("background replay never republishes an already tracked execution", () => {
   f.emit({ type: "tool_end", toolCallId: "call-9", result: "done" }, 12500);
   assert.equal(f.cacheCalls.length, 2, "replay in a retained transcript must not republish");
   assert.deepEqual(f.state().retainedTranscripts.s, [retained]);
+});
+
+test("streamed tool arguments promote a provisional row into the running call", () => {
+  const f = fixture();
+  const preliminary = (command, ts) =>
+    f.emit(
+      { type: "tool_call_delta", toolCallId: "call-s", toolName: "Bash", args: { command } },
+      ts,
+    );
+
+  // Deltas are batched until the next frame; nothing is painted synchronously.
+  preliminary("pnpm", 1000);
+  preliminary("pnpm test", 1100);
+  assert.equal(f.state().messages.length, 0);
+
+  // `tool_start` flushes the coalesced provisional row and then promotes it.
+  f.emit(
+    { type: "tool_start", toolCallId: "call-s", toolName: "Bash", args: { command: "pnpm test --runInBand" } },
+    2000,
+  );
+  assert.equal(f.state().messages.length, 1);
+  let row = f.state().messages[0];
+  assert.equal(row.id, "call-s");
+  assert.equal(row.toolStatus, "running");
+  assert.equal(row.status, "streaming");
+  assert.equal(row.toolArgsStreaming, undefined);
+  assert.deepEqual(row.toolArgs, { command: "pnpm test --runInBand" });
+  assert.equal(
+    f.runtime.getToolStart("call-s").createdAt,
+    iso(2000),
+    "promotion records the real start even though a provisional row existed",
+  );
+
+  // A late argument delta must not revive the streaming flag once running.
+  preliminary("pnpm test --watch", 2500);
+  f.emit({ type: "tool_update", toolCallId: "call-s", partialResult: "line 1\nline 2" }, 3000);
+  f.emit({ type: "tool_end", toolCallId: "call-s", result: "done" }, 4000);
+  assert.equal(f.state().messages.length, 1);
+  row = f.state().messages[0];
+  assert.equal(row.toolStatus, "success");
+  assert.equal(row.status, "complete");
+  assert.equal(row.toolArgsStreaming, undefined);
+  assert.deepEqual(row.toolArgs, { command: "pnpm test --runInBand" });
+  assert.equal(row.content, "done");
+  assert.equal(row.toolDurationMs, 2000);
+  assert.equal(f.runtime.getToolStart("call-s"), undefined);
 });

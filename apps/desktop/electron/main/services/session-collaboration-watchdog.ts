@@ -129,6 +129,7 @@ export function createSessionCollaborationWatchdog(
         entry.alertedPermission = false;
         entry.alertedStall = false;
         break;
+      case "tool_call_delta":
       case "tool_update":
         entry.lastActivityAt = timestamp;
         entry.waitingPermissionSince = undefined;

@@ -7862,6 +7862,41 @@ export class DesktopAgentRuntime {
             });
           }
         }
+        // Tool-call arguments are generated before execution starts. Expose
+        // the cumulative partial arguments so the transcript can show the
+        // call row streaming while the model is still emitting it.
+        const assistantEvent = event.assistantMessageEvent;
+        if (
+          assistantEvent &&
+          (assistantEvent.type === "toolcall_start" ||
+            assistantEvent.type === "toolcall_delta")
+        ) {
+          const partialContent: unknown = assistantEvent.partial.content;
+          const streamed = Array.isArray(partialContent)
+            ? (partialContent[assistantEvent.contentIndex] as unknown)
+            : undefined;
+          if (streamed && typeof streamed === "object") {
+            const candidate = streamed as {
+              type?: unknown;
+              id?: unknown;
+              name?: unknown;
+              arguments?: unknown;
+            };
+            if (
+              candidate.type === "toolCall" &&
+              typeof candidate.id === "string" &&
+              candidate.id.length > 0
+            ) {
+              this.emit({
+                type: "tool_call_delta",
+                toolCallId: candidate.id,
+                toolName:
+                  typeof candidate.name === "string" ? candidate.name : "",
+                args: candidate.arguments ?? {},
+              });
+            }
+          }
+        }
         break;
       }
       case "message_end": {

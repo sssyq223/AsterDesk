@@ -3373,6 +3373,59 @@
   line-height: inherit;
 }
 
+/* Tool-call arguments streaming: the caret trails the growing command/
+   summary while the model is still emitting the call. */
+.tool-row-stream-caret {
+  flex: none;
+  align-self: center;
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
+  animation: tool-stream-blink 1s steps(2, start) infinite;
+}
+
+/* Tool output streaming: while a run row is executing and has streamed
+   output, the command yields room to a live last-line ticker. Completion
+   removes the ticker, leaving the existing static outcome summary. */
+.tool-row-head.is-run:has(.tool-row-ticker) .tool-row-summary {
+  flex: 0 1 34%;
+}
+
+.tool-row-ticker {
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-compact-plus);
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
+}
+
+.tool-row-ticker.live::before {
+  content: "▍";
+  margin-right: 4px;
+  animation: tool-stream-blink 1s steps(2, start) infinite;
+}
+
+@keyframes tool-stream-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-row-stream-caret,
+  .tool-row-ticker.live::before {
+    animation: none;
+  }
+}
+
 .tool-row-head.is-run .tool-row-header:hover {
   background: transparent;
 }

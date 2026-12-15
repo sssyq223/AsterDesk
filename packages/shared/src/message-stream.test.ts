@@ -177,6 +177,33 @@ describe("mergeAgentEventEnvelopes", () => {
     expect(merged.ts).toBe(2);
     expect(merged.event).toMatchObject({ deltaText: "Hello", stream: "delta" });
   });
+
+  it("keeps the latest cumulative tool arguments for one call", () => {
+    const envelope = (
+      ts: number,
+      toolCallId: string,
+      args: Record<string, unknown>,
+    ): AgentEventEnvelope => ({
+      sessionId: "s1",
+      ts,
+      event: { type: "tool_call_delta", toolCallId, toolName: "Bash", args },
+    });
+    const first = envelope(1, "call-1", { command: "pnpm" });
+    const second = envelope(2, "call-1", { command: "pnpm test" });
+    const merged = mergeAgentEventEnvelopes(first, second);
+    expect(merged.ts).toBe(2);
+    expect(merged.event).toEqual({
+      type: "tool_call_delta",
+      toolCallId: "call-1",
+      toolName: "Bash",
+      args: { command: "pnpm test" },
+    });
+
+    const otherCall = envelope(3, "call-2", { command: "ls" });
+    expect(mergeAgentEventEnvelopes(second, otherCall).event).toEqual(
+      otherCall.event,
+    );
+  });
 });
 
 describe("deltaStreamPayloadFits", () => {

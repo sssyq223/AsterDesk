@@ -574,6 +574,7 @@ export const ko = {
     toolFailed: "실패",
     toolDenied: "거부됨",
     toolCompleted: "완료",
+    toolOutputLive: "{{chars}}자 · {{line}}",
     toolCall: "도구",
     toolInput: "입력",
     execCompleted: "스크립트 실행 완료",

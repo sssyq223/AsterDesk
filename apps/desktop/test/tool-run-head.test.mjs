@@ -244,3 +244,65 @@ test("a tool row's counts are two pinned columns, so the digits line up", () => 
   assert.match(shape, /border-radius: var\(--radius-full\);/);
   assert.doesNotMatch(shape, /padding: \d+px \d+px;/);
 });
+
+test("only running tool rows render the argument caret or live output ticker", async () => {
+  const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { ToolRow } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
+    const render = (message) => renderToStaticMarkup(
+      createElement(I18nextProvider, { i18n }, createElement(ToolRow, { message })),
+    );
+    const running = {
+      id: "call-live",
+      role: "tool",
+      content: "",
+      toolCallId: "call-live",
+      toolName: "Bash",
+      toolArgs: { command: "pnpm test" },
+      createdAt: "2026-09-13T00:00:00.000Z",
+    };
+
+    // Arguments still being generated: only the caret, never a fake output ticker.
+    const generating = render({
+      ...running,
+      toolStatus: "running",
+      toolArgsStreaming: true,
+      toolResult: { details: { output: "stale" } },
+    });
+    assert.match(generating, /class="tool-row[^"]* is-generating/);
+    assert.match(generating, /class="tool-row-stream-caret"/);
+    assert.doesNotMatch(generating, /tool-row-ticker/);
+
+    // Running with streamed output: a live ticker shows the count and last line.
+    const streaming = render({
+      ...running,
+      toolStatus: "running",
+      toolResult: { details: { output: "ok\nfinal line" } },
+    });
+    assert.doesNotMatch(streaming, /is-generating/);
+    assert.doesNotMatch(streaming, /tool-row-stream-caret/);
+    assert.match(streaming, /class="tool-row-ticker live" aria-hidden="true">13 chars · final line<\/span>/);
+
+    // Settled rows keep a static summary only.
+    for (const toolStatus of ["success", "error"]) {
+      const completed = render({
+        ...running,
+        toolStatus,
+        status: "complete",
+        toolResult: { details: { output: "ok\nfinal line" } },
+      });
+      assert.doesNotMatch(completed, /tool-row-ticker/);
+      assert.doesNotMatch(completed, /tool-row-stream-caret/);
+      assert.doesNotMatch(completed, /is-generating/);
+    }
+  } finally {
+    await server.close();
+  }
+});

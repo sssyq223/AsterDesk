@@ -708,6 +708,7 @@ export const zhCN = {
     toolFailed: "失败",
     toolDenied: "已拒绝",
     toolCompleted: "已完成",
+    toolOutputLive: "{{chars}} 字符 · {{line}}",
     toolCall: "工具",
     toolInput: "输入",
     execCompleted: "已执行脚本",

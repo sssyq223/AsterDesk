@@ -196,6 +196,13 @@ describe("event envelopes", () => {
       itemType: "compaction",
     });
     expect(racpKindForAgentEvent("message_update").durable).toBe(false);
+    // Streaming tool-call arguments ride the same ephemeral tool-progress
+    // channel as tool output; neither is a durable transcript item.
+    expect(racpKindForAgentEvent("tool_call_delta")).toEqual({
+      kind: "tool.progress",
+      durable: false,
+      itemType: "tool",
+    });
     expect(LOCAL_AGENT_EVENT_TYPES).toContain("user_message_persisted");
     expect(racpKindForAgentEvent("user_message_persisted")).toEqual({
       kind: "item.completed", durable: true, itemType: "message",

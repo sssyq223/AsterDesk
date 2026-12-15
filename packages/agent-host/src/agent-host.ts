@@ -374,6 +374,19 @@ export class AgentHost {
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId, event }, meta2);
         return;
       }
+      case "tool_call_delta": {
+        const itemId = event.toolCallId;
+        const item = state.activeItems.get(itemId);
+        if (item) {
+          item.content = {
+            ...(item.content as object),
+            args: event.args,
+            toolName: event.toolName,
+          };
+        }
+        this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId, event }, meta2);
+        return;
+      }
       case "user_message_persisted": {
         const optimistic = state.activeItems.get(event.optimisticMessageId);
         if (!optimistic || optimistic.turnId !== turnId ||
@@ -1405,6 +1418,10 @@ export class AgentHost {
       case "message_end":
         id = event.message.id;
         content = event.message;
+        break;
+      case "tool_call_delta":
+        id = event.toolCallId;
+        content = { toolCallId: event.toolCallId, toolName: event.toolName, args: event.args };
         break;
       case "tool_start":
         id = event.toolCallId;

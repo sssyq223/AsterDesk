@@ -242,6 +242,21 @@ export const ToolRow = memo(function ToolRow({
   const command = runHead
     ? getToolSummaryValue(detailMessage.toolName, detailMessage.toolArgs)
     : "";
+  // While the model is still emitting this call's arguments, the row renders
+  // the progressively parsed args with a caret; once execution starts the
+  // caret is gone and streamed output replaces it with a live ticker. Only
+  // running rows animate; a completed row is the static summary again.
+  const argsStreaming = message.toolArgsStreaming === true;
+  const liveOutput =
+    runHead && status === "running" && !argsStreaming
+      ? streamingToolOutput(message)
+      : "";
+  const liveTicker = liveOutput
+    ? t("chat.toolOutputLive", {
+        chars: liveOutput.length.toLocaleString(),
+        line: lastOutputLine(liveOutput),
+      })
+    : "";
   // A delegation is always expandable: its brief, report and the delegate's
   // own rows all live in the body.
   const hasDetails = message.displayTruncated || hasToolDetails(message) || Boolean(delegate);
@@ -432,7 +447,7 @@ export const ToolRow = memo(function ToolRow({
   return <ToolRowView
       className={`tool-row${statusTone === "is-running" ? " is-tool-running" : ""} ${variant === "topology" ? "subagent-topology-node" : ""} ${
         renderedOpen ? "open" : ""
-      } status-${run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
+      } status-${run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}${argsStreaming ? " is-generating" : ""}`}
       role={variant === "topology" ? "listitem" : "region"}
       data-message-id={message.id}
       aria-label={`${t("chat.toolCall")}: ${rawName}${agentName ? `, ${agentName}` : ""}${modelLabel ? `, ${modelLabel}` : ""}${statusDisplayLabel ? `, ${statusDisplayLabel}` : ""}`}
@@ -576,6 +591,14 @@ export const ToolRow = memo(function ToolRow({
                 {summary}
               </span>
             ) : null}
+            {argsStreaming ? (
+              <span className="tool-row-stream-caret" aria-hidden />
+            ) : null}
+            {liveTicker ? (
+              <span className="tool-row-ticker live" aria-hidden="true">
+                {liveTicker}
+              </span>
+            ) : null}
             {!runHead && caret ? (
               <span className="tool-row-caret" aria-hidden>
                 {caret}
@@ -685,6 +708,41 @@ export const ToolRow = memo(function ToolRow({
       ) : null}
   </ToolRowView>;
 }, toolRowPropsEqual);
+
+/** Plain output text a still-running tool has streamed so far. */
+function streamingToolOutput(message: UiMessage): string {
+  const raw = message.toolResult;
+  if (typeof raw === "string") return raw;
+  if (!raw || typeof raw !== "object") return "";
+  const details = (raw as { details?: unknown }).details;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    const { stdout, output } = details as { stdout?: unknown; output?: unknown };
+    if (typeof stdout === "string" && stdout) return stdout;
+    if (typeof output === "string" && output) return output;
+  }
+  const content = (raw as { content?: unknown }).content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((item) =>
+      item &&
+      typeof item === "object" &&
+      typeof (item as { text?: unknown }).text === "string"
+        ? (item as { text: string }).text
+        : "",
+    )
+    .join("");
+}
+
+/** Last non-empty output line, clipped, for the live ticker. */
+function lastOutputLine(output: string): string {
+  const lines = output.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index].trim();
+    if (!line) continue;
+    return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+  }
+  return "";
+}
 
 function generatedToolImages(message: UiMessage): ImageLightboxItem[] {
   const raw = message.toolResult;

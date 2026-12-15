@@ -408,15 +408,36 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           : projectMessageEnd(current, event);
         break;
       }
-      case "tool_start":
+      case "tool_call_delta": {
+        const existing = current.find(
+          (message) => message.toolCallId === event.toolCallId,
+        );
+        if (existing) {
+          if (
+            existing.toolStatus !== "running" ||
+            existing.toolArgsStreaming !== true
+          ) {
+            return current;
+          }
+          next = upsertLiveSessionMessage(current, {
+            ...existing,
+            toolName: event.toolName || existing.toolName,
+            toolArgs: event.args,
+            toolArgsStreaming: true,
+            toolStatus: "running",
+            status: "streaming",
+          });
+          break;
+        }
         next = upsertLiveSessionMessage(current, {
           id: event.toolCallId,
           role: "tool",
           content: "",
           createdAt: new Date(envelope.ts).toISOString(),
           toolCallId: event.toolCallId,
-          toolName: event.toolName,
+          ...(event.toolName ? { toolName: event.toolName } : {}),
           toolArgs: event.args,
+          toolArgsStreaming: true,
           toolStatus: "running",
           status: "streaming",
           ...(envelope.parentToolCallId
@@ -425,6 +446,30 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
         });
         break;
+      }
+      case "tool_start": {
+        const existing = current.find(
+          (message) => message.toolCallId === event.toolCallId,
+        );
+        if (existing && existing.toolArgsStreaming !== true) break;
+        next = upsertLiveSessionMessage(current, {
+          id: event.toolCallId,
+          role: "tool",
+          content: "",
+          createdAt: existing?.createdAt ?? new Date(envelope.ts).toISOString(),
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          toolArgs: event.args,
+          toolArgsStreaming: undefined,
+          toolStatus: "running",
+          status: "streaming",
+          ...(envelope.parentToolCallId
+            ? { parentToolCallId: envelope.parentToolCallId }
+            : {}),
+          ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
+        });
+        break;
+      }
       case "tool_update": {
         if (event.partialResult === undefined) return current;
         const existing = current.find(
@@ -455,6 +500,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
               : JSON.stringify(event.result, null, 2),
           createdAt: toolStart?.createdAt ?? completedAt,
           toolCallId: event.toolCallId,
+          toolArgsStreaming: undefined,
           ...(toolStart?.toolName ? { toolName: toolStart.toolName } : {}),
           ...(toolStart ? { toolArgs: toolStart.args } : {}),
           toolCompletedAt: completedAt,
