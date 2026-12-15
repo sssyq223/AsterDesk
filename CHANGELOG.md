@@ -7,6 +7,8 @@
 
 - Group personal assistant messages by five-minute gaps or local day changes.
   Hover on desktop or hold a message on mobile to see its exact time.
+- Confirm proposals in mobile assistant chat and open worker and review
+  sessions from their live receipt cards.
 
 - Keep mobile messages and the input bar steady while the keyboard opens.
   Restore its position when returning from the background. Assistant chats

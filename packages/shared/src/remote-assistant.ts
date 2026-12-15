@@ -26,7 +26,17 @@ export type RemoteAssistantSnapshot = {
   reminders: Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state">[];
 };
 export type RemoteProfileEntry = { id: string; revision: number; title: string; content: string };
+export const RemoteAssistantChatSchema = Type.Object({
+  sessionId: id,
+  messageIds: Type.Array(id, { maxItems: 16, uniqueItems: true }),
+}, strict);
+export type RemoteAssistantChatQuery = Type.Static<typeof RemoteAssistantChatSchema>;
+export type RemoteAssistantChat = {
+  proposals: (RemoteAssistantSnapshot["proposals"][number] & { createdAt: number })[];
+  receipts: { messageId: string; sessionId: string; title: string; status: import("./session-collaboration.js").SessionMessageStatus; paused: boolean }[];
+};
 export type RemoteAssistantAccess = {
+  chat?(query: RemoteAssistantChatQuery): Promise<RemoteAssistantChat>;
   snapshot(): Promise<RemoteAssistantSnapshot>;
   profile(offset: number): Promise<{ memories: RemoteProfileEntry[]; total: number }>;
   command(input: RemoteAssistantCommand): Promise<{ sessionId?: string }>;

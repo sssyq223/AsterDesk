@@ -12,6 +12,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
       reminders:[{id:'r',revision:1,text:'检查重连测试结果',state:'scheduled',dueAt:Date.now()+3600000}]};
     const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
+    const worker={id:'w',title:'测试项目',modelId:'Demo',status:'running'};
+    const chatCards={proposals:[],receipts:[{messageId:'r',sessionId:'w',status:'running'},{messageId:'review',sessionId:'w',status:'completed'}]};
     let delayed=false,release;
     window.confirm=()=>true;
     rpc=async (socket,method,input={})=>{
@@ -19,18 +21,19 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       calls.push({method,...input});
       if(method==='session/list')return {sessions:[primary]};
       if(method==='model/list')return {models:[{providerId:'demo',modelId:'demo',label:'Demo',thinkingLevels:['low','high']}]};
+      if(method==='assistant/snapshot'&&input.chat)return structuredClone(chatCards);
       if(method==='assistant/snapshot')return structuredClone(snapshot);
       if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(profile);
       if(method==='assistant/command'){
         if(input.action==='open')return {sessionId:'a'};
-        if(input.action==='confirm')snapshot.proposals=[];
+        if(input.action==='confirm')snapshot.proposals=chatCards.proposals=[];
         if(input.action==='pause')Object.assign(snapshot.tasks[0],{state:'paused',resumable:true});
         if(input.action==='edit')Object.assign(profile.memories[0],{content:input.content,revision:3});
         if(input.action==='archive')Object.assign(profile,{total:0,memories:[]});
         if(input.action==='cancelReminder')snapshot.reminders[0].state='cancelled';
         return {};
       }
-      if(method==='session/get'||method==='session/attach')return {session:primary,snapshot:{items:[]}};
+      if(method==='session/get'||method==='session/attach')return {session:input.sessionId==='w'?worker:primary,snapshot:{items:[]}};
       if(method==='events/subscribe')return {subscriptionId:'test'};
       return {};
     };
@@ -76,15 +79,15 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     assert.ok(await evaluate("$('.ah-scroll').getBoundingClientRect().bottom<=$('#tabbar').getBoundingClientRect().top+1"));
     await screenshot('assistant-'+theme);
   }
-  await press('任务');
-  assert.equal(await evaluate("$('input[name=review]').checked"),false);
-  await act("$('input[name=review]').click();press('确认派工')");
   const chatEntries=()=>evaluate(
     "Array.from(document.querySelectorAll('#mobileAssistant button'),b=>b.textContent.match(/^(开始对话|继续对话|打开助手对话)/)?.[0]).filter(Boolean)"
   );
   assert.deepEqual(await chatEntries(),['继续对话']);
-  assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p',independentReview:true});
+  await press('任务');
   assert.deepEqual(await chatEntries(),[]);
+  assert.equal(await evaluate("$('input[name=review]').checked"),false);
+  await act("$('input[name=review]').click();press('确认派工')");
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p',independentReview:true});
   await press('暂停调度');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/恢复调度/);
   await press('汇报');
@@ -107,6 +110,51 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
   assert.equal(await evaluate("calls.find(c=>c.method==='session/get').sessionId"),'a');
   await screenshot('assistant-chat');
+  await act(`
+    sessions=[primary,worker];
+    const sampleAt=Date.parse('2026-10-21T10:00:02');
+    const addRow=(id,role,minutes,extra={})=>upsertMessage(normalizeMessage({id,role,createdAt:new Date(sampleAt+60000*minutes).toISOString(),content:id,...extra}));
+    const dispatchRow=(id,messageId,title,minutes)=>addRow(id,'tool',minutes,{
+      toolName:'plugin_pi_session_orchestrator_SessionTask',toolStatus:'success',toolArgs:{action:'spawn',title},
+      toolResult:{details:{accepted:true,sessionId:'w',messageId}}});
+    addRow('安排检查','user',0);
+    dispatchRow('hidden-tool','r','检查文档',5);
+    dispatchRow('duplicate','r','重复',6);
+    dispatchRow('review-tool','review','独立评审',7);
+    addRow('已安排','assistant',8);
+    chatCards.proposals=[{requestId:'inline',createdAt:sampleAt+60000*6,title:'准备发版',objective:'准备材料',acceptance:'提供清单'}];
+    renderTranscript();
+  `);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat .assistant-work-card'),el=>el.innerText.replace(/\\s/g,''))"),
+    ['检查文档Demo进行中›','独立评审Demo已反馈›']);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat .personal-assistant-chat > *'),el=>el.tagName)"),
+    ['DIV','DIV','DIV','BUTTON','FIELDSET','BUTTON','DIV']);
+  assert.ok(await evaluate("!$('#chat input[name=review]').checked && !$('#chat').innerText.includes('hidden-tool')"));
+  assert.ok(await evaluate("$('#chat .ah-primary').getBoundingClientRect().height>=44 && document.documentElement.scrollWidth<=innerWidth"));
+  await screenshot('assistant-cards');
+  await act(`
+    const bubble=$('#chat .message-bubble'),nativeTimer=window.setTimeout;
+    const nativeClear=window.clearTimeout;
+    let longPress;
+    window.setTimeout=(fn,ms,...rest)=>ms===500?(longPress=fn,-1):nativeTimer(fn,ms,...rest);
+    window.clearTimeout=id=>id===-1?longPress=undefined:nativeClear(id);
+    const down=()=>bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true}));
+    down();
+    bubble.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientY:35}));
+    if(longPress)throw Error('Scroll did not cancel the time menu');
+    down();
+    window.setTimeout=nativeTimer;window.clearTimeout=nativeClear;
+    longPress();
+  `);
+  assert.match(await evaluate("$('#chat dialog[open] time').textContent"),/10:00:02/);
+  await act("$('#chat dialog button').click();$('#chat input[name=review]').click();$('#chat .ah-primary').click()");
+  assert.deepEqual(await evaluate("calls.find(c=>c.id==='inline')"),{method:'assistant/command',action:'confirm',id:'inline',independentReview:true});
+  assert.equal(await evaluate("!!$('#chat .assistant-proposal')"),false);
+  await act("chatCards.receipts[0].status='completed';document.dispatchEvent(new Event('visibilitychange'))");
+  assert.equal(await evaluate("$('#chat .work-status').textContent"),'已反馈');
+  await act("$('#chat .assistant-work-card').click()");
+  assert.ok(await evaluate("currentSession==='w'&&!$('#chat .assistant-work-card')&&!$('#chat .assistant-time-marker')"));
+  await act("$('#openSessions').click()");await press('继续对话');
   // Returning to a focused chat can change keyboard bounds without a resize.
   await act(`$('#prompt').focus({preventScroll:true});
     Object.defineProperties(visualViewport,{height:{configurable:true,value:402},offsetTop:{configurable:true,value:0}});
@@ -168,9 +216,6 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await screenshot('settings-dark');
   await act("$('[data-goto=assistant]').click()");await press('继续对话');await act("$('#openSessions').click()");
   assert.equal(await evaluate('currentView'),'assistant');
-  await act('detachMobileSocket(ws)');
-  assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
-}
   await act("delete snapshot.primarySessionId;press('刷新')");
   assert.deepEqual(await chatEntries(),['开始对话']);
   for(const page of ['定时提醒','用户画像']){
@@ -182,3 +227,6 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await press('开始对话');
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant"));
   await act("$('#openSessions').click()");
+  await act('detachMobileSocket(ws)');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
+}

@@ -690,7 +690,10 @@ current Monday-based week, otherwise add month and day, including the year
 for other years. Refresh the viewing day on focus and visibility changes.
 
 A long press on a mobile assistant message opens its full local date and
-time, including seconds. Scrolling cancels the gesture.
+time, including seconds. Scrolling cancels the gesture. Show each accepted
+SessionTask send or spawn once at its tool row. These cards and pending
+proposals participate in the time grouping. A returned receipt means the
+worker reported back. Acceptance requires the existing task workflow.
 
 The mobile Assistant tab shares the desktop primary conversation. Its home
 screen has one action to start or continue that conversation. Subpages use
@@ -701,7 +704,19 @@ Hosts without this optional port return `METHOD_NOT_FOUND`. Both LAN and relay
 use the same operation handlers and desktop controller.
 
 `assistant/snapshot` accepts an empty object and excludes memory text, grants,
-ledger entries and reminder delivery internals. `assistant/profile` takes a
+ledger entries and reminder delivery internals. Its optional `chat` query
+takes a registered assistant `sessionId` and 0 to 16 unique `messageIds`
+(1 to 256 characters each). The owner receives only `proposals` for the
+current primary assistant with `createdAt` in epoch milliseconds and
+`receipts` for the requested assistant's outbound Session Orchestrator
+calls. Each receipt contains `messageId`, target `sessionId`, `title`,
+`status` and a `paused` flag. Missing or mismatched receipts disable
+navigation. Clients without chat support continue using the empty request.
+The mobile client uses the session catalog for model names and the existing
+confirm and cancel commands for proposals. See the
+[projection decision](../../adr/assistant-mobile-receipts.md).
+
+`assistant/profile` takes a
 non-negative `offset` and returns a total and entries with id, revision, title
 and content. The phone requests these only inside the profile page, drops them
 on exit or disconnect and never stores them in browser storage.

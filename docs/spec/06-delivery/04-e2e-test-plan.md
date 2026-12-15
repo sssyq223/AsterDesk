@@ -17987,6 +17987,13 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Hover over both desktop bubble types and hold a mobile bubble to check
   seconds. Dragging cancels the hold. Verify yesterday across year and week
   boundaries. Ordinary worker metadata stays visible.
+- Interleave dispatch, duplicate receipt, proposal, review and dialogue.
+  Check marker placement, model and distinct receipt states for one worker.
+  Confirm with review selected, check the proposal clears, refresh a running
+  receipt to returned and follow the work link. Verify no raw tool content.
+- Reject viewer reads, oversized and duplicate ID lists. Omit unrelated
+  source sessions and plugins. Check the original empty snapshot and chat
+  projection through the paired LAN WebSocket.
 
 ### Mobile assistant and floating navigation
 

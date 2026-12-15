@@ -3,6 +3,9 @@ import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-p
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
 import { MobileSubagents, SubagentMessagePreview } from "./subagents";
 import { assistantTimeBreaks, assistantTimeLabel, useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
+import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
+import { WorkCard, useAssistantCards, type ChatAccess } from "./assistant-cards";
+import type { RemoteAssistantChat } from "@asterdesk/shared";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
@@ -24,7 +27,7 @@ type Message = { id: string; role: string; turnId?: string; displayTruncated?: b
 type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
- personalAssistant?: boolean; groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
+ assistantAccess?: ChatAccess; personalAssistant?: boolean; groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
@@ -196,12 +199,20 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
   </div>
  </section>;
 }
-function assistantRows(group: Group, active: boolean): Message[] {
- const rows: Message[] = [];
+type AssistantRow = Message & { link?: AssistantWorkLink; proposal?: RemoteAssistantChat["proposals"][number] };
+function assistantRows(group: Group, active: boolean, receipts: Set<string>): AssistantRow[] {
+ const rows: AssistantRow[] = [];
  let failure: string | undefined;
  for (const message of [group.request, ...group.responses]) {
   if (!message || message.parentToolCallId || message.sessionMessage) continue;
   if (message.role === 'tool') {
+   const link = !message.isError && !message.error && message.toolStatus !== 'running' &&
+    message.toolName === 'plugin_pi_session_orchestrator_SessionTask'
+    ? assistantWorkLink({ ...message, content: message.text }) : undefined;
+   if (link && !receipts.has(link.messageId)) {
+    receipts.add(link.messageId);
+    rows.push({ ...message, link });
+   }
    if (message.toolStatus === 'denied') failure = '这项操作未获授权，未执行。';
    else if (message.isError || message.toolStatus === 'error') failure = '操作未完成，可以让我重试。';
    continue;
@@ -271,7 +282,14 @@ function useMessageTime() {
 
 function AssistantConversation({ props }: { props: Props }) {
  const now = useTranscriptDay();
- const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1));
+ const receipts = new Set<string>();
+ const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1, receipts));
+ const cards = useAssistantCards(props.assistantAccess, [...receipts], props.turnState.active);
+ for (const proposal of cards.data?.proposals ?? []) {
+  const index = rows.findIndex(row => Date.parse(row.createdAt ?? "") > proposal.createdAt);
+  rows.splice(index < 0 ? rows.length : index, 0, { id: "proposal-" + proposal.requestId, role: "proposal", proposal,
+    createdAt: new Date(proposal.createdAt).toISOString() });
+ }
  const breaks = assistantTimeBreaks(rows);
  const retrying = props.turnState.active && props.turnState.providerReconnect;
  const { handlers, menu } = useMessageTime();
@@ -283,9 +301,13 @@ function AssistantConversation({ props }: { props: Props }) {
    const at = breaks.get(message.id);
    return <Fragment key={message.id}>
     {at && <AssistantTimeMarker at={at} now={now} />}
-    <MessageView message={message} props={props} showMetadata={false} />
+    {message.link ? <WorkCard link={message.link} receipt={cards.data?.receipts.get(message.link.messageId)}
+      pending={!cards.data && !!props.assistantAccess} access={props.assistantAccess} />
+      : message.proposal ? cards.proposal(message.proposal)
+      : <MessageView message={message} props={props} showMetadata={false} />}
    </Fragment>;
   })}
+  {cards.error}
   {!rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
   {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}
  </div>;
@@ -293,7 +315,7 @@ function AssistantConversation({ props }: { props: Props }) {
 
 export function renderTranscript(element: HTMLElement, props: Props) {
  updateTranscriptClock(Date.now());
- mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+ mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
 }
 
 const labels: Record<string, string> = {

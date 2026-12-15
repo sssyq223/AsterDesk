@@ -425,6 +425,26 @@ test('previously authorized offline registrations still include review after upg
  assert.equal(f.receipts.size,2);
 });
 
+test('chat only projects receipts and proposals owned by the current assistant', async t => {
+ const f=await fixture(t);
+ const host={async call(method,{messageId}){
+  assert.equal(method,'session.collaboration.message');
+  return {message:{id:messageId,pluginId:messageId==='foreign'?'other':'pi.session-orchestrator',
+   kind:'task',sourceSessionId:messageId==='unrelated'?'other':'assistant',targetSessionId:'worker',
+   targetTitle:'Review',status:'completed',result:'private',content:'private',taskOutcome:{state:'paused',note:'private'}}};
+ }};
+ const api=remoteAssistant(f.controller,()=>host);
+ await api.command({action:'open'});
+ const {projectPath,title,objective,acceptance}=f.input;
+ const {proposalId}=await f.controller.proposeTask('assistant','mobile',{projectPath,title,objective,acceptance});
+ const chat=await api.chat({sessionId:'assistant',messageIds:['r','unrelated','foreign']});
+ assert.deepEqual(chat.receipts,[{messageId:'r',sessionId:'worker',title:'Review',status:'completed',paused:true}]);
+ assert.equal(chat.proposals[0].requestId,proposalId);
+ assert.equal(typeof chat.proposals[0].createdAt,'number');
+ assert.equal('sourceSessionId' in chat.proposals[0],false);
+ await assert.rejects(api.chat({sessionId:'other',messageIds:[]}));
+});
+
 test('mobile uses the primary assistant, stored proposal and revision-protected reminder', async t => {
  const f=await fixture(t);
  const api=remoteAssistant(f.controller,()=>null);

@@ -770,6 +770,27 @@ function mobileGroupMetrics(group,active){
  }
  return metrics;
 }
+function assistantChatAccess(){
+ const selection=sessionSelection,socket=ws,sessionId=currentSession;
+ const current=()=>connectionReady&&socket===ws&&sessionId===currentSession&&selection===sessionSelection&&currentView==='chat';
+ async function request(method,input){
+  if(!current())throw Error('会话已切换');
+  const result=await rpc(socket,method,input);
+  if(!current())throw Error('会话已切换');
+  return result;
+ }
+ const session=id=>sessions.find(item=>item.id===id);
+ return {selection,session,
+  read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
+  command:input=>request('assistant/command',input),
+  open:async id=>{
+   try{
+    const target=session(id)||(await request('session/get',{sessionId:id})).session;
+    if(current()&&target?.id===id)await selectSession(target,null);
+   }catch{if(current())showToast('工作会话已删除或当前无权访问')}
+  }
+ };
+}
 function renderTranscript(previewMessage=null){
  const renderStarted=Date.now();
  if(!currentSession&&!previewMessage)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
@@ -783,7 +804,8 @@ function renderTranscript(previewMessage=null){
   responses:personalAssistant?group.responses:group.responses.filter(visibleMessage),
   metrics:personalAssistant?{steps:0,durationMs:0}:mobileGroupMetrics(group,turnState.active&&index===grouped.length-1)
  }));
- AsterDeskSidebar.renderTranscript(chat,{groups,personalAssistant,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
+ const assistantAccess=personalAssistant&&connectionReady?assistantChatAccess():undefined;
+ AsterDeskSidebar.renderTranscript(chat,{groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
@@ -1300,6 +1322,7 @@ function detachMobileSocket(socket){
   saveCurrentDraft();connectionReady=false;ws=null;sessionSelection+=1;hostSubscription=null;currentSubscription=null;
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
+  if(currentSessionMeta?.personalAssistant)renderTranscript();
   if(currentView==='assistant')mountAssistantView();
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){

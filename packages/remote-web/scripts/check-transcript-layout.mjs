@@ -14,7 +14,7 @@ const fixture=`
 const $=selector=>document.querySelector(selector),text=value=>value==null?'':String(value);
 document.documentElement.dataset.theme='light';document.body.dataset.view='chat';$('#pair').hidden=true;$('#app').hidden=false;$('#app').dataset.view='chat';$('#sessionDrawer').hidden=true;$('#composer').hidden=false;$('#main').classList.add('with-composer');
 ${section('// These shared presentation','const PINNED_SESSIONS_KEY=')}
-let currentSession='s',currentSessionMeta={},activeTurnId='t',transcript=new Map(),turnState={active:true,startedAt:Date.now()-18000,endedAt:0,status:'正在工作'},models=[],mobilePreferences={expandTools:false,showThinking:false},hasMoreHistory=false,loadingHistory=false,timerHandle=null;
+let connectionReady=false,currentSession='s',currentSessionMeta={},activeTurnId='t',transcript=new Map(),turnState={active:true,startedAt:Date.now()-18000,endedAt:0,status:'正在工作'},models=[],mobilePreferences={expandTools:false,showThinking:false},hasMoreHistory=false,loadingHistory=false,timerHandle=null;
 const renderContext=()=>{},loadOlderHistory=()=>{},openSideAskForMessage=()=>{},sessions=[],renderComposerControls=()=>{};
 const historyTurns=new Map(),historyPaging={error:false},providerRetryRequest=null,readMobileMessageChunk=()=>{},requestProviderRetry=()=>{};
 ${section('function messageText(','function formatElapsed(')}

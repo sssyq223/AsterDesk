@@ -2,7 +2,7 @@ import { filterSidebarSnapshot } from "@asterdesk/shared";
 import type { AgentHost, Principal } from "@asterdesk/agent-host";
 import { RacpError } from "@asterdesk/agent-host";
 import {
-  RemoteAssistantCommandSchema,
+  RemoteAssistantCommandSchema, RemoteAssistantChatSchema,
   RacpApprovalResponseSchema,
   RacpCursorSchema,
   RacpInputResponseSchema,
@@ -200,8 +200,11 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     catch { throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying."); }
   }
   handlers.set("assistant/snapshot", async (context, params) => {
-    check(Type.Object({}, { additionalProperties: false }), params);
-    return assistantResult(assistant(context).snapshot());
+    const { chat } = check(Type.Object({ chat: Type.Optional(RemoteAssistantChatSchema) }, { additionalProperties: false }), params);
+    const access = assistant(context);
+    if (!chat) return assistantResult(access.snapshot());
+    if (!access.chat) throw new RacpError("METHOD_NOT_FOUND", "Assistant chat unavailable");
+    return assistantResult(access.chat(chat));
   });
   handlers.set("assistant/profile", async (context, params) => {
     const { offset } = check(Type.Object({ offset: Type.Integer({ minimum: 0, maximum: 1000000 }) }, { additionalProperties: false }), params);

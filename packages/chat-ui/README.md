@@ -4,6 +4,7 @@ Browser-only presentation components used by the desktop renderer and remote
 companion. Do not import Electron, desktop stores, filesystem APIs, or transport
 clients into this package. Hosts own data projection and capability callbacks.
 
+- `assistant-work` projects SessionTask receipts, titles, metadata and receipt-specific states.
 - `assistant-time` shares time breaks, localized labels and the local day
   refresh hook. Hosts supply only visible rows in chronological order.
 - `transcript`: message frames, tool/process disclosures, approval/question cards,

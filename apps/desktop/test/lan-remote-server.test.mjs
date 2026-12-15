@@ -141,6 +141,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     channels: IPC.invoke,
     getHost: () => host,
     assistantController: {
+      isAssistantSession: async id => id === "s1",
       snapshot: async () => ({ primarySessionId: "s1", tasks: [], pending: [], proposals: [], reminders: [], reports: [] }),
       open: async () => ({ sessionId: "s1" }),
     },
@@ -240,7 +241,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /modelLabel'\)\.textContent=chosen\?formatModelDisplayName/, "the compact composer model label should use the formatted name");
     assert.match(script, /menuOption\(formatModelDisplayName\(model\.label\|\|model\.modelId\)/, "the mobile model menu should use the same display name");
     assert.match(page, /\.message-meta-time\{[^}]*font-variant-numeric:tabular-nums/, "message times should use the quiet desktop metadata treatment");
-    assert.match(script, /function scrollRoot\(\)\{return document\.scrollingElement\|\|document\.documentElement\}/, "mobile transcript should scroll the page viewport");
+    assert.match(script, /function scrollRoot\(\)\{return \$\('\.conversation'\)\}/, "mobile transcript should scroll its dedicated conversation viewport");
     const selectionStart = script.indexOf("async function selectSession(");
     const loadStart = script.indexOf("async function loadSelectedSession(", selectionStart);
     const loadEnd = script.indexOf("function projectLabelFor(", loadStart);
@@ -522,6 +523,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     );
     for (const [id, method, params, expected] of [
       [301, "assistant/snapshot", {}, { primarySessionId: "s1", tasks: [], pending: [], proposals: [], reminders: [], reports: [] }],
+      [303, "assistant/snapshot", { chat: { sessionId: "s1", messageIds: [] } }, { receipts: [], proposals: [] }],
       [302, "assistant/command", { action: "open" }, { sessionId: "s1" }],
     ]) {
       const reply = new Promise(resolve => {

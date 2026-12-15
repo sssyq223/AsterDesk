@@ -60,6 +60,7 @@ describe("RACP-WS handshake and authentication", () => {
 
   it("limits assistant management to paired owners and validated commands", async () => {
     const h = await harness({ operations: { assistant: {
+      chat: async () => ({ proposals: [], receipts: [] }),
       snapshot: async () => ({ tasks: [], proposals: [], pending: [], reports: [], reminders: [] }),
       profile: async () => ({ memories: [], total: 0 }),
       command: async input => {
@@ -73,6 +74,13 @@ describe("RACP-WS handshake and authentication", () => {
       await expect(viewer.client.request(method, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     expect(await client.request("assistant/snapshot", {})).toMatchObject({ tasks: [] });
+    const chat = { sessionId: "a", messageIds: ["r"] };
+    await expect(viewer.client.request("assistant/snapshot", { chat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await client.request("assistant/snapshot", { chat })).toEqual({ proposals: [], receipts: [] });
+    for (const bad of [{ ...chat, extra: true }, { ...chat, messageIds: ["r","r"] },
+      { ...chat, messageIds: Array.from({ length: 17 }, (_, i) => String(i)) }]) {
+      await expect(client.request("assistant/snapshot", { chat: bad })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
     expect(await client.request("assistant/profile", { offset: 0 })).toEqual({ memories: [], total: 0 });
     expect(await client.request("assistant/command", { action: "open" })).toEqual({ sessionId: "primary" });
     await expect(client.request("assistant/command", { action: "archive", id: "m", revision: 1 }))

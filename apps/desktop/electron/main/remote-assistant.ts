@@ -1,4 +1,4 @@
-import { canAcceptAssistantTask, type RemoteAssistantAccess, type RemoteProfileEntry } from "@asterdesk/shared";
+import { canAcceptAssistantTask, type RemoteAssistantAccess, type RemoteAssistantChat, type SessionCollaborationMessage, type RemoteProfileEntry } from "@asterdesk/shared";
 import type { HostRpc } from "@asterdesk/host-runtime";
 import type { createAssistantController } from "./services/assistant-controller";
 
@@ -17,6 +17,36 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
     return host;
   }
   return {
+    async chat({ sessionId, messageIds }) {
+      const host = getHost();
+      const { primarySessionId, proposals } = await controller.snapshot();
+      if (!host || !(await controller.isAssistantSession(sessionId))) {
+        throw Error("Assistant unavailable");
+      }
+      // Read serially. A missing historical receipt must not hide other cards.
+      const receipts: RemoteAssistantChat["receipts"] = [];
+      for (const messageId of messageIds) {
+        if (host !== getHost()) throw Error("Host changed");
+        try {
+          const { message } = await host.call<{ message: SessionCollaborationMessage }>(
+            "session.collaboration.message", { messageId });
+          if (message?.id !== messageId || message.sourceSessionId !== sessionId ||
+              message.pluginId !== "pi.session-orchestrator" || message.kind === "completion") continue;
+          receipts.push({ messageId, sessionId: message.targetSessionId, title: message.targetTitle,
+            status: message.status, paused: message.taskOutcome?.state === "paused" });
+        } catch {
+          // The caller displays unavailable for omitted IDs and retries on refresh.
+          console.warn("Assistant chat receipt unavailable");
+        }
+      }
+      if (host !== getHost()) throw Error("Host changed");
+      return {
+        receipts,
+        proposals: proposals.filter(p => p.sourceSessionId === sessionId && primarySessionId === sessionId)
+          .map(({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId, createdAt }) =>
+            ({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId, createdAt })),
+      };
+    },
     async snapshot() {
       const { primarySessionId, tasks, reports, reminders, proposals, pending } = await controller.snapshot();
       return {

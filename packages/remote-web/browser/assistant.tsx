@@ -93,11 +93,8 @@ function ProfileRow({ row, execute }: { row: RemoteProfileEntry; execute: Execut
       <button className="ah-primary" disabled={!title.trim() || !content.trim()}>保存画像</button></div>
   </form>;
 }
-function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute: Execute; open(id?: string): void }) {
-  const cancel = (id: string) => confirm("确定取消这项任务？") && void execute({ action: "cancel", id });
-  return <>
-    {!data.tasks.length && !data.pending.length && !data.proposals.length && <p>还没有任务，可以在对话中让助手派工。</p>}
-    {data.proposals.map(p => <article key={p.requestId}>
+export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssistantSnapshot["proposals"][number]; execute: Execute }) {
+  return <article>
       <small>待确认派工</small><h3>{p.title}</h3><p>{p.projectPath}</p><p>{p.objective}</p><p>验收要求　{p.acceptance}</p>
       {p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
@@ -105,9 +102,16 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
         void execute({ action: "confirm", id: p.requestId, independentReview: new FormData(event.currentTarget).has("review") });
       }}>
         <label className="ah-check"><input type="checkbox" name="review"/>独立评审</label>
-        <button type="button" onClick={() => cancel(p.requestId)}>取消提案</button><button className="ah-primary">确认派工</button>
+        <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary">确认派工</button>
       </form>
-    </article>)}
+    </article>;
+}
+
+function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute: Execute; open(id?: string): void }) {
+  const cancel = (id: string) => confirm("确定取消这项任务？") && void execute({ action: "cancel", id });
+  return <>
+    {!data.tasks.length && !data.pending.length && !data.proposals.length && <p>还没有任务，可以在对话中让助手派工。</p>}
+    {data.proposals.map(p => <ProposalCard key={p.requestId} proposal={p} execute={execute}/>)}
     {data.pending.map(p => <article key={p.id}><small>登记中</small><h3>{p.title}</h3><button onClick={() => cancel(p.id)}>取消任务</button></article>)}
     {data.tasks.map(t => {
       const ongoing = !["completed", "cancelled", "cancelling"].includes(t.state);
