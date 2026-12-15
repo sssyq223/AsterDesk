@@ -182,6 +182,7 @@ import { createSessionSlice } from "./slices/session-slice";
 import { createQueueSlice } from "./slices/queue-slice";
 import { createTranscriptSlice } from "./slices/transcript-slice";
 import { createProjectSlice } from "./slices/project-slice";
+import { refreshAssistantSessionIds } from "../lib/assistant-presentation";
 import { createCatalogSlice } from "./slices/catalog-slice";
 import { createEventsSlice } from "./slices/events-slice";
 import { createInteractionSlice } from "./slices/interaction-slice";
@@ -594,6 +595,7 @@ export const useAppStore = create<AppState>((set, get) => {
         api.listNotifications({ limit: 200 }),
         api.pendingPlans(),
         sidebarSync.initialize(),
+        refreshAssistantSessionIds(),
       ]);
       const bootstrapResult = await settleBootstrapRequests(
         settingsRequest,

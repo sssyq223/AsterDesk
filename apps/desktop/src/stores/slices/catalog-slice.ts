@@ -1,6 +1,7 @@
 import { openMemoryConfirmation } from "../../lib/memory-notification";
 import i18n from "i18next";
 import { assistantIdentityIds } from "../../lib/sidebar-assistant-identity";
+import { rememberAssistantSessionId, syncAssistantSessionIds } from "../../lib/assistant-presentation";
 import { unreadAssistantMessages } from "../../lib/notification-inbox";
 import type {
   AppNotification,
@@ -396,6 +397,7 @@ export function createCatalogSlice({
         (item.assistantReply || item.assistantReport));
       const source = await api.assistantOpen();
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+      rememberAssistantSessionId(source.sessionId);
       let unread: AppNotification[] = [];
       if (unreadAtOpen.length > 0) {
         if (unreadAtOpen.every((item) => item.sessionId === source.sessionId)) {
@@ -403,10 +405,12 @@ export function createCatalogSlice({
         } else {
           const identity = await api.assistantSnapshot();
           if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+          syncAssistantSessionIds(identity);
           unread = unreadAssistantMessages(unreadAtOpen, assistantIdentityIds(identity));
         }
       }
       const sessionId = unread[0]?.sessionId ?? source.sessionId;
+      rememberAssistantSessionId(sessionId);
       await get().selectSession(sessionId, {
         navigationIntent: intent,
         assistantReportIds: unread.filter((item) => item.sessionId === sessionId && item.assistantReport).map((item) => item.id),

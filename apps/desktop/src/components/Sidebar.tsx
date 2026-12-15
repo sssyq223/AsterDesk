@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
+import { rememberAssistantSessionId, syncAssistantSessionIds } from "../lib/assistant-presentation";
 import { unreadAssistantMessages } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { SidebarSessionLinks } from "../features/sessions/SidebarSessionLinks";
@@ -313,6 +314,7 @@ export function Sidebar({
       try {
         const snapshot = await api.assistantSnapshot();
         if (!disposed && request === revision) {
+          syncAssistantSessionIds(snapshot);
           setAssistantSessionIds(assistantIdentityIds(snapshot));
         }
       } catch { /* Status lookup must not interrupt navigation. */ }
@@ -561,6 +563,7 @@ export function Sidebar({
     try {
       const sessionId = await openAssistantSession();
       if (!sessionId) return;
+      rememberAssistantSessionId(sessionId);
       setAssistantSessionIds(ids => new Set([...ids, sessionId]));
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
@@ -2282,7 +2285,7 @@ export function Sidebar({
           <AssistantMenu operationBusy={assistantOpening}
             beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}
             endOperation={() => { assistantOpeningRef.current = false; setAssistantOpening(false); }}
-            onRestarted={id => { setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
+            onRestarted={id => { syncAssistantSessionIds({ primarySessionId: id, sessions: [{ sessionId: id }] }); setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>
