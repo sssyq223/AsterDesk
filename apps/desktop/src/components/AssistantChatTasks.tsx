@@ -51,7 +51,7 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const taskSource = useAssistantTaskSnapshot();
   const { snapshot, busy, error, mutate, refresh } = taskSource;
   const [open, setOpen] = useState(false);
-  const [managing, setManaging] = useState<{ initialTaskId?: string; initialTab?: "tasks" | "reports" | "reminders" | "settings" } | null>(null);
+  const [managing, setManaging] = useState<{ initialTaskId?: string; initialTab?: "tasks" | "reports" | "reminders" } | null>(null);
   const taskTrigger = useRef<HTMLButtonElement>(null);
   const restoreTaskFocus = useRef(false);
   const operation = useRef(false);

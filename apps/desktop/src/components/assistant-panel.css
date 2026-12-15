@@ -188,7 +188,19 @@
 .assistant-reminder-state[data-state=scheduled] { color: var(--ds-accent, #2563eb); }
 .assistant-reminder-state[data-state=delivered] { color: var(--ds-success, #298250); }
 .assistant-reminder-state[data-state=failed] { color: var(--ds-error, #c33); }
+.assistant-compact-list { display: grid; gap: 8px; margin: 10px 0 12px; }
+.assistant-panel .assistant-dispatch-card { margin: 0; padding: 11px 14px; }
+.assistant-dispatch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.assistant-dispatch-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.assistant-dispatch-title { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.assistant-dispatch-meta { display: block; margin: 0; color: var(--ds-text-secondary, #666); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.assistant-dispatch-side { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.assistant-dispatch-state { padding: 3px 8px; border-radius: 6px; background: var(--ds-bg-primary, #fff); font-size: 12px; line-height: 1.4; color: var(--ds-text-secondary, #666); white-space: nowrap; }
+.assistant-dispatch-card[data-state=needs_confirmation] .assistant-dispatch-state { color: var(--ds-warning, #b85e0b); }
+.assistant-dispatch-card[data-state=failed] .assistant-dispatch-state { color: var(--ds-error, #c33); }
 @media (max-width: 520px) {
-  .assistant-reminder-row { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .assistant-reminder-side { width: 100%; justify-content: flex-start; }
+  .assistant-reminder-row,
+  .assistant-dispatch-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .assistant-reminder-side,
+  .assistant-dispatch-side { width: 100%; justify-content: flex-start; }
 }
