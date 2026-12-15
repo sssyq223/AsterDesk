@@ -681,6 +681,13 @@ assistant bubbles. The assistant header prioritizes the visible approval or
 input card over the generic busy indicator, without a running timer. Other
 sessions retain their agent transcript.
 
+Mobile assistant chats share the desktop time markers. Center a label above
+the first valid visible timestamp, after a gap strictly over 30 minutes or
+on a local day change. Hidden rows never consume a break. Recompute after
+loading history. Show hours and minutes today, add the weekday within the
+current Monday-based week, otherwise add month and day, including the year
+for other years. Refresh the viewing day on focus and visibility changes.
+
 The mobile Assistant tab shares the desktop primary conversation. Chat hides
 bottom navigation and offers a task shortcut. Messages and settings remain
 available without a connection. Only paired owners can use assistant management.

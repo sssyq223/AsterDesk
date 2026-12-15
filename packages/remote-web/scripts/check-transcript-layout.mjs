@@ -133,6 +133,30 @@ let socket,closeBrowser;try{
  assert.doesNotMatch(bubbles,/用时|步骤|worker-report|child-result|hidden-thought|private-model|internal/);
  assert.equal(await evaluate("$('#chat').querySelectorAll('.personal-assistant-chat .message-row').length"),2);
  if(scratch){writeFileSync(join(scratch,'mobile-follow-preview.html'),output);const {data}=await call('Page.captureScreenshot',{format:'png'});writeFileSync(join(scratch,'mobile-follow-preview.png'),Buffer.from(data,'base64'));writeFileSync(join(scratch,'mobile-follow-browser-results.json'),JSON.stringify({combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking,results},null,2));}
+ await evaluate('currentSessionMeta={};renderTranscript()');
+ assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-time-marker').length"),0);
+ await evaluate(`const realNow=Date.now;
+ Date.now=()=>new Date(2026,9,21,18).getTime();
+ historyTurns.clear();hasMoreHistory=false;
+ const timed=(id,createdAt,role='user',extra={})=>[id,make(id,role,id,{createdAt,...extra})];
+ transcript=new Map([
+  timed('older','2025-10-19T16:59:00'),timed('last week','2026-10-18T16:59:00'),
+  timed('this week','2026-10-20T23:59:00'),timed('today','2026-10-21T00:01:00'),
+  timed('answer','2026-10-21T00:31:00','assistant'),
+  timed('hidden','2026-10-21T00:50:00','user',{sessionMessage:{sourceSessionId:'worker'}}),
+  timed('later','2026-10-21T01:02:00')]);
+ currentSessionMeta={personalAssistant:true};renderTranscript()`);
+ await settle();
+ const labels=()=>evaluate("Array.from(document.querySelectorAll('#chat .assistant-time-marker time'),t=>t.textContent)");
+ assert.deepEqual(await labels(),['2025年10月19日 16:59','10月18日 16:59','星期二 23:59','00:01','01:02']);
+ assert.ok(await evaluate("Array.from(document.querySelectorAll('#chat .assistant-time-marker time')).every(t=>Math.abs(t.getBoundingClientRect().x+t.getBoundingClientRect().width/2-innerWidth/2)<1)"));
+ await evaluate("transcript=new Map([timed('earlier','2025-10-19T16:55:00'),...transcript]);renderTranscript()");
+ assert.deepEqual(await labels(),['2025年10月19日 16:55','10月18日 16:59','星期二 23:59','00:01','01:02']);
+ await evaluate("Date.now=()=>new Date(2026,9,22,8).getTime();document.dispatchEvent(new Event('visibilitychange'))");
+ await settle();
+ assert.equal((await labels()).at(-1),'星期三 01:02');
+ await evaluate('Date.now=realNow;currentSessionMeta={};renderTranscript()');
+ assert.deepEqual(await labels(),[]);
  await checkMobileAssistant({call,evaluate,html,directory,scratch,settle});
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({passed:true,assistant:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));

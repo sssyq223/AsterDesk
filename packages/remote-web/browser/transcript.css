@@ -74,6 +74,9 @@
 @media(prefers-reduced-motion:reduce){#chat *{transition:none!important}}
 
 #chat .personal-assistant-chat { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+#chat .personal-assistant-chat .assistant-time-marker {
+ flex: none; text-align: center; color: var(--muted); font-size: var(--text-sm); line-height: 1.5;
+}
 #chat .personal-assistant-chat .message-row { margin: 0; }
 #chat .personal-assistant-chat .assistant > .message-col { width: fit-content; max-width: 92%; }
 #chat .personal-assistant-chat .assistant .message-bubble {

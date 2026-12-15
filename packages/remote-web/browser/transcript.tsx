@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
 import { MobileSubagents, SubagentMessagePreview } from "./subagents";
+import { assistantTimeBreaks, assistantTimeLabel, useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
@@ -219,13 +220,25 @@ function assistantRows(group: Group, active: boolean): Message[] {
  return rows;
 }
 
+const AssistantTimeMarker = memo(function AssistantTimeMarker({ at, now }: { at: string; now: number }) {
+ return <div className="assistant-time-marker"><time dateTime={at}>{assistantTimeLabel(at, now)}</time></div>;
+});
+
 function AssistantConversation({ props }: { props: Props }) {
+ const now = useTranscriptDay();
  const rows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1));
+ const breaks = assistantTimeBreaks(rows);
  const retrying = props.turnState.active && props.turnState.providerReconnect;
  return <div className="personal-assistant-chat">
   {props.hasMoreHistory && !props.loadingHistory && !props.historyLoadError ?
    <button className="history-retry" type="button" onClick={props.onHistory}>加载更早消息</button> : null}
-  {rows.map(message => <MessageView key={message.id} message={message} props={props} showMetadata={false} />)}
+  {rows.map(message => {
+   const at = breaks.get(message.id);
+   return <Fragment key={message.id}>
+    {at && <AssistantTimeMarker at={at} now={now} />}
+    <MessageView message={message} props={props} showMetadata={false} />
+   </Fragment>;
+  })}
   {!rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
   {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}
  </div>;

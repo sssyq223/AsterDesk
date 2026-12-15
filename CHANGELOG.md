@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show the same time markers in mobile and desktop assistant chats after
+  long pauses and at the start of a new day.
+
 - Keep mobile messages and the input bar steady while the keyboard opens.
   Restore its position when returning from the background. Assistant chats
   place actions below the draft. Chat text stops above the input bar.

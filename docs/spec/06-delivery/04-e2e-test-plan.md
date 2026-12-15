@@ -12,6 +12,13 @@ first bubble clears the header. While running, show approval and input cards
 in turn and verify the untimed header matches the visible card, returning to
 the busy state when it clears.
 
+With the local clock fixed, check centered assistant time labels for today,
+this week, another week and another year. Cross midnight with a two-minute
+gap. Verify a 30-minute gap adds no marker and a 31-minute gap with a hidden
+worker report does. Prepend nearby history and check the first label moves.
+Resume on the next day and verify the labels refresh. Switch to a regular
+chat and check that assistant markers disappear.
+
 Focus the mobile prompt at 390 x 844. Simulate a visual viewport shrinking
 to 512 px and panning down 58 px without shrinking the layout. Check the
 composer bottom at 512 px and 570 px respectively, including queue growth
