@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
+const {remoteAssistant}=await import('../electron/main/remote-assistant.ts');
 async function fixture(t, initialLedger) {
  const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-controller-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  let time=100000,available=true,failGrant=false,seq=0,changes=0;const receipts=new Map(),grants=new Map(),messages=new Map(),sessions=[];const calls=[];
@@ -422,4 +423,52 @@ test('previously authorized offline registrations still include review after upg
  await f.controller.tick();await f.controller.tick();await f.controller.tick();
  assert.equal((await f.controller.snapshot()).tasks[0].state,'reviewing');
  assert.equal(f.receipts.size,2);
+});
+
+test('mobile uses the primary assistant, stored proposal and revision-protected reminder', async t => {
+ const f=await fixture(t);
+ const api=remoteAssistant(f.controller,()=>null);
+ assert.deepEqual(await api.command({action:'open'}),{sessionId:'assistant'});
+ const {projectPath,title,objective,acceptance}=f.input;
+ const {proposalId}=await f.controller.proposeTask('assistant','mobile',{projectPath,title,objective,acceptance});
+ const data=await api.snapshot();
+ assert.equal(data.proposals[0].requestId,proposalId);
+ assert.equal('sourceSessionId' in data.proposals[0],false);
+ await api.command({action:'confirm',id:proposalId,independentReview:false});
+ assert.equal((await api.snapshot()).proposals.length,0);
+ await assert.rejects(api.command({action:'confirm',id:proposalId,independentReview:true}));
+ const input={action:'createReminder',requestId:'phone-1',text:'Check results',dueAt:new Date(200000).toISOString()};
+ await api.command(input);await api.command(input);
+ const {reminders}=await api.snapshot();
+ assert.equal(reminders.length,1);
+ const {id,revision}=reminders[0];
+ assert.equal('registrationKey' in reminders[0],false);
+ await api.command({action:'updateReminder',id,revision,text:'Changed',dueAt:input.dueAt});
+ await assert.rejects(api.command({action:'cancelReminder',id,revision}));
+ await api.command({action:'cancelReminder',id,revision:revision+1});
+ assert.equal((await api.snapshot()).reminders[0].state,'cancelled');
+});
+
+test('mobile profile projects active global entries and rejects stale edits and unrelated scopes', async t => {
+ const f=await fixture(t);
+ const row={id:'m',revision:2,title:'Language',content:'Chinese'};
+ const entry={...row,scope:'global',status:'active',origin:'private'};
+ const updates=[];
+ const host={async call(method,input){
+   assert.equal(method,'memory.manage');
+   if(input.action==='list'){
+     assert.deepEqual(input,{action:'list',scope:'global',status:'active',includeDeleted:false,offset:50});
+     return {total:51,memories:[entry]};
+   }
+   if(input.action==='get')return {memory:entry};
+   updates.push(input);
+ }};
+ const api=remoteAssistant(f.controller,()=>host);
+ assert.deepEqual(await api.profile(50),{total:51,memories:[row]});
+ const archive={action:'archive',id:'m',revision:2};
+ await assert.rejects(api.command({...archive,revision:1}));
+ entry.scope='project';await assert.rejects(api.command(archive));
+ entry.scope='global';await api.command(archive);
+ assert.deepEqual(updates,[{action:'update',id:'m',revision:2,status:'reference'}]);
+ f.identities.clear();await assert.rejects(api.profile(0));
 });

@@ -84,3 +84,5 @@ export { getToolAction } from "@asterdesk/chat-ui/transcript";
 /* The appearance preset table is shared with the desktop renderer, so the client
    resolves bubble colours through this export instead of keeping a private copy. */
 export { applyAppearanceColors } from "@asterdesk/shared/appearance-colors";
+
+export { mountAssistant } from "./assistant";

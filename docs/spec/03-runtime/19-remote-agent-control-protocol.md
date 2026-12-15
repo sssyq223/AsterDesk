@@ -579,6 +579,9 @@ to this same catalog.
 | `connection/ping` | authenticated | Return connection health and server time |
 | `host/list` | authenticated | List Hosts visible to the principal; Gateway deployments only |
 | `project/list` | viewer | List projects the principal may create sessions under |
+| `assistant/snapshot` | paired owner | Read projected tasks, proposals, registrations, reports and reminders |
+| `assistant/profile` | paired owner | Page confirmed active global memories by offset |
+| `assistant/command` | paired owner | Open the primary assistant or submit a validated management command |
 | `session/list` | viewer | List sessions visible to the principal |
 | `session/get` | viewer | Return metadata and current state |
 | `session/create` | controller | Create a session under an authorized project id |
@@ -669,6 +672,28 @@ tool details, model metadata, elapsed time and process steps stay out of
 assistant bubbles. The assistant header prioritizes the visible approval or
 input card over the generic busy indicator, without a running timer. Other
 sessions retain their agent transcript.
+
+The mobile Assistant tab shares the desktop primary conversation. Chat hides
+bottom navigation and offers a task shortcut. Messages and settings remain
+available without a connection. Only paired owners can use assistant management.
+Hosts without this optional port return `METHOD_NOT_FOUND`. Both LAN and relay
+use the same operation handlers and desktop controller.
+
+`assistant/snapshot` accepts an empty object and excludes memory text, grants,
+ledger entries and reminder delivery internals. `assistant/profile` takes a
+non-negative `offset` and returns a total and entries with id, revision, title
+and content. The phone requests these only inside the profile page, drops them
+on exit or disconnect and never stores them in browser storage.
+
+`RemoteAssistantCommandSchema` defines the closed command set. Opening returns
+the primary session id for normal session attachment. Confirmation reuses the
+stored proposal and requires an explicit independent review choice, initially
+off. Task pause, resume, cancel and acceptance use desktop lifecycle checks.
+One-time reminder creation uses a stable request id and an ISO timestamp with
+time zone. Changes and cancellation require the current reminder revision.
+Profile edits and archival require a registered assistant and the current
+revision of an active global entry. Archival changes status to `reference`.
+Assistant reset stays on desktop.
 
 Mobile can preview up to four recent settled first pages in connection-local
 memory while reattaching. Only the new snapshot and subscription establish

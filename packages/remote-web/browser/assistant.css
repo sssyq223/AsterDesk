@@ -1,0 +1,41 @@
+#mobileAssistant{display:flex;flex:1;min-height:0;flex-direction:column;width:min(100%,596px);margin-inline:auto;color:var(--text);--ah-accent:#0675df;--ah-tint:color-mix(in srgb,var(--ah-accent) 9%,var(--page));line-height:1.5}
+:root[data-theme="dark"] #mobileAssistant{--ah-accent:#5fb3ff}
+#mobileAssistant fieldset{border:0;padding:0;margin:0;min-width:0}
+#mobileAssistant button{background:var(--surface-raised);color:var(--text);font-size:14px;font-weight:500;min-height:42px;padding:8px 13px;border:none;border-radius:14px}
+#mobileAssistant button:active{opacity:.66}
+#mobileAssistant :is(.ah-chat,.ah-menu button,.ah-head){display:flex;align-items:center;gap:12px;text-align:left;width:100%;font-size:16px}
+#mobileAssistant .ah-head{padding:12px 16px 12px 20px;gap:4px}
+#mobileAssistant .ah-head h2{flex:1;font-size:24px;margin:0;letter-spacing:-.5px}
+#mobileAssistant .ah-head button{display:grid;place-items:center;width:42px;padding:0;background:transparent}
+#mobileAssistant .ah-head button:first-child{margin-left:-12px}
+#mobileAssistant .ah-scroll{overflow:auto;overscroll-behavior:contain;scrollbar-width:none;flex:1;padding:4px 18px 24px;overflow-wrap:anywhere}
+#mobileAssistant .ah-chat{padding:19px 16px;background:linear-gradient(110deg,var(--ah-tint),color-mix(in srgb,var(--ah-accent) 3%,var(--page)));border:1px solid color-mix(in srgb,var(--ah-accent) 14%,transparent);border-radius:22px}
+#mobileAssistant .ah-chat strong{display:block;font-size:18px}
+#mobileAssistant small{font-size:13px;font-weight:400;color:var(--muted)}
+#mobileAssistant .ah-face{display:flex;align-items:center;justify-content:center;gap:7px;width:50px;height:50px;border-radius:19px;background:linear-gradient(150deg,#50baff,#086bea);box-shadow:0 4px 12px #0075de24;flex:none}
+#mobileAssistant .ah-face i{width:5px;height:13px;border-radius:6px;background:white}
+#mobileAssistant .ah-menu{margin:18px 0 26px;border-radius:20px;background:var(--surface-raised);padding:0 16px}
+#mobileAssistant .ah-menu button{min-height:60px;border-radius:0;background:none;padding:10px 0;gap:10px}
+#mobileAssistant .ah-menu button+button{border-top:1px solid var(--line)}
+#mobileAssistant .ah-menu small,#mobileAssistant .ah-chat svg{margin-left:auto}
+#mobileAssistant .ah-menu svg:first-child{color:var(--ah-accent)}
+#mobileAssistant button svg:last-child:not(:first-child){width:16px;color:var(--muted)}
+#mobileAssistant h3{font-size:17px;margin:5px 0 10px}
+#mobileAssistant .ah-latest{display:block;text-align:left;width:100%;padding:16px;background:none;border:1px solid var(--line);font-size:15px}
+#mobileAssistant .ah-latest span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);margin-top:6px;font-size:14px;font-weight:400}
+#mobileAssistant article{border-bottom:1px solid var(--line);padding:16px 0;user-select:text;-webkit-user-select:text}
+#mobileAssistant article:first-child{padding-top:4px}
+#mobileAssistant article small{color:var(--ah-accent)}
+#mobileAssistant p{color:var(--muted);white-space:pre-wrap;line-height:1.65;margin:8px 0 12px}
+#mobileAssistant article button,#mobileAssistant form button{margin:4px 6px 0 0}
+#mobileAssistant .ah-primary{background:var(--button);color:var(--button-text)}
+#mobileAssistant .ah-return{color:var(--ah-accent);background:var(--ah-tint);margin:20px 0;width:100%}
+#mobileAssistant label{display:block;margin:8px 0 16px}
+#mobileAssistant :is(input,textarea){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant textarea{min-height:110px;resize:vertical}
+#mobileAssistant .ah-check{display:flex;align-items:center;gap:8px;min-height:40px;margin:6px 0}
+#mobileAssistant input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0}
+#mobileAssistant [role=alert]{color:var(--danger);padding:0 18px}
+#mobileAssistant .ah-sections{display:flex;padding:3px;margin:0 0 18px;border-radius:14px;background:var(--surface-raised)}
+#mobileAssistant .ah-sections button{flex:1;min-height:38px;background:none;border-radius:11px}
+#mobileAssistant .ah-sections [aria-pressed=true]{background:var(--page);box-shadow:0 1px 4px #0001;font-weight:600}

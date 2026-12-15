@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+// Keep the full production document and navigation. Only replace the desktop transport.
+export async function checkMobileAssistant({call,evaluate,html,directory,scratch,settle}) {
+  const fixture = `
+    const calls=[],primary={id:'a',title:'个人助手',personalAssistant:true,status:'idle'};
+    const snapshot={primarySessionId:'a',tasks:[{id:'t',title:'验证手机端断线重连',state:'running',updatedAt:Date.now()}],
+      proposals:[{requestId:'p',title:'整理本周发布说明',objective:'整理本周完成的功能。',acceptance:'提供可核对的清单。',projectPath:'D:/Example'}],
+      pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
+      reminders:[{id:'r',revision:1,text:'检查重连测试结果',state:'scheduled',dueAt:Date.now()+3600000}]};
+    const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
+    let delayed=false,release;
+    window.confirm=()=>true;
+    rpc=async (socket,method,input={})=>{
+      if(method==='session/get'&&typeof input.sessionId!=='string')throw Error('Invalid session');
+      calls.push({method,...input});
+      if(method==='assistant/snapshot')return structuredClone(snapshot);
+      if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(profile);
+      if(method==='assistant/command'){
+        if(input.action==='open')return {sessionId:'a'};
+        if(input.action==='confirm')snapshot.proposals=[];
+        if(input.action==='pause')Object.assign(snapshot.tasks[0],{state:'paused',resumable:true});
+        if(input.action==='edit')Object.assign(profile.memories[0],{content:input.content,revision:3});
+        if(input.action==='archive')Object.assign(profile,{total:0,memories:[]});
+        if(input.action==='cancelReminder')snapshot.reminders[0].state='cancelled';
+        return {};
+      }
+      if(method==='session/get'||method==='session/attach')return {session:primary,snapshot:{items:[]}};
+      if(method==='events/subscribe')return {subscriptionId:'test'};
+      return {};
+    };
+    window.press=label=>{
+      const button=Array.from(document.querySelectorAll('#mobileAssistant button')).find(el=>el.textContent.startsWith(label)||el.getAttribute('aria-label')===label);
+      if(!button||button.matches(':disabled'))throw Error('Missing '+label+' '+$('#mobileAssistant').innerText);
+      button.click();
+    };
+    window.updateText=value=>{
+      const node=$('#mobileAssistant textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(node,value);
+      node.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    window.hubReady=true;
+`;
+  const path=join(directory,'assistant.html');
+  const source=html.replace('void restoreDesktopConnection();',()=>fixture)
+    .replaceAll('@supports (-webkit-touch-callout:none)','@supports (display:grid)')
+    .replaceAll('env(safe-area-inset-bottom)','34px');
+  writeFileSync(path,source);
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await call('Page.bringToFront');
+  await call('Page.navigate',{url:pathToFileURL(path).href});
+  for(let i=0;i<80;i++){if(await evaluate('!!window.hubReady'))break;await settle()}
+  assert.ok(await evaluate('!!window.hubReady'),'assistant page loaded');
+  const act=async code=>{await evaluate(code);await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')};
+  const press=label=>act('press('+JSON.stringify(label)+')');
+  const screenshot=async name=>{
+    if(!scratch)return;
+    const {data}=await call('Page.captureScreenshot',{format:'png'});
+    writeFileSync(join(scratch,'mobile-'+name+'.png'),Buffer.from(data,'base64'));
+  };
+  await act("$('[data-goto=assistant]').click()");
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
+  await act("ws={readyState:1};connectionReady=true;hasConnected=true;setConnectionState('ready')");
+  assert.equal(await evaluate("calls.some(c=>c.method==='assistant/profile')"),false);
+  for(const theme of ['light','dark']){
+    await act('document.documentElement.dataset.theme='+JSON.stringify(theme));
+    assert.ok(await evaluate("getComputedStyle($('#sessionDrawer')).backgroundColor===getComputedStyle(document.body).backgroundColor"));
+    assert.equal(await evaluate("innerHeight-$('#tabbar').getBoundingClientRect().bottom"),22);
+    assert.equal(await evaluate("$('#tabbar [aria-selected=true]').dataset.goto"),'assistant');
+    assert.ok(await evaluate("$('.ah-scroll').getBoundingClientRect().bottom<=$('#tabbar').getBoundingClientRect().top+1"));
+    await screenshot('assistant-'+theme);
+  }
+  await press('任务');
+  assert.equal(await evaluate("$('input[name=review]').checked"),false);
+  await act("$('input[name=review]').click();press('确认派工')");
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p',independentReview:true});
+  await press('暂停调度');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/恢复调度/);
+  await press('返回助手');await press('汇报');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
+  await press('返回助手');await press('定时提醒');await press('修改');
+  await act("updateText('测试结果')");await press('保存提醒');
+  assert.equal(await evaluate("calls.find(c=>c.action==='updateReminder').revision"),1);
+  await press('取消提醒');await press('＋ 新建提醒');await act("updateText('开会')");await press('保存提醒');
+  assert.ok(await evaluate("calls.find(c=>c.action==='createReminder').requestId.startsWith('mobile-')"));
+  await press('返回助手');await press('用户画像');await press('编辑');
+  await act("updateText('用中文回答')");await press('保存画像');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/用中文回答/);
+  await press('归档');assert.equal(await evaluate("calls.find(c=>c.action==='archive').revision"),3);
+  await press('返回助手');await press('继续对话');
+  assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
+  assert.equal(await evaluate("calls.find(c=>c.method==='session/get').sessionId"),'a');
+  await screenshot('assistant-chat');
+  await act("$('#assistantTasks').click()");await press('汇报');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
+  await press('返回助手');
+  await act("delayed=true;press('用户画像')");
+  await act("$('[data-goto=settings]').click();release()");
+  assert.equal(await evaluate("$('#mobileAssistant').childElementCount"),0);
+  await screenshot('settings-dark');
+  await act("$('[data-goto=assistant]').click()");await press('继续对话');await act("$('#openSessions').click()");
+  assert.equal(await evaluate('currentView'),'assistant');
+  await act('detachMobileSocket(ws)');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Open the personal assistant from the new mobile Assistant tab. Paired
+  owners can manage tasks, read reports, schedule one-time reminders and
+  edit confirmed profile entries. The floating navigation sits closer to
+  the bottom edge and disappears during chat.
+
 - Keep the mobile input bar and the latest reply above the on-screen
   keyboard, including when the browser pans the page on focus.
 

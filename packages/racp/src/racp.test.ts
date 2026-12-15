@@ -58,6 +58,33 @@ describe("RACP-WS handshake and authentication", () => {
     await expect(h.connect(OWNER_TOKEN)).rejects.toMatchObject({ code: "REMOTE_CONNECTION_FAILED" });
   });
 
+  it("limits assistant management to paired owners and validated commands", async () => {
+    const h = await harness({ operations: { assistant: {
+      snapshot: async () => ({ tasks: [], proposals: [], pending: [], reports: [], reminders: [] }),
+      profile: async () => ({ memories: [], total: 0 }),
+      command: async input => {
+        if (input.action === "archive") throw Error("Private memory text");
+        return { sessionId: "primary" };
+      },
+    } } });
+    const { client } = await h.connect(OWNER_TOKEN);
+    const viewer = await h.connect(VIEWER_TOKEN);
+    for (const method of ["assistant/snapshot", "assistant/profile", "assistant/command"]) {
+      await expect(viewer.client.request(method, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(await client.request("assistant/snapshot", {})).toMatchObject({ tasks: [] });
+    expect(await client.request("assistant/profile", { offset: 0 })).toEqual({ memories: [], total: 0 });
+    expect(await client.request("assistant/command", { action: "open" })).toEqual({ sessionId: "primary" });
+    await expect(client.request("assistant/command", { action: "archive", id: "m", revision: 1 }))
+      .rejects.toMatchObject({ code: "INTERNAL", message: "Assistant operation failed. Refresh before retrying." });
+    for (const input of [{ action: "restart" }, { action: "open", sessionId: "other" },
+      { action: "confirm", id: "p", projectPath: "/x", independentReview: false },
+      { action: "archive", id: "m" }]) {
+      await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
+    await client.close(); await viewer.client.close();
+  });
+
   it("exchanges a single-use pairing token for an owner device credential", async () => {
     const h = await harness();
     const issued = await h.authenticator.issuePairingToken(60_000);

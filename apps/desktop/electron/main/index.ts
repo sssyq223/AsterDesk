@@ -1185,6 +1185,7 @@ registerApplicationStartup({
   refreshTaskbarBadge,
   bootHostStatus,
   flushPendingApplicationMenuCommands,
+  assistantController,
   invokeSessionCollaboration: sessionCollaboration.invoke,
   onSessionQueueChange: () => {
     void sessionCollaboration.drain().catch((error: unknown) => {

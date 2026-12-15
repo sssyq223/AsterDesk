@@ -50,6 +50,7 @@ type HostLike = {
 };
 
 export type AgentHostBridgeOptions = {
+  assistantController?: ReturnType<typeof import("./services/assistant-controller").createAssistantController>;
   invoke: IpcInvoke;
   channels: typeof IPC.invoke;
   getHost: () => HostLike | null;
@@ -345,6 +346,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
     agentHost,
     /** Internal seams used by the optional LAN RACP server. */
     getHost: options.getHost,
+    assistantController: options.assistantController,
     invoke: options.invoke,
     channels: options.channels,
     isSessionBusy: options.isSessionBusy,

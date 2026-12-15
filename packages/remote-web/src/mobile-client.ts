@@ -134,18 +134,16 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 /* ==========================================================================
-   手机端三屏（列表 / 会话 / 设置）
-   列表与设置都是覆盖层：会话区仍留在文档流，所以 scrollRoot()、
-   syncComposerInset()、positionSubmittedReading() 依赖 document 滚动的逻辑
-   完全不受影响。视图状态写在 #app[data-view] 与 body[data-view]。
+   List, assistant and settings overlay the document. Chat retains document
+   scrolling for the composer and reading anchor.
    ========================================================================== */
-:root{--mobile-tab-offset:calc(10px + env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
+:root{--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
 
 /* ---------- 列表：全屏覆盖层 ---------- */
 .session-drawer{position:fixed;z-index:30;inset:0;width:100%;max-width:none;display:flex;flex-direction:column;
   padding:calc(8px + env(safe-area-inset-top)) 0 var(--mobile-tab-safe);border:0;background:var(--page);box-shadow:none;overflow:hidden;
   transform:translateX(-102%);visibility:hidden;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility .3s}
-#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{transform:none;visibility:visible}
+#app:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) .session-drawer{transform:none;visibility:visible}
 .drawer-view,#mobileSettings{flex:1;min-height:0;height:auto;display:flex;flex-direction:column;
   width:min(100%,596px);margin-inline:auto}
 .drawer-head,.drawer-actions,.drawer-footer,#drawerScrim{display:none!important}
@@ -153,6 +151,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   -webkit-overflow-scrolling:touch;background:var(--page);scrollbar-width:none}
 #sessions::-webkit-scrollbar,#mobileSettings::-webkit-scrollbar,#messages::-webkit-scrollbar{display:none;width:0;height:0}
 /* 共享 sidebar.css 给 #sessionDrawer 铺了 #f0f4f8，手机端要纯色白底。 */
+#app #sessionDrawer{background:var(--page)}
 #sessionDrawer,.drawer-view,#mobileSettings{background:var(--page);scrollbar-width:none}
 #newSessionForm{margin:6px 16px 10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 
@@ -305,6 +304,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connecting) 16%,transparent);animation:pulse 1s infinite}
 #chatMore{grid-column:4;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
   border:0;border-radius:999px;background:transparent;color:var(--text)}
+#assistantTasks{position:absolute;right:54px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:36px;height:36px;min-height:0;padding:0;background:none;color:var(--text);border:0}
+.conversation-head:has(#assistantTasks:not([hidden])) .conversation-heading{max-width:calc(100% - 190px)}
 #chatMore:active{background:var(--surface-raised)}
 #chatMore svg{width:20px;height:20px;fill:currentColor;stroke:none}
 #openSessions{border:0;background:transparent;color:var(--text);width:36px;height:36px;border-radius:999px}
@@ -419,34 +420,22 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 
 /* Match the scroll boundary to the measured navigation height and bottom
    offset, including font scaling and the device safe area. */
-#tabbar{position:fixed;z-index:38;left:50%;bottom:var(--mobile-tab-offset);
-  width:min(calc(100% - 24px),596px);display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;border-radius:999px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E"),
-    linear-gradient(180deg,color-mix(in srgb,#fff 58%,transparent),color-mix(in srgb,#eef1f6 44%,transparent));
-  -webkit-backdrop-filter:blur(40px) saturate(200%) brightness(1.04);backdrop-filter:blur(40px) saturate(200%) brightness(1.04);
-  border:none;
-  box-shadow:0 .5px 0 color-mix(in srgb,#fff 88%,transparent) inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 8px 28px #0000001f,0 2px 6px #0000000f;
+#tabbar{position:fixed;z-index:38;left:50%;bottom:var(--mobile-tab-offset);width:min(calc(100% - 36px),500px);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;border-radius:999px;
+  background:color-mix(in srgb,var(--page) 91%,transparent);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  box-shadow:0 3px 22px #00000010,0 0 0 .5px #0000000a;--tab-blue:#007df0;
   transform:translateX(-50%) translateY(190%);opacity:0;pointer-events:none;
   transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s ease}
-body[data-view="list"] #tabbar,body[data-view="settings"] #tabbar{transform:translateX(-50%);opacity:1;pointer-events:auto}
-:root[data-theme="dark"] #tabbar{
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.05'/%3E%3C/svg%3E"),
-    linear-gradient(180deg,color-mix(in srgb,#2c2c31 52%,transparent),color-mix(in srgb,#171719 66%,transparent));
-  -webkit-backdrop-filter:blur(40px) saturate(170%) brightness(.92);backdrop-filter:blur(40px) saturate(170%) brightness(.92);
-  box-shadow:0 0 0 .5px color-mix(in srgb,#fff 16%,transparent),0 10px 32px #0000005c,0 2px 8px #00000033}
-/* 选中态是一块更亮的玻璃片：底膜冷一点，白片才显出来。 */
-.tab-indicator{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 14px)/2);border-radius:999px;
-  background:linear-gradient(180deg,color-mix(in srgb,#fff 96%,transparent),color-mix(in srgb,#fff 86%,transparent));
-  box-shadow:0 .5px 0 #fff inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 2px 6px #0000001a;z-index:0;
-  transition:transform .34s cubic-bezier(.32,.72,0,1)}
-:root[data-theme="dark"] .tab-indicator{background:linear-gradient(180deg,color-mix(in srgb,#fff 17%,transparent),color-mix(in srgb,#fff 11%,transparent));box-shadow:0 .5px 0 color-mix(in srgb,#fff 20%,transparent) inset,0 0 0 .5px color-mix(in srgb,#fff 8%,transparent),0 2px 6px #0000004d}
-body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))}
-.tab{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:0;
-  padding:6px 0 5px;border:0;border-radius:999px;background:transparent;color:var(--muted);
-  font-size:10.5px;font-weight:600;-webkit-tap-highlight-color:transparent}
-/* 这两个图标自带内外轮廓，填色即空心，不能再描边。 */
-.tab svg{width:20px;height:20px;fill:currentColor;stroke:none;overflow:visible}
-.tab[aria-selected="true"]{color:var(--text);font-weight:680}
+body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) #tabbar{transform:translateX(-50%);opacity:1;pointer-events:auto}
+:root[data-theme="dark"] #tabbar{background:color-mix(in srgb,var(--surface-raised) 91%,transparent);--tab-blue:#53adff;box-shadow:0 3px 20px #0003,0 0 0 .5px #ffffff14}
+.tab-indicator{position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/3);border-radius:999px;
+  background:color-mix(in srgb,var(--text) 8%,transparent);transition:transform .3s cubic-bezier(.32,.72,0,1)}
+body[data-view="assistant"] .tab-indicator{transform:translateX(100%)}
+body[data-view="settings"] .tab-indicator{transform:translateX(200%)}
+#tabbar .tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;
+  padding:5px 0;border:0;border-radius:999px;background:transparent;color:var(--text);font-size:11px;line-height:1.2;font-weight:600}
+.tab svg{width:23px;height:23px;fill:currentColor;stroke:none;overflow:visible}
+#tabbar .tab[aria-selected="true"]{color:var(--tab-blue)}
 .tab:active{transform:scale(.94)}
 .tab.pressed{animation:tab-tap .42s cubic-bezier(.3,1.4,.42,1)}
 @keyframes tab-tap{0%{transform:scale(.9)}42%{transform:scale(1.05)}70%{transform:scale(.99)}100%{transform:scale(1)}}
@@ -470,8 +459,8 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
 /* iOS home chrome: keep hardware safe areas without adding a second gutter.
    Conversation headers, composer and sheets retain their existing spacing. */
 @supports (-webkit-touch-callout:none){
-  body:is([data-view="list"],[data-view="settings"]){--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
-  #app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
+  body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]){--mobile-tab-offset:max(6px,calc(env(safe-area-inset-bottom) - 12px));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
+  #app:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
   #app[data-view="list"] .list-head{padding-top:8px}
 }
 /* iOS zooms focused fields below 16px; keep manual page zoom available. */
@@ -498,6 +487,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
         <div id="sessions"></div>
         <div class="drawer-footer"><button id="openMobileSettings" class="drawer-settings-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.6v.2h-4V21a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 00.3-1.9A1.7 1.7 0 003 14H2.8v-4H3a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 009 4.6 1.7 1.7 0 0010 3v-.2h4V3a1.7 1.7 0 001 1.6 1.7 1.7 0 001.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 00-.3 1.9 1.7 1.7 0 001.6 1h.2v4H21a1.7 1.7 0 00-1.6 1z"/></svg><span>设置</span></button><button id="themeToggle" class="drawer-theme-button" type="button" aria-label="切换到夜间模式" title="切换到夜间模式"><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>
       </div>
+      <section id="mobileAssistant" hidden aria-label="个人助手"></section>
       <section id="mobileSettings" class="mobile-settings" hidden>
         <div class="settings-head"><button id="closeMobileSettings" class="icon-button" type="button" aria-label="返回会话列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>设置</h2><span></span></div>
         <p class="settings-intro">这些选项保存在当前设备，仅影响当前浏览器。</p>
@@ -1245,6 +1235,7 @@ function connectionAuthError(){return Object.assign(new Error(hasConnected?'需�
 function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
 function setConnectionState(state){
   connectionControl.state=state;
+  if(currentView==='assistant'&&state==='ready')mountAssistantView();
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
   setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');
@@ -1279,6 +1270,7 @@ function detachMobileSocket(socket){
   saveCurrentDraft();connectionReady=false;ws=null;sessionSelection+=1;hostSubscription=null;currentSubscription=null;
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
+  if(currentView==='assistant')mountAssistantView();
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
@@ -1807,7 +1799,7 @@ window.addEventListener('pageshow',()=>void resumeMobileConnection('pageshow').c
 window.addEventListener('offline',()=>pauseMobileConnection(true));
 window.addEventListener('online',()=>void resumeMobileConnection('online').catch(()=>{}));
 $('#refresh').onclick=()=>void refresh().then(()=>showToast('会话已刷新')).catch(error=>showToast(error.message));
-$('#openSessions').onclick=()=>setDrawer(true);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
+$('#openSessions').onclick=()=>setView(chatOrigin);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
 $('#openMobileSettings').onclick=()=>setMobileSettingsOpen(true);$('#closeMobileSettings').onclick=()=>setMobileSettingsOpen(false);$('#themeToggle').onclick=()=>updateMobilePreference('theme',mobilePreferences.theme==='light'?'dark':'light');document.querySelectorAll('[data-mobile-pref]').forEach(button=>{button.onclick=()=>updateMobilePreference(button.dataset.mobilePref,button.dataset.value)});$('#expandToolsSetting').onclick=()=>updateMobilePreference('expandTools',!mobilePreferences.expandTools);renderMobilePreferences();
 $('#copySelection').onclick=()=>void copySelectedMessageText();$('#sideAskSelection').onclick=()=>openSideAskPanel(true);$('#headerSideAsk').onclick=openSideAskHistory;$('#closeSideAsk').onclick=closeSideAskPanel;$('#cancelSideAsk').onclick=closeSideAskPanel;$('#sideAskBackdrop').onclick=closeSideAskPanel;$('#submitSideAsk').onclick=()=>void submitSideAskBranch();$('#selectionToolbar').addEventListener('pointerdown',event=>event.preventDefault());$('#chat').addEventListener('pointerup',scheduleSelectionToolbar);document.addEventListener('selectionchange',scheduleSelectionToolbar);window.addEventListener('scroll',()=>hideSelectionToolbar(),{passive:true});$('#sideAskQuestion').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void submitSideAskBranch()}});document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#sideAskOverlay').hidden)closeSideAskPanel()});
 function showNewSessionForm(){setDrawer(true);$('#newSessionForm').hidden=false;requestAnimationFrame(()=>$('#newSessionTitle').focus())}
@@ -1885,7 +1877,7 @@ async function restoreDesktopConnection(){
  }
 }
 /* ---------- 三屏视图（列表 / 会话 / 设置） ---------- */
-const VIEW_NAMES=new Set(['list','chat','settings']);
+const VIEW_NAMES=new Set(['list','assistant','chat','settings']);
 let currentView='list';
 /* 头像底色由会话 id 稳定派生：同一会话永远同色，不随排序或改名变化。 */
 function toneOf(id){let hash=0x811c9dc5;for(let index=0;index<id.length;index+=1){hash^=id.charCodeAt(index);hash=Math.imul(hash,0x01000193)}return (hash>>>0)%6}
@@ -1970,6 +1962,7 @@ function bindListSwipe(){
       event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
 /* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
 function syncHeaderState(){
+  const tasksButton=$('#assistantTasks');if(tasksButton)tasksButton.hidden=!currentSessionMeta?.personalAssistant;
   const node=$('#headerState'),text=$('#headerStateText');
   if(!node||!text)return;
   let label='',kind='idle',live=false;
@@ -2025,16 +2018,44 @@ function syncChatSheetControls(){
   for(const button of approval.querySelectorAll('button')){
     const on=button.dataset.approval===current;
     button.classList.toggle('is-current',on);button.setAttribute('aria-pressed',String(on))}}
-function setView(name){
+let chatOrigin='list',assistantCleanup=null,assistantGeneration=0;
+function mountAssistantView(initial='home'){
+  const element=$('#mobileAssistant'),generation=++assistantGeneration;
+  assistantCleanup?.();assistantCleanup=null;
+  if(!element)return;
+  element.hidden=currentView!=='assistant';
+  if(element.hidden)return;
+  const socket=connectionReady?ws:null;
+  const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
+  assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
+    initial,settings:()=>setView('settings'),
+    api:socket?{
+      snapshot:()=>rpc(socket,'assistant/snapshot'),
+      profile:offset=>rpc(socket,'assistant/profile',{offset}),
+      command:input=>rpc(socket,'assistant/command',input)
+    }:null,
+    navigate:async id=>{
+      if(!current())return;
+      const session=sessions.find(item=>item.id===id)||(await rpc(socket,'session/get',{sessionId:id})).session;
+      if(current())await selectSession(session,null);
+    }
+  });
+}
+function setView(name,section='home'){
   if(!VIEW_NAMES.has(name))name='list';
   const app=$('#app');if(!app)return;
   const previous=currentView;currentView=name;
+  if(name==='chat'&&previous!=='chat')chatOrigin=previous==='assistant'?'assistant':'list';
+  $('#openSessions')?.setAttribute('aria-label',chatOrigin==='assistant'?'返回助手':'返回会话列表');
+  if(previous!==name&&name!=='chat')document.activeElement?.blur();
+  if($('#tabbar'))$('#tabbar').inert=name==='chat';
   globalThis.__asterdeskMobileDiagnostics?.record('view-change',{previousView:previous,view:name,sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt});
   app.dataset.view=name;document.body.dataset.view=name;
   /* 兼容锚点：drawer-open 与「正在看列表」等价。 */
   app.classList.toggle('drawer-open',name==='list');
   const main=$('#drawerMain'),settings=$('#mobileSettings');
-  if(main)main.hidden=name==='settings';
+  if(main)main.hidden=name!=='list';
+  if(name==='assistant'||previous==='assistant')mountAssistantView(section);
   if(settings)settings.hidden=name!=='settings';
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.setAttribute('aria-selected',String(tab.dataset.goto===name));
   if(name!=='chat')closeChatSheet();
@@ -2044,9 +2065,10 @@ function setView(name){
   if(name==='chat'){syncChatSheetControls();syncComposerInset()}
   syncHeaderState();
   if(previous!==name)document.dispatchEvent(new Event('asterdesk:viewchange'))}
-/* ---------- 运行时注入三屏 chrome（不改模板里的长行 HTML） ---------- */
-const TAB_MSG_ICON='<svg viewBox="0 0 1024 1024"><path d="M877.5 153.6C786.4 62.6 652.7 0 513.4 0S240.3 54 155 145.1C61.1 241.8 1.4 372.6 1.4 512s54 273.1 145.1 358.4c93.9 93.9 224.7 153.6 366.9 153.6h378.3c19.9 0 39.8-19.9 39.8-39.8V805c25.6-39.8 54-85.3 65.4-133.7 19.9-54 25.6-105.2 25.6-159.3 2.9-139.4-51.2-264.5-145-358.4z m48.3 492.1c-14.2 39.8-34.1 85.3-59.7 119.5-5.7 14.2-5.7 19.9-5.7 25.6v153.6h-347c-119.5 0-224.7-45.5-304.4-125.2C126.5 739.6 81 631.5 81 512c0-113.8 45.5-224.7 125.2-304.4S393.9 82.5 513.4 82.5c113.8 0 224.7 45.5 304.4 125.2S942.9 392.5 942.9 512c2.8 48.4-5.7 93.9-17.1 133.7z" /></svg>';
-const TAB_SET_ICON='<svg viewBox="0 0 1084 1024"><path d="M1072.147851 406.226367c-6.331285-33.456782-26.762037-55.073399-52.047135-55.073399-0.323417 0-0.651455 0.003081-0.830105 0.009241l-4.655674 0c-73.124722 0-132.618162-59.491899-132.618162-132.618162 0-23.731152 11.447443-50.336101 11.546009-50.565574 13.104573-29.498767 3.023185-65.672257-23.427755-84.127081l-1.601687-1.127342-134.400039-74.661726-1.700252-0.745401c-8.753836-3.805547-18.334698-5.735272-28.479231-5.735272-20.789593 0-41.235746 8.344174-54.683758 22.306575-14.741683 15.216028-65.622973 58.649474-104.721083 58.649474-39.450789 0-90.633935-44.286652-105.438762-59.784516-13.518857-14.247316-34.128258-22.753199-55.127302-22.753199-9.945862 0-19.354234 1.861961-27.958682 5.531982l-1.746455 0.74078-139.141957 76.431283-1.643269 1.139662c-26.537186 18.437884-36.675557 54.579032-23.584845 84.062398 0.115506 0.264895 11.579891 26.725075 11.579891 50.634877 0 73.126262-59.491899 132.618162-132.618162 132.618162l-4.581749 0c-0.318797-0.00616-0.636055-0.01078-0.951772-0.01078-25.260456 0-45.672728 21.618157-52.002472 55.0811-0.462025 2.453354-11.313456 60.622322-11.313456 106.117939 0 45.494078 10.85143 103.659965 11.314996 106.119479 6.334365 33.458322 26.758957 55.076479 52.036353 55.076479 0.320337 0 0.651455-0.00616 0.842426-0.012321l4.655674 0c73.126262 0 132.618162 59.491899 132.618162 132.616622 0 23.760413-11.444363 50.333021-11.546009 50.565574-13.093793 29.474125-3.041666 65.646075 23.395414 84.151722l1.569346 1.093459 131.838879 73.726895 1.675611 0.7377c8.750757 3.84251 18.305437 5.790715 28.397607 5.790715 21.082208 0 41.676209-8.706094 55.0888-23.290689 18.724339-20.347588 69.527086-62.362616 107.04815-62.362616 40.625872 0 92.72537 47.100385 107.759669 63.583903 13.441852 14.831008 34.176001 23.689571 55.470741 23.695731l0.00616 0c9.895039 0 19.27877-1.883523 27.893999-5.598205l1.711034-0.73924 136.659342-75.531873 1.617088-1.128882c26.492523-18.456365 36.601633-54.600594 23.538642-84.016195-0.115506-0.267974-11.595291-27.082374-11.595291-50.67646 0-73.124722 59.49344-132.616622 132.618162-132.616622l4.517066-0.00154c0.300316 0.00616 0.599092 0.009241 0.899409 0.009241 25.331299-0.00154 45.785153-21.619697 52.107197-55.054918 0.112426-0.589852 11.325776-59.507301 11.325776-106.14104C1083.464388 466.640776 1072.609877 408.67356 1072.147851 406.226367zM377.486862 945.656142l-115.32764-64.487932c5.082277-13.052211 15.437801-43.51815 15.437801-75.017486 0-109.382917-84.176364-199.816642-192.587488-208.134635-2.647404-15.427021-8.873963-54.967133-8.873963-85.667166 0-30.65691 6.223479-70.232445 8.869343-85.671786 108.415744-8.311832 192.592108-98.745557 192.592108-208.134635 0-31.416171-10.300081-61.797405-15.371577-74.854236l122.721583-67.40331c0.003081 0 0.00462 0.00154 0.007701 0.00154 4.423121 4.518606 22.121764 22.080182 46.558275 39.493911 39.929754 28.46229 77.952885 42.894416 113.014434 42.894416 34.716571 0 72.437845-14.151831 112.115025-42.06431 24.282503-17.07953 41.896442-34.302288 46.308782-38.74543 0.009241-0.00154 0.018481-0.00462 0.026182-0.00616l118.301542 65.726159c-5.077657 13.055291-15.416239 43.499669-15.416239 74.958962 0 109.389077 84.174824 199.822802 192.590568 208.134635 2.645865 15.462442 8.872423 55.107281 8.872423 85.671786 0 30.687711-6.223479 70.241685-8.869343 85.673326C890.042174 606.334084 805.86427 696.767809 805.86427 806.158426c0 31.450053 10.317022 61.851309 15.393138 74.903519l-119.783103 66.198965c-5.168521-5.490399-22.603811-23.363073-46.740005-41.288109-40.701336-30.224145-79.662378-45.549521-115.800446-45.549521-35.79155 0-74.458435 15.038919-114.927219 44.694774C400.22004 922.554885 382.666163 940.255068 377.486862 945.656142zM731.271848 511.646647c0-105.803762-86.081448-191.88059-191.888289-191.88059-105.803762 0-191.88059 86.076827-191.88059 191.88059 0 105.803762 86.076827 191.882129 191.88059 191.882129C645.19194 703.528777 731.271848 617.450409 731.271848 511.646647zM539.383558 395.903184c63.825696 0 115.751164 51.922387 115.751164 115.743463 0 63.825696-51.925468 115.751164-115.751164 115.751164-63.821076 0-115.743463-51.925468-115.743463-115.751164C423.640095 447.824031 475.562482 395.903184 539.383558 395.903184z" /></svg>';
+/* Mobile navigation and conversation controls. */
+const TAB_MSG_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2C4.8 2 1 5.3 1 9.5c0 2.3 1.2 4.4 3.1 5.8L3 19l4.5-2.2 2 .2C14.2 17 18 13.7 18 9.5S14.2 2 9.5 2Z"/><path d="M19 6.6a9 9 0 0 1-8.4 12c1.3.9 3 1.4 4.9 1.4l2-.2 4.5 2.1-1.1-3.7a7.2 7.2 0 0 0-1.9-11.6Z"/></svg>';
+const TAB_ASSISTANT_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2c1.8 7.1 3.8 9.1 10 11-6.2 1.9-8.2 3.9-10 10C8.2 16.9 6.2 14.9 0 13 6.2 11.1 8.2 9.1 10 2ZM19 0q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5Z"/></svg>';
+const TAB_SET_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="m9 1-.6 2.5-2 .9-2.3-1.1L1 8l1.9 1.8v4.4L1 16l3.1 4.7 2.3-1.1 2 .9L9 23h6l.6-2.5 2-.9 2.3 1.1L23 16l-1.9-1.8V9.8L23 8l-3.1-4.7-2.3 1.1-2-.9L15 1ZM16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z"/></svg>';
 const COMPOSE_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z"/></svg>';
 function injectMobileChrome(){
   const app=$('#app'),drawer=$('#drawerMain');
@@ -2067,7 +2089,10 @@ function injectMobileChrome(){
     const more=document.createElement('button');more.id='chatMore';more.type='button';more.className='icon-button';
     more.setAttribute('aria-label','会话选项');more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-expanded','false');
     more.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
-    chatHead.appendChild(more)}
+    const tasks=document.createElement('button');tasks.type='button';tasks.id='assistantTasks';tasks.hidden=true;
+    tasks.setAttribute('aria-label','任务与汇报');tasks.onclick=()=>setView('assistant','tasks');
+    tasks.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l1 1 2-2m2 1h3M8 17l1 1 2-2m2 1h3"/></svg>';
+    chatHead.append(tasks,more)}
   const settings=$('#mobileSettings');
   if(settings&&!$('#settingsHost')){
     const extra=document.createElement('div');
@@ -2077,7 +2102,9 @@ function injectMobileChrome(){
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}
   const nav=document.createElement('nav');nav.id='tabbar';
-  nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
+  nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="assistant">'+TAB_ASSISTANT_ICON+'<span class="tab-label">助手</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
+  nav.setAttribute('role','tablist');nav.setAttribute('aria-label','主导航');
+  for(const button of nav.querySelectorAll('button'))button.setAttribute('role','tab');
   app.appendChild(nav);
   const syncNavInset=()=>document.documentElement.style.setProperty('--mobile-tab-height',nav.offsetHeight+'px');
   syncNavInset();
@@ -2112,7 +2139,7 @@ function bindMobileChrome(){
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.onclick=()=>{
     const name=tab.dataset.goto||'list';
     tab.classList.remove('pressed');void tab.offsetWidth;tab.classList.add('pressed');
-    setView(name)};
+    if(name!==currentView)setView(name)};
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatSheet()})}
 injectMobileChrome();
 bindMobileChrome();

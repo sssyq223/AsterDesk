@@ -17959,3 +17959,21 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+### Mobile assistant and floating navigation
+
+- Build remote-web and run `node packages/remote-web/scripts/check-transcript-layout.mjs`
+  against the isolated browser fixture. Open Assistant offline, connect, check
+  all three tabs in light and dark mode and check the uniform drawer background.
+  With a simulated 34 px iOS bottom inset the capsule sits 22 px above the edge.
+- Confirm a proposal with review initially unchecked, pause a task, inspect
+  reports and create, edit and cancel a one-time reminder. Verify revisions and
+  the creation request id. Profile content is fetched on demand. Edit, archive
+  and leave during a delayed profile read. Verify that leaving or disconnecting
+  removes private content and a late response cannot reopen the page.
+- Continue the primary conversation and check the actual session id, visible
+  composer, hidden navigation, task shortcut and return destination. Recheck
+  keyboard, history and assistant bubble behavior in the same browser suite.
+- Exercise the paired LAN WebSocket through the desktop bridge, reject viewer
+  access and unknown commands, and check controller-level stale revision,
+  reminder deduplication and profile scope guards with isolated data.

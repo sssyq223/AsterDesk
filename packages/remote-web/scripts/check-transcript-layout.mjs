@@ -1,3 +1,4 @@
+import {checkMobileAssistant} from './check-mobile-assistant.mjs';
 import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
@@ -132,7 +133,9 @@ let socket,closeBrowser;try{
  assert.doesNotMatch(bubbles,/用时|步骤|worker-report|child-result|hidden-thought|private-model|internal/);
  assert.equal(await evaluate("$('#chat').querySelectorAll('.personal-assistant-chat .message-row').length"),2);
  if(scratch){writeFileSync(join(scratch,'mobile-follow-preview.html'),output);const {data}=await call('Page.captureScreenshot',{format:'png'});writeFileSync(join(scratch,'mobile-follow-preview.png'),Buffer.from(data,'base64'));writeFileSync(join(scratch,'mobile-follow-browser-results.json'),JSON.stringify({combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking,results},null,2));}
- console.log(JSON.stringify({passed:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));
+ await checkMobileAssistant({call,evaluate,html,directory,scratch,settle});
+ assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({passed:true,assistant:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));
 }finally{
  if(closeBrowser && socket?.readyState===WebSocket.OPEN)await closeBrowser();
  if(edge.exitCode===null){
