@@ -199,7 +199,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       await assertReminderOwner(row.sourceSessionId);
       const message: UiMessage = { id: row.messageId, role: "assistant", status: "complete",
         createdAt: new Date(row.deliveryStartedAt ?? row.dueAt).toISOString(),
-        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}` };
+        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${row.recurrence ? "（周期提醒已自动安排下一次）" : ""}` };
       // The Host deduplicates this stable message ID across crashes/lost replies.
       await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
@@ -224,7 +224,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const input = parseReminderCommand(raw);
     if (input.action === "create" && input.reportTarget) await readOwnedReportReceipt(reminderHost(), sessionId, input.reportTarget);
     let reminder;
-    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}) });
+    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}), ...(input.recurrence ? { recurrence: input.recurrence } : {}) });
     if (input.action === "update" || input.action === "cancel") reminder = await reminders.change(sessionId, input.id!, input.revision!, { ...input, action: input.action });
     // Listing schedules must not feed every saved worker report back into model context.
     const registration = (row: Awaited<ReturnType<typeof reminders.list>>[number]) => {

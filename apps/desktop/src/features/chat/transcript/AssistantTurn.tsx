@@ -3,6 +3,7 @@ import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
+import { splitAssistantChatBubbles } from "./assistant-bubbles";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
   Fragment,
@@ -651,11 +652,38 @@ export const AssistantTurn = memo(function AssistantTurn({
               </Fragment>
             ) : part.message.role === "user" ? (
               <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
-            ) : (
-              <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
-                <StreamingAssistantMessage message={part.message} isActive={isActive} />
-              </div></Fragment>
-            ))}
+            ) : (() => {
+              const bubbles = splitAssistantChatBubbles(part.message.content);
+              if (bubbles.length <= 1) {
+                return (
+                  <Fragment key={part.message.id}>
+                    <AssistantTimeMarker messageId={part.message.id} />
+                    <div className="assistant-chat-bubble" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
+                      <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                    </div>
+                  </Fragment>
+                );
+              }
+              return (
+                <Fragment key={part.message.id}>
+                  <AssistantTimeMarker messageId={part.message.id} />
+                  {bubbles.map((segment, segmentIndex) => (
+                    <div
+                      key={`${part.message.id}:bubble:${segmentIndex}`}
+                      className="assistant-chat-bubble"
+                      data-bubble-part={segmentIndex}
+                      tabIndex={0}
+                      data-assistant-execution={entry.requestId ?? entry.id}
+                    >
+                      <StreamingAssistantMessage
+                        message={{ ...part.message, content: segment }}
+                        isActive={isActive && segmentIndex === bubbles.length - 1}
+                      />
+                    </div>
+                  ))}
+                </Fragment>
+              );
+            })())}
           </div>
             {metaActions}
           </>

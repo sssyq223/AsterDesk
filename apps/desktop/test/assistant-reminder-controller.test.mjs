@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
+const {nextRecurringDueAt}=await import('../electron/main/services/assistant-reminders.ts');
 async function fixture(t){
  const dataDir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'reminder-controller-'));t.after(()=>rm(dataDir,{recursive:true,force:true}));
  await mkdir(join(dataDir,'assistant'));await writeFile(join(dataDir,'assistant/controller.json'),JSON.stringify({version:1,primarySessionId:'assistant',sessions:[{sessionId:'assistant'}],registrations:[],reports:[]}));
@@ -46,4 +47,47 @@ test('model reads one schedule, a bounded page, a count or only the host clock',
  assert.equal(cancel.reminder.state,'cancelled');assert.equal(cancel.reminders,undefined);
  assert.equal((await f.api.reminderFromUi({action:'list'})).reminders.length,12);
  for(const bad of [{action:'get'}, {action:'clock',text:'x'}, {action:'list',limit:11},{action:'list',offset:-1}]) await assert.rejects(call(bad));
+});
+
+test('custom recurring reminders (Mon/Wed/Sat, interval, monthDays) advance cleanly and auto-schedule on delivery',async t=>{
+ // Mon 2026-12-14 20:00 local -> Wed Dec 16 -> Sat Dec 19 -> Mon Dec 21
+ const mon=new Date(2026,11,14,20,0,0,0).getTime();
+ const rule={frequency:'weekly',weekdays:[1,3,6]};
+ const wed=nextRecurringDueAt(mon,rule,mon);
+ assert.equal(new Date(wed).getDate(),16);
+ const sat=nextRecurringDueAt(wed,rule,wed);
+ assert.equal(new Date(sat).getDate(),19);
+ const nextMon=nextRecurringDueAt(sat,rule,sat);
+ assert.equal(new Date(nextMon).getDate(),21);
+ // Every 3 days
+ const plus3=nextRecurringDueAt(mon,{frequency:'daily',interval:3},mon);
+ assert.equal(new Date(plus3).getDate(),17);
+ // Monthly 5th & 20th and month-end clamping
+ const dec5=new Date(2026,11,5,9,0,0,0).getTime();
+ const dec20=nextRecurringDueAt(dec5,{frequency:'monthly',monthDays:[5,20]},dec5);
+ assert.equal(new Date(dec20).getMonth(),11);assert.equal(new Date(dec20).getDate(),20);
+ const jan5=nextRecurringDueAt(dec20,{frequency:'monthly',monthDays:[5,20]},dec20);
+ assert.equal(new Date(jan5).getFullYear(),2027);assert.equal(new Date(jan5).getMonth(),0);assert.equal(new Date(jan5).getDate(),5);
+ const jan31=new Date(2026,0,31,9,0,0,0).getTime();
+ const feb28=nextRecurringDueAt(jan31,'monthly',jan31);
+ assert.equal(new Date(feb28).getMonth(),1);assert.equal(new Date(feb28).getDate(),28);
+
+ // End-to-end controller registration, delivery, next-cycle scheduling, and validation
+ const f=await fixture(t);
+ const created=await f.api.reminder('assistant','recur-1',{...f.input,text:'运动',recurrence:{frequency:'weekly',weekdays:[1,3,6]}});
+ assert.deepEqual(created.reminder.recurrence,{frequency:'weekly',weekdays:[1,3,6]});
+ await assert.rejects(f.api.reminder('assistant','bad-wd',{...f.input,recurrence:{frequency:'weekly',weekdays:[0]}}));
+ await assert.rejects(f.api.reminder('assistant','bad-combo',{...f.input,recurrence:'daily',reportTarget:{sessionId:'s1',messageId:'m1'}}));
+ f.advance();
+ await f.api.tick();
+ const rows=(await f.api.snapshot()).reminders;
+ assert.equal(rows.length,2);
+ assert.equal(rows.filter(r=>r.state==='delivered').length,1);
+ const nextRow=rows.find(r=>r.state==='scheduled');
+ assert.ok(nextRow&&nextRow.dueAt>created.reminder.dueAt);
+ assert.deepEqual(nextRow.recurrence,{frequency:'weekly',weekdays:[1,3,6]});
+ assert.match([...f.messages.values()][0].content,/周期提醒已自动安排下一次/);
+ f.reopen();
+ await f.api.tick();
+ assert.equal((await f.api.snapshot()).reminders.length,2);
 });

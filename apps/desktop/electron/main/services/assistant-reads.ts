@@ -97,8 +97,8 @@ export function readTaskStatus(rows: readonly AssistantTaskView[], source: strin
 }
 
 export function scheduleStatus(row: AssistantReminder, detail = false) {
-  const { id, revision, dueAt, state, text, reportTarget, deliveredAt } = row;
-  return { id, revision, dueAt, state, reportTarget, deliveredAt,
+  const { id, revision, dueAt, state, text, reportTarget, recurrence, deliveredAt } = row;
+  return { id, revision, dueAt, state, reportTarget, ...(recurrence ? { recurrence } : {}), deliveredAt,
     ...(detail || text.length <= 160 ? { text } : { text: text.slice(0, 160), truncated: true }) };
 }
 

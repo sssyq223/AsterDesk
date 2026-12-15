@@ -9,13 +9,28 @@ const projectPath = { type: "string", maxLength: 4096 };
 export const assistantTools = [
   {
     name: "AssistantReminder",
-    description: "One-shot local reminders. Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text and dueAt (ISO with offset). Optional reportTarget checks your exact SessionTask receipt at delivery. Update/cancel require current id and revision. Only confirm after success. No worker instructions, recurring jobs or execution. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
+    description: "Local text reminders (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success. No worker instructions or execution. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
     parameters: {
       type: "object", additionalProperties: false, required: ["action"],
       properties: {
         action: { type: "string", enum: ["clock", "count", "get", "list", "create", "update", "cancel"] },
         id, revision: { type: "integer", minimum: 1 }, ...paging,
         text: { type: "string", maxLength: 2000 }, dueAt: { type: "string" },
+        recurrence: {
+          anyOf: [
+            { type: "string", enum: ["daily", "weekly", "monthly"] },
+            {
+              type: "object", additionalProperties: false, required: ["frequency"],
+              properties: {
+                frequency: { type: "string", enum: ["daily", "weekly", "monthly"] },
+                interval: { type: "integer", minimum: 1, maximum: 365 },
+                weekdays: { type: "array", minItems: 1, maxItems: 7, items: { type: "integer", minimum: 1, maximum: 7 } },
+                monthDays: { type: "array", minItems: 1, maxItems: 31, items: { type: "integer", minimum: 1, maximum: 31 } },
+              },
+            },
+            { type: "null" },
+          ],
+        },
         reportTarget: { type: "object", additionalProperties: false, required: ["sessionId", "messageId"], properties: { sessionId: id, messageId: id } },
       },
     },

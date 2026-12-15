@@ -1,12 +1,24 @@
 export type AssistantReportTarget = { sessionId: string; messageId: string };
-export type AssistantReminderInput = { text: string; dueAt: string; reportTarget?: AssistantReportTarget };
+export type AssistantReminderFrequency = "daily" | "weekly" | "monthly";
+export type AssistantReminderRecurrenceRule = {
+  frequency: AssistantReminderFrequency;
+  /** Repeat every N days/weeks/months (1..=365, default 1). */
+  interval?: number;
+  /** For weekly schedules: ISO weekdays 1..=7 (1=Mon .. 7=Sun), e.g. [1, 3, 6]. */
+  weekdays?: number[];
+  /** For monthly schedules: calendar days 1..=31, e.g. [5, 20]. */
+  monthDays?: number[];
+};
+export type AssistantReminderRecurrence = AssistantReminderFrequency | AssistantReminderRecurrenceRule;
+export type AssistantReminderInput = { text: string; dueAt: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence };
 export type AssistantReminder = {
   id: string; sourceSessionId: string; registrationKey: string; requestFingerprint: string; messageId: string;
   reportTarget?: AssistantReportTarget; reportContent?: string; reportObservedAt?: number;
+  recurrence?: AssistantReminderRecurrence;
   text: string; dueAt: number; revision: number; state: "scheduled" | "delivering" | "delivered" | "cancelled" | "failed";
   failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
 };
-export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget };
+export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence | null };
 export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };
 export type AssistantTaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type AssistantTaskPhase = "work" | "review";
