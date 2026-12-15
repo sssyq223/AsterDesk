@@ -51,8 +51,14 @@ needed to durably settle a turn. Bulk requests (including `tools.execute`,
 `session.getContext`, and `session.get`) never borrow reserved slots. Exhausting
 the applicable slots still returns JSON-RPC `-32029` / `HOST_OVERLOADED`;
 request task completion, error, or cancellation returns its slot through an
-owned RAII permit. There is no new request timeout or automatic cancellation
-of admitted writes.
+owned RAII permit. Ordinary RPCs have a 135-second Host deadline. For
+`tools.execute`, use the effective tool timeout plus 120 seconds for approval
+and 90 seconds of grace. Bash defaults to 60 seconds of execution time. Tools
+without an effective timeout have no outer deadline. Existing client limits
+remain unchanged. A deadline returns `-32030` / `HOST_RPC_TIMEOUT` and releases
+the RPC slot. Signal the registered invocation and allow it to finish cleanup
+with its tool permit. A timeout does not prove a mutation failed and must never
+trigger automatic replay. See [the deadline decision](../../adr/host-rpc-deadlines.md).
 
 On RPC admission rejection, host-core logs the rejected method and a summary
 of active requests grouped by method and, for `tools.execute`, a fixed tool
@@ -93,12 +99,17 @@ counts can include partial reservations waiting for total capacity.
 Queue accounting is decremented exactly once on admission, rejection, timeout,
 or future/task cancellation. Partial permits are released on unsuccessful
 admission, or transferred to the admitted call until its completion.
-`tools.abort` also interrupts a Bash admission wait through its existing
-cancellation receiver and returns `TOOL_ABORTED` without starting the runner
+`tools.abort` accepts an optional tool name for diagnostics. Session and tool
+call IDs identify the invocation. Stop interrupts permission and capacity waits
+for native files, shell commands and desktop-dispatched tools and returns `TOOL_ABORTED` without starting the runner
 or waiting for the admission timeout.
 Cancellation is checked again before runner handoff; already-started work keeps
 its existing runner-owned cancellation and cleanup. This does not introduce
 global RPC cancellation, change limits, or bypass permission checks.
+The runtime stops waiting for read-only file and image results on abort.
+Neither the abort acknowledgment nor exec scope closure blocks a stopped read.
+Revoke late scopes and report cleanup failures without leaking arguments. Mutations
+and plugin or MCP calls retain their execution outcome once started.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as
 retryable backpressure for renderer-facing calls. It waits 50, 100, 200, and

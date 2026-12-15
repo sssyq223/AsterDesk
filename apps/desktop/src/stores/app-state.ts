@@ -365,6 +365,7 @@ export type AppState = {
   }) => SessionSummary[];
   getSortedProjects: () => ProjectWorkspace[];
   refreshProviders: () => Promise<void>;
+  refreshAfterProviderRemoval: (id: string) => Promise<void>;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;
   refreshPlugins: () => Promise<void>;

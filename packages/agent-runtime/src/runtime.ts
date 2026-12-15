@@ -399,6 +399,7 @@ function mutationTerminationAdvice(
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
 import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
+import { waitForRead } from "./exec/read-wait.js";
 import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
 import { EXEC_GUIDANCE } from "./exec/tool.js";
 import { ExecPermissions } from "./exec/permissions.js";
@@ -3494,7 +3495,15 @@ export class DesktopAgentRuntime {
             })
           : undefined;
         const abort = () => {
-          if (!isShellStart || abortRequested || settled) return;
+          if (managedBash || abortRequested || settled) return;
+          if (!isShellStart) {
+            abortRequested = true;
+            // Only reads can leave early. A mutation can still return a committed result.
+            void this.host.call("tools.abort", {
+              sessionId: this.sessionId, toolCallId, toolName: hostToolName,
+            }).catch(() => console.warn("[tools] Host cancellation request failed."));
+            return;
+          }
           abortRequested = true;
           abortPromise = this.host
             .call("tools.abort", {
@@ -3603,7 +3612,10 @@ export class DesktopAgentRuntime {
               wait.dispose();
             }
           } else {
-            result = await executeHost();
+            const execution = executeHost();
+            result = EXEC_READ_TOOL_NAMES.has(hostToolName) || hostToolName === "ViewImage"
+              ? await waitForRead(execution, signal)
+              : await execution;
           }
         } catch (error) {
           executionFailed = true;

@@ -1451,6 +1451,36 @@ on the required platform, retain its status and identify validation still needed
 
 ### Runtime Resource Governance
 
+#### Cross-session progress during a native file search
+
+- Run an isolated host with one Tokio worker. Start a broad `Glob` in an
+  exec scope and observe an active read in `app.health`.
+- While the read is active, verify `session.assistant.is` and `session.get`
+  succeed for another session. End the scope or abort the tool call.
+- Expect `TOOL_ABORTED`, no partial results, a released read permit and a
+  successful subsequent read. Repeat with a controlled filesystem worker
+  for `Read` and `Grep` in the host handler tests.
+- Hold a filesystem worker, queue a Write or Edit, cancel it, release the
+  worker and verify the original file and mutation capacity are intact.
+
+#### Stop during a native tool call
+
+- Hold Read, Glob, Grep and Write results. Interrupt each call and confirm the
+  Host receives the session, call ID and native tool name. With cancellation
+  acknowledged, reads retire immediately. A started Write still reports its
+  committed result.
+- In the standalone sidecar, withhold execution, abort and exec scope closure
+  replies. Interrupt the read and verify the same session answers its next
+  prompt. A scope arriving after cancellation must still be revoked.
+
+#### Host RPC deadlines
+
+- Hold the application lock with 27 admitted session lookups. Advance the
+  controlled clock across 135 seconds. Verify all receive `HOST_RPC_TIMEOUT`
+  and a new request succeeds after unlocking.
+- Expire a timed Write before its worker starts. Check that the RPC retires,
+  the worker keeps its permit until cleanup and the client never replays it.
+
 #### Host RPC control capacity under saturation
 
 - Hold the ordinary RPC lane with long-lived calls awaiting permission or tool
@@ -1467,7 +1497,10 @@ on the required platform, retain its status and identify validation still needed
   calls must recover their permits. Confirm the production dispatcher uses the
   same admission policy tested by the saturation fixture.
 - On admission rejection, inspect the host warning for the rejected method and
-  active method/tool-category counts with oldest elapsed milliseconds. Confirm
+  active method/tool-category counts with oldest elapsed milliseconds. Check
+  that the AppState holder, hold duration, waiter count and oldest waiter
+  with wait duration precede the group list, including when the lock is idle.
+  Confirm
   completed, failed and cancelled calls leave the diagnostic registry; raw tool
   arguments and arbitrary plugin/MCP names must not enter the category label.
   Registry lifecycle, grouping and category privacy have deterministic Rust
@@ -1729,6 +1762,17 @@ on the required platform, retain its status and identify validation still needed
 - **Status**: Automated (protocol smoke: host onboarding state; UI checklist manual)
 
 ### Provider & Key
+
+#### Removing a provider during host contention
+
+- Reject a confirmed deletion and verify the row remains and the error is shown.
+  Then accept the deletion and fail the onboarding read. The row disappears,
+  a warning distinguishes successful removal from refresh failure, and the
+  host list agrees. A subsequent removal succeeds.
+- Overlap removals while session metadata is pending. Confirm one trailing
+  read refreshes the latest state and an old catalog cannot restore a row.
+- Automated by `pnpm test:e2e:provider-order` and
+  `apps/desktop/test/provider-refresh.test.mjs`.
 
 #### E2E-169: Default model and thinking pickers configure new sessions
 

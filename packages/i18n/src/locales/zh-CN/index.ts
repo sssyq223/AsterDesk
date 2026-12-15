@@ -1844,6 +1844,7 @@ sklm: {
     defaultUpdated: "默认 AI 服务已更新",
     defaultThinkingUpdated: "默认推理等级已更新",
     providerRemoved: "AI 服务已删除",
+    providerRemovedRefreshFailed: "AI 服务已删除，相关数据刷新失败（{{error}}）。",
     application: "应用",
     logs: "日志",
     openLogs: "打开日志",

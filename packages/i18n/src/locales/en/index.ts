@@ -1861,6 +1861,7 @@ sklm: {
     defaultUpdated: "Default AI provider updated",
     defaultThinkingUpdated: "Default thinking level updated",
     providerRemoved: "AI provider removed",
+    providerRemovedRefreshFailed: "AI provider removed. Could not refresh related data ({{error}}).",
     application: "Application",
     logs: "Logs",
     openLogs: "Open logs",

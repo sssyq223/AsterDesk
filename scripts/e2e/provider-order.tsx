@@ -75,7 +75,38 @@ globalThis.providerOrderProbe = async (restart = false) => {
     assert(errors.length === 0, `render failed: ${errors.map(String)}`);
     if (restart) {
       assert(names() === "B,C,A", "saved provider order did not survive host and renderer restart");
-      return { ok: true, restart: true };
+      const remove = async (name: string) => {
+        const button = (selector: string) => row(name)?.querySelector<HTMLButtonElement>(selector);
+        await until(() => button(".is-danger")?.disabled === false, "delete action unavailable for " + name);
+        flushSync(() => button(".is-danger")!.click());
+        await until(() => button(".model-provider-delete-confirm")?.disabled === false, "confirmation missing for " + name);
+        flushSync(() => button(".model-provider-delete-confirm")!.click());
+      };
+      const latestToast = () => useAppStore.getState().toasts.at(-1);
+      const realDelete = api.deleteProvider;
+      const realOnboarding = api.getOnboarding;
+      try {
+        api.deleteProvider = async () => { throw new Error("fixture deletion rejected"); };
+        await remove("B");
+        await until(() => latestToast()?.message === "fixture deletion rejected", "write error missing");
+        assert(latestToast()?.variant === "error" && names() === "B,C,A", "failed delete changed rows");
+        api.deleteProvider = realDelete;
+        api.getOnboarding = async () => { throw new Error("HOST_OVERLOADED"); };
+        await remove("B");
+        await until(() => ["warning", "error"].includes(latestToast()?.variant ?? "") &&
+          latestToast()?.message !== "fixture deletion rejected", "missing deletion result");
+        await until(() => names() === "C,A", "refresh failure left a deleted provider visible");
+        assert(latestToast()?.variant === "warning" && latestToast()?.message.includes("removed"),
+          "a failed refresh must distinguish an accepted deletion");
+        assert((await realList()).providers.map(p => p.name).join(",") === "C,A", "host deletion missing");
+        api.getOnboarding = realOnboarding;
+        await remove("C");
+        await until(() => names() === "A" && latestToast()?.variant === "success", "delete did not recover");
+      } finally {
+        api.deleteProvider = realDelete;
+        api.getOnboarding = realOnboarding;
+      }
+      return { ok: true, restart: true, deletion: true };
     }
     assert(names() === "A,B,C", "legacy providers should retain creation order");
     assert(!host.querySelector(".model-provider-reorder"), "cards should not display a separate drag handle");

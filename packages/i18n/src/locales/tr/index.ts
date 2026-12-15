@@ -1607,6 +1607,7 @@ sklm: {
     defaultUpdated: "Varsayılan AI servisi güncellendi",
     defaultThinkingUpdated: "Varsayılan düşünme düzeyi güncellendi",
     providerRemoved: "AI servisi kaldırıldı",
+    providerRemovedRefreshFailed: "AI servisi kaldırıldı. İlgili veriler yenilenemedi ({{error}}).",
     application: "Uygulama",
     logs: "Günlükler",
     openLogs: "Günlükleri aç",

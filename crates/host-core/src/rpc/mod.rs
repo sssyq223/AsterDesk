@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod admission;
+use admission::RequestState;
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod exec_reads;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
+mod request_budget;
 mod session_links;
 mod sidebar_preferences;
 #[cfg(test)]
@@ -418,7 +420,8 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                         tracing::warn!(
                             method = %admission::bounded_rpc_method_label(&method),
                             active_requests,
-                            active_methods = ?active_methods,
+                            state_lock = ?request_slots.lock_summary(),
+                            active_methods = %admission::compact_summary(&active_methods),
                             "RPC request rejected because host capacity is exhausted"
                         );
                         let response = JsonRpcResponse {
@@ -439,8 +442,15 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 };
 
                 request_tasks.spawn(async move {
-                    let _permit = permit;
-                    let out = match handle_request(state, &method, params, tx.clone()).await {
+                    let out = match request_budget::handle_request(
+                        permit,
+                        state,
+                        &method,
+                        params,
+                        tx.clone(),
+                    )
+                    .await
+                    {
                         Ok(result) => JsonRpcResponse {
                             jsonrpc: "2.0",
                             id,
@@ -1364,17 +1374,12 @@ fn bash_cancellation_requested(receiver: &Option<tokio::sync::watch::Receiver<bo
     receiver.as_ref().is_some_and(|receiver| *receiver.borrow())
 }
 
-async fn clear_bash_cancellation(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) {
-    if !matches!(p.tool_name.as_str(), "Bash" | "ViewImage")
-        && !(p.tool_name == "Process" && p.args["action"] == "start")
-    {
-        return;
-    }
+async fn clear_bash_cancellation(state: &RequestState<AppState>, p: &ToolsExecuteParams) {
     let mut st = state.lock().await;
     st.clear_bash_cancellation(&p.session_id, &p.tool_call_id);
 }
 
-async fn cancel_pending_permission(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) -> bool {
+async fn cancel_pending_permission(state: &RequestState<AppState>, p: &ToolsExecuteParams) -> bool {
     let mut st = state.lock().await;
     st.cancel_pending_permission(&p.session_id, &p.tool_call_id)
 }
@@ -1382,7 +1387,7 @@ async fn cancel_pending_permission(state: &Arc<Mutex<AppState>>, p: &ToolsExecut
 /// Dispatch a `plugin_*` tool to the desktop runner (Electron main), which
 /// executes the plugin JS and answers via `plugins.resolveExecution`.
 async fn execute_plugin_tool(
-    state: &Arc<Mutex<AppState>>,
+    state: &RequestState<AppState>,
     tx: &mpsc::UnboundedSender<String>,
     p: &ToolsExecuteParams,
     timeout_ms: u64,
@@ -1628,8 +1633,20 @@ fn parse_capability_target(
         .map_err(|error| capability_err(error.to_string()))
 }
 
+#[cfg(test)]
 async fn handle_request(
     state: Arc<Mutex<AppState>>,
+    method: &str,
+    params: Value,
+    tx: mpsc::UnboundedSender<String>,
+) -> Result<Value, JsonRpcError> {
+    let permit = admission::RpcAdmission::new().try_acquire(method).unwrap();
+    request_budget::handle_request(permit, state, method, params, tx).await
+}
+
+async fn dispatch_request(
+    registration: Option<oneshot::Sender<tokio::sync::watch::Sender<bool>>>,
+    state: RequestState<AppState>,
     method: &str,
     params: Value,
     tx: mpsc::UnboundedSender<String>,
@@ -4653,19 +4670,26 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
-            let cancellation_receiver = if shell_start || p.tool_name == "ViewImage" {
+            let cancellation_receiver = {
                 let mut st = state.lock().await;
                 match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
-                    Ok(receiver) => Some(receiver),
+                    Ok(receiver) => {
+                        if let Some(registration) = registration {
+                            let key = (p.session_id.clone(), p.tool_call_id.clone());
+                            if let Some(cancel) = st.active_bash_cancellations.get(&key) {
+                                let _ = registration.send(cancel.clone());
+                            }
+                        }
+                        Some(receiver)
+                    }
                     Err(error_code) => {
                         let result = shell_failure_result(
                             &p,
                             &error_code,
-                            if p.tool_name == "ViewImage" {
-                                "another ViewImage call is already active for this tool call ID"
-                            } else {
-                                "another Bash call is already active for this tool call ID"
-                            },
+                            format!(
+                                "another {} call is already active for this tool call ID",
+                                p.tool_name
+                            ),
                             command_shell_id.clone(),
                             call_started,
                         );
@@ -4673,8 +4697,6 @@ async fn handle_request(
                             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
                     }
                 }
-            } else {
-                None
             };
 
             let outcome: Result<Value, JsonRpcError> = async {
@@ -5001,7 +5023,7 @@ async fn handle_request(
                         if shell_start { "Bash" } else { "Read" }
                     } else { &p.tool_name }) => Some(result),
                 };
-                let _tool_permit = match admission {
+                let tool_permit = match admission {
                     None => {
                         let mut result = shell_failure_result(
                             &p,
@@ -5014,7 +5036,7 @@ async fn handle_request(
                         return serde_json::to_value(result)
                             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
                     }
-                    Some(Ok(permit)) => permit,
+                    Some(Ok(permit)) => Arc::new(permit),
                     Some(Err(error)) => {
                         tracing::warn!(
                             tool = %p.tool_name,
@@ -5050,24 +5072,6 @@ async fn handle_request(
                     session_id: p.session_id.as_str(),
                     store: &hashline_store,
                 };
-                let pending_review = review::prepare_change(
-                    &data_dir,
-                    &p.session_id,
-                    &p.tool_call_id,
-                    ws_path.as_deref(),
-                    scratch_path.as_deref(),
-                    &p.tool_name,
-                    &p.args,
-                )
-                .unwrap_or_else(|error| {
-                    tracing::warn!(
-                        session_id = %p.session_id,
-                        tool_call_id = %p.tool_call_id,
-                        error = %error,
-                        "review snapshot preparation failed"
-                    );
-                    None
-                });
                 let mut bash_options = None;
                 if shell_start {
                     let (shell_id, cancellation) = {
@@ -5177,6 +5181,13 @@ async fn handle_request(
                             bash_options,
                             allow_external_paths: external_path_permission,
                             hashline: Some(hashline_ctx),
+                            file_control: tools::is_native_file(&p.tool_name).then(|| tools::FileControl {
+                                data_dir,
+                                tool_call_id: p.tool_call_id.clone(),
+                                cancellation: cancellation_receiver.clone(),
+                                scope: exec_scope.clone(),
+                                _permit: tool_permit.clone(),
+                            }),
                         },
                     )
                     .await
@@ -5185,34 +5196,6 @@ async fn handle_request(
                 if p.tool_name == "ViewImage" && bash_cancellation_requested(&cancellation_receiver) {
                     result = shell_failure_result(&p, "TOOL_ABORTED", "image viewing was cancelled", None, call_started);
                     result.denied = Some(false);
-                }
-
-                if let Some(pending) = pending_review {
-                    if result.ok {
-                        match review::finalize_change(&pending) {
-                            Ok(change) => {
-                                if let Some(object) = result.content.as_object_mut() {
-                                    object.insert(
-                                        "review".to_string(),
-                                        serde_json::to_value(change).map_err(|error| {
-                                            rpc_err(1000, error.to_string(), "INTERNAL")
-                                        })?,
-                                    );
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(
-                                    session_id = %p.session_id,
-                                    tool_call_id = %p.tool_call_id,
-                                    error = %error,
-                                    "review snapshot finalization failed"
-                                );
-                                review::discard_change(pending);
-                            }
-                        }
-                    } else {
-                        review::discard_change(pending);
-                    }
                 }
 
                 let st = state.lock().await;
@@ -5270,7 +5253,9 @@ async fn handle_request(
                 serde_json::to_value(result).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
             }
             .await;
-            clear_bash_cancellation(&state, &p).await;
+            if cancellation_receiver.is_some() {
+                clear_bash_cancellation(&state, &p).await;
+            }
             outcome
         }
 
@@ -9077,6 +9062,7 @@ mod tests {
                 bash_options: None,
                 allow_external_paths: false,
                 hashline: None,
+                file_control: None,
             },
         )
         .await;
@@ -9097,6 +9083,7 @@ mod tests {
                 bash_options: None,
                 allow_external_paths: false,
                 hashline: None,
+                file_control: None,
             },
         )
         .await;

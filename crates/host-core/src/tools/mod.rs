@@ -19,6 +19,8 @@ use tokio::sync::{mpsc, watch};
 use crate::workspace::{resolve_tool_path_with_external, simple_canonicalize, ToolRoot};
 
 mod grep_rg;
+mod native_file;
+pub use native_file::{is_native_file, FileControl};
 pub mod hashline;
 pub mod ignore_rules;
 pub mod process;
@@ -817,6 +819,7 @@ pub struct ToolExecutionOptions<'a> {
     pub bash_options: Option<BashExecutionOptions>,
     pub allow_external_paths: bool,
     pub hashline: Option<HashlineContext<'a>>,
+    pub file_control: Option<FileControl>,
 }
 
 pub fn validate_timeout_ms(timeout_ms: Option<u64>) -> Result<(), (String, String)> {
@@ -1042,6 +1045,7 @@ pub async fn execute_tool_with_options(
         tool_name,
         args,
         ToolExecutionOptions {
+            file_control: None,
             timeout_ms,
             bash_options,
             allow_external_paths: false,
@@ -1065,6 +1069,7 @@ pub async fn execute_tool_with_path_access(
         bash_options,
         allow_external_paths,
         hashline,
+        file_control,
     } = options;
     let started = Instant::now();
     let timeout_ms = effective_timeout_ms(tool_name, requested_timeout_ms);
@@ -1078,44 +1083,24 @@ pub async fn execute_tool_with_path_access(
     // Scratch is created lazily, and only for tools that can produce files
     // there — Read/Glob/Grep on a session that never wrote scratch files
     // should not leave empty directories behind.
-    if matches!(tool_name, "Write" | "Edit" | "Bash") {
+    if tool_name == "Bash" {
         if let Some(dir) = scratch {
-            let _ = std::fs::create_dir_all(dir);
+            let _ = tokio::fs::create_dir_all(dir).await;
         }
     }
     let result: Result<Value, hashline::ToolError> = match tool_name {
-        "Read" => tool_read(
-            workspace,
-            scratch,
-            args,
-            allow_external_paths,
-            hashline.as_ref(),
-        )
-        .map_err(Into::into),
-        "Glob" => tool_glob(workspace, scratch, args, allow_external_paths).map_err(Into::into),
-        "Grep" => tool_grep(
-            workspace,
-            scratch,
-            args,
-            allow_external_paths,
-            hashline.as_ref(),
-        )
-        .map_err(Into::into),
-        "Write" => tool_write(
-            workspace,
-            scratch,
-            args,
-            allow_external_paths,
-            hashline.as_ref(),
-        )
-        .map_err(Into::into),
-        "Edit" => tool_edit(
-            workspace,
-            scratch,
-            args,
-            allow_external_paths,
-            hashline.as_ref(),
-        ),
+        name if is_native_file(name) => {
+            native_file::execute(
+                workspace,
+                scratch,
+                name,
+                args,
+                allow_external_paths,
+                hashline,
+                file_control,
+            )
+            .await
+        }
         "Bash" => {
             let options = bash_options.unwrap_or_else(|| {
                 let id = shell::catalog(None)
@@ -1619,19 +1604,20 @@ fn candidate_files(
     scoped: bool,
     include: Option<&globset::GlobSet>,
     max_files: usize,
-) -> (Vec<PathBuf>, bool) {
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Vec<PathBuf>, bool), (String, String)> {
     if search_root.is_file() {
         if ignore_rules::is_sensitive_path(search_root) {
-            return (Vec::new(), false);
+            return Ok((Vec::new(), false));
         }
         let relative = search_root
             .file_name()
             .map(Path::new)
             .unwrap_or(search_root);
         if include.is_some_and(|set| !glob_matches(set, relative)) {
-            return (Vec::new(), false);
+            return Ok((Vec::new(), false));
         }
-        return (vec![search_root.to_path_buf()], false);
+        return Ok((vec![search_root.to_path_buf()], false));
     }
 
     let mut walker = WalkBuilder::new(search_root);
@@ -1642,7 +1628,9 @@ fn candidate_files(
     ignore_rules::configure_walker(&mut walker, ignore_root, scoped);
     let mut candidates: Vec<(PathBuf, SystemTime)> = Vec::new();
     let mut capped = false;
-    for entry in walker.build().flatten() {
+    for entry in walker.build() {
+        native_file::check_cancelled(cancelled)?;
+        let Ok(entry) = entry else { continue };
         let path = entry.path();
         if !path.is_file() {
             continue;
@@ -1668,10 +1656,10 @@ fn candidate_files(
     // likely to be the one the question is about than an alphabetically early
     // one, so a capped result keeps the useful half.
     candidates.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    (
+    Ok((
         candidates.into_iter().map(|(path, _)| path).collect(),
         capped,
-    )
+    ))
 }
 
 fn tool_glob(
@@ -1679,6 +1667,7 @@ fn tool_glob(
     scratch: Option<&Path>,
     args: &Value,
     allow_external_paths: bool,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value, (String, String)> {
     let root = require_workspace(workspace)?;
     let pattern = args
@@ -1711,7 +1700,8 @@ fn tool_glob(
         scoped,
         Some(&set),
         GLOB_MAX_LIMIT * 8,
-    );
+        cancelled,
+    )?;
     let mut matches: Vec<String> = Vec::new();
     let mut bytes = 0_usize;
     for path in &files {
@@ -1747,6 +1737,7 @@ fn tool_grep(
     args: &Value,
     allow_external_paths: bool,
     hashline: Option<&HashlineContext<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value, (String, String)> {
     let root = require_workspace(workspace)?;
     let pattern = args
@@ -1849,7 +1840,8 @@ fn tool_grep(
         scoped,
         include.as_ref(),
         GREP_MAX_CANDIDATE_FILES,
-    );
+        cancelled,
+    )?;
 
     let mut hits: Vec<Value> = Vec::new();
     let mut counts: Vec<Value> = Vec::new();
@@ -1858,6 +1850,7 @@ fn tool_grep(
     let mut clipped_lines = 0_usize;
     let mut bytes = 0_usize;
     'files: for path in &files {
+        native_file::check_cancelled(cancelled)?;
         let Ok(mut reader) = LineReader::open(path) else {
             continue;
         };
@@ -3668,6 +3661,7 @@ mod tests {
             "Grep",
             &serde_json::json!({ "pattern": "needle" }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: Some(5_000),
                 bash_options: None,
                 allow_external_paths: false,
@@ -3707,6 +3701,7 @@ mod tests {
             "Edit",
             &anchor(3),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: Some(5_000),
                 bash_options: None,
                 allow_external_paths: false,
@@ -3730,6 +3725,7 @@ mod tests {
             "Edit",
             &anchor(1),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: Some(5_000),
                 bash_options: None,
                 allow_external_paths: false,
@@ -3842,6 +3838,7 @@ mod tests {
             "Read",
             &serde_json::json!({ "path": ".env" }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: Some(5_000),
                 bash_options: None,
                 allow_external_paths: true,
@@ -4001,6 +3998,7 @@ mod tests {
             "Read",
             &serde_json::json!({ "path": file.to_str().unwrap() }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4024,6 +4022,7 @@ mod tests {
                 "path": outside.path().to_str().unwrap(),
             }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4047,6 +4046,7 @@ mod tests {
                 "path": file.to_str().unwrap(),
             }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4074,6 +4074,7 @@ mod tests {
                 "path": outside.path().join("src").to_str().unwrap(),
             }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4101,6 +4102,7 @@ mod tests {
             "Write",
             &serde_json::json!({ "path": file.to_str().unwrap(), "content": "before" }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4124,6 +4126,7 @@ mod tests {
                 "ops": "PUT 1.=1:\n+after\n",
             }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: true,
@@ -4181,6 +4184,7 @@ mod tests {
             "Write",
             &serde_json::json!({ "path": "large.txt", "content": content }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: false,
@@ -4202,6 +4206,7 @@ mod tests {
                 "ops": "PUT 2500.=2500:\n+changed\n",
             }),
             ToolExecutionOptions {
+                file_control: None,
                 timeout_ms: None,
                 bash_options: None,
                 allow_external_paths: false,

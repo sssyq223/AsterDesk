@@ -1761,6 +1761,7 @@ sklm: {
     defaultUpdated: "預設 AI 服務已更新",
     defaultThinkingUpdated: "預設推理等級已更新",
     providerRemoved: "AI 服務已刪除",
+    providerRemovedRefreshFailed: "AI 服務已刪除，相關資料重新整理失敗（{{error}}）。",
     application: "應用",
     logs: "日誌",
     openLogs: "開啟日誌",

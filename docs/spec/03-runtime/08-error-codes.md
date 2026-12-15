@@ -46,6 +46,7 @@ registered; reserved codes in §3.7 remain intentionally absent from
 |---|---|---|
 | `PROTOCOL_MISMATCH` | no | handshake/protocol version mismatch |
 | `HOST_UNAVAILABLE` | yes | Rust host not running/reachable |
+| `HOST_RPC_TIMEOUT` | no | an admitted Host request exceeded its deadline. Check the operation outcome before retrying |
 | `HOST_OVERLOADED` | yes | bounded host RPC/tool capacity is full; retry after backpressure |
 | `AGENT_UNAVAILABLE` | yes | pi sidecar not running/reachable |
 | `APP_DEGRADED` | yes | app running with limited capabilities |
