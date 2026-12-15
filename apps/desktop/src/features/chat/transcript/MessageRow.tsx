@@ -276,7 +276,7 @@ export const MessageRow = memo(function MessageRow({
             )}
     actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager || (assistant && receipt?.messageId === message.id)) ? (assistant ? (
           receipt?.messageId === message.id && isUser && !isSessionMessage
-            ? <AssistantReadReceipt key={message.id} startedAt={receipt.startedAt} />
+            ? <AssistantReadReceipt key={message.id} readAt={receipt.readAt} />
             : <div className="message-meta-actions"><ChatTimestamp value={message.createdAt} kind={isUser ? "user" : "assistant"} className="message-action-timestamp" /></div>
         ) : (
           <div className="message-actions">

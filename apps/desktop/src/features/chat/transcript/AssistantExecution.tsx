@@ -21,7 +21,7 @@ export function useAssistantExecution(sessionId: string | undefined, requestId: 
   const entry = id ? (tail && matches(tail) ? tail : history.find(matches) ?? after.find(matches)) : undefined;
   const liveId = run?.entry?.requestId ?? requestId ?? run?.entry?.id;
   const receiptStartedAt = run?.turnStartedAt ?? run?.startedAt;
-  const firstEvent = useRef<{ sessionId?: string; id?: string; turnId?: string; startedAt?: number; seen: boolean } | undefined>(undefined);
+  const firstEvent = useRef<{ sessionId?: string; id?: string; turnId?: string; startedAt?: number; seen: boolean; readAt?: number } | undefined>(undefined);
   if (run) {
     if (!firstEvent.current || firstEvent.current.sessionId !== sessionId || firstEvent.current?.id !== liveId ||
       firstEvent.current?.startedAt !== receiptStartedAt ||
@@ -29,12 +29,16 @@ export function useAssistantExecution(sessionId: string | undefined, requestId: 
       firstEvent.current = { sessionId, id: liveId, turnId: run.turnId, startedAt: receiptStartedAt, seen: false };
     }
     if (run.turnId) firstEvent.current.turnId = run.turnId;
-    if (run.entry) firstEvent.current.seen = true;
+    if (run.entry && !firstEvent.current.seen) {
+      firstEvent.current.seen = true;
+      firstEvent.current.readAt = Date.now();
+    }
   }
-  const awaitingFirstEvent = Boolean(run && !firstEvent.current?.seen);
-  const receipt = useMemo<AssistantReadReceiptState | undefined>(() => awaitingFirstEvent && requestId
-    ? { messageId: requestId, startedAt: receiptStartedAt } : undefined,
-  [awaitingFirstEvent, requestId, receiptStartedAt]);
+  const connected = Boolean(run && firstEvent.current?.seen);
+  const readAt = connected ? firstEvent.current?.readAt : undefined;
+  const receipt = useMemo<AssistantReadReceiptState | undefined>(() => connected && requestId && readAt !== undefined
+    ? { messageId: requestId, readAt } : undefined,
+  [connected, requestId, readAt]);
   const progress = run && assistantProgress(run);
   const quietSince = useMemo(() => Date.now(), [sessionId, liveId, progress?.signal]);
   const status = run && progress && { progress, quietSince, startedAt: run.startedAt, waitingFor: run.waitingFor };
@@ -49,7 +53,7 @@ export function useAssistantExecution(sessionId: string | undefined, requestId: 
         ? target.closest<HTMLElement>("[data-assistant-execution]")?.dataset.assistantExecution : undefined;
       return turn ? () => open(turn) : undefined;
     },
-    waiting: run && !awaitingFirstEvent && !run.entry && <div className="message-row assistant" data-row-role="assistant">
+    waiting: connected && !run?.entry && <div className="message-row assistant" data-row-role="assistant">
       <div className="message-col"><AssistantWaitingBubble /></div>
     </div>,
     dialog: visible && <ExecutionDialog entry={entry} run={active} onClose={() => select(undefined)} />,

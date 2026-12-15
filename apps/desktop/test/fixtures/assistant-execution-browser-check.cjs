@@ -92,18 +92,20 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwri
     await stage('waiting');
     const receipt=transcript.locator('.assistant-read-receipt');
     const pending=transcript.locator('.assistant-chat-pending');
+    assert.equal(await receipt.count(),0,'before the first model event no read receipt appears yet');
+    assert.equal(await pending.count(),0,'before the first model event no waiting bubble appears yet');
+    await stage('frame');await pending.waitFor();
     await receipt.getByText('已读',{exact:true}).waitFor();
-    assert.equal(await pending.count(),0,'before the first model event only the read receipt appears');
+    const readClockText=await receipt.innerText();
+    assert.match(readClockText,/已读[\s·]+\d{2}:\d{2}/,'read receipt displays fixed HH:mm wall clock');
     await page.clock.fastForward(3000);
-    await receipt.getByText('3秒',{exact:true}).waitFor();
+    assert.equal(await receipt.innerText(),readClockText,'read receipt clock does not increment seconds');
     const user=transcript.locator('.message-row.user').filter({has:page.getByText('Hello',{exact:true})});
     assert.equal(await user.locator('.assistant-read-receipt').count(),1,'receipt belongs to the current user message');
     const userRight=await user.locator('.message-bubble').evaluate(el=>el.getBoundingClientRect().right);
     assert.ok(Math.abs((await receipt.boundingBox()).x+(await receipt.boundingBox()).width-userRight)<1);
-    await stage('frame');await pending.waitFor();
-    assert.equal(await receipt.count(),0,'an empty first model frame is still a model event');
     await stage('thinking');await pending.waitFor();
-    assert.equal(await receipt.count(),0);
+    assert.equal(await receipt.count(),1,'read receipt stays visible alongside the waiting bubble');
     assert.equal(await pending.locator('.working-indicator-mark > span').count(),3);
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await pending.locator('.working-indicator-mark > span').first().evaluate(el=>getComputedStyle(el).animationName),'none');
@@ -113,26 +115,27 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwri
     await stage('tool');await pending.waitFor();
     assert.equal((await pending.boundingBox()).y,initial.y,'tools must not move the waiting bubble');
     await stage('waiting');await pending.waitFor();
-    assert.equal(await receipt.count(),0,'a reconnect cannot restore the read receipt after the first event');
+    assert.equal(await receipt.count(),1,'a reconnect preserves the active read receipt once connected');
     await stage('first');await transcript.getByText('A',{exact:true}).waitFor();
     assert.equal(await pending.count(),0);
-    assert.equal(await receipt.count(),0);
+    assert.equal(await receipt.count(),1,'read receipt remains until reply finishes');
     const answerBox=await transcript.locator('.assistant-chat-bubble').last().boundingBox();
     assert.equal(answerBox.y,initial.y,'first text replaces the waiting bubble in place');
+    await stage('complete');assert.equal(await receipt.count(),0,'read receipt disappears when the reply completes');
     await stage('stopped');assert.equal(await receipt.count(),0);
-    await stage('waiting','desk',true,false,'repeat');await receipt.waitFor();
-    await receipt.getByText('0秒',{exact:true}).waitFor();
-    assert.equal(await pending.count(),0,'a deliberate new turn with the same prompt starts with a receipt');
+    await stage('waiting','desk',true,false,'repeat');
+    assert.equal(await receipt.count(),0,'a deliberate new turn waits for model connection before showing read receipt');
+    assert.equal(await pending.count(),0);
     await stage('thinking','desk',true,false,'repeat');await pending.waitFor();
-    assert.equal(await receipt.count(),0);
+    await receipt.waitFor();
     await stage('stopped','desk',true,false,'repeat');await pending.waitFor({state:'detached'});
     assert.equal(await receipt.count(),0);
     for(const name of ['stopped','failed','waiting','thinking','more','native','tool','parallel','next','blank','first','streaming','finalizing','complete','guided','late','newRequest','search']) {
       await stage(name);
       await page.clock.runFor(50);
       assert.equal(await transcript.locator('.assistant-waiting-row').count(),0,'no inline process at '+name);
-      if(['stopped','failed','first','streaming','complete'].includes(name)) {assert.equal(await pending.count(),0,'no pending bubble at '+name);assert.equal(await receipt.count(),0);}
-      if(name==='newRequest') {await receipt.waitFor();assert.equal(await transcript.locator('.message-row.user').filter({hasText:'Next question'}).locator('.assistant-read-receipt').count(),1);}
+      if(['stopped','failed','complete'].includes(name)) {assert.equal(await pending.count(),0,'no pending bubble at '+name);assert.equal(await receipt.count(),0);}
+      if(['first','streaming'].includes(name)) {assert.equal(await pending.count(),0,'no pending bubble at '+name);}
       assert.doesNotMatch(await transcript.innerText(),/Visible summary|MemorySearch|MemoryRead|PRIVATE_|等待模型响应|正在思考|正在调用工具/);
     }
     await stage('first');

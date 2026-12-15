@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { splitAssistantChatBubbles } = await import(
+const { splitAssistantChatBubbles, splitAssistantTurnBubbles } = await import(
   "../src/features/chat/transcript/assistant-bubbles.ts"
 );
 
@@ -34,4 +34,22 @@ test("splitAssistantChatBubbles keeps structured reports, lists, headings, table
       `Should not split: ${sample}`,
     );
   }
+});
+
+test("splitAssistantTurnBubbles keeps total bubbles across multi-step ReAct replies at most 4", () => {
+  // 1 pre-tool reply + 1 final reply with 3 short paragraphs -> 1 + 3 = 4 bubbles total
+  const twoSteps = splitAssistantTurnBubbles([
+    "我先帮你查一下记录。",
+    "查到了。\n\n上次是 12 月 3 号聊的。\n\n需要我现在帮你记成提醒吗？",
+  ]);
+  assert.deepEqual(twoSteps.map((g) => g.length), [1, 3]);
+
+  // 2 pre-tool replies + 1 final reply with 3 paragraphs -> final stays 1 bubble (total 3 <= 4)
+  const threeSteps = splitAssistantTurnBubbles([
+    "我先查一下记录。",
+    "再核对一下时间。",
+    "查到了。\n\n上次是 12 月 3 号聊的。\n\n需要我现在帮你记成提醒吗？",
+  ]);
+  assert.deepEqual(threeSteps.map((g) => g.length), [1, 1, 1]);
+  assert.ok(threeSteps.flat().length <= 4);
 });

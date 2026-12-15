@@ -19,22 +19,23 @@ const date = (value?: number) => value ? new Date(value).toLocaleString() : "未
 type PanelTab = "tasks" | "reports" | "reminders" | "settings";
 const panelTabs: PanelTab[] = ["tasks", "reports", "reminders", "settings"];
 
-export function AssistantPanel({ onClose }: { onClose: () => void }) {
+export function AssistantPanel({ onClose, initialTab }: { onClose: () => void; initialTab?: PanelTab }) {
   const taskSource = useAssistantTaskSnapshot();
-  return <AssistantPanelView onClose={onClose} taskSource={taskSource} />;
+  return <AssistantPanelView onClose={onClose} taskSource={taskSource} initialTab={initialTab} />;
 }
 
 /** The chat launcher already owns a live source. Only the standalone menu needs its own. */
-export function AssistantPanelView({ onClose, taskSource, initialTaskId }: {
+export function AssistantPanelView({ onClose, taskSource, initialTaskId, initialTab }: {
   onClose: () => void;
   taskSource: ReturnType<typeof useAssistantTaskSnapshot>;
   initialTaskId?: string;
+  initialTab?: PanelTab;
 }) {
   const { t } = useTranslation();
   const { snapshot, mutate, refresh } = taskSource;
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [project, setProject] = useState("");
-  const [activeTab, setActiveTab] = useState<PanelTab>("tasks");
+  const [activeTab, setActiveTab] = useState<PanelTab>(initialTab ?? "tasks");
   const [running, setBusy] = useState(false);
   const [localError, setError] = useState("");
   const busy = running || taskSource.busy;

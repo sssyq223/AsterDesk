@@ -51,13 +51,16 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const taskSource = useAssistantTaskSnapshot();
   const { snapshot, busy, error, mutate, refresh } = taskSource;
   const [open, setOpen] = useState(false);
-  const [managing, setManaging] = useState<{ initialTaskId?: string } | null>(null);
+  const [managing, setManaging] = useState<{ initialTaskId?: string; initialTab?: "tasks" | "reports" | "reminders" | "settings" } | null>(null);
   const taskTrigger = useRef<HTMLButtonElement>(null);
   const restoreTaskFocus = useRef(false);
   const operation = useRef(false);
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  const scheduledReminders = source
+    ? (snapshot?.reminders ?? []).filter(r => r.sourceSessionId === sessionId && (r.state === "scheduled" || r.state === "delivering"))
+    : [];
   const hasDelegations = useAppStore(state => {
     const list = state.activeSessionId === sessionId ? state.messages : state.retainedTranscripts?.[sessionId];
     return Boolean(list?.some(message => Boolean(assistantWorkLink(message))));
@@ -81,9 +84,9 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
     try { await mutate(action); } finally { operation.current = false; }
   };
   const unavailable = snapshot?.available === false;
-  if (!managing && !proposals.length && !tasks.length && !hasDelegations && !error && !unavailable) return null;
+  if (!managing && !proposals.length && !tasks.length && !scheduledReminders.length && !hasDelegations && !error && !unavailable) return null;
   return <>
-    {managing && <AssistantPanelView taskSource={taskSource} initialTaskId={managing.initialTaskId} onClose={() => setManaging(null)} />}
+    {managing && <AssistantPanelView taskSource={taskSource} initialTaskId={managing.initialTaskId} initialTab={managing.initialTab} onClose={() => setManaging(null)} />}
     {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
       {hasDelegations && <AssistantWorkOverview sessionId={sessionId} onOpenPanel={() => setManaging({})} />}
       {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认 {proposals.length} · 展开</Button>}
@@ -91,6 +94,7 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
         restoreTaskFocus.current = true;
         setManaging({ initialTaskId });
       }} />}
+      {!!scheduledReminders.length && <Button onClick={() => setManaging({ initialTab: "reminders" })} aria-haspopup="dialog">提醒 {scheduledReminders.length}</Button>}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
     </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>

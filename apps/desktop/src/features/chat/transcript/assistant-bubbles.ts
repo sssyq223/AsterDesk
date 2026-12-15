@@ -22,10 +22,10 @@ const STRUCTURAL_MARKDOWN_PATTERNS = [
   /^\s*\*\*[^*\n]{1,60}\*\*(?:[:：]|\s*$)/m,
 ];
 
-export function splitAssistantChatBubbles(content: string): string[] {
+export function splitAssistantChatBubbles(content: string, maxBubbles = MAX_BUBBLES): string[] {
   const normalized = content.replace(/\r\n?/g, "\n").trim();
   if (!normalized) return [];
-  if (normalized.length > MAX_TOTAL_CHARS) return [normalized];
+  if (maxBubbles <= 1 || normalized.length > MAX_TOTAL_CHARS) return [normalized];
   if (STRUCTURAL_MARKDOWN_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return [normalized];
   }
@@ -33,11 +33,30 @@ export function splitAssistantChatBubbles(content: string): string[] {
     .split(/\n{2,}/)
     .map((segment) => segment.trim())
     .filter((segment) => segment.length > 0);
-  if (paragraphs.length < 2 || paragraphs.length > MAX_BUBBLES) {
+  if (paragraphs.length < 2 || paragraphs.length > maxBubbles) {
     return [normalized];
   }
   if (paragraphs.some((segment) => segment.length > MAX_PARAGRAPH_CHARS)) {
     return [normalized];
   }
   return paragraphs;
+}
+
+/**
+ * Cap total visible assistant bubbles across a whole turn (combining ReAct
+ * tool-step messages and intra-message paragraph splits) to at most 4 bubbles.
+ */
+export function splitAssistantTurnBubbles(
+  contents: readonly string[],
+  maxTurnBubbles = MAX_BUBBLES,
+): string[][] {
+  let remainingExtra = Math.max(0, maxTurnBubbles - contents.length);
+  return contents.map((content) => {
+    const budget = 1 + remainingExtra;
+    const bubbles = splitAssistantChatBubbles(content, budget);
+    if (bubbles.length > 1) {
+      remainingExtra = Math.max(0, remainingExtra - (bubbles.length - 1));
+    }
+    return bubbles;
+  });
 }
