@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod admission;
+use admission::RequestState;
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
@@ -19,7 +20,6 @@ mod exec_read_tests;
 mod exec_reads;
 mod project_remove;
 mod request_budget;
-use request_budget::handle_request;
 #[cfg(test)]
 mod project_remove_tests;
 mod session_links;
@@ -420,7 +420,8 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                         tracing::warn!(
                             method = %admission::bounded_rpc_method_label(&method),
                             active_requests,
-                            active_methods = ?active_methods,
+                            state_lock = ?request_slots.lock_summary(),
+                            active_methods = %admission::compact_summary(&active_methods),
                             "RPC request rejected because host capacity is exhausted"
                         );
                         let response = JsonRpcResponse {
@@ -441,8 +442,15 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 };
 
                 request_tasks.spawn(async move {
-                    let _permit = permit;
-                    let out = match handle_request(state, &method, params, tx.clone()).await {
+                    let out = match request_budget::handle_request(
+                        permit,
+                        state,
+                        &method,
+                        params,
+                        tx.clone(),
+                    )
+                    .await
+                    {
                         Ok(result) => JsonRpcResponse {
                             jsonrpc: "2.0",
                             id,
@@ -1366,12 +1374,15 @@ fn bash_cancellation_requested(receiver: &Option<tokio::sync::watch::Receiver<bo
     receiver.as_ref().is_some_and(|receiver| *receiver.borrow())
 }
 
-async fn clear_bash_cancellation(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) {
+async fn clear_bash_cancellation(state: &RequestState<AppState>, p: &ToolsExecuteParams) {
     let mut st = state.lock().await;
     st.clear_bash_cancellation(&p.session_id, &p.tool_call_id);
 }
 
-async fn cancel_pending_permission(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) -> bool {
+async fn cancel_pending_permission(
+    state: &RequestState<AppState>,
+    p: &ToolsExecuteParams,
+) -> bool {
     let mut st = state.lock().await;
     st.cancel_pending_permission(&p.session_id, &p.tool_call_id)
 }
@@ -1379,7 +1390,7 @@ async fn cancel_pending_permission(state: &Arc<Mutex<AppState>>, p: &ToolsExecut
 /// Dispatch a `plugin_*` tool to the desktop runner (Electron main), which
 /// executes the plugin JS and answers via `plugins.resolveExecution`.
 async fn execute_plugin_tool(
-    state: &Arc<Mutex<AppState>>,
+    state: &RequestState<AppState>,
     tx: &mpsc::UnboundedSender<String>,
     p: &ToolsExecuteParams,
     timeout_ms: u64,
@@ -1625,9 +1636,20 @@ fn parse_capability_target(
         .map_err(|error| capability_err(error.to_string()))
 }
 
+#[cfg(test)]
+async fn handle_request(
+    state: Arc<Mutex<AppState>>,
+    method: &str,
+    params: Value,
+    tx: mpsc::UnboundedSender<String>,
+) -> Result<Value, JsonRpcError> {
+    let permit = admission::RpcAdmission::new().try_acquire(method).unwrap();
+    request_budget::handle_request(permit, state, method, params, tx).await
+}
+
 async fn dispatch_request(
     registration: Option<oneshot::Sender<tokio::sync::watch::Sender<bool>>>,
-    state: Arc<Mutex<AppState>>,
+    state: RequestState<AppState>,
     method: &str,
     params: Value,
     tx: mpsc::UnboundedSender<String>,

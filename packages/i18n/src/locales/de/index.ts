@@ -1583,6 +1583,7 @@ sklm: {
     "defaultUpdated": "Standard-AI-Anbieter aktualisiert",
     "defaultThinkingUpdated": "Standard-Denkebene aktualisiert",
     "providerRemoved": "AI-Anbieter entfernt",
+    "providerRemovedRefreshFailed": "KI-Anbieter entfernt. Zugehörige Daten konnten nicht aktualisiert werden ({{error}}).",
     "application": "Anwendung",
     "logs": "Protokolle",
     "openLogs": "Protokolle öffnen",

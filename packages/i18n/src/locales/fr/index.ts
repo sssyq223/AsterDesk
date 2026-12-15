@@ -1583,6 +1583,7 @@ sklm: {
     "defaultUpdated": "Fournisseur d'IA par défaut mis à jour",
     "defaultThinkingUpdated": "Niveau de réflexion par défaut mis à jour",
     "providerRemoved": "Fournisseur d'IA supprimé",
+    "providerRemovedRefreshFailed": "Fournisseur d’IA supprimé. Impossible d’actualiser les données associées ({{error}}).",
     "application": "Application",
     "logs": "Journaux",
     "openLogs": "Ouvrir les journaux",

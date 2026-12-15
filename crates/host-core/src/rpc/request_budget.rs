@@ -25,11 +25,13 @@ fn budget(method: &str, params: &Value) -> Option<Duration> {
 }
 
 pub(super) async fn handle_request(
+    permit: super::admission::RpcRequestPermit,
     state: Arc<Mutex<AppState>>,
     method: &str,
     params: Value,
     tx: mpsc::UnboundedSender<String>,
 ) -> Result<Value, JsonRpcError> {
+    let state = permit.state(&state);
     let Some(limit) = budget(method, &params) else {
         return dispatch_request(None, state, method, params, tx).await;
     };
@@ -39,7 +41,7 @@ pub(super) async fn handle_request(
         let (registration, mut registered) = oneshot::channel();
         let mut work = Box::pin(dispatch_request(
             Some(registration),
-            state,
+            state.clone(),
             "tools.execute",
             params,
             tx,

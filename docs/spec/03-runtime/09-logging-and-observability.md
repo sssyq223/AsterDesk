@@ -1,5 +1,17 @@
 # 09. Logging and Observability
 
+## Host RPC admission warnings
+
+On rejection, log the bounded method, active count and an AppState lock
+snapshot before the active method groups. The snapshot identifies the current
+holder and elapsed hold time, waiter count and oldest waiting method and
+elapsed wait time in milliseconds. A missing holder can occur during handoff
+or while work runs outside the lock. The snapshot cannot establish the cause
+of a past stall. Group entries use `method[/category]=count@oldest_ms`
+with an `ms` suffix, oldest first. Only allowlisted tool categories are used.
+Do not include parameters, paths, request IDs or tool payloads. No periodic
+sampling or per-call timing stream is enabled.
+
 ## Opt-in transcript displacement diagnostics
 
 Launch with `--scroll-diagnostics` to capture the visible conversation throughout

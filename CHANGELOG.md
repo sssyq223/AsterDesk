@@ -6,6 +6,10 @@
   a directory scan now stops traversal and releases its read slot. Stopping
   a read no longer waits for a stalled Host to acknowledge cancellation.
 
+- Removed AI providers disappear immediately after confirmation, even when
+  the host is busy. Overlapping removals share refresh work and a warning
+  distinguishes a refresh problem from a failed deletion.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.
