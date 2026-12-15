@@ -5,14 +5,25 @@
   min-width: 0;
   padding: 10px 14px;
   line-height: var(--leading-chat);
-  border-radius: var(--radius-message-tail) var(--radius-lg-plus) var(--radius-lg-plus) var(--radius-lg-plus);
+  border-radius: var(--radius-lg-plus);
   background: var(--ds-bg-secondary);
   color: var(--ds-text-primary);
   overflow-wrap: anywhere;
   box-sizing: border-box;
 }
 .assistant-conversation .assistant-turn-line { justify-content: flex-start; margin: 8px 0; }
-.assistant-conversation .assistant-chat-pending { color: var(--ds-tool-meta-ink); }
+.assistant-conversation .assistant-chat-pending {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 10px 16px;
+  border-radius: var(--radius-full);
+  color: var(--ds-tool-meta-ink);
+}
+.assistant-conversation .assistant-chat-pending .working-indicator-mark {
+  justify-content: center;
+}
 .assistant-conversation .assistant-read-receipt {
   opacity: 1;
   color: var(--ds-tool-meta-ink);
@@ -20,7 +31,7 @@
   font-variant-numeric: tabular-nums;
   gap: 4px;
 }
-.assistant-conversation .message-row.user .message-bubble { border-radius: 18px 5px 18px 18px; }
+.assistant-conversation .message-row.user .message-bubble { border-radius: var(--radius-lg-plus); }
 
 /* Keep ordinary bubble spacing across turns; only time markers add a larger break. */
 .assistant-conversation .message-row.assistant { padding-block: 6px; }
