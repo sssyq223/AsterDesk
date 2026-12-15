@@ -56,7 +56,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  mocks.ActivityGroup += 'export const activityItemsEqual=()=>true;export const hasRenderableActivity=()=>false;';
  mocks['turn-process'] = mocks['turn-process'].replace('projectTurnProcess=()=>({})','projectTurnProcess=e=>({process:[],responses:e.parts.filter(p=>p.kind==="message")})');
  mocks['turn-process'] = mocks['turn-process'].replace('projectThinkingVisibility=()=>({})','projectThinkingVisibility=()=>[]');
- mocks['app-store'] = mocks['app-store'].replace('const state={','const state={sessions:[],sessionMeta:{},');
+ mocks['app-store'] = mocks['app-store'].replace('const state={','const state={plugins:[],sessions:[],sessionMeta:{},');
  mocks['app-store'] = mocks['app-store'].replace('sessionMeta:{},','sessionMeta:{worker:{}},');
  mocks['session-collaboration-reader'] = `export const observeSessionCollaboration=o=>{let active=true;o.read(o.sessionId,o.messageId).then(s=>{if(active)o.onSummary(s)});return()=>{active=false}};`;
  mocks['react-i18next'] = mocks['react-i18next'].replace('({t:', "({i18n:{language:'zh-CN'},t:");
@@ -93,7 +93,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const centered=await page.locator('.assistant-time-marker').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return Math.abs(r.x+r.width/2-innerWidth/2)<1}));
  assert.ok(centered.every(Boolean));
  await page.screenshot({path:dir+'/task-time-verified.png',fullPage:true});
- await page.addStyleTag({content:fs.readFileSync(root+'/packages/chat-ui/src/messages.css','utf8')});
+ await page.addStyleTag({url:require('node:url').pathToFileURL(root+'/packages/chat-ui/src/messages.css').href});
  for(const [settled,reload] of [[false,false],[true,false],[true,true]]) {
   await page.evaluate(([a,b])=>window.renderSteeringTrial(a,b),[settled,reload]);
   await page.getByText('省点token',{exact:true}).waitFor();

@@ -16577,8 +16577,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Personal assistant live progress and execution history
 
-- Run the isolated Edge fixture in `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs`. Wait for the first model event, advance the clock by 32 seconds and confirm a quiet duration without a failure claim. Open the running status. Stream thinking, a tool call, its result and an answer. Check that the dialog updates and only the answer remains in chat after completion.
-- Right-click older and newer bubbles and check their distinct timelines. Hide thinking, verify that tool arguments and results stay private, then switch sessions with the dialog open. Verify Escape and the close control.
+- Run the isolated Edge fixture in `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs`. Wait for the first model event, advance the clock by 32 seconds and confirm a quiet duration without a failure claim. Verify that a pending user answer suppresses the warning.
+- Stream thinking, collapse it, append text and reopen it. Emit separate native thinking messages and verify the merged duration retains the first message's start. Show parallel tool names, individual running and completed states and available durations. Disable thinking and verify its text leaves only the inline view. Explicitly open the live timeline and confirm recorded thinking remains visible, including while toggling the setting with the dialog open. Keep tool arguments and raw results private.
+- Open the live timeline. An empty or whitespace-only assistant frame keeps the inline process. At the first visible character, remove the entire process with no trailing generation row. Check continued streaming, delayed runtime completion, thinking and text in one frame, later tools, stop and the next request. The open timeline keeps updating until completion.
+- Right-click older and newer bubbles and check their distinct timelines. With inline thinking hidden, confirm the completed turn's timeline still shows its recorded thinking, while tool arguments and results stay private. Switch sessions with the dialog open. Verify Escape and the close control.
 - Check retry, approval, guidance during parallel tools, tool denial, interruption and hosted search with `assistant-execution.test.mjs`. Preserve ordinary session behavior, conversation copy, withdrawal and worker links. Confirm with a packaged test profile before live acceptance.
 
 

@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-- The personal assistant now shows live progress and time since the last
-  update. Click the status or right-click a reply to review that turn's
-  thinking and tool activity.
+- The personal assistant shows thinking and tool activity until the first
+  reply text appears. Right-click the reply to review that turn's steps.
+  Thinking timers retain their start across separate native thinking deltas.
+  Execution history always shows recorded thinking, even when inline thinking
+  is disabled in settings.
 
 - Personal assistant tasks update when their worker finishes. Cancelling a
   task waits for the worker to stop and survives lost receipts and restarts.

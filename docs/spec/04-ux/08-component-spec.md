@@ -819,17 +819,30 @@ scopes; it does not classify old records by inferred meaning or move data.
 
 ### Personal assistant controls
 
-A single progress button follows the newest message while the personal
-assistant runs. It reports elapsed time and the observed state, including
-model waits, thinking, tool names, retries, reply streaming and user input.
-After 30 seconds without visible progress, show the quiet duration without
-inferring a provider failure. Suppress this warning during user input.
+Before the personal assistant replies, show the observed model wait, retry
+or user-input state inline. As events arrive, show thinking and individual
+tool calls in order with available durations. **Show thinking** opens the
+returned text in a collapsible row. A manual collapse survives new deltas.
+For providers emitting separate thinking messages per delta, the merged live
+thinking duration starts at the first message, without resetting on new deltas.
+With the setting off, show only the thinking label and elapsed time. Let
+active steps replace the generic waiting label. After 30 seconds without
+visible progress, show the quiet duration without inferring a provider
+failure. Suppress this warning during user input.
 
-Click the button to follow this turn in a modal timeline. After completion,
-remove the button and keep the existing reply bubbles and actionable cards.
+The first non-whitespace assistant text replaces the entire inline process
+in the same render. Empty frames, user steering and tool output do not count.
+Keep the process out of the transcript for the rest of that request, including
+later tool events and the gap between text completion and runtime settlement.
+Stop and failure also clear live progress. Preserve actionable cards and errors.
+
+Click the wait status or a tool row to follow the turn in a modal timeline.
+An open timeline continues to update when the inline process disappears.
 Right-click a reply bubble and choose **View execution details** to reopen
-its timeline. Show only recorded events for that turn. Thinking text follows
-**Show thinking**. Show tool identifiers, outcomes and available durations,
+its timeline. Show only recorded events for that turn. The explicitly opened
+timeline always shows recorded thinking text, independently of **Show thinking**,
+which controls only the inline process. Show tool identifiers, outcomes and
+available durations,
 excluding inputs, raw results, provider replay and internal collaboration
 records. These projections never enter the model context or saved transcript.
 
