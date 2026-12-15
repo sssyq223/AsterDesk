@@ -17,11 +17,11 @@ test('accent foreground token exists in both themes', () => {
   assert.match(light, /--ds-accent-foreground:\s*var\(--gray-0\);/);
 });
 
-test('sidebar unread numeral is a soft, compact info pill with readable ink', () => {
+test('sidebar unread numeral follows user-message appearance with readable ink', () => {
   const badge = /\.sidebar-assistant-entry \.assistant-report-unread\s*\{([^}]+)\}/.exec(sessions)?.[1];
   assert.ok(badge, 'badge rule missing');
-  assert.match(badge, /background:\s*color-mix\(in srgb,\s*var\(--ds-info\) 14%,\s*transparent\);/);
-  assert.match(badge, /color:\s*var\(--ds-info\);/);
+  assert.match(badge, /background:\s*var\(--appearance-user-bg, var\(--ds-user-message-bg\)\);/);
+  assert.match(badge, /color:\s*var\(--appearance-user-fg, var\(--ds-user-message-fg\)\);/);
   assert.match(badge, /height:\s*16px;/);
   assert.match(badge, /min-width:\s*16px;/);
   assert.match(badge, /line-height:\s*var\(--leading-none\);/);

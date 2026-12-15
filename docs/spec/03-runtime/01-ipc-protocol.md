@@ -178,6 +178,12 @@ type AgentPromptResponse = {
 };
 ```
 
+For Desktop sessions, a paused or timed-out drain of earlier messages rejects
+prompt admission with `APP_DEGRADED` and `details.sessionPersistencePending`
+set to `true`. The composer retracts the optimistic echo, keeps the draft and
+shows a localized retry notice. This refusal adds no assistant error row.
+Other storage failures retain their separate diagnostics.
+
 Slash template expansion (D123): when `content` starts with `/name` and the
 name matches a loaded pi prompt template, the main-process handler expands
 the invocation (`parseCommandArgs` + `substituteArgs`) before persisting.

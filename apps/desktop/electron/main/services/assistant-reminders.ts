@@ -1,7 +1,112 @@
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import type { AssistantReminder, AssistantReminderInput, AssistantReminderCommand } from "@asterdesk/shared";
+import type { AssistantReminder, AssistantReminderInput, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence, AssistantReminderRecurrenceRule } from "@asterdesk/shared";
+
+const FREQUENCIES = new Set<AssistantReminderFrequency>(["daily", "weekly", "monthly"]);
+
+function parseDayList(value: unknown, min: number, max: number): number[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return undefined;
+  const unique = new Set<number>();
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isInteger(item) || item < min || item > max) return undefined;
+    unique.add(item);
+  }
+  return [...unique].sort((a, b) => a - b);
+}
+
+/** Normalize string shorthand or structured custom recurrence (e.g. Mon/Wed/Sat = weekdays:[1,3,6]). */
+export function normalizeRecurrence(value: unknown): AssistantReminderRecurrence | undefined {
+  if (typeof value === "string") {
+    return FREQUENCIES.has(value as AssistantReminderFrequency) ? (value as AssistantReminderFrequency) : undefined;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const obj = value as Record<string, unknown>;
+  if (Object.keys(obj).some(key => !["frequency", "interval", "weekdays", "monthDays"].includes(key))) return undefined;
+  if (typeof obj.frequency !== "string" || !FREQUENCIES.has(obj.frequency as AssistantReminderFrequency)) return undefined;
+  const frequency = obj.frequency as AssistantReminderFrequency;
+  let interval = 1;
+  if (obj.interval !== undefined) {
+    if (typeof obj.interval !== "number" || !Number.isInteger(obj.interval) || obj.interval < 1 || obj.interval > 365) return undefined;
+    interval = obj.interval;
+  }
+  if (obj.weekdays !== undefined && frequency !== "weekly") return undefined;
+  if (obj.monthDays !== undefined && frequency !== "monthly") return undefined;
+  const weekdays = obj.weekdays !== undefined ? parseDayList(obj.weekdays, 1, 7) : undefined;
+  if (obj.weekdays !== undefined && !weekdays) return undefined;
+  const monthDays = obj.monthDays !== undefined ? parseDayList(obj.monthDays, 1, 31) : undefined;
+  if (obj.monthDays !== undefined && !monthDays) return undefined;
+  if (interval === 1 && !weekdays && !monthDays) return frequency;
+  const rule: AssistantReminderRecurrenceRule = {
+    frequency,
+    ...(interval > 1 ? { interval } : {}),
+    ...(weekdays ? { weekdays } : {}),
+    ...(monthDays ? { monthDays } : {}),
+  };
+  return rule;
+}
+
+function validRecurrence(value: unknown): value is AssistantReminderRecurrence {
+  return normalizeRecurrence(value) !== undefined;
+}
+
+function toRecurrenceRule(recurrence: AssistantReminderRecurrence): AssistantReminderRecurrenceRule {
+  return typeof recurrence === "string" ? { frequency: recurrence, interval: 1 } : { interval: 1, ...recurrence };
+}
+
+/** Advance a local calendar wall-clock timestamp past `afterMs`, supporting custom weekdays/monthDays/intervals. */
+export function nextRecurringDueAt(dueAt: number, recurrence: AssistantReminderRecurrence, afterMs: number): number {
+  const rule = toRecurrenceRule(recurrence);
+  const interval = rule.interval ?? 1;
+  const threshold = Math.max(dueAt, afterMs);
+  const base = new Date(dueAt);
+  const hours = base.getHours();
+  const minutes = base.getMinutes();
+  const seconds = base.getSeconds();
+  const ms = base.getMilliseconds();
+
+  if (rule.frequency === "daily") {
+    for (let step = 1; step <= 4000; step++) {
+      const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + step * interval, hours, minutes, seconds, ms);
+      if (next.getTime() > threshold) return next.getTime();
+    }
+    return threshold + interval * 86400_000;
+  }
+
+  if (rule.frequency === "weekly") {
+    if (!rule.weekdays?.length) {
+      for (let step = 1; step <= 2000; step++) {
+        const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + step * interval * 7, hours, minutes, seconds, ms);
+        if (next.getTime() > threshold) return next.getTime();
+      }
+      return threshold + interval * 7 * 86400_000;
+    }
+    const baseIsoDay = base.getDay() === 0 ? 7 : base.getDay();
+    const mondayDate = base.getDate() - (baseIsoDay - 1);
+    for (let weekStep = 0; weekStep <= 2000; weekStep++) {
+      const weekOffsetDays = weekStep * interval * 7;
+      for (const wd of rule.weekdays) {
+        const next = new Date(base.getFullYear(), base.getMonth(), mondayDate + weekOffsetDays + (wd - 1), hours, minutes, seconds, ms);
+        if (next.getTime() > threshold) return next.getTime();
+      }
+    }
+    return threshold + 7 * 86400_000;
+  }
+
+  const days = rule.monthDays?.length ? rule.monthDays : [base.getDate()];
+  for (let monthStep = 0; monthStep <= 1000; monthStep++) {
+    const targetMonth = base.getMonth() + monthStep * interval;
+    const year = base.getFullYear() + Math.floor(targetMonth / 12);
+    const month = ((targetMonth % 12) + 12) % 12;
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    for (const day of days) {
+      const next = new Date(year, month, Math.min(day, lastDay), hours, minutes, seconds, ms);
+      if (next.getTime() > threshold) return next.getTime();
+    }
+  }
+  return threshold + 30 * 86400_000;
+}
 
 function validReportTarget(value: unknown): value is NonNullable<AssistantReminderInput["reportTarget"]> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -12,12 +117,28 @@ function validReportTarget(value: unknown): value is NonNullable<AssistantRemind
 export function parseReminderCommand(raw: unknown): AssistantReminderCommand {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
   const value = raw as Record<string, unknown>;
-  if (Object.keys(value).some(key => !["action", "text", "dueAt", "id", "revision", "reportTarget"].includes(key))) throw Error("Reminder commands accept only text, time and reminder identity");
+  if (Object.keys(value).some(key => !["action", "text", "dueAt", "id", "revision", "reportTarget", "recurrence"].includes(key))) throw Error("Reminder commands accept only text, time, recurrence and reminder identity");
   if (typeof value.action !== "string" || !["list", "create", "update", "cancel"].includes(value.action)) throw Error("Invalid reminder action");
   for (const key of ["text", "dueAt", "id"]) if (value[key] !== undefined && typeof value[key] !== "string") throw Error("Invalid reminder field: " + key);
   if (value.action === "create" && (typeof value.text !== "string" || typeof value.dueAt !== "string")) throw Error("Reminder text and time required");
   if (["update", "cancel"].includes(value.action) && (typeof value.id !== "string" || !value.id || !Number.isInteger(value.revision) || (value.revision as number) < 1)) throw Error("Reminder ID and current revision required");
   if (value.reportTarget !== undefined && (value.action !== "create" || !validReportTarget(value.reportTarget))) throw Error("Report target requires a session and task receipt, and can only be set on create");
+  if (value.recurrence !== undefined) {
+    if (value.action === "create") {
+      const normalized = normalizeRecurrence(value.recurrence);
+      if (!normalized) throw Error("Recurrence must be daily/weekly/monthly or a valid {frequency, interval?, weekdays?, monthDays?} rule");
+      value.recurrence = normalized;
+    } else if (value.action === "update") {
+      if (value.recurrence !== null) {
+        const normalized = normalizeRecurrence(value.recurrence);
+        if (!normalized) throw Error("Recurrence must be daily/weekly/monthly, a valid rule object, or null");
+        value.recurrence = normalized;
+      }
+    } else {
+      throw Error("Recurrence is only valid on create or update");
+    }
+  }
+  if (value.reportTarget !== undefined && value.recurrence !== undefined) throw Error("Scheduled progress reports cannot be recurring");
   return value as AssistantReminderCommand;
 }
 
@@ -42,7 +163,7 @@ export class AssistantReminders {
       const data = JSON.parse(await readFile(this.ports.path, "utf8"));
       if (data?.version !== 1 || !Array.isArray(data.reminders) || data.reminders.some((r: AssistantReminder) =>
         !r || typeof r.id !== "string" || !r.id || typeof r.sourceSessionId !== "string" ||
-        typeof r.text !== "string" || !r.text.trim() || r.text.length > 2000 || !r.sourceSessionId || !Number.isFinite(r.createdAt) || !Number.isFinite(r.updatedAt) || !Number.isFinite(r.dueAt) || (r.reportTarget !== undefined && !validReportTarget(r.reportTarget)) || (r.reportContent !== undefined && (!r.reportTarget || typeof r.reportContent !== "string" || !r.reportContent || r.reportContent.length > 6000 || !Number.isFinite(r.reportObservedAt))) || !Number.isInteger(r.revision) || r.revision < 1 ||
+        typeof r.text !== "string" || !r.text.trim() || r.text.length > 2000 || !r.sourceSessionId || !Number.isFinite(r.createdAt) || !Number.isFinite(r.updatedAt) || !Number.isFinite(r.dueAt) || (r.reportTarget !== undefined && !validReportTarget(r.reportTarget)) || (r.recurrence !== undefined && !validRecurrence(r.recurrence)) || (r.reportTarget !== undefined && r.recurrence !== undefined) || (r.reportContent !== undefined && (!r.reportTarget || typeof r.reportContent !== "string" || !r.reportContent || r.reportContent.length > 6000 || !Number.isFinite(r.reportObservedAt))) || !Number.isInteger(r.revision) || r.revision < 1 ||
         !["scheduled", "delivering", "delivered", "cancelled", "failed"].includes(r.state) ||
         !Number.isInteger(r.failures) || r.failures < 0 || r.failures > 5 || typeof r.registrationKey !== "string" || !r.registrationKey ||
         typeof r.requestFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(r.requestFingerprint) || r.messageId !== `assistant-reminder:${r.id}` ||
@@ -83,26 +204,40 @@ export class AssistantReminders {
       await this.load();
       if (typeof source !== "string" || !source || typeof registrationKey !== "string" || !registrationKey || registrationKey.length > 256) throw Error("Reminder registration identity required");
       // Check retries before validating future time: a lost registration reply may be retried after its deadline.
-      const fingerprint = createHash("sha256").update(JSON.stringify({ text: input.text, dueAt: input.dueAt, ...(input.reportTarget ? { reportTarget: { sessionId: input.reportTarget.sessionId, messageId: input.reportTarget.messageId } } : {}) })).digest("hex");
+      const normalizedRecurrence = input.recurrence !== undefined ? normalizeRecurrence(input.recurrence) : undefined;
+      if (input.recurrence !== undefined && !normalizedRecurrence) throw Error("Invalid reminder recurrence");
+      const fingerprint = createHash("sha256").update(JSON.stringify({ text: input.text, dueAt: input.dueAt, ...(input.reportTarget ? { reportTarget: { sessionId: input.reportTarget.sessionId, messageId: input.reportTarget.messageId } } : {}), ...(normalizedRecurrence ? { recurrence: normalizedRecurrence } : {}) })).digest("hex");
       const prior = this.rows!.find(r => r.sourceSessionId === source && r.registrationKey === registrationKey);
       if (prior) { if (prior.requestFingerprint !== fingerprint) throw Error("Registration ID already used for different reminder"); return structuredClone(prior); }
       if (input.reportTarget !== undefined && !validReportTarget(input.reportTarget)) throw Error("Invalid report target");
+      if (input.reportTarget !== undefined && normalizedRecurrence !== undefined) throw Error("Scheduled progress reports cannot be recurring");
       const value = this.normalize(input);
       if (this.rows!.filter(r => r.sourceSessionId === source && ["scheduled", "delivering"].includes(r.state)).length >= 100) throw Error("Too many active reminders");
       const id = randomUUID(), now = this.ports.now();
-      const row: AssistantReminder = { ...(input.reportTarget ? { reportTarget: structuredClone(input.reportTarget) } : {}), id, sourceSessionId: source, registrationKey, requestFingerprint: fingerprint,
+      const row: AssistantReminder = { ...(input.reportTarget ? { reportTarget: structuredClone(input.reportTarget) } : {}), ...(normalizedRecurrence ? { recurrence: normalizedRecurrence } : {}), id, sourceSessionId: source, registrationKey, requestFingerprint: fingerprint,
         messageId: `assistant-reminder:${id}`, ...value, revision: 1, state: "scheduled", failures: 0, createdAt: now, updatedAt: now };
       await this.save([...this.rows!, row]); return structuredClone(row);
     });
   }
-  change(source: string, id: string, revision: number, input: { action: "update" | "cancel"; text?: string; dueAt?: string }) {
+  change(source: string, id: string, revision: number, input: { action: "update" | "cancel"; text?: string; dueAt?: string; recurrence?: AssistantReminderRecurrence | null }) {
     return this.serial(async () => {
       await this.load(); const rows = structuredClone(this.rows!), row = rows.find(r => r.id === id && r.sourceSessionId === source);
       if (!row) throw Error("Reminder not found");
       if (input.action === "cancel" && row.state === "cancelled") return structuredClone(row);
       if (row.revision !== revision) throw Error("Reminder changed; refresh before editing");
       if (row.state !== "scheduled") throw Error("Only a pending reminder can be changed or cancelled");
-      if (input.action === "update") Object.assign(row, this.normalize({ text: input.text ?? row.text, dueAt: input.dueAt ?? new Date(row.dueAt).toISOString() }));
+      if (input.action === "update") {
+        if (input.recurrence !== undefined) {
+          if (row.reportTarget && input.recurrence !== null) throw Error("Scheduled progress reports cannot be recurring");
+          if (input.recurrence === null) delete row.recurrence;
+          else {
+            const normalized = normalizeRecurrence(input.recurrence);
+            if (!normalized) throw Error("Invalid reminder recurrence");
+            row.recurrence = normalized;
+          }
+        }
+        Object.assign(row, this.normalize({ text: input.text ?? row.text, dueAt: input.dueAt ?? new Date(row.dueAt).toISOString() }));
+      }
       else if (input.action === "cancel") row.state = "cancelled";
       else throw Error("Unknown reminder operation");
       row.revision++; row.updatedAt = this.ports.now(); await this.save(rows); return structuredClone(row);
@@ -138,7 +273,32 @@ export class AssistantReminders {
           await this.save(rows); continue;
         }
         rows = structuredClone(this.rows!); row = rows.find(r => r.id === id)!;
-        row.state = "delivered"; row.deliveredAt = this.ports.now(); row.updatedAt = this.ports.now(); delete row.retryAt;
+        const settledAt = this.ports.now();
+        row.state = "delivered"; row.deliveredAt = settledAt; row.updatedAt = settledAt; delete row.retryAt;
+        if (row.recurrence && !row.reportTarget) {
+          const nextKey = `recurrence:${row.id}`;
+          const activeCount = rows.filter(r => r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
+          if (!rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey) && activeCount < 100) {
+            const nextDue = nextRecurringDueAt(row.dueAt, row.recurrence, settledAt);
+            const nextId = randomUUID();
+            const nextFingerprint = createHash("sha256").update(JSON.stringify({ text: row.text, dueAt: new Date(nextDue).toISOString(), recurrence: row.recurrence })).digest("hex");
+            rows.push({
+              id: nextId,
+              sourceSessionId: row.sourceSessionId,
+              registrationKey: nextKey,
+              requestFingerprint: nextFingerprint,
+              messageId: `assistant-reminder:${nextId}`,
+              recurrence: row.recurrence,
+              text: row.text,
+              dueAt: nextDue,
+              revision: 1,
+              state: "scheduled",
+              failures: 0,
+              createdAt: settledAt,
+              updatedAt: settledAt,
+            });
+          }
+        }
         await this.save(rows);
       }
     });

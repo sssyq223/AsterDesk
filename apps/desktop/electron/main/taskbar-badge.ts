@@ -14,7 +14,7 @@ export type TaskbarBadgeRefresherDependencies = {
 };
 
 export type TaskbarBadgeRefresher = (() => Promise<void>) & {
-  observe: (notification: Pick<AppNotification, "id" | "readAt">) => Promise<void>;
+  observe: (notification: Pick<AppNotification, "id" | "readAt" | "assistantReply">) => Promise<void>;
   dispose: () => void;
 };
 
@@ -151,7 +151,8 @@ export function createTaskbarBadgeRefresher({
     }
   };
   return Object.assign(refresh, {
-    observe: (notification: Pick<AppNotification, "id" | "readAt">) => {
+    observe: (notification: Pick<AppNotification, "id" | "readAt" | "assistantReply">) => {
+      if (notification.assistantReply) return Promise.resolve();
       syncHost();
       const window = getWindow();
       if (notification.readAt) pending.delete(notification.id);

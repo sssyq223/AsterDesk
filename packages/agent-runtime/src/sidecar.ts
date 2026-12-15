@@ -118,6 +118,7 @@ type RuntimeParams = {
   pluginTools?: PluginToolDef[];
   taskProgressEnabled?: boolean;
   assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   pluginSkills?: PluginSkillDef[];
@@ -361,6 +362,7 @@ async function runtimeFor(
     pluginSkills,
     trustedExtensions,
     assistantCoordinator: params.assistantCoordinator === true,
+    assistantHistoryRecall: params.assistantCoordinator === true && params.assistantHistoryRecall === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
     assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
     allowSubagents,
@@ -415,6 +417,7 @@ async function runtimeFor(
   const runtime = new DesktopAgentRuntime({
     host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,
+    assistantHistoryRecall: params.assistantCoordinator === true && params.assistantHistoryRecall === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
     assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
     sessionId,

@@ -112,3 +112,8 @@ test("production notification header assets register a persistent PNG while shel
   assert.equal(await brandingFixture({ missingHeader: true }).ensureWindowsNotificationAssets(), "failed");
   assert.equal(await brandingFixture({ registryFailure: true }).ensureWindowsNotificationAssets(), "failed");
 });
+
+
+test("ordinary assistant reply counters never create native completion banners",()=>{
+ assert.equal(taskNotificationNotice({...task,assistantReply:true},"zh-CN"),null);
+});

@@ -13,7 +13,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
     import {ManualContinuationAction} from '${root}/apps/desktop/src/components/ManualContinuationAction';
     import '${root}/apps/desktop/src/styles/globals.css';
     const candidates=[
-      {reportTurnId:'technical-turn-111',reportMessageId:'technical-message-111',reportDigest:'digest-one',report:'\\n\\n已完成手动续做，等待原助理核验\\n<img src=x onerror="window.injected=true">\\n'+('LongUnbrokenEvidence'.repeat(18)+'\\n').repeat(24)},
+      {reportTurnId:'technical-turn-111',reportMessageId:'technical-message-111',reportDigest:'digest-one',report:'\\n\\n已完成手动续做，等待原助手核验\\n<img src=x onerror="window.injected=true">\\n'+('LongUnbrokenEvidence'.repeat(18)+'\\n').repeat(24)},
       {reportTurnId:'technical-turn-222',reportMessageId:'technical-message-222',reportDigest:'digest-two',report:'第二份报告：'+ '需要核验的证据摘要'.repeat(20)+'\\n完整的第二份报告。'}
     ];
     window.fixture={candidates,calls:[],reads:0,mode:'normal',active:'owner'};
@@ -37,7 +37,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
   try {
     const page=await browser.newPage();page.on('pageerror',e=>errors.push(e.message));
     const openButton=()=>page.getByRole('button',{name:'选择续做报告',exact:true});
-    const confirm=()=>page.getByRole('button',{name:'交回助理（待验收）',exact:true});
+    const confirm=()=>page.getByRole('button',{name:'交回助手（待验收）',exact:true});
     const close=()=>page.getByRole('button',{name:'关闭',exact:true});
     const calls=()=>page.evaluate(()=>window.fixture.calls);
     const reset=async mode=>{await page.evaluate(mode=>window.reset(mode),mode);await page.locator('dialog').waitFor({state:'detached'});};

@@ -330,3 +330,9 @@
   margin: 5px 6px;
   background: var(--ds-border-subtle);
 }
+
+/* Assistant conversation actions fit their short labels without widening other menus. */
+.context-menu:has([data-context-menu-item="withdraw-assistant-round"]) {
+  min-width: 0;
+  width: max-content;
+}

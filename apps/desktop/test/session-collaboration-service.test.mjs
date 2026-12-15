@@ -94,6 +94,34 @@ function invokeSessionSend(service, args) {
   });
 }
 
+test("desktop cancellation fences the grant and never interrupts a different attempt", async () => {
+  const delivery = { taskId: "task", sourceSessionId: "source", idempotencyKey: "task:review:0" };
+  const grant = { id: "grant", pluginId: "asterdesk.desktop-assistant", taskId: "task", sourceSessionId: "source" };
+  const receipt = { sessionId: "worker", messageId: "work" };
+  const host = createHost("desktop", (method, params) => {
+    switch (method) {
+      case "session.collaboration.taskGrant.get": return { grant };
+      case "session.collaboration.taskGrant.revoke": grant.revokedAt = 1; return { grant };
+      case "session.collaboration.taskGrant.lookupDelivery":
+        assert.ok(grant.revokedAt);
+        assert.equal(params.idempotencyKey, delivery.idempotencyKey);
+        return { receipt: null };
+      case "session.collaboration.taskGrant.ownsReceipt": return { owned: params.idempotencyKey === "task:work:0" };
+      case "session.collaboration.message": return { message: sessionMessage({
+        id: "work", pluginId: grant.pluginId, sourceSessionId: "source", targetSessionId: "worker", kind: "task", status: "running",
+      }) };
+      default: assert.fail(method);
+    }
+  });
+  const { service } = createService({ host });
+  await assert.rejects(service.cancelDesktopTask(grant.id, receipt, { ...delivery, taskId: "other" }), /grant/);
+  assert.equal(grant.revokedAt, undefined);
+  await service.cancelDesktopTask(grant.id, undefined, delivery);
+  assert.equal(methodCalls(host, "session.collaboration.taskGrant.lookupDelivery").length, 1);
+  await assert.rejects(service.cancelDesktopTask(grant.id, receipt, delivery), /outside the task grant/);
+  assert.equal(methodCalls(host, "session.collaboration.cancel").length, 0);
+});
+
 test("a settlement arriving during an in-flight drain is settled by that same drain", async () => {
   let service;
   let pendingCalls = 0;

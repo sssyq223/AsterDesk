@@ -5,8 +5,13 @@
   sidebar-threads.css.
 */
 
-/* Report unread state is separate from the replaceable run/outcome icon. */
+/* Report unread state sits in the right action slot and yields to the menu trigger on hover. */
 .sidebar-assistant-entry .assistant-report-unread {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -14,16 +19,15 @@
   /* A soft, compact numeral pill aligned with the header notification badge. */
   min-width: 16px;
   height: 16px;
-  margin-left: auto;
-  margin-right: 4px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  border: 1px solid color-mix(in srgb, var(--ds-info) 24%, transparent);
-  background: color-mix(in srgb, var(--ds-info) 14%, transparent);
-  color: var(--ds-info);
+  border: 0;
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
   font-size: var(--text-browser-badge);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-none);
+  transition: opacity 120ms ease;
 }
 
 /* -------------------------------------------------------------------------
@@ -416,25 +420,35 @@
      trailing inset: a Chinese "待确认" needs 49px at 1x, this gives it a 6px gap.
      Longer localized labels truncate inside the band instead of crossing it. */
   --thread-item-status-reserve: calc(var(--text-2xs) * 3 + 22px);
-  /* A status dot is not a capsule. The glyph is 12px and sits 4px from the row
-     edge, so it needs 16px plus the same 2px breathing room — reserving the
-     capsule's band here truncated a running, completed or failed title about
-     forty pixels early, leaving an empty gap the user can read as a bug. */
-  --thread-item-dot-reserve: calc(12px + 6px);
+  /* The trailing row menu is a 24px control inset 2px from the row edge; its
+     14px glyph starts another 5px in, 21px from that edge. The title's
+     readable band ends on that same line, so a truncated ellipsis lines up
+     with the "..." revealed on hover instead of stopping a whole action slot
+     early. The 12px status dot (halo included) still sits inside this band,
+     and a capsule row overrides it with the capsule's own footprint. */
+  --thread-item-action-reserve: 19px;
 }
 
+/* The label box ends where the floating menu glyph starts. `overflow: hidden`
+   clips at the padding box, so the marquee would otherwise paint through the
+   reserved band: clip the paint box to the same band the layout reserves. */
+.thread-item .thread-item-title {
+  padding-right: var(--thread-item-action-reserve);
+  clip-path: inset(0 var(--thread-item-action-reserve) 0 0);
+}
+
+/* The row box ends 2px right of the capsule's inset origin, so the capsule's
+   band is widened by that inset; its left edge is the title's clip line. */
 .thread-item:has(.thread-item-confirmation) .thread-item-title {
-  padding-right: var(--thread-item-status-reserve);
-  /* `overflow: hidden` clips at the padding box, so the reserved band stays
-     paintable: the hover marquee is absolutely positioned with
-     `width: max-content` and would otherwise run underneath the capsule.
-     Clip the paint box to the same band the layout already reserves. */
-  clip-path: inset(0 var(--thread-item-status-reserve) 0 0);
+  padding-right: calc(var(--thread-item-status-reserve) + 2px);
+  clip-path: inset(0 calc(var(--thread-item-status-reserve) + 2px) 0 0);
 }
 
-.thread-item:has(.thread-item-status) .thread-item-title {
-  padding-right: var(--thread-item-dot-reserve);
-  clip-path: inset(0 var(--thread-item-dot-reserve) 0 0);
+/* The row menu floats over the trailing edge instead of owning a layout
+   column: a hidden 24px button used to shorten every title by an action slot
+   even though the resting row shows only its 12px status mark. */
+.thread-item > .thread-item-main {
+  padding-right: 0;
 }
 
 .thread-item-confirmation {
@@ -594,6 +608,16 @@
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+}
+
+/* A session row's menu overlays the trailing edge; the title reserves its
+   glyph line in CSS instead of a flex column taking width from every row. */
+.thread-item > .sidebar-row-actions {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  z-index: 1;
+  transform: translateY(-50%);
 }
 
 .thread-item-more {

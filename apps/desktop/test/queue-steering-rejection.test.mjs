@@ -120,7 +120,7 @@ function fixture({ dataDir = projectPath, supportsVision = false, lifecycle = fa
   registerAgentIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
     getHost: () => host, getSidecar: () => sidecar, getAgentHostBridge: () => bridge,
-    logger: { app() {} }, vendorOAuth: {}, agentExtensions: {}, persistenceOutbox: {},
+    logger: { app() {} }, vendorOAuth: {}, agentExtensions: {}, persistenceOutbox: { drainSession: async () => true },
     dataDir, activeTurns,
     isTurnDispatchable: (sessionId, turnId) => control.dispatchable && (!lifecycle || coordination.isTurnDispatchable(sessionId, turnId)),
     activeTurnUsages: new Map(), approvedExecutionIdsBySession: new Map(), claimedExecutionSessions: new Map(),

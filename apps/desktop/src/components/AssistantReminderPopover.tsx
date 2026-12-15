@@ -1,0 +1,322 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat } from "lucide-react";
+import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
+import { api } from "../lib/api";
+import { useBlockingOverlay } from "../lib/blocking-overlay";
+import {
+  formatReminderSubtitle,
+  groupRemindersForPopover,
+  isActiveReminder,
+  REMINDER_WEEKDAY_NAMES,
+  toLocalDatetimeInput,
+  type ReminderPopoverFilter,
+} from "../lib/assistant-reminder-format";
+import "./assistant-reminder-popover.css";
+
+function ReminderOverlayGuard() {
+  useBlockingOverlay();
+  return null;
+}
+
+function ReminderTileIcon({ row }: { row: AssistantReminder }) {
+  if (row.state === "failed") return <CircleAlert size={16} aria-hidden="true" />;
+  if (row.state === "cancelled") return <BellOff size={16} aria-hidden="true" />;
+  if (row.state === "delivered") return <Check size={16} aria-hidden="true" />;
+  if (row.recurrence) return <Repeat size={16} aria-hidden="true" />;
+  return <Bell size={16} aria-hidden="true" />;
+}
+
+type Props = {
+  enabled: boolean;
+  reminders: AssistantReminder[];
+  onChanged: () => Promise<void>;
+};
+
+export function AssistantReminderPopover({ enabled, reminders, onChanged }: Props) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<ReminderPopoverFilter>("all");
+  const [editing, setEditing] = useState<AssistantReminder>();
+  const [text, setText] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [frequency, setFrequency] = useState<"" | AssistantReminderFrequency>("");
+  const [weekdays, setWeekdays] = useState<number[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const requestId = useRef(crypto.randomUUID());
+  const inflight = useRef(false);
+
+  const activeCount = useMemo(() => reminders.filter(isActiveReminder).length, [reminders]);
+  const groups = useMemo(() => groupRemindersForPopover(reminders, filter), [reminders, filter]);
+
+  const resetEdit = () => {
+    setEditing(undefined);
+    setText("");
+    setDueAt("");
+    setFrequency("");
+    setWeekdays([]);
+    setError("");
+    requestId.current = crypto.randomUUID();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [open]);
+
+  if (activeCount === 0 && !open) return null;
+
+  const toggleWeekday = (day: number) => {
+    setWeekdays(prev => (prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b)));
+    requestId.current = crypto.randomUUID();
+  };
+
+  const buildRecurrence = (): AssistantReminderRecurrence | undefined => {
+    if (!frequency) return undefined;
+    if (frequency === "weekly" && weekdays.length > 0) return { frequency: "weekly", weekdays };
+    return frequency;
+  };
+
+  async function run(input: AssistantReminderCommand) {
+    if (inflight.current) return;
+    inflight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await api.assistantReminder({ ...input, requestId: requestId.current });
+      resetEdit();
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      await onChanged().catch(() => undefined);
+    } finally {
+      inflight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function startEdit(row: AssistantReminder) {
+    const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
+    setEditing(row);
+    setText(row.text);
+    setDueAt(toLocalDatetimeInput(row.dueAt));
+    setFrequency(rule?.frequency ?? "");
+    setWeekdays(rule?.weekdays ?? []);
+    requestId.current = crypto.randomUUID();
+    setError("");
+  }
+
+  function submitEdit() {
+    if (!editing) return;
+    const time = new Date(dueAt).getTime();
+    if (!Number.isFinite(time)) {
+      setError("请选择有效时间");
+      return;
+    }
+    const nextRecurrence = buildRecurrence();
+    const recurrencePatch = editing.reportTarget ? {} : { recurrence: nextRecurrence ?? null };
+    void run({ action: "update", id: editing.id, revision: editing.revision, text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
+  }
+
+  const filterTitle = filter === "pending" ? "当前：仅看未送达提醒，点击查看全部" : "当前：全部提醒，点击仅看未送达";
+
+  return (
+    <div ref={containerRef} className="assistant-reminder-popover-wrap">
+      {open && <ReminderOverlayGuard />}
+      <button
+        ref={triggerRef}
+        type="button"
+        className="assistant-reminder-trigger"
+        data-open={open ? "true" : "false"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(prev => !prev)}
+      >
+        <Bell size={14} aria-hidden="true" />
+        <span>提醒 {activeCount}</span>
+      </button>
+
+      {open && (
+        <section className="assistant-reminder-popover" role="dialog" aria-label="提醒">
+          <header className="assistant-reminder-popover-header">
+            <h2 className="assistant-reminder-popover-title">提醒</h2>
+            <button
+              type="button"
+              className="assistant-reminder-filter-btn"
+              data-active={filter === "pending" ? "true" : "false"}
+              aria-pressed={filter === "pending"}
+              aria-label={filterTitle}
+              title={filterTitle}
+              onClick={() => setFilter(prev => (prev === "all" ? "pending" : "all"))}
+            >
+              <ListFilter size={16} aria-hidden="true" />
+            </button>
+          </header>
+
+          {error && (
+            <p role="alert" className="assistant-reminder-popover-error">
+              {error}
+            </p>
+          )}
+
+          <div className="assistant-reminder-popover-body">
+            {groups.length === 0 && (
+              <p className="assistant-reminder-popover-empty">
+                {filter === "pending" ? "暂无待提醒事项。" : "暂无提醒，直接对助手说即可登记。"}
+              </p>
+            )}
+            {groups.map(group => (
+              <div key={group.key} className="assistant-reminder-popover-group">
+                <div className="assistant-reminder-popover-group-label">{group.label}</div>
+                <div className="assistant-reminder-popover-items">
+                  {group.items.map(row => {
+                    const isEditing = editing?.id === row.id;
+                    const active = isActiveReminder(row);
+                    return (
+                      <article key={row.id} className="assistant-reminder-popover-item" data-state={row.state}>
+                        <div className="assistant-reminder-popover-item-row">
+                          <div className="assistant-reminder-popover-tile" data-state={row.state}>
+                            <ReminderTileIcon row={row} />
+                          </div>
+                          <div className="assistant-reminder-popover-item-content">
+                            <div className="assistant-reminder-popover-item-head">
+                              <strong className="assistant-reminder-popover-item-title">
+                                {row.reportTarget ? "进展汇报：" : ""}
+                                {row.text}
+                              </strong>
+                              {active && <Clock size={13} className="assistant-reminder-popover-clock" aria-hidden="true" />}
+                            </div>
+                            <p className="assistant-reminder-popover-item-sub">
+                              {formatReminderSubtitle(row)}
+                            </p>
+                            {enabled && row.state === "scheduled" && !isEditing && (
+                              <div className="assistant-reminder-popover-item-actions">
+                                <button
+                                  type="button"
+                                  className="assistant-reminder-popover-action"
+                                  disabled={busy}
+                                  onClick={() => startEdit(row)}
+                                >
+                                  编辑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="assistant-reminder-popover-action is-danger"
+                                  disabled={busy}
+                                  onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}
+                                >
+                                  取消提醒
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <fieldset disabled={busy} className="assistant-reminder-popover-edit">
+                            <label className="assistant-reminder-popover-field">
+                              <span>提醒内容</span>
+                              <input
+                                aria-label="提醒内容"
+                                maxLength={2000}
+                                value={text}
+                                onChange={e => {
+                                  setText(e.target.value);
+                                  requestId.current = crypto.randomUUID();
+                                }}
+                              />
+                            </label>
+                            <label className="assistant-reminder-popover-field">
+                              <span>提醒时间</span>
+                              <input
+                                aria-label="提醒时间"
+                                type="datetime-local"
+                                step="1"
+                                value={dueAt}
+                                onChange={e => {
+                                  setDueAt(e.target.value);
+                                  requestId.current = crypto.randomUUID();
+                                }}
+                              />
+                            </label>
+                            {!editing.reportTarget && (
+                              <label className="assistant-reminder-popover-field">
+                                <span>重复周期</span>
+                                <select
+                                  aria-label="重复周期"
+                                  value={frequency}
+                                  onChange={e => {
+                                    setFrequency(e.target.value as "" | AssistantReminderFrequency);
+                                    if (e.target.value !== "weekly") setWeekdays([]);
+                                    requestId.current = crypto.randomUUID();
+                                  }}
+                                >
+                                  <option value="">不重复（一次性）</option>
+                                  <option value="daily">每天</option>
+                                  <option value="weekly">每周（可选星期）</option>
+                                  <option value="monthly">每月</option>
+                                </select>
+                              </label>
+                            )}
+                            {!editing.reportTarget && frequency === "weekly" && (
+                              <div className="assistant-reminder-popover-field" role="group" aria-label="重复星期">
+                                <span>重复星期</span>
+                                <div className="assistant-reminder-popover-weekdays">
+                                  {REMINDER_WEEKDAY_NAMES.map((name, idx) => {
+                                    const day = idx + 1;
+                                    const checked = weekdays.includes(day);
+                                    return (
+                                      <label key={day} className="assistant-reminder-popover-weekday">
+                                        <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />
+                                        周{name}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                            <div className="assistant-reminder-popover-edit-actions">
+                              <button
+                                type="button"
+                                className="assistant-reminder-popover-btn is-primary"
+                                disabled={!text.trim() || !dueAt || busy}
+                                onClick={submitEdit}
+                              >
+                                保存
+                              </button>
+                              <button type="button" className="assistant-reminder-popover-btn" onClick={resetEdit}>
+                                取消
+                              </button>
+                            </div>
+                          </fieldset>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

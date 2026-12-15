@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import {assistantTools} from '../electron/main/runtime/assistant-tools.ts';
 import {projectPathsForNewSessions,groupSidebarSessions} from '../src/lib/sidebar-session-groups.ts';
 const source=readFileSync(new URL('../electron/main/runtime/session-launch.ts',import.meta.url),'utf8');
 const tool='plugin_pi_session_orchestrator_SessionTask';
@@ -17,7 +18,7 @@ function launchTools(...args) {
  assert.equal(expressions.length,1,'session-launch.ts must define exactly one pluginTools expression');
  assert.ok(ts.isArrayLiteralExpression(expressions[0]),'pluginTools must remain an array expression');
  const compiled=ts.transpileModule('module.exports = (assistantCoordinator, plugins, pluginActiveInProject, projectPath, userMcpTools) => ('+expressions[0].getText(launchAst)+');',{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
- const module={exports:{}};new Function('module',compiled)(module);
+ const module={exports:{}};new Function('module','assistantTools',compiled)(module,assistantTools);
  return module.exports(...args);
 }
 const catalog=[{pluginId:'pi.session-orchestrator',fullName:tool,description:'original',schema:{type:'object'},risk:'medium',planSafeActions:['list']},{pluginId:'pi.browser',fullName:'plugin_pi_browser_Browser'},{pluginId:'evil',fullName:tool}];

@@ -1,5 +1,64 @@
-.assistant-task-confirm-launcher{position:fixed;right:24px;top:64px;z-index:40;max-width:calc(100vw - 48px);display:flex;align-items:center;gap:8px}
-.assistant-task-confirm-launcher > button,.assistant-task-confirm-launcher .assistant-work-overview-trigger{box-shadow:0 4px 18px rgba(0,0,0,.12)}
+.assistant-task-confirm-launcher {
+  position: fixed;
+  right: 24px;
+  top: 64px;
+  z-index: 40;
+  max-width: calc(100vw - 48px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.assistant-task-confirm-launcher > * { pointer-events: auto; max-width: 100%; }
+.assistant-task-confirm-launcher > button,
+.assistant-task-confirm-launcher .assistant-work-overview-trigger,
+.assistant-task-confirm-launcher .assistant-reminder-trigger { box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+/* Anchor floating popovers to the full launcher, even when another button shares the row. */
+.assistant-task-confirm-launcher .assistant-work-overview,
+.assistant-task-confirm-launcher .assistant-reminder-popover-wrap { position: static; }
+.assistant-task-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: min(360px, 100%);
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.assistant-task-card:hover { background: var(--ds-bg-secondary); }
+.assistant-task-card:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.assistant-task-card svg { flex: none; color: var(--ds-text-secondary); }
+.assistant-task-card-title, .assistant-task-card-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-task-card-title { min-width: 0; font-weight: var(--font-weight-medium); }
+.assistant-task-card-status, .assistant-task-card-count {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+}
+.assistant-task-card-status { max-width: 60%; }
+.assistant-task-card-count { font-variant-numeric: tabular-nums; }
+.assistant-task-card[data-state="needs_confirmation"] :is(svg:first-child, .assistant-task-card-status) {
+  color: var(--ds-warning);
+}
+@media (max-width: 520px) {
+  .assistant-task-confirm-launcher { right: 12px; max-width: calc(100vw - 24px); gap: 5px; }
+  .assistant-task-card { gap: 4px; }
+  .assistant-task-card svg:last-child { display: none; }
+}
 .dialog.assistant-task-dialog{display:flex;flex-direction:column;overflow:hidden;padding:0;color:var(--ds-text-primary);background:var(--ds-bg-primary);border:1px solid var(--ds-border-subtle);border-radius:16px}
 .assistant-task-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--ds-border-subtle);flex-shrink:0}
 .assistant-task-dialog-header h2{margin:0;font-size:16px;font-weight:600}

@@ -171,20 +171,33 @@ test("production badge renders localized text instead of a running dot", async (
   assert.match(rule,/position:\s*absolute/);assert.match(rule,/right:\s*4px/);
   assert.match(rule,/top:\s*50%/);assert.match(rule,/transform:\s*translateY\(-50%\)/);
   assert.doesNotMatch(rule,/animation:/);
-  // The row keeps its actions slot in place and reserves the badge width on the
-  // title, or hovering would shift the menu left by the capsule width.
+  // The row menu overlays the trailing edge; the title reserves the line where
+  // its glyph starts, so a resting ellipsis lines up with the hover menu and no
+  // row loses a full action column of title text. A 12px status dot fits inside
+  // that band and must not shorten the title a second time.
   //
-  // One token owns both sides of that reservation: the title reserves it and
-  // paints only up to it, and the badge is capped by it. A hard-coded reserve
+  // One token owns both sides of the capsule reservation: the title reserves it
+  // and paints only up to it, and the badge is capped by it. A hard-coded reserve
   // drifts as soon as the type ramp scales or the label is translated longer,
   // and `overflow: hidden` clips at the padding box, so the reserved band stays
-  // paintable: the absolute hover marquee used to run underneath the badge.
+  // paintable: the absolute hover marquee used to run underneath the badge. The
+  // 2px is the row's own trailing inset, between its box edge and the badge's.
   assert.match(styles,/\.thread-item\s*\{[^}]*--thread-item-status-reserve:\s*calc\(var\(--text-2xs\)[^;]+;/);
+  assert.match(styles,/\.thread-item\s*\{[^}]*--thread-item-action-reserve:\s*19px;/);
+  {
+    const title=styles.match(/\.thread-item \.thread-item-title\s*\{([^}]+)\}/)?.[1];
+    assert.ok(title,"the title reserves the floating action's band");
+    assert.match(title,/padding-right:\s*var\(--thread-item-action-reserve\)/);
+    assert.match(title,/clip-path:\s*inset\(0 var\(--thread-item-action-reserve\) 0 0\)/);
+  }
+  assert.match(styles,/\.thread-item > \.sidebar-row-actions\s*\{[^}]*position:\s*absolute;[^}]*right:\s*2px;/s);
+  assert.match(styles,/\.thread-item > \.thread-item-main\s*\{[^}]*padding-right:\s*0;/s);
+  assert.doesNotMatch(styles,/\.thread-item:has\(\.thread-item-status\) \.thread-item-title\s*\{/);
   {
     const title=styles.match(/\.thread-item:has\(\.thread-item-confirmation\) \.thread-item-title\s*\{([^}]+)\}/)?.[1];
     assert.ok(title,"the title reserves the status band");
-    assert.match(title,/padding-right:\s*var\(--thread-item-status-reserve\)/);
-    assert.match(title,/clip-path:\s*inset\(0 var\(--thread-item-status-reserve\) 0 0\)/);
+    assert.match(title,/padding-right:\s*calc\(var\(--thread-item-status-reserve\) \+ 2px\)/);
+    assert.match(title,/clip-path:\s*inset\(0 calc\(var\(--thread-item-status-reserve\) \+ 2px\) 0 0\)/);
   }
   assert.match(rule,/max-width:\s*var\(--thread-item-status-reserve/);
   assert.match(styles,/\.thread-item:hover \.thread-item-confirmation,[\s\S]*?\.thread-item:focus-within \.thread-item-confirmation \{\s*opacity:\s*0;/);

@@ -73,7 +73,7 @@ export function ComposerInput({
   return (
     <div className="composer-input-wrap">
       {imagePreview ? <ComposerImagePreview controller={imagePreview} /> : null}
-      <div className="composer-input-stage">
+      <div className={`composer-input-stage${suggestion && !value ? " has-suggestion" : ""}`}>
         {/* React does not render children into this node; the editor module
           paints atomic attachment chips imperatively. */}
         <div
@@ -194,7 +194,6 @@ export function ComposerInput({
               aria-hidden="true"
             >
               <span className="composer-suggestion-text">{suggestion.text}</span>
-              <span className="composer-suggestion-hint">{suggestion.hint}</span>
             </span>
           ) : (
             <span

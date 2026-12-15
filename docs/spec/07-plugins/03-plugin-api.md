@@ -519,7 +519,10 @@ pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true 
 The host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
 composer has one suggestion slot. Tab accepts into an editable draft without
-sending; Escape dismisses. Autocomplete and IME retain priority. Typing,
+sending; Escape dismisses. Suggestions wrap using the editor typography and
+width without an ellipsis or visible keyboard hint. They grow the composer
+within its normal height limit; overflow remains scrollable. Keyboard guidance
+is retained for screen readers. Autocomplete and IME retain priority. Typing,
 attachments, session switches, new turns, expiry and plugin unload clear it.
 Only main-window IPC may register the visible composer or settle an offer;
 plugin panels and internal invoke/RACP do not get those entry points.

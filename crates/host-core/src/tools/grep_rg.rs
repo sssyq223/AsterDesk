@@ -61,7 +61,7 @@ pub fn try_system_rg(req: SystemGrep<'_>) -> Option<Value> {
     grep_with_rg(&rg, req)
 }
 
-fn resolve_rg() -> Option<PathBuf> {
+pub(super) fn resolve_rg() -> Option<PathBuf> {
     #[cfg(test)]
     {
         TEST_RG.with(|rg| rg.borrow().clone())

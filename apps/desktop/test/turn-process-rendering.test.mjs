@@ -102,7 +102,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(plainHtml,/assistant-execution-details|MODEL_MUST_NOT_SHOW|turn-process-label|message-meta-model|查看执行详情/);
     const pendingEntry={...plainEntry,parts:[],messages:[]};
     const pendingHtml=renderPlain(pendingEntry,true);
-    assert.match(pendingHtml,/assistant-chat-typing/);
+    assert.doesNotMatch(pendingHtml,/assistant-chat-typing|assistant-execution-status/);
     assert.doesNotMatch(pendingHtml,/正在处理|查看执行详情/);
     const failedMessage=row("plain-error","tool","VISIBLE_FAILURE",{toolName:"Read",toolStatus:"error",status:"complete"});
     const errorEntry={...plainEntry,parts:[...plainEntry.parts,{kind:"activity",key:"failure",items:[{kind:"tool",message:failedMessage}]}]};

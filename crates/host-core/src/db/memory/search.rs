@@ -507,6 +507,71 @@ impl Database {
     }
 }
 
+/// Match a single text body against a user/model query using verbatim match first,
+/// then script-separated multi-term CJK/ASCII matching, then bilingual aliases.
+/// Returns `(score, matched_needle)` when all query units match.
+pub(crate) fn text_matches_lexical_query(text: &str, query: &str) -> Option<(f64, String)> {
+    let query = query.trim();
+    if query.is_empty() || text.trim().is_empty() {
+        return None;
+    }
+    let text_lower = text.to_lowercase();
+    let query_lower = query.to_lowercase();
+    if text_lower.contains(&query_lower) {
+        return Some((2.0, query.to_string()));
+    }
+    let units = parse_query_units(query);
+    if units.is_empty() {
+        return None;
+    }
+    let fields = IndexedFields {
+        title_lower: String::new(),
+        topic_lower: String::new(),
+        tag_lower: String::new(),
+        title_words: Vec::new(),
+        topic_words: Vec::new(),
+        tag_words: Vec::new(),
+        content_words: ascii_words(&text_lower),
+        content_lower: text_lower,
+    };
+    let mut direct_needle: Option<String> = None;
+    let mut all_direct = true;
+    for unit in &units {
+        let (score, needle) = score_unit_direct(&fields, unit);
+        if score > 0.0 {
+            if direct_needle.is_none() {
+                direct_needle = needle;
+            }
+        } else {
+            all_direct = false;
+            break;
+        }
+    }
+    if all_direct {
+        return Some((1.5, direct_needle.unwrap_or_else(|| query.to_string())));
+    }
+    let mut alias_needle: Option<String> = None;
+    for unit in &units {
+        let (mut score, mut needle) = score_unit_direct(&fields, unit);
+        if score == 0.0 {
+            for alias in alias_expansions(unit) {
+                let (alias_score, candidate_needle) = score_unit_direct(&fields, &alias);
+                if alias_score * 0.60 > score {
+                    score = alias_score * 0.60;
+                    needle = candidate_needle;
+                }
+            }
+        }
+        if score == 0.0 {
+            return None;
+        }
+        if alias_needle.is_none() {
+            alias_needle = needle;
+        }
+    }
+    Some((0.9, alias_needle.unwrap_or_else(|| query.to_string())))
+}
+
 /// Filter and rank an already-filtered list of memory records for the Memory
 /// Management UI search box using the same CJK/mixed-script lexical engine and
 /// bilingual alias rules as agent `memory_search` / `memory_recall`.

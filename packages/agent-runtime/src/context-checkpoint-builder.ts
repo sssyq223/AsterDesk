@@ -7,7 +7,7 @@ import { isRecord, nowIso } from "./agent-messages.js";
 import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
 import { contextBudget, retainedUserMessageBudget, type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
 import { prepareContextCompactionInput, type CompactionRetentionMode, type ShapedPreparation } from "./context-compaction-preparation.js";
-import { COMPACTION_MEMORY_DECAY_INSTRUCTIONS, fitSummaryInputToBudget, planSummaryRequests, generateCompactionText, generateChunkedCompaction, type CompactionBinding } from "./context-compaction-summary.js";
+import { compactionSummaryInstructions, fitSummaryInputToBudget, planSummaryRequests, generateCompactionText, generateChunkedCompaction, type CompactionBinding } from "./context-compaction-summary.js";
 import { COMPACTION_RETAINED_TAIL_SHAPE } from "./compaction-tail.js";
 import { CachedSummaryFallback, generateCachedCompaction, planCachedSummary, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { addSummaryUsage } from "./compaction-summary-input.js";
@@ -15,7 +15,7 @@ import { compactionRequestOptions } from "./compaction-request.js";
 import { omitThinkingModel } from "./thinking-level.js";
 import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs } from "./session-context.js";
-import { stampUserMessagesForLlm } from "./message-timestamps.js";
+import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm, stampUserMessagesForLlm } from "./message-timestamps.js";
 
 export type CheckpointBuildSuccess = {
   ok: true;
@@ -166,7 +166,8 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     (snapshot.generateText ?? generateCompactionText)(binding, preparation, signal);
   const entries = snapshot.entries;
   const summaryModel = snapshot.thinkingLevel === "omit" ? omitThinkingModel(binding.model) : binding.model;
-  const context = buildSessionContext(entries, identity);
+  const stamp = binding.assistantCoordinator ? stampAssistantUserMessagesForLlm : stampUserMessagesForLlm;
+  const context = buildSessionContext(entries, identity, binding.assistantCoordinator ? formatAssistantMessageTimestamp : undefined);
   const budget = snapshot.budget ?? contextBudget(binding.model, context.messages);
   const preparation = prepareContextCompactionInput(
     enabled, entries,
@@ -199,15 +200,20 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   const cached = await planCachedSummary({
     snapshot: requestSnapshot,
     model: summaryModel,
-    messages: alignRetainedReasoningIdentity(convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(context.messages))), identity),
+    messages: alignRetainedReasoningIdentity(convertToLlm(stamp(normalizeToolCallPairs(context.messages))), identity),
     preparation: preparation.value,
-    instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+    instructions: compactionSummaryInstructions(binding),
     contextWindow: budget.hardLimit + budget.requestHeadroom,
   });
-  const summaryInput = fitSummaryInputToBudget(binding.model, preparation.value, budget);
+  // PI's text serialization drops message timestamps. Match the cache prefix
+  // before sizing and chunking, without stamping the durable transcript or tail.
+  const textPreparation = binding.assistantCoordinator
+    ? { ...preparation.value, messagesToSummarize: stampAssistantUserMessagesForLlm(preparation.value.messagesToSummarize) }
+    : preparation.value;
+  const summaryInput = fitSummaryInputToBudget(binding.model, textPreparation, budget);
   const chunks = summaryInput
     ? undefined
-    : planSummaryRequests(binding.model, preparation.value, budget);
+    : planSummaryRequests(binding.model, textPreparation, budget);
   if (!cached.plan && !summaryInput && !chunks) {
     return {
       ok: false,
@@ -226,7 +232,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   const textSummary = async () => {
     signal.throwIfAborted();
     if (summaryInput) return generate(summaryInput, signal);
-    if (chunks) return generateChunkedCompaction(generate, preparation.value!, chunks, signal);
+    if (chunks) return generateChunkedCompaction(generate, textPreparation, chunks, signal);
     throw new Error("Compaction summary input exceeds the safe model budget");
   };
   try {

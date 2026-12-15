@@ -111,8 +111,8 @@ test("dialog renders bounded report as escaped plain text, disclosure and explic
   assert.equal(continuationReportLabel("\u202eSafe\u2066 label",1),"1. Safe label");
   assert.equal(continuationReportLabel("😀".repeat(71),3),"3. "+"😀".repeat(70)+"…");
   const render=()=>renderToStaticMarkup(React.createElement(ManualContinuationAction,{request}));
-  let html=render();assert.match(html,/<dialog/);assert.match(html,/disabled="">交回助理（待验收）/);assert.match(html,/不代表任务验收/);
+  let html=render();assert.match(html,/<dialog/);assert.match(html,/disabled="">交回助手（待验收）/);assert.match(html,/不代表任务验收/);
   state={...state,selected:candidate.reportMessageId};html=render();assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img/);assert.match(html,/exact report/);
-  state={...state,pending:true};assert.match(render(),/disabled="">交回助理（待验收）/);
+  state={...state,pending:true};assert.match(render(),/disabled="">交回助手（待验收）/);
   state={...state,pending:false,candidates:[],selected:undefined};assert.match(render(),/暂无可发送的已完成报告/);
 });

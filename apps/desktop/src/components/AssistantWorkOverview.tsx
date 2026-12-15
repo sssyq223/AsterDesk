@@ -10,7 +10,9 @@ import {
   createAssistantFollowUpPrefill,
   formatWorkElapsed,
   readDismissedOverviewIds,
+  readOverviewClearedBefore,
   writeDismissedOverviewIds,
+  writeOverviewClearedBefore,
   type AssistantWorkOverviewItem,
   type AssistantWorkOverviewState,
 } from "../lib/assistant-work-overview";
@@ -57,6 +59,7 @@ export function AssistantWorkOverview({
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary>>({});
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => readDismissedOverviewIds(sessionId));
+  const [clearedBefore, setClearedBefore] = useState<number | undefined>(() => readOverviewClearedBefore(sessionId));
   const [actionError, setActionError] = useState("");
   const [clockNow, setClockNow] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -79,8 +82,9 @@ export function AssistantWorkOverview({
         summaries,
         dismissedMessageIds: dismissedIds,
         maxItems: limit,
+        clearedBefore,
       }),
-    [messages, sessions, runningSessions, pendingPermissions, summaries, dismissedIds, limit],
+    [messages, sessions, runningSessions, pendingPermissions, summaries, dismissedIds, clearedBefore, limit],
   );
 
   const itemsRef = useRef<AssistantWorkOverviewItem[]>(overview.items);
@@ -90,6 +94,7 @@ export function AssistantWorkOverview({
     setOpen(false);
     setSummaries({});
     setDismissedIds(readDismissedOverviewIds(sessionId));
+    setClearedBefore(readOverviewClearedBefore(sessionId));
     setActionError("");
   }, [sessionId]);
 
@@ -219,6 +224,18 @@ export function AssistantWorkOverview({
     setDismissedIds((prev) => writeDismissedOverviewIds(sessionId, [...prev, ...messageIds]));
   };
 
+  const handleClearAllSettled = () => {
+    const ids = overview.settledMessageIds;
+    if (ids.length) {
+      setDismissedIds((prev) => writeDismissedOverviewIds(sessionId, [...prev, ...ids]));
+    }
+    const latestMessageMs = (messages ?? []).reduce((max, message) => {
+      const ts = Date.parse(message.createdAt ?? "");
+      return Number.isFinite(ts) && ts > max ? ts : max;
+    }, Date.now());
+    setClearedBefore(writeOverviewClearedBefore(sessionId, latestMessageMs));
+  };
+
   return (
     <div ref={containerRef} className="assistant-work-overview">
       {open && <OverviewOverlayGuard />}
@@ -257,7 +274,7 @@ export function AssistantWorkOverview({
                 <button
                   type="button"
                   className="assistant-work-overview-link-btn"
-                  onClick={() => handleDismiss(settledItems.map((item) => item.messageId))}
+                  onClick={handleClearAllSettled}
                 >
                   {t("sessionCollaboration.overviewClearSettled")}
                 </button>

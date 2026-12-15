@@ -20,9 +20,9 @@ test('permission mismatch is explained from persisted, details and content envel
   {toolResult:JSON.stringify({details:{error:{message:mismatch}}})},
  ]) {
   const text=assistantToolFailure(message);
-  assert.match(text,/目标会话的权限高于助理/);
+  assert.match(text,/目标会话的权限高于助手/);
   assert.match(text,/已阻止这次转交/);
-  assert.doesNotMatch(text,/PERMISSION_DENIED|details|助理会说明/);
+  assert.doesNotMatch(text,/PERMISSION_DENIED|details|助手会说明/);
  }
  assert.doesNotMatch(assistantToolFailure({error:{message:'private-token-secret'}}),/private-token-secret/);
  assert.doesNotMatch(assistantToolFailure({content:'{bad json'}),/\{bad/);

@@ -273,6 +273,149 @@ fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
 }
 
 #[test]
+fn pathless_assistant_requires_explicit_authorized_project() {
+    let (dir, db, _, worker) = setup(8);
+    let source = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            mode: Some("agent".into()),
+            permission_mode: Some("ask".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let method = "session.collaboration.taskGrant.createDesktop";
+    let mut input = json!({
+        "sourceSessionId": source, "taskId": "pathless", "projectPath": dir.path(),
+        "expiresAt": now_ms() + 60_000, "providerId": "provider", "modelId": "model",
+    });
+    db.ensure_project(dir.path().to_str().unwrap(), true)
+        .unwrap();
+    assert!(handle(&db, method, &input).is_err());
+    crate::assistant_identity::register(&db, &source).unwrap();
+    input.as_object_mut().unwrap().remove("projectPath");
+    assert!(handle(&db, method, &input).is_err());
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    input["projectPath"] = json!(outside);
+    assert!(handle(&db, method, &input).is_err());
+    input["projectPath"] = json!(dir.path());
+    let granted = handle(&db, method, &input).unwrap();
+    let grant: Grant = serde_json::from_value(granted["grant"].clone()).unwrap();
+    assert_eq!(grant.permission_ceiling, "ask");
+    assert_eq!(grant.project_path, session_scope(&db, &worker).unwrap().0);
+    assert!(session_scope(&db, &source).is_err());
+    let result = dispatch(&db, &request(&grant, &worker, "task:work:0")).unwrap();
+    assert_eq!(result["message"]["sourceSessionId"], source);
+    assert_eq!(result["message"]["targetSessionId"], worker);
+    db.conn()
+        .execute("UPDATE sessions SET deleted_at=1 WHERE id=?1", [source])
+        .unwrap();
+    input["taskId"] = json!("deleted-source");
+    assert!(handle(&db, method, &input).is_err());
+    assert!(super::super::settlement::begin_turn(
+        &db,
+        &worker,
+        result["message"]["id"].as_str().unwrap(),
+        Some("provider"),
+        Some("model")
+    )
+    .is_err());
+}
+
+#[test]
+fn receipt_ownership_can_require_the_exact_delivery_key() {
+    let (_dir, db, grant, worker) = setup(8);
+    let delivery = dispatch(&db, &request(&grant, &worker, "task:work:1")).unwrap();
+    let method = "session.collaboration.taskGrant.ownsReceipt";
+    let mut check = json!({"grantId": grant.id, "messageId": delivery["message"]["id"]});
+    assert_eq!(handle(&db, method, &check).unwrap(), json!({"owned":true}));
+    check["idempotencyKey"] = json!("task:work:1");
+    assert_eq!(handle(&db, method, &check).unwrap(), json!({"owned":true}));
+    for key in ["task:work:0", "task:review:1"] {
+        check["idempotencyKey"] = json!(key);
+        assert_eq!(handle(&db, method, &check).unwrap(), json!({"owned":false}));
+    }
+    for invalid in [Value::Null, json!(" "), json!(12), json!("x".repeat(81))] {
+        check["idempotencyKey"] = invalid;
+        assert!(handle(&db, method, &check).is_err());
+    }
+}
+
+#[test]
+fn desktop_delivery_lookup_is_read_only_and_reconciles_after_revocation_and_restart() {
+    let (dir, db, prior, worker) = setup(8);
+    let source = prior.source_session_id;
+    let input = json!({
+        "sourceSessionId": source, "taskId": "desktop-recovery", "maxDeliveries": 1,
+        "expiresAt": now_ms() + 60_000, "providerId": "provider", "modelId": "model",
+    });
+    let granted = handle(&db, "session.collaboration.taskGrant.createDesktop", &input).unwrap();
+    let grant: Grant = serde_json::from_value(granted["grant"].clone()).unwrap();
+    let lookup = "session.collaboration.taskGrant.lookupDelivery";
+    let plugin_input = json!({
+        "grantId": prior.id, "sourceSessionId": source, "pluginId": prior.plugin_id,
+        "idempotencyKey": "task:work:0"
+    });
+    assert!(handle(&db, lookup, &plugin_input).is_err());
+    let params = json!({
+        "grantId": grant.id, "sourceSessionId": source,
+        "pluginId": DESKTOP_ASSISTANT, "idempotencyKey": "task:work:0"
+    });
+    assert_eq!(
+        handle(&db, lookup, &params).unwrap(),
+        json!({"receipt":null})
+    );
+    let delivery = dispatch(&db, &request(&grant, &worker, "task:work:0")).unwrap();
+    let expected = json!({"receipt":{"sessionId":worker,"messageId":delivery["message"]["id"]}});
+    assert_eq!(handle(&db, lookup, &params).unwrap(), expected);
+    let id = delivery["message"]["id"].as_str().unwrap();
+    assert_eq!(repository::get(&db, id).unwrap().unwrap().status, "queued");
+    handle(&db, "session.collaboration.taskGrant.revoke", &params).unwrap();
+    drop(db);
+    let db = Database::open(&dir.path().join("tasks.sqlite")).unwrap();
+    assert_eq!(handle(&db, lookup, &params).unwrap(), expected);
+    let mut missing = params.clone();
+    missing["idempotencyKey"] = json!("task:review:0");
+    assert_eq!(
+        handle(&db, lookup, &missing).unwrap(),
+        json!({"receipt":null})
+    );
+    for field in ["grantId", "sourceSessionId", "pluginId", "idempotencyKey"] {
+        let mut forged = params.clone();
+        forged[field] = if field == "idempotencyKey" {
+            Value::Null
+        } else {
+            json!("unrelated")
+        };
+        assert!(handle(&db, lookup, &forged).is_err());
+    }
+    assert!(get(&db, &grant.id).unwrap().revoked_at.is_some());
+    // A queue-less delivery becomes interrupted at startup. Looking it up
+    // must neither admit the work again nor manufacture a terminal success.
+    assert_eq!(
+        repository::get(&db, id).unwrap().unwrap().status,
+        "interrupted"
+    );
+    db.conn()
+        .execute(
+            "UPDATE session_collaboration_messages SET source_session_id='different' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+    assert!(handle(&db, lookup, &params).is_err());
+    db.conn()
+        .execute(
+            "DELETE FROM session_collaboration_messages WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+    let error = handle(&db, lookup, &params).unwrap_err();
+    assert!(error.to_string().contains("NOT_FOUND"));
+}
+
+#[test]
 fn desktop_grant_accepts_verified_worktree_without_broadening_target_scope() {
     let temp = tempfile::tempdir_in(
         std::env::var_os("PI_SCRATCH_DIR")

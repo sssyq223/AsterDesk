@@ -100,6 +100,9 @@ fn active(db: &Database, grant: &Grant) -> Result<()> {
     if grant.revoked_at.is_some() || grant.expires_at <= now_ms() {
         return Err(anyhow!("PERMISSION_DENIED: task grant revoked or expired"));
     }
+    if !sessions::session_exists(db, &grant.source_session_id)? {
+        return Err(anyhow!("NOT_FOUND: task grant source"));
+    }
     permissions::check_target(db, &grant.source_session_id, &grant.permission_ceiling)?;
     if !(grant.plugin_id == DESKTOP_ASSISTANT
         && crate::assistant_identity::is_assistant(db, &grant.source_session_id)?)
@@ -190,16 +193,19 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     let hops = repository::remaining_hops(db, source, if desktop { None } else { Some(turn) })?;
     let ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, source, &ceiling)?;
-    let source_project = session_scope(db, source)?.0;
     let path = if let Some(path) = input.get("projectPath").and_then(Value::as_str) {
-        if !desktop || !crate::assistant_identity::is_assistant(db, source)? {
+        if !desktop
+            || !crate::assistant_identity::is_assistant(db, source)?
+            || !sessions::session_exists(db, source)?
+        {
             return Err(anyhow!(
                 "PERMISSION_DENIED: task project override requires trusted assistant authorization"
             ));
         }
         validate_registered_project_path(db, path)?
     } else {
-        source_project
+        // A pathless personal assistant must supply an authorized workspace.
+        session_scope(db, source)?.0
     };
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
     if let Some(id) = existing {
@@ -316,6 +322,47 @@ pub(super) fn check_begin(
     }
     Ok(())
 }
+
+fn owned_grant(db: &Database, input: &Value) -> Result<Grant> {
+    let grant = get(db, string(input, "grantId", 256)?)?;
+    if grant.plugin_id != string(input, "pluginId", 256)?
+        || grant.source_session_id != string(input, "sourceSessionId", 256)?
+    {
+        return Err(anyhow!("PERMISSION_DENIED: task grant owner mismatch"));
+    }
+    Ok(grant)
+}
+
+/// Reconcile a lost desktop response after revocation without admitting work.
+/// A missing message for a recorded dispatch is not evidence of non-delivery.
+fn lookup_delivery(db: &Database, input: &Value) -> Result<Value> {
+    let grant = owned_grant(db, input)?;
+    if grant.plugin_id != DESKTOP_ASSISTANT {
+        return Err(anyhow!("PERMISSION_DENIED: desktop task grant required"));
+    }
+    let key = string(input, "idempotencyKey", 80)?;
+    let delivery = db
+        .conn()
+        .query_row(
+            "SELECT d.message_id, m.target_session_id
+             FROM assistant_task_deliveries d
+             LEFT JOIN session_collaboration_messages m
+               ON m.id=d.message_id AND m.kind='task' AND m.plugin_id=?3
+              AND m.source_session_id=?4 AND m.id NOT IN reserved_team_messages
+             WHERE d.grant_id=?1 AND d.delivery_key=?2",
+            params![grant.id, key, grant.plugin_id, grant.source_session_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        )
+        .optional()?;
+    match delivery {
+        Some((message, Some(session))) => {
+            Ok(json!({"receipt":{"sessionId":session,"messageId":message}}))
+        }
+        Some((_, None)) => Err(anyhow!("NOT_FOUND: task delivery unavailable")),
+        None => Ok(json!({"receipt":null})),
+    }
+}
+
 pub(super) fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
         "session.collaboration.taskGrant.create" => create(db, input),
@@ -325,17 +372,22 @@ pub(super) fn handle(db: &Database, method: &str, input: &Value) -> Result<Value
         }
         "session.collaboration.taskGrant.ownsReceipt" => {
             let grant = get(db, string(input, "grantId", 256)?)?;
-            let owned: bool = db.conn().query_row("SELECT EXISTS(SELECT 1 FROM assistant_task_deliveries WHERE grant_id=?1 AND message_id=?2)", params![grant.id, string(input,"messageId",256)?], |r| r.get(0))?;
+            let key = input
+                .get("idempotencyKey")
+                .map(|_| string(input, "idempotencyKey", 80))
+                .transpose()?;
+            let owned: bool = db.conn().query_row(
+                "SELECT EXISTS(SELECT 1 FROM assistant_task_deliveries
+                 WHERE grant_id=?1 AND message_id=?2 AND (?3 IS NULL OR delivery_key=?3))",
+                params![grant.id, string(input, "messageId", 256)?, key],
+                |row| row.get(0),
+            )?;
             Ok(json!({"owned":owned}))
         }
+        "session.collaboration.taskGrant.lookupDelivery" => lookup_delivery(db, input),
         "session.collaboration.taskGrant.dispatch" => dispatch(db, input),
         "session.collaboration.taskGrant.revoke" => {
-            let grant = get(db, string(input, "grantId", 256)?)?;
-            if grant.plugin_id != string(input, "pluginId", 256)?
-                || grant.source_session_id != string(input, "sourceSessionId", 256)?
-            {
-                return Err(anyhow!("PERMISSION_DENIED: task grant owner mismatch"));
-            }
+            let grant = owned_grant(db, input)?;
             db.conn().execute(
                 "UPDATE assistant_task_grants SET revoked_at=COALESCE(revoked_at,?2) WHERE id=?1",
                 params![grant.id, now_ms()],

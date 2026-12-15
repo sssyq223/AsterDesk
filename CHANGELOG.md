@@ -30,6 +30,50 @@
   Personal assistants use simple conversation bubbles with approval and
   question cards.
 
+- Unread personal assistant replies now show a sidebar number alongside work
+  reports. The badge follows user-message bubble colors, clears after opening
+  the conversation, and does not add native completion notifications.
+
+- Personal assistant context menus are compact with icons on every action.
+  The sidebar no longer shows a trailing run-status circle, and Simplified
+  Chinese interface labels consistently use 助手, including settings and memory.
+
+- Personal assistant chat shows a Read receipt and waiting time under the user
+  message until the first model event, then a three-dot bubble becomes the
+  streamed reply. It shows reply bubbles without transient thinking or
+  tool rows. Right-click a reply to inspect its execution history, with distinct
+  thinking, tool and reply sections in neutral gray. Recorded thinking remains
+  visible in explicit review regardless of the inline thinking setting. Tool
+  failures use separate status notices instead of assistant reply bubbles.
+
+- Personal assistant tasks update when their worker finishes. Cancelling a
+  task waits for the worker to stop and survives lost receipts and restarts.
+
+- The personal assistant can dispatch confirmed work to a registered project
+  without a workspace of its own. Scheduled reports retain the original
+  observation on retry, and old receipts cannot clear a later blocker.
+
+- A live task card highlights pending decisions and opens the matching task
+  in Tasks and reports. Status changes leave the chat scroll position intact.
+
+- The personal assistant can recover earlier exchanges on demand. It keeps
+  original recording times separate from plans and task outcomes, including
+  after a restart or time zone change.
+
+- Assistant time checks and schedule edits now return compact receipts.
+  Task and workspace lookups fetch only the requested information.
+
+- Keep other conversations responsive during long file searches. Cancelling
+  a directory scan now stops traversal and releases its read slot. Stopping
+  a read no longer waits for a stalled Host to acknowledge cancellation.
+
+- Removed AI providers disappear immediately after confirmation, even when
+  the host is busy. Overlapping removals share refresh work and a warning
+  distinguishes a refresh problem from a failed deletion.
+
+- Show full, wrapping Tab predictions in the composer without a visible keyboard
+  hint. Long predictions use the normal composer height limit and scrolling.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.

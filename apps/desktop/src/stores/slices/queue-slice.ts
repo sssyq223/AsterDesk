@@ -58,12 +58,14 @@ export type QueueSliceDependencies = StoreAccess & {
 function queueFailure(error: unknown): {
   message: string;
   capacity: boolean;
+  sessionPersistencePending: boolean;
   contextPause?: "context-too-large" | "context-compaction-failed";
 } {
   const pending: unknown[] = [error];
   const seen = new Set<object>();
   let message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   let full = false;
+  let sessionPersistencePending = false;
   let limit: number | undefined;
   let contextPause: "context-too-large" | "context-compaction-failed" | undefined;
   while (pending.length) {
@@ -73,6 +75,7 @@ function queueFailure(error: unknown): {
     const record = value as Record<string, unknown>;
     if (!message && typeof record.message === "string") message = record.message;
     if (record.code === "CONTEXT_TOO_LARGE") contextPause = "context-too-large";
+    if (record.sessionPersistencePending === true) sessionPersistencePending = true;
     if (record.code === "CONTEXT_COMPACTION_FAILED") contextPause = "context-compaction-failed";
     // AGENT_BUSY alone also means native/session/host contention, not capacity.
     if (record.queueFull === true || record.code === "QUEUE_FULL" || record.errorCode === "QUEUE_FULL") full = true;
@@ -83,6 +86,7 @@ function queueFailure(error: unknown): {
   full ||= /\bQUEUE_FULL\b|\bsession queue is full\b/i.test(message);
   return {
     capacity: full,
+    sessionPersistencePending,
     contextPause,
     message: full ? i18n.t("chat.queueFull", { limit: limit ?? 100 }) : message || String(error),
   };
@@ -1042,6 +1046,9 @@ export function createQueueSlice({
           content,
           submission.draft.fileReferences,
         );
+        const previousResult = get().latestTurnResults?.[startedIn];
+        const previousOutcome = get().sessionOutcomes?.[startedIn];
+        const previousTurnId = get().agentStatuses[startedIn]?.currentTurnId;
         runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
         set((state) => ({
           isRunning: state.activeSessionId === startedIn ? true : state.isRunning,
@@ -1106,6 +1113,22 @@ export function createQueueSlice({
           runtime.submittedComposerDrafts.delete(startedIn);
           const failure = queueFailure(error);
           const originalError = messageErrorFromUnknown(error);
+          if (originalError.code === "APP_DEGRADED" && failure.sessionPersistencePending) {
+            runtime.retractOptimisticUserMessage(startedIn, optimisticMessage);
+            set((state) => {
+              // Only roll back our provisional state. A later event owns its turn.
+              const current = state.agentStatuses[startedIn]?.currentTurnId;
+              if (state.latestTurnResults[startedIn] || (current && current !== previousTurnId)) return {};
+              return {
+                isRunning: state.activeSessionId === startedIn ? false : state.isRunning,
+                runningSessions: { ...state.runningSessions, [startedIn]: false },
+                ...(previousResult && { latestTurnResults: { ...state.latestTurnResults, [startedIn]: previousResult } }),
+                ...(previousOutcome && { sessionOutcomes: { ...state.sessionOutcomes, [startedIn]: previousOutcome } }),
+              };
+            });
+            get().showToast(i18n.t("chat.sessionSavePending"), { variant: "info" });
+            return false;
+          }
           if (originalError.code === "AGENT_BUSY" && !failure.capacity) {
             // The IPC admission guard rejected before persisting this input.
             // Keep the real active turn and let the composer restore its draft.

@@ -2,6 +2,7 @@ import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
+import { AssistantReadReceipt, AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { MessageFrame, MessageImageRow } from "@asterdesk/chat-ui/transcript";
 import {
   memo,
@@ -55,6 +56,7 @@ export const MessageRow = memo(function MessageRow({
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const assistant = useContext(AssistantPresentationContext);
+  const receipt = useContext(AssistantReadReceiptContext);
   const isUser = message.role === "user";
   const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
@@ -273,7 +275,11 @@ export const MessageRow = memo(function MessageRow({
                 <Markdown source={displayed} />
               </div>
             )}
-    actions={!assistant && !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
+    actions={!editing && (hasAnswer || hasImageAttachment || showRevisionPager || (assistant && receipt?.messageId === message.id)) ? (assistant ? (
+          receipt?.messageId === message.id && isUser && !isSessionMessage
+            ? <AssistantReadReceipt key={message.id} readAt={receipt.readAt} />
+            : null
+        ) : (
           <div className="message-actions">
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
@@ -351,5 +357,5 @@ export const MessageRow = memo(function MessageRow({
               </TooltipButton>
             ) : null}
           </div>
-        ) : null} />{deletion.dialog}</>;
+        )) : null} />{deletion.dialog}</>;
 });

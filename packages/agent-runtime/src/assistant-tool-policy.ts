@@ -4,7 +4,7 @@ export const ASSISTANT_MANAGEMENT_TOOLS = ["AssistantStatus", "AssistantProposeT
 const ASSISTANT_INTERACTION_TOOLS = ["asktool"] as const;
 // Bounded read-only document inspection (plans/specs/docs) before delegating;
 // host permissions, external-path prompts, and sensitive-path denylists still apply.
-const ASSISTANT_READONLY_TOOLS = ["Read"] as const;
+const ASSISTANT_READONLY_TOOLS = ["Read", "AssistantHistory"] as const;
 export function assistantToolAllowed(name: string): boolean {
   return (ASSISTANT_MANAGEMENT_TOOLS as readonly string[]).includes(name)
     || (ASSISTANT_INTERACTION_TOOLS as readonly string[]).includes(name)

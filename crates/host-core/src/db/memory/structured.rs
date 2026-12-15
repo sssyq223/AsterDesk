@@ -118,6 +118,17 @@ pub fn ms_to_local_minute(ms: i64) -> String {
         .unwrap_or_default()
 }
 
+/// Format an epoch-ms timestamp with explicit local UTC offset (e.g. `2026-12-03T23:23+08:00`)
+/// so models comparing UTC chat timestamps and local memory records never miscalculate offsets.
+pub fn ms_to_local_iso(ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|dt| dt.format("%Y-%m-%dT%H:%M%:z").to_string())
+        .unwrap_or_default()
+}
+
 pub fn build_memory_write_guidance(content: &str, status: &str, hot_count: i64) -> Option<String> {
     let mut hints = Vec::new();
     let chars = content.chars().count();

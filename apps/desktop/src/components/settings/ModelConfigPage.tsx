@@ -91,7 +91,7 @@ export function ModelConfigPage() {
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
   // Two-step delete: the first click arms the row, the second removes it.
-  // Two-step delete: the first click arms the row, the second removes it.
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Inline API-key entry for a plugin-declared row. The plugin owns the
   // provider's fields, so the user supplies only the credential it asks for.
@@ -128,7 +128,7 @@ export function ModelConfigPage() {
     () => providers.filter((provider) => provider.authKind !== OAUTH_AUTH_KIND),
     [providers],
   );
-  const reorder = useProviderReorder(aiProviders, busyId !== null || testingId !== null || setupFor !== null);
+  const reorder = useProviderReorder(aiProviders, deleting.size > 0 || busyId !== null || testingId !== null || setupFor !== null);
   const readyProviders = providers.filter(providerReady);
   const defaultModelOptionsList = defaultModelOptions(readyProviders);
   const visibleDefaultModelOptions = useMemo(() => {
@@ -255,17 +255,28 @@ export function ModelConfigPage() {
 
   const removeProvider = async (provider: ProviderPublic) => {
     setConfirmDeleteId(null);
-    setBusyId(provider.id);
+    setDeleting(ids => new Set(ids).add(provider.id));
     try {
       await api.deleteProvider(provider.id);
-      await refreshProviders();
-      showToast(t("settings.providerRemoved"), { variant: "success" });
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), {
         variant: "error",
       });
+      return;
     } finally {
-      setBusyId(null);
+      setDeleting(ids => {
+        const next = new Set(ids);
+        next.delete(provider.id);
+        return next;
+      });
+    }
+    try {
+      await useAppStore.getState().refreshAfterProviderRemoval(provider.id);
+      showToast(t("settings.providerRemoved"), { variant: "success" });
+    } catch (error) {
+      showToast(t("settings.providerRemovedRefreshFailed", {
+        error: error instanceof Error ? error.message : String(error),
+      }), { variant: "warning" });
     }
   };
 
@@ -523,7 +534,7 @@ export function ModelConfigPage() {
             <ul className="model-provider-list" aria-busy={reorder.saving}>
               {reorder.providers.map((provider) => {
                 const isDefault = settings.defaultProviderId === provider.id;
-                const rowBusy = reorder.saving || busyId === provider.id || testingId === provider.id;
+                const rowBusy = reorder.saving || deleting.has(provider.id) || busyId === provider.id || testingId === provider.id;
                 const confirming = confirmDeleteId === provider.id;
                 const modelCount = provider.models?.length ?? 0;
                 // A plugin-declared row is refreshed from the plugin's manifest

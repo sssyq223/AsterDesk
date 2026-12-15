@@ -1,3 +1,5 @@
+import { AssistantHistory } from "./assistant-history.js";
+import { AssistantToolBudget } from "./assistant-tool-budget.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
@@ -234,8 +236,13 @@ import {
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
-import { stampUserMessagesForLlm } from "./message-timestamps.js";
-import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
+import {
+  formatAssistantMessageTimestamp,
+  restoredAssistantTimestamp,
+  stampAssistantUserMessagesForLlm,
+  stampUserMessagesForLlm,
+} from "./message-timestamps.js";
+import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, assistantMemoryQuery, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -392,6 +399,7 @@ function mutationTerminationAdvice(
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
 import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
+import { waitForRead } from "./exec/read-wait.js";
 import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
 import { EXEC_GUIDANCE } from "./exec/tool.js";
 import { ExecPermissions } from "./exec/permissions.js";
@@ -1103,6 +1111,7 @@ export type AgentRuntimeOptions = {
    */
   compactionStrategy?: CompactionStrategy;
   assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   /** Plugin agent tools to expose to the model this session. */
@@ -1143,6 +1152,7 @@ export type AgentRuntimeOptions = {
 
 export type RuntimeMatchConfig = {
   assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   mode: Mode;
@@ -1722,6 +1732,8 @@ export class DesktopAgentRuntime {
   private pluginTools: PluginToolDef[];
   private taskProgressEnabled: boolean;
   private readonly assistantCoordinator: boolean;
+  private readonly assistantHistory?: AssistantHistory;
+  private readonly assistantToolBudget?: AssistantToolBudget;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
@@ -2064,6 +2076,7 @@ export class DesktopAgentRuntime {
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
+      this.assistantHistory?.clear();
       for (const wait of this.instructionWaits) wait.abort();
       this.cleanupActiveToolProgress();
     });
@@ -2072,6 +2085,8 @@ export class DesktopAgentRuntime {
     this.pluginTools = opts.pluginTools ?? [];
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
+    if (this.assistantCoordinator) this.assistantToolBudget = new AssistantToolBudget();
+    if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
     this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
     this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
     this.allowSubagents = opts.allowSubagents !== false;
@@ -2248,15 +2263,17 @@ export class DesktopAgentRuntime {
           // or leave a stale request eligible for a later summary.
           this.lastCompactionRequest = undefined;
         }
+        const projected = this.assistantHistory?.project(context) ?? context;
+        if (projected !== context) this.lastCompactionRequest = undefined;
         const capturedRequest = this.lastCompactionRequest;
         const stream = createProviderRetryStream(
           m,
-          context,
+          projected,
           hookedOptions,
           (retryOptions) =>
             this.thinkingLevel === "omit"
-              ? this.models.stream(omitThinkingModel(m), context, retryOptions)
-              : this.models.streamSimple(m, context, retryOptions),
+              ? this.models.stream(omitThinkingModel(m), projected, retryOptions)
+              : this.models.streamSimple(m, projected, retryOptions),
           {
             toolCallIdentity: this.toolCallIdentity,
             claim: (error, phase) => this.claimProviderRetry(error, phase),
@@ -2382,6 +2399,7 @@ export class DesktopAgentRuntime {
       this.setPlanningState(planningState, details);
       return;
     }
+    this.assistantHistory?.clear();
     this.mode = mode;
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
@@ -2668,6 +2686,7 @@ export class DesktopAgentRuntime {
   matches(config: RuntimeMatchConfig): boolean {
     if (this.taskProgressEnabled !== (config.taskProgressEnabled === true)) return false;
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
+    if (this.assistantCoordinator && !!this.assistantHistory !== (config.assistantHistoryRecall === true)) return false;
     if (this.assistantCoordinator && this.assistantTimeAwareness !== (config.assistantTimeAwareness === true)) return false;
     if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
@@ -3024,7 +3043,7 @@ export class DesktopAgentRuntime {
    * turns stay transcript-only; meaningful partial output is normalized into
    * a completed assistant response so a later prompt can continue it. */
   private historyToEntries(history: UiMessage[]): MessageEntry[] {
-    return restoredHistoryEntries(history, this.provider, this.model);
+    return restoredHistoryEntries(history, this.provider, this.model, this.assistantCoordinator);
   }
 
   private entriesWithCompaction(
@@ -3291,11 +3310,11 @@ export class DesktopAgentRuntime {
           Type.Literal("daily"),
         ])),
         includeGlobal: Type.Optional(Type.Boolean({ description: "Include global memories when searching project or session scope." })),
-        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: this.assistantCoordinator ? 5 : 50 })),
       },
       memory_recall: {
         query: Type.String({ minLength: 1, description: "Query for visible project, session, and global memories." }),
-        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: this.assistantCoordinator ? 5 : 50 })),
       },
       memory_get: {
         id: Type.String({ minLength: 1 }),
@@ -3415,7 +3434,8 @@ export class DesktopAgentRuntime {
         }
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
-        const hostParams = hostCall.args;
+        const hostParams = this.assistantCoordinator && isMemoryTool(hostToolName)
+          ? assistantMemoryQuery(hostToolName, hostCall.args) : hostCall.args;
         const isBash = hostToolName === "Bash";
         const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;
@@ -3475,7 +3495,15 @@ export class DesktopAgentRuntime {
             })
           : undefined;
         const abort = () => {
-          if (!isShellStart || abortRequested || settled) return;
+          if (managedBash || abortRequested || settled) return;
+          if (!isShellStart) {
+            abortRequested = true;
+            // Only reads can leave early. A mutation can still return a committed result.
+            void this.host.call("tools.abort", {
+              sessionId: this.sessionId, toolCallId, toolName: hostToolName,
+            }).catch(() => console.warn("[tools] Host cancellation request failed."));
+            return;
+          }
           abortRequested = true;
           abortPromise = this.host
             .call("tools.abort", {
@@ -3584,7 +3612,10 @@ export class DesktopAgentRuntime {
               wait.dispose();
             }
           } else {
-            result = await executeHost();
+            const execution = executeHost();
+            result = EXEC_READ_TOOL_NAMES.has(hostToolName) || hostToolName === "ViewImage"
+              ? await waitForRead(execution, signal)
+              : await execution;
           }
         } catch (error) {
           executionFailed = true;
@@ -4030,7 +4061,7 @@ export class DesktopAgentRuntime {
               Array.isArray(def.planSafeActions) &&
               def.planSafeActions.length > 0,
           );
-    const pluginTools: AgentTool[] = visiblePluginTools.filter(def => def.name !== TASK_PROGRESS_TOOL_NAME).map((def) => {
+    const pluginTools: AgentTool[] = visiblePluginTools.filter(def => def.name !== TASK_PROGRESS_TOOL_NAME && def.name !== "AssistantHistory").map((def) => {
       // Plan/Goal modes annotate the description so the model knows which
       // actions it may actually call.
       const baseDescription =
@@ -4109,7 +4140,10 @@ export class DesktopAgentRuntime {
       ...modeTools,
       ...subagentTools,
       ...contextTools,
-      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME),
+      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
+      ...(this.assistantHistory && this.mode === "agent" && bashScope === "root"
+        ? [this.assistantHistory.tool(this.host, this.sessionId,
+          () => this.mode === "agent" && !this.disposed && !this.runCancelled)] : []),
     ];
   }
 
@@ -4126,7 +4160,7 @@ export class DesktopAgentRuntime {
       // independent inspection work. Mutations, shell commands and mode
       // transitions stay sequential because ordering and permissions matter.
       catalog.set(tool.name, {
-        ...tool,
+        ...(this.assistantToolBudget?.wrap(tool) ?? tool),
         executionMode: executionModeForTool(tool.name),
       });
     }
@@ -7161,8 +7195,9 @@ export class DesktopAgentRuntime {
 
 
   private projectMessagesForLlm(messages: AgentMessage[]) {
+    const stamp = this.assistantCoordinator ? stampAssistantUserMessagesForLlm : stampUserMessagesForLlm;
     return alignRetainedReasoningIdentity(
-      convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(messages.map((message) => {
+      convertToLlm(stamp(normalizeToolCallPairs(messages.map((message) => {
         if (message.role !== "toolResult") return message;
         const publicResult = publicDelegateResult(message);
         return publicResult as AgentMessage;
@@ -7193,6 +7228,7 @@ export class DesktopAgentRuntime {
     return buildSessionContext(
       this.entriesWithCompaction(checkpoint),
       this.reasoningReplayIdentity(),
+      this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
     );
   }
 
@@ -7207,15 +7243,26 @@ export class DesktopAgentRuntime {
   private checkpointDetails(preparation: ShapedPreparation) {
     return checkpointDetails(preparation);
   }
+  private compactionBinding(): CompactionBinding {
+    return {
+      model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId,
+      assistantCoordinator: this.assistantCoordinator,
+      assistantHistoryRecall: !!this.assistantHistory,
+    };
+  }
+
   private checkpointInput(snapshot?: CompactionSnapshot): ContextCheckpointInput {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
       entries: snapshot?.entries ?? this.entriesWithCompaction(),
-      budget: this.contextBudget(buildSessionContext(snapshot?.entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity()).messages),
+      budget: this.contextBudget(buildSessionContext(
+        snapshot?.entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity(),
+        this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+      ).messages),
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
-      binding: { model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId },
+      binding: this.compactionBinding(),
       enabled: this.compactionEnabled, strategy: this.compactionStrategy, thinkingLevel: this.thinkingLevel,
       details: {
         ...(taskProgress ? { taskProgress } : {}),
@@ -7326,7 +7373,9 @@ export class DesktopAgentRuntime {
     const throughMessageId = this.fullEntries.at(-1)?.id;
     if (!throughMessageId) return undefined;
 
-    const allMessages = buildSessionContext(entries).messages;
+    const allMessages = buildSessionContext(
+      entries, undefined, this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+    ).messages;
     const emergencyTailBudget =
       retentionMode === "active_turn"
         ? Math.max(1, Math.min(2_048, Math.floor(budget.hardLimit * 0.05)))
@@ -7621,7 +7670,7 @@ export class DesktopAgentRuntime {
   }
 
   private generateCompaction(preparation: ShapedPreparation, signal: AbortSignal,
-    binding: CompactionBinding = { model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId },
+    binding: CompactionBinding = this.compactionBinding(),
   ) {
     return generateCompactionText(binding, preparation, signal);
   }
@@ -7660,7 +7709,10 @@ export class DesktopAgentRuntime {
 
   private compactionDiagnosticSnapshot(entries?: Entry[]) {
     try {
-      const context = buildSessionContext(entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity());
+      const context = buildSessionContext(
+        entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity(),
+        this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+      );
       const budget = this.contextBudget(context.messages);
       return {
         historyEntries: this.fullEntries.length,
@@ -8608,6 +8660,8 @@ export class DesktopAgentRuntime {
       this.delegationLifecycle.close();
       await this.delegationLifecycle.settlement;
       if (this.activeRun === run) {
+        this.assistantHistory?.clear();
+        this.assistantToolBudget?.clear();
         this.activeRun = undefined;
         this.imageRetentionRun = undefined;
       }
@@ -9191,6 +9245,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    this.assistantHistory?.clear();
     this.compactionRevision++;
     this.contextCompaction.invalidate();
     for (const wait of this.instructionWaits) wait.abort();
@@ -9338,6 +9393,7 @@ export class DesktopAgentRuntime {
   async dispose(): Promise<void> {
     // Close admission before any asynchronous extension teardown can yield.
     this.disposed = true;
+    this.assistantToolBudget?.clear();
     const retirement = this.abort();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
@@ -9371,7 +9427,9 @@ export class DesktopAgentRuntime {
   }
 }
 
-function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>): MessageEntry[] {
+function restoredHistoryEntries(
+  history: UiMessage[], provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>, assistantCoordinator = false,
+): MessageEntry[] {
     const api = apiBindingForProviderModel(provider).api;
     const deepSeekCompletionsReplay =
       api === "openai-completions" &&
@@ -9405,7 +9463,9 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
       // report, and replaying a delegate's messages would both contradict that
       // and reintroduce the context cost delegation exists to avoid.
       if (m.parentToolCallId) continue;
-      const timestamp = Date.parse(m.createdAt) || Date.now();
+      const timestamp = assistantCoordinator && m.role === "user"
+        ? restoredAssistantTimestamp(m.createdAt)
+        : Date.parse(m.createdAt) || Date.now();
       if (m.role === "user") {
         // Steering may split a call from its result. Preserve its carrier for
         // replay, but never attach results across an ordinary user-turn boundary.

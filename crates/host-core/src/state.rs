@@ -54,8 +54,8 @@ pub struct AppState {
     pub plugin_batch_import_rates: HashMap<String, Vec<Instant>>,
     pub plugin_delete_rates: HashMap<String, Vec<Instant>>,
     pub tool_budget: ToolBudget,
-    /// (session_id, tool_call_id) -> cancellation signal for an active Bash
-    /// process. The signal is removed by the execution owner in all outcomes.
+    /// (session_id, tool_call_id) -> cancellation signal for an active tool
+    /// invocation. The signal is removed by the execution owner in all outcomes.
     pub active_bash_cancellations: HashMap<(String, String), tokio::sync::watch::Sender<bool>>,
     /// request_id -> (session_id, tool_call_id) for permission requests that
     /// are currently awaited by an RPC task. PermissionManager intentionally

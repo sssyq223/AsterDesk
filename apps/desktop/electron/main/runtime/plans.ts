@@ -73,6 +73,8 @@ export type PlanRuntimeDependencies = {
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
   isQuitting: () => boolean;
   onTurnSettled?: (sessionId: string, turnId: string) => Promise<void>;
+  /** Drain queued message_end appends before durable turn completion queries messages. */
+  flushPendingMessages?: (sessionId: string) => Promise<void>;
 };
 
 export function createPlanRuntime({
@@ -101,6 +103,7 @@ export function createPlanRuntime({
   resolveAgentRuntimeLaunch,
   isQuitting,
   onTurnSettled,
+  flushPendingMessages,
 }: PlanRuntimeDependencies): {
   finishTurn: FinishTurn;
   finishApprovedExecution: (executionId: string, status: PlanExecutionFinishStatus, errorCode?: string) => Promise<void>;
@@ -218,6 +221,19 @@ function finishTurn(
   const runFinalization = async (): Promise<void> => {
     try {
       if (runtimeState.host) {
+        if (reason === "completed" && flushPendingMessages) {
+          // Ensure message_end rows enqueued in the same burst land in SQLite
+          // before session.endTurn evaluates visible replies / reports and
+          // settles the in-flight checkpoint.
+          try {
+            await flushPendingMessages(id);
+          } catch (e) {
+            logger.app("persistence", "warn", "pre-endTurn outbox flush failed", {
+              sessionId: id,
+              data: String(e),
+            });
+          }
+        }
         try {
           const result = await runtimeState.host.call<{
             ok: boolean;

@@ -158,3 +158,35 @@ it("forwards bounded memory tools but not memory settings changes", async () => 
   await expect(enforceAssistantHostPolicy(resolver, "memory.settings.set", { assistantEnabled: true }, "assistant")).rejects.toThrow();
   await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "assistant", toolName: "memory_execute" }, "assistant")).rejects.toThrow();
 });
+
+describe("assistant source retrieval", () => {
+  const method = "assistant.history.search";
+  const input = { sessionId: "assistant", query: "second option" };
+  it("checks the transport, target and registered identity before forwarding", async () => {
+    const f = fixture();
+    for (const sessionId of [undefined, null, "", "worker"]) {
+      f.sidecar.sessionId = sessionId;
+      expect((await f.request(method, input)).error.data.errorCode).toBe("PERMISSION_DENIED");
+    }
+    f.sidecar.sessionId = "worker";
+    expect((await f.request(method, { ...input, sessionId: "worker" }, "worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    f.sidecar.sessionId = "assistant";
+    expect((await f.request(method, { ...input, sessionId: "worker" })).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect((await f.request(method, { query: "second option" })).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect((await f.request(method, input, "worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+    expect((await f.request(method, input)).result.ok).toBe(true);
+    expect(f.call).toHaveBeenCalledWith(method, input);
+    f.sidecar.setAssistantSessionResolver(undefined);
+    expect((await f.request(method, input)).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).toHaveBeenCalledTimes(1);
+  });
+  it("discards a read if the session was retired while the Host was replying", async () => {
+    const f = fixture();
+    f.sidecar.sessionId = "assistant";
+    let active = true;
+    f.sidecar.setAssistantSessionResolver(async () => active);
+    f.call.mockImplementationOnce(async () => { active = false; return { ok: true }; });
+    expect((await f.request(method, input)).error.data.errorCode).toBe("PERMISSION_DENIED");
+  });
+});

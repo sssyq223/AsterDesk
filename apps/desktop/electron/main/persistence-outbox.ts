@@ -33,6 +33,7 @@ export class PersistenceOutbox {
   private readonly logger: OutboxLogger;
   private entries: MessageAppend[] = [];
   private flushing: Promise<void> | null = null;
+  private readonly drainListeners = new Set<() => void>();
   private persistChain = Promise.resolve();
   private readonly loaded: Promise<void>;
   private recoveryError: PersistenceOutboxRecoveryError | null = null;
@@ -70,11 +71,45 @@ export class PersistenceOutbox {
 
   async flush(getHost: () => HostProcess | null): Promise<void> {
     await this.loaded;
+    if (this.flushing) {
+      await this.flushing;
+      if (this.entries.length === 0) return;
+    }
     if (this.flushing) return this.flushing;
     this.flushing = this.flushLoop(getHost).finally(() => {
       this.flushing = null;
     });
     return this.flushing;
+  }
+
+  /** Join the single FIFO writer only until this session is caught up. */
+  async drainSession(sessionId: string, getHost: () => HostProcess | null, timeoutMs: number): Promise<boolean> {
+    await this.assertRecoveryReady();
+    if (!this.size(sessionId)) return true;
+    return new Promise<boolean>((resolve, reject) => {
+      const cleanup = () => {
+        this.drainListeners.delete(check);
+        clearTimeout(timer);
+      };
+      const check = () => {
+        if (this.size(sessionId)) return;
+        cleanup();
+        resolve(true);
+      };
+      // A timeout only withdraws the waiter. The writer still owns the append.
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve(false);
+      }, timeoutMs);
+      this.drainListeners.add(check);
+      this.flush(getHost).then(() => {
+        cleanup();
+        resolve(this.size(sessionId) === 0);
+      }, (error: unknown) => {
+        cleanup();
+        reject(error);
+      });
+    });
   }
 
   /**
@@ -145,6 +180,7 @@ export class PersistenceOutbox {
       // Only remove the exact entry acknowledged by that write.
       if (this.entries[0] === current) this.entries.shift();
       await this.persist();
+      for (const check of this.drainListeners) check();
     }
   }
 

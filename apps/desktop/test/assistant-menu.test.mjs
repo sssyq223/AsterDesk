@@ -10,6 +10,7 @@ function harness() {
   const jsx=(type,props)=>({type,props});
   const modules={
     react:{useState:value=>{const i=cursor++;if(!(i in slots))slots[i]=value;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useRef:value=>{const i=cursor++;return slots[i]??(slots[i]={current:value});},useCallback:f=>f,useEffect:()=>{}},
+    'react-i18next':{useTranslation:()=>({t:key=>({'assistantPanel.menuLabel':'助手菜单','assistantPanel.settingsLabel':'助手设置','assistantPanel.memoryLabel':'助手记忆','assistantPanel.openingMemory':'正在打开记忆…','assistantPanel.tasksLabel':'任务与汇报','assistantPanel.restartLabel':'重启助手'}[key]??key)})},
     'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'fragment'},
     'lucide-react':{Ellipsis:'ellipsis',Fingerprint:'fingerprint',ListTodo:'tasks-icon',UserRound:'role-icon',RotateCcw:'restart-icon'},
     '../lib/api':{api:{assistantOpen:()=>{calls++;return pending;}}},
@@ -56,27 +57,13 @@ test('dismissal ignores late memory lookup and failures stay visible without ope
  assert.equal(failed.menu().props.open,true);assert.equal(failed.menu().props.children[4].props.role,'alert');assert.equal(failed.menu().props.children[4].props.children,'lookup unavailable');
 });
 
-test('assistant entry shares live session status and aligns its trailing status slot', async () => {
-  const sidebar=readFileSync(new URL('../src/components/Sidebar.tsx',import.meta.url),'utf8');
-  assert.match(sidebar,/snapshot\.primarySessionId/);
-  assert.match(sidebar,/const sessionId = await openAssistantSession\(\)/);
-  assert.match(sidebar,/setAssistantSessionId\(sessionId\)/);
-  assert.match(sidebar,/unreadAssistantReports\(notifications, assistantSessionIds\)/);
-  assert.match(sidebar,/className="assistant-report-unread"/);
-  assert.match(sidebar,/api\.onAssistantTasksChanged/);
-  assert.match(sidebar,/const assistantStatus = assistantSessionId \? sidebarSessionStatus/);
-  assert.match(sidebar,/runningSessions\[assistantSessionId\]/);
-  assert.match(sidebar,/sessionOutcomes\[assistantSessionId\]/);
-  assert.match(sidebar,/pendingPermissions\[assistantSessionId\]/);
-  assert.match(sidebar,/renderSessionStatus\(assistantStatus\)/);
-  const css=readFileSync(new URL('../src/components/assistant-panel.css',import.meta.url),'utf8');
-  assert.match(css,/\.assistant-entry-status > \.thread-item-status \{ position: static; transform: none; \}/);
-  let source=readFileSync(new URL('../src/lib/sidebar-session-status.ts',import.meta.url),'utf8');
-  source=source.replace(/export \{ latestSessionOutcomes \} from "@asterdesk\/shared";/,'');
-  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
-  const {sidebarSessionStatus:status}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
-  assert.equal(status({running:true,selected:false,outcome:'completed'}),'running');
-  assert.equal(status({running:false,selected:false,outcome:'completed'}),'completed');
-  assert.equal(status({running:false,selected:false,outcome:'failed'}),'failed');
-  assert.equal(status({running:true,selected:false,hasPendingPermission:true}),'permission');
+test('assistant entry keeps menu and unread reports without a trailing status circle',()=>{
+ const sidebar=readFileSync(new URL('../src/components/Sidebar.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(sidebar,/assistant-entry-status|const assistantStatus =|assistantDelegatedRunning/);
+ assert.match(sidebar,/unreadAssistantMessages\(notifications, assistantSessionIds\)/);
+ assert.match(sidebar,/className="assistant-report-unread"/);
+ assert.match(sidebar,/<AssistantMenu operationBusy=\{assistantOpening\}/);
+ const h=harness();h.open();
+ assert.equal(h.menu().props.children[0].props.children[1].props.children,'助手设置');
+ assert.equal(h.menu().props.children[1].props.children[1].props.children,'助手记忆');
 });

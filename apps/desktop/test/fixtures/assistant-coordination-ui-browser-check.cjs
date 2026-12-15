@@ -56,7 +56,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  mocks.ActivityGroup += 'export const activityItemsEqual=()=>true;export const hasRenderableActivity=()=>false;';
  mocks['turn-process'] = mocks['turn-process'].replace('projectTurnProcess=()=>({})','projectTurnProcess=e=>({process:[],responses:e.parts.filter(p=>p.kind==="message")})');
  mocks['turn-process'] = mocks['turn-process'].replace('projectThinkingVisibility=()=>({})','projectThinkingVisibility=()=>[]');
- mocks['app-store'] = mocks['app-store'].replace('const state={','const state={sessions:[],sessionMeta:{},');
+ mocks['app-store'] = mocks['app-store'].replace('const state={','const state={plugins:[],sessions:[],sessionMeta:{},');
  mocks['app-store'] = mocks['app-store'].replace('sessionMeta:{},','sessionMeta:{worker:{}},');
  mocks['session-collaboration-reader'] = `export const observeSessionCollaboration=o=>{let active=true;const settle=event=>{const {id,status,outcome}=event.detail;const receipts=window.receiptStates??={};receipts[id]={messageId:id,status,taskOutcome:outcome};o.onSummary({recentExchanges:Object.values(receipts)})};window.addEventListener('fixture-receipt',settle);o.read(o.sessionId,o.messageId).then(s=>{if(active)o.onSummary(s)});return()=>{active=false;window.removeEventListener('fixture-receipt',settle)}};`;
  mocks['react-i18next'] = mocks['react-i18next'].replace('({t:', "({i18n:{language:'zh-CN'},t:");

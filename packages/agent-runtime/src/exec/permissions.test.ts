@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Type } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { RuntimeHost } from "../host-client.js";
@@ -73,12 +73,26 @@ describe("Host-owned exec read leases", () => {
     const stop = new AbortController();
     let complete!: (value: { scope: string }) => void;
     const begin = new Promise<{ scope: string }>((resolve) => { complete = resolve; });
-    f.host.call = <T>(method: string): Promise<T> => method === "tools.exec.begin"
-      ? begin as Promise<T> : Promise.reject(new Error("Host disconnected"));
-    const opening = f.permissions.open("exec", "return 1;", stop.signal);
-    stop.abort();
-    complete({ scope: "late-scope" });
-    const lease = await opening;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const end = vi.fn(async (_params: unknown) => { throw new Error("Host disconnected"); });
+    f.host.call = <T>(method: string, params?: unknown): Promise<T> => method === "tools.exec.begin"
+      ? begin as Promise<T> : end(params);
+    try {
+      const opening = f.permissions.open("exec", "return 1;", stop.signal);
+      stop.abort();
+      await expect(opening).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+      expect(end).not.toHaveBeenCalled();
+      complete({ scope: "late-scope" });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(end).toHaveBeenCalledWith({ sessionId: "session", scope: "late-scope" });
+      expect(warn).toHaveBeenCalledWith("[exec] Late scope cleanup failed.");
+    } finally { warn.mockRestore(); }
+  });
+
+  it("still reports normal close failures to the caller", async () => {
+    const f = fixture();
+    const lease = await f.permissions.open("exec", "return 1;");
+    f.host.call = () => Promise.reject(new Error("Host disconnected"));
     await expect(lease.close()).rejects.toThrow("Host disconnected");
   });
 

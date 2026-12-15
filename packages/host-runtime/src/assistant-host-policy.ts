@@ -28,6 +28,10 @@ export async function enforceAssistantHostPolicy(
     denied("Session identity required");
   }
   const assistant = await resolve(caller);
+  if (method === "assistant.history.search") {
+    if (!assistant || !sourceId || params.sessionId !== sourceId) denied("Assistant history is session scoped");
+    return;
+  }
   if (targetId && targetId !== caller && await resolve(targetId)) {
     denied("Cannot act as another assistant session");
   }

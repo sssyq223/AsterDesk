@@ -82,3 +82,13 @@ test('non-overload failures retain their original message and are not retried', 
   assert.deepEqual(f.delays, []);
   assert.equal(f.host.pending.size, 0);
 });
+
+test('a Host deadline preserves its error code and never replays an admitted write', async () => {
+  const f = fixture([{ code: -32030, message: 'host RPC deadline exceeded', data: { errorCode: 'HOST_RPC_TIMEOUT' } }, null]);
+  await assert.rejects(f.host.call('tools.execute', { toolName: 'Write' }), {
+    code: -32030, errorCode: 'HOST_RPC_TIMEOUT',
+  });
+  assert.equal(f.writes, 1);
+  assert.deepEqual(f.delays, []);
+  assert.equal(f.active.size, 0);
+});
