@@ -24,13 +24,13 @@ function classifyToolFailure(message: UiMessage): ClassifiedToolFailure {
   if (raw.includes("target permission mode exceeds the sending session's authorization")) {
     return {
       actionable: true,
-      text: "未能转交给该会话：目标会话的权限高于助理，已阻止这次转交。允许单次工具调用不会提升助理的权限模式。",
+      text: "未能转交给该会话：目标会话的权限高于助手，已阻止这次转交。允许单次工具调用不会提升助手的权限模式。",
     };
   }
   if (raw.includes("Cross-project read access is disabled")) {
     return {
       actionable: true,
-      text: "跨项目只读访问未开启。请点侧栏「个人助手 → … → 助理记忆」，勾选“允许助理跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。",
+      text: "跨项目只读访问未开启。请点侧栏「个人助手 → … → 助手记忆」，勾选“允许助手跨项目、跨会话只读检索记忆”后再试。此权限仅限只读，不会执行修改。",
     };
   }
   if (raw.includes("MODEL_NOT_CONFIGURED") || raw.includes("model is unavailable") || raw.includes("No matching configured model")) {

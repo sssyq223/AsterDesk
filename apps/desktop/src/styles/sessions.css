@@ -18,9 +18,9 @@
   margin-right: 4px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  border: 1px solid color-mix(in srgb, var(--ds-info) 24%, transparent);
-  background: color-mix(in srgb, var(--ds-info) 14%, transparent);
-  color: var(--ds-info);
+  border: 0;
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
   font-size: var(--text-browser-badge);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-none);

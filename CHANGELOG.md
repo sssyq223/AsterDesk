@@ -2,11 +2,21 @@
 
 ## Unreleased
 
-- The personal assistant shows thinking and tool activity until the first
-  reply text appears. Right-click the reply to review that turn's steps.
-  Thinking timers retain their start across separate native thinking deltas.
-  Execution history always shows recorded thinking, even when inline thinking
-  is disabled in settings.
+- Unread personal assistant replies now show a sidebar number alongside work
+  reports. The badge follows user-message bubble colors, clears after opening
+  the conversation, and does not add native completion notifications.
+
+- Personal assistant context menus are compact with icons on every action.
+  The sidebar no longer shows a trailing run-status circle, and Simplified
+  Chinese interface labels consistently use 助手, including settings and memory.
+
+- Personal assistant chat shows a Read receipt and waiting time under the user
+  message until the first model event, then a three-dot bubble becomes the
+  streamed reply. It shows reply bubbles without transient thinking or
+  tool rows. Right-click a reply to inspect its execution history, with distinct
+  thinking, tool and reply sections in neutral gray. Recorded thinking remains
+  visible in explicit review regardless of the inline thinking setting. Tool
+  failures use separate status notices instead of assistant reply bubbles.
 
 - Personal assistant tasks update when their worker finishes. Cancelling a
   task waits for the worker to stop and survives lost receipts and restarts.

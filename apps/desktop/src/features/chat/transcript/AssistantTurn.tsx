@@ -1,4 +1,5 @@
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
+import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
@@ -635,8 +636,9 @@ export const AssistantTurn = memo(function AssistantTurn({
           <>
           <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
           <div className="assistant-chat-replies">
+            {isActive && !entry.anchorId ? <AssistantWaitingBubble /> : null}
             {assistantVisibleParts(displayParts, { active: isActive }).map((part) => part.kind === "error" ? (
-              <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>{part.text}</div>
+              <div key={part.id} className="assistant-chat-error" role="status" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>{part.text}</div>
             ) : part.kind === "work-link" ? (
               <Fragment key={`work:${part.link.messageId}`}>
                 <AssistantTimeMarker messageId={part.messageId} />

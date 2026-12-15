@@ -43,14 +43,14 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
   const sorted = [...reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || b.createdAt - a.createdAt);
   return <section aria-labelledby="assistant-reminders-title">
     <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒与进展汇报</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
-    <p className="assistant-hint">一次性文字提醒 / 任务进展汇报 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过时间会在恢复后补发，不会执行任务。进展汇报可让助理为已派发任务登记。</p>
+    <p className="assistant-hint">一次性文字提醒 / 任务进展汇报 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过时间会在恢复后补发，不会执行任务。进展汇报可让助手为已派发任务登记。</p>
     {!enabled ? <p>请先打开个人助手，再创建提醒。</p> : <fieldset disabled={busy} className="assistant-reminder-form">
       <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
       <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
       <div className="assistant-task-actions"><Button variant="primary" disabled={!text.trim() || !dueAt || busy} onClick={submit}>{editing ? "保存提醒" : "添加提醒"}</Button>{editing && <Button onClick={reset}>放弃编辑</Button>}</div>
     </fieldset>}
     {error && <p role="alert" className="assistant-error">{error}</p>}
-    {!reminders.length && <p className="assistant-hint">暂无提醒，也可以直接告诉助理“十分钟后提醒我喝水”。</p>}
+    {!reminders.length && <p className="assistant-hint">暂无提醒，也可以直接告诉助手“十分钟后提醒我喝水”。</p>}
     {sorted.map(row => <article key={row.id} className="assistant-task">
       <strong className="assistant-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</strong>
       {row.reportTarget && <p className="assistant-hint">绑定一次派工回执；仅查询状态与摘要，不包含后续新派工。修改标题或时间不会更换目标。</p>}
@@ -62,6 +62,6 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
         <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>
       </div>}
     </article>)}
-    <p className="assistant-hint">“已提醒”表示已写入助理聊天记录，不代表已阅读。系统通知不属于本轮送达保证。</p>
+    <p className="assistant-hint">“已提醒”表示已写入助手聊天记录，不代表已阅读。系统通知不属于本轮送达保证。</p>
   </section>;
 }

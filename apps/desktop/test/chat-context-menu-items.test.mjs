@@ -198,3 +198,9 @@ test("assistant withdrawal is opt-in, keeps the assistant menu focused on withdr
   workItems[2].onSelect();
   assert.equal(followed, 1);
 });
+
+
+test("personal assistant conversation actions all have icons", () => {
+  const items=conversationMenuItems({t,conversation:"Hello",scrollRef:{current:null},contentRef:{current:null},actions,onReturnToLatest:noop,viewExecution:noop,withdrawRound:{disabled:false,onSelect:noop}});
+  for(const item of items) assert.ok(item.icon, item.id+" must have an icon");
+});

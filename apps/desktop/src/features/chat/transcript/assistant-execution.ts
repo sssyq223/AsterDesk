@@ -2,6 +2,8 @@ import type { AgentActivity, UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnEntry } from "../../../lib/assistant-turns";
 
 export type AssistantRun = {
+  turnId?: string;
+  turnStartedAt?: number;
   entry?: AssistantTurnEntry;
   activity?: AgentActivity;
   waitingFor?: "confirmation" | "answer";

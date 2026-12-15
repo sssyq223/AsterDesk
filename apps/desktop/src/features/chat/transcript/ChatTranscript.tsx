@@ -4,6 +4,7 @@ import { assistantVisibleMessages } from "../../../lib/assistant-visible-message
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { createAssistantFollowUpPrefill } from "../../../lib/assistant-work-overview";
 import { useAssistantExecution } from "./AssistantExecution";
+import { AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
@@ -427,6 +428,8 @@ function TranscriptBody({
   );
   const execution = useAssistantExecution(assistant && paneVisible ? sessionId : undefined,
     request?.id, historyEntries, tailEntry, tailAfterEntries, assistant && paneVisible && transcriptRunning ? {
+      turnId: runtimeTurnId,
+      turnStartedAt: runtimeTurnStartedAt,
       entry: hasAssistantTail ? tailEntry : undefined,
       activity: specializedActivity,
       startedAt: request ? timingRef.current.timings.get(request.id)?.startedAt ?? Date.parse(request.createdAt) : runtimeTurnStartedAt,
@@ -521,6 +524,7 @@ function TranscriptBody({
   };
 
   return (
+    <AssistantReadReceiptContext.Provider value={execution.receipt}>
     <StreamingRevealContext.Provider value={latestRevealMessageId(messages, paneVisible && !readingWindow)}>
     <TranscriptSearchContext.Provider value={searchTarget}>
     {withdrawal.dialog}
@@ -594,7 +598,7 @@ function TranscriptBody({
               <RunActivityIndicator activity={{ phase: "compacting", since: manualCompactionSince, reason: "manual" }} />
             </div>
           ) : null}
-          {execution.row}
+          {execution.waiting}
           {runtimeStatusDocked ? (assistant ? null : (
             <div
               className="transcript-runtime-status"
@@ -659,5 +663,6 @@ function TranscriptBody({
     </TurnProcessDisclosureContext.Provider>
     </TranscriptSearchContext.Provider>
     </StreamingRevealContext.Provider>
+    </AssistantReadReceiptContext.Provider>
   );
 }

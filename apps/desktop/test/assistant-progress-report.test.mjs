@@ -40,7 +40,7 @@ test('due report uses owned receipt, reports unfinished work without model bridg
 test('reject wrong source, target, receipt or non-task before persisting', async t => {
  for (const invalid of [{ sourceSessionId: 'other' }, { targetSessionId: 'other' }, { id: 'other' }, { kind: 'message' }]) {
    const f = await fixture(t); Object.assign(f.state.message, invalid);
-   await assert.rejects(f.api.reminder('assistant', 'key', f.input), /当前助理/);
+   await assert.rejects(f.api.reminder('assistant', 'key', f.input), /当前助手/);
    assert.equal((await f.api.snapshot()).reminders.length, 0);
  }
 });

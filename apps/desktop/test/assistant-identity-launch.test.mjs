@@ -103,7 +103,7 @@ for (const corrupt of ['controller.json', 'tasks.json', 'restart.json']) {
     assert.equal(taskLoads.mock.callCount(), 0);
     assert.equal(f.calls.some(([method]) => /register|restart|session.create/.test(method)), false);
 
-    const error = corrupt === 'tasks.json' ? /Invalid assistant task ledger; refusing to reset it/ : corrupt === 'controller.json' ? /助理任务登记文件损坏/ : /助理重启记录无效/;
+    const error = corrupt === 'tasks.json' ? /Invalid assistant task ledger; refusing to reset it/ : corrupt === 'controller.json' ? /助手任务登记文件损坏/ : /助手重启记录无效/;
     await assert.rejects(f.controller.managementStatus('assistant'), error);
     await assert.rejects(f.controller.snapshot(), error);
     await assert.rejects(f.controller.tick(), error);

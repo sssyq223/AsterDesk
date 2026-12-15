@@ -12,11 +12,11 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
  try{
  const page=await browser.newPage({viewport:{width:1000,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('file:///'+dir.replaceAll('\\','/')+'/index.html');
- const name=page.getByLabel('助理名称',{exact:true});await name.waitFor();await name.fill('小星');await page.getByRole('tab',{name:'模型与权限',exact:true}).click();await page.getByRole('tab',{name:'角色',exact:true}).click();assert.equal(await name.inputValue(),'小星');
+ const name=page.getByLabel('助手名称',{exact:true});await name.waitFor();await name.fill('小星');await page.getByRole('tab',{name:'模型与权限',exact:true}).click();await page.getByRole('tab',{name:'角色',exact:true}).click();assert.equal(await name.inputValue(),'小星');
  await page.screenshot({path:dir+'/name-setting.png'});
  await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'测试通知',exact:true}).click();await page.getByText('小星正在汇报「10.28文档检查」的进展',{exact:true}).waitFor();
  await page.getByRole('button',{name:'打开设置',exact:true}).click();await name.waitFor();assert.equal(await name.inputValue(),'小星');await name.fill('不保存');await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>window.settings.assistantName),'小星');
- await page.getByRole('button',{name:'打开设置',exact:true}).click();await name.waitFor();await name.fill('');await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'测试通知',exact:true}).click();await page.getByText('私人助理正在汇报「10.28文档检查」的进展',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'打开设置',exact:true}).click();await name.waitFor();await name.fill('');await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'测试通知',exact:true}).click();await page.getByText('私人助手正在汇报「10.28文档检查」的进展',{exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>window.saves),[{persona:'Keep this role',time:true,name:'小星'},{persona:'Keep this role',time:true,name:''}]);assert.deepEqual(errors,[]);
  console.log(JSON.stringify({save:true,reopen:true,draftAcrossTabs:true,cancel:true,blankFallback:true,roleAndTimePreserved:true,errors,screenshot:dir+'/name-setting.png'}));
  }finally{await browser.close()}

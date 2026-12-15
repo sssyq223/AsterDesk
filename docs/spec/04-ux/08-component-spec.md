@@ -819,32 +819,43 @@ scopes; it does not classify old records by inferred meaning or move data.
 
 ### Personal assistant controls
 
-Before the personal assistant replies, show the observed model wait, retry
-or user-input state inline. As events arrive, show thinking and individual
-tool calls in order with available durations. **Show thinking** opens the
-returned text in a collapsible row. A manual collapse survives new deltas.
-For providers emitting separate thinking messages per delta, the merged live
-thinking duration starts at the first message, without resetting on new deltas.
-With the setting off, show only the thinking label and elapsed time. Let
-active steps replace the generic waiting label. After 30 seconds without
-visible progress, show the quiet duration without inferring a provider
-failure. Suppress this warning during user input.
+The assistant conversation context menu fits its short labels and supplies an
+icon for every action, including execution review and withdrawal. Other context
+menus retain their dimensions. The sidebar assistant entry has no trailing run
+status circle; retain its hover/focus ellipsis menu and unread-message badge.
+Simplified Chinese UI consistently uses 助手, including 助手设置 and 助手记忆.
+The sidebar numeral combines unread ordinary assistant replies and work reports,
+using Host identity rather than titles. Memory candidates do not count. Use the
+user-message appearance background and foreground variables with semantic-token
+fallbacks, a compact round badge and a 99+ cap. Opening the assistant entry selects the identity owning the newest unread
+reply/report, including a retained older identity. Reopening the loaded conversation
+acknowledges existing ordinary unread replies; failures to load keep them unread.
+Replies viewed in the focused assistant chat use existing visible-read handling.
+Report-specific toast, provenance and read rules remain unchanged.
 
-The first non-whitespace assistant text replaces the entire inline process
-in the same render. Empty frames, user steering and tool output do not count.
-Keep the process out of the transcript for the rest of that request, including
-later tool events and the gap between text completion and runtime settlement.
-Stop and failure also clear live progress. Preserve actionable cards and errors.
 
-Click the wait status or a tool row to follow the turn in a modal timeline.
-An open timeline continues to update when the inline process disappears.
-Right-click a reply bubble and choose **View execution details** to reopen
-its timeline. Show only recorded events for that turn. The explicitly opened
-timeline always shows recorded thinking text, independently of **Show thinking**,
-which controls only the inline process. Show tool identifiers, outcomes and
-available durations,
-excluding inputs, raw results, provider replay and internal collaboration
-records. These projections never enter the model context or saved transcript.
+After a personal assistant send is accepted, show Read plus elapsed waiting time
+under that user message until the first model message/tool event. This is a local
+request receipt, not proof of provider token consumption. At the first model
+event, remove the receipt and show the reply bubble with three cycling dots;
+replace its dots with the first visible streamed text without moving the bubble.
+Once removed, the receipt stays hidden during automatic retries/reconnects. A new
+request, including an explicit retry of the same prompt, gets a fresh receipt.
+Stop/failure/session switch clears the active indication and its timer. Hide
+inline thinking, tool-call rows, wait labels and execution-summary controls.
+Preserve actionable cards and tool-failure notices outside reply bubbles.
+Agent and ordinary session presentation remains unchanged.
+
+Right-click a reply bubble and choose **View execution details** to inspect that
+turn's recorded process. An open dialog follows live events for its selected
+turn and closes when switching sessions. Thinking is always available in this
+explicit review, independently of **Show thinking**. Keep chronological order,
+but distinguish thought blocks with a lightbulb heading and inset text, tool
+rows with a wrench/search icon, tool label, name, outcome and available duration,
+and reply outcomes with a separate completion heading. Use neutral Agent tool
+metadata ink for details and durations in both themes. Keep tool arguments, raw
+results, provider replay and internal collaboration records out of the dialog.
+These projections do not change stored transcripts, model context or permissions.
 
 The assistant panel provides Tasks, Reports, Reminders and Settings tabs with
 keyboard navigation and independent scrolling. Switching tabs preserves drafts.
@@ -4291,13 +4302,12 @@ separates them even when a folded compaction splits a batch. Do not reserve an
 extra tall header around each summary. Keep checkpoint chronology, disclosure
 behavior, the elapsed-time header and subagent topology dimensions unchanged.
 
-### Assistant entry pending status
+### Assistant entry controls
 
-The assistant entry's status wrapper owns the trailing 4px inset and vertical
-centering for both status dots and pending-confirmation capsules. The capsule
-itself remains in the wrapper's flow, so it cannot overlap the assistant label.
-Pending questions and permissions take priority over the running indicator;
-the independent unread-report count remains visible alongside the status.
+The personal assistant entry omits run-status dots and pending-confirmation
+capsules. Keep its navigation, independent unread-message count and hover/focus
+ellipsis menu. Ordinary session indicators remain unchanged. Assistant tasks
+and permissions remain available through their existing cards and panels.
 
 ### Written-file transcript rows
 

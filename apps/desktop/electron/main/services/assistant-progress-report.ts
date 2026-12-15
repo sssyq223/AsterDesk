@@ -4,7 +4,7 @@ type Host = { call<T>(method: string, input: unknown): Promise<T> };
 export async function readOwnedReportReceipt(host: Host, owner: string, target: AssistantReportTarget) {
   const { message } = await host.call<{ message?: SessionCollaborationMessage }>("session.collaboration.result", { sessionId: target.sessionId, messageId: target.messageId });
   if (!message || message.id !== target.messageId || message.targetSessionId !== target.sessionId || message.sourceSessionId !== owner || message.kind !== "task") {
-    throw Error("只能为当前助理自己派发的任务登记进展汇报；请核对会话与任务回执");
+    throw Error("只能为当前助手自己派发的任务登记进展汇报；请核对会话与任务回执");
   }
   return message;
 }

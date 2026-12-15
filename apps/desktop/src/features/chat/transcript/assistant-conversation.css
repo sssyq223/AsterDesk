@@ -12,6 +12,14 @@
   box-sizing: border-box;
 }
 .assistant-conversation .assistant-turn-line { justify-content: flex-start; margin: 8px 0; }
+.assistant-conversation .assistant-chat-pending { color: var(--ds-tool-meta-ink); }
+.assistant-conversation .assistant-read-receipt {
+  opacity: 1;
+  color: var(--ds-tool-meta-ink);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
+}
 .assistant-conversation .message-row.user .message-bubble { border-radius: 18px 5px 18px 18px; }
 
 /* Keep ordinary bubble spacing across turns; only time markers add a larger break. */
@@ -30,62 +38,28 @@
 /* In-turn user guidance uses the same right-aligned lane as top-level user input. */
 .assistant-conversation .assistant-chat-replies > .message-row.user { align-self: stretch; }
 .assistant-conversation .assistant-chat-bubble .assistant-turn-fragment { margin: 0; padding: 0; background: transparent; width: auto; max-width: 100%; }
-/* Temporary execution steps share the reply lane until the first answer text. */
-.assistant-execution-step,
-.assistant-execution-status {
-  display: inline-flex;
-  width: fit-content;
-  box-sizing: border-box;
-  align-items: center;
-  align-self: flex-start;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ds-text-secondary);
-  font: inherit;
+/* Tool failures remain distinct from model-authored reply bubbles. */
+.assistant-conversation .assistant-chat-error {
+  max-width: 85%;
+  padding: 6px 12px;
+  border-inline-start: 2px solid var(--ds-error);
+  color: var(--ds-tool-meta-ink);
   font-size: var(--text-md);
-  text-align: start;
   line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
-  padding: 3px 0;
-  cursor: pointer;
 }
-.assistant-execution-step:hover,
-.assistant-execution-step[data-running],
-.assistant-execution-thought summary,
-.assistant-execution-status:hover { color: var(--ds-text-primary); }
-.assistant-execution-step > svg,
-.assistant-execution-status > svg { flex: none; }
-:is(.assistant-execution-step, .assistant-execution-status) .tool-spinner { margin: 0; }
-.assistant-execution-done { color: var(--ds-success); }
-.assistant-execution-thought { width: fit-content; max-width: 85%; min-width: 0; }
-.assistant-execution-thought summary { list-style: none; }
-.assistant-execution-thought[open] summary > svg:last-child { transform: rotate(90deg); }
-.assistant-execution-thought p {
-  border-inline-start: 2px solid var(--ds-border-subtle);
-  padding-inline-start: 14px;
-  margin: 4px 0 6px 7px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-md);
-  line-height: var(--leading-chat);
+.assistant-execution-current,
+.assistant-execution-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ds-tool-meta-ink);
 }
-.assistant-execution-status > svg:first-child { color: var(--ds-accent); }
-.assistant-execution-time {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-sm);
-  color: var(--ds-text-secondary);
-  flex: none;
-  overflow-wrap: anywhere;
-}
-.assistant-execution-status .assistant-execution-time { max-width: 50%; }
-@media (prefers-reduced-motion: reduce) {
-  :is(.assistant-execution-step, .assistant-execution-status) .tool-spinner { animation: none; }
-}
+.assistant-execution-heading > svg,
+.assistant-execution-current > svg { flex: none; }
+.assistant-execution-current { margin-top: 12px; font-size: var(--text-md); }
+.assistant-execution-kind { font-size: var(--text-sm); }
 .assistant-execution-dialog {
   color: var(--ds-text-primary);
   background: var(--ds-bg-elevated-opaque);
@@ -101,13 +75,13 @@
 .assistant-execution-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .assistant-execution-dialog h2 { margin: 0; font-size: var(--text-lg); }
 .assistant-execution-dialog header button { background: none; border: none; color: inherit; cursor: pointer; padding: 6px; }
-.assistant-execution-dialog .assistant-execution-status { margin-top: 12px; cursor: default; opacity: 1; }
-.assistant-execution-dialog .assistant-execution-status svg:last-child { display: none; }
-.assistant-execution-dialog ol { overflow: auto; padding: 0 8px 0 24px; margin: 12px 0 0; font-size: var(--text-base); line-height: var(--leading-prose); }
-.assistant-execution-dialog li { padding: 5px 0; overflow-wrap: anywhere; }
-.assistant-execution-dialog li::marker { color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
-.assistant-execution-dialog small { margin-inline-start: 10px; color: var(--ds-text-secondary); }
-.assistant-execution-dialog p { margin: 4px 0; white-space: pre-wrap; color: var(--ds-text-secondary); font-size: var(--text-md); }
+.assistant-execution-dialog ol { overflow: auto; list-style: none; padding: 0; margin: 12px 0 0; font-size: var(--text-base); line-height: var(--leading-prose); }
+.assistant-execution-dialog li { padding: 10px 12px; margin-block: 8px; overflow-wrap: anywhere; border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-md); }
+.assistant-execution-dialog .assistant-execution-thinking { background: var(--ds-bg-secondary); }
+.assistant-execution-dialog .assistant-execution-tool { border-inline-start: 2px solid var(--ds-tool-meta-ink); }
+.assistant-execution-dialog .assistant-execution-reply { border-color: transparent; padding-block: 4px; }
+.assistant-execution-dialog small { margin-inline-start: 10px; color: var(--ds-tool-meta-ink); }
+.assistant-execution-dialog p { margin: 4px 0; white-space: pre-wrap; color: var(--ds-tool-meta-ink); font-size: var(--text-md); }
 
 .assistant-conversation .message-row.assistant > .message-col { width: 100%; max-width: 100%; }
 

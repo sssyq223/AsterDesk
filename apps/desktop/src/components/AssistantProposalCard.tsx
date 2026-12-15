@@ -34,7 +34,7 @@ export function ProposalCard({ proposal: p, projectPath, busy, onConfirm, onDisc
         </option>)}
       </select>
     </label>
-    <p>工具权限在助理菜单「角色与设置 → 工具执行权限」中设置。默认每次询问时，Bash 仍需到工作会话批准；本次确认只授权派工，不会自动开启完全访问。修改权限后请重新确认新任务，已有工作会话和任务授权不会自动变更。</p>
+    <p>工具权限在助手菜单「助手设置 → 工具执行权限」中设置。默认每次询问时，Bash 仍需到工作会话批准；本次确认只授权派工，不会自动开启完全访问。修改权限后请重新确认新任务，已有工作会话和任务授权不会自动变更。</p>
     <TaskConsent disabled={busy || !eligible} {...{ consent, setConsent, independentReview, setIndependentReview }} />
     <footer>
       <Button disabled={busy || !consent || !projectPath || !eligible} onClick={() => {
@@ -63,7 +63,7 @@ export function TaskConsent({ disabled, consent, setConsent, independentReview, 
     </label>
     <label className="assistant-consent">
       <input name="consent" type="checkbox" disabled={disabled} checked={consent} onChange={event => setConsent(event.target.checked)} />
-      {t("assistantPanel.taskConsent", { defaultValue: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助理的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。" })}
+      {t("assistantPanel.taskConsent", { defaultValue: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助手的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。" })}
     </label>
   </>;
 }

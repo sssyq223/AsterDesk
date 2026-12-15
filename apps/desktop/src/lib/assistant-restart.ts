@@ -11,7 +11,7 @@ export function createAssistantRestartAttempt() {
   return {
     get committed() { return !!receipt; },
     async run() {
-      if (inFlight) throw Error("助理重启正在处理中");
+      if (inFlight) throw Error("助手重启正在处理中");
       inFlight = true;
       try {
         if (!receipt) {
@@ -27,7 +27,7 @@ export function createAssistantRestartAttempt() {
         const store = useAppStore.getState();
         store.forgetRetiredAssistantSessions(receipt.retiredSessionIds);
         const snapshot = await api.assistantSnapshot();
-        if (snapshot.primarySessionId !== receipt.sessionId) throw Error("助理身份已变化，请关闭后刷新；不会重新清空数据");
+        if (snapshot.primarySessionId !== receipt.sessionId) throw Error("助手身份已变化，请关闭后刷新；不会重新清空数据");
         const settings = await api.getSettings();
         useAppStore.setState({ settings });
         await store.refreshSessions();

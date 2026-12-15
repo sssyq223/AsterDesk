@@ -34,7 +34,7 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
     void (async () => {
       const identity = await api.assistantOpen();
       const [detail, catalog, settings] = await Promise.all([api.getSession(identity.sessionId, { messageLimit: 1, contentLimit: 1 }), api.listProviders(), api.getSettings()]);
-      if (!detail.session) throw Error("找不到助理会话");
+      if (!detail.session) throw Error("找不到助手会话");
       if (cancelled) return;
       const session = detail.session;
       const providerId = session.providerId ?? settings.defaultProviderId;
@@ -60,7 +60,7 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
     saving.current = true; onBusyChange(true); setError("");
     try {
       const latest = await api.getSession(source.id, { messageLimit: 1, contentLimit: 1 });
-      if (!latest.session) throw Error("找不到助理会话");
+      if (!latest.session) throw Error("找不到助手会话");
       const result = await api.configureSession(source.id, {
         mode: latest.session.mode,
         ...(modelChanged && selected ? { providerId: selected.provider.id, modelId: selected.model.id, thinkingLevel: thinking } : {}),
@@ -78,7 +78,7 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
   return <form id="assistant-configuration-form" className="assistant-permission-settings assistant-configuration-form"
     aria-label="模型与权限设置" onSubmit={event => { event.preventDefault(); void apply(); }}>
     <div className="assistant-model-fields">
-      <label htmlFor="assistant-model">助理模型
+      <label htmlFor="assistant-model">助手模型
         <select id="assistant-model" value={choice} disabled={loading || busy || running || !source} onChange={event => {
           setChoice(event.target.value);
           setThinking(initialThinkingLevelForBinding(options.find(item => item.key === event.target.value)?.model));
@@ -95,8 +95,8 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
     </div>
     <AssistantPermissionSettings value={permission} consent={consent} needsConsent={needsConsent}
       disabled={loading || busy || running || !source} onChange={value => { setPermission(value); setConsent(false); }} onConsentChange={setConsent} />
-    <p className="assistant-settings-note">保存后用于助理及后续新建工作会话；不会修改已有工作会话、扩大已有任务授权或自动重试。模型不随全局默认设置变化。</p>
-    {running && <p role="status">助理正在运行，请结束当前任务后修改设置。</p>}
+    <p className="assistant-settings-note">保存后用于助手及后续新建工作会话；不会修改已有工作会话、扩大已有任务授权或自动重试。模型不随全局默认设置变化。</p>
+    {running && <p role="status">助手正在运行，请结束当前任务后修改设置。</p>}
     {error && <p role="alert">{error}</p>}
     {!source && !loading && <button type="button" className="assistant-settings-retry" disabled={busy} onClick={() => setReload(value => value + 1)}>重新读取设置</button>}
   </form>;

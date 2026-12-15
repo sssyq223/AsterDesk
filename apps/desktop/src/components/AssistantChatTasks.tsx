@@ -39,8 +39,8 @@ function ProposalDialog({ children, busy, onClose }: {
         if (!first || !last) { event.preventDefault(); return; }
         if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && (document.activeElement === last || document.activeElement === event.currentTarget)) { event.preventDefault(); first.focus(); }
-      }} className="dialog assistant-task-dialog" role="dialog" aria-modal="true" aria-label="确认助理任务" aria-busy={busy}>
-      <header className="assistant-task-dialog-header"><h2>确认助理任务</h2><Button disabled={busy} onClick={onClose}>关闭</Button></header>
+      }} className="dialog assistant-task-dialog" role="dialog" aria-modal="true" aria-label="确认助手任务" aria-busy={busy}>
+      <header className="assistant-task-dialog-header"><h2>确认助手任务</h2><Button disabled={busy} onClick={onClose}>关闭</Button></header>
       <div className="assistant-task-dialog-body">{children}</div>
     </section>
   </CentralDialog>;

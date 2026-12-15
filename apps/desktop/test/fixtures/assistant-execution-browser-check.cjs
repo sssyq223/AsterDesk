@@ -30,14 +30,18 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwri
     const done = {...tool,toolStatus:'success',toolDurationMs:2300};
     const read = row('r','tool','PRIVATE_RESULT',{toolName:'MemoryRead',toolStatus:'running',createdAt:new Date(started+10000).toISOString()});
     const text = row('b','assistant','All done',{status:'streaming'});
+    const turnStarts=new Map([["run",started]]);
     const stages = {
-      waiting: [], thinking: [thinking], more: [{...thinking,thinking:'Visible summary continued'}],
+      waiting: [], frame: [{...thinking,thinking:undefined}], thinking: [thinking], more: [{...thinking,thinking:'Visible summary continued'}],
       native: [thinking,{...thinking,id:'a2',thinking:' continued',createdAt:new Date(started+5000).toISOString()}],
       tool: [thought,tool], parallel: [thought,tool,read], next: [thought,done,read],
       brief: [{...done,toolDurationMs:125}],
+      waitingTool: [thought,done], resumingTool: [thought,tool],
+      denied: [thought,{...tool,toolStatus:'denied',error:{message:'Cross-project read access is disabled'}}],
       guided: [thought,done,text,row('g','user','Please continue',{steering:true}),read],
       failed: [thought,{...tool,toolStatus:'error',status:'error'}],
       long: [{...thought,thinking:'LongSummary'.repeat(12)},{...tool,toolName:'X'.repeat(128)}],
+      longReply: [{...thought,thinking:'LongSummary'.repeat(12)},{...done,toolName:'X'.repeat(128)},text],
       search: [{...thinking,hostedSearch:{status:'searching',rounds:[{id:'s',status:'searching',sources:[]}]}}],
       blank: [thought,done,{...text,content:'  '}], first: [thought,done,{...text,content:'A'}],
       streaming: [thought,done,text], finalizing: [thought,done,{...text,status:'complete'}],
@@ -46,12 +50,13 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwri
       newRequest: [thought,done,{...text,status:'complete'},row('u2','user','Next question')],
       stopped: [thought,{...tool,status:'aborted'}],
     };
-    window.renderStage = (stage, sessionId = 'desk', showThinking = true, askPending = false) => {
+    window.renderStage = (stage, sessionId = 'desk', showThinking = true, askPending = false, turnOverride) => {
       const messages = [row('prior','user','Earlier'),row('old','assistant','Old answer'),row('u','user','Hello'),...stages[stage]];
       const isRunning = !['complete','stopped','failed'].includes(stage);
-      const turnId = stage === 'newRequest' ? 'next' : 'run';
+      const turnId = turnOverride ?? (stage === 'newRequest' ? 'next' : 'run');
+      if(!turnStarts.has(turnId))turnStarts.set(turnId,Date.now());
       useAppStore.setState({activeSessionId:sessionId, messages, settings:{showThinking},
-        agentStatuses:{[sessionId]:isRunning?{currentTurnId:turnId,turnStartedAt:started}:{}},
+        agentStatuses:{[sessionId]:isRunning?{currentTurnId:turnId,turnStartedAt:turnStarts.get(turnId)}:{}},
         latestTurnResults:isRunning?{}:{[sessionId]:{turnId,status:stage === 'stopped'?'aborted':stage === 'failed'?'failed':'completed',finishedAt:Date.now()}}});
       root.render(<ChatTranscript messages={messages} sessionId={sessionId} isRunning={isRunning} askPending={askPending} />);
     };
@@ -71,147 +76,110 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwri
     await page.addStyleTag({content:app.outputFiles.find(f=>f.path.endsWith('.css')).text});
     await page.addScriptTag({content:app.outputFiles.find(f=>f.path.endsWith('.js')).text});
     const stage = (...args) => page.evaluate(args => window.renderStage(...args), args);
-    const progress = page.locator('.assistant-waiting-row');
-    const status = progress.locator('.assistant-execution-status');
     const transcript = page.getByRole('log');
-    const reply = transcript.locator('.assistant-chat-bubble').last();
     const dialog = page.getByRole('dialog');
-    await progress.getByText('等待模型响应').waitFor();
-    assert.match(await status.innerText(),/\d+秒/);
-    assert.equal(await status.locator('.tool-spinner').count(),1);
-    await page.clock.fastForward(32000);
-    await progress.getByText(/无新进展/).waitFor();
-    await status.click();
-    await dialog.getByText(/无新进展/).waitFor();
-    await stage('thinking');
-    await dialog.getByText('Visible summary').waitFor();
-    await dialog.getByText('正在思考').first().waitFor();
-    await page.keyboard.press('Escape');
-    await progress.getByText('Visible summary',{exact:true}).waitFor();
-    const disclosure = progress.locator('summary');
-    await disclosure.click();
-    await stage('more');
-    await progress.getByText('Visible summary continued').waitFor({state:'attached'});
-    assert.equal(await progress.getByText('Visible summary continued').isVisible(), false);
-    await disclosure.click();
-    await progress.getByText('Visible summary continued').waitFor();
-    await stage('thinking');
-    await page.clock.fastForward(5000);
-    const thinkingTime = await progress.locator('summary .assistant-execution-time').innerText();
-    await stage('native');
-    await progress.getByText('Visible summary\ncontinued',{exact:true}).waitFor();
-    assert.equal(await progress.locator('summary .assistant-execution-time').innerText(), thinkingTime,
-      'a native thinking delta must preserve the start of the thinking run');
-    await stage('tool');
-    await progress.getByText(/正在调用工具 MemorySearch/).waitFor();
-    assert.match(await progress.innerText(),/已思考[\s\S]*Visible summary/);
-    assert.doesNotMatch(await progress.innerText(),/PRIVATE_|无新进展/);
-    await stage('parallel');
-    await progress.getByText(/正在调用工具 MemoryRead/).waitFor();
-    assert.equal(await progress.getByText(/正在调用工具/).count(),2);
-    const timers = await progress.locator('button .assistant-execution-time').allTextContents();
-    assert.equal(parseInt(timers[0])-parseInt(timers[1]),10);
-    await stage('next');
-    await progress.getByText(/已调用工具 MemorySearch/).waitFor();
-    assert.equal(await progress.locator('.tool-spinner').count(),1);
-    assert.match(await progress.innerText(),/MemorySearch[\s\S]*2秒[\s\S]*正在调用工具 MemoryRead/);
-    await page.clock.fastForward(32000);
-    await progress.getByText(/无新进展/).waitFor();
-    await stage('tool','desk',false);
-    await progress.getByText(/正在调用工具 MemorySearch/).waitFor();
-    assert.doesNotMatch(await transcript.textContent(),/Visible summary|PRIVATE_/);
-    await progress.getByText(/正在调用工具 MemorySearch/).click();
-    await dialog.waitFor();
-    assert.match(await dialog.innerText(), /Visible summary/,
-      'explicit execution review shows recorded thinking even when inline thinking is disabled');
-    assert.doesNotMatch(await dialog.innerText(), /已隐藏思考内容|PRIVATE_/);
-    await stage('tool','desk',true);
-    await dialog.getByText('Visible summary',{exact:true}).waitFor();
-    await stage('tool','desk',false);
-    await dialog.getByText('Visible summary',{exact:true}).waitFor();
-    assert.doesNotMatch(await transcript.textContent(),/Visible summary|PRIVATE_/);
-    await page.keyboard.press('Escape');
-    await stage('tool');
-    await progress.getByText('Visible summary',{exact:true}).waitFor();
-    await progress.getByText(/正在调用工具 MemorySearch/).click();
-    await dialog.getByText(/正在调用工具 MemorySearch/).waitFor();
-    assert.doesNotMatch(await dialog.innerText(), /PRIVATE_|无新进展/);
-    await stage('blank');
-    await progress.getByText('等待模型响应').waitFor();
-    await stage('first');
-    await dialog.getByText('正在生成回复').waitFor();
-    assert.equal(await reply.innerText(),'A');
-    assert.equal(await progress.count(),0,'the live row must leave the transcript with the first reply text');
-    await stage('streaming');
-    await page.waitForFunction(el=>el.innerText==='All done',await reply.elementHandle());
-    assert.doesNotMatch(await transcript.innerText(), /正在生成回复|Visible summary|MemorySearch|PRIVATE_/);
-    await stage('finalizing');
-    await dialog.getByText('已回复').waitFor();
-    assert.equal(await progress.count(),0,'the live row must stay gone while the runtime settles');
-    await stage('complete');
-    await dialog.getByText('已回复').waitFor();
-    assert.match(await dialog.innerText(), /MemorySearch.*已完成.*2秒/);
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({state:'hidden'});
-    assert.equal(await progress.count(), 0);
-    assert.doesNotMatch(await page.locator('body').innerText(), /Visible summary|MemorySearch|PRIVATE_/);
     const review = async text => {
-      await page.getByText(text,{exact:true}).click({button:'right'});
+      const target=transcript.getByText(text,{exact:true});
+      await target.scrollIntoViewIfNeeded();
+      await page.clock.runFor(300);
+      await target.click({button:'right'});
+      const menu=page.getByRole('menu');await menu.waitFor();
+      assert.ok((await menu.boundingBox()).width<=180,'assistant context menu stays compact');
+      for(const item of await menu.getByRole('menuitem').all()) assert.equal(await item.locator('svg').count(),1);
       await page.getByRole('menuitem',{name:'查看执行过程'}).click();
       await dialog.waitFor();
     };
-    await review('Old answer');
-    assert.doesNotMatch(await dialog.innerText(), /MemorySearch/);
-    await dialog.getByRole('button',{name:'关闭'}).click();
+    await stage('waiting');
+    const receipt=transcript.locator('.assistant-read-receipt');
+    const pending=transcript.locator('.assistant-chat-pending');
+    await receipt.getByText('已读',{exact:true}).waitFor();
+    assert.equal(await pending.count(),0,'before the first model event only the read receipt appears');
+    await page.clock.fastForward(3000);
+    await receipt.getByText('3秒',{exact:true}).waitFor();
+    const user=transcript.locator('.message-row.user').filter({has:page.getByText('Hello',{exact:true})});
+    assert.equal(await user.locator('.assistant-read-receipt').count(),1,'receipt belongs to the current user message');
+    const userRight=await user.locator('.message-bubble').evaluate(el=>el.getBoundingClientRect().right);
+    assert.ok(Math.abs((await receipt.boundingBox()).x+(await receipt.boundingBox()).width-userRight)<1);
+    await stage('frame');await pending.waitFor();
+    assert.equal(await receipt.count(),0,'an empty first model frame is still a model event');
+    await stage('thinking');await pending.waitFor();
+    assert.equal(await receipt.count(),0);
+    assert.equal(await pending.locator('.working-indicator-mark > span').count(),3);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await pending.locator('.working-indicator-mark > span').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    assert.notEqual(await pending.locator('.working-indicator-mark > span').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+    const initial=await pending.boundingBox();
+    await stage('tool');await pending.waitFor();
+    assert.equal((await pending.boundingBox()).y,initial.y,'tools must not move the waiting bubble');
+    await stage('waiting');await pending.waitFor();
+    assert.equal(await receipt.count(),0,'a reconnect cannot restore the read receipt after the first event');
+    await stage('first');await transcript.getByText('A',{exact:true}).waitFor();
+    assert.equal(await pending.count(),0);
+    assert.equal(await receipt.count(),0);
+    const answerBox=await transcript.locator('.assistant-chat-bubble').last().boundingBox();
+    assert.equal(answerBox.y,initial.y,'first text replaces the waiting bubble in place');
+    await stage('stopped');assert.equal(await receipt.count(),0);
+    await stage('waiting','desk',true,false,'repeat');await receipt.waitFor();
+    await receipt.getByText('0秒',{exact:true}).waitFor();
+    assert.equal(await pending.count(),0,'a deliberate new turn with the same prompt starts with a receipt');
+    await stage('thinking','desk',true,false,'repeat');await pending.waitFor();
+    assert.equal(await receipt.count(),0);
+    await stage('stopped','desk',true,false,'repeat');await pending.waitFor({state:'detached'});
+    assert.equal(await receipt.count(),0);
+    for(const name of ['stopped','failed','waiting','thinking','more','native','tool','parallel','next','blank','first','streaming','finalizing','complete','guided','late','newRequest','search']) {
+      await stage(name);
+      await page.clock.runFor(50);
+      assert.equal(await transcript.locator('.assistant-waiting-row').count(),0,'no inline process at '+name);
+      if(['stopped','failed','first','streaming','complete'].includes(name)) {assert.equal(await pending.count(),0,'no pending bubble at '+name);assert.equal(await receipt.count(),0);}
+      if(name==='newRequest') {await receipt.waitFor();assert.equal(await transcript.locator('.message-row.user').filter({hasText:'Next question'}).locator('.assistant-read-receipt').count(),1);}
+      assert.doesNotMatch(await transcript.innerText(),/Visible summary|MemorySearch|MemoryRead|PRIVATE_|等待模型响应|正在思考|正在调用工具/);
+    }
+    await stage('first');
+    await review('A');
+    await dialog.locator('.assistant-execution-thinking').getByText('Visible summary',{exact:true}).waitFor();
+    const tool = dialog.locator('.assistant-execution-tool');
+    await tool.getByText('MemorySearch',{exact:true}).waitFor();
+    await tool.getByText('工具',{exact:true}).waitFor();
+    await tool.getByText('已完成',{exact:true}).waitFor();
+    await tool.getByText('2秒',{exact:true}).waitFor();
+    assert.doesNotMatch(await dialog.innerText(),/PRIVATE_/);
+    await stage('late');
+    await tool.getByText('MemoryRead',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await stage('complete','desk',false);
     await review('All done');
-    assert.match(await dialog.innerText(), /MemorySearch/);
-    assert.match(await dialog.innerText(), /Visible summary/);
-    assert.doesNotMatch(await dialog.innerText(), /已隐藏思考内容|PRIVATE_/);
-    assert.doesNotMatch(await transcript.textContent(), /Visible summary|PRIVATE_/);
-    await stage('complete','ordinary');
-    await dialog.waitFor({state:'hidden'});
-    await stage('mixed');
-    await reply.getByText('Direct').waitFor();
-    assert.equal(await progress.count(),0);
-    await stage('guided');
-    await transcript.getByText('Please continue').waitFor();
-    assert.equal(await progress.count(),0,'steering must not reveal the process after text');
-    await stage('late');
-    await review('Direct');
-    await dialog.getByText(/MemoryRead/).first().waitFor();
-    assert.equal(await progress.count(),0,'later activity must not put a card below the answer');
+    await dialog.locator('.assistant-execution-thinking').getByText('Visible summary',{exact:true}).waitFor();
+    await dialog.locator('.assistant-execution-reply').getByText('已回复',{exact:true}).waitFor();
+    assert.doesNotMatch(await transcript.innerText(),/Visible summary|MemorySearch|PRIVATE_/);
+    for(const theme of ['light','dark']) {
+      await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+      const inks=await dialog.locator('p,small').evaluateAll(elements=>elements.map(el=>{
+        const probe=document.createElement('span');probe.style.color='var(--ds-tool-meta-ink)';el.append(probe);
+        const expected=getComputedStyle(probe).color;probe.remove();return {actual:getComputedStyle(el).color,expected};
+      }));
+      for(const ink of inks) assert.equal(ink.actual,ink.expected);
+    }
     await page.keyboard.press('Escape');
-    await stage('newRequest');
-    await status.getByText('等待模型响应').waitFor();
-    assert.doesNotMatch(await progress.innerText(),/Visible summary|MemorySearch/);
-    await stage('tool','desk',true,true);
-    await status.getByText('等待你回答').waitFor();
-    await page.clock.fastForward(32000);
-    assert.doesNotMatch(await progress.innerText(),/无新进展/);
-    await stage('stopped');
-    await progress.waitFor({state:'detached'});
-    await stage('brief');
-    await progress.getByText('125毫秒').waitFor();
-    await stage('failed');
-    await progress.waitFor({state:'detached'});
-    assert.doesNotMatch(await transcript.textContent(),/PRIVATE_|Visible summary/);
-    await stage('search');
-    await progress.getByText('正在联网搜索').waitFor();
-    assert.equal(await status.count(),0);
+    await review('Old answer');
+    assert.doesNotMatch(await dialog.innerText(),/Visible summary|MemorySearch/);
+    await dialog.getByRole('button',{name:'关闭'}).click();
+    await stage('complete');await page.clock.runFor(100);await review('All done');
+    await stage('complete','ordinary');await dialog.waitFor({state:'hidden'});
+    await stage('denied');
+    const failure=transcript.getByText(/跨项目只读访问未开启/);await failure.waitFor();
+    assert.equal(await failure.evaluate(el=>el.closest('.assistant-chat-bubble')!==null),false);
     await stage('long');
-    await progress.getByText('X'.repeat(128),{exact:false}).waitFor();
-    await page.emulateMedia({reducedMotion:'reduce'});
-    assert.equal(await progress.locator('.tool-spinner').evaluate(el=>getComputedStyle(el).animationName),'none');
-    for (const width of [320,450,560]) {
+    // Review an earlier reply while a newer request runs: no unrelated steps leak.
+    await review('Old answer');assert.doesNotMatch(await dialog.innerText(),/LongSummary/);
+    await page.keyboard.press('Escape');
+    await stage('longReply');await review('All done');
+    for(const width of [320,450,560]) {
       await page.setViewportSize({width,height:680});
-      await page.evaluate(dark=>document.documentElement.dataset.theme=dark?'dark':'light',width===320);
-      const overflow = await progress.evaluate(row=>[row,...row.querySelectorAll('details,p,button,summary')]
-        .filter(el=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth+1)
-        .map(el=>el.tagName));
-      assert.deepEqual(overflow,[], 'long activity must fit at '+width+'px');
+      const overflow=await dialog.evaluate(el=>el.scrollWidth>el.clientWidth+1||el.getBoundingClientRect().right>innerWidth+1);
+      assert.equal(overflow,false,'review fits '+width+'px');
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS assistant transcript live steps, first reply, quiet clock, history, privacy, narrow layout and reduced motion');
+    console.log('PASS bubble-only assistant, typed execution review, live history, privacy, neutral themes and narrow layout');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

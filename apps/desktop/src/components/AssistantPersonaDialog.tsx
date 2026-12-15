@@ -40,7 +40,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
     finally { saving.current = false; setBusy(false); }
   };
   return <CentralDialog onClose={close}>
-    <section ref={dialog} className="dialog assistant-persona-dialog" role="dialog" aria-modal="true" aria-label="助理设置" tabIndex={-1}
+    <section ref={dialog} className="dialog assistant-persona-dialog" role="dialog" aria-modal="true" aria-label="助手设置" tabIndex={-1}
       onClick={event => event.stopPropagation()} onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
         if (event.key === "Tab") {
@@ -51,8 +51,8 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
           else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
         }
       }}>
-      <h2>助理设置</h2>
-      <div className="assistant-settings-tabs" role="tablist" aria-label="助理设置分类">
+      <h2>助手设置</h2>
+      <div className="assistant-settings-tabs" role="tablist" aria-label="助手设置分类">
         {([['role', '角色'], ['model', '模型与权限']] as const).map(([id, label]) =>
           <button key={id} type="button" role="tab" id={`assistant-tab-${id}`} aria-selected={tab === id}
             aria-controls={`assistant-panel-${id}`} tabIndex={tab === id ? 0 : -1} disabled={busy}
@@ -65,8 +65,8 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="assistant-settings-body">
       <section role="tabpanel" id="assistant-panel-role" aria-labelledby="assistant-tab-role" hidden={tab !== 'role'}>
-      <p>设定助理的称呼、语气和办事习惯。角色随本机保存，不随模型切换改变。</p>
-      <label htmlFor="assistant-name">助理名称</label>
+      <p>设定助手的称呼、语气和办事习惯。角色随本机保存，不随模型切换改变。</p>
+      <label htmlFor="assistant-name">助手名称</label>
       <input id="assistant-name" className="assistant-name-input" maxLength={40} value={name} placeholder="个人助手" disabled={loading || busy || !loaded}
         aria-describedby="assistant-name-help" onChange={event => setName(event.target.value)} />
       <p id="assistant-name-help">用于提醒与进展汇报通知；留空显示“个人助手”。不会自动改写角色描述。</p>

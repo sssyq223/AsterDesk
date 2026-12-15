@@ -30,3 +30,13 @@ export function unreadAssistantReports(
     item.assistantReport && !item.readAt && assistantSessionIds.has(item.sessionId),
   );
 }
+
+
+/** Durable unread conversation replies and reports for the canonical assistant. */
+export function unreadAssistantMessages(
+  notifications: AppNotification[],
+  assistantSessionIds: ReadonlySet<string>,
+): AppNotification[] {
+  return notifications.filter(item => !item.readAt && assistantSessionIds.has(item.sessionId) &&
+    (item.assistantReply === true || Boolean(item.assistantReport)));
+}

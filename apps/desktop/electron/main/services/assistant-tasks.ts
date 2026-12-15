@@ -134,7 +134,7 @@ export class AssistantTasks {
       this.ready = false; await this.load();
       const ledger = this.ledger;
       if (ledger.tasks.some(task => task.state !== "completed" && task.state !== "cancelled")) {
-        throw Error("请先在任务与汇报中完成或取消所有未结束任务（包括暂停、待确认及撤销中的任务），再重启助理");
+        throw Error("请先在任务与汇报中完成或取消所有未结束任务（包括暂停、待确认及撤销中的任务），再重启助手");
       }
       return action(copy(ledger), async () => {
         const next: TaskLedger = { version: 1, tasks: [] };

@@ -14,6 +14,8 @@
  */
 import type { TFunction } from "i18next";
 import {
+  IconActivity,
+  IconUndo2,
   IconArrowDown,
   IconArrowUp,
   IconBranch,
@@ -230,11 +232,13 @@ export function conversationMenuItems({
       ...(viewExecution ? [{
         id: "view-execution",
         label: t("chat.viewExecution"),
+        icon: <IconActivity size={14} />,
         onSelect: viewExecution,
       }] : []),
       {
         id: "withdraw-assistant-round",
         label: t("chat.withdrawAssistantRound", { defaultValue: "撤回最近一轮" }),
+        icon: <IconUndo2 size={14} />,
         disabled: withdrawRound.disabled,
         onSelect: withdrawRound.onSelect,
       },

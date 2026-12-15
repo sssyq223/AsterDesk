@@ -18,7 +18,7 @@ deduplication, inbox IPC, retention and session/turn click destination. An
 assistant is identified exclusively by the Host-owned monotonic identity registry
 from `assistant_identity.rs`, not by mutable session configuration or naming.
 
-For a completed assistant turn, admit a notification only when a persisted
+For a completed assistant work-report turn, classify a report only when a persisted
 callback targets that assistant and is bound to that exact completed turn. Its
 `reply_to_message_id` must resolve to a task with completion notification enabled,
 matching plugin, reversed source/target IDs, distinct source and target, and a
@@ -28,15 +28,23 @@ substitution: a reply consumed before worker settlement cannot establish final
 success at that assistant turn's terminal boundary. Always retaining the existing
 completion receipt avoids both lost notifications and text-based inference.
 Ordinary sessions retain their existing message-substitution behavior.
-Ordinary assistant acknowledgments produce no inbox row. Assistant error turns
-retain the existing failure notification behavior; ordinary sessions and memory
+Ordinary user-directed assistant turns with visible reply text produce a durable
+sidebar unread record with optional `assistantReply: true`, provided the turn has
+a user message and no collaboration receipt. Empty/tool-only acknowledgments stay
+silent. This metadata does not claim work completion and does not create native
+banners or taskbar attention. The normal inbox continues to hide plain successful
+completions. `assistantReply` is derived on list reads from the immutable assistant
+identity registry when no report snapshot exists; it introduces no table/schema
+change or private message content. Existing read/clear/retention semantics apply.
+Assistant error turns retain the existing failure notification behavior; ordinary sessions and memory
 notifications are unchanged. `createNotification=false` and aborted-turn behavior
 remain unchanged.
 
-Both the terminal insertion response and inbox reads expose only optional IDs:
+The terminal insertion response and inbox reads expose additive metadata:
 
 ```ts
 assistantReport?: { taskMessageId: string; callbackMessageId: string };
+assistantReply?: boolean;
 ```
 
 `kind` stays `task.completed`. Neither callback content nor the original task or

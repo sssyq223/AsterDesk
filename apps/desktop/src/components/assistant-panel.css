@@ -155,17 +155,6 @@
 /* Sidebar entry is shared with the contact-chat surface. */
 .sidebar-assistant-entry { position: relative; display: flex; align-items: center; }
 .sidebar-assistant-entry > .sidebar-primary-action { flex: 1; min-width: 0; padding-right: 28px; }
-/* Use the same trailing 12px slot and 4px inset as ordinary session rows. */
-.sidebar-assistant-entry .assistant-entry-status { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; display: inline-flex; align-items: center; overflow: visible; pointer-events: none; }
-.assistant-entry-status > .thread-item-status { position: static; transform: none; }
-/* The wrapper owns the trailing guide for both dots and pending capsules.
-   A transformed static wrapper would anchor the capsule beside the label. */
-.sidebar-assistant-entry .assistant-entry-status:has(.thread-item-confirmation) { width: auto; height: auto; }
-.sidebar-assistant-entry:has(.thread-item-confirmation) > .sidebar-primary-action { padding-right: 68px; }
-.assistant-entry-status > .thread-item-confirmation { position: static; transform: none; max-width: none; }
-.sidebar-assistant-entry:hover .assistant-entry-status,
-.sidebar-assistant-entry:focus-within .assistant-entry-status,
-.sidebar-assistant-entry:has(.assistant-menu-trigger[aria-expanded="true"]) .assistant-entry-status { opacity: 0; }
 .sidebar-assistant-tasks { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ds-text-muted); cursor: pointer; }
 .sidebar-assistant-tasks:hover, .sidebar-assistant-tasks[aria-expanded=true] { background: var(--ds-bg-secondary); color: var(--ds-text-primary); }
 .sidebar-assistant-error { padding: 4px 10px; font-size: 12px; color: var(--ds-error); overflow-wrap: anywhere; }

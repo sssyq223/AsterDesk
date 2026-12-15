@@ -16316,10 +16316,10 @@ model accuracy.
 - Live acceptance remains pending until the packaged build is tested with varied natural progress questions. Partial keyword hits are candidates, not proof of topical relevance or completed acceptance; read the underlying evidence. This revision intentionally does not guarantee semantic recall or eliminate all extra agent calls.
 
 
-### Assistant sidebar status alignment
+### Assistant sidebar entry without a status circle
 
-- The assistant entry uses the same trailing 12px status slot and 4px inset as ordinary session rows. A hidden overflow menu must not reserve inline width or move the status left. Hover, keyboard focus and an expanded menu replace the status at the same edge without overlap.
-- Browser fixture: apps/desktop/test/fixtures/assistant-status-alignment-browser-check.cjs loads production desktop and shared sidebar CSS. Verify running/completed/failed/permission center alignment at 240/320/420px sidebar widths and 100/125 percent zoom, plus hover/focus/expanded-menu visibility. This is isolated layout coverage, not packaged Electron/live-provider acceptance.
+- The assistant entry has no trailing running/completed/failed/permission status decoration. Preserve the independent unread-report count, navigation and ellipsis menu. Ordinary session status indicators retain their existing behavior.
+- Run apps/desktop/test/fixtures/assistant-status-alignment-browser-check.cjs with production sidebar CSS at 240/320/420px and 100/125 percent zoom. Verify absence of the assistant status mark, ordinary status presence, and ellipsis visibility on hover/focus/expanded menu. This is isolated layout coverage, not packaged Electron/live-provider acceptance.
 
 
 ### Memory manager native overlay and in-flight mutation guard
@@ -16575,14 +16575,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: runtime.test.ts, assistant-prompt.test.ts, session-message-context.test.ts and assistant-work-links.test.mjs. Live packaged comparison is pending until the user manually restarts into the repaired build; do not count old installed code or mock-provider tests as live acceptance.
 
 
-### Personal assistant live progress and execution history
+### Personal assistant reply-only transcript and execution history
 
-- Run the isolated Edge fixture in `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs`. Wait for the first model event, advance the clock by 32 seconds and confirm a quiet duration without a failure claim. Verify that a pending user answer suppresses the warning.
-- Stream thinking, collapse it, append text and reopen it. Emit separate native thinking messages and verify the merged duration retains the first message's start. Show parallel tool names, individual running and completed states and available durations. Disable thinking and verify its text leaves only the inline view. Explicitly open the live timeline and confirm recorded thinking remains visible, including while toggling the setting with the dialog open. Keep tool arguments and raw results private.
-- Open the live timeline. An empty or whitespace-only assistant frame keeps the inline process. At the first visible character, remove the entire process with no trailing generation row. Check continued streaming, delayed runtime completion, thinking and text in one frame, later tools, stop and the next request. The open timeline keeps updating until completion.
-- Right-click older and newer bubbles and check their distinct timelines. With inline thinking hidden, confirm the completed turn's timeline still shows its recorded thinking, while tool arguments and results stay private. Switch sessions with the dialog open. Verify Escape and the close control.
-- Check retry, approval, guidance during parallel tools, tool denial, interruption and hosted search with `assistant-execution.test.mjs`. Preserve ordinary session behavior, conversation copy, withdrawal and worker links. Confirm with a packaged test profile before live acceptance.
-
+- Verify the assistant context menu stays at most 180px wide for its standard Chinese actions, every action has one icon, and execution review/withdrawal/copy still work. Other menus keep existing dimensions. Run assistant-menu and context-menu tests plus the sidebar geometry fixture: no assistant status circle, ordinary session statuses and the assistant ellipsis/unread badge remain. Check 助手设置/助手记忆 and the remaining Simplified Chinese UI vocabulary.
+- Run `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs` with isolated Edge. Stream waits, thinking deltas, parallel tools, whitespace, first text, continued text, settlement and a new request. Before the first model event, a Read receipt and elapsed seconds appear beneath only the owning user message, without a waiting bubble. At the first model event the receipt disappears and a three-dot waiting bubble appears. It stays at the same position during thinking/tools and becomes the streamed reply at the first visible character. Reconnects cannot revive the receipt; an explicit new turn, even with the same prompt, gets a fresh one. Stop/failure removes pending dots. No inline process or wait-label row appears; existing actionable cards/errors remain.
+- Right-click the streaming reply and verify that the modal distinguishes thinking, tools and reply outcomes by icon, heading and structure, in original order. Tool names, statuses and recorded durations are visible; arguments and raw results are absent. Later tool events update the open selected timeline.
+- Disable Show thinking and reopen completed history: recorded thinking remains visible only in the explicit modal. Review an older reply and ensure no newer turn's activity leaks. Escape, close and session switch dismiss the dialog. A tool-permission failure is a status notice, not a model reply.
+- Check neutral detail ink in light/dark themes and layouts at 320, 450 and 560px. Run execution/turn/visible-part/error/coordination tests for preserved privacy, error recovery and worker links. Validate a packaged isolated profile before live acceptance.
 
 ### Assistant bubble spacing remains uniform across turns
 
@@ -17994,3 +17993,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+
+### Personal assistant unread conversation messages
+
+- Complete an ordinary user-directed assistant turn with visible text. Host emits task.completed with assistantReply:true and no assistantReport. Empty/tool-only, aborted, notification-disabled and uncorrelated collaboration turns retain their silence. Repeated completion deduplicates; unread metadata and read state survive reopen. Existing report correlation remains unchanged.
+- In the isolated assistant-report-notification browser fixture, switch to Settings and deliver an ordinary reply, replay it and verify one sidebar numeral. Its fill/ink follows user-message colors, including a live custom-color change. A failed open retains the numeral; a successful open clears it. Existing report counts, loading races and notifications-center filtering continue to pass.
+- Native task-copy and taskbar tests require sidebar-only assistant replies to produce no native banners or taskbar attention. Run Host notification and full host-core checks, shared build, renderer typecheck, i18n tests, notification/visible-read tests and the browser fixture. No live provider or user profile is required.

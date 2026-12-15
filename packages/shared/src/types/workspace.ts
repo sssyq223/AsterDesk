@@ -14,6 +14,8 @@ export type AppNotification = {
   memoryTitle?: string;
   /** Host-correlated assistant work report; no worker content is exposed. */
   assistantReport?: { taskMessageId: string; callbackMessageId: string };
+  /** Ordinary assistant reply: durable sidebar attention, no native banner. */
+  assistantReply?: boolean;
   createdAt: string;
   readAt?: string | null;
 };
