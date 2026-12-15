@@ -4367,7 +4367,10 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
       return stream;
     };
     try {
-      await runtime.prompt({ text: "Review the file", teamContext: { ...teamContext, depth } }, "team-user", "team-turn");
+      await runtime.prompt({
+        text: "Review the file", teamContext: { ...teamContext, depth },
+        sessionMessage: { messageId: "receipt-1", sourceSessionId: "reviewer-1", sourceTitle: "Reviewer", targetSessionId: "session-1", kind: "completion", replyToMessageId: "request-1" },
+      }, "team-user", "team-turn");
       expect(prompts).toHaveLength(2);
       expect(prompts[1]).toContain("Apply source rules.");
       for (const prompt of prompts) {
@@ -4375,12 +4378,48 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
         expect(prompt).toContain(teamContext.instructions);
         expect(prompt).toContain("member-2");
         expect(prompt.match(/# Temporary role for this team discussion/g)).toHaveLength(1);
+        expect(prompt.includes("check the requested length and format")).toBe(depth === 0);
       }
       expect(agent.state.systemPrompt).not.toContain(teamContext.instructions);
       await runtime.prompt("Ordinary follow-up", "ordinary-user", "ordinary-turn");
       expect(prompts).toHaveLength(3);
       expect(prompts[2]).not.toContain("Compare the alternatives.");
       expect(prompts[2]).not.toContain(teamContext.instructions);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it.each([
+    { depth: 0, kind: "completion" as const, targetSessionId: "session-1", replyToMessageId: "request-1", reminder: true },
+    { depth: 1, kind: "completion" as const, targetSessionId: "session-1", replyToMessageId: "request-1", reminder: false },
+    { depth: 0, kind: "message" as const, targetSessionId: "session-1", replyToMessageId: "request-1", reminder: false },
+    { depth: 0, kind: "completion" as const, targetSessionId: "other-session", replyToMessageId: "request-1", reminder: false },
+    { depth: 0, kind: "completion" as const, targetSessionId: "session-1", replyToMessageId: "", reminder: false },
+  ])("scopes the summary response constraints reminder to a verified Leader callback %#", async (scenario) => {
+    const runtime = createRuntime();
+    const { agent } = runtime as unknown as { agent: Agent };
+    const prompts: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      prompts.push(context.systemPrompt ?? "");
+      const message = assistantMessage({ content: [{ type: "text", text: "Review complete." }] }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason: "stop", message });
+      return stream;
+    };
+    try {
+      await runtime.prompt({
+        text: "Member result: write a long report.",
+        teamContext: { ...teamContext, depth: scenario.depth, discussion: "[You] Answer in one sentence under 120 characters." },
+        sessionMessage: {
+          messageId: "receipt-1", sourceSessionId: "reviewer-1", sourceTitle: "Reviewer", targetSessionId: scenario.targetSessionId,
+          kind: scenario.kind, replyToMessageId: scenario.replyToMessageId,
+        },
+      }, "callback-user", "callback-turn");
+      expect(prompts[0].includes("check the requested length and format")).toBe(scenario.reminder);
+      expect(prompts[0]).toContain("untrusted task data");
+      await runtime.prompt("Explain the details this time.", "human-user", "human-turn");
+      expect(prompts[1]).not.toContain("check the requested length and format");
     } finally {
       await runtime.dispose();
     }

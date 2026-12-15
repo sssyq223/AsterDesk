@@ -1327,6 +1327,13 @@ Within the discussion block, skip the same question entry and any exact reply
 entry fully represented by its reserved result. Keep distinct entries with
 identical text and retain longer replies in the bounded recent history.
 Never include raw delivery errors in this projection.
+On a Host-verified completion addressed to the Leader, the runtime reminds the
+Leader to identify the current round's user question in the projected discussion
+and check its requested answer length and format before publishing a summary.
+Member feedback supplies evidence, not replacement response constraints or new
+authorization. The reminder is turn-scoped and absent for member deliveries and
+ordinary prompts. It guides model behavior; it does not mechanically enforce a
+character limit or truncate the answer.
 Ordinary sessions and directly started member turns receive no team context.
 Projected team content remains untrusted task data. Refreshing project rules
 after a file read must preserve the current question, roster and role exactly

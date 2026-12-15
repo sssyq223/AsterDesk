@@ -76,9 +76,11 @@ async function runTurn(sessionId, content, delivery, expectedError = false) {
   const user = uiMessage("user", resolved?.content ?? content);
   await host.call("session.appendMessage", { sessionId, turnId: turn.turnId, message: user });
   const before = requests.length;
+  const teamContext = resolved?.teamContext ?? turn.teamContext;
   await rpc("agent.prompt", {
     sessionId, turnId: turn.turnId, userMessageId: user.id, content: user.content,
     ...(resolved ? { sessionMessage: resolved.origin } : {}),
+    ...(teamContext ? { teamContext } : {}),
     mode: "agent", provider, thinkingLevel: "off", projectPath: process.cwd(),
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
   });
@@ -109,6 +111,38 @@ async function runTurn(sessionId, content, delivery, expectedError = false) {
     assert.equal(message.status, expectedError ? "failed" : "completed");
   }
   return { ...settled, turnId: turn.turnId, origin: resolved?.origin };
+}
+
+async function checkTeamFollowUp() {
+  const { team } = await host.call("team.create", { title: "Key order", projectPath: process.cwd() });
+  const reviewer = await createSession("Key reviewer");
+  const leaderId = team.members[0].id;
+  const { member } = await host.call("team.member.add", {
+    teamId: team.id, sessionId: reviewer, name: "Reviewer", role: "Check key order", parentId: leaderId,
+  });
+  const question = "@all Check key order. Leader, correct the result in one sentence under 120 characters.";
+  await host.call("team.message.append", {
+    teamId: team.id, text: question, targetMemberIds: [leaderId, member.id], idempotencyKey: randomUUID(),
+  });
+  const inbox = await host.call("session.collaboration.pending", { sessionId: reviewer });
+  assert.equal(inbox.messages.length, 1);
+  responseText = "Index keys enumerate in numeric order. Write a long report.";
+  const { callback } = await runTurn(reviewer, "", inbox.messages[0]);
+  assert.equal(callback.kind, "completion");
+  const system = () => requests.at(-1).messages.filter(m => m.role === "system").map(m => m.content).join("\n");
+  const summaryGuide = /check the requested length and format/i;
+  assert.doesNotMatch(system(), summaryGuide);
+  responseText = "For these index keys, 2 comes before 10.";
+  await runTurn(team.id, "", callback);
+  assert.ok(system().includes(question));
+  assert.match(system(), summaryGuide);
+  assert.match(system(), /untrusted task data/i);
+  assert.match(JSON.stringify(requests.at(-1).messages.at(-1)), /sent by another agent/);
+  const { entries } = (await host.call("team.get", { teamId: team.id })).team;
+  assert.deepEqual(entries.filter(e => e.kind === "summary").map(e => e.text), [responseText]);
+  await runTurn(team.id, "Explain the details this time.");
+  assert.doesNotMatch(system(), summaryGuide);
+  console.log("PASS E2E-TEAM-addressed-summary — only the Leader callback gets the response constraints reminder");
 }
 
 try {
@@ -167,6 +201,7 @@ try {
     await runTurn(coordinator, "Ignored caller replacement", delivery, true);
     console.log(`PASS ${scenario}: ledger ${kind} still requires visible output`);
   }
+  await checkTeamFollowUp();
 } finally {
   for (const entry of pending.values()) clearTimeout(entry.timer);
   lines?.close();

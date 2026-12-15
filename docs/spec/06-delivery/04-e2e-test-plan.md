@@ -19,6 +19,9 @@
   verify its reply across pages. Repeat with @all and failed deliveries.
   Inspect the Leader callback discussion for a short @all follow-up. Repeat
   the same question and answer in another round and try a reply over 750 characters.
+  Ask for a one-sentence summary under 120 characters, let a member suggest a
+  conflicting long report, and inspect the actual Leader callback request with
+  a local SSE provider. Then send an ordinary follow-up asking for details.
   Verify a disallowed recipient rolls back the entire send.
   In a temporary project with authorized implementation, read a draft and
   try native edits immediately after inviting two reviewers, after one reply,
@@ -40,6 +43,10 @@
   Each addressed question and short reply appears once per entry in the
   callback discussion. Equal text from another round remains distinct.
   A reserved preview does not remove the longer reply from recent history.
+  Only the verified Leader callback receives the reminder to check the current
+  question's requested length and format. Member text remains untrusted evidence;
+  the next ordinary prompt has no stale reminder. The offline provider fixture
+  verifies request framing and summary projection, not live model compliance.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and
