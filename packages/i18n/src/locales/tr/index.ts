@@ -396,6 +396,7 @@ export const tr = {
     moveQueuedPromptUp: "Yukarı taşı",
     moveQueuedPromptDown: "Aşağı taşı",
     dragQueuedPrompt: "Sıralamak için sürükle · Alt+↑/↓",
+    sessionSavePending: "Önceki iletiler hâlâ kaydediliyor. Taslağın korundu. Biraz sonra tekrar gönder.",
     queueFull: "Kuyruk dolu (en fazla {{limit}} ileti). Taslağın korundu. Bir iletinin gönderilmesini bekle veya kuyruktan bir ileti kaldır.",
     editQueuedPrompt: "Düzenle",
     editQueuedPromptBusy: "Bu sıradaki iletiyi düzenlemeden önce giriş alanını temizle",

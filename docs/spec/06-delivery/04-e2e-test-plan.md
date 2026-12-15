@@ -2493,6 +2493,25 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M2
 - **Status**: Draft
 
+#### E2E-261 — Continue while the previous turn is still being saved
+
+- **Preconditions**: Use an isolated profile and hold the previous turn's
+  tool result and structured assistant error in the persistence outbox.
+- **Steps**: Send Continue, release the writes, stream a reply and refresh
+  history. Repeat with a stalled append, a transient rejection, a second
+  session, explicit continuation and regeneration. Retry after recovery.
+- **Expected**: The earlier work and error remain above Continue. The reply
+  appears below it once. A paused drain or five-second timeout leaves the
+  draft available with a retry notice and no extra error card, new turn or
+  history cut. Recovery alone never sends the refused input. A session with
+  no pending writes remains usable.
+- **Specs linked**: `03-runtime/10-session-state-machine.md`, `03-runtime/01-ipc-protocol.md`
+- **Acceptance**: C, F
+- **Milestone**: M6+
+- **Status**: Automated IPC, filesystem and renderer state coverage in
+  `apps/desktop/test/prompt-outbox-order.test.mjs` and `apps/desktop/test/queue-immediate.test.mjs`.
+  Packaged Desktop fault injection remains manual.
+
 #### E2E-SESSION-outbox-atomic-empty-snapshot
 
 - **Preconditions**: A test-owned data directory with one durable queued append;
@@ -9842,6 +9861,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 
 | Acceptance | Scenarios |
 |---|---|
+| C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |

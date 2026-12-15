@@ -199,7 +199,12 @@ transcript-file line first, index transaction second.
 
 - user message: on accept, including attachment kind/name/MIME/size and a
   content-addressed image ref when applicable; transient base64 is never a
-  persistence field
+  persistence field. Under the session operation lock, Desktop waits for
+  previously queued messages from this session before starting a prompt or
+  continuation, or truncating a branch for regeneration. A paused drain or
+  five-second wait limit refuses admission. Pending writes keep their original
+  order and can finish in the background. Finishing a write never dispatches
+  a refused prompt. A session with no pending rows skips this wait.
 - turn run row: on start + terminal `session.endTurn` update
 - notification row: same transaction as an unseen completed/error terminal
   update; never for a visible-current result or abort

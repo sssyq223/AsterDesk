@@ -396,6 +396,7 @@ export const ko = {
     moveQueuedPromptUp: "위로",
     moveQueuedPromptDown: "아래로",
     dragQueuedPrompt: "드래그하여 순서 변경 · Alt+↑/↓",
+    sessionSavePending: "이전 메시지를 저장하고 있습니다. 초안은 유지됩니다. 잠시 후 다시 보내세요.",
     queueFull: "대기열이 가득 찼습니다(최대 {{limit}}개). 초안은 유지됩니다. 전송을 기다리거나 대기 중인 메시지를 삭제하세요.",
     editQueuedPrompt: "편집",
     editQueuedPromptBusy: "대기 중인 메시지를 편집하려면 먼저 입력란을 비우세요",

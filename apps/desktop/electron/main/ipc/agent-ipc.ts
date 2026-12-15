@@ -1,5 +1,5 @@
 import { createContextStatusReader } from "../runtime/context-status";
-import { assertPromptAdmission } from "../runtime/prompt-admission";
+import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
 import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
 import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
@@ -357,6 +357,7 @@ export function registerAgentIpc({
           errorCode: ErrorCodes.AGENT_BUSY,
         });
       }
+      await awaitPreviousTurnWrites(persistenceOutbox, req.sessionId, getHost);
       const session = (await host.call<{ session?: any }>("session.get", {
         id: req.sessionId, summaryOnly: true,
       })).session;
@@ -411,6 +412,21 @@ export function registerAgentIpc({
     if (!host) throw new Error("host unavailable");
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
     try {
+    const truncateFromMessageId =
+      typeof req.truncateFromMessageId === "string"
+        ? req.truncateFromMessageId.trim()
+        : "";
+    const truncateBefore =
+      typeof req.truncateBefore === "number" &&
+      Number.isFinite(req.truncateBefore) &&
+      req.truncateBefore >= 0
+        ? Math.floor(req.truncateBefore)
+        : undefined;
+    const replacingHistory = Boolean(truncateFromMessageId) || truncateBefore !== undefined;
+    assertPromptAdmission(activeTurns.get(req.sessionId), replacingHistory);
+    if (!replacingHistory) {
+      await awaitPreviousTurnWrites(persistenceOutbox, req.sessionId, getHost);
+    }
     const sessionMessage = await resolveSessionMessageInput(host, req);
     // Install the renderer's prompt-time snapshot before any asynchronous
     // setup. This closes the gap where a fast completion could beat the
@@ -434,18 +450,7 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.NOT_FOUND,
       });
     }
-    const truncateFromMessageId =
-      typeof req.truncateFromMessageId === "string"
-        ? req.truncateFromMessageId.trim()
-        : "";
-    const truncateBefore =
-      typeof req.truncateBefore === "number" &&
-      Number.isFinite(req.truncateBefore) &&
-      req.truncateBefore >= 0
-        ? Math.floor(req.truncateBefore)
-        : undefined;
-    assertPromptAdmission(activeTurns.get(req.sessionId), Boolean(truncateFromMessageId) || truncateBefore !== undefined);
-    if (truncateFromMessageId || truncateBefore !== undefined) {
+    if (replacingHistory) {
       cancelSessionTools(req.sessionId, "Session turn was replaced");
       // Host-owned cut: the kept prefix never crosses the JSON-RPC pipe
       // (issue #211). Abort any leftover running turn first so beginTurn
@@ -468,7 +473,7 @@ export function registerAgentIpc({
       }
 
       try {
-        await persistenceOutbox.flush(() => host);
+        await awaitPreviousTurnWrites(persistenceOutbox, req.sessionId, getHost);
         const truncated = await host.call<{
           revision?: {
             rootUserId?: string;

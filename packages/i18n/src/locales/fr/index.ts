@@ -387,6 +387,7 @@ export const fr = {
     "moveQueuedPromptUp": "Monter",
     "moveQueuedPromptDown": "Descendre",
     dragQueuedPrompt: "Glisser pour réordonner · Alt+↑/↓",
+    sessionSavePending: "Enregistrement des messages précédents en cours. Votre brouillon est conservé. Réessayez dans un instant.",
     queueFull: "File pleine ({{limit}} messages maximum). Votre brouillon est conservé. Attendez un envoi ou supprimez un message en attente.",
     "editQueuedPrompt": "Modifier",
     "editQueuedPromptBusy": "Videz le champ avant de modifier ce message en attente",

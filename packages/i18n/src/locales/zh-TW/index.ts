@@ -535,6 +535,7 @@ export const zhTW = {
     moveQueuedPromptUp: "上移",
     moveQueuedPromptDown: "下移",
     dragQueuedPrompt: "拖曳調整順序 · Alt+↑/↓",
+    sessionSavePending: "先前的訊息仍在儲存。草稿已保留，請稍後重新傳送。",
     queueFull: "佇列已滿（最多 {{limit}} 則）。草稿已保留，請等待訊息傳送或移除部分待傳送訊息。",
     editQueuedPrompt: "編輯",
     editQueuedPromptBusy: "請先清空輸入框，再編輯這則待傳送訊息",

@@ -535,6 +535,7 @@ export const en = {
     moveQueuedPromptUp: "Move up",
     moveQueuedPromptDown: "Move down",
     dragQueuedPrompt: "Drag to reorder · Alt+↑/↓",
+    sessionSavePending: "Still saving earlier messages. Your draft is safe. Try sending again shortly.",
     queueFull: "Queue full (maximum {{limit}} messages). Your draft is kept. Wait for a message to send or remove a queued message.",
     editQueuedPrompt: "Edit",
     editQueuedPromptBusy: "Clear the input before editing this queued message",

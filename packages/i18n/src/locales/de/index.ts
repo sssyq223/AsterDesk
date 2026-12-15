@@ -387,6 +387,7 @@ export const de = {
     "moveQueuedPromptUp": "Nach oben",
     "moveQueuedPromptDown": "Nach unten",
     dragQueuedPrompt: "Zum Sortieren ziehen · Alt+↑/↓",
+    sessionSavePending: "Frühere Nachrichten werden noch gespeichert. Dein Entwurf bleibt erhalten. Versuche es gleich noch einmal.",
     queueFull: "Warteschlange voll (maximal {{limit}} Nachrichten). Dein Entwurf bleibt erhalten. Warte auf den Versand oder entferne eine Nachricht.",
     "editQueuedPrompt": "Bearbeiten",
     "editQueuedPromptBusy": "Leere das Eingabefeld, bevor du diese wartende Nachricht bearbeitest",

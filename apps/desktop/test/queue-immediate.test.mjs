@@ -232,6 +232,37 @@ test("idle Ctrl+Enter uses normal prompt with attachments, no steering", async (
   assert.deepEqual(prompts[0].attachments, draft.fileReferences);
 });
 
+test("pending transcript saves restore the draft without adding an error to the failed turn", async () => {
+  const { get, slice, draft, toasts } = fixture();
+  const previous = { id: "failure", role: "assistant", status: "error", content: "" };
+  const result = { status: "failed", turnId: "old", finishedAt: 10 };
+  Object.assign(get(), { runningSessions: {}, queuedPrompts: {}, messages: [previous],
+    latestTurnResults: { s1: result }, sessionOutcomes: { s1: "failed" } });
+  api.prompt = async () => {
+    throw Object.assign(new Error("pending"), { code: "APP_DEGRADED", details: { sessionPersistencePending: true } });
+  };
+  assert.equal(await slice.sendPrompt("Continue", draft), false);
+  assert.deepEqual(get().messages, [previous]);
+  assert.deepEqual(get().latestTurnResults.s1, result);
+  assert.equal(get().sessionOutcomes.s1, "failed");
+  assert.equal(get().runningSessions.s1, false);
+  assert.deepEqual(toasts, [zhCN.chat.sessionSavePending]);
+});
+
+test("a delayed save refusal cannot clear a newer turn while viewing another session", async () => {
+  const { get, slice, draft } = fixture();
+  Object.assign(get(), { runningSessions: {}, queuedPrompts: {} });
+  api.prompt = async () => {
+    get().agentStatuses.s1 = { currentTurnId: "new", isRunning: true };
+    get().activeSessionId = "other";
+    get().isRunning = true;
+    throw Object.assign(new Error("pending"), { code: "APP_DEGRADED", details: { sessionPersistencePending: true } });
+  };
+  assert.equal(await slice.sendPrompt("Continue", draft), false);
+  assert.equal(get().runningSessions.s1, true);
+  assert.equal(get().isRunning, true);
+});
+
 test("provider retry exhaustion keeps one submitted row and does not restore the old draft", async () => {
   const { get, slice, draft, transcriptOps } = fixture();
   get().runningSessions = {}; get().queuedPrompts = {};

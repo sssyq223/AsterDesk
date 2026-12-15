@@ -530,6 +530,7 @@ export const zhCN = {
     moveQueuedPromptUp: "上移",
     moveQueuedPromptDown: "下移",
     dragQueuedPrompt: "拖拽调整顺序 · Alt+↑/↓",
+    sessionSavePending: "之前的消息仍在保存。草稿已保留，请稍后重新发送。",
     queueFull: "队列已满（最多 {{limit}} 条）。草稿已保留，请等待消息发送或移除部分待发送消息。",
     editQueuedPrompt: "编辑",
     editQueuedPromptBusy: "请先清空输入框，再编辑这条待发送消息",

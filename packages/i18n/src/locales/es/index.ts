@@ -387,6 +387,7 @@ export const es = {
     "moveQueuedPromptUp": "Subir",
     "moveQueuedPromptDown": "Bajar",
     dragQueuedPrompt: "Arrastra para reordenar · Alt+↑/↓",
+    sessionSavePending: "Aún se están guardando los mensajes anteriores. Se conserva tu borrador. Vuelve a enviarlo en un momento.",
     queueFull: "Cola llena (máximo {{limit}} mensajes). Se conserva tu borrador. Espera a que se envíe un mensaje o elimina uno de la cola.",
     "editQueuedPrompt": "Editar",
     "editQueuedPromptBusy": "Vacía el campo antes de editar este mensaje en cola",
