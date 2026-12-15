@@ -12,6 +12,13 @@ first bubble clears the header. While running, show approval and input cards
 in turn and verify the untimed header matches the visible card, returning to
 the busy state when it clears.
 
+Focus the mobile prompt at 390 x 844. Simulate a visual viewport shrinking
+to 512 px and panning down 58 px without shrinking the layout. Check the
+composer bottom at 512 px and 570 px respectively, including queue growth
+and streaming. Restore the viewport, repeat while reading older messages,
+and check that zoom and full layout resize do not add keyboard space twice.
+On a phone, repeat with the system keyboard in a regular and assistant chat.
+
 Run the mobile collaboration and event recovery tests for deferred usage,
 stale selections, recent previews, reconnects, approval and input cards.
 Run the RACP transport and host-port tests with a viewer, then the host-core

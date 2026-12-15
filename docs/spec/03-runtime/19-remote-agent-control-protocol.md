@@ -440,6 +440,12 @@ subsequent input/attachments. If a lost response temporarily restores a failed
 submission as a draft, a queue event or recovery snapshot confirming that key
 removes only that unchanged restored draft, preserving later user edits.
 
+At normal zoom the fixed mobile composer follows the bottom of the visual
+viewport, including focus-induced panning. Reserve the covered area below
+the transcript only when the layout viewport has not already resized. Keep
+the newest message above the composer when following the tail and preserve
+manual reading position when the keyboard opens or closes.
+
 ### 5.5 Approval and input request
 
 Approval decisions are a superset of the local vocabulary, never a

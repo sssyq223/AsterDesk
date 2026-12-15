@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the mobile input bar and the latest reply above the on-screen
+  keyboard, including when the browser pans the page on focus.
+
 - Mobile opens messages before loading context usage, previews recent chats
   on the same connection and shows whole-turn totals across history pages.
   Personal assistants use simple conversation bubbles with approval and

@@ -69,6 +69,29 @@ let socket,closeBrowser;try{
   assert.equal(await evaluate("$('#headerStateText').textContent"),'处理中');
  }
  await evaluate("currentSessionMeta={}");
+ // Android and iOS can resize only the visual viewport and pan it on focus.
+ // Keep the layout viewport at 844px, including during the scroll-only event.
+ const keyboard=async(height,offsetTop=0,event='resize',scale=1)=>{
+  await evaluate(`Object.defineProperties(visualViewport,{
+   height:{configurable:true,value:${height}},offsetTop:{configurable:true,value:${offsetTop}},
+   scale:{configurable:true,value:${scale}}});visualViewport.dispatchEvent(new Event('${event}'))`);
+  await settle();
+  const box=await evaluate("({bottom:$('#composer').getBoundingClientRect().bottom,...state()})");
+  const expected=scale===1?height+offsetTop:844;
+  assert.ok(Math.abs(box.bottom-expected)<=1,JSON.stringify({height,offsetTop,scale,box}));
+  return box;
+ };
+ await evaluate("fill();grow();$('#prompt').focus({preventScroll:true})");await settle();
+ assert.ok((await keyboard(512)).gap>=15);
+ assert.ok((await keyboard(512,58,'scroll')).gap>=15);
+ await evaluate("queue(3);grow()");await settle();
+ assert.ok((await evaluate('state()')).gap>=15);
+ assert.ok((await keyboard(844)).gap>=15);
+ await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));window.scrollBy(0,-300)");await settle();
+ const readingTop=(await evaluate('state()')).top;
+ for(const view of [[512],[844],[422,0,'resize',2]])assert.ok(Math.abs((await keyboard(...view)).top-readingTop)<=1);
+ await evaluate("$('#prompt').blur();delete visualViewport.height;delete visualViewport.offsetTop;delete visualViewport.scale;visualViewport.dispatchEvent(new Event('resize'))");
+ await settle();
  const results=[];
  for(const width of [390,620])for(const theme of ['light','dark'])for(const safe of [0,34])for(const font of ['normal','large','xl']){
   console.log(JSON.stringify({width,theme,safe,font}));

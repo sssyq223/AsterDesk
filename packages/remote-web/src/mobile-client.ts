@@ -312,7 +312,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #openSessions svg{width:20px;height:20px}
 
 /* ---------- 输入条：单行胶囊（＋ / 输入 / 圆形发送） ---------- */
-.composer{padding:6px var(--mobile-gutter,12px) calc(8px + env(safe-area-inset-bottom));border-top:0;
+.composer{bottom:var(--composer-occlusion,0px);
+  padding:6px var(--mobile-gutter,12px) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-occlusion,0px)));border-top:0;
   background:linear-gradient(to top,var(--page) 74%,transparent)}
 .composer-shell{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid var(--line);
   border-radius:999px;background:var(--surface);box-shadow:0 6px 20px #11111114;overflow:visible}
@@ -329,8 +330,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
 /* Keep one prose line between the transcript and the first composer/queue row.
-   The measured composer height already includes its padding and safe area. */
-.with-composer{padding-bottom:calc(var(--composer-height,72px) + var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px)}
+   Reserve the covered part of the layout viewport below the fixed composer. */
+.with-composer{padding-bottom:calc(var(--composer-height,72px) + var(--composer-occlusion,0px) + var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px)}
 .conversation .timeline{padding-bottom:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
@@ -609,7 +610,30 @@ function loadDraft(sessionId){try{return localStorage.getItem(draftKey(sessionId
 function saveDraft(sessionId,value){if(!sessionId)return;if(loadDraft(sessionId)!==(value||''))draftVersions.set(sessionId,(draftVersions.get(sessionId)||0)+1);try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
 function saveCurrentDraft(){saveDraft(currentSession||NEW_CONVERSATION_DRAFT,$('#prompt').value)}
 function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='0px';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
-function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;const root=scrollRoot(),top=root.scrollTop,height=Math.ceil(composer.getBoundingClientRect().height),previous=document.documentElement.style.getPropertyValue('--composer-height');if(previous===height+'px'){scrollIfPinned(followTranscriptBottom);return;}const pinned=followTranscriptBottom&&!manualTranscriptScroll;document.documentElement.style.setProperty('--composer-height',height+'px');if(pinned)scrollIfPinned(true);else window.scrollTo(0,top)})}
+function syncComposerInset(){
+ if(composerInsetPending)return;
+ composerInsetPending=true;
+ requestAnimationFrame(()=>{
+  composerInsetPending=false;
+  const composer=$('#composer');
+  if(!composer||composer.hidden)return;
+  const root=scrollRoot(),top=root.scrollTop,style=document.documentElement.style;
+  const viewport=window.visualViewport;
+  // A docked keyboard may shrink only the visual viewport and pan it on
+  // focus. A resized layout already accounts for the keyboard. Ignore zoom.
+  const covered=viewport&&viewport.scale===1&&viewport.height>0
+    ?Math.max(0,Math.round(root.clientHeight-viewport.height-Math.max(0,viewport.offsetTop))):0;
+  if(style.getPropertyValue('--composer-occlusion')!==covered+'px')
+    style.setProperty('--composer-occlusion',covered+'px');
+  const height=Math.ceil(composer.getBoundingClientRect().height);
+  if(style.getPropertyValue('--composer-height')!==height+'px')
+    style.setProperty('--composer-height',height+'px');
+  if(manualTranscriptScroll){
+   if(root.scrollTop!==top)window.scrollTo(0,top);
+  }else scrollIfPinned(followTranscriptBottom);
+ });
+}
+let composerInsetPending=false;
 function statusLabel(value){return value==='running'?'运行中':value==='waiting_approval'?'等待审批':value==='waiting_input'?'等待输入':value==='queued'?'排队中':value==='error'?'出错':value==='idle'?'就绪':value||'就绪'}
 function safeJson(value){if(value===undefined||value===null)return '';if(typeof value==='string')return value;try{return JSON.stringify(value,null,2)}catch{return String(value)}}
 function messageText(value){if(typeof value==='string')return value;if(Array.isArray(value))return value.map(messageText).filter(Boolean).join('\\n');if(!value||typeof value!=='object')return '';if(typeof value.text==='string')return value.text;if(typeof value.content==='string')return value.content;if(value.content!==undefined)return messageText(value.content);if(value.message!==undefined)return messageText(value.message);return ''}
@@ -1841,7 +1865,9 @@ document.addEventListener('click',event=>{if(openSwipeRow&&!event.target.closest
 $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,126)+'px';saveDraft(currentSession,event.target.value);renderSubmitControl();syncComposerInset()});
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset).observe($('#composer'));new ResizeObserver(()=>scrollIfPinned(followTranscriptBottom)).observe($('#chat'))}
-window.addEventListener('resize',syncComposerInset);if(window.visualViewport)window.visualViewport.addEventListener('resize',syncComposerInset);
+window.addEventListener('resize',syncComposerInset);
+window.visualViewport?.addEventListener('resize',syncComposerInset);
+window.visualViewport?.addEventListener('scroll',syncComposerInset);
 async function restoreDesktopConnection(){
  const queryToken=TRANSPORT_MODE==='lan'?new URLSearchParams(location.search).get('pair')?.trim():'';
  if(queryToken)$('#token').value=queryToken;
