@@ -883,6 +883,7 @@ const planRuntime = createPlanRuntime({
   resolveAgentRuntimeLaunch,
   isQuitting: () => state.quitting,
   onTurnSettled: assistantController.settle,
+  flushPendingMessages: () => persistenceOutbox.flush(() => state.host),
 });
 const {
   finishTurn,

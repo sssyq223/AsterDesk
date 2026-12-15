@@ -299,6 +299,12 @@ export function Sidebar({
     () => unreadAssistantMessages(notifications, assistantSessionIds).length,
     [notifications, assistantSessionIds],
   );
+  const hasUnknownAssistantUnread = useMemo(
+    () => notifications.some(
+      (item) => !item.readAt && (item.assistantReply === true || Boolean(item.assistantReport)) && !assistantSessionIds.has(item.sessionId),
+    ),
+    [notifications, assistantSessionIds],
+  );
   useEffect(() => {
     let disposed = false;
     let revision = 0;
@@ -314,7 +320,7 @@ export function Sidebar({
     void refresh();
     const off = api.onAssistantTasksChanged(() => { void refresh(); });
     return () => { disposed = true; off(); };
-  }, []);
+  }, [hasUnknownAssistantUnread]);
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
