@@ -194,6 +194,7 @@ predate approval and completion.
 | --- | --- | --- | ---: | ---: | ---: |
 | b092c269c | 3/3 | 23/23 | 439.004 | 468,763 | 13 |
 | 51ecd1939 | 3/3 | 11/11 | 936.847 | 2,249,658 | 35 |
+| 153b89f1d | 3/3 | 13/13 | 833.945 | 486,414 | 10 |
 
 On b092c269c the member replied at 17:35:31.892 UTC on December 14. The
 first successful source write completed 46.560 seconds later. The Leader
@@ -218,3 +219,18 @@ three times. Replaying the saved result through the model projection reduced
 this one text block from 20,023 to 8,991 characters. The timeouts and original
 record were unchanged. This paired measurement isolates redundant text only.
 It does not predict a whole-run token or latency reduction.
+
+On 153b89f1d the reviewer replied at 02:09:06.687 UTC on December 15. The
+first successful write added tests 329.017 seconds later. The source edit
+completed at 02:14:39.622 UTC. The public test, README and manifest retained
+their original hashes. Replaying the saved wait through the built runtime
+reduced the text from 17,823 to 8,381 characters and the number of complete
+review copies from three to one. The original tool result remained intact.
+
+A read-only @all follow-up asked whether ordinary object keys named 10 and 2
+would enumerate in lexical order. The reviewer and Leader both correctly
+reported 2 before 10. The Leader published one summary but exceeded the
+one-sentence, 120-character limit (301 characters including formatting).
+The two turns used 76,934 tokens, made no tool calls and left all five file
+hashes unchanged. This run preceded the Host callback discussion fix. It
+does not establish a cause for the length violation.

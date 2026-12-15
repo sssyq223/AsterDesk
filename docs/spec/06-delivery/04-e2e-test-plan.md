@@ -17,6 +17,8 @@
   nested Task and return to the member and roster. Address one member, then
   two members and the Leader. Retry with the same key. Open a delivery and
   verify its reply across pages. Repeat with @all and failed deliveries.
+  Inspect the Leader callback discussion for a short @all follow-up. Repeat
+  the same question and answer in another round and try a reply over 750 characters.
   Verify a disallowed recipient rolls back the entire send.
   In a temporary project with authorized implementation, read a draft and
   try native edits immediately after inviting two reviewers, after one reply,
@@ -35,6 +37,9 @@
   A direct question produces one entry and one delivery per target. Only
   requests including the Leader need a synthesis. Two unanswered questions
   keep separate callbacks. Failures remain visible and do not loop.
+  Each addressed question and short reply appears once per entry in the
+  callback discussion. Equal text from another round remains distinct.
+  A reserved preview does not remove the longer reply from recent history.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and

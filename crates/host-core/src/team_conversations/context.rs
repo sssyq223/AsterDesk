@@ -171,47 +171,68 @@ fn build_context(
     }))
 }
 
+#[derive(Default)]
+struct ReservedRound {
+    entries: Vec<(String, String)>,
+    covered_ids: Vec<String>,
+}
+
 // Keep the triggering question and every recipient visible even if later
 // questions have filled the recent history. Never expose delivery errors.
-fn round_entries(db: &Database, team: &str, question: &str) -> Result<Vec<(String, String)>> {
+fn round_entries(db: &Database, team: &str, question: &str) -> Result<ReservedRound> {
+    use super::receipts::{DISPATCH_ENTRY_JOIN, DISPATCH_REPLY_JOIN};
+    const PREVIEW_CHARS: usize = 750;
     let mut query = db.conn().prepare_cached(&format!(
-        "SELECT e.text, target.name, m.status, m.result FROM {}
+        "SELECT e.text, target.name, m.status, m.result,
+                CASE WHEN reply.text=m.result THEN reply.id END
+         FROM {DISPATCH_ENTRY_JOIN}
          JOIN session_collaboration_messages m ON m.id=d.message_id
          JOIN team_members target ON target.team_session_id=d.team_session_id AND target.session_id=m.target_session_id
+         {DISPATCH_REPLY_JOIN}
          WHERE d.team_session_id=?1 AND e.id=?2 AND d.source_turn_id='user:'||e.id
-         ORDER BY d.created_at, d.rowid LIMIT ?3", super::receipts::DISPATCH_ENTRY_JOIN))?;
+         ORDER BY d.created_at, d.rowid LIMIT ?3"))?;
     let mut rows = query.query(params![team, question, super::MAX_ACTIVE_DISPATCHES])?;
-    let mut entries = Vec::new();
+    let mut round = ReservedRound::default();
     while let Some(row) = rows.next()? {
-        if entries.is_empty() {
-            entries.push(("Question".to_string(), row.get(0)?));
+        if round.entries.is_empty() {
+            round.entries.push(("Question".to_string(), row.get(0)?));
+            round.covered_ids.push(question.to_owned());
         }
         let mut status: String = row.get(2)?;
         if let Some(answer) = row.get::<_, Option<String>>(3)? {
             status.push_str(" — ");
-            status.extend(answer.chars().take(750));
+            let mut chars = answer.chars();
+            status.extend(chars.by_ref().take(PREVIEW_CHARS));
+            // A preview cannot replace a longer answer in recent history.
+            if chars.next().is_none() {
+                round.covered_ids.extend(row.get::<_, Option<String>>(4)?);
+            }
         }
-        entries.push((row.get(1)?, status));
+        round.entries.push((row.get(1)?, status));
     }
-    entries.reverse();
-    Ok(entries)
+    round.entries.reverse();
+    Ok(round)
 }
 
 fn recent_discussion(db: &Database, team_id: &str, question: Option<&str>) -> Result<String> {
-    let mut entries = match question {
+    let ReservedRound {
+        mut entries,
+        covered_ids,
+    } = match question {
         Some(id) => round_entries(db, team_id, id)?,
-        None => Vec::new(),
+        None => ReservedRound::default(),
     };
     let mut statement = db.conn().prepare(
-        "SELECT speaker_name, text FROM team_entries
+        "SELECT id, speaker_name, text FROM team_entries
          WHERE team_session_id=?1 ORDER BY seq DESC LIMIT ?2",
     )?;
-    let available = MAX_CONTEXT_DISCUSSION_ENTRIES - entries.len() as i64;
-    let recent = statement.query_map(params![team_id, available], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    for row in recent {
-        entries.push(row?);
+    let mut recent = statement.query(params![team_id, MAX_CONTEXT_DISCUSSION_ENTRIES])?;
+    while entries.len() < MAX_CONTEXT_DISCUSSION_ENTRIES as usize {
+        let Some(row) = recent.next()? else { break };
+        if !covered_ids.is_empty() && covered_ids.contains(&row.get::<_, String>(0)?) {
+            continue;
+        }
+        entries.push((row.get(1)?, row.get(2)?));
     }
     let mut newest_first = Vec::new();
     let mut remaining = MAX_CONTEXT_DISCUSSION_CHARS;

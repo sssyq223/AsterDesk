@@ -313,6 +313,43 @@ fn next_delivery(db: &Database, target: &str) -> Message {
 }
 
 #[test]
+fn addressed_context_keeps_distinct_entries_and_unabridged_replies() {
+    let (_dir, db, team, turn) = setup();
+    finish(&db, &turn);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let session =
+        sessions::create_session(&db, Some("Reviewer".into()), None, None, None, None).unwrap();
+    let reviewer = add_member(&db, &team, &session.id, "Reviewer", None, None).unwrap();
+    let ids = [leader, reviewer.id];
+    let long = format!("{}end of review", "界".repeat(750));
+    for (key, answer) in [
+        ("earlier", "Same answer"),
+        ("current", "Same answer"),
+        ("long", &long),
+    ] {
+        address(&db, &team, "Check dates", key, &ids).unwrap();
+        let turn = claim(&db, &next_delivery(&db, &session.id));
+        let reply = serde_json::from_value(json!({
+            "id": Uuid::new_v4().to_string(), "role": "assistant",
+            "content": answer, "createdAt": crate::db::ms_to_ts(crate::db::now_ms())
+        }))
+        .unwrap();
+        sessions::append_message(&db, &session.id, &reply, Some(&turn)).unwrap();
+        finish(&db, &turn);
+    }
+    for _ in 0..3 {
+        let callback = next_delivery(&db, &team);
+        let discussion = &callback.team_context.as_ref().unwrap().discussion;
+        assert_eq!(discussion.matches("Same answer").count(), 2);
+        assert_eq!(discussion.matches("Check dates").count(), 3);
+        assert!(discussion.contains(&long));
+        let turn = claim(&db, &callback);
+        publish_summary(&db, &team, &team, &turn, "Verified", None).unwrap();
+        finish(&db, &turn);
+    }
+}
+
+#[test]
 fn addressed_completion_has_leader_context_and_one_summary_per_question() {
     let (_dir, db, team, turn) = setup();
     finish(&db, &turn);

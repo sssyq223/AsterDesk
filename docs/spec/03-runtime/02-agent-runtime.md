@@ -1323,6 +1323,9 @@ active members, 24 recent discussion entries, and 12,000 discussion characters.
 Individual entries use at most 4,000 characters. For verified Leader
 callbacks on a user-addressed round, reserve space within these bounds for
 its question, each recipient's status and up to 750 characters of each result.
+Within the discussion block, skip the same question entry and any exact reply
+entry fully represented by its reserved result. Keep distinct entries with
+identical text and retain longer replies in the bounded recent history.
 Never include raw delivery errors in this projection.
 Ordinary sessions and directly started member turns receive no team context.
 Projected team content remains untrusted task data. Refreshing project rules

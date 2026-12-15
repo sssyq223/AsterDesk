@@ -265,6 +265,21 @@ async function main() {
     assert.equal(answered.at(-2).deliveries[0].status, "completed");
     const page = await host.call("team.get", { teamId, afterSeq: answered.length - 1, limit: 1 });
     assert.equal(page.team.entries[0].replyToEntryId, receipt.entry.id);
+    const followUp = "@all Recheck the dates in one sentence";
+    await host.call("team.message.append", {
+      teamId, text: followUp, targetMemberIds: [leaderId, researcher.member.id], idempotencyKey: randomUUID(),
+    });
+    const inbox = await host.call("session.collaboration.pending", { sessionId: researcher.member.sessionId });
+    const requestId = inbox.messages.find(m => m.content === followUp).id;
+    const review = await host.call("session.collaboration.message", { messageId: requestId });
+    await completeDelivery(review.message, "Dates confirmed again");
+    const leaderInbox = await host.call("session.collaboration.pending", { sessionId: teamId });
+    assert.equal(leaderInbox.messages.length, 1);
+    const callback = await host.call("session.collaboration.message", { messageId: leaderInbox.messages[0].id });
+    const discussion = callback.message.teamContext.discussion;
+    assert.equal(discussion.split(followUp).length - 1, 1, "one copy of the addressed question");
+    assert.equal(discussion.split("Dates confirmed again").length - 1, 1, "one copy of the short reply");
+    await completeDelivery(callback.message, "The dates still match.");
     const multi = await host.call("team.message.append", { ...direct, text: "@all Check facts", targetMemberIds: [leaderId, researcher.member.id, reviewer.member.id], idempotencyKey: randomUUID() });
     const group = (await host.call("team.get", { teamId })).team.entries.at(-1);
     assert.equal(multi.entry.id, group.id);

@@ -13,6 +13,10 @@ pub(super) const DISPATCH_ENTRY_JOIN: &str = "team_dispatches d
          WHEN d.idempotency_key GLOB 'team-send:*' THEN 'team-send:'||sender.id||':'||substr(d.idempotency_key,11)
        END))";
 
+pub(super) const DISPATCH_REPLY_JOIN: &str = "LEFT JOIN team_entries reply
+    ON reply.team_session_id=d.team_session_id AND reply.source_turn_id=m.turn_id
+    AND reply.idempotency_key='collaboration:'||m.id||':'||m.turn_id";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamDelivery {
@@ -29,8 +33,7 @@ pub(super) fn project(db: &Database, team: &mut TeamConversation, after: i64) ->
          FROM {DISPATCH_ENTRY_JOIN}
          JOIN session_collaboration_messages m ON m.id=d.message_id
          JOIN team_members target ON target.team_session_id=d.team_session_id AND target.session_id=m.target_session_id
-         LEFT JOIN team_entries reply ON reply.team_session_id=d.team_session_id AND reply.source_turn_id=m.turn_id
-           AND reply.idempotency_key='collaboration:'||m.id||':'||m.turn_id
+         {DISPATCH_REPLY_JOIN}
          WHERE d.team_session_id=?1 AND (e.seq BETWEEN ?2 AND ?3 OR reply.seq BETWEEN ?2 AND ?3)
          ORDER BY d.created_at, d.rowid"))?;
     let end = after.saturating_add(team.entries.len() as i64);
