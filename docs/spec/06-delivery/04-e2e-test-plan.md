@@ -13906,6 +13906,13 @@ are withdrawn with ADR 0165.
   access occurs. Bursts of worker notifications serialize and coalesce
   session-list refreshes while preserving the final worker list and the
   foreground session.
+- **Wait result replay**: Use ToolSearch to load SessionTask, wait for a
+  completed review, then reopen the parent and continue. Inspect both model
+  requests. Keep one full report per delivery in the wait text, with the
+  same call ID, preview and acceptance. Retain the original tool row and
+  all different, timed-out and failed results. Covered by the runtime
+  `session-task-projection.integration.test.ts` and
+  `session-task-projection.test.ts` suites.
 - **Specs linked**: `07-plugins/03-plugin-api.md`,
   `07-plugins/04-plugin-security.md`, `07-plugins/11-plugin-storage-isolation.md`,
   `03-runtime/01-ipc-protocol.md`, `03-runtime/06-host-rpc-protocol.md`,

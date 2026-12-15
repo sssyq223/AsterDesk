@@ -161,6 +161,16 @@ Malformed calls must produce an observable, bounded failure rather than execute
 invented arguments or corrupt subsequent requests. Restart, explicit Task resume
 and compaction must preserve these invariants without replaying completed tools.
 
+For a successful bundled `SessionTask.wait`, model requests retain each
+completed delivery's full `results[].message.result`. The runtime omits
+identical `workers[].report` and `workers[].result.text` copies only when the
+paired session, message, turn and completed status match. A status snapshot
+must independently match that receipt. Apply the same projection to live and
+restored requests. Preserve previews, acceptance, distinct reports, timeouts
+and failures. Never rebuild text from tool details or rewrite signed or
+truncated text. The plugin response, persisted tool row and workspace trace
+remain intact.
+
 ## 5. Prompt flow
 
 1. load the durable session and reject a missing session

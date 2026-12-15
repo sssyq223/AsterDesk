@@ -193,6 +193,7 @@ predate approval and completion.
 | AsterDesk build | Upstream checks | Local tests | Seconds | Tokens including cache | Approval requests |
 | --- | --- | --- | ---: | ---: | ---: |
 | b092c269c | 3/3 | 23/23 | 439.004 | 468,763 | 13 |
+| 51ecd1939 | 3/3 | 11/11 | 936.847 | 2,249,658 | 35 |
 
 On b092c269c the member replied at 17:35:31.892 UTC on December 14. The
 first successful source write completed 46.560 seconds later. The Leader
@@ -200,3 +201,20 @@ published one summary. The reviewer reported missing requirements that were
 present in the invitation. A runtime regression test reproduced loss of the
 team question and role after reading a file. The upstream verifier measures
 workspace behavior and does not check that handoff.
+
+On 51ecd1939 the reviewer retained the original task after reading the
+files and supplied an independent boundary review. The reply arrived at
+18:06:17.081 UTC on December 14. The first successful source write completed
+78.394 seconds later. The single published summary claimed 11 added tests.
+There were 10 new tests plus the unchanged public test. The public test and
+package manifest matched the fixture. The reviewer attempted a scratch write
+that preflight blocked. Of 35 prompts, 33 received one-time approval and two
+were denied (external Glob and a public test edit). PowerShell quoting retries
+and a Git check outside a Git worktree also consumed turns.
+
+The 50 assistant messages included 2,080,512 cache-read tokens. Six waits
+timed out before a completed wait repeated the same 5,292-character report
+three times. Replaying the saved result through the model projection reduced
+this one text block from 20,023 to 8,991 characters. The timeouts and original
+record were unchanged. This paired measurement isolates redundant text only.
+It does not predict a whole-run token or latency reduction.

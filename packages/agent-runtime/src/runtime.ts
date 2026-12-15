@@ -1,5 +1,6 @@
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
+import { projectSessionTaskWait } from "./session-task-projection.js";
 import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
 import { restoredContextEntries } from "./session-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
@@ -7190,7 +7191,7 @@ export class DesktopAgentRuntime {
     return alignRetainedReasoningIdentity(
       convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(messages.map((message) => {
         if (message.role !== "toolResult") return message;
-        const publicResult = publicDelegateResult(message);
+        const publicResult = publicDelegateResult(projectSessionTaskWait(message));
         return publicResult as AgentMessage;
       })))),
       this.reasoningReplayIdentity(),

@@ -7,7 +7,8 @@
   read-only member and nested Task traces from the work panel. Include the
   Leader or use @all to request a summary. Team members retain the original
   question and their role while reading files. The Leader waits for requested
-  reviews before using native file edits.
+  reviews before using native file edits. Completed SessionTask waits send
+  the model one copy of each matching report and keep the full tool trace.
 
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
