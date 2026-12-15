@@ -1451,6 +1451,18 @@ on the required platform, retain its status and identify validation still needed
 
 ### Runtime Resource Governance
 
+#### Cross-session progress during a native file search
+
+- Run an isolated host with one Tokio worker. Start a broad `Glob` in an
+  exec scope and observe an active read in `app.health`.
+- While the read is active, verify `session.assistant.is` and `session.get`
+  succeed for another session. End the scope or abort the tool call.
+- Expect `TOOL_ABORTED`, no partial results, a released read permit and a
+  successful subsequent read. Repeat with a controlled filesystem worker
+  for `Read` and `Grep` in the host handler tests.
+- Hold a filesystem worker, queue a Write or Edit, cancel it, release the
+  worker and verify the original file and mutation capacity are intact.
+
 #### Host RPC control capacity under saturation
 
 - Hold the ordinary RPC lane with long-lived calls awaiting permission or tool

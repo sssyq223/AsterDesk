@@ -349,3 +349,120 @@ async fn exec_capabilities_reject_foreign_sessions_mutations_delegates_and_stale
     .await
     .is_err());
 }
+
+#[test]
+fn native_reads_yield_to_session_queries_and_cancellation() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (_data, state, session, _) = fixture().await;
+        let other = sessions::create_session(
+            &state.lock().await.db,
+            None,
+            Some("agent".into()),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let budget = state.lock().await.tool_budget.clone();
+        for (tool, args) in [
+            ("Glob", json!({"pattern":"**/*.txt"})),
+            ("Read", json!({"path":"inside.txt"})),
+            ("Grep", json!({"pattern":"inside"})),
+        ] {
+            // Hold the only filesystem worker so progress cannot depend on disk speed.
+            let (release, wait) = std::sync::mpsc::channel();
+            let worker = tokio::task::spawn_blocking(move || wait.recv());
+            let scope = begin(&state, &session, tool).await;
+            let call = format!("{tool}/read/1");
+            let params = json!({"sessionId":session,"toolCallId":call,"toolName":tool,
+                "mode":"agent","execScope":scope,"args":args});
+            let pending = handle_request(state.clone(), "tools.execute", params, tx.clone());
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                result = &mut pending => panic!("{tool} ran inline on the RPC thread: {result:?}"),
+                _ = std::future::ready(()) => {}
+            }
+            assert_eq!(budget.snapshot().reads, 1);
+            let identity = handle_request(
+                state.clone(),
+                "session.assistant.is",
+                json!({"sessionId":other.id}),
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(identity["isAssistant"], false);
+            handle_request(
+                state.clone(),
+                "session.get",
+                json!({"id":other.id}),
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+            if tool == "Glob" {
+                handle_request(
+                    state.clone(),
+                    "tools.exec.end",
+                    json!({"sessionId":session,"scope":scope}),
+                    tx.clone(),
+                )
+                .await
+                .unwrap();
+            } else {
+                let abort = handle_request(
+                    state.clone(),
+                    "tools.abort",
+                    json!({"sessionId":session,"toolCallId":call}),
+                    tx.clone(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(abort["found"], true);
+            }
+            release.send(()).unwrap();
+            worker.await.unwrap().unwrap();
+            assert_eq!(pending.await.unwrap()["errorCode"], "TOOL_ABORTED");
+            assert_eq!(budget.snapshot().reads, 0);
+        }
+    });
+}
+
+#[test]
+fn upstream_stop_prevents_mutations_waiting_for_a_worker() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (data,state,session,_) = fixture().await;
+        sessions::configure_session_with_thinking(&state.lock().await.db,&session,"agent",None,None,None,Some("auto")).unwrap();
+        let (tx,_rx) = mpsc::unbounded_channel();
+        for tool in ["Write", "Edit"] {
+            let (release, wait) = std::sync::mpsc::channel();
+            let worker = tokio::task::spawn_blocking(move || wait.recv());
+            let params = json!({"sessionId":session,"toolCallId":tool,"toolName":tool,"mode":"agent","args":{"path":"inside.txt","content":"changed"}});
+            let pending = handle_request(state.clone(), "tools.execute",params,tx.clone());
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                result = &mut pending => panic!("{tool} ran inline: {result:?}"),
+                _ = std::future::ready(()) => {}
+            }
+            let abort = handle_request(state.clone(),"tools.abort",json!({"sessionId":session,"toolCallId":tool,"toolName":tool}),tx.clone()).await.unwrap();
+            assert_eq!(abort["found"],true);
+            release.send(()).unwrap();worker.await.unwrap().unwrap();
+            assert_eq!(pending.await.unwrap()["errorCode"],"TOOL_ABORTED");
+            assert_eq!(std::fs::read_to_string(data.path().join("project/inside.txt")).unwrap(),"inside");
+            assert_eq!(state.lock().await.tool_budget.snapshot().mutations,0);
+        }
+    });
+}

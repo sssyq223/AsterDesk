@@ -1365,11 +1365,6 @@ fn bash_cancellation_requested(receiver: &Option<tokio::sync::watch::Receiver<bo
 }
 
 async fn clear_bash_cancellation(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) {
-    if !matches!(p.tool_name.as_str(), "Bash" | "ViewImage")
-        && !(p.tool_name == "Process" && p.args["action"] == "start")
-    {
-        return;
-    }
     let mut st = state.lock().await;
     st.clear_bash_cancellation(&p.session_id, &p.tool_call_id);
 }
@@ -4646,29 +4641,30 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
-            let cancellation_receiver = if shell_start || p.tool_name == "ViewImage" {
-                let mut st = state.lock().await;
-                match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
-                    Ok(receiver) => Some(receiver),
-                    Err(error_code) => {
-                        let result = shell_failure_result(
-                            &p,
-                            &error_code,
-                            if p.tool_name == "ViewImage" {
-                                "another ViewImage call is already active for this tool call ID"
-                            } else {
-                                "another Bash call is already active for this tool call ID"
-                            },
-                            command_shell_id.clone(),
-                            call_started,
-                        );
-                        return serde_json::to_value(result)
-                            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
+            let cancellation_receiver =
+                if shell_start || p.tool_name == "ViewImage" || tools::is_native_file(&p.tool_name)
+                {
+                    let mut st = state.lock().await;
+                    match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
+                        Ok(receiver) => Some(receiver),
+                        Err(error_code) => {
+                            let result = shell_failure_result(
+                                &p,
+                                &error_code,
+                                format!(
+                                    "another {} call is already active for this tool call ID",
+                                    p.tool_name
+                                ),
+                                command_shell_id.clone(),
+                                call_started,
+                            );
+                            return serde_json::to_value(result)
+                                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
+                        }
                     }
-                }
-            } else {
-                None
-            };
+                } else {
+                    None
+                };
 
             let outcome: Result<Value, JsonRpcError> = async {
                 let (
@@ -4994,7 +4990,7 @@ async fn handle_request(
                         if shell_start { "Bash" } else { "Read" }
                     } else { &p.tool_name }) => Some(result),
                 };
-                let _tool_permit = match admission {
+                let tool_permit = match admission {
                     None => {
                         let mut result = shell_failure_result(
                             &p,
@@ -5007,7 +5003,7 @@ async fn handle_request(
                         return serde_json::to_value(result)
                             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
                     }
-                    Some(Ok(permit)) => permit,
+                    Some(Ok(permit)) => Arc::new(permit),
                     Some(Err(error)) => {
                         tracing::warn!(
                             tool = %p.tool_name,
@@ -5043,24 +5039,6 @@ async fn handle_request(
                     session_id: p.session_id.as_str(),
                     store: &hashline_store,
                 };
-                let pending_review = review::prepare_change(
-                    &data_dir,
-                    &p.session_id,
-                    &p.tool_call_id,
-                    ws_path.as_deref(),
-                    scratch_path.as_deref(),
-                    &p.tool_name,
-                    &p.args,
-                )
-                .unwrap_or_else(|error| {
-                    tracing::warn!(
-                        session_id = %p.session_id,
-                        tool_call_id = %p.tool_call_id,
-                        error = %error,
-                        "review snapshot preparation failed"
-                    );
-                    None
-                });
                 let mut bash_options = None;
                 if shell_start {
                     let (shell_id, cancellation) = {
@@ -5170,6 +5148,13 @@ async fn handle_request(
                             bash_options,
                             allow_external_paths: external_path_permission,
                             hashline: Some(hashline_ctx),
+                            file_control: tools::is_native_file(&p.tool_name).then(|| tools::FileControl {
+                                data_dir,
+                                tool_call_id: p.tool_call_id.clone(),
+                                cancellation: cancellation_receiver.clone(),
+                                scope: exec_scope.clone(),
+                                _permit: tool_permit.clone(),
+                            }),
                         },
                     )
                     .await
@@ -5178,34 +5163,6 @@ async fn handle_request(
                 if p.tool_name == "ViewImage" && bash_cancellation_requested(&cancellation_receiver) {
                     result = shell_failure_result(&p, "TOOL_ABORTED", "image viewing was cancelled", None, call_started);
                     result.denied = Some(false);
-                }
-
-                if let Some(pending) = pending_review {
-                    if result.ok {
-                        match review::finalize_change(&pending) {
-                            Ok(change) => {
-                                if let Some(object) = result.content.as_object_mut() {
-                                    object.insert(
-                                        "review".to_string(),
-                                        serde_json::to_value(change).map_err(|error| {
-                                            rpc_err(1000, error.to_string(), "INTERNAL")
-                                        })?,
-                                    );
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(
-                                    session_id = %p.session_id,
-                                    tool_call_id = %p.tool_call_id,
-                                    error = %error,
-                                    "review snapshot finalization failed"
-                                );
-                                review::discard_change(pending);
-                            }
-                        }
-                    } else {
-                        review::discard_change(pending);
-                    }
                 }
 
                 let st = state.lock().await;
@@ -5263,7 +5220,9 @@ async fn handle_request(
                 serde_json::to_value(result).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
             }
             .await;
-            clear_bash_cancellation(&state, &p).await;
+            if cancellation_receiver.is_some() {
+                clear_bash_cancellation(&state, &p).await;
+            }
             outcome
         }
 
@@ -9067,6 +9026,7 @@ mod tests {
                 bash_options: None,
                 allow_external_paths: false,
                 hashline: None,
+                file_control: None,
             },
         )
         .await;
@@ -9087,6 +9047,7 @@ mod tests {
                 bash_options: None,
                 allow_external_paths: false,
                 hashline: None,
+                file_control: None,
             },
         )
         .await;
