@@ -74,9 +74,11 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
     assert.equal(await page.locator('.toast-action').count(), 1);
     assert.equal(await page.locator('.toast-message').textContent(), '助手有新的任务汇报');
     assert.equal(await page.evaluate(() => window.store.getState().activeSessionId), 'assistant');
-    // Selected + running + unfocused must still show the independent report badge.
-    await page.locator('[data-nav="assistant"]').hover();
+    // Selected + running + unfocused shows the badge at rest and yields to the menu trigger on hover.
     assert.equal(await badge.evaluate(e => getComputedStyle(e).opacity), '1');
+    await page.locator('[data-nav="assistant"]').hover();
+    assert.equal(await badge.evaluate(e => getComputedStyle(e).opacity), '0');
+    assert.equal(await page.locator('.assistant-menu-trigger').evaluate(e => getComputedStyle(e).opacity), '1');
     await page.evaluate(() => { window.failLoad = true; });
     await page.getByRole('button', { name: '查看', exact: true }).click();
     await page.waitForFunction(() => window.store.getState().toasts.some(t=>t.variant==='error'));

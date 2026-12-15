@@ -3,7 +3,7 @@ import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
-import { splitAssistantTurnBubbles } from "./assistant-bubbles";
+import { shouldShowAssistantWaitingBubble, splitAssistantTurnBubbles } from "./assistant-bubbles";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
   Fragment,
@@ -637,60 +637,68 @@ export const AssistantTurn = memo(function AssistantTurn({
           <>
           <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
           <div className="assistant-chat-replies">
-            {isActive && !entry.anchorId ? <AssistantWaitingBubble /> : null}
             {(() => {
               const visibleParts = assistantVisibleParts(displayParts, { active: isActive });
-              const replyContents = visibleParts
+              const replyInputs = visibleParts
                 .filter((p): p is { kind: "message"; message: UiMessage } => p.kind === "message" && p.message.role !== "user")
-                .map((p) => p.message.content);
-              const splitByReply = splitAssistantTurnBubbles(replyContents);
+                .map((p) => ({ content: p.message.content, streaming: p.message.status === "streaming" }));
+              const splitByReply = splitAssistantTurnBubbles(replyInputs);
               let replyCursor = 0;
-              return visibleParts.map((part) => part.kind === "error" ? (
-                <div key={part.id} className="assistant-chat-error" role="status" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>{part.text}</div>
-              ) : part.kind === "work-link" ? (
-                <Fragment key={`work:${part.link.messageId}`}>
-                  <AssistantTimeMarker messageId={part.messageId} />
-                  <AssistantWorkLinks links={[part.link]} />
-                </Fragment>
-              ) : part.kind === "decision" ? (
-                <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
-                  <AssistantTimeMarker messageId={part.message.id} />
-                  <DecisionHistory sessionId={decisionSessionId} source={part.message} />
-                </Fragment>
-              ) : part.message.role === "user" ? (
-                <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
-              ) : (() => {
-                const bubbles = splitByReply[replyCursor++] ?? [part.message.content];
-                if (bubbles.length <= 1) {
-                  return (
-                    <Fragment key={part.message.id}>
-                      <AssistantTimeMarker messageId={part.message.id} />
-                      <div className="assistant-chat-bubble" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
-                        <StreamingAssistantMessage message={part.message} isActive={isActive} />
-                      </div>
+              const showWaitingBubble = shouldShowAssistantWaitingBubble(displayParts, {
+                isActive,
+                hasAnchor: Boolean(entry.anchorId),
+              });
+              return (
+                <>
+                  {visibleParts.map((part) => part.kind === "error" ? (
+                    <div key={part.id} className="assistant-chat-error" role="status" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>{part.text}</div>
+                  ) : part.kind === "work-link" ? (
+                    <Fragment key={`work:${part.link.messageId}`}>
+                      <AssistantTimeMarker messageId={part.messageId} />
+                      <AssistantWorkLinks links={[part.link]} />
                     </Fragment>
-                  );
-                }
-                return (
-                  <Fragment key={part.message.id}>
-                    <AssistantTimeMarker messageId={part.message.id} />
-                    {bubbles.map((segment, segmentIndex) => (
-                      <div
-                        key={`${part.message.id}:bubble:${segmentIndex}`}
-                        className="assistant-chat-bubble"
-                        data-bubble-part={segmentIndex}
-                        tabIndex={0}
-                        data-assistant-execution={entry.requestId ?? entry.id}
-                      >
-                        <StreamingAssistantMessage
-                          message={{ ...part.message, content: segment }}
-                          isActive={isActive && segmentIndex === bubbles.length - 1}
-                        />
-                      </div>
-                    ))}
-                  </Fragment>
-                );
-              })());
+                  ) : part.kind === "decision" ? (
+                    <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
+                      <AssistantTimeMarker messageId={part.message.id} />
+                      <DecisionHistory sessionId={decisionSessionId} source={part.message} />
+                    </Fragment>
+                  ) : part.message.role === "user" ? (
+                    <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
+                  ) : (() => {
+                    const bubbles = splitByReply[replyCursor++] ?? [part.message.content];
+                    if (bubbles.length <= 1) {
+                      return (
+                        <Fragment key={part.message.id}>
+                          <AssistantTimeMarker messageId={part.message.id} />
+                          <div className="assistant-chat-bubble" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
+                            <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                          </div>
+                        </Fragment>
+                      );
+                    }
+                    return (
+                      <Fragment key={part.message.id}>
+                        <AssistantTimeMarker messageId={part.message.id} />
+                        {bubbles.map((segment, segmentIndex) => (
+                          <div
+                            key={`${part.message.id}:bubble:${segmentIndex}`}
+                            className="assistant-chat-bubble"
+                            data-bubble-part={segmentIndex}
+                            tabIndex={0}
+                            data-assistant-execution={entry.requestId ?? entry.id}
+                          >
+                            <StreamingAssistantMessage
+                              message={{ ...part.message, content: segment }}
+                              isActive={isActive && segmentIndex === bubbles.length - 1}
+                            />
+                          </div>
+                        ))}
+                      </Fragment>
+                    );
+                  })())}
+                  {showWaitingBubble ? <AssistantWaitingBubble /> : null}
+                </>
+              );
             })()}
           </div>
             {metaActions}
