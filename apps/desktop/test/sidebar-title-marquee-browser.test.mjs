@@ -49,15 +49,15 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // A row shape that mirrors the real sidebar: the title sits in a flex row and a
 // status capsule reserves a band on the right, which the title must not treat
 // as readable width.
-function Row({ title, status, width }) {
+function Row({ title, capsule, width }) {
   return (
     <div className="thread-item" style={{ width: width + 'px', display: 'flex', alignItems: 'center', position: 'relative' }}>
       <span className="thread-item-main" style={{ display: 'flex', minWidth: 0, flex: 1, alignItems: 'center' }}>
         <ScrollingThreadTitle title={title} />
       </span>
-      {status ? (
-        <span className="thread-item-status" style={{ position: 'absolute', right: 6, top: 0 }}>
-          {status}
+      {capsule ? (
+        <span className="thread-item-confirmation">
+          {capsule}
         </span>
       ) : null}
     </div>
@@ -67,15 +67,15 @@ function Row({ title, status, width }) {
 const ROWS = [
   // Truncated title on a row that also carries a status capsule. This is the
   // reported case: ellipsis visible, hover did nothing.
-  { key: 'capsule-short', title: '评估 AsterDesk CUA 鼠标抢注问题的现状', status: '待确认', width: 200 },
+  { key: 'capsule-short', title: '评估 AsterDesk CUA 鼠标抢注问题的现状', capsule: '待确认', width: 200 },
   // Same text without the capsule, to prove the capsule is what changed.
-  { key: 'plain-short', title: '评估 AsterDesk CUA 鼠标抢注问题的现状', status: null, width: 200 },
+  { key: 'plain-short', title: '评估 AsterDesk CUA 鼠标抢注问题的现状', capsule: null, width: 200 },
   // A long and a mid-length title that both truncate at this width: their
   // travel paces must stay comparable even though the distances differ. Keep
   // the lengths realistic for a sidebar row (real rows overflow 5..120px); an
   // absurd title would only exercise the duration clamp.
-  { key: 'long', title: '排查AsterDesk插件加载灰白的完整根因与修复', status: null, width: 200 },
-  { key: 'mid', title: '底部跟随与修改文件顶起消息以及滚动', status: null, width: 200 },
+  { key: 'long', title: '排查AsterDesk插件加载灰白的完整根因与修复', capsule: null, width: 200 },
+  { key: 'mid', title: '底部跟随与修改文件顶起消息以及滚动', capsule: null, width: 200 },
 ];
 
 function App() {
@@ -83,7 +83,7 @@ function App() {
     <div style={{ padding: 0, width: 240 }}>
       {ROWS.map(row => (
         <div key={row.key} data-key={row.key} style={{ margin: '4px 0' }}>
-          <Row title={row.title} status={row.status} width={row.width} />
+          <Row title={row.title} capsule={row.capsule} width={row.width} />
         </div>
       ))}
     </div>
