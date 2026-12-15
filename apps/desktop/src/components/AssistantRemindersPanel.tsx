@@ -62,58 +62,80 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
       await onChanged().catch(() => undefined);
     } finally { inflight.current = false; setBusy(false); }
   }
-  function submit() {
+  function submitEdit() {
+    if (!editing) return;
     const time = new Date(dueAt).getTime();
     if (!Number.isFinite(time)) { setError("请选择有效时间"); return; }
     const nextRecurrence = buildRecurrence();
-    const recurrencePatch = editing
-      ? (editing.reportTarget ? {} : { recurrence: nextRecurrence ?? null })
-      : (nextRecurrence ? { recurrence: nextRecurrence } : {});
-    void run({ action: editing ? "update" : "create", ...(editing ? { id: editing.id, revision: editing.revision } : {}), text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
+    const recurrencePatch = editing.reportTarget ? {} : { recurrence: nextRecurrence ?? null };
+    void run({ action: "update", id: editing.id, revision: editing.revision, text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
   }
   const sorted = [...reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || b.createdAt - a.createdAt);
   return <section aria-labelledby="assistant-reminders-title">
     <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒与进展汇报</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
-    <p className="assistant-hint">文字提醒（支持一次性或自定义循环，如每天、每周一三六、每月固定日）/ 任务进展汇报 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过时间会在恢复后补发，不会执行任务。进展汇报可让助手为已派发任务登记。</p>
-    {!enabled ? <p>请先打开个人助手，再创建提醒。</p> : <fieldset disabled={busy} className="assistant-reminder-form">
-      <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
-      <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
-      {!editing?.reportTarget && <label className="assistant-form-field">重复周期<select aria-label="重复周期" value={frequency} onChange={e => { setFrequency(e.target.value as "" | AssistantReminderFrequency); if (e.target.value !== "weekly") setWeekdays([]); requestId.current = crypto.randomUUID(); }}>
-        <option value="">不重复（一次性）</option>
-        <option value="daily">每天</option>
-        <option value="weekly">每周（可选星期）</option>
-        <option value="monthly">每月</option>
-      </select></label>}
-      {!editing?.reportTarget && frequency === "weekly" && <div className="assistant-form-field" role="group" aria-label="重复星期">
-        <span>重复星期（不选则按提醒日每周循环）</span>
-        <div className="assistant-task-actions">
-          {weekdayNames.map((name, idx) => {
-            const day = idx + 1;
-            const checked = weekdays.includes(day);
-            return <label key={day} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />周{name}
-            </label>;
-          })}
-        </div>
-      </div>}
-      <div className="assistant-task-actions"><Button variant="primary" disabled={!text.trim() || !dueAt || busy} onClick={submit}>{editing ? "保存提醒" : "添加提醒"}</Button>{editing && <Button onClick={reset}>放弃编辑</Button>}</div>
-    </fieldset>}
+    <p className="assistant-hint">直接对个人助手说即可登记一次性或自定义周期提醒 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用运行且电脑唤醒时到点送达，错过后恢复补发。</p>
+    {!enabled && <p className="assistant-hint">请先打开个人助手，再由助手登记提醒。</p>}
     {error && <p role="alert" className="assistant-error">{error}</p>}
-    {!reminders.length && <p className="assistant-hint">暂无提醒，也可以直接告诉助手“十分钟后提醒我喝水”或“每周一、三、六晚上八点提醒我运动”。</p>}
-    {sorted.map(row => <article key={row.id} className="assistant-task">
-      <strong className="assistant-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</strong>
-      {row.reportTarget && <p className="assistant-hint">绑定一次派工回执；仅查询状态与摘要，不包含后续新派工。修改标题或时间不会更换目标。</p>}
-      <p className="assistant-hint">{new Date(row.dueAt).toLocaleString()}{row.recurrence ? ` · ${formatRecurrenceLabel(row.recurrence)}` : ""} · {row.reportTarget && row.state === "delivered" ? "已汇报" : labels[row.state]}{row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}</p>
-      {row.state === "failed" && <p className="assistant-hint">自动投递已停止，请先核对聊天记录；需要时重新创建提醒。</p>}
-      {row.state === "delivering" && <p className="assistant-hint">已开始投递，暂不可编辑或撤回。重试不会创建新的提醒消息。</p>}
-      {row.state === "scheduled" && <div className="assistant-task-actions">
-        <Button disabled={busy} onClick={() => {
-          const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
-          setEditing(row); setText(row.text); setDueAt(localInput(row.dueAt)); setFrequency(rule?.frequency ?? ""); setWeekdays(rule?.weekdays ?? []); requestId.current = crypto.randomUUID(); setError("");
-        }}>编辑</Button>
-        <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>
-      </div>}
-    </article>)}
+    {!reminders.length && <p className="assistant-hint">暂无提醒，可以直接告诉助手“十分钟后提醒我喝水”或“每周一、三、六晚上八点提醒我运动”。</p>}
+    <div className="assistant-reminder-list">
+      {sorted.map(row => {
+        const isEditing = editing?.id === row.id;
+        const statusLabel = row.reportTarget && row.state === "delivered" ? "已汇报" : labels[row.state];
+        return <article key={row.id} className="assistant-task assistant-reminder-card" data-state={row.state}>
+          <div className="assistant-reminder-row">
+            <div className="assistant-reminder-main">
+              <strong className="assistant-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</strong>
+              <p className="assistant-hint assistant-reminder-meta">
+                {new Date(row.dueAt).toLocaleString()}
+                {row.recurrence ? ` · ${formatRecurrenceLabel(row.recurrence)}` : ""}
+                {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}
+              </p>
+              {row.reportTarget && <p className="assistant-hint assistant-reminder-note">绑定一次派工回执；仅查询状态与摘要，不包含后续新派工。</p>}
+              {row.state === "failed" && <p className="assistant-hint assistant-reminder-note">自动投递已停止，请核对聊天记录；需要时让助手重新登记。</p>}
+              {row.state === "delivering" && <p className="assistant-hint assistant-reminder-note">已开始投递，暂不可编辑或取消。</p>}
+            </div>
+            <div className="assistant-reminder-side">
+              <span className="assistant-reminder-state" data-state={row.state}>{statusLabel}</span>
+              {enabled && row.state === "scheduled" && !isEditing && <>
+                <Button disabled={busy} onClick={() => {
+                  const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
+                  setEditing(row); setText(row.text); setDueAt(localInput(row.dueAt)); setFrequency(rule?.frequency ?? ""); setWeekdays(rule?.weekdays ?? []); requestId.current = crypto.randomUUID(); setError("");
+                }}>编辑</Button>
+                <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>
+              </>}
+            </div>
+          </div>
+          {isEditing && <fieldset disabled={busy} className="assistant-reminder-form assistant-reminder-inline-edit">
+            <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
+            <div className="assistant-reminder-edit-grid">
+              <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
+              {!editing.reportTarget && <label className="assistant-form-field">重复周期<select aria-label="重复周期" value={frequency} onChange={e => { setFrequency(e.target.value as "" | AssistantReminderFrequency); if (e.target.value !== "weekly") setWeekdays([]); requestId.current = crypto.randomUUID(); }}>
+                <option value="">不重复（一次性）</option>
+                <option value="daily">每天</option>
+                <option value="weekly">每周（可选星期）</option>
+                <option value="monthly">每月</option>
+              </select></label>}
+            </div>
+            {!editing.reportTarget && frequency === "weekly" && <div className="assistant-form-field" role="group" aria-label="重复星期">
+              <span>重复星期（不选则按提醒日每周循环）</span>
+              <div className="assistant-reminder-weekdays">
+                {weekdayNames.map((name, idx) => {
+                  const day = idx + 1;
+                  const checked = weekdays.includes(day);
+                  return <label key={day} className="assistant-reminder-weekday">
+                    <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />周{name}
+                  </label>;
+                })}
+              </div>
+            </div>}
+            <div className="assistant-reminder-edit-actions">
+              <Button variant="primary" disabled={!text.trim() || !dueAt || busy} onClick={submitEdit}>保存提醒</Button>
+              <Button onClick={reset}>放弃编辑</Button>
+            </div>
+          </fieldset>}
+        </article>;
+      })}
+    </div>
     <p className="assistant-hint">“已提醒”表示已写入助手聊天记录，不代表已阅读。系统通知不属于本轮送达保证。</p>
   </section>;
 }

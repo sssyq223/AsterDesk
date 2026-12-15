@@ -169,5 +169,25 @@
   .assistant-panel .assistant-environment-option { padding: 12px; }
 }
 
-.assistant-reminder-form { border: 0; padding: 0; margin: 12px 0; display: grid; gap: 12px; min-width: 0; }
-.assistant-reminder-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-reminder-form { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; min-width: 0; }
+.assistant-reminder-inline-edit { padding-top: 12px; border-top: 1px solid var(--ds-border-subtle, #ddd); }
+.assistant-reminder-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.assistant-reminder-weekdays { display: flex; flex-wrap: wrap; gap: 10px; }
+.assistant-reminder-weekday { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.assistant-reminder-edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.assistant-reminder-list { display: grid; gap: 8px; margin: 10px 0 12px; }
+.assistant-panel .assistant-reminder-card { margin: 0; padding: 12px 14px; }
+.assistant-reminder-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.assistant-reminder-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.assistant-reminder-text { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-panel .assistant-reminder-meta,
+.assistant-panel .assistant-reminder-note { margin: 0; line-height: 1.45; }
+.assistant-reminder-side { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.assistant-reminder-state { font-size: 12px; color: var(--ds-text-muted, #666); white-space: nowrap; }
+.assistant-reminder-state[data-state=scheduled] { color: var(--ds-accent, #2563eb); }
+.assistant-reminder-state[data-state=delivered] { color: var(--ds-success, #298250); }
+.assistant-reminder-state[data-state=failed] { color: var(--ds-error, #c33); }
+@media (max-width: 520px) {
+  .assistant-reminder-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .assistant-reminder-side { width: 100%; justify-content: flex-start; }
+}
