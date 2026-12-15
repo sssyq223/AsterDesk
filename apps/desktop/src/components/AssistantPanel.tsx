@@ -7,7 +7,11 @@ import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { api } from "../lib/api";
 import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
-import { buildAssistantWorkOverview } from "../lib/assistant-work-overview";
+import {
+  buildAssistantWorkOverview,
+  readDismissedOverviewIds,
+  readOverviewClearedBefore,
+} from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
 import { canAcceptAssistantTask, type AssistantTaskView, type SessionCollaborationSummary } from "@asterdesk/shared";
@@ -68,8 +72,17 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
   const primarySessionId = snapshot?.primarySessionId ?? settingsSessionId;
   const primaryMessages = useAppStore(s => primarySessionId ? (s.activeSessionId === primarySessionId ? s.messages : s.retainedTranscripts[primarySessionId]) : undefined);
   const delegatedWork = useMemo(
-    () => buildAssistantWorkOverview({ messages: primaryMessages, sessions, runningSessions, pendingPermissions, summaries, maxItems: 8 }),
-    [primaryMessages, sessions, runningSessions, pendingPermissions, summaries],
+    () => buildAssistantWorkOverview({
+      messages: primaryMessages,
+      sessions,
+      runningSessions,
+      pendingPermissions,
+      summaries,
+      dismissedMessageIds: primarySessionId ? readDismissedOverviewIds(primarySessionId) : undefined,
+      clearedBefore: primarySessionId ? readOverviewClearedBefore(primarySessionId) : undefined,
+      maxItems: 8,
+    }),
+    [primaryMessages, primarySessionId, sessions, runningSessions, pendingPermissions, summaries],
   );
   const openDelegatedItems = useMemo(
     () => delegatedWork.items.filter(item => item.state !== "returned" && item.state !== "cancelled"),

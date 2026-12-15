@@ -543,6 +543,7 @@ function TranscriptBody({
         * measured it. Inactive rails disconnect observers and never read geometry. */}
       <ConversationMinimap
         active={paneVisible && !veilCovering}
+        hidden={assistant}
         scrollRef={scrollRef}
         messages={minimapMessages}
         hasEarlier={hasEarlierHistory}

@@ -27,6 +27,7 @@ export type AssistantWorkOverviewItem = {
 
 export type AssistantWorkOverviewSummary = {
   items: AssistantWorkOverviewItem[];
+  settledMessageIds: string[];
   waitingPermission: number;
   running: number;
   active: number;
@@ -87,7 +88,36 @@ function sortPriority(state: AssistantWorkOverviewState): number {
 }
 
 export const DISMISSED_OVERVIEW_STORAGE_KEY = "asterdesk.assistantWorkOverview.dismissed.v1";
+export const CLEARED_BEFORE_OVERVIEW_STORAGE_KEY = "asterdesk.assistantWorkOverview.clearedBefore.v1";
 const MAX_DISMISSED_IDS = 200;
+
+export function readOverviewClearedBefore(assistantSessionId: string): number | undefined {
+  if (typeof localStorage === "undefined" || !assistantSessionId) return undefined;
+  try {
+    const raw = localStorage.getItem(CLEARED_BEFORE_OVERVIEW_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const value = parsed?.[assistantSessionId];
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeOverviewClearedBefore(assistantSessionId: string, timestampMs: number): number {
+  const value = Number.isFinite(timestampMs) ? timestampMs : Date.now();
+  if (typeof localStorage === "undefined" || !assistantSessionId) return value;
+  try {
+    const raw = localStorage.getItem(CLEARED_BEFORE_OVERVIEW_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const next = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
+    next[assistantSessionId] = Math.max(next[assistantSessionId] ?? 0, value);
+    localStorage.setItem(CLEARED_BEFORE_OVERVIEW_STORAGE_KEY, JSON.stringify(next));
+    return next[assistantSessionId];
+  } catch {
+    return value;
+  }
+}
 
 export function readDismissedOverviewIds(assistantSessionId: string): string[] {
   if (typeof localStorage === "undefined" || !assistantSessionId) return [];
@@ -129,6 +159,7 @@ export function buildAssistantWorkOverview(input: {
   pendingPermissions?: Readonly<Record<string, ReadonlyArray<unknown>>>;
   summaries?: Readonly<Record<string, SessionCollaborationSummary | undefined>>;
   dismissedMessageIds?: ReadonlySet<string> | readonly string[];
+  clearedBefore?: number;
   maxItems?: number;
   includeDeleted?: boolean;
 }): AssistantWorkOverviewSummary {
@@ -139,11 +170,12 @@ export function buildAssistantWorkOverview(input: {
     pendingPermissions,
     summaries,
     dismissedMessageIds,
+    clearedBefore,
     maxItems = 12,
     includeDeleted = false,
   } = input;
   if (!messages?.length) {
-    return { items: [], waitingPermission: 0, running: 0, active: 0, total: 0 };
+    return { items: [], settledMessageIds: [], waitingPermission: 0, running: 0, active: 0, total: 0 };
   }
 
   const dismissed =
@@ -177,8 +209,12 @@ export function buildAssistantWorkOverview(input: {
     });
     const active = isActiveWorkState(state);
     // Active tasks always surface even if an older receipt was dismissed; only
-    // settled records honor user dismissal.
+    // settled records honor user dismissal or clear-all cutoff.
     if (!active && dismissed?.has(link.messageId)) continue;
+    if (!active && clearedBefore !== undefined) {
+      const createdAtMs = Date.parse(messages[i].createdAt ?? "");
+      if (Number.isFinite(createdAtMs) && createdAtMs <= clearedBefore) continue;
+    }
 
     collected.push({
       messageId: link.messageId,
@@ -206,6 +242,7 @@ export function buildAssistantWorkOverview(input: {
 
   return {
     items: ranked.slice(0, maxItems),
+    settledMessageIds: ranked.filter((item) => !item.isActive).map((item) => item.messageId),
     waitingPermission,
     running,
     active: waitingPermission + running,

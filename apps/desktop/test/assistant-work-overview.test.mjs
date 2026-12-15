@@ -200,3 +200,40 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   assert.match(expanded, /补充/);
   assert.match(expanded, /从总览移除：已完成核查/);
 });
+
+test("clear-all returns every settled dispatch beyond maxItems and clearedBefore hides older settled history while keeping active and newer dispatches", () => {
+  const older = { ...dispatchMsg("m-old-1", "w-old-1", "旧任务1"), createdAt: "2026-12-10T10:00:00Z" };
+  const older2 = { ...dispatchMsg("m-old-2", "w-old-2", "旧任务2"), createdAt: "2026-12-11T10:00:00Z" };
+  const older3 = { ...dispatchMsg("m-old-3", "w-old-3", "旧任务3"), createdAt: "2026-12-12T10:00:00Z" };
+  const active = { ...dispatchMsg("m-active", "w-active", "进行中任务"), createdAt: "2026-12-12T09:00:00Z" };
+  const newer = { ...dispatchMsg("m-new", "w-new", "清空后新任务"), createdAt: "2026-12-16T01:00:00Z" };
+  const sessions = [
+    { id: "w-old-1" },
+    { id: "w-old-2" },
+    { id: "w-old-3" },
+    { id: "w-active" },
+    { id: "w-new" },
+  ];
+
+  // Even when maxItems=2 caps rendered items, settledMessageIds includes all 3 settled dispatches.
+  const capped = overviewLib.buildAssistantWorkOverview({
+    messages: [older, older2, older3],
+    sessions,
+    maxItems: 2,
+  });
+  assert.equal(capped.items.length, 2);
+  assert.deepEqual(capped.settledMessageIds, ["m-old-3", "m-old-2", "m-old-1"]);
+
+  // clearedBefore suppresses all settled dispatches up to that timestamp, while active and newer dispatches stay visible.
+  const cutoff = Date.parse("2026-12-15T23:59:59Z");
+  const afterClear = overviewLib.buildAssistantWorkOverview({
+    messages: [older, older2, older3, active, newer],
+    sessions,
+    runningSessions: { "w-active": true },
+    clearedBefore: cutoff,
+  });
+  assert.deepEqual(
+    afterClear.items.map((item) => item.messageId),
+    ["m-active", "m-new"],
+  );
+});
