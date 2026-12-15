@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A live task card highlights pending decisions and opens the matching task
+  in Tasks and reports. Status changes leave the chat scroll position intact.
+
 - The personal assistant can recover earlier exchanges on demand. It keeps
   original recording times separate from plans and task outcomes, including
   after a restart or time zone change.

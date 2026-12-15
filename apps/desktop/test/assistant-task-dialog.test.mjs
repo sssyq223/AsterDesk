@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import { canAcceptAssistantTask } from '@asterdesk/shared';
+import { en } from '@asterdesk/i18n';
 const source=readFileSync(new URL('../src/components/AssistantChatTasks.tsx',import.meta.url),'utf8');
 function harness(){
  const slots=[];let cursor=0;let effects=[];const calls=[];let resolve;
@@ -9,17 +11,22 @@ function harness(){
  const store={activeSessionId:'assistant',messages:[],retainedTranscripts:{}};
  const view={snapshot:{sessions:[{sessionId:'assistant',projectPath:'D:/repo'}],proposals:[],tasks:[{id:'old',state:'needs_confirmation'}]},busy:false,error:'',mutate:async action=>{view.busy=true;try{view.snapshot=await action();return true}finally{view.busy=false}}};
  const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>slots[i]=v]},useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i]},useEffect(fn,deps){const i=cursor++;if(!slots[i]||deps.some((d,j)=>d!==slots[i][j])){slots[i]=deps;effects.push(fn)}}};
- const jsx=(type,props)=>({type,props});const exports={};
+ const jsx=(type,props)=>type && type===card.AssistantTaskCard ? type(props) : ({type,props});const exports={},card={};
  const require=name=>{
   if(name==='react')return react;
+  if(name==='react-i18next')return {useTranslation:()=>({t:(key,values)=>key.split('.').reduce((catalog,part)=>catalog[part],en).replace(/{{(\w+)}}/g,(_,param)=>values[param])})};
+  if(name==='@asterdesk/shared')return {canAcceptAssistantTask};
+  if(name==='./AssistantTaskCard')return card;
   if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};
   if(name==='react-dom')return {createPortal:children=>({type:'portal',props:{children}})};
   if(name.endsWith('/api'))return {api:{assistantCreate:args=>{calls.push(args);return pending},assistantControl:args=>{calls.push(args);return pending}}};
   if(name.endsWith('/assistant-work-links'))return {assistantWorkLink:m=>m?.isDelegation?{messageId:m.id,sessionId:'worker',title:'Delegated'}:undefined};
   if(name.endsWith('/app-store'))return {useAppStore:selector=>selector(store)};
   if(name.endsWith('/use-assistant-task-snapshot'))return {useAssistantTaskSnapshot:()=>view};
-  return {AssistantPanel:'AssistantPanel',AssistantWorkOverview:'AssistantWorkOverview',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
+  return {AssistantPanel:'AssistantPanel',AssistantPanelView:'AssistantPanel',AssistantWorkOverview:'AssistantWorkOverview',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
  };
+ const cardSource=readFileSync(new URL('../src/components/AssistantTaskCard.tsx',import.meta.url),'utf8');
+ new Function('require','exports',ts.transpileModule(cardSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,card);
  new Function('require','exports','document',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports,{body:{}});
  return {view,store,calls,resolve,render(){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant'});effects.forEach(fn=>fn());return tree}};
 }
@@ -44,14 +51,55 @@ test('confirmation is guarded synchronously and closes only after successful rec
 });
 test('dialog uses native overlay protection and portal shell; launcher is outside document flow',()=>{
  assert.match(source,/useBlockingOverlay\(\)/);assert.match(source,/<CentralDialog/);assert.match(source,/aria-modal="true"/);
- const css=readFileSync(new URL('../src/components/assistant-chat-tasks.css',import.meta.url),'utf8');assert.match(css,/assistant-task-confirm-launcher\{position:fixed/);assert.match(css,/overflow:auto/);
+ const css=readFileSync(new URL('../src/components/assistant-chat-tasks.css',import.meta.url),'utf8');assert.match(css,/assistant-task-confirm-launcher\s*\{\s*position:\s*fixed/);assert.match(css,/overflow:auto/);
 });
 
-test('managed task launcher opens existing management without inserting task cards',()=>{
- const h=harness();h.view.snapshot.tasks=[{id:'work',sourceSessionId:'assistant',state:'reviewing'}];
+const task={id:'work',sourceSessionId:'assistant',title:'Audit project',state:'running',phase:'work',workSessionId:'worker'};
+const taskCard=tree=>nodes(tree).find(n=>n.props?.className==='assistant-task-card');
+test('a task opens its own row in the existing panel with the current subscription',()=>{
+ const h=harness();h.view.snapshot.tasks=[{...task,phase:'review',state:'reviewing'}];
  let tree=h.render();assert.ok(find(tree,'portal'));assert.equal(dialog(tree),undefined);
- find(tree,'Button').props.onClick();tree=h.render();assert.ok(find(tree,'AssistantPanel'));assert.equal(find(tree,'portal'),undefined);
+ const card=taskCard(tree);assert.ok(card);assert.equal(card.props['aria-haspopup'],'dialog');
+ assert.match(card.props['aria-label'],/Audit project.*Independent review/);
+ card.props.onClick();tree=h.render();const panel=find(tree,'AssistantPanel');assert.equal(panel.props.initialTaskId,task.id);assert.equal(panel.props.taskSource,h.view);assert.equal(find(tree,'portal'),undefined);
  find(tree,'AssistantPanel').props.onClose();assert.ok(find(h.render(),'portal'));assert.equal(h.calls.length,0);
+});
+
+test('the live card separates acceptance from confirmation and review dispatch without mutating tasks',()=>{
+ const h=harness();
+ const receipt={messageId:'r',sessionId:'worker'};
+ for(const [update,label] of [
+  [{},'Running'],
+  [{phase:'review',state:'selecting'},'Arranging independent review'],
+  [{phase:'review',state:'dispatching'},'Arranging independent review'],
+  [{phase:'review',state:'reviewing'},'Independent review'],
+  [{state:'needs_confirmation',receipt,workSummary:'delivered',independentReview:false},'Awaiting acceptance'],
+  [{state:'needs_confirmation',receipt,workSummary:'delivered',independentReview:false,resumeState:'running'},'Needs your confirmation'],
+  [{state:'needs_confirmation',phase:'review',receipt,reviewSummary:'invalid reviewer'},'Needs your confirmation'],
+  [{state:'needs_confirmation',phase:'review',receipt:{...receipt,sessionId:'reviewer'},reviewSummary:'reviewed'},'Awaiting acceptance'],
+ ]){
+  h.view.snapshot.tasks=[{...task,...update}];
+  const card=taskCard(h.render());assert.ok(card);assert.ok(card.props['aria-label'].includes(label),card.props['aria-label']);
+ }
+ assert.equal(h.calls.length,0);
+});
+
+test('a single session-scoped card prioritizes decisions and counts only other open tasks',()=>{
+ const h=harness();
+ const decision={...task,id:'decision',title:'Pick a session',state:'needs_confirmation'};
+ h.view.snapshot.tasks=Object.freeze([
+  {...decision,sourceSessionId:'other',id:'foreign',title:'Foreign'},task,
+  {...task,id:'old',state:'completed'},{...task,id:'stopped',state:'cancelled'},decision,
+  {...task,id:'parked',state:'paused'},
+ ]);
+ const tree=h.render();const card=taskCard(tree);assert.ok(card);
+ assert.match(card.props['aria-label'],/Pick a session.*Needs your confirmation.*2 more/);
+ card.props.onClick();assert.equal(find(h.render(),'AssistantPanel').props.initialTaskId,'decision');
+ find(h.render(),'AssistantPanel').props.onClose();
+ h.view.snapshot.tasks=[{...task,state:'completed'}];
+ const history=h.render();assert.equal(taskCard(history),undefined);assert.equal(find(history,'Button').props.children,'Tasks & reports');
+ find(history,'Button').props.onClick();assert.equal(find(h.render(),'AssistantPanel').props.initialTaskId,undefined);
+ assert.equal(h.calls.length,0);
 });
 
 test('SessionTask delegations surface AssistantWorkOverview in the floating launcher and open AssistantPanel on request',()=>{

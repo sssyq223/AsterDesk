@@ -16217,6 +16217,11 @@ and owner records independently of scripted replies.
    With no subscribed callbacks or scheduled deliveries, extra background
    transitions must produce no extra chat turns, model calls or task lists
    during unrelated chat. Check the task panel independently.
+   Keep one out-of-flow task card. Verify that decisions outrank running
+   work, the additional count excludes closed tasks, and the same card
+   updates through review and acceptance. Open the selected task, close
+   and check focus restoration. Check narrow layouts, session switching
+   and a single shared snapshot subscription in the chat and panel.
 
 9. **From personal history to design.** Have the assistant confuse the two
    dates in case 1. Correct the dates, explicitly link the error to a discussion
@@ -16372,7 +16377,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant task proposal dialog (2026-10-27)
 
 - Task proposals use the shared central portal dialog with native-view shielding, bounded inner scrolling, Escape/backdrop closing and keyboard focus containment. The compact reopen launcher is portaled outside transcript flow; proposal/history height must not displace chat messages.
-- Open each newly observed proposal once per mounted assistant view; closing leaves it pending and available from the launcher or Tasks and reports. Refreshing the same proposal must not reopen it. Switching away and back may rediscover pending proposals.
+- Keep new and restored proposals collapsed until the user opens the launcher.
+  Closing leaves them pending. Refreshes and session switches never open a dialog.
 - Confirmation/discard guards apply synchronously before rerender. Closing never cancels work. Existing tasks/reports are managed in Tasks and reports, not repeated beneath every reply. Backend/read errors remain accessible without inserting history cards.
 - Automated: `assistant-task-dialog.test.mjs`, `assistant-proposal-card.test.mjs`, `assistant-panel-layout.test.mjs`; controller lifecycle, no old-history output, reopen, duplicate confirmation guard, selection and consent, shared shell structure. These are deterministic tests, not packaged visual acceptance.
 - Pending desktop acceptance: long proposals at narrow/wide sizes in both themes; native browser shielding; Tab/Shift+Tab, Escape, focus restoration; pending operation and failure retention; unchanged transcript scroll position as proposals appear, close and complete. No automatic task cancellation or permission widening.

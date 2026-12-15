@@ -1917,6 +1917,12 @@ internally. Ordinary workers retain its original contract.
   Routine progress updates refresh the task view without creating model
   requests, chat messages or memory entries. Preserve existing delivery of
   requested reports, collaboration callbacks, approvals and reminders.
+  The chat launcher shows one live task outside the transcript. Prioritize
+  pending decisions, count only other open tasks and distinguish review
+  assignment from review in progress. An available final receipt awaiting
+  acceptance has its own label. Opening the card focuses the matching task.
+  The panel and launcher use the same snapshot subscription. Closing the
+  panel restores focus. Pending proposals stay collapsed until opened.
 - A question about one task selects only that task. For an overview, count
   by state and page the requested subset, prioritizing decisions the user
   needs to make. Do not preload all open tasks on later turns. Keep a task
