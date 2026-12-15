@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
+import { formatRecurrenceLabel } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
 type Props = {
@@ -68,7 +69,7 @@ function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
     <button className="ah-primary" onClick={() => edit("new")}>＋ 新建提醒</button>
     <p>一次性提醒会发到个人助手对话，届时请保持桌面端运行。</p>
     {rows.map(row => <article key={row.id}>
-      <small>{date(row.dueAt)} · {status[row.state]}</small><p>{row.text}</p>
+      <small>{date(row.dueAt)}{row.recurrence && ` · ${formatRecurrenceLabel(row.recurrence)}`} · {status[row.state]}</small><p>{row.text}</p>
       {row.state === "scheduled" && <><button onClick={() => edit(row)}>修改</button>
         <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button></>}
     </article>)}

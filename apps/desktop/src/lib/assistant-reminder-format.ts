@@ -1,4 +1,7 @@
-import type { AssistantReminder, AssistantReminderRecurrence } from "@asterdesk/shared";
+import type { AssistantReminder } from "@asterdesk/shared";
+
+import { formatRecurrenceLabel } from "@asterdesk/chat-ui/assistant-reminder";
+export { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 
 export const REMINDER_STATE_LABELS: Record<AssistantReminder["state"], string> = {
   scheduled: "待提醒",
@@ -7,8 +10,6 @@ export const REMINDER_STATE_LABELS: Record<AssistantReminder["state"], string> =
   cancelled: "已取消",
   failed: "送达失败",
 };
-
-export const REMINDER_WEEKDAY_NAMES = ["一", "二", "三", "四", "五", "六", "日"] as const;
 
 export type ReminderPopoverFilter = "all" | "pending";
 
@@ -25,20 +26,6 @@ export function isActiveReminder(row: AssistantReminder): boolean {
 export function formatReminderStateLabel(row: AssistantReminder): string {
   if (row.reportTarget && row.state === "delivered") return "已汇报";
   return REMINDER_STATE_LABELS[row.state];
-}
-
-export function formatRecurrenceLabel(recurrence: AssistantReminderRecurrence): string {
-  const rule = typeof recurrence === "string" ? { frequency: recurrence, interval: 1 } : { interval: 1, ...recurrence };
-  const interval = rule.interval ?? 1;
-  if (rule.frequency === "daily") return interval === 1 ? "每天" : `每 ${interval} 天`;
-  if (rule.frequency === "weekly") {
-    const prefix = interval === 1 ? "每周" : `每 ${interval} 周`;
-    if (rule.weekdays?.length) return `${prefix}${rule.weekdays.map(d => REMINDER_WEEKDAY_NAMES[d - 1]).join("、")}`;
-    return prefix;
-  }
-  const prefix = interval === 1 ? "每月" : `每 ${interval} 月`;
-  if (rule.monthDays?.length) return `${prefix} ${rule.monthDays.join("、")} 日`;
-  return prefix;
 }
 
 export function toLocalDatetimeInput(time: number): string {

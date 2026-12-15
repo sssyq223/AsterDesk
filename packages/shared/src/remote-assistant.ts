@@ -23,7 +23,7 @@ export type RemoteAssistantSnapshot = {
   proposals: Omit<AssistantCreateInput, "sourceSessionId" | "independentReview">[];
   pending: { id: string; title: string }[];
   reports: Pick<AssistantReport, "taskId" | "title" | "state" | "summary" | "reason" | "observedAt">[];
-  reminders: Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state">[];
+  reminders: Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state" | "recurrence">[];
 };
 export type RemoteProfileEntry = { id: string; revision: number; title: string; content: string };
 export const RemoteAssistantChatSchema = Type.Object({

@@ -61,7 +61,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           ({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId })),
         reports: reports.map(({ taskId, title, state, summary, reason, observedAt }) =>
           ({ taskId, title, state, summary, reason, observedAt })),
-        reminders: reminders.map(({ id, text, state, revision, dueAt }) => ({ id, text, state, revision, dueAt })),
+        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence }) => ({ id, text, state, revision, dueAt, ...(recurrence ? { recurrence } : {}) })),
       };
     },
     async profile(offset) {

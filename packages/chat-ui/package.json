@@ -10,6 +10,10 @@
       "require": "./dist/sidebar.js"
     },
     "./sidebar.css": "./src/sidebar.css",
+    "./assistant-reminder": {
+      "types": "./dist/assistant-reminder.d.ts",
+      "import": "./dist/assistant-reminder.js"
+    },
     "./assistant-work": {
       "types": "./dist/assistant-work.d.ts",
       "import": "./dist/assistant-work.js"
