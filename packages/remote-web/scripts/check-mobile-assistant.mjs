@@ -95,6 +95,34 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
   assert.equal(await evaluate("calls.find(c=>c.method==='session/get').sessionId"),'a');
   await screenshot('assistant-chat');
+  // A focused prompt and a long reply must never compete for the page scroll position.
+  await act("$('#prompt').focus({preventScroll:true});$('#prompt').value='查看进展';$('#prompt').dispatchEvent(new Event('input'));$('#send').click()");
+  assert.ok(await evaluate("calls.some(c=>c.method==='turn/start'&&c.input.text==='查看进展')"));
+  await act("upsertMessage(normalizeMessage({id:'reply',role:'assistant',content:'长回复用于测试键盘。'.repeat(200),status:'complete'}));renderTranscript()");
+  await settle();
+  const pan=async offset=>{
+    await evaluate(`Object.defineProperties(visualViewport,{
+      height:{configurable:true,value:456},offsetTop:{configurable:true,value:${offset}}});
+      visualViewport.dispatchEvent(new Event('scroll'))`);
+    await settle();
+    return evaluate(`(()=>{
+      const composer=$('#composer').getBoundingClientRect(),last=$('.personal-assistant-chat').lastElementChild.getBoundingClientRect();
+      return {page:window.scrollY,top:$('.conversation-head').getBoundingClientRect().top-visualViewport.offsetTop,
+        bottom:composer.bottom-visualViewport.offsetTop,gap:composer.top-last.bottom};
+    })()`);
+  };
+  for(const offset of [0,58,0,58,0]){
+    const box=await pan(offset);
+    assert.ok(box.page===0&&box.top>=-1&&box.top<12&&Math.abs(box.bottom-456)<=1&&box.gap>=15&&box.gap<40,JSON.stringify(box));
+  }
+  await act("$('.personal-assistant-chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));scrollRoot().scrollBy(0,-300)");
+  const reading=await evaluate('scrollRoot().scrollTop');
+  await pan(58);await pan(0);
+  assert.equal(await evaluate('scrollRoot().scrollTop'),reading);
+  assert.ok(await evaluate("$('.conversation').getBoundingClientRect().bottom<=$('#composer').getBoundingClientRect().top+1"));
+  assert.ok(await evaluate("getComputedStyle($('#composer')).backgroundColor===getComputedStyle(document.body).backgroundColor && getComputedStyle($('.composer-shell')).boxShadow==='none'"));
+  await screenshot('assistant-keyboard');
+  await act("$('#prompt').blur();delete visualViewport.height;delete visualViewport.offsetTop;visualViewport.dispatchEvent(new Event('resize'))");
   await act("$('#assistantTasks').click()");await press('汇报');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
   await press('返回助手');

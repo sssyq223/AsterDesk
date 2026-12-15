@@ -98,8 +98,8 @@ describe("bounded mobile history", () => {
     return new Function("call", `
       let currentSession='s',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='tail',historyCursor='page-1',historyTurns=new Map(),transcript=new Map([['tail',{id:'tail',role:'assistant',text:'new'}]]);
       let historyPaging={error:false,nextAutoAt:0},manualTranscriptScroll=true,now=0;const Date={now:()=>now},$=()=>({classList:{contains:()=>true}});
-      const scrolls=[],document={documentElement:{scrollHeight:100}},window={scrollBy:(x,y)=>scrolls.push(y)},renderTranscript=()=>{},normalizeItem=item=>item,normalizeMessage=item=>item,storableMessage=()=>true,requestAnimationFrame=callback=>callback();
-      ${section('function maybeLoadOlderHistory(', "window.addEventListener('scroll'")}
+      const scrolls=[],document={documentElement:{scrollHeight:100}},scrollRoot=()=>({scrollHeight:100,scrollBy:(x,y)=>scrolls.push(y)}),renderTranscript=()=>{},normalizeItem=item=>item,normalizeMessage=item=>item,storableMessage=()=>true,requestAnimationFrame=callback=>callback();
+      ${section('function maybeLoadOlderHistory(', "scrollRoot().addEventListener('scroll'")}
       ${section('function applyHistoryTurns(', 'const submittedPrompts=')}
       return {loadOlderHistory,auto(top,up){historyPaging.inputUntil=now+1500;return maybeLoadOlderHistory(top,up)},programmatic:maybeLoadOlderHistory,advance(ms){now+=ms},manual(value){manualTranscriptScroll=value},switch(){currentSession='other';sessionSelection++;historyPaging={error:false,nextAutoAt:0};transcript=new Map([['other',{id:'other'}]])},state(){return {items:[...transcript.values()],historyCursor,hasMoreHistory,loadingHistory,error:historyPaging.error,scrolls,headers:[...historyTurns.values()]}}};`)(call);
   }

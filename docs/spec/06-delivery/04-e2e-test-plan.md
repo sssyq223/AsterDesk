@@ -17,7 +17,13 @@ to 512 px and panning down 58 px without shrinking the layout. Check the
 composer bottom at 512 px and 570 px respectively, including queue growth
 and streaming. Restore the viewport, repeat while reading older messages,
 and check that zoom and full layout resize do not add keyboard space twice.
-On a phone, repeat with the system keyboard in a regular and assistant chat.
+Send a prompt in the assistant, render a long reply and alternate the visual
+viewport offset between 0 and 58 px at a height of 456 px. The page must
+stay at zero scroll, the header and composer must remain in place relative
+to the visible viewport and the last line must stay above the composer.
+Scroll back manually. Check that text is clipped above the opaque input bar
+and that focusing the input adds no shadow. On a phone, repeat with the
+system keyboard in a regular and assistant chat.
 
 Run the mobile collaboration and event recovery tests for deferred usage,
 stale selections, recent previews, reconnects, approval and input cards.

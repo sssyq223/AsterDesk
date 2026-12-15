@@ -444,7 +444,10 @@ At normal zoom the fixed mobile composer follows the bottom of the visual
 viewport, including focus-induced panning. Reserve the covered area below
 the transcript only when the layout viewport has not already resized. Keep
 the newest message above the composer when following the tail and preserve
-manual reading position when the keyboard opens or closes.
+manual reading position when the keyboard opens or closes. Both assistant
+and regular conversations scroll within their own visible bounds. Following
+replies, positioning submitted prompts and restoring older history must not
+scroll the page. Clip messages above the opaque, shadow-free composer.
 
 ### 5.5 Approval and input request
 

@@ -88,7 +88,7 @@ let socket,closeBrowser;try{
  await evaluate("queue(3);grow()");await settle();
  assert.ok((await evaluate('state()')).gap>=15);
  assert.ok((await keyboard(844)).gap>=15);
- await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));window.scrollBy(0,-300)");await settle();
+ await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));scrollRoot().scrollBy(0,-300)");await settle();
  const readingTop=(await evaluate('state()')).top;
  for(const view of [[512],[844],[422,0,'resize',2]])assert.ok(Math.abs((await keyboard(...view)).top-readingTop)<=1);
  await evaluate("$('#prompt').blur();delete visualViewport.height;delete visualViewport.offsetTop;delete visualViewport.scale;visualViewport.dispatchEvent(new Event('resize'))");
@@ -107,13 +107,13 @@ let socket,closeBrowser;try{
   for(const count of [3,7,1,0]){await evaluate('queue('+count+');grow()');await settle();const state=await evaluate('state()');assert.ok(state.gap>=15&&state.gap<60,JSON.stringify({width,theme,safe,font,count,state}));assert.equal(state.overflow,false);if(count===7)assert.ok(state.queueHeight<=171&&state.queueHeight>160,'shared five-row maximum');results.push({width,theme,safe,font,count,gap:state.gap});}
   await call('Emulation.setDeviceMetricsOverride',{width,height:640,deviceScaleFactor:1,mobile:true});await settle();assert.ok((await evaluate('state()')).gap>=15,'viewport shrink keeps the tail above composer');await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});await settle();
   await evaluate("$('#chat').lastElementChild.style.paddingBottom='180px'");await settle();assert.ok((await evaluate('state()')).gap>=15,'asynchronous transcript layout follows without renderTranscript');await evaluate("$('#chat').lastElementChild.style.paddingBottom=''");await settle();
-  await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));window.scrollBy(0,-300)");await settle();const before=await evaluate('state()');await evaluate('grow();queue(7)');await settle();const after=await evaluate('state()');assert.ok(Math.abs(after.top-before.top)<=1,JSON.stringify({manualBefore:before,manualAfter:after}));assert.equal(after.manual,true);
-  await evaluate('window.scrollBy(0,document.documentElement.scrollHeight)');await settle();await evaluate('grow()');await settle();assert.ok((await evaluate('state()')).gap>=15);
+  await evaluate("$('#chat').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-300}));scrollRoot().scrollBy(0,-300)");await settle();const before=await evaluate('state()');await evaluate('grow();queue(7)');await settle();const after=await evaluate('state()');assert.ok(Math.abs(after.top-before.top)<=1,JSON.stringify({manualBefore:before,manualAfter:after}));assert.equal(after.manual,true);
+  await evaluate('scrollRoot().scrollBy(0,scrollRoot().scrollHeight)');await settle();await evaluate('grow()');await settle();assert.ok((await evaluate('state()')).gap>=15);
  }
  await evaluate("queue(3);fill('tool');beginSubmittedReading('u');scrollIfPinned(true)");await settle();assert.ok((await evaluate('state()')).reading,'initial submitted prompt remains readable');await evaluate('grow()');await settle();const anchor=await evaluate('state()');assert.equal(anchor.reading,false,'long output releases the submitted anchor');assert.ok(anchor.gap>=15,'released anchor follows above the queue');
  await evaluate("queue(0);fill('tool')");await settle();const tool=await evaluate('spacing()');await evaluate("fill('thinking');mobilePreferences.showThinking=true;renderTranscript()");await settle();const thinking=await evaluate('spacing()');assert.ok(tool.gap>=0&&thinking.gap>=0&&Math.abs(tool.gap-thinking.gap)<=1,JSON.stringify({tool,thinking}));
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate("document.documentElement.dataset.theme='light';queue(3);fill('tool')");await settle();await evaluate('grow()');await settle();
- await evaluate(`queue(0);window.scrollTo(0,0);turnState.active=false;turnState.status='已完成';hasMoreHistory=true;
+ await evaluate(`queue(0);scrollRoot().scrollTo(0,0);turnState.active=false;turnState.status='已完成';hasMoreHistory=true;
  historyTurns.set('page',{turnId:'page',request:make('request','user','请查一下'),partialBefore:true,partialAfter:false,steps:41,durationMs:67000});
  transcript=mergeTranscriptHistory([make('step','tool','internal',{toolName:'Read',turnId:'page'}),make('answer','assistant','完成了',{turnId:'page',modelId:'private-model'})],[],true);renderTranscript()`);
  const summary=await evaluate("$('#chat').textContent");

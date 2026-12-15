@@ -134,8 +134,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 /* ==========================================================================
-   List, assistant and settings overlay the document. Chat retains document
-   scrolling for the composer and reading anchor.
+   List, assistant and settings overlay the conversation. Its scroll position
+   is independent of the keyboard and the composer.
    ========================================================================== */
 :root{--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
 
@@ -314,11 +314,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 
 /* ---------- 输入条：单行胶囊（＋ / 输入 / 圆形发送） ---------- */
 .composer{bottom:var(--composer-occlusion,0px);
-  padding:6px var(--mobile-gutter,12px) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-occlusion,0px)));border-top:0;
-  background:linear-gradient(to top,var(--page) 74%,transparent)}
+  padding:6px var(--mobile-gutter,12px) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-occlusion,0px) - var(--conversation-pan,0px)));border-top:0;
+  background:var(--page)}
 .composer-shell{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid var(--line);
-  border-radius:999px;background:var(--surface);box-shadow:0 6px 20px #11111114;overflow:visible}
-.composer-shell:focus-within{box-shadow:0 6px 20px #11111114}
+  border-radius:999px;background:var(--surface);box-shadow:none;overflow:visible}
+.composer-shell:focus-within{box-shadow:none;border-color:var(--line-strong)}
 #attachmentList{position:absolute;bottom:100%;left:0;right:0;padding:0 0 6px;margin:0}
 .composer-row{order:2;flex:1 1 auto;min-width:0;min-height:0;padding:0}
 .composer-toolbar{display:contents}
@@ -330,9 +330,14 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
-/* Keep one prose line between the transcript and the first composer/queue row.
-   Reserve the covered part of the layout viewport below the fixed composer. */
-.with-composer{padding-bottom:calc(var(--composer-height,72px) + var(--composer-occlusion,0px) + var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px)}
+/* Only the conversation scrolls. Native focus panning owns the page, and
+   messages are clipped above the composer even during manual scrolling. */
+body[data-view="chat"] main{padding:0}
+.with-composer{padding-bottom:0}
+.conversation{position:fixed;inset:calc(8px + var(--conversation-pan,0px) + env(safe-area-inset-top)) 0 0;
+  min-height:0;width:min(100%,620px);margin-inline:auto;overflow-y:auto;overscroll-behavior-y:contain;
+  padding:0 var(--mobile-gutter,12px) max(16px,calc(var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px))}
+.with-composer .conversation{bottom:calc(var(--composer-height,72px) + var(--composer-occlusion,0px))}
 .conversation .timeline{padding-bottom:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
@@ -607,20 +612,20 @@ function syncComposerInset(){
   composerInsetPending=false;
   const composer=$('#composer');
   if(!composer||composer.hidden)return;
-  const root=scrollRoot(),top=root.scrollTop,style=document.documentElement.style;
-  const viewport=window.visualViewport;
-  // A docked keyboard may shrink only the visual viewport and pan it on
-  // focus. A resized layout already accounts for the keyboard. Ignore zoom.
-  const covered=viewport&&viewport.scale===1&&viewport.height>0
-    ?Math.max(0,Math.round(root.clientHeight-viewport.height-Math.max(0,viewport.offsetTop))):0;
+  const layout=document.documentElement,style=layout.style,viewport=window.visualViewport;
+  // Move both edges together on focus pan so the scrollport keeps its height.
+  const inset=viewport&&viewport.scale===1&&viewport.height>0
+    ?Math.max(0,Math.round(layout.clientHeight-viewport.height)):0;
+  const pan=inset?Math.min(inset,Math.max(0,Math.round(viewport.offsetTop))):0;
+  const covered=inset-pan;
+  if(style.getPropertyValue('--conversation-pan')!==pan+'px')
+    style.setProperty('--conversation-pan',pan+'px');
   if(style.getPropertyValue('--composer-occlusion')!==covered+'px')
     style.setProperty('--composer-occlusion',covered+'px');
   const height=Math.ceil(composer.getBoundingClientRect().height);
   if(style.getPropertyValue('--composer-height')!==height+'px')
     style.setProperty('--composer-height',height+'px');
-  if(manualTranscriptScroll){
-   if(root.scrollTop!==top)window.scrollTo(0,top);
-  }else scrollIfPinned(followTranscriptBottom);
+  scrollIfPinned(followTranscriptBottom);
  });
 }
 let composerInsetPending=false;
@@ -680,7 +685,7 @@ function positionSubmittedReading(settle=true){
  if(composer&&!composer.hidden&&last&&last.getBoundingClientRect().bottom+root.scrollTop-target>composer.getBoundingClientRect().top-16){resetSubmittedReading();scrollToLatest();return true}
  submittedReserve=Math.max(0,target+root.clientHeight-naturalHeight);chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';
  if(settle)requestAnimationFrame(()=>{if(submittedReading===reading&&!manualTranscriptScroll)positionSubmittedReading(false)});
- window.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';window.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
+ root.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';root.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
 }
 let lastTranscriptScrollTop=0;
 function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
@@ -688,10 +693,10 @@ function maybeLoadOlderHistory(top,up){
  if(!currentSession||!hasMoreHistory||loadingHistory||!up||!manualTranscriptScroll||top>200||historyPaging.error||Date.now()>(historyPaging.inputUntil||0)||Date.now()<historyPaging.nextAutoAt||!$('#chat')?.classList.contains('timeline'))return;
  return loadOlderHistory();
 }
-window.addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
+scrollRoot().addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
 window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
 window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
-function scrollRoot(){return document.scrollingElement||document.documentElement}
+function scrollRoot(){return $('.conversation')}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
 function scrollToLatest(){
  if(pendingTailFollow)return;
@@ -703,7 +708,7 @@ function scrollToLatest(){
   if(manualTranscriptScroll)return;
   const chat=$('#chat'),last=chat?.lastElementChild;if(!last)return;
   const composer=$('#composer'),visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;
-  const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)window.scrollBy(0,bottom-visibleBottom+16);
+  const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)scrollRoot().scrollBy(0,bottom-visibleBottom+16);
  }));
 }
 function scrollIfPinned(wasPinned){
@@ -803,7 +808,7 @@ async function completeHistoryTurn(page,sessionId,isCurrent){
 }
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
-  const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
+  const root=scrollRoot(),beforeHeight=root.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
   const paging=historyPaging;paging.error=false;paging.nextAutoAt=Date.now()+2000;
   loadingHistory=true;renderTranscript();
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
@@ -827,7 +832,7 @@ async function loadOlderHistory(){
       paging.nextAutoAt=Date.now()+2000;
       const anchor=[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.getBoundingClientRect().bottom>80),anchorTop=anchor?.getBoundingClientRect().top;
       loadingHistory=false;renderTranscript();
-      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);window.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:document.documentElement.scrollHeight-beforeHeight)});
+      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);root.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:root.scrollHeight-beforeHeight)});
     }
   }
 }
@@ -1543,7 +1548,7 @@ async function loadSelectedSession(session,element,options={}){
   renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);
-  window.scrollTo(0,0);
+  scrollRoot().scrollTop=0;
   transcriptScrollSignature=null;
   // Bind the input before the first await so a second selection saves the right draft.
   applyDraft(loadDraft(session.id));
