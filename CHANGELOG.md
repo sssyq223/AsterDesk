@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The personal assistant can recover earlier exchanges on demand. It keeps
+  original recording times separate from plans and task outcomes, including
+  after a restart or time zone change.
+
 - Assistant time checks and schedule edits now return compact receipts.
   Task and workspace lookups fetch only the requested information.
 

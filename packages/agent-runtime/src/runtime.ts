@@ -235,7 +235,12 @@ import {
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
-import { stampUserMessagesForLlm } from "./message-timestamps.js";
+import {
+  formatAssistantMessageTimestamp,
+  restoredAssistantTimestamp,
+  stampAssistantUserMessagesForLlm,
+  stampUserMessagesForLlm,
+} from "./message-timestamps.js";
 import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, assistantMemoryQuery, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
@@ -3034,7 +3039,7 @@ export class DesktopAgentRuntime {
    * turns stay transcript-only; meaningful partial output is normalized into
    * a completed assistant response so a later prompt can continue it. */
   private historyToEntries(history: UiMessage[]): MessageEntry[] {
-    return restoredHistoryEntries(history, this.provider, this.model);
+    return restoredHistoryEntries(history, this.provider, this.model, this.assistantCoordinator);
   }
 
   private entriesWithCompaction(
@@ -7175,8 +7180,9 @@ export class DesktopAgentRuntime {
 
 
   private projectMessagesForLlm(messages: AgentMessage[]) {
+    const stamp = this.assistantCoordinator ? stampAssistantUserMessagesForLlm : stampUserMessagesForLlm;
     return alignRetainedReasoningIdentity(
-      convertToLlm(stampUserMessagesForLlm(normalizeToolCallPairs(messages.map((message) => {
+      convertToLlm(stamp(normalizeToolCallPairs(messages.map((message) => {
         if (message.role !== "toolResult") return message;
         const publicResult = publicDelegateResult(message);
         return publicResult as AgentMessage;
@@ -7207,6 +7213,7 @@ export class DesktopAgentRuntime {
     return buildSessionContext(
       this.entriesWithCompaction(checkpoint),
       this.reasoningReplayIdentity(),
+      this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
     );
   }
 
@@ -7225,7 +7232,10 @@ export class DesktopAgentRuntime {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
       entries: snapshot?.entries ?? this.entriesWithCompaction(),
-      budget: this.contextBudget(buildSessionContext(snapshot?.entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity()).messages),
+      budget: this.contextBudget(buildSessionContext(
+        snapshot?.entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity(),
+        this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+      ).messages),
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
@@ -7340,7 +7350,9 @@ export class DesktopAgentRuntime {
     const throughMessageId = this.fullEntries.at(-1)?.id;
     if (!throughMessageId) return undefined;
 
-    const allMessages = buildSessionContext(entries).messages;
+    const allMessages = buildSessionContext(
+      entries, undefined, this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+    ).messages;
     const emergencyTailBudget =
       retentionMode === "active_turn"
         ? Math.max(1, Math.min(2_048, Math.floor(budget.hardLimit * 0.05)))
@@ -7674,7 +7686,10 @@ export class DesktopAgentRuntime {
 
   private compactionDiagnosticSnapshot(entries?: Entry[]) {
     try {
-      const context = buildSessionContext(entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity());
+      const context = buildSessionContext(
+        entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity(),
+        this.assistantCoordinator ? formatAssistantMessageTimestamp : undefined,
+      );
       const budget = this.contextBudget(context.messages);
       return {
         historyEntries: this.fullEntries.length,
@@ -9387,7 +9402,9 @@ export class DesktopAgentRuntime {
   }
 }
 
-function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>): MessageEntry[] {
+function restoredHistoryEntries(
+  history: UiMessage[], provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>, assistantCoordinator = false,
+): MessageEntry[] {
     const api = apiBindingForProviderModel(provider).api;
     const deepSeekCompletionsReplay =
       api === "openai-completions" &&
@@ -9421,7 +9438,9 @@ function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderC
       // report, and replaying a delegate's messages would both contradict that
       // and reintroduce the context cost delegation exists to avoid.
       if (m.parentToolCallId) continue;
-      const timestamp = Date.parse(m.createdAt) || Date.now();
+      const timestamp = assistantCoordinator && m.role === "user"
+        ? restoredAssistantTimestamp(m.createdAt)
+        : Date.parse(m.createdAt) || Date.now();
       if (m.role === "user") {
         // Steering may split a call from its result. Preserve its carrier for
         // replay, but never attach results across an ordinary user-turn boundary.

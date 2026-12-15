@@ -16135,6 +16135,10 @@ and owner records independently of scripted replies.
    across a timezone change and a DST boundary, and with a quoted relative date
    with no reliable anchor. The captured source must retain its source ID,
    recorded time, interpretation zone and precision, or remain unresolved.
+   Restore two messages from the same repeated hour with different offsets.
+   Verify distinct UTC instants, preserve any user-typed timestamp underneath
+   and mark invalid or zone-free source times unknown. Repeat with history
+   recall and device time disabled. Check worker time formatting separately.
 2. **Return to a topic.** Offer SQLite, Markdown and a hybrid in that order.
    Select “the second one”, discuss another project's storage, then return.
    Recover the original options and selection together. Correct the choice to

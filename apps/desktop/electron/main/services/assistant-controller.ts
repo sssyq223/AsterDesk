@@ -1,4 +1,4 @@
-import { page, parseStatus, reminderRead, scheduleStatus, taskStatus } from "./assistant-reads";
+import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
@@ -329,10 +329,6 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         const { items, ...pagination } = page(lookup, await readGitProjectWorktrees(projectPath));
         return { workspaceLookup: { projectPath, worktrees: items.map(({path, branch, bare, prunable}) => ({path, branch, bare, prunable})), ...pagination } };
       }
-      if (lookup.taskId) {
-        const task = (await core.list(sessionId)).find(t => t.id === lookup.taskId);
-        return { task: task ? taskStatus(task, true) : null };
-      }
       function select<T>(rows: T[], project: (row: T) => unknown) {
         if (lookup.countOnly) return { count: rows.length };
         const { items, ...pagination } = page(lookup, rows);
@@ -350,7 +346,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         case "proposals": return select((state.proposals ?? []).filter(p => p.input.sourceSessionId === sessionId && !p.cancelled &&
           !state.registrations.some(r => r.input.requestId === p.input.requestId)).reverse(),
           p => ({id:p.input.requestId, title:p.input.title, projectPath:p.input.projectPath, status:"awaiting_user_confirmation"}));
-        case "tasks": return select((await core.list(sessionId)).sort((a,b) => b.updatedAt - a.updatedAt), t => taskStatus(t));
+        case "tasks": return core.status(sessionId, lookup);
       }
     }),
     snapshot: () => serial(snapshot),

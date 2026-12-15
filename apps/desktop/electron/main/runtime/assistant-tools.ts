@@ -22,12 +22,12 @@ export const assistantTools = [
   },
   {
     name: "AssistantStatus",
-    description: "Choose one source. Use taskId for one managed task, view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). No execution authority or transcript access.",
+    description: "Choose one source. Use taskId for one managed task (add timeline=true to page recorded transitions only), view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). canAccept is not user acceptance. No execution authority or transcript access.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: {
         view: { type: "string", enum: ["tasks", "reports", "proposals", "pending", "projects"] },
-        taskId: { type: "string", maxLength: 80 }, countOnly: { type: "boolean" },
+        taskId: { type: "string", minLength: 1, maxLength: 80 }, timeline: { type: "boolean" }, countOnly: { type: "boolean" },
         projectPath, sessionQuery: { type: "string", maxLength: 256 }, ...paging,
       },
     },

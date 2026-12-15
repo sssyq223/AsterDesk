@@ -52,6 +52,18 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Investigation never authorizes implementation");
   });
 
+  it("keeps plans and historical claims separate from observed execution", () => {
+    for (const rule of [
+      "recording, event, plan and observation times",
+      "speaker's original zone",
+      "same subject and period",
+      "Elapsed time and message count never prove execution",
+      "Drafting an ADR never authorizes implementation",
+      "A review finding proves no rework",
+      "Older success cannot clear a newer blocker",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
   it("keeps the profile grounded and out of delegated work", () => {
     for (const rule of [
       "Never attach the profile to worker handoffs",

@@ -3,6 +3,7 @@ import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { readTaskStatus, type TaskLookup } from "./assistant-reads";
 
 export type TaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type TaskPhase = "work" | "review";
@@ -158,6 +159,12 @@ export class AssistantTasks {
   }
   async list(sourceSessionId: string): Promise<AssistantTask[]> {
     return this.serial(async () => { await this.load(); return copy(this.ledger.tasks.filter(task => task.sourceSessionId === sourceSessionId)); });
+  }
+  async status(sourceSessionId: string, query: TaskLookup) {
+    return this.serial(async () => {
+      await this.load();
+      return readTaskStatus(this.ledger.tasks, sourceSessionId, query, states);
+    });
   }
   /** Stops new dispatch/retries. An already running worker is not silently interrupted. */
   async pause(sourceSessionId: string, id: string): Promise<AssistantTask> {

@@ -1743,6 +1743,14 @@ Lists default to five records and allow up to ten (session metadata uses the
 Host page). Mutations return only the affected schedule. The existing UI
 snapshot, persisted ledgers, grant checks and reminder IPC remain unchanged.
 
+An exact task read includes its source, current phase, attempt, available
+receipt, latest recorded transition, readiness for acceptance and explicit
+user acceptance. Only the current successful phase can supply a result,
+attributed to its worker or reviewer. `timeline: true` with `taskId` pages
+recorded transitions in stored order and flags known gaps. A list prioritizes
+decisions, includes counts by state and omits detailed results. Only owned
+tasks are eligible. A count-only request returns just the total.
+
 #### Personal conversation source lookup
 
 Desktop enables the runtime-local AssistantHistory tool for its registered
@@ -1913,6 +1921,13 @@ owner checks. No separate model call is needed to route every turn.
   and reports gaps without reconstructing missing steps from the recap.
 
 #### Interpret dates and changes
+
+On assistant requests the runtime prefixes each genuine user turn with
+`[Recorded at <UTC instant>]` or `[Recorded time unknown]`. A typed prefix
+remains in the original text below it. Restoring a missing, zone-free or
+invalid calendar timestamp does not assign the restart time. Archived user
+anchors use the same UTC formatter. This source metadata does not enable
+the optional current device clock. Worker timestamp formatting is unchanged.
 
 Keep the time a statement was recorded separate from the time it describes,
 the date of a plan and the last observation of its outcome. A source-linked

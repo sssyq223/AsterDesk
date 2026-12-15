@@ -325,6 +325,37 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
   });
 
+  it.each([false, true])("restores recorded instants without inventing a date (scoped recall=%s)", async assistantHistoryRecall => {
+    const history: UiMessage[] = [
+      { id: "before", createdAt: "2026-11-01T01:30:00-04:00", content: "[2005-12-31 00:00]\nPlan for tomorrow" },
+      { id: "after", createdAt: "2026-11-01T01:30:00-05:00", content: "I meant a draft only" },
+      { id: "local", createdAt: "2026-12-14T09:00:00", content: "Missing zone" },
+      { id: "bad", createdAt: "not-a-date", content: "Invalid source" },
+      { id: "rolled", createdAt: "2026-02-30T09:00:00Z", content: "Invalid calendar date" },
+    ].map(row => ({ ...row, role: "user" }));
+    const runtime = createRuntime({ assistantCoordinator: true, assistantHistoryRecall, history });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push(JSON.stringify(context.messages));
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "No result yet." }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Was it implemented?");
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain("[Recorded at 2026-11-01T05:30:00.000Z]\\n[2005-12-31 00:00]\\nPlan for tomorrow");
+      expect(requests[0]).toContain("[Recorded at 2026-11-01T06:30:00.000Z]\\nI meant a draft only");
+      for (const marker of ["Missing zone", "Invalid source", "Invalid calendar date"]) {
+        expect(requests[0]).toContain("[Recorded time unknown]\\n" + marker);
+      }
+      expect(history[0].content).toBe("[2005-12-31 00:00]\nPlan for tomorrow");
+    } finally { await runtime.dispose(); }
+  });
+
   it("injects fresh device time only for opted-in assistants", () => {
     const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
     const disabled = createRuntime({assistantCoordinator:true});

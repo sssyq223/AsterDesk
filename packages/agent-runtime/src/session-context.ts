@@ -84,6 +84,7 @@ export function retainedUserHistoryToMessages(
   messages: readonly AgentMessage[],
   timestamp: number,
   recentMessages: readonly AgentMessage[] = [],
+  formatArchivedTimestamp: typeof formatMessageTimestamp = formatMessageTimestamp,
 ): AgentMessage[] {
   const users = messages
     .filter((message) => message.role === "user")
@@ -107,7 +108,7 @@ export function retainedUserHistoryToMessages(
     },
   ];
   for (const [index, message] of users.entries()) {
-    const stamp = formatMessageTimestamp(message.timestamp);
+    const stamp = formatArchivedTimestamp(message.timestamp);
     content.push({
       type: "text",
       text: stamp
@@ -144,6 +145,7 @@ export function buildContextEntries(pathEntries: readonly Entry[]): Entry[] {
 export function sessionEntryToContextMessages(
   entry: Entry,
   identity?: ReasoningReplayIdentity,
+  formatArchivedTimestamp?: typeof formatMessageTimestamp,
 ): AgentMessage[] {
   switch (entry.type) {
     case "message":
@@ -166,6 +168,7 @@ export function sessionEntryToContextMessages(
           retainedUserMessagesFromDetails(entry.details),
           entry.timestamp,
           entry.retainedTail,
+          formatArchivedTimestamp,
         ),
         ...entry.retainedTail
           .filter(isContextMessage)
@@ -189,13 +192,14 @@ export function sessionEntryToContextMessages(
 export function buildSessionContext(
   pathEntries: readonly Entry[],
   identity?: ReasoningReplayIdentity,
+  formatArchivedTimestamp?: typeof formatMessageTimestamp,
 ): {
   messages: AgentMessage[];
 } {
   return {
     messages: normalizeToolCallPairs(
       buildContextEntries(pathEntries).flatMap((entry) =>
-        sessionEntryToContextMessages(entry, identity),
+        sessionEntryToContextMessages(entry, identity, formatArchivedTimestamp),
       ),
     ),
   };
