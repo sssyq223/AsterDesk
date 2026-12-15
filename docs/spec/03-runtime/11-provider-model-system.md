@@ -497,6 +497,15 @@ type ModelDescriptor = {
 ## 10. UI requirements
 
 ### Settings → Agent → Providers
+
+After the host confirms removal, discard that row and its model cache
+immediately. Keep a rejected deletion visible. Reconcile session capabilities
+and onboarding after removal, combining overlapping requests into a single
+pending follow-up. A superseded full catalog read also requires a fresh
+provider/settings snapshot. Earlier reads cannot restore a removed row.
+If reconciliation fails, warn that removal succeeded and related data could
+not be refreshed. Never repeat the deletion to refresh the view.
+
 - add built-in vendor quickly
 - add OpenAI-compatible endpoint
 - add custom provider

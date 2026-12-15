@@ -1600,6 +1600,7 @@ sklm: {
     defaultUpdated: "기본 AI 프로바이더 업데이트됨",
     defaultThinkingUpdated: "기본 생각 수준이 업데이트됨",
     providerRemoved: "AI 프로바이더 제거됨",
+    providerRemovedRefreshFailed: "AI 제공자를 삭제했습니다. 관련 데이터를 새로 고치지 못했습니다({{error}}).",
     application: "애플리케이션",
     logs: "로그",
     openLogs: "로그 열기",

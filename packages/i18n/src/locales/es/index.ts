@@ -1583,6 +1583,7 @@ sklm: {
     "defaultUpdated": "Proveedor de IA predeterminado actualizado",
     "defaultThinkingUpdated": "Nivel de pensamiento predeterminado actualizado",
     "providerRemoved": "Proveedor de IA eliminado",
+    "providerRemovedRefreshFailed": "Proveedor de IA eliminado. No se pudieron actualizar los datos relacionados ({{error}}).",
     "application": "Aplicación",
     "logs": "Registros",
     "openLogs": "Abrir registros",

@@ -1467,7 +1467,10 @@ on the required platform, retain its status and identify validation still needed
   calls must recover their permits. Confirm the production dispatcher uses the
   same admission policy tested by the saturation fixture.
 - On admission rejection, inspect the host warning for the rejected method and
-  active method/tool-category counts with oldest elapsed milliseconds. Confirm
+  active method/tool-category counts with oldest elapsed milliseconds. Check
+  that the AppState holder, hold duration, waiter count and oldest waiter
+  with wait duration precede the group list, including when the lock is idle.
+  Confirm
   completed, failed and cancelled calls leave the diagnostic registry; raw tool
   arguments and arbitrary plugin/MCP names must not enter the category label.
   Registry lifecycle, grouping and category privacy have deterministic Rust
@@ -1729,6 +1732,17 @@ on the required platform, retain its status and identify validation still needed
 - **Status**: Automated (protocol smoke: host onboarding state; UI checklist manual)
 
 ### Provider & Key
+
+#### Removing a provider during host contention
+
+- Reject a confirmed deletion and verify the row remains and the error is shown.
+  Then accept the deletion and fail the onboarding read. The row disappears,
+  a warning distinguishes successful removal from refresh failure, and the
+  host list agrees. A subsequent removal succeeds.
+- Overlap removals while session metadata is pending. Confirm one trailing
+  read refreshes the latest state and an old catalog cannot restore a row.
+- Automated by `pnpm test:e2e:provider-order` and
+  `apps/desktop/test/provider-refresh.test.mjs`.
 
 #### E2E-169: Default model and thinking pickers configure new sessions
 

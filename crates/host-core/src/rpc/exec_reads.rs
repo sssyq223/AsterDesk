@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) async fn scope_request(
-    state: &Arc<Mutex<AppState>>,
+    state: &RequestState<'_, AppState>,
     method: &str,
     params: &Value,
 ) -> Result<Value, JsonRpcError> {
@@ -49,7 +49,7 @@ pub(super) async fn scope_request(
 }
 
 pub(super) async fn resolve_scope(
-    state: &Arc<Mutex<AppState>>,
+    state: &RequestState<'_, AppState>,
     p: &ToolsExecuteParams,
     mode: &str,
 ) -> Result<Option<crate::exec_reads::ExecReadScope>, JsonRpcError> {

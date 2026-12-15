@@ -12,8 +12,13 @@ async fn admitted_request(
     let state = state.clone();
     let method = method.to_string();
     tokio::spawn(async move {
-        let _permit = permit;
-        handle_request(state, &method, params, mpsc::unbounded_channel().0).await
+        dispatch_request(
+            permit.state(&state),
+            &method,
+            params,
+            mpsc::unbounded_channel().0,
+        )
+        .await
     })
     .await
     .unwrap()
@@ -61,11 +66,11 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
             "mode": "agent"
         });
         pending.spawn(async move {
-            let _permit = permit;
-            handle_request(state, "tools.execute", params, tx).await
+            dispatch_request(permit.state(&state), "tools.execute", params, tx).await
         });
     }
     let mut request_ids = Vec::new();
+
     for _ in 0..27 {
         let notification = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
@@ -75,6 +80,8 @@ async fn pending_permissions_do_not_starve_empty_session_model_selection_or_repl
         assert_eq!(notification["method"], "permissions.request");
         request_ids.push(notification["params"]["requestId"].clone());
     }
+    assert!(admission.lock_summary().holder.is_none());
+    assert_eq!(admission.lock_summary().waiters, 0);
     assert!(admission.try_acquire("tools.execute").is_err());
     assert!(admission.try_acquire("session.getContext").is_err());
 
