@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register } from "node:module";
@@ -292,8 +292,8 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       Object.assign(state, { activeSessionId: id, retainedSessionIds: [pane] });
       app.render(<Fixture id={id} blocked={blocked} />);
     });
-    const offer = () => flushSync(() => slot.offer({ sessionId: state.activeSessionId,
-      pluginId: "demo", text: "Continue", expiresAt: Date.now() + 60000 }));
+    const offer = (text = "Continue") => flushSync(() => slot.offer({ sessionId: state.activeSessionId,
+      pluginId: "demo", text, expiresAt: Date.now() + 60000 }));
     const line = () => document.querySelector(".composer-suggestion-text")?.textContent;
     const press = (key, options = {}) => flushSync(() => draft.ref.current.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })));
@@ -303,6 +303,37 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       editor.focus();
       check(reports.at(-1)?.modelKey === "demo/group/model", "active model key");
       check(offer().shown && line() === "Continue" && !readEditorValue(editor), "placeholder only");
+      check(!document.querySelector(".composer-suggestion-hint"), "no visible keyboard hint");
+      const stage = document.querySelector(".composer-input-stage");
+      const wrap = document.querySelector(".composer-input-wrap");
+      const longText = "那到底问题出在哪？是 anima-base-v1.0 这个模型文件损坏了，还是加载器与显存的设置不匹配？请分别说明检查步骤和解决方法。".repeat(2);
+      for (const width of [640, 280, 160]) {
+        wrap.style.width = width + "px";
+        for (const text of [longText, "unbroken_".repeat(22)]) {
+          press("Escape"); offer(text);
+          const ghost = document.querySelector(".composer-placeholder-suggestion");
+          const label = document.querySelector(".composer-suggestion-text");
+          const style = getComputedStyle(ghost);
+          const editorStyle = getComputedStyle(editor);
+          const lineHeight = parseFloat(editorStyle.lineHeight);
+          check(line() === text && !readEditorValue(editor), "full prediction stays outside draft");
+          check(ghost.getBoundingClientRect().height > lineHeight * 2, "prediction wraps to multiple lines");
+          check(ghost.scrollWidth <= ghost.clientWidth + 1 && stage.scrollWidth <= stage.clientWidth + 1, "no horizontal clipping");
+          check(getComputedStyle(label).textOverflow !== "ellipsis" && style.whiteSpace === "pre-wrap", "no ellipsis or single-line truncation");
+          check(style.fontFamily === editorStyle.fontFamily && style.fontSize === editorStyle.fontSize && style.lineHeight === editorStyle.lineHeight, "prediction matches editor typography");
+          check(Math.abs(ghost.getBoundingClientRect().top - editor.getBoundingClientRect().top) < 1, "prediction and caret share origin");
+          const previewHeight = stage.getBoundingClientRect().height;
+          check(previewHeight >= lineHeight * 3 && previewHeight <= lineHeight * 7 + 1, "composer grows within normal height limit");
+          stage.scrollTop = stage.scrollHeight;
+          check(stage.scrollTop + stage.clientHeight >= ghost.offsetHeight - 1, "prediction tail remains reachable");
+          press("Tab");
+          check(readEditorValue(editor) === text && !line() && !sends, "wrapped acceptance preserves full editable draft without sending");
+          check(Math.abs(stage.getBoundingClientRect().height - previewHeight) < 2, "acceptance preserves composer height");
+          flushSync(() => draft.applyEditorDraft("", [], 0));
+        }
+      }
+      wrap.style.width = "";
+      offer();
       press("Tab", { isComposing: true });
       press("Escape", { keyCode: 229 });
       check(line() && !readEditorValue(editor), "IME owns keys");
@@ -365,7 +396,8 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "suggestion-"));
   try {
     const page = join(dir, "test.html");
-    writeFileSync(page, `<!doctype html><meta charset="utf-8"><div id="root"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script>`);
+    const css = readFileSync(join(desktop, "src/styles/composer.css"), "utf8");
+    writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>:root { --font-composer: Arial, sans-serif; --text-base: 14px; --leading-body: 1.5; --font-weight-normal: 400; } * { box-sizing: border-box; } body { margin: 0; } ${css}</style><div id="root"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script>`);
     const { electronBinary } = resolveElectronBinary(root);
     const main = join(dir, "main.cjs");
     writeFileSync(main, [

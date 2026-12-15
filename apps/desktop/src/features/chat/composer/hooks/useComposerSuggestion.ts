@@ -18,7 +18,7 @@ export type SuggestionSource = {
 /** What `ComposerInput` draws and does while a suggestion is on screen. */
 export type ComposerSuggestionView = {
   readonly text: string;
-  /** `Tab` / `Esc` hint drawn beside the line, in the shell's language. */
+  /** Screen-reader-only keyboard guidance, in the shell's language. */
   readonly hint: string;
   /** Take it: the draft becomes the text and the caret lands at its end. */
   accept(): boolean;

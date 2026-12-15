@@ -872,29 +872,39 @@
   }
 }
 
+.composer-input-stage.has-suggestion {
+  display: grid;
+  max-height: 7lh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.composer-input-stage.has-suggestion > .composer-input,
 .composer-placeholder-suggestion {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  grid-area: 1 / 1;
+  max-height: none;
+  overflow: visible;
+}
+
+.composer-placeholder-suggestion {
+  position: static;
+  height: auto;
+  min-width: 0;
+  min-height: 3lh;
+  padding-top: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
   animation: none;
 }
 
 .composer-suggestion-text {
-  min-width: 0;
-  overflow: hidden;
   color: var(--ds-text-primary);
   -webkit-text-fill-color: currentColor;
   opacity: 0.62;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-suggestion-hint {
-  flex: none;
-  -webkit-text-fill-color: currentColor;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-xs);
-  white-space: nowrap;
 }
 
 .composer-suggestion-announcement {
@@ -975,6 +985,7 @@
   cursor: text;
 }
 
+.composer-input-stage.has-suggestion::-webkit-scrollbar,
 .composer-input::-webkit-scrollbar {
   display: none;
 }

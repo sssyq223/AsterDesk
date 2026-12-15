@@ -3112,8 +3112,12 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: Verify fresh defaults are off; enable the plugin and predictions;
   complete a turn in the visible native session. Observe the empty composer,
   accept with Tab, edit and send explicitly. Repeat and dismiss with Escape.
-- **Expected**: One gray suggestion; acceptance only fills the draft; no send
-  until explicit action. Typing, attachments, IME/autocomplete, new turns, expiry,
+- **Expected**: One gray suggestion without a visible Tab/Escape hint. Long
+  Chinese and unbroken Latin text wrap at wide and narrow composer widths
+  without ellipsis or horizontal clipping. The composer grows to its normal
+  height limit, with the remaining text reachable by scrolling. Acceptance
+  preserves the complete text and composer height and only fills the draft;
+  no send until explicit action. Typing, attachments, IME/autocomplete, new turns, expiry,
   session/project switches and plugin disable prevent stale acceptance.
 - **Isolation**: Ungranted or out-of-project plugins cannot read the conversation;
   reads omit tools, reasoning and attachments. A → B → A invalidates pending reads.

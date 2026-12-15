@@ -43,6 +43,9 @@
   the host is busy. Overlapping removals share refresh work and a warning
   distinguishes a refresh problem from a failed deletion.
 
+- Show full, wrapping Tab predictions in the composer without a visible keyboard
+  hint. Long predictions use the normal composer height limit and scrolling.
+
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
   authorizations retain their original review step.
