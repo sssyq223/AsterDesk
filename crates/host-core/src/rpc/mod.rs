@@ -19,9 +19,9 @@ mod admission_tests;
 mod exec_read_tests;
 mod exec_reads;
 mod project_remove;
-mod request_budget;
 #[cfg(test)]
 mod project_remove_tests;
+mod request_budget;
 mod session_links;
 mod sidebar_preferences;
 #[cfg(test)]
@@ -1379,10 +1379,7 @@ async fn clear_bash_cancellation(state: &RequestState<AppState>, p: &ToolsExecut
     st.clear_bash_cancellation(&p.session_id, &p.tool_call_id);
 }
 
-async fn cancel_pending_permission(
-    state: &RequestState<AppState>,
-    p: &ToolsExecuteParams,
-) -> bool {
+async fn cancel_pending_permission(state: &RequestState<AppState>, p: &ToolsExecuteParams) -> bool {
     let mut st = state.lock().await;
     st.cancel_pending_permission(&p.session_id, &p.tool_call_id)
 }
