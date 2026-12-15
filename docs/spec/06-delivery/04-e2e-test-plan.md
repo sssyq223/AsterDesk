@@ -787,8 +787,10 @@ isolated Electron test covers this path.
   `tool-display.test.mjs` and `tool-presentation.test.mjs`. Windows Host boundary:
   set `ASTERDESK_TEST_HOST_BINARY` to the candidate host binary and run
   `steering-host.integration.test.ts`; it launches an isolated Host/data directory,
-  verifies real PowerShell survival/output/targeted stop, then closes only that
-  Host. Installed-app manual testing and a real model endpoint are separate.
+  waits for READY in two real PowerShell turns and explicitly yields each
+  wait. Verify the timestamped input reaches the model, stop the second handle,
+  and collect the first command's output. Close only that isolated Host.
+  Installed-app manual testing and a real model endpoint are separate.
 
 ### Built-in tool guidance by shell and mode
 
