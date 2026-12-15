@@ -1,3 +1,4 @@
+import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
@@ -49,7 +50,7 @@ export const MessageRow = memo(function MessageRow({
   message: UiMessage;
   isRunning: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, copyTextWithImages, selectText } = useChatTextActions();
   const editUserMessage = useAppStore((s) => s.editUserMessage);
@@ -151,7 +152,7 @@ export const MessageRow = memo(function MessageRow({
     });
   };
   return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
-    rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
+    rowProps={{ ref: messageRowRef, title: assistant ? formatChatTimestamp(message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full : undefined, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
     bubbleProps={{
@@ -274,10 +275,10 @@ export const MessageRow = memo(function MessageRow({
                 <Markdown source={displayed} />
               </div>
             )}
-    actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager || (assistant && receipt?.messageId === message.id)) ? (assistant ? (
+    actions={!editing && (hasAnswer || hasImageAttachment || showRevisionPager || (assistant && receipt?.messageId === message.id)) ? (assistant ? (
           receipt?.messageId === message.id && isUser && !isSessionMessage
             ? <AssistantReadReceipt key={message.id} readAt={receipt.readAt} />
-            : <div className="message-meta-actions"><ChatTimestamp value={message.createdAt} kind={isUser ? "user" : "assistant"} className="message-action-timestamp" /></div>
+            : null
         ) : (
           <div className="message-actions">
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}

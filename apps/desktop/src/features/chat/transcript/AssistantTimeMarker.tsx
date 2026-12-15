@@ -1,27 +1,21 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
-import { assistantTimeBreaks, assistantTimeLabel, localDayKey } from "../../../lib/assistant-time-markers";
+import { useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
+import { assistantTimeBreaks, assistantTimeLabel } from "../../../lib/assistant-time-markers";
 import { conversationTimeBreaks, conversationTimeLabel } from "../../../lib/conversation-time-breaks";
 
 const empty = new Map<string, string | null>();
 const TimeContext = createContext({ breaks: empty as ReadonlyMap<string, string | null>, now: 0, conversation: false });
 
 export function AssistantTimeProvider({ messages, children, conversation = false }: { messages: readonly UiMessage[]; children: ReactNode; conversation?: boolean }) {
-  const [now, setNow] = useState(Date.now);
+  const now = useTranscriptDay();
   const stable = useRef<ReadonlyMap<string, string | null>>(empty);
   const breaks = useMemo(() => {
     const next = conversation ? conversationTimeBreaks(messages) : assistantTimeBreaks(messages);
     if (next.size !== stable.current.size || [...next].some(([id, value]) => stable.current.get(id) !== value)) stable.current = next;
     return stable.current;
   }, [messages, conversation]);
-  useEffect(() => {
-    const refresh = () => setNow(previous => localDayKey(previous) === localDayKey(Date.now()) ? previous : Date.now());
-    const timer = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, []);
   const value = useMemo(() => ({ breaks, now, conversation }), [breaks, now, conversation]);
   return <TimeContext.Provider value={value}>{children}</TimeContext.Provider>;
 }

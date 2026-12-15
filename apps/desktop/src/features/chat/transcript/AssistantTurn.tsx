@@ -1,3 +1,4 @@
+import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionHistory } from "../../../components/DecisionHistory";
@@ -332,7 +333,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const assistant = useContext(AssistantPresentationContext);
   const paneSessionId = useContext(ToolDetailSessionContext);
   const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
@@ -376,14 +377,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
     !isActive && !hasError && Boolean(content) && Boolean(actionMessage);
-  const metaActions = !isActive && actionMessage ? (
+  const metaActions = !assistant && !isActive && actionMessage ? (
     <div className="message-meta-actions">
       <ChatTimestamp
         value={actionMessage?.createdAt}
         kind="assistant"
         className="message-action-timestamp"
       />
-      {!assistant && complete ? (
+      {complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
@@ -666,11 +667,12 @@ export const AssistantTurn = memo(function AssistantTurn({
                     <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
                   ) : (() => {
                     const bubbles = splitByReply[replyCursor++] ?? [part.message.content];
+                    const hoverTitle = formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full;
                     if (bubbles.length <= 1) {
                       return (
                         <Fragment key={part.message.id}>
                           <AssistantTimeMarker messageId={part.message.id} />
-                          <div className="assistant-chat-bubble" tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
+                          <div className="assistant-chat-bubble" title={hoverTitle} tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
                             <StreamingAssistantMessage message={part.message} isActive={isActive} />
                           </div>
                         </Fragment>
@@ -683,6 +685,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                           <div
                             key={`${part.message.id}:bubble:${segmentIndex}`}
                             className="assistant-chat-bubble"
+                            title={hoverTitle}
                             data-bubble-part={segmentIndex}
                             tabIndex={0}
                             data-assistant-execution={entry.requestId ?? entry.id}
@@ -701,7 +704,6 @@ export const AssistantTurn = memo(function AssistantTurn({
               );
             })()}
           </div>
-            {metaActions}
           </>
         ) : groupProcess && (processHasVisibleWork || hasTaskProgressHistory || isActive || hadLiveTurnProcessRef.current) ? (
           <>
