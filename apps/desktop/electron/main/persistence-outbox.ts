@@ -71,6 +71,10 @@ export class PersistenceOutbox {
 
   async flush(getHost: () => HostProcess | null): Promise<void> {
     await this.loaded;
+    if (this.flushing) {
+      await this.flushing;
+      if (this.entries.length === 0) return;
+    }
     if (this.flushing) return this.flushing;
     this.flushing = this.flushLoop(getHost).finally(() => {
       this.flushing = null;

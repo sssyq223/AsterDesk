@@ -74,6 +74,19 @@ is a startup error rather than an unhandled panic.
 The best-effort login-shell PATH probe follows the same rule: a failed probe
 thread creation returns `None`, so Bash falls back to the host environment.
 
+After permission and tool admission, `Read`, `Glob` and `Grep` run their synchronous
+file operations on blocking workers. The host retains the existing read and
+session permits until the worker exits, even if the caller disconnects.
+Cancellation and exec scope revocation are checked before and after the job,
+between directory entries and between files in the in-process Grep fallback.
+An individual OS call or external rg invocation may need to finish first.
+A cancelled job returns `TOOL_ABORTED` without partial matches.
+
+Write and Edit also use blocking workers for file operations and review
+snapshots. Check cancellation before mutation and discard any unused snapshot.
+Once mutation begins, report its actual outcome and retain serialization
+through review finalization and audit.
+
 ## 5b. RPC surface (logical)
 
 Domains:

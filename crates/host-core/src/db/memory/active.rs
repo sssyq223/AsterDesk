@@ -3,6 +3,8 @@ use super::*;
 fn attach_local_timestamps(mut value: Value, created_at: i64, updated_at: i64) -> Value {
     value["createdAtLocal"] = serde_json::json!(ms_to_local_minute(created_at));
     value["updatedAtLocal"] = serde_json::json!(ms_to_local_minute(updated_at));
+    value["createdAtIso"] = serde_json::json!(ms_to_local_iso(created_at));
+    value["updatedAtIso"] = serde_json::json!(ms_to_local_iso(updated_at));
     value
 }
 
@@ -510,8 +512,10 @@ impl Database {
                         "status": record.status,
                         "createdAt": record.created_at,
                         "createdAtLocal": ms_to_local_minute(record.created_at),
+                        "createdAtIso": ms_to_local_iso(record.created_at),
                         "updatedAt": record.updated_at,
                         "updatedAtLocal": ms_to_local_minute(record.updated_at),
+                        "updatedAtIso": ms_to_local_iso(record.updated_at),
                         "revision": record.revision,
                         "preview": record.content.chars().take(600).collect::<String>(),
                         "readWith": "memory_get"

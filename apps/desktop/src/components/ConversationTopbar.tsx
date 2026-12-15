@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useAppStore } from "../stores/app-store";
 import {
   IconSidebar,
@@ -34,6 +35,7 @@ export function ConversationTopbar({
   const workspace = useAppStore((s) => s.workspace);
 
   const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const isAssistant = useAssistantPresentation(activeSessionId ?? undefined);
 
   const fullTaskTitle = isDefaultSessionTitle(activeSession?.title)
     ? t("chat.untitledTask")
@@ -67,12 +69,14 @@ export function ConversationTopbar({
             <IconSidebar size={15} />
           </TooltipButton>
         </div>
-        <div
-          className="ct-title-wrap"
-          title={project ? `${project} · ${fullTaskTitle}` : fullTaskTitle}
-        >
-          <span className="ct-title">{taskTitle}</span>
-        </div>
+        {!isAssistant ? (
+          <div
+            className="ct-title-wrap"
+            title={project ? `${project} · ${fullTaskTitle}` : fullTaskTitle}
+          >
+            <span className="ct-title">{taskTitle}</span>
+          </div>
+        ) : null}
       </div>
     </div>
   );

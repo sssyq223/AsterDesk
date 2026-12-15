@@ -846,9 +846,9 @@ const sessionCollaboration = createSessionCollaborationService({
 
 const assistantController = createAssistantController({
   getLocale: () => state.updaterLocale,
-  readReportStatus: sessionId => {
+  readReportStatus: (sessionId, messageId) => {
     if (!state.host) throw new Error("Local Host unavailable");
-    return readSessionCollaboration(state.host, state.sidecar, sessionId);
+    return readSessionCollaboration(state.host, state.sidecar, sessionId, messageId);
   },
   reminderDelivered: (sessionId, message) => sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message }),
   dataDir, host: () => state.host, available: () => !!state.host && !!state.agentHostBridge && !state.quitting,
@@ -882,7 +882,8 @@ const planRuntime = createPlanRuntime({
   acquireSessionOperation,
   resolveAgentRuntimeLaunch,
   isQuitting: () => state.quitting,
-  onTurnSettled: sessionCollaboration.settle,
+  onTurnSettled: assistantController.settle,
+  flushPendingMessages: () => persistenceOutbox.flush(() => state.host),
 });
 const {
   finishTurn,

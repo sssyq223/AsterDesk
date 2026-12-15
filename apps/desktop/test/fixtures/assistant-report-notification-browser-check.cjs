@@ -25,13 +25,14 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
     import '${root}/apps/desktop/src/styles/overlays.css';
     import '${root}/apps/desktop/src/components/assistant-panel.css';
     import '${root}/apps/desktop/src/components/assistant-menu.css';
+    window.fixtureFocused=false;document.hasFocus=()=>window.fixtureFocused;
     window.records = []; window.reads = []; window.failLoad = false; window.holdLoad = false;
     const summary = {id:'assistant',title:'Custom identity name',mode:'agent',providerId:'fixture',modelId:'fixture',projectPath:null,createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z'};
     window.detail = {session:{...summary,messages:[{id:'report-message',role:'assistant',content:'A task report, not a claim that all work is done.'}]}};
     window.store = useAppStore;
     useAppStore.setState({sessions:[summary],activeSessionId:'assistant',page:'chat',runningSessions:{assistant:true},settings:{language:'zh-CN'}});
-    window.deliver = (id, report = true) => {
-      const row = {id,kind:'task.completed',sessionId:'assistant',sessionTitle:'Custom identity name',turnId:id,createdAt:'2026-11-01T12:00:00Z',readAt:null,...(report ? {assistantReport:{taskMessageId:'task-'+id,callbackMessageId:'callback-'+id}} : {})};
+    window.deliver = (id, report = true, reply = false, sessionId = "assistant") => {
+      const row = {id,kind:'task.completed',sessionId,sessionTitle:'Custom identity name',turnId:id,createdAt:'2026-11-01T12:00:00Z',readAt:null,...(reply ? {assistantReply:true} : {}),...(report ? {assistantReport:{taskMessageId:'task-'+id,callbackMessageId:'callback-'+id}} : {})};
       if (!window.records.some(n=>n.id===id)) window.records = [row, ...window.records];
       useAppStore.getState().receiveNotification(row);
     };
@@ -41,17 +42,17 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
   `;
   const mockApi = `
     export const api = new Proxy({
-      assistantSnapshot:async()=>({primarySessionId:'assistant',sessions:[{sessionId:'assistant'}],registrations:[],reports:[]}),
+      assistantSnapshot:async()=>({primarySessionId:'assistant',sessions:[{sessionId:'assistant'},{sessionId:'legacy'}],registrations:[],reports:[]}),
       assistantOpen:async()=>({sessionId:'assistant'}),
       listNotifications:async()=>({notifications:window.records,unreadCount:window.records.filter(n=>!n.readAt).length}),
       markNotificationRead:async id=>{window.reads.push(id);window.records=window.records.map(n=>n.id===id?{...n,readAt:'read'}:n)},
       markAllNotificationsRead:async()=>{window.records=window.records.map(n=>({...n,readAt:'read'}))},
-      getSession:async()=>{if(window.failLoad)throw Error('fixture load failure');if(window.holdLoad)return new Promise(resolve=>{window.finishLoad=()=>resolve(window.detail)});return window.detail},
+      getSession:async id=>{if(window.failLoad)throw Error('fixture load failure');if(window.holdLoad)return new Promise(resolve=>{window.finishLoad=()=>resolve(window.detail)});return {...window.detail,session:{...window.detail.session,id}}},
       pendingPlans:async()=>({plans:[]}), updatesGetState:async()=>null,
       showNativeNotification:async()=>({shown:false}),
     }, {get:(obj,key)=>obj[key]??(String(key).startsWith('on')?()=>()=>{}:async()=>({}))});
   `;
-  await build({ stdin: { contents: entry, resolveDir: root + '/apps/desktop', loader: 'tsx' }, bundle: true, platform: 'browser', format: 'iife', outfile: dir + '/app.js', jsx: 'automatic', plugins: [{ name: 'isolated-ipc', setup(b) {
+  await build({ stdin: { contents: entry, resolveDir: root + '/apps/desktop', loader: 'tsx' }, bundle: true, loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl'}, platform: 'browser', format: 'iife', outfile: dir + '/app.js', jsx: 'automatic', plugins: [{ name: 'isolated-ipc', setup(b) {
     b.onResolve({ filter: /\/lib\/api$/ }, () => ({ path: 'api', namespace: 'mock' }));
     b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: mockApi, loader: 'js' }));
   } }] });
@@ -62,6 +63,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
   const browser = await chromium.launch({ executablePath: process.env.ASTERDESK_BROWSER_EXECUTABLE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });
+    page.setDefaultTimeout(5000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto('file:///' + dir.replaceAll('\\', '/') + '/index.html');
     await page.locator('[data-nav="assistant"]').waitFor();
@@ -70,11 +72,13 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
     await badge.waitFor();
     assert.equal(await badge.textContent(), '1');
     assert.equal(await page.locator('.toast-action').count(), 1);
-    assert.equal(await page.locator('.toast-message').textContent(), '助理有新的任务汇报');
+    assert.equal(await page.locator('.toast-message').textContent(), '助手有新的任务汇报');
     assert.equal(await page.evaluate(() => window.store.getState().activeSessionId), 'assistant');
-    // Selected + running + unfocused must still show the independent report badge.
-    await page.locator('[data-nav="assistant"]').hover();
+    // Selected + running + unfocused shows the badge at rest and yields to the menu trigger on hover.
     assert.equal(await badge.evaluate(e => getComputedStyle(e).opacity), '1');
+    await page.locator('[data-nav="assistant"]').hover();
+    assert.equal(await badge.evaluate(e => getComputedStyle(e).opacity), '0');
+    assert.equal(await page.locator('.assistant-menu-trigger').evaluate(e => getComputedStyle(e).opacity), '1');
     await page.evaluate(() => { window.failLoad = true; });
     await page.getByRole('button', { name: '查看', exact: true }).click();
     await page.waitForFunction(() => window.store.getState().toasts.some(t=>t.variant==='error'));
@@ -99,6 +103,34 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || path.joi
     await page.locator('[data-nav="assistant"]').click();
     await page.waitForFunction(() => window.store.getState().notifications.find(n=>n.id==='report-2')?.readAt);
     await badge.waitFor({ state: 'detached' });
+    // Ordinary replies arriving while the assistant chat is not visible also count.
+    await page.evaluate(()=>{
+      window.store.setState({page:'settings'});
+      document.documentElement.style.setProperty('--appearance-user-bg','#dceade');
+      document.documentElement.style.setProperty('--appearance-user-fg','#202124');
+      window.deliver('reply-1',false,true);window.deliver('reply-1',false,true);
+    });
+    await badge.waitFor();assert.equal(await badge.textContent(),'1');
+    assert.deepEqual(await badge.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color})),{bg:'rgb(220, 234, 222)',fg:'rgb(32, 33, 36)'});
+    await page.evaluate(()=>document.documentElement.style.setProperty('--appearance-user-bg','#f0dada'));
+    assert.equal(await badge.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(240, 218, 218)');
+    await page.evaluate(()=>{window.failLoad=true;});
+    await page.locator('[data-nav="assistant"]').click();
+    await page.waitForFunction(()=>window.store.getState().toasts.some(t=>t.variant==='error'));
+    assert.equal(await badge.textContent(),'1');
+    assert.ok(!(await page.evaluate(()=>window.reads)).includes('reply-1'));
+    await page.evaluate(()=>{window.failLoad=false;});
+    await page.locator('[data-nav="assistant"]').click();
+    await page.waitForFunction(()=>window.store.getState().notifications.find(n=>n.id==='reply-1')?.readAt);
+    await badge.waitFor({state:'detached'});
+    await page.evaluate(()=>{
+      const state=window.store.getState();window.store.setState({page:'settings',sessions:[...state.sessions,{...window.detail.session,id:'legacy'}]});
+      window.deliver('legacy-reply',false,true,'legacy');
+    });
+    await badge.waitFor();assert.equal(await badge.textContent(),'1');
+    await page.locator('[data-nav="assistant"]').click();
+    await page.waitForFunction(()=>window.store.getState().activeSessionId==='legacy'&&window.store.getState().notifications.find(n=>n.id==='legacy-reply')?.readAt);
+    await badge.waitFor({state:'detached'});
     assert.deepEqual(errors, []);
     console.log('PASS real components/store: localized actionable toast, ID dedupe, selected/running/unfocused badge, failed open, arrival race, center filtering, assistant entry ack. ' + dir);
   } finally { await browser.close(); }

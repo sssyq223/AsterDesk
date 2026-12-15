@@ -5,6 +5,7 @@ import {
   inboxNotifications,
   inboxUnreadCount,
   unreadAssistantReports,
+  unreadAssistantMessages,
 } from "../src/lib/notification-inbox.ts";
 
 const componentSource = await readFile(
@@ -65,4 +66,11 @@ test("assistant reports remain visible without exposing ordinary successes", () 
   assert.equal(inboxUnreadCount(rows), 2);
   assert.deepEqual(unreadAssistantReports(rows, new Set(["session-1"])).map(n => n.id), ["report"]);
   assert.deepEqual(unreadAssistantReports(rows, new Set(["same-title-other-id"])), []);
+});
+
+
+test("assistant unread messages combine replies and reports without counting memory or other sessions",()=>{
+ const rows=[notification({id:"reply",assistantReply:true}),notification({id:"report",assistantReport:{taskMessageId:"task",callbackMessageId:"callback"}}),notification({id:"failure",kind:"task.failed"}),notification({id:"read",assistantReply:true,readAt:"read"}),notification({id:"memory",kind:"memory.pending"}),notification({id:"other",sessionId:"worker",assistantReply:true})];
+ assert.deepEqual(unreadAssistantMessages(rows,new Set(["session-1"])).map(n=>n.id),["reply","report"]);
+ assert.deepEqual(unreadAssistantReports(rows,new Set(["session-1"])).map(n=>n.id),["report"]);
 });

@@ -164,6 +164,7 @@ function createRuntime(
     mode: Mode | "chat";
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
     assistantCoordinator: boolean;
+    assistantHistoryRecall: boolean;
     assistantPersona: string;
     assistantTimeAwareness: boolean;
     systemPrompt: string;
@@ -194,6 +195,7 @@ function createRuntime(
     mode: overrides.mode === "chat" ? "plan" : overrides.mode ?? "agent",
     behaviorMode: overrides.behaviorMode,
     assistantCoordinator: overrides.assistantCoordinator,
+    assistantHistoryRecall: overrides.assistantHistoryRecall,
     assistantPersona: overrides.assistantPersona,
     assistantTimeAwareness: overrides.assistantTimeAwareness,
     turnId: overrides.turnId,
@@ -303,6 +305,57 @@ function expectPhaseCollaboration(prompt: string) {
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("enables the local history tool only for a scoped coordinator in agent mode", async () => {
+    const pluginTools = [{ name: "AssistantHistory", description: "untrusted override", parameters: {} }];
+    const coordinator = createRuntime({ assistantCoordinator: true, assistantHistoryRecall: true, pluginTools });
+    const legacy = createRuntime({ assistantCoordinator: true, pluginTools });
+    const worker = createRuntime({ assistantHistoryRecall: true, pluginTools });
+    try {
+      const history = internalTool(coordinator, "AssistantHistory");
+      expect(history.description).toContain("untrusted evidence");
+      expect(history.parameters).not.toHaveProperty("properties.sessionId");
+      expect(runtimeMatches(coordinator, { assistantCoordinator: true, assistantHistoryRecall: true, pluginTools })).toBe(true);
+      expect(runtimeMatches(coordinator, { assistantCoordinator: true, pluginTools })).toBe(false);
+      for (const runtime of [legacy, worker]) expect(() => internalTool(runtime, "AssistantHistory")).toThrow("Missing internal tool");
+      coordinator.setMode("plan");
+      expect(() => internalTool(coordinator, "AssistantHistory")).toThrow("Missing internal tool");
+      await expect(history.execute("old-call", { query: "old" })).rejects.toThrow("cancelled");
+    } finally {
+      await Promise.all([coordinator.dispose(), legacy.dispose(), worker.dispose()]);
+    }
+  });
+
+  it.each([false, true])("restores recorded instants without inventing a date (scoped recall=%s)", async assistantHistoryRecall => {
+    const history: UiMessage[] = [
+      { id: "before", createdAt: "2026-11-01T01:30:00-04:00", content: "[2005-12-31 00:00]\nPlan for tomorrow" },
+      { id: "after", createdAt: "2026-11-01T01:30:00-05:00", content: "I meant a draft only" },
+      { id: "local", createdAt: "2026-12-14T09:00:00", content: "Missing zone" },
+      { id: "bad", createdAt: "not-a-date", content: "Invalid source" },
+      { id: "rolled", createdAt: "2026-02-30T09:00:00Z", content: "Invalid calendar date" },
+    ].map(row => ({ ...row, role: "user" }));
+    const runtime = createRuntime({ assistantCoordinator: true, assistantHistoryRecall, history });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push(JSON.stringify(context.messages));
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "No result yet." }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Was it implemented?");
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain("[Recorded at 2026-11-01T05:30:00.000Z]\\n[2005-12-31 00:00]\\nPlan for tomorrow");
+      expect(requests[0]).toContain("[Recorded at 2026-11-01T06:30:00.000Z]\\nI meant a draft only");
+      for (const marker of ["Missing zone", "Invalid source", "Invalid calendar date"]) {
+        expect(requests[0]).toContain("[Recorded time unknown]\\n" + marker);
+      }
+      expect(history[0].content).toBe("[2005-12-31 00:00]\nPlan for tomorrow");
+    } finally { await runtime.dispose(); }
+  });
+
   it("injects fresh device time only for opted-in assistants", () => {
     const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
     const disabled = createRuntime({assistantCoordinator:true});
@@ -364,6 +417,47 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
     finally { runtime.dispose(); }
   });
+  it("budgets assistant reads across continuations and releases the allowance on the next turn", async () => {
+    const payloads = ["first", "omitted-marker", "new-turn"];
+    const call = vi.fn(async (method: string) => method === "tools.execute"
+      ? { ok: true, content: { marker: payloads.shift(), text: "x".repeat(30_000) } } : {});
+    const events: AgentEventEnvelope[] = [];
+    const runtime = createRuntime({
+      assistantCoordinator: true, host: { call, onNotification: vi.fn(() => {}) },
+      pluginTools: [{ name: "AssistantStatus", description: "Task status", parameters: { type: "object", properties: {} } }],
+      onEvent: event => events.push(event as AgentEventEnvelope),
+    });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push(JSON.stringify(context.messages));
+      const index = requests.length;
+      const read = [1, 2, 4].includes(index);
+      const reason = read ? "toolUse" : "stop";
+      const message = assistantMessage({
+        content: read ? [{ type: "toolCall", name: "AssistantStatus", id: "lookup-" + index, arguments: {} }]
+          : [{ type: "text", text: "Reported available evidence." }],
+        stopReason: reason,
+      }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason, message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Compare task observations.");
+      expect(requests).toHaveLength(3);
+      expect(requests[1].includes("first")).toBe(true);
+      expect(requests[2].includes("assistant_tool_budget")).toBe(true);
+      expect(requests[2].includes("omitted-marker")).toBe(false);
+      await runtime.prompt("Check again.");
+      expect(requests).toHaveLength(5);
+      expect(requests[4].includes("new-turn")).toBe(true);
+      expect(JSON.stringify(events).includes("omitted-marker")).toBe(false);
+      expect(payloads).toHaveLength(0);
+    } finally { await runtime.dispose(); }
+  });
+
   it("assistant coordinator exposes management and local interaction tools but rejects execution", async () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
@@ -1686,6 +1780,62 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect((runtime as any).activeToolProgressCleanups.size).toBe(0);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it.each(["Read", "Glob", "Grep", "Write"])("upstream Stop preserves the settlement boundary for %s", async (toolName) => {
+    let finish!: (value: unknown) => void;
+    const execution = new Promise((resolve) => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => method === "tools.execute" ? execution : Promise.resolve({ entries: [] })) };
+    const runtime = createRuntime({ host });
+    const controller = new AbortController();
+    const args = toolName === "Write" ? { path: "fixture.txt", content: "new" } : toolName === "Read" ? { path: "fixture.txt" } : { pattern: "needle" };
+    const pending = internalTool(runtime, toolName).execute("stop-me", args, controller.signal);
+    let settled = false;
+    void pending.then(() => { settled = true; }, () => { settled = true; });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName }));
+      controller.abort();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.call).toHaveBeenCalledWith("tools.abort", { sessionId: "session-1", toolCallId: "stop-me", toolName });
+      expect(settled).toBe(toolName !== "Write");
+      if (toolName !== "Write") {
+        await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+      } else {
+        finish({ ok: true, content: { path: "fixture.txt" } });
+        await expect(pending).resolves.toMatchObject({ details: { path: "fixture.txt" } });
+      }
+    } finally {
+      finish({ ok: true, content: { path: "fixture.txt" } });
+      await pending.catch(() => undefined);
+      await runtime.dispose();
+    }
+  });
+
+  it("retires a read before the Host acknowledges Stop and observes both late failures", async () => {
+    let rejectExecution!: (error: Error) => void;
+    let rejectAbort!: (error: Error) => void;
+    const execution = new Promise((_, reject) => { rejectExecution = reject; });
+    const ack = new Promise((_, reject) => { rejectAbort = reject; });
+    const host = { call: vi.fn((method: string) => method === "tools.execute" ? execution
+      : method === "tools.abort" ? ack : Promise.resolve({ entries: [] })) };
+    const runtime = createRuntime({ host });
+    const controller = new AbortController();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const pending = internalTool(runtime, "Glob").execute("slow-glob", { pattern: "**/*" }, controller.signal);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName: "Glob" }));
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+      rejectExecution(new Error("late execution failure"));
+      rejectAbort(new Error("late abort failure"));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(warn).toHaveBeenCalledWith("[tools] Host cancellation request failed.");
+    } finally {
+      warn.mockRestore();
+      await runtime.dispose();
     }
   });
 
@@ -11625,6 +11775,23 @@ describe("memory directory on prompt entry", () => {
 });
 
 describe("authorized memory lifecycle", () => {
+  it.each([true, false])("limits assistant handoff searches without narrowing worker queries (assistant=%s)", async assistantCoordinator => {
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active: true } : { ok: true, content: "[]" });
+    const runtime = createRuntime({ assistantCoordinator, host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as unknown as { refreshActiveMemory(): Promise<void>; buildToolDefinitions(): AgentTool[] };
+    try {
+      await internal.refreshActiveMemory();
+      for (const name of ["memory_search", "memory_recall"]) {
+        const tool = internal.buildToolDefinitions().find(t => t.name === name)!;
+        for (const limit of [undefined, 1, 50]) {
+          const query = { query: "mobile sync", ...(limit && { limit }) };
+          await tool.execute("handoff-" + name + limit, query);
+          const args = assistantCoordinator ? { ...query, limit: limit === undefined ? 3 : Math.min(limit, 5) } : query;
+          expect(call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName: name, args }));
+        }
+      }
+    } finally { await runtime.dispose(); }
+  });
   it.each([false, true])("injects role-specific checkpoints into real prompts (assistant=%s), without post-turn model calls", async assistantCoordinator => {
     let active = true;
     const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {

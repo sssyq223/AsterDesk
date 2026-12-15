@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ellipsis, Fingerprint, ListTodo, RotateCcw, UserRound } from "lucide-react";
 import { api } from "../lib/api";
@@ -14,6 +15,7 @@ type Panel = "persona" | "tasks" | "memory" | "restart" | null;
 export function AssistantMenu({ operationBusy = false, beginOperation = () => true, endOperation = () => {}, onRestarted = () => {} }: {
   operationBusy?: boolean; beginOperation?: () => boolean; endOperation?: () => void; onRestarted?: (sessionId: string) => void;
 } = {}) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [sessionId, setSessionId] = useState<string>();
@@ -64,7 +66,7 @@ export function AssistantMenu({ operationBusy = false, beginOperation = () => tr
     } finally { inFlight.current = false; setBusy(false); endOperation(); }
   };
   return <>
-    <AnchoredMenu open={open} onClose={closeMenu} label="助理菜单" role="menu"
+    <AnchoredMenu open={open} onClose={closeMenu} label={t("assistantPanel.menuLabel")} role="menu"
       menuClassName="assistant-actions-menu" className="assistant-menu-anchor" align="end" restoreFocus={!panel}
       onMenuKeyDown={event => {
         if (event.key === "Tab") { event.preventDefault(); closeMenu(); return; }
@@ -78,15 +80,15 @@ export function AssistantMenu({ operationBusy = false, beginOperation = () => tr
         items[next].focus();
       }}
       trigger={ref => <button ref={node => { ref.current = node; trigger.current = node; }} type="button"
-        className="sidebar-assistant-tasks assistant-menu-trigger" aria-label="助理菜单" title="助理菜单"
+        className="sidebar-assistant-tasks assistant-menu-trigger" aria-label={t("assistantPanel.menuLabel")} title={t("assistantPanel.menuLabel")}
         aria-haspopup="menu" aria-expanded={open} onClick={() => open ? closeMenu() : setOpen(true)}
         onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
         <Ellipsis size={16} aria-hidden="true" />
       </button>}>
-      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("persona")}><UserRound size={16} aria-hidden="true" /><span>角色与设置</span></button>
-      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => void openMemory()}><Fingerprint size={16} aria-hidden="true" /><span>{busy ? "正在打开记忆…" : "助理记忆"}</span></button>
-      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("tasks")}><ListTodo size={16} aria-hidden="true" /><span>任务与汇报</span></button>
-      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("restart")}><RotateCcw size={16} aria-hidden="true" /><span>重启助理</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("persona")}><UserRound size={16} aria-hidden="true" /><span>{t("assistantPanel.settingsLabel")}</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => void openMemory()}><Fingerprint size={16} aria-hidden="true" /><span>{busy ? t("assistantPanel.openingMemory") : t("assistantPanel.memoryLabel")}</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("tasks")}><ListTodo size={16} aria-hidden="true" /><span>{t("assistantPanel.tasksLabel")}</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("restart")}><RotateCcw size={16} aria-hidden="true" /><span>{t("assistantPanel.restartLabel")}</span></button>
       {error && <p role="alert">{error}</p>}
     </AnchoredMenu>
     {panel === "restart" && <AssistantRestartDialog onClose={closePanel} beginOperation={beginOperation} endOperation={endOperation} onRestarted={onRestarted} />}

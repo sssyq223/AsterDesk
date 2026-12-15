@@ -4,7 +4,7 @@ import type { NativeNotice } from "./native-notification-delivery";
 
 /** Format from shipped catalogs in Main; never expose internal failure codes. */
 export function taskNotificationNotice(notification: AppNotification, locale: string): NativeNotice | null {
-  if (notification.readAt || !["task.completed", "task.failed"].includes(notification.kind)) return null;
+  if (notification.assistantReply || notification.readAt || !["task.completed", "task.failed"].includes(notification.kind)) return null;
   const catalog = catalogs[resolveLocale(locale)];
   const labels = catalog.notifications;
   let title = notification.kind === "task.failed" ? labels.failedTitle : labels.completedTitle;

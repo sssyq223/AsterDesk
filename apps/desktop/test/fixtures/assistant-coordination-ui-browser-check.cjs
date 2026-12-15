@@ -25,9 +25,9 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  window.renderSteeringTrial=(settled=false,reload=false)=>{let parts=[{kind:'activity',items:[{message:{id:'busy',role:'tool',toolStatus:'running',content:''}}]},guide,...(settled?[reply('stopped','评审已停。')]:[])];if(reload)parts=JSON.parse(JSON.stringify(parts));root.render(<AssistantTurn key={reload?'reloaded':'live'} entry={{kind:'assistant-turn',anchorId:'steering-turn',parts}} isActive={!settled}/>)};
  window.renderTrial();`;
  const mocks={
- 'react-i18next':`export const useTranslation=()=>({t:(key,p)=>({'sessionCollaboration.currentTask':'当前任务','sessionCollaboration.recentExchange':'最近往来','sessionCollaboration.result':'结果','sessionCollaboration.incomingFrom':'来自 助理','sessionCollaboration.outgoingTo':'发给 助理','sessionCollaboration.statusRunning':'进行中'}[key]||p?.defaultValue||key)});`,
+ 'react-i18next':`export const useTranslation=()=>({t:(key,p)=>({'sessionCollaboration.currentTask':'当前任务','sessionCollaboration.recentExchange':'最近往来','sessionCollaboration.result':'结果','sessionCollaboration.incomingFrom':'来自 助手','sessionCollaboration.outgoingTo':'发给 助手','sessionCollaboration.statusRunning':'进行中'}[key]||p?.defaultValue||key)});`,
  'app-store':`const state={selectSession:()=>{},loadSessionDetail:()=>{},archivedSessions:[],modelBindings:[],activeProject:{},activeSessionId:'assistant',appSettings:{},sideAskPanels:{},pendingForkSessionIds:{},setMessageThinkingExpanded:()=>{},showThinking:false,thinkingExpandedByDefault:false,copyMessage:()=>{},deleteMessage:()=>{},openSideAskPanel:()=>{},branchingMessageId:null};export const useAppStore=fn=>fn(state);`,
- 'api':`export const api={getSessionCollaboration:async()=>({currentTask:{messageId:'delivery',senderSession:{sessionId:'assistant',title:'私人助理'},preview:'唯一当前任务'},recentExchanges:window.onlyDuplicate?[{messageId:'delivery',peer:{title:'私人助理'},preview:'唯一当前任务'}]:[{messageId:'delivery',peer:{title:'私人助理'},preview:'唯一当前任务'},{messageId:'other',peer:{title:'旧会话'},preview:'独立历史消息',direction:'incoming'}],status:'running',createdSessions:[]})};`,
+ 'api':`export const api={getSessionCollaboration:async()=>({currentTask:{messageId:'delivery',senderSession:{sessionId:'assistant',title:'私人助手'},preview:'唯一当前任务'},recentExchanges:window.onlyDuplicate?[{messageId:'delivery',peer:{title:'私人助手'},preview:'唯一当前任务'}]:[{messageId:'delivery',peer:{title:'私人助手'},preview:'唯一当前任务'},{messageId:'other',peer:{title:'旧会话'},preview:'独立历史消息',direction:'incoming'}],status:'running',createdSessions:[]})};`,
  'session-collaboration-reader':`export const observeSessionCollaboration=(s,m,fn)=>{fn({currentTask:{messageId:m,status:'running'},status:'running'});return()=>{}};`,
  'session-runtime':`export const sessionRuntime={subscribe:()=>()=>{}};`,
  'TranscriptContext':`import{createContext}from'react';export const TranscriptContext=createContext(null);export const TranscriptProvider=({children})=>children;export const useTranscriptContext=()=>({assistantChatMode:true,sideAskSelection:null,toolCallAnchors:new Map(),messages:[]});export const useToolRunContext=()=>({});`,
@@ -56,7 +56,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  mocks.ActivityGroup += 'export const activityItemsEqual=()=>true;export const hasRenderableActivity=()=>false;';
  mocks['turn-process'] = mocks['turn-process'].replace('projectTurnProcess=()=>({})','projectTurnProcess=e=>({process:[],responses:e.parts.filter(p=>p.kind==="message")})');
  mocks['turn-process'] = mocks['turn-process'].replace('projectThinkingVisibility=()=>({})','projectThinkingVisibility=()=>[]');
- mocks['app-store'] = mocks['app-store'].replace('const state={','const state={sessions:[],sessionMeta:{},');
+ mocks['app-store'] = mocks['app-store'].replace('const state={','const state={plugins:[],sessions:[],sessionMeta:{},');
  mocks['app-store'] = mocks['app-store'].replace('sessionMeta:{},','sessionMeta:{worker:{}},');
  mocks['session-collaboration-reader'] = `export const observeSessionCollaboration=o=>{let active=true;o.read(o.sessionId,o.messageId).then(s=>{if(active)o.onSummary(s)});return()=>{active=false}};`;
  mocks['react-i18next'] = mocks['react-i18next'].replace('({t:', "({i18n:{language:'zh-CN'},t:");
@@ -93,7 +93,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const centered=await page.locator('.assistant-time-marker').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return Math.abs(r.x+r.width/2-innerWidth/2)<1}));
  assert.ok(centered.every(Boolean));
  await page.screenshot({path:dir+'/task-time-verified.png',fullPage:true});
- await page.addStyleTag({content:fs.readFileSync(root+'/packages/chat-ui/src/messages.css','utf8')});
+ await page.addStyleTag({url:require('node:url').pathToFileURL(root+'/packages/chat-ui/src/messages.css').href});
  for(const [settled,reload] of [[false,false],[true,false],[true,true]]) {
   await page.evaluate(([a,b])=>window.renderSteeringTrial(a,b),[settled,reload]);
   await page.getByText('省点token',{exact:true}).waitFor();

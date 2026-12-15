@@ -150,3 +150,9 @@ test("replaying a previously attended completion does not restore taskbar attent
   await replay;
   assert.deepEqual(f.overlays.at(-1), [null, ""]);
 });
+
+
+test("sidebar-only assistant replies do not request taskbar attention",async()=>{
+ const f=fixture();await f.refresh.observe({id:"assistant-reply",assistantReply:true});
+ assert.deepEqual(f.overlays,[]);assert.deepEqual(f.reads,[]);
+});

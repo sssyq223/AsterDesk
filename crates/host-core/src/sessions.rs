@@ -1834,16 +1834,48 @@ pub(crate) fn session_layout(
     session_layout_for_read(db, session_id, true)
 }
 
+/// A tool read may reuse the layout built during context restoration, but
+/// cannot trigger an arbitrarily large cold scan under the Host lock.
+pub(crate) fn bounded_session_layout(
+    db: &Database,
+    session_id: &str,
+    scan_bytes: u64,
+) -> Result<Option<transcripts::TranscriptLayout>> {
+    let path = transcripts::transcript_path(db.data_dir(), session_id)?;
+    let len = std::fs::metadata(path)?.len();
+    let cached = cached_session_layout(session_id);
+    if len > scan_bytes
+        && (!cached.has_unique_complete_positions()
+            || cached.file_len > len
+            || len - cached.file_len > scan_bytes)
+    {
+        return Ok(None);
+    }
+    refresh_session_layout(db, session_id, cached, true).map(Some)
+}
+
 fn session_layout_for_read(
     db: &Database,
     session_id: &str,
     index_ids: bool,
 ) -> Result<transcripts::TranscriptLayout> {
-    let cached = layout_cache()
+    refresh_session_layout(db, session_id, cached_session_layout(session_id), index_ids)
+}
+
+fn cached_session_layout(session_id: &str) -> transcripts::TranscriptLayout {
+    layout_cache()
         .lock()
         .ok()
         .and_then(|guard| guard.get(session_id).cloned())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn refresh_session_layout(
+    db: &Database,
+    session_id: &str,
+    cached: transcripts::TranscriptLayout,
+    index_ids: bool,
+) -> Result<transcripts::TranscriptLayout> {
     let layout =
         transcripts::refresh_layout_for_read(db.data_dir(), session_id, cached, index_ids)?;
     if let Ok(mut guard) = layout_cache().lock() {

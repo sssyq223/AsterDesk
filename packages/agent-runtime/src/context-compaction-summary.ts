@@ -6,7 +6,14 @@ import { validateCompactionResponse } from "./compaction-cache.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { addSummaryUsage, compactionSummaryInputLimit, compactionSummaryOutputBudget, COMPACTION_SUMMARY_RETRY_POLICY, estimateSummaryPromptTokens, planSummaryChunks } from "./compaction-summary-input.js";
 import type { ShapedPreparation } from "./context-compaction-preparation.js";
-export type CompactionBinding = { models: Models; model: Model<Api>; provider: RuntimeProviderConfig; sessionId: string };
+export type CompactionBinding = {
+  models: Models;
+  model: Model<Api>;
+  provider: RuntimeProviderConfig;
+  sessionId: string;
+  assistantCoordinator?: boolean;
+  assistantHistoryRecall?: boolean;
+};
 
 export const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
   "Rewrite the previous summary into a compact current checkpoint.",
@@ -17,6 +24,24 @@ export const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
   "Before finalizing, verify that every named reference from the previous summary is still present verbatim and that every pending verification or next step retains its exact subject.",
   "Do not grow the summary merely by copying routine narration; prefer a concise structured replacement that fits the current context window.",
 ].join(" ");
+
+const ASSISTANT_COMPACTION_INSTRUCTIONS = [
+  "Keep a concise rolling history of the personal assistant conversation, grouped by topic.",
+  "Preserve the user's stated reasons, decisions, constraints, negations, corrections and open questions. Link topics only when the user connected them.",
+  "Apply a correction only to the same subject and period. Keep the earlier account when relevant to history.",
+  "Distinguish speaker, recording time, event time, target date and last observation. Preserve known source IDs, original words, dates, zones and precision.",
+  "A UTC recording instant does not establish the speaker's zone. Never reinterpret past dates using today's zone. Leave unanchored or quoted relative dates unresolved.",
+  "Record only the stage supported by evidence. Separate ideas, plans, permission to draft, permission to implement, dispatch, worker report, review and explicit acceptance.",
+  "Passing deadlines, reminders, message count, replayed requests and earlier summaries supply no fresh evidence of progress or authorization.",
+  "Keep pending decisions, instructions to wait and current blockers with their exact task references. An older success cannot clear a newer blocker. Retire resolved questions.",
+  "Keep exact references needed for decisions or open commitments. Omit incidental links, routine transitions, duplicate events and verbose tool logs recoverable from history.",
+].join(" ");
+
+export function compactionSummaryInstructions(binding: CompactionBinding): string {
+  return binding.assistantCoordinator === true && binding.assistantHistoryRecall === true
+    ? ASSISTANT_COMPACTION_INSTRUCTIONS
+    : COMPACTION_MEMORY_DECAY_INSTRUCTIONS;
+}
 
 export function summaryInputLimit(
   model: Model<Api>,budget: {
@@ -100,7 +125,7 @@ export async function generateCompactionText(
     // so the headers have to ride on the collection.
     validatedModels,
     binding.model,
-    COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+    compactionSummaryInstructions(binding),
     // Compaction is a short bookkeeping summary, not a user-facing answer.
     // Reusing the turn's high/xhigh reasoning level made context recovery
     // spend minutes thinking before it could resume the actual task.

@@ -5,6 +5,9 @@ use std::time::Instant;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
+mod state_lock;
+pub(super) use state_lock::RequestState;
+
 const MAX_IN_FLIGHT_RPC: usize = 32;
 const RESERVED_CONTROL_SLOTS: usize = 4;
 const RESERVED_FINALIZATION_SLOTS: usize = 1;
@@ -47,10 +50,29 @@ pub(super) struct ActiveRpcSummary {
     pub(super) oldest_ms: u128,
 }
 
+// Keep the oldest groups readable in the desktop stderr excerpt.
+pub(super) fn compact_summary(groups: &[ActiveRpcSummary]) -> String {
+    groups
+        .iter()
+        .map(|group| {
+            let activity = group
+                .activity
+                .map(|name| format!("/{name}"))
+                .unwrap_or_default();
+            format!(
+                "{}{}={}@{}ms",
+                group.method, activity, group.count, group.oldest_ms
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 struct ActiveRpc {
     method: String,
     activity: Option<&'static str>,
     started_at: Instant,
+    lock: Option<state_lock::Phase>,
 }
 
 #[derive(Clone, Default)]
@@ -60,8 +82,9 @@ struct ActiveRequests {
 }
 
 pub(super) struct RpcRequestPermit {
-    // Remove diagnostics before releasing capacity for another request.
-    _active: ActiveRequestGuard,
+    // Request states share ownership so deadlines can detach work while its
+    // diagnostics remain visible until the detached work finishes.
+    _active: Arc<ActiveRequestGuard>,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -131,14 +154,15 @@ impl ActiveRequests {
                 method: bounded_rpc_method_label(method),
                 activity,
                 started_at: Instant::now(),
+                lock: None,
             },
         );
         RpcRequestPermit {
             _permit: permit,
-            _active: ActiveRequestGuard {
+            _active: Arc::new(ActiveRequestGuard {
                 id,
                 records: self.records.clone(),
-            },
+            }),
         }
     }
 
@@ -351,6 +375,10 @@ mod tests {
         );
 
         assert_eq!(
+            compact_summary(&summary),
+            "session.get=1@4000ms,tools.execute/Bash=1@1000ms,tools.execute/Read=2@500ms"
+        );
+        assert_eq!(
             summary,
             [
                 ActiveRpcSummary {
@@ -372,6 +400,42 @@ mod tests {
                     oldest_ms: 500,
                 },
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn lock_diagnostics_distinguish_holder_waiter_and_cancelled_request() {
+        let admission = RpcAdmission::new();
+        let state = Arc::new(tokio::sync::Mutex::new(()));
+        let holder = admission
+            .try_acquire_for("tools.execute", Some("Read"))
+            .unwrap();
+        let waiter = admission.try_acquire("providers.list").unwrap();
+        let first = holder.state(&state);
+        let second = waiter.state(&state);
+        let guard = first.lock().await;
+        {
+            let pending = second.lock();
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                _ = &mut pending => panic!("lock must still be held"),
+                _ = std::future::ready(()) => {}
+            }
+            let snapshot = admission.lock_summary_at(Instant::now() + Duration::from_secs(2));
+            assert!(snapshot.held_ms >= 2000);
+            assert!(snapshot.wait_ms >= 2000);
+            assert_eq!(snapshot.holder.as_deref(), Some("tools.execute/Read"));
+            assert_eq!(snapshot.oldest_waiter.as_deref(), Some("providers.list"));
+            assert_eq!(snapshot.waiters, 1);
+        }
+        assert_eq!(admission.lock_summary().waiters, 0);
+        drop(guard);
+        assert!(admission.lock_summary().holder.is_none());
+        let _next = second.lock().await;
+        assert_eq!(
+            admission.lock_summary().holder.as_deref(),
+            Some("providers.list")
         );
     }
 

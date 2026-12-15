@@ -9,7 +9,7 @@ The Git UI already discovers worktrees. AssistantStatus and task proposal valida
 ## Decision
 
 - Extract the existing metadata-only Git worktree query in the desktop Git service. Both the Git UI and assistant use the same command runner and parser, without loading diffs or commit history for assistant discovery.
-- AssistantStatus accepts optional `projectPath` for on-demand discovery, returning `workspaceLookup` with worktree paths, branches and flags, bounded to 50 rows with pagination. Ordinary status requests do not scan repositories.
+- AssistantStatus accepts optional `projectPath` for on-demand discovery, returning `workspaceLookup` with worktree paths, branches and flags, bounded to 10 rows with pagination under the long-term context decision. Ordinary status requests do not scan repositories.
 - Proposal `projectPath` remains the exact execution workspace, not a repository label. A registered project or an existing worktree discovered from a registered project is eligible. Revalidate on confirmation and activation; never replace a missing worktree with its main checkout.
 - Host remains authoritative. Desktop grants may name a linked worktree only after verifying its Git common directory and reciprocal worktree administrative pointers against a registered project. Copied `.git` markers, nested directories, missing paths and unrelated repositories do not establish membership. Reads are bounded; no shell or model call is introduced in Host.
 - Grant permissions, expiration, budget, source identity and exact target-path checks are unchanged. Discovering siblings does not authorize all of them. Plugin-originated grants cannot use this desktop override.

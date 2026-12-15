@@ -18,8 +18,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
-import { hasRunningAssistantWork } from "../lib/assistant-work-links";
-import { unreadAssistantReports } from "../lib/notification-inbox";
+import { unreadAssistantMessages } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { SidebarSessionLinks } from "../features/sessions/SidebarSessionLinks";
 import { visibleAfterSessionDeletion } from "../lib/session-deletion";
@@ -295,11 +294,15 @@ export function Sidebar({
   const prefetchSession = useAppStore((s) => s.prefetchSession);
 
   const [assistantOpening, setAssistantOpening] = useState(false);
-  const [assistantSessionId, setAssistantSessionId] = useState<string>();
   const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [assistantTaskRunning, setAssistantTaskRunning] = useState(false);
-  const assistantReportCount = useMemo(
-    () => unreadAssistantReports(notifications, assistantSessionIds).length,
+  const assistantUnreadCount = useMemo(
+    () => unreadAssistantMessages(notifications, assistantSessionIds).length,
+    [notifications, assistantSessionIds],
+  );
+  const hasUnknownAssistantUnread = useMemo(
+    () => notifications.some(
+      (item) => !item.readAt && (item.assistantReply === true || Boolean(item.assistantReport)) && !assistantSessionIds.has(item.sessionId),
+    ),
     [notifications, assistantSessionIds],
   );
   useEffect(() => {
@@ -310,26 +313,14 @@ export function Sidebar({
       try {
         const snapshot = await api.assistantSnapshot();
         if (!disposed && request === revision) {
-          setAssistantSessionId(snapshot.primarySessionId);
           setAssistantSessionIds(assistantIdentityIds(snapshot));
-          setAssistantTaskRunning(hasRunningAssistantWork(undefined, {}, snapshot.tasks));
         }
       } catch { /* Status lookup must not interrupt navigation. */ }
     };
     void refresh();
     const off = api.onAssistantTasksChanged(() => { void refresh(); });
     return () => { disposed = true; off(); };
-  }, []);
-  const assistantDelegatedRunning = useAppStore((s) =>
-    assistantSessionId
-      ? hasRunningAssistantWork(
-          s.activeSessionId === assistantSessionId
-            ? s.messages
-            : s.retainedTranscripts[assistantSessionId],
-          s.runningSessions,
-        )
-      : false,
-  );
+  }, [hasUnknownAssistantUnread]);
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
@@ -570,7 +561,6 @@ export function Sidebar({
     try {
       const sessionId = await openAssistantSession();
       if (!sessionId) return;
-      setAssistantSessionId(sessionId);
       setAssistantSessionIds(ids => new Set([...ids, sessionId]));
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
@@ -1106,14 +1096,6 @@ export function Sidebar({
     }, 200);
     return () => window.clearTimeout(timer);
   }, [publishedSidebar, sidebarReady]);
-
-  const assistantStatus = assistantSessionId ? sidebarSessionStatus({
-    running: Boolean(runningSessions[assistantSessionId] || assistantDelegatedRunning || assistantTaskRunning),
-    selected: page === "chat" && Boolean(assistantSessionId) && activeSessionId === assistantSessionId,
-    outcome: sessionOutcomes[assistantSessionId],
-    hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,
-    hasPendingAsk: (pendingAsks[assistantSessionId]?.length ?? 0) > 0,
-  }) : null;
 
   const renderSessionStatus = (status: SidebarSessionStatus) => {
     if (status === "confirmation" || status === "permission") {
@@ -2295,12 +2277,12 @@ export function Sidebar({
         </button>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconSparkles size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>
-            {assistantReportCount > 0 ? <span className="assistant-report-unread" aria-label={t("notifications.assistantReportUnread", { count: assistantReportCount })}>{assistantReportCount > 99 ? "99+" : assistantReportCount}</span> : null}
-            {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
+            {assistantUnreadCount > 0 ? <span className="assistant-report-unread" aria-label={t("assistantPanel.unreadMessages", { count: assistantUnreadCount })}>{assistantUnreadCount > 99 ? "99+" : assistantUnreadCount}</span> : null}
+          </button>
           <AssistantMenu operationBusy={assistantOpening}
             beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}
             endOperation={() => { assistantOpeningRef.current = false; setAssistantOpening(false); }}
-            onRestarted={id => { setAssistantSessionId(id); setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
+            onRestarted={id => { setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>

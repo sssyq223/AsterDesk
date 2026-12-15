@@ -385,3 +385,38 @@ fn app_settings_cannot_supply_host_report_provenance() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[test]
+fn ordinary_assistant_reply_has_durable_sidebar_unread_without_report_provenance() {
+    let dir = scratch_dir();
+    let path = dir.path().join("reply.sqlite");
+    let db = Database::open(&path).unwrap();
+    let assistant = session(&db, "Any assistant title");
+    assistant_identity::register(&db, &assistant).unwrap();
+    let turn = sessions::begin_turn(&db, &assistant, None, None).unwrap();
+    db.conn().execute("INSERT INTO messages (id,session_id,turn_id,seq,role,text,created_at) VALUES (?1,?2,?3,1,'user','Question',1),(?4,?2,?3,2,'assistant','Visible reply',2)", params![Uuid::new_v4().to_string(),assistant,turn,Uuid::new_v4().to_string()]).unwrap();
+    let result = sessions::end_turn(&db, &turn, "completed", None, None, true).unwrap();
+    let note = result
+        .notification
+        .expect("a visible assistant reply needs an unread record");
+    let json = serde_json::to_value(&note).unwrap();
+    assert_eq!(json["assistantReply"], true);
+    assert!(json.get("assistantReport").is_none());
+    assert!(!json.to_string().contains("Visible reply"));
+    assert!(
+        sessions::end_turn(&db, &turn, "completed", None, None, true)
+            .unwrap()
+            .notification
+            .is_none()
+    );
+    drop(db);
+    let db = Database::open(&path).unwrap();
+    let (items, count) = list(&db, true, 50).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(
+        serde_json::to_value(&items[0]).unwrap()["assistantReply"],
+        true
+    );
+    mark_read(&db, &note.id).unwrap();
+    assert_eq!(list(&db, true, 50).unwrap().1, 0);
+}

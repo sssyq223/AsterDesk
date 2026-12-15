@@ -40,7 +40,7 @@ test('wrong session and deleted receipt fail closed',async()=>{
 test('assistant-only task entry, retained tabs and scoped-memory rules remain wired',()=>{
  const root=new URL('../../../',import.meta.url);
  const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');
- assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,2);
+ assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,3);
  assert.ok(dialog.includes('node.tabIndex !== -1'));assert.ok(dialog.includes('ArrowRight'));
   const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
   assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('rely on the linked work card'));assert.ok(prompt.includes('verify key assumptions against actual source files'));

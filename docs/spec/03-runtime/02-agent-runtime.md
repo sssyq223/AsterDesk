@@ -1733,6 +1733,48 @@ browseable.
 **Proposed · 2026-12-14.** This section describes the [assistant context proposal](../../adr/assistant-long-term-context-and-memory.md).
 Existing behavior remains in force until implementation and acceptance.
 
+#### Coordination reads
+
+Desktop model tools select a single source. AssistantStatus defaults to tasks.
+Use taskId for one task, view for a collection, countOnly for a total,
+sessionQuery for session metadata or projectPath for worktree routing only.
+AssistantReminder supports clock, count, get and list in addition to mutations.
+Lists default to five records and allow up to ten (session metadata uses the
+Host page). Mutations return only the affected schedule. The existing UI
+snapshot, persisted ledgers, grant checks and reminder IPC remain unchanged.
+
+An exact task read includes its source, current phase, attempt, available
+receipt, latest recorded transition, readiness for acceptance and explicit
+user acceptance. Only the current successful phase can supply a result,
+attributed to its worker or reviewer. `timeline: true` with `taskId` pages
+recorded transitions in stored order and flags known gaps. A list prioritizes
+decisions, includes counts by state and omits detailed results. Only owned
+tasks are eligible. A count-only request returns just the total.
+
+#### Personal conversation source lookup
+
+Desktop enables the runtime-local AssistantHistory tool for its registered
+coordinator in agent mode. The transport binds the session and rechecks its
+identity when the read returns. The Host checks active registration and mode
+under the storage lock. Only this path exposes assistant.history.search.
+No generic session discovery or transcript access is granted to the model.
+
+Choose a literal query (1–128 characters) or a messageId (1–256). The default
+page has three matches and the maximum is five. Prefer user matches and return
+one eligible neighbor on each side when available. A source contains its ID,
+role, UTC milliseconds, revision, up to 600 characters and truncation flag.
+Repeated IDs within one page refer to the first included source. Hidden,
+withdrawn, errored, in-flight and collaboration messages are ineligible.
+
+Keyword discovery covers 8192 recent sequence positions and up to 8 MiB of
+indexed text. Exact ID lookup can reach earlier records. Read at most 128
+candidates, 8 MiB of original records and a 16 MiB cold layout. A partial page
+sets hasMore even when empty. A failed read never means no match. Each user
+turn admits four searches and up to 24 KiB of expanded evidence and queries.
+The next provider request and its transport retries can see the evidence.
+The durable result retains only references. New turns, checkpoint inputs and
+other sessions never inherit a copy of the retrieved exchange from the tool.
+
 #### Assemble a request
 
 Use one chronological conversation across changes of subject. Start the
@@ -1785,6 +1827,10 @@ acknowledge the missing evidence. Preserve worker summary instructions.
 
 #### Answer from memory and delegate investigation
 
+Assistant memory search and recall default to three records and return at most
+five per call. Worker limits and authorization stay unchanged. Evidence choice
+is a policy for the current turn. No background classification runs.
+
 - For progress, blockers and previous decisions, use relevant evidence already
   in context or retrieve a small number of saved handoffs through authorized
   memory search and recall. Read the matching record before relying on it.
@@ -1815,6 +1861,22 @@ prefetch. Distinguish the cost of sending tool definitions on each request
 from the messages accumulated through tool calls. Keep the allowlist and all
 owner checks. No separate model call is needed to route every turn.
 
+The assistant runtime meters 64 KiB of new management and document tool
+exchange per run and admits up to 32 calls. Reads leave at least one call
+and 8 KiB for writes. Reserve 4 KiB per write before dispatch. Tool catalog
+refresh, steering, model retries and provider continuations share this
+allowance. History has its own budget. Answer cards remain interactive.
+Oversized successful reads may yield an explicit partial result. Already
+generated arguments, committed receipts and real errors can exceed the
+allowance. This is not a cap on the full provider request.
+
+Only the assistant adapter reduces SessionTask responses. Lists include up
+to ten sessions. Status and batch waits omit report bodies. A single result
+or single wait includes at most one complete finding of up to 4 KiB. Larger
+findings are marked omitted and require a concise handoff. Preserve receipt,
+acceptance and pause evidence. The plugin can still collect full status
+internally. Ordinary workers retain its original contract.
+
 - Select the read by intent within existing tools. Return an aggregate for a
   count, one observation for an exact lookup and a bounded page for browsing.
   Filter by authorized owner, subject and requested time range before copying
@@ -1825,7 +1887,7 @@ owner checks. No separate model call is needed to route every turn.
   match. Expand the relevant record once. Skip further pages and duplicate
   reads when the available evidence suffices. A changed revision, a new live
   check or a permission change requires revalidation. For worker status, use
-  the matching receipt without fetching the report body. Fetch a bounded
+  the matching receipt without including the report body. Fetch a bounded
   finding only when the question requires it.
 - Ask the relevant owner for one scoped observation. A known task ID should
   resolve directly even outside the latest list page. Include its identity,
@@ -1855,6 +1917,12 @@ owner checks. No separate model call is needed to route every turn.
   Routine progress updates refresh the task view without creating model
   requests, chat messages or memory entries. Preserve existing delivery of
   requested reports, collaboration callbacks, approvals and reminders.
+  The chat launcher shows one live task outside the transcript. Prioritize
+  pending decisions, count only other open tasks and distinguish review
+  assignment from review in progress. An available final receipt awaiting
+  acceptance has its own label. Opening the card focuses the matching task.
+  The panel and launcher use the same snapshot subscription. Closing the
+  panel restores focus. Pending proposals stay collapsed until opened.
 - A question about one task selects only that task. For an overview, count
   by state and page the requested subset, prioritizing decisions the user
   needs to make. Do not preload all open tasks on later turns. Keep a task
@@ -1874,7 +1942,52 @@ owner checks. No separate model call is needed to route every turn.
   A timeline request reads the available dated events for the selected task
   and reports gaps without reconstructing missing steps from the recap.
 
+#### Observe managed work and deliver reports
+
+Use one serialized scheduler pass to observe owned receipts and publish
+one panel refresh per changed batch. Preserve each separately requested
+delivery and its idempotency key. Ignore identical blockers on the same
+receipt. A due report freezes the last observed state once and retries
+with the same snapshot. Without a model bridge the scheduler can save
+due reports from the ledger but cannot dispatch, resume or retry work.
+Keep active tasks ahead of closed history in the 100-row panel.
+
+A desktop grant for an authenticated projectless assistant must use an
+explicit registered project or verified Git worktree. The source project
+remains required without that override. Verify the plugin, source, target,
+current attempt and exact message. Bind live permission waits to its turn.
+A completed receipt carrying a recorded pause remains a user decision.
+
+The Host-only `session.collaboration.taskGrant.ownsReceipt` accepts an
+optional `idempotencyKey` to restrict an existing grant and message check
+to one delivery. `session.collaboration.taskGrant.lookupDelivery` matches
+the grant, plugin, source and delivery key and returns only the receipt
+IDs or null for an absent delivery. Missing linked evidence fails closed.
+Reconciliation after revocation cannot create or execute a delivery.
+Neither operation adds a model tool or a plugin permission.
+
+After collaboration settlement, reconcile only active receipts bound to
+the settled worker session and turn. The scheduler remains responsible for
+new dispatch, consented review, retries and requested reports. A missed
+event falls back to the next scheduler observation. Paused tasks stay paused.
+Routine observations neither start an assistant turn nor append chat messages.
+
+Persist cancellation before revoking the grant. Resolve missing dispatch
+acknowledgements by the original delivery key after revocation. Keep a
+running worker in cancellation until the exact receipt is terminal. Retry
+unavailable evidence with capped backoff, including across restarts. On
+startup reconcile interrupted registration writes by original task ID and
+honor earlier cancellation requests without replaying dispatch. Explicit
+assistant reset still requires all managed work to be terminal.
+
 #### Interpret dates and changes
+
+On assistant requests the runtime prefixes each genuine user turn with
+`[Recorded at <UTC instant>]` or `[Recorded time unknown]`. A typed prefix
+remains in the original text below it. Restoring a missing, zone-free or
+invalid calendar timestamp does not assign the restart time. Archived user
+anchors use the same UTC formatter. This source metadata does not enable
+the optional current device clock. Worker timestamp formatting is unchanged.
 
 Keep the time a statement was recorded separate from the time it describes,
 the date of a plan and the last observation of its outcome. A source-linked

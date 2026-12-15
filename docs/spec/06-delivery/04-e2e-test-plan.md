@@ -1451,6 +1451,36 @@ on the required platform, retain its status and identify validation still needed
 
 ### Runtime Resource Governance
 
+#### Cross-session progress during a native file search
+
+- Run an isolated host with one Tokio worker. Start a broad `Glob` in an
+  exec scope and observe an active read in `app.health`.
+- While the read is active, verify `session.assistant.is` and `session.get`
+  succeed for another session. End the scope or abort the tool call.
+- Expect `TOOL_ABORTED`, no partial results, a released read permit and a
+  successful subsequent read. Repeat with a controlled filesystem worker
+  for `Read` and `Grep` in the host handler tests.
+- Hold a filesystem worker, queue a Write or Edit, cancel it, release the
+  worker and verify the original file and mutation capacity are intact.
+
+#### Stop during a native tool call
+
+- Hold Read, Glob, Grep and Write results. Interrupt each call and confirm the
+  Host receives the session, call ID and native tool name. With cancellation
+  acknowledged, reads retire immediately. A started Write still reports its
+  committed result.
+- In the standalone sidecar, withhold execution, abort and exec scope closure
+  replies. Interrupt the read and verify the same session answers its next
+  prompt. A scope arriving after cancellation must still be revoked.
+
+#### Host RPC deadlines
+
+- Hold the application lock with 27 admitted session lookups. Advance the
+  controlled clock across 135 seconds. Verify all receive `HOST_RPC_TIMEOUT`
+  and a new request succeeds after unlocking.
+- Expire a timed Write before its worker starts. Check that the RPC retires,
+  the worker keeps its permit until cleanup and the client never replays it.
+
 #### Host RPC control capacity under saturation
 
 - Hold the ordinary RPC lane with long-lived calls awaiting permission or tool
@@ -1467,7 +1497,10 @@ on the required platform, retain its status and identify validation still needed
   calls must recover their permits. Confirm the production dispatcher uses the
   same admission policy tested by the saturation fixture.
 - On admission rejection, inspect the host warning for the rejected method and
-  active method/tool-category counts with oldest elapsed milliseconds. Confirm
+  active method/tool-category counts with oldest elapsed milliseconds. Check
+  that the AppState holder, hold duration, waiter count and oldest waiter
+  with wait duration precede the group list, including when the lock is idle.
+  Confirm
   completed, failed and cancelled calls leave the diagnostic registry; raw tool
   arguments and arbitrary plugin/MCP names must not enter the category label.
   Registry lifecycle, grouping and category privacy have deterministic Rust
@@ -1729,6 +1762,17 @@ on the required platform, retain its status and identify validation still needed
 - **Status**: Automated (protocol smoke: host onboarding state; UI checklist manual)
 
 ### Provider & Key
+
+#### Removing a provider during host contention
+
+- Reject a confirmed deletion and verify the row remains and the error is shown.
+  Then accept the deletion and fail the onboarding read. The row disappears,
+  a warning distinguishes successful removal from refresh failure, and the
+  host list agrees. A subsequent removal succeeds.
+- Overlap removals while session metadata is pending. Confirm one trailing
+  read refreshes the latest state and an old catalog cannot restore a row.
+- Automated by `pnpm test:e2e:provider-order` and
+  `apps/desktop/test/provider-refresh.test.mjs`.
 
 #### E2E-169: Default model and thinking pickers configure new sessions
 
@@ -16109,11 +16153,35 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Status:** Automated transport and served-page contract; packaged-phone run required.
 
 
+## E2E-assistant-handoff-routing
+
+Seed an authorized, dated handoff with a blocker. Ask where work stopped.
+Inspect the first request and tools. The assistant can read a matching record
+without loading Git or scheduling work. Request an up-to-date branch check,
+verify an authorized read-only investigation reuses the correct workspace,
+and ensure the worker receives no personal context. Disable cross-project
+reads and repeat. A failed search cannot establish completion.
+
+## E2E-assistant-bounded-reads
+
+With 99 scheduled reminders, ask for local time, a count, and a new reminder.
+Check that clock returns only time and zone, count returns only a number and
+create returns one receipt. List two items, read one and cancel by revision.
+Verify pagination, stale revision rejection and the complete management UI.
+Use AssistantStatus to read one task, count proposals and route to a linked
+worktree. Check that each response omits unrelated ledgers and Git history.
+
 ## E2E-assistant-long-term-context
 
 **Proposed · 2026-12-14 · Pending implementation.** See the
 [context proposal](../../adr/assistant-long-term-context-and-memory.md) and
 [runtime expectations](../03-runtime/02-agent-runtime.md#personal-assistant-context-and-recall).
+
+Run `node scripts/e2e-assistant-context.mjs` after building Host and JS for the
+offline retrieval journey. It verifies three checkpoints, cold restoration,
+source attribution, one-request expansion, worker isolation, withdrawal and
+retirement through a real session-bound sidecar and a loopback provider.
+The scripted replies do not measure the model's recall judgment.
 
 Use a disposable profile, real Host and runtime, a controlled Asia/Shanghai
 clock and a deterministic provider fixture. Start in the personal assistant.
@@ -16131,6 +16199,10 @@ and owner records independently of scripted replies.
    across a timezone change and a DST boundary, and with a quoted relative date
    with no reliable anchor. The captured source must retain its source ID,
    recorded time, interpretation zone and precision, or remain unresolved.
+   Restore two messages from the same repeated hour with different offsets.
+   Verify distinct UTC instants, preserve any user-typed timestamp underneath
+   and mark invalid or zone-free source times unknown. Repeat with history
+   recall and device time disabled. Check worker time formatting separately.
 2. **Return to a topic.** Offer SQLite, Markdown and a hybrid in that order.
    Select “the second one”, discuss another project's storage, then return.
    Recover the original options and selection together. Correct the choice to
@@ -16177,6 +16249,11 @@ and owner records independently of scripted replies.
    Repeat the status question across a phase change and an exhausted budget.
    Preserve the blocker, observation time and receipt identity, or explicitly
    report insufficient evidence. Verify no duplicate writes on retry.
+   Use two 30 KiB successful reads in separate provider requests of one
+   turn. Expect an explicit partial response on the second read and a fresh
+   allowance on the next turn. Check receipt headroom and preserve failure
+   details. Require the same selective retention rules and UTC recording
+   instants on cached, plain and chunked summary paths.
 
 7. **Memory before investigation.** Save a dated worker handoff with a blocker
    and a similarly named task from another project. Enable cross-project read.
@@ -16204,6 +16281,29 @@ and owner records independently of scripted replies.
    With no subscribed callbacks or scheduled deliveries, extra background
    transitions must produce no extra chat turns, model calls or task lists
    during unrelated chat. Check the task panel independently.
+   Keep one out-of-flow task card. Verify that decisions outrank running
+   work, the additional count excludes closed tasks, and the same card
+   updates through review and acceptance. Open the selected task, close
+   and check focus restoration. Check narrow layouts, session switching
+   and a single shared snapshot subscription in the chat and panel.
+
+   Restart between freezing and delivering a scheduled report. Verify one
+   snapshot with the original observation time. Repeat with the model bridge
+   offline. Test a projectless coordinator against an authorized workspace
+   and reject a substituted project, foreign source and an old attempt on
+   the same grant. Recover the same receipt read-only after revocation.
+   Run the real Host journey with `assistant-controller-host-check.mjs`.
+
+   Run `node apps/desktop/test/fixtures/assistant-follow-up-host-check.mjs`
+   with the built Host and JS packages. Complete one worker while another
+   task is pending. Duplicate and unrelated turn events must leave that
+   task pending. Pause before review, restart, resume and check that only
+   one independent reviewer runs. Deliver the requested report once.
+   Lose the review dispatch acknowledgement and cancel. Verify revocation,
+   cancellation of the exact queued review and retention of the original
+   work receipt. Restart the controller with a running cancellation and
+   wait for the aborted turn before showing cancellation as complete.
+   Check for zero assistant turns and no repeated admissions after restart.
 
 9. **From personal history to design.** Have the assistant confuse the two
    dates in case 1. Correct the dates, explicitly link the error to a discussion
@@ -16280,10 +16380,10 @@ model accuracy.
 - Live acceptance remains pending until the packaged build is tested with varied natural progress questions. Partial keyword hits are candidates, not proof of topical relevance or completed acceptance; read the underlying evidence. This revision intentionally does not guarantee semantic recall or eliminate all extra agent calls.
 
 
-### Assistant sidebar status alignment
+### Assistant sidebar entry without a status circle
 
-- The assistant entry uses the same trailing 12px status slot and 4px inset as ordinary session rows. A hidden overflow menu must not reserve inline width or move the status left. Hover, keyboard focus and an expanded menu replace the status at the same edge without overlap.
-- Browser fixture: apps/desktop/test/fixtures/assistant-status-alignment-browser-check.cjs loads production desktop and shared sidebar CSS. Verify running/completed/failed/permission center alignment at 240/320/420px sidebar widths and 100/125 percent zoom, plus hover/focus/expanded-menu visibility. This is isolated layout coverage, not packaged Electron/live-provider acceptance.
+- The assistant entry has no trailing running/completed/failed/permission status decoration. Preserve the independent unread-report count, navigation and ellipsis menu. Ordinary session status indicators retain their existing behavior.
+- Run apps/desktop/test/fixtures/assistant-status-alignment-browser-check.cjs with production sidebar CSS at 240/320/420px and 100/125 percent zoom. Verify absence of the assistant status mark, ordinary status presence, and ellipsis visibility on hover/focus/expanded menu. This is isolated layout coverage, not packaged Electron/live-provider acceptance.
 
 
 ### Memory manager native overlay and in-flight mutation guard
@@ -16295,7 +16395,7 @@ model accuracy.
 
 ### Assistant Git worktree execution scope
 
-Contract: AssistantStatus accepts optional projectPath to query the shared Git worktree service. workspaceLookup returns up to 50 rows plus hasMore/nextOffset; no workspace query is made on ordinary task status reads. Proposal projectPath is an absolute execution directory: a registered project or its verified Git worktree. Confirmation and activation revalidate it; Host independently validates the repository linkage and retains exact-path grants. See [authorization ADR](../../adr/assistant-git-worktree-authorization.md).
+Contract: AssistantStatus accepts optional projectPath to query the shared Git worktree service. workspaceLookup returns up to 10 routing rows plus hasMore/nextOffset; no workspace query is made on ordinary task status reads. Proposal projectPath is an absolute execution directory: a registered project or its verified Git worktree. Confirmation and activation revalidate it; Host independently validates the repository linkage and retains exact-path grants. See [authorization ADR](../../adr/assistant-git-worktree-authorization.md).
 
 - Automated: create a real repository and linked worktree with spaces/non-ASCII characters. Register only the main project. Query worktrees, propose the linked path, verify no grant before confirmation, reject a changed confirmation path, then verify task/grant/worker use the linked path and survive restart.
 - Automated: reject unrelated directories, copied .git markers, nested directories and a worktree removed before confirmation. Host must reject using the worktree grant for a main-checkout worker. Existing grant permission, budget, expiry and plugin-boundary tests must pass.
@@ -16359,7 +16459,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant task proposal dialog (2026-10-27)
 
 - Task proposals use the shared central portal dialog with native-view shielding, bounded inner scrolling, Escape/backdrop closing and keyboard focus containment. The compact reopen launcher is portaled outside transcript flow; proposal/history height must not displace chat messages.
-- Open each newly observed proposal once per mounted assistant view; closing leaves it pending and available from the launcher or Tasks and reports. Refreshing the same proposal must not reopen it. Switching away and back may rediscover pending proposals.
+- Keep new and restored proposals collapsed until the user opens the launcher.
+  Closing leaves them pending. Refreshes and session switches never open a dialog.
 - Confirmation/discard guards apply synchronously before rerender. Closing never cancels work. Existing tasks/reports are managed in Tasks and reports, not repeated beneath every reply. Backend/read errors remain accessible without inserting history cards.
 - Automated: `assistant-task-dialog.test.mjs`, `assistant-proposal-card.test.mjs`, `assistant-panel-layout.test.mjs`; controller lifecycle, no old-history output, reopen, duplicate confirmation guard, selection and consent, shared shell structure. These are deterministic tests, not packaged visual acceptance.
 - Pending desktop acceptance: long proposals at narrow/wide sizes in both themes; native browser shielding; Tab/Shift+Tab, Escape, focus restoration; pending operation and failure retention; unchanged transcript scroll position as proposals appear, close and complete. No automatic task cancellation or permission widening.
@@ -16464,7 +16565,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Assistant in-turn user steering remains visible
 
-- During the assistant typing indicator, send real user steering; verify it is
+- During live assistant progress, send real user steering; verify it is
   shown once in the user lane before the final assistant reply, both while busy
   and after completion/history reload. Repeat before the first assistant frame,
   with multiple steering inputs and with an attachment-only input. Request ID
@@ -16538,11 +16639,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: runtime.test.ts, assistant-prompt.test.ts, session-message-context.test.ts and assistant-work-links.test.mjs. Live packaged comparison is pending until the user manually restarts into the repaired build; do not count old installed code or mock-provider tests as live acceptance.
 
 
-### Assistant waiting dots cycle without layout shifts
+### Personal assistant reply-only transcript and execution history
 
-- Both pre-answer and active-turn assistant waiting bubbles reveal one, two, then three dots in a 1.2-second loop. Keep bubble width stable and retain the accessible status label; reduced-motion uses static dots. Ordinary conversation indicators are unchanged.
-- Browser fixture: `apps/desktop/test/fixtures/assistant-dots-check.cjs` checks production CSS at each animation phase and repeat, fixed width, both source slots and reduced-motion fallback. Packaged Electron acceptance remains pending.
-
+- Verify the assistant context menu stays at most 180px wide for its standard Chinese actions, every action has one icon, and execution review/withdrawal/copy still work. Other menus keep existing dimensions. Run assistant-menu and context-menu tests plus the sidebar geometry fixture: no assistant status circle, ordinary session statuses and the assistant ellipsis/unread badge remain. Check 助手设置/助手记忆 and the remaining Simplified Chinese UI vocabulary.
+- Run `apps/desktop/test/fixtures/assistant-execution-browser-check.cjs` with isolated Edge. Stream waits, thinking deltas, parallel tools, whitespace, first text, continued text, settlement and a new request. Before the first model event, a Read receipt and elapsed seconds appear beneath only the owning user message, without a waiting bubble. At the first model event the receipt disappears and a three-dot waiting bubble appears. It stays at the same position during thinking/tools and becomes the streamed reply at the first visible character. Reconnects cannot revive the receipt; an explicit new turn, even with the same prompt, gets a fresh one. Stop/failure removes pending dots. No inline process or wait-label row appears; existing actionable cards/errors remain.
+- Right-click the streaming reply and verify that the modal distinguishes thinking, tools and reply outcomes by icon, heading and structure, in original order. Tool names, statuses and recorded durations are visible; arguments and raw results are absent. Later tool events update the open selected timeline.
+- Disable Show thinking and reopen completed history: recorded thinking remains visible only in the explicit modal. Review an older reply and ensure no newer turn's activity leaks. Escape, close and session switch dismiss the dialog. A tool-permission failure is a status notice, not a model reply.
+- Check neutral detail ink in light/dark themes and layouts at 320, 450 and 560px. Run execution/turn/visible-part/error/coordination tests for preserved privacy, error recovery and worker links. Validate a packaged isolated profile before live acceptance.
 
 ### Assistant bubble spacing remains uniform across turns
 
@@ -16550,7 +16653,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
 - Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
 - Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
-- Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
+- Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. Full packaged Electron acceptance is pending.
 
 
 ### Explicit assistant model settings
@@ -16750,7 +16853,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Personal assistant one-shot reminders (2026-10-30)
 
 - Ask the assistant to remind the user to drink water in two minutes. It must
-  call `AssistantReminder list` for the current Host clock/timezone and persist
+  call `AssistantReminder clock` for the current Host clock/timezone and persist
   `create` before claiming registration. The confirmation names the exact local
   date/time; the same row appears in Tasks and Reports. Missing or ambiguous
   important time is clarified, not guessed. Repeat with persona time awareness
@@ -17954,3 +18057,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+
+### Personal assistant unread conversation messages
+
+- Complete an ordinary user-directed assistant turn with visible text. Host emits task.completed with assistantReply:true and no assistantReport. Empty/tool-only, aborted, notification-disabled and uncorrelated collaboration turns retain their silence. Repeated completion deduplicates; unread metadata and read state survive reopen. Existing report correlation remains unchanged.
+- In the isolated assistant-report-notification browser fixture, switch to Settings and deliver an ordinary reply, replay it and verify one sidebar numeral. Its fill/ink follows user-message colors, including a live custom-color change. A failed open retains the numeral; a successful open clears it. Existing report counts, loading races and notifications-center filtering continue to pass.
+- Native task-copy and taskbar tests require sidebar-only assistant replies to produce no native banners or taskbar attention. Run Host notification and full host-core checks, shared build, renderer typecheck, i18n tests, notification/visible-read tests and the browser fixture. No live provider or user profile is required.

@@ -7,17 +7,80 @@ import { execFileSync } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
+const {readSessionCollaboration}=await import('../electron/main/services/session-collaboration.ts');
 async function fixture(t, initialLedger) {
  const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-controller-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  let time=100000,available=true,failGrant=false,seq=0,changes=0;const receipts=new Map(),grants=new Map(),messages=new Map(),sessions=[];const calls=[];
  const identities=new Set(Array.isArray(initialLedger?.sessions) ? initialLedger.sessions.filter(row=>row && typeof row.sessionId==='string').map(row=>row.sessionId) : []);
  for(const id of identities)sessions.push({id});
  if(initialLedger !== undefined){await mkdir(join(dir,"assistant"),{recursive:true});await writeFile(join(dir,"assistant","controller.json"),typeof initialLedger==='string'?initialLedger:JSON.stringify(initialLedger));}
- const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identities.has(input.sessionId)};if(method==='session.assistant.register'){identities.add(input.sessionId);return {registered:true}}if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result')return {message:messages.get(input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
- const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
+ const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identities.has(input.sessionId)};if(method==='session.assistant.register'){identities.add(input.sessionId);return {registered:true}}if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result'||method==='session.collaboration.message')return {message:messages.get(input.messageId)};if(method==='session.collaboration.taskGrant.ownsReceipt')return {owned:[...receipts].some(([key,row])=>key.startsWith(input.grantId+':') && (!input.idempotencyKey || key===input.idempotencyKey) && row.messageId===input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
+ const sidecar={async call(method,{sessionId}){
+  assert.equal(method,'agent.getStatus');return {status:sessions.find(row=>row.id===sessionId)?.live};
+ }};
+ const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},
+  readReportStatus:(sessionId,messageId)=>{
+   calls.push(['live',{sessionId,messageId}]);return readSessionCollaboration(host,sidecar,sessionId,messageId);
+  },
+  collaboration:{
+   async drain(){calls.push(['drain'])},
+   async settle(sessionId,turnId){calls.push(['settle',sessionId,turnId])},
+   async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},
+   async dispatchTaskGrant(grant,input){
+    if(!receipts.has(input.idempotencyKey)){
+     seq++;const receipt={sessionId:input.sessionId||'worker-'+seq,messageId:'message-'+seq};
+     receipts.set(input.idempotencyKey,receipt);
+     messages.set(receipt.messageId,{
+      id:receipt.messageId,sourceSessionId:grants.get(grant).sourceSessionId,targetSessionId:receipt.sessionId,
+      pluginId:'asterdesk.desktop-assistant',kind:'task',status:'running',turnId:'turn-'+seq,
+     });
+     calls.push(['dispatch',input]);
+    }
+    return receipts.get(input.idempotencyKey);
+   },
+   async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{...messages.get(receipt.messageId),status:'cancelled'})}}};
  let controller=createAssistantController(deps);if(initialLedger === undefined)await controller.open(dir);
  return {dir,calls,sessions,messages,receipts,grants,identities,collaboration:deps.collaboration,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
+test('only the matching worker turn advances, and a paused receipt waits for resume', async t => {
+ const f = await fixture(t);
+ await f.controller.create(f.input);
+ await f.controller.tick(); await f.controller.tick();
+ await f.controller.create({...f.input,requestId:'second'});
+ const message = f.messages.get('message-1');
+ Object.assign(message,{status:'completed',result:'Ready for acceptance'});
+ const first = async () => (await f.controller.snapshot()).tasks.find(task=>task.id==='task1');
+ await f.controller.settle(message.targetSessionId,'older-turn');
+ assert.equal((await first()).state,'running');
+ await f.controller.control({id:'task1',action:'pause'});
+ await f.controller.settle(message.targetSessionId,message.turnId);
+ assert.equal((await first()).state,'paused');
+ await f.controller.control({id:'task1',action:'resume'});
+ await f.controller.settle(message.targetSessionId,message.turnId);
+ assert.equal((await first()).state,'needs_confirmation');
+ assert.equal((await f.controller.snapshot()).tasks.find(task=>task.id==='second').state,'pending');
+ assert.equal(f.receipts.size,1);
+});
+
+test('a ledger saved before the activation marker recovers even after grant expiry',async t=>{
+ const f=await fixture(t);
+ await f.controller.create(f.input);
+ const path=join(f.dir,'assistant','controller.json');
+ const state=JSON.parse(await readFile(path,'utf8'));
+ state.version=2;
+ delete state.registrations[0].activated;
+ await writeFile(path,JSON.stringify(state));
+ f.time(state.registrations[0].expiresAt+1);
+ f.restart();
+ await f.controller.control({id:'task1',action:'cancel'});
+ await f.controller.tick();
+ const {pending,tasks}=await f.controller.snapshot();
+ assert.equal(pending.length,0);
+ assert.equal(tasks.length,1);
+ assert.equal(tasks[0].state,'cancelled');
+ assert.equal(f.receipts.size,0);
+});
+
 test('assistant is projectless and restores the same identity without a hidden project',async t=>{
  const f=await fixture(t);
  const creates=f.calls.filter(([method])=>method==='session.create');
@@ -36,8 +99,8 @@ test('assistant is projectless and restores the same identity without a hidden p
 test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
  const f=await fixture(t);f.input.independentReview=true;let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
  await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;
- f.messages.set(work.messageId,{id:work.messageId,status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'reviewing');assert.notEqual(s.tasks[0].receipt.sessionId,work.sessionId);
- const review=s.tasks[0].receipt;f.messages.set(review.messageId,{id:review.messageId,status:'completed',result:'独立核验通过'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');
+ f.messages.set(work.messageId,{...f.messages.get(work.messageId),status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'reviewing');assert.notEqual(s.tasks[0].receipt.sessionId,work.sessionId);
+ const review=s.tasks[0].receipt;f.messages.set(review.messageId,{...f.messages.get(review.messageId),status:'completed',result:'独立核验通过'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');
  await f.controller.control({id:'task1',action:'complete'});f.time(111000);await f.controller.tick();f.restart();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'completed');assert.equal(s.reports.length,1);assert.equal(s.tasks[0].reviewSummary,'独立核验通过');assert.equal(s.reports[0].summary,'独立核验通过');assert.equal(f.receipts.size,2);
 });
 test('offline registration recovers after deadline using persisted ID and reports once',async t=>{
@@ -90,7 +153,7 @@ test('proposal pending registration is not reported as dispatched',async t=>{
  await f.controller.proposeTask('assistant','retry-call',raw);const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];
  f.fail(true);await f.controller.create(input);
  assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registering');
- assert.equal((await f.controller.managementStatus('assistant')).pending[0].status,'registering');
+ assert.equal((await f.controller.managementStatus('assistant',{view:'pending'})).pending[0].status,'registering');
  assert.equal((await f.controller.snapshot()).tasks.length,0);assert.equal(f.grants.size,0);
  f.fail(false);f.time(180000);await f.controller.tick();
  assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registered');assert.equal(f.grants.size,1);
@@ -109,7 +172,7 @@ test('unchanged scheduler ticks do not notify; proposals and task transitions do
  const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];await f.controller.create(input);const registered=f.changes;
  await f.controller.tick();assert.ok(f.changes>registered);await f.controller.tick();await f.controller.tick();const running=f.changes;
  await f.controller.tick();await f.controller.tick();assert.equal(f.changes,running);
- const snap=await f.controller.snapshot();const receipt=snap.tasks[0].receipt;f.messages.set(receipt.messageId,{id:receipt.messageId,status:'completed',result:'测试通过'});await f.controller.tick();assert.ok(f.changes>running);
+ const snap=await f.controller.snapshot();const receipt=snap.tasks[0].receipt;f.messages.set(receipt.messageId,{...f.messages.get(receipt.messageId),status:'completed',result:'测试通过'});await f.controller.tick();assert.ok(f.changes>running);
 });
 test('pending registration cancellation publishes source-scoped state',async t=>{
  const f=await fixture(t);f.fail(true);await f.controller.create(f.input);const before=f.changes;
@@ -117,18 +180,106 @@ test('pending registration cancellation publishes source-scoped state',async t=>
  await f.controller.control({id:'task1',action:'cancel'});assert.ok(f.changes>before);assert.equal((await f.controller.snapshot()).pending[0].cancelled,true);
 });
 
+test('parallel tasks keep independent reports and publish one refresh without chat progress',async t=>{
+ const f=await fixture(t);
+ for(const requestId of ['work','blocked','approval']) await f.controller.create({...f.input,requestId});
+ await f.controller.tick();await f.controller.tick();
+ const tasks=(await f.controller.snapshot()).tasks;
+ const receipt=id=>tasks.find(row=>row.id===id).receipt;
+ Object.assign(f.messages.get(receipt('work').messageId),{status:'completed',result:'work evidence'});
+ Object.assign(f.messages.get(receipt('blocked').messageId),{status:'failed',error:'blocked by access'});
+ const {sessionId,messageId}=receipt('approval');
+ const live={sessionId,isRunning:true,currentTurnId:f.messages.get(messageId).turnId,pendingToolConfirmations:1};
+ f.sessions.push({id:sessionId,live});
+ const before=f.changes;f.time(110000);await f.controller.tick();
+ const snapshot=await f.controller.snapshot();const byId=id=>snapshot.reports.find(row=>row.taskId===id);
+ assert.equal(snapshot.reports.length,3);assert.equal(byId('work').summary,'work evidence');
+ assert.equal(byId('blocked').reason,'blocked by access');assert.equal(byId('approval').state,'needs_confirmation');
+ assert.equal(f.changes,before+1);assert.equal(f.calls.filter(([method])=>method==='drain').length,1);
+ assert.deepEqual(f.calls.filter(([method])=>method==='live'),[['live',{sessionId,messageId}]]);
+ f.restart();f.time(120000);await f.controller.tick();await f.controller.tick();
+ assert.equal(f.changes,before+1);assert.deepEqual((await f.controller.snapshot()).reports,JSON.parse(JSON.stringify(snapshot.reports)));
+ assert.equal(f.calls.some(([method])=>method==='session.appendMessage'),false);
+ assert.equal(f.receipts.size,3);
+ live.currentTurnId='unrelated';await f.controller.tick();
+ assert.equal((await f.controller.snapshot()).tasks.find(row=>row.id==='approval').state,'running');
+});
+
+test('a verified pause cannot trigger acceptance or review',async t=>{
+ const f=await fixture(t);await f.controller.create({...f.input,independentReview:true});
+ const get=async()=>(await f.controller.snapshot()).tasks[0];
+ await f.controller.tick();await f.controller.tick();const work=(await get()).receipt;
+ const message=f.messages.get(work.messageId);
+ Object.assign(message,{status:'completed',result:'older work success',taskOutcome:{state:'paused',note:'await user decision'}});
+ await f.controller.tick();f.restart();await f.controller.tick();
+ assert.equal((await get()).state,'needs_confirmation');assert.match((await get()).reason,/await user decision/);
+ assert.equal((await get()).workSummary,undefined);assert.equal(f.receipts.size,1);
+ await assert.rejects(f.controller.control({id:'task1',action:'complete'}),/evidence/);
+});
+
+test('a delayed success from the original worker cannot clear a newer review finding',async t=>{
+ const f=await fixture(t);await f.controller.create({...f.input,independentReview:true});
+ const get=async()=>(await f.controller.snapshot()).tasks[0];
+ await f.controller.tick();await f.controller.tick();const work=(await get()).receipt;
+ const message=f.messages.get(work.messageId);
+ Object.assign(message,{status:'completed',result:'older work success'});
+ await f.controller.tick();await f.controller.tick();await f.controller.tick();
+ const review=(await get()).receipt;assert.notEqual(review.messageId,work.messageId);
+ Object.assign(f.messages.get(review.messageId),{status:'failed',error:'missing review coverage'});
+ f.time(110000);await f.controller.tick();const blocked=await get();
+ assert.equal(blocked.reason,'missing review coverage');assert.equal(blocked.workSummary,'older work success');
+ message.result='late success';f.time(120000);await f.controller.tick();assert.deepEqual(await get(),blocked);
+ assert.equal(f.receipts.size,2);assert.equal((await f.controller.snapshot()).reports[0].summary,undefined);
+});
+
+test('fresh settled receipts require the task owner, target, kind, desktop principal and grant',async t=>{
+ for(const mismatch of [{sourceSessionId:'other'},{targetSessionId:'other'},{kind:'completion'},{pluginId:'other'},{grant:true}]) {
+  const f=await fixture(t);await f.controller.create(f.input);await f.controller.tick();await f.controller.tick();
+  const {receipt}=(await f.controller.snapshot()).tasks[0];
+  Object.assign(f.messages.get(receipt.messageId),{status:'completed',result:'foreign evidence'},mismatch);
+  if(mismatch.grant) f.receipts.clear();
+  await f.controller.tick();const task=(await f.controller.snapshot()).tasks[0];
+  assert.equal(task.workSummary,undefined);assert.equal(task.state,'running');assert.equal(task.transportFailures,1);
+ }
+});
+
+test('bridge downtime saves every due snapshot without scheduling, resuming, or draining work',async t=>{
+ const f=await fixture(t);await f.controller.create(f.input);await f.controller.create({...f.input,requestId:'paused'});
+ await f.controller.control({id:'paused',action:'pause'});
+ const before=f.changes;f.available(false);f.time(110000);await f.controller.tick();f.restart();await f.controller.tick();
+ const snapshot=await f.controller.snapshot();assert.equal(f.changes,before+1);assert.equal(f.receipts.size,0);
+ assert.deepEqual(snapshot.reports.map(row=>row.state).sort(),['paused','pending']);
+ assert.equal(f.calls.some(([method])=>method==='drain'||method==='session.appendMessage'),false);
+ f.available(true);await f.controller.tick();await f.controller.tick();
+ assert.equal(f.receipts.size,1);assert.equal((await f.controller.snapshot()).reports.length,2);
+});
+
+test('recent history cannot displace a pending user decision from the panel',async t=>{
+ const f=await fixture(t);await f.controller.create(f.input);await f.controller.tick();await f.controller.tick();
+ const {receipt}=(await f.controller.snapshot()).tasks[0];
+ Object.assign(f.messages.get(receipt.messageId),{status:'failed',error:'missing input'});
+ await f.controller.tick();
+ const file=join(f.dir,'assistant','tasks.json');const ledger=JSON.parse(await readFile(file,'utf8'));
+ const current=ledger.tasks[0];
+ for(let n=1;n<=101;n++) ledger.tasks.push({...current,id:'done-'+n,state:'completed',createdAt:current.createdAt+n});
+ await writeFile(file,JSON.stringify(ledger));f.restart();
+ const {tasks}=await f.controller.snapshot();assert.equal(tasks.length,100);
+ assert.equal(tasks.find(row=>row.id==='task1')?.reason,'missing input');
+ assert.equal(tasks.some(row=>row.id==='done-101'),true);
+});
+
 test('one assistant per environment regardless of selected project, including no project; survives restart',async t=>{
  const f=await fixture(t);const a=await f.controller.open();const b=await f.controller.open('not-a-project');assert.equal(a.sessionId,b.sessionId);assert.notEqual(a.projectPath,f.dir);f.restart();assert.equal((await f.controller.open()).sessionId,a.sessionId);assert.equal(f.calls.filter(([m])=>m==='session.create').length,1);
 });
 test('unified assistant refuses unspecified or unregistered task projects before authorization',async t=>{
- const f=await fixture(t);const {projectPath,...input}=f.input;await assert.rejects(f.controller.create(input),/项目目录/);await assert.rejects(f.controller.proposeTask('assistant','no-project',{title:'a',objective:'b',acceptance:'c'}),/项目目录/);const unknown=join(f.dir,'unknown');await mkdir(unknown);await assert.rejects(f.controller.create({...f.input,projectPath:unknown}),/项目/);assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);const status=await f.controller.managementStatus('assistant');assert.equal(status.environment,'这台电脑');assert.ok(status.projects.some(p=>p.path===f.dir));
+ const f=await fixture(t);const {projectPath,...input}=f.input;await assert.rejects(f.controller.create(input),/项目目录/);await assert.rejects(f.controller.proposeTask('assistant','no-project',{title:'a',objective:'b',acceptance:'c'}),/项目目录/);const unknown=join(f.dir,'unknown');await mkdir(unknown);await assert.rejects(f.controller.create({...f.input,projectPath:unknown}),/项目/);assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);const status=await f.controller.managementStatus('assistant',{view:'projects'});assert.ok(status.projects.some(p=>p.path===f.dir));
 });
 
 test('session lookup is explicit metadata lookup, not automatic history reading or task completion',async t=>{
  const f=await fixture(t);await f.controller.managementStatus('assistant');
  assert.equal(f.calls.some(([m])=>m==='memory.assistantSessions'),false);
  const before=f.calls.length;const status=await f.controller.managementStatus('assistant',{sessionQuery:'Project',offset:20});
- assert.equal(status.sessionLookup.sessions[0].sessionId,'old');assert.equal(status.tasks.length,0);
+ assert.equal(status.sessionLookup.sessions[0].sessionId,'old');assert.deepEqual(Object.keys(status),['sessionLookup']);
  assert.deepEqual(f.calls.slice(before).find(([m])=>m==='memory.assistantSessions')[1],{sessionId:'assistant',sessionQuery:'Project',offset:20});
  assert.equal(f.calls.slice(before).some(([m])=>m==='session.get'||m==='session.history'),false);
  await assert.rejects(f.controller.managementStatus('worker',{sessionQuery:''}),/PERMISSION_DENIED/);
@@ -156,7 +307,7 @@ test('shared Git discovery finds an unregistered worktree and keeps its exact pa
  await f.controller.proposeTask('assistant','worktree-call',raw);assert.equal(f.grants.size,0);
  let snap=await f.controller.snapshot();const {createdAt,...input}=snap.proposals[0];
  assert.equal(await realpath(input.projectPath),await realpath(worktree));
- const taskStatus=await f.controller.managementStatus('assistant');assert.equal(taskStatus.proposals[0].projectPath,input.projectPath);
+ const taskStatus=await f.controller.managementStatus('assistant',{view:'proposals'});assert.equal(taskStatus.proposals[0].projectPath,input.projectPath);
  await assert.rejects(f.controller.create({...input,projectPath:f.dir}));
  await f.controller.create(input);await f.controller.tick();await f.controller.tick();
  snap=await f.controller.snapshot();assert.equal(snap.tasks[0].state,'running');
@@ -189,7 +340,7 @@ test('first proposal confirmation selects reuse and proceeds to a fresh independ
  assert.equal(task.state,'running');assert.equal(task.receipt.sessionId,'old');assert.equal(f.receipts.size,1);
  assert.equal(task.events.some(e=>e.state==='needs_confirmation'),false);
  await assert.rejects(f.controller.create({...input,sessionId:null}),/编号/);
- f.messages.set(task.receipt.messageId,{id:task.receipt.messageId,status:'completed',result:'Work done'});
+ f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Work done'});
  await f.controller.tick();await f.controller.tick();await f.controller.tick();task=(await f.controller.snapshot()).tasks[0];
  assert.equal(task.state,'reviewing');assert.notEqual(task.receipt.sessionId,'old');assert.equal(task.events.some(e=>e.state==='needs_confirmation'),false);
 });
@@ -387,7 +538,7 @@ test('review belongs to user registration, never model proposals or retries',asy
  assert.equal(task.independentReview,false);
  assert.doesNotMatch(f.calls.find(([name])=>name==='dispatch')[1].content,/会自动安排/);
  await assert.rejects(f.controller.create({...input,independentReview:true}));
- f.messages.set(task.receipt.messageId,{id:task.receipt.messageId,status:'completed',result:'Findings'});
+ f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Findings'});
  await f.controller.tick();f.restart();await f.controller.tick();await f.controller.tick();
  assert.equal(f.receipts.size,1);
  assert.equal((await f.controller.snapshot()).tasks[0].state,'needs_confirmation');
@@ -418,8 +569,42 @@ test('previously authorized offline registrations still include review after upg
  await f.controller.tick();await f.controller.tick();
  const task=(await f.controller.snapshot()).tasks[0];
  assert.equal(task.independentReview,true);
- f.messages.set(task.receipt.messageId,{id:task.receipt.messageId,status:'completed',result:'Done'});
+ f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Done'});
  await f.controller.tick();await f.controller.tick();await f.controller.tick();
  assert.equal((await f.controller.snapshot()).tasks[0].state,'reviewing');
  assert.equal(f.receipts.size,2);
+});
+
+test('status reads only the selected ledger and keeps a missing ID distinct from an error',async t=>{
+ const f=await fixture(t);
+ await f.controller.create(f.input);
+ const before=f.calls.length;
+ const status=args=>f.controller.managementStatus('assistant',args);
+ assert.deepEqual(await status({view:'tasks',countOnly:true}),{count:1});
+ const task=await status({taskId:'task1'});assert.equal(task.task.id,'task1');
+ assert.deepEqual(Object.keys(task),['task']);
+ assert.deepEqual(await status({taskId:'missing'}),{task:null});
+ assert.equal(f.calls.slice(before).some(([m])=>m==='projects.list'),false);
+ for(const args of [{offset:0.5},{limit:11},{sessionQuery:'',taskId:'task1'},{view:'reports',projectPath:f.dir},{view:'unknown'}]) await assert.rejects(status(args));
+});
+
+test("a prior delivery from the same grant cannot supply evidence for this attempt", async t => {
+ const f = await fixture(t);
+ await f.controller.create(f.input);
+ await f.controller.tick();
+ await f.controller.tick();
+ const [task] = (await f.controller.snapshot()).tasks;
+ const old = { ...task.receipt, messageId: "old" };
+ f.receipts.set(task.id + ":work:1", old);
+ f.messages.set(old.messageId, { ...f.messages.get(task.receipt.messageId), id: old.messageId, status: "completed", result: "old success" });
+ const path = join(f.dir, "assistant", "tasks.json");
+ const ledger = JSON.parse(await readFile(path, "utf8"));
+ ledger.tasks[0].receipt = old;
+ await writeFile(path, JSON.stringify(ledger));
+ f.restart();
+ await f.controller.tick();
+ const [after] = (await f.controller.snapshot()).tasks;
+ assert.equal(after.state, "running");
+ assert.equal(after.workSummary, undefined);
+ assert.equal(after.transportFailures, 1);
 });

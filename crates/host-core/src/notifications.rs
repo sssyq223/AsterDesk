@@ -38,6 +38,8 @@ pub struct Notification {
     pub memory_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assistant_report: Option<AssistantReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assistant_reply: Option<bool>,
 }
 
 fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notification> {
@@ -53,6 +55,7 @@ fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notificati
         memory_candidate_id: row.get(8)?,
         memory_title: row.get(9)?,
         assistant_report: None,
+        assistant_reply: None,
     })
 }
 
@@ -134,9 +137,18 @@ pub fn insert_for_terminal_turn(
     let assistant_report = if is_assistant && status == "completed" {
         let report = assistant_report_for_turn(tx, &session_id, turn_id)?;
         if report.is_none() {
-            // Dispatch acknowledgments and ordinary assistant conversation are
-            // not work reports. Failures retain the existing visible behavior.
-            return Ok(None);
+            // Ordinary visible replies need durable sidebar attention, but are
+            // not work reports and must not trigger native completion banners.
+            let visible_reply: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=?1 AND session_id=?2
+                   AND role='assistant' AND is_error=0 AND length(trim(COALESCE(text,'')))>0)
+                 AND EXISTS(SELECT 1 FROM messages WHERE turn_id=?1 AND session_id=?2 AND role='user')
+                 AND NOT EXISTS(SELECT 1 FROM session_collaboration_messages WHERE turn_id=?1)",
+                params![turn_id, session_id], |row| row.get(0),
+            )?;
+            if !visible_reply {
+                return Ok(None);
+            }
         }
         report
     } else {
@@ -208,6 +220,8 @@ pub fn insert_for_terminal_turn(
         read_at: None,
         memory_candidate_id: None,
         memory_title: None,
+        assistant_reply: (is_assistant && status == "completed" && assistant_report.is_none())
+            .then_some(true),
         assistant_report,
     }))
 }
@@ -231,6 +245,11 @@ pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notific
                 .kv_get(ASSISTANT_REPORT_NS, &notification.id)?
                 .map(serde_json::from_value)
                 .transpose()?;
+            if notification.assistant_report.is_none()
+                && crate::assistant_identity::is_assistant(db, &notification.session_id)?
+            {
+                notification.assistant_reply = Some(true);
+            }
         }
     }
     let unread_count = db.conn().query_row(

@@ -41,6 +41,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   loadingEarlier = false,
   onRevealEarlier,
   active = true,
+  hidden = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   messages: UiMessage[];
@@ -49,6 +50,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   onRevealEarlier?: () => void;
   /** Keep the rail DOM, but never measure or observe a hidden retained pane. */
   active?: boolean;
+  /** Omit the message dash rail completely (e.g. IM-style assistant chat). */
+  hidden?: boolean;
 }) {
   const { t } = useTranslation();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -357,6 +360,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
     for (const button of markerEls.current.values()) button.style.removeProperty("--magnify");
     setHovered(null);
   }, [active]);
+
+  if (hidden) return null;
 
   if (
     !shouldRenderConversationMinimap({

@@ -31,11 +31,11 @@ try{
  const first=await controller.open();assert.ok(first.sessionId);
  await host.call('projects.create',{path:project});
  const second=await controller.open(project);assert.equal(second.sessionId,first.sessionId);
- await host.call('projects.create',{path:first.projectPath});
- await assert.rejects(host.call('projects.remove',{path:first.projectPath}),e=>e.rpc?.data?.errorCode==='CONFLICT');
+ assert.equal(first.projectPath,undefined);
  await assert.rejects(host.call('session.delete',{id:first.sessionId}),e=>e.rpc?.data?.errorCode==='CONFLICT');
 
  const session=await host.call('session.get',{id:first.sessionId,messageLimit:1,contentLimit:1});assert.equal(session.session.id,first.sessionId);
+ assert.equal(session.session.projectPath ?? null,null);
  const list=await host.call('session.list');assert.equal(list.sessions.filter(s=>s.id===first.sessionId).length,1);
  await assert.rejects(host.call('tools.execute',{sessionId:first.sessionId,toolCallId:'blocked',toolName:'Bash',mode:'agent',args:{command:'echo should-not-run'}}),e=>e.rpc?.data?.errorCode==='PERMISSION_DENIED');
  await controller.stop();await host.stop();host=startHost();await host.call('app.handshake',{protocolVersion:PROTOCOL_VERSION});controller=createAssistantController(deps);
@@ -43,13 +43,36 @@ try{
  assert.equal((await controller.snapshot()).sessions.length,1);
  const grantInput={sourceSessionId:first.sessionId,taskId:'cross-project',providerId:'test',modelId:'test',projectPath:project,expiresAt:Date.now()+60000,maxDeliveries:8};
  const {grant}=await host.call('session.collaboration.taskGrant.createDesktop',grantInput);assert.notEqual(grant.projectPath,first.projectPath);
+ const lookup='session.collaboration.taskGrant.lookupDelivery';
+ const owner={grantId:grant.id,sourceSessionId:first.sessionId,pluginId:grant.pluginId};
+ const key={...owner,idempotencyKey:'work'};
+ assert.deepEqual(await host.call(lookup,key),{receipt:null});
  const sent=await host.call('session.collaboration.taskGrant.dispatch',{grantId:grant.id,idempotencyKey:'work',content:'Do not execute: authorization test',title:'Test worker'});
+ const receipt={sessionId:sent.message.targetSessionId,messageId:sent.message.id};
+ assert.deepEqual(await host.call(lookup,key),{receipt});
+ const ownsReceipt='session.collaboration.taskGrant.ownsReceipt';
+ const check={grantId:grant.id,messageId:receipt.messageId};
+ assert.deepEqual(await host.call(ownsReceipt,check),{owned:true});
+ assert.deepEqual(await host.call(ownsReceipt,{...check,idempotencyKey:'work'}),{owned:true});
+ assert.deepEqual(await host.call(ownsReceipt,{...check,idempotencyKey:'review'}),{owned:false});
  const worker=await host.call('session.get',{id:sent.message.targetSessionId,messageLimit:1,contentLimit:1});assert.equal(worker.session.projectPath.replaceAll('\\','/').toLowerCase(),project.replaceAll('\\','/').toLowerCase());
  const other=join(dir,'other');await mkdir(other);await host.call('projects.create',{path:other});
  await assert.rejects(host.call('session.collaboration.taskGrant.createDesktop',{...grantInput,projectPath:other}),/IDEMPOTENCY_CONFLICT/);
  const wrong=await host.call('session.create',{projectPath:other,title:'wrong project',mode:'agent',permissionMode:'ask',providerId:'test',modelId:'test'});
  await assert.rejects(host.call('session.collaboration.taskGrant.dispatch',{grantId:grant.id,idempotencyKey:'wrong',content:'test',sessionId:wrong.session.id}),/PERMISSION_DENIED/);
  await assert.rejects(host.call('session.collaboration.taskGrant.createDesktop',{...grantInput,sourceSessionId:wrong.session.id,taskId:'ordinary-cross-project'}),/PERMISSION_DENIED/);
+ await assert.rejects(host.call(lookup,{...key,sourceSessionId:wrong.session.id}),/PERMISSION_DENIED/);
+ await host.call('session.collaboration.taskGrant.revoke',owner);
+ const count=(await host.call('session.list')).sessions.length;
+ await controller.stop();await host.stop();host=startHost();await host.call('app.handshake',{protocolVersion:PROTOCOL_VERSION});controller=createAssistantController(deps);
+ assert.deepEqual(await host.call(lookup,key),{receipt});
+ assert.deepEqual(await host.call(lookup,{...key,idempotencyKey:'review'}),{receipt:null});
+ assert.equal((await host.call('session.collaboration.result',receipt)).message.status,'interrupted');
+ await assert.rejects(host.call('session.collaboration.taskGrant.dispatch',{...owner,idempotencyKey:'review',content:'Blocked after revocation'}),/PERMISSION_DENIED/);
+ assert.equal((await host.call('session.list')).sessions.length,count);
  assert.equal((await controller.open(other)).sessionId,first.sessionId);
- console.log('PASS: no-project entry, stable assistant across projects/restart; execution denied; task worker uses authorized project; scope substitution and wrong-project reuse denied');
+ // Project-bound legacy assistant identities still protect their project.
+ await host.call('session.assistant.register',{sessionId:wrong.session.id});
+ await assert.rejects(host.call('projects.remove',{path:other}),e=>e.rpc?.data?.errorCode==='CONFLICT');
+ console.log('PASS: pathless assistant across restart, scoped project dispatch, denied escalation, read-only receipt recovery after revocation and legacy project protection');
 }finally{await controller?.stop();await host.stop();await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100})}

@@ -25,7 +25,7 @@ const marker = '<div class="assistant-time-marker"><time>23:45</time></div>';
   assert.equal(metrics.nextReply, metrics.userToAssistant);
   assert(metrics.timeBreak > metrics.userToAssistant);
   assert.equal(metrics.normalMargin, normalBefore);
-  assert.equal(metrics.normalMargin,'16px');
+  assert.equal(metrics.normalMargin,'50px');
   await page.locator('#user-second').hover();
   assert.equal(await page.locator('#user-second .message-meta-actions').evaluate(el => getComputedStyle(el).opacity), '1');
   await page.screenshot({path:path.join(process.env.PI_SCRATCH_DIR,'assistant-spacing.png')});

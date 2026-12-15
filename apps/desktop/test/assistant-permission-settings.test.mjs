@@ -45,7 +45,7 @@ test('save failure retains combined draft and consent for retry',async()=>{
 test('loading failure and running assistant cannot write',async()=>{
  for(const options of [{loadFailure:true},{running:true}]){const h=await ready(options);permission(h.render()).props.onChange('accept-edits');submit(h.render());await settle();assert.equal(writes(h).length,0);assert.equal(h.ready,false);}
 });
-test('two mounted tabs share compact footer Save and synchronous close guard',()=>{
- const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');assert.match(dialog,/form="assistant-configuration-form"/);assert.match(dialog,/saving.current = value; setBusy\(value\)/);assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,2);assert.equal(source.includes('应用模型设置'),false);
+test('mounted tabs share compact footer Save and synchronous close guard',()=>{
+ const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');assert.match(dialog,/form="assistant-configuration-form"/);assert.match(dialog,/saving.current = value; setBusy\(value\)/);assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,3);assert.equal(source.includes('应用模型设置'),false);
  const fields=readFileSync(new URL('../src/components/AssistantPermissionSettings.tsx',import.meta.url),'utf8');assert.equal(fields.includes('configureSession'),false);assert.equal(fields.includes('应用执行权限'),false);
 });

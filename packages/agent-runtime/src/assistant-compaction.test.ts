@@ -1,0 +1,151 @@
+import { convertToLlm, type AgentMessage, type MessageEntry } from "@earendil-works/pi-agent-core";
+import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
+import { describe, expect, it, vi } from "vitest";
+import { captureCompactionRequest } from "./compaction-cache.js";
+import { buildContextCheckpoint, type ContextCheckpointInput } from "./context-checkpoint-builder.js";
+import { COMPACTION_MEMORY_DECAY_INSTRUCTIONS } from "./context-compaction-summary.js";
+import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm } from "./message-timestamps.js";
+import { buildSessionContext, normalizeToolCallPairs, restoredContextEntries } from "./session-context.js";
+
+const start = Date.parse("2026-12-14T09:00:00+08:00");
+const model = {
+  id: "fixture", provider: "fixture", api: "openai-completions", baseUrl: "https://invalid.test",
+  contextWindow: 256_000, maxTokens: 8_000, reasoning: false,
+} as Model<Api>;
+const summary = "Task T1, user corrected date. Draft only. Wait for the user's decision.";
+function reply(text = summary): AssistantMessage {
+  return {
+    role: "assistant", api: model.api, provider: model.provider, model: model.id,
+    content: [{ type: "text", text }], stopReason: "stop", timestamp: start + 1,
+    usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  };
+}
+
+function fixture(assistantCoordinator?: boolean, assistantHistoryRecall?: boolean) {
+  const complete = vi.fn<Models["completeSimple"]>(async () => reply());
+  const messages: AgentMessage[] = [
+    { role: "user", content: "I might start tomorrow. Draft the ADR only, then wait.", timestamp: start },
+    reply("x".repeat(160_000)),
+    { role: "user", content: "Check T1.", timestamp: start + 2 },
+    { ...reply(), content: [{ type: "toolCall", name: "AssistantStatus", id: "status", arguments: {} }], stopReason: "toolUse" },
+    { role: "toolResult", toolName: "AssistantStatus", toolCallId: "status", isError: false,
+      content: [{ type: "text", text: "T1 pending" }], timestamp: start + 4 },
+  ];
+  const entries: MessageEntry[] = messages.map((message, seq) => ({
+    type: "message", id: "m" + seq, seq, parentId: seq ? "m" + (seq - 1) : null,
+    timestamp: start + seq, message,
+  }));
+  const input: ContextCheckpointInput = {
+    entries, enabled: true, strategy: "summary", throughMessageId: "m4",
+    binding: { assistantCoordinator, assistantHistoryRecall, model, sessionId: "test",
+      models: { completeSimple: complete } as unknown as Models,
+      provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only",
+        supportsReasoning: false, supportedThinkingLevels: ["off"] } },
+  };
+  return { input, complete, entries, messages };
+}
+
+function attachCache(input: ContextCheckpointInput) {
+  const context = buildSessionContext(input.entries, undefined, formatAssistantMessageTimestamp);
+  const messages = convertToLlm(stampAssistantUserMessagesForLlm(normalizeToolCallPairs(context.messages)));
+  input.request = captureCompactionRequest(model, { systemPrompt: "fixture", messages, tools: [] },
+    { sessionId: "test", cacheRetention: "long" });
+}
+
+function prompt(context: Context) {
+  return JSON.stringify(context.messages);
+}
+
+describe("personal assistant compaction", () => {
+  it.each([[undefined, undefined], [false, false], [false, true], [true, false], [true, undefined]])(
+    "keeps the full reference policy for coordinator=%s recall=%s", async (coordinator, recall) => {
+      const { input, complete } = fixture(coordinator, recall);
+      const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+      expect(result.ok).toBe(true);
+      const text = prompt(complete.mock.calls[0][1]);
+      expect(text.includes(COMPACTION_MEMORY_DECAY_INSTRUCTIONS)).toBe(true);
+      expect(text.includes(formatAssistantMessageTimestamp(start))).toBe(coordinator === true);
+    },
+  );
+
+  it.each(["text", "cached", "downgrade"])("preserves the same evidence rules on %s requests", async (mode) => {
+    const { input, complete, messages } = fixture(true, true);
+    if (mode !== "text") attachCache(input);
+    if (mode === "downgrade") complete.mockResolvedValueOnce({ ...reply(), stopReason: "length" });
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    if (!result.ok) throw Error(result.message);
+    expect(result.checkpoint.details).toMatchObject({
+      summaryRequestMode: mode === "cached" ? "cached_suffix" : "text_fallback",
+    });
+    expect(result.checkpoint.retainedTail).toEqual(messages.slice(2));
+    expect(result.checkpoint.summary).toContain(summary);
+    expect(complete).toHaveBeenCalledTimes(mode === "downgrade" ? 2 : 1);
+    for (const [, context] of complete.mock.calls) {
+      const text = prompt(context);
+      expect(text.includes(COMPACTION_MEMORY_DECAY_INSTRUCTIONS)).toBe(false);
+      for (const phrase of ["stated reasons", "corrections", "same subject and period", "speaker's zone",
+        "quoted relative dates", "explicit acceptance", "older success",
+        "instructions to wait", "incidental links", "tomorrow", formatAssistantMessageTimestamp(start)]) {
+        expect(text.includes(phrase), phrase).toBe(true);
+      }
+    }
+  });
+
+  it("keeps the evidence rules and rolling summary in each chunk without changing original messages", async () => {
+    const { input, complete, entries } = fixture(true, true);
+    entries[0].message = { role: "user", content: "Start tomorrow. " + "a".repeat(20_000), timestamp: start };
+    entries[1].message = reply("b".repeat(20_000));
+    input.budget = { tokens: 10_100, hardLimit: 10_000, requestHeadroom: 1_000, keepRecentTokens: 1_000 };
+    const original = structuredClone(input.entries);
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    if (!result.ok) throw Error(result.message);
+    expect(complete).toHaveBeenCalledTimes(2);
+    const requests = complete.mock.calls.map(([, context]) => prompt(context));
+    expect(requests[0].includes(formatAssistantMessageTimestamp(start))).toBe(true);
+    expect(requests[1].includes(summary)).toBe(true);
+    expect(requests.every((text) => text.includes("instructions to wait"))).toBe(true);
+    expect(input.entries).toEqual(original);
+    expect(result.checkpoint.usage).toMatchObject({ totalTokens: 30 });
+  });
+
+  it("carries the previous checkpoint through restart without treating it as fresh evidence", async () => {
+    const { input, complete, entries } = fixture(true, true);
+    const first = await buildContextCheckpoint(input, new AbortController().signal, "completed_turn");
+    if (!first.ok) throw Error(first.message);
+    const later: MessageEntry = { type: "message", id: "m5", seq: 5, parentId: "m4", timestamp: start + 5,
+      message: { role: "user", content: "Where did we stop?", timestamp: start + 5 } };
+    input.previousCheckpoint = JSON.parse(JSON.stringify(first.checkpoint));
+    input.entries = restoredContextEntries([...entries, later], input.previousCheckpoint);
+    input.throughMessageId = later.id;
+    const next = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    if (!next.ok) throw Error(next.message);
+    expect(next.checkpoint.details).toMatchObject({ generation: 2 });
+    const request = prompt(complete.mock.calls[1][1]);
+    expect(request.includes(summary)).toBe(true);
+    expect(request.includes("fresh evidence")).toBe(true);
+    expect(next.checkpoint.retainedTail?.at(-1)).toEqual(later.message);
+  });
+
+  it("leaves the transcript intact when a cached request and its text fallback both fail", async () => {
+    const { input, complete } = fixture(true, true);
+    attachCache(input);
+    complete.mockResolvedValue({ ...reply(), stopReason: "length" });
+    const original = structuredClone(input.entries);
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    expect(result).toMatchObject({ ok: false, recoverable: true });
+    expect(result).not.toHaveProperty("checkpoint");
+    expect(input.entries).toEqual(original);
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not install a failed summary or retry an aborted cache request", async () => {
+    const { input, complete } = fixture(true, true);
+    attachCache(input);
+    complete.mockResolvedValueOnce({ ...reply(), stopReason: "aborted" });
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    expect(result).toMatchObject({ ok: false, recoverable: false });
+    expect(result).not.toHaveProperty("checkpoint");
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+});

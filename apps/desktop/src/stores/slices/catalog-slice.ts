@@ -1,7 +1,7 @@
 import { openMemoryConfirmation } from "../../lib/memory-notification";
 import i18n from "i18next";
 import { assistantIdentityIds } from "../../lib/sidebar-assistant-identity";
-import { unreadAssistantReports } from "../../lib/notification-inbox";
+import { unreadAssistantMessages } from "../../lib/notification-inbox";
 import type {
   AppNotification,
   ModelInfo,
@@ -35,6 +35,7 @@ export function createCatalogSlice({
 }: CatalogSliceDependencies): Pick<
   AppState,
   | "refreshProviders"
+  | "refreshAfterProviderRemoval"
   | "loadProviderModels"
   | "refreshPlugins"
   | "refreshPluginThemes"
@@ -85,23 +86,76 @@ export function createCatalogSlice({
       item => item.sessionId === sessionId && item.kind !== "memory.pending" && !item.readAt,
     ) ? { sessionOutcomes: withoutRecordKey(state.sessionOutcomes, sessionId) } : {});
   };
+  // A deletion changes session capabilities and onboarding. Only reread
+  // providers/settings if we would otherwise discard a pending full refresh.
+  let fullRefreshPending = false;
+  let removalRefresh: Promise<void> | undefined;
+  let pendingRemoval: number | undefined;
+
+  const refreshProviders = async () => {
+    pendingRemoval = undefined;
+    fullRefreshPending = true;
+    const generation = catalogRuntime.beginProviderRefresh();
+    const [providers, sessions, settings, onboarding] = await Promise.all([
+      api.listProviders(),
+      api.listSessions(),
+      api.getSettings(),
+      api.getOnboarding(),
+    ]);
+    if (generation !== catalogRuntime.providerGeneration()) return;
+    fullRefreshPending = false;
+    set((state) => ({
+      providers: providers.providers,
+      providerModels: {},
+      sessions: decorateSessions(sessions.sessions, state.sessionMeta),
+      settings,
+      onboarding,
+    }));
+  };
+
+  const drainRemovals = async () => {
+    try {
+      while (pendingRemoval !== undefined) {
+        const generation = pendingRemoval;
+        pendingRemoval = undefined;
+        if (fullRefreshPending) {
+          try {
+            await refreshProviders();
+          } catch (error) {
+            if (pendingRemoval === undefined) throw error;
+          }
+          continue;
+        }
+        // Even a rejected read must not leave its sibling running alongside
+        // the next batch. Reconcile the latest confirmed deletion only.
+        const [sessions, onboarding] = await Promise.allSettled([
+          api.listSessions(),
+          api.getOnboarding(),
+        ]);
+        if (generation !== catalogRuntime.providerGeneration()) continue;
+        if (sessions.status === "rejected") throw sessions.reason;
+        if (onboarding.status === "rejected") throw onboarding.reason;
+        set((state) => ({
+          sessions: decorateSessions(sessions.value.sessions, state.sessionMeta),
+          onboarding: onboarding.value,
+        }));
+      }
+    } finally {
+      removalRefresh = undefined;
+    }
+  };
+
   return {
-    refreshProviders: async () => {
-      const generation = catalogRuntime.beginProviderRefresh();
-      const [providers, sessions, settings, onboarding] = await Promise.all([
-        api.listProviders(),
-        api.listSessions(),
-        api.getSettings(),
-        api.getOnboarding(),
-      ]);
-      if (generation !== catalogRuntime.providerGeneration()) return;
+    refreshProviders,
+
+    refreshAfterProviderRemoval: (id) => {
+      pendingRemoval = catalogRuntime.beginProviderRefresh();
       set((state) => ({
-        providers: providers.providers,
-        providerModels: {},
-        sessions: decorateSessions(sessions.sessions, state.sessionMeta),
-        settings,
-        onboarding,
+        providers: state.providers.filter(provider => provider.id !== id),
+        providerModels: withoutRecordKey(state.providerModels, id),
       }));
+      removalRefresh ??= drainRemovals();
+      return removalRefresh;
     },
 
     loadProviderModels: async (providerId) => {
@@ -338,23 +392,24 @@ export function createCatalogSlice({
     openAssistantSession: async () => {
       const intent = sessionRuntime.beginNavigationIntent();
       // Snapshot before either identity or transcript loading. New arrivals stay unread.
-      const reportsAtOpen = get().notifications.filter((item) => item.assistantReport && !item.readAt);
+      const unreadAtOpen = get().notifications.filter((item) => !item.readAt &&
+        (item.assistantReply || item.assistantReport));
       const source = await api.assistantOpen();
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
-      let reports: AppNotification[] = [];
-      if (reportsAtOpen.length > 0) {
-        if (reportsAtOpen.every((item) => item.sessionId === source.sessionId)) {
-          reports = reportsAtOpen;
+      let unread: AppNotification[] = [];
+      if (unreadAtOpen.length > 0) {
+        if (unreadAtOpen.every((item) => item.sessionId === source.sessionId)) {
+          unread = unreadAtOpen;
         } else {
           const identity = await api.assistantSnapshot();
           if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
-          reports = unreadAssistantReports(reportsAtOpen, assistantIdentityIds(identity));
+          unread = unreadAssistantMessages(unreadAtOpen, assistantIdentityIds(identity));
         }
       }
-      const sessionId = reports[0]?.sessionId ?? source.sessionId;
+      const sessionId = unread[0]?.sessionId ?? source.sessionId;
       await get().selectSession(sessionId, {
         navigationIntent: intent,
-        assistantReportIds: reports.filter((item) => item.sessionId === sessionId).map((item) => item.id),
+        assistantReportIds: unread.filter((item) => item.sessionId === sessionId && item.assistantReport).map((item) => item.id),
       });
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
       return source.sessionId;

@@ -819,6 +819,44 @@ scopes; it does not classify old records by inferred meaning or move data.
 
 ### Personal assistant controls
 
+The assistant conversation context menu fits its short labels and supplies an
+icon for every action, including execution review and withdrawal. Other context
+menus retain their dimensions. The sidebar assistant entry has no trailing run
+status circle; retain its hover/focus ellipsis menu and unread-message badge.
+Simplified Chinese UI consistently uses 助手, including 助手设置 and 助手记忆.
+The sidebar numeral combines unread ordinary assistant replies and work reports,
+using Host identity rather than titles. Memory candidates do not count. Use the
+user-message appearance background and foreground variables with semantic-token
+fallbacks, a compact round badge and a 99+ cap. Opening the assistant entry selects the identity owning the newest unread
+reply/report, including a retained older identity. Reopening the loaded conversation
+acknowledges existing ordinary unread replies; failures to load keep them unread.
+Replies viewed in the focused assistant chat use existing visible-read handling.
+Report-specific toast, provenance and read rules remain unchanged.
+
+
+After a personal assistant send is accepted, show Read plus elapsed waiting time
+under that user message until the first model message/tool event. This is a local
+request receipt, not proof of provider token consumption. At the first model
+event, remove the receipt and show the reply bubble with three cycling dots;
+replace its dots with the first visible streamed text without moving the bubble.
+Once removed, the receipt stays hidden during automatic retries/reconnects. A new
+request, including an explicit retry of the same prompt, gets a fresh receipt.
+Stop/failure/session switch clears the active indication and its timer. Hide
+inline thinking, tool-call rows, wait labels and execution-summary controls.
+Preserve actionable cards and tool-failure notices outside reply bubbles.
+Agent and ordinary session presentation remains unchanged.
+
+Right-click a reply bubble and choose **View execution details** to inspect that
+turn's recorded process. An open dialog follows live events for its selected
+turn and closes when switching sessions. Thinking is always available in this
+explicit review, independently of **Show thinking**. Keep chronological order,
+but distinguish thought blocks with a lightbulb heading and inset text, tool
+rows with a wrench/search icon, tool label, name, outcome and available duration,
+and reply outcomes with a separate completion heading. Use neutral Agent tool
+metadata ink for details and durations in both themes. Keep tool arguments, raw
+results, provider replay and internal collaboration records out of the dialog.
+These projections do not change stored transcripts, model context or permissions.
+
 The assistant panel provides Tasks, Reports, Reminders and Settings tabs with
 keyboard navigation and independent scrolling. Switching tabs preserves drafts.
 A question card can clarify missing details before a task proposal. Answering
@@ -4264,13 +4302,12 @@ separates them even when a folded compaction splits a batch. Do not reserve an
 extra tall header around each summary. Keep checkpoint chronology, disclosure
 behavior, the elapsed-time header and subagent topology dimensions unchanged.
 
-### Assistant entry pending status
+### Assistant entry controls
 
-The assistant entry's status wrapper owns the trailing 4px inset and vertical
-centering for both status dots and pending-confirmation capsules. The capsule
-itself remains in the wrapper's flow, so it cannot overlap the assistant label.
-Pending questions and permissions take priority over the running indicator;
-the independent unread-report count remains visible alongside the status.
+The personal assistant entry omits run-status dots and pending-confirmation
+capsules. Keep its navigation, independent unread-message count and hover/focus
+ellipsis menu. Ordinary session indicators remain unchanged. Assistant tasks
+and permissions remain available through their existing cards and panels.
 
 ### Written-file transcript rows
 

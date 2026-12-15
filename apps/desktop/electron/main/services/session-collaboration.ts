@@ -334,17 +334,42 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       checkCurrent(host);
       return result.grant;
     },
-    async cancelDesktopTask(grantId: string, receipt?: { sessionId: string; messageId: string }): Promise<void> {
+    async cancelDesktopTask(grantId: string, receipt?: { sessionId: string; messageId: string },
+      delivery?: { taskId: string; sourceSessionId: string; idempotencyKey: string }): Promise<void | "pending"> {
       const host = requireHost();
       const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
-      if (grant.pluginId !== DESKTOP_ASSISTANT) fail("PERMISSION_DENIED", "Not a desktop task grant");
-      await host.call("session.collaboration.taskGrant.revoke", { grantId, pluginId: DESKTOP_ASSISTANT, sourceSessionId: grant.sourceSessionId });
-      if (receipt) {
-        const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId: receipt.messageId });
-        const { owned } = await host.call<{owned:boolean}>("session.collaboration.taskGrant.ownsReceipt", { grantId, messageId: receipt.messageId });
-        if (!owned || message.pluginId !== DESKTOP_ASSISTANT || message.sourceSessionId !== grant.sourceSessionId || message.targetSessionId !== receipt.sessionId) fail("PERMISSION_DENIED", "Receipt is outside the task grant");
-        await cancel(host, { sessionId: receipt.sessionId, messageId: receipt.messageId, pluginId: DESKTOP_ASSISTANT, sourceSessionId: grant.sourceSessionId });
+      if (grant.id !== grantId || grant.pluginId !== DESKTOP_ASSISTANT ||
+          (delivery && (delivery.taskId !== grant.taskId || delivery.sourceSessionId !== grant.sourceSessionId))) {
+        fail("PERMISSION_DENIED", "Not the requested desktop task grant");
       }
+      const owner = { pluginId: DESKTOP_ASSISTANT, sourceSessionId: grant.sourceSessionId };
+      checkCurrent(host);
+      if (!grant.revokedAt) await host.call("session.collaboration.taskGrant.revoke", { grantId, ...owner });
+      // Fence new admissions before resolving an ambiguous dispatch. Never replay it to discover its ID.
+      if (delivery && !receipt) {
+        const result = await host.call<{ receipt: { sessionId: string; messageId: string } | null }>(
+          "session.collaboration.taskGrant.lookupDelivery", { grantId, ...owner, idempotencyKey: delivery.idempotencyKey });
+        if (result.receipt === null) return;
+        if (!result.receipt?.messageId || !result.receipt.sessionId) throw Error("Invalid task delivery lookup");
+        receipt = result.receipt;
+      }
+      if (!receipt) return;
+      const { sessionId, messageId } = receipt;
+      const { owned } = await host.call<{ owned: boolean }>("session.collaboration.taskGrant.ownsReceipt", {
+        grantId, messageId, idempotencyKey: delivery?.idempotencyKey,
+      });
+      async function stopped() {
+        const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId });
+        checkCurrent(host);
+        if (owned !== true || message.id !== messageId || message.kind !== "task" || message.pluginId !== owner.pluginId ||
+            message.sourceSessionId !== owner.sourceSessionId || message.targetSessionId !== sessionId) {
+          fail("PERMISSION_DENIED", "Receipt is outside the task grant");
+        }
+        return ["completed", "failed", "interrupted", "cancelled"].includes(message.status);
+      }
+      if (await stopped()) return;
+      await cancel(host, { sessionId, messageId, ...owner });
+      if (!await stopped()) return "pending";
     },
     // Host-internal APIs only. These are deliberately not registered as plugin
     // control operations: the task controller must own authorization and UI routing.

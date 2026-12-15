@@ -51,8 +51,14 @@ needed to durably settle a turn. Bulk requests (including `tools.execute`,
 `session.getContext`, and `session.get`) never borrow reserved slots. Exhausting
 the applicable slots still returns JSON-RPC `-32029` / `HOST_OVERLOADED`;
 request task completion, error, or cancellation returns its slot through an
-owned RAII permit. There is no new request timeout or automatic cancellation
-of admitted writes.
+owned RAII permit. Ordinary RPCs have a 135-second Host deadline. For
+`tools.execute`, use the effective tool timeout plus 120 seconds for approval
+and 90 seconds of grace. Bash defaults to 60 seconds of execution time. Tools
+without an effective timeout have no outer deadline. Existing client limits
+remain unchanged. A deadline returns `-32030` / `HOST_RPC_TIMEOUT` and releases
+the RPC slot. Signal the registered invocation and allow it to finish cleanup
+with its tool permit. A timeout does not prove a mutation failed and must never
+trigger automatic replay. See [the deadline decision](../../adr/host-rpc-deadlines.md).
 
 On RPC admission rejection, host-core logs the rejected method and a summary
 of active requests grouped by method and, for `tools.execute`, a fixed tool
@@ -93,12 +99,17 @@ counts can include partial reservations waiting for total capacity.
 Queue accounting is decremented exactly once on admission, rejection, timeout,
 or future/task cancellation. Partial permits are released on unsuccessful
 admission, or transferred to the admitted call until its completion.
-`tools.abort` also interrupts a Bash admission wait through its existing
-cancellation receiver and returns `TOOL_ABORTED` without starting the runner
+`tools.abort` accepts an optional tool name for diagnostics. Session and tool
+call IDs identify the invocation. Stop interrupts permission and capacity waits
+for native files, shell commands and desktop-dispatched tools and returns `TOOL_ABORTED` without starting the runner
 or waiting for the admission timeout.
 Cancellation is checked again before runner handoff; already-started work keeps
 its existing runner-owned cancellation and cleanup. This does not introduce
 global RPC cancellation, change limits, or bypass permission checks.
+The runtime stops waiting for read-only file and image results on abort.
+Neither the abort acknowledgment nor exec scope closure blocks a stopped read.
+Revoke late scopes and report cleanup failures without leaking arguments. Mutations
+and plugin or MCP calls retain their execution outcome once started.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as
 retryable backpressure for renderer-facing calls. It waits 50, 100, 200, and
@@ -615,10 +626,11 @@ Electron main after plugin permission and manifest-source checks:
   `sessionsChanged` renderer event; the renderer refreshes the session list,
   and plugins do not emit this UI synchronization event.
 
-Host-internal session collaboration methods are additive to protocol v11 and
-are called by Electron main only after the reviewed plugin gateway has checked
-the plugin permission and active Agent tool invocation. They are not renderer
-or general MCP operations:
+Host-internal session collaboration methods are additive to protocol v11.
+Electron main checks the plugin permission and active Agent tool invocation
+for plugin requests. The desktop assistant controller uses its reserved
+principal and a user-confirmed task grant for managed work. Neither path
+exposes these methods directly to the renderer or general MCP clients.
 
 - `session.collaboration.spawn` — create a bounded Agent worker session that
   inherits the source project's, thinking, and permission configuration, create
@@ -638,8 +650,17 @@ or general MCP operations:
   Electron drain; `fail` records a dispatch failure and creates the requested
   failure callback once; `settle` derives the result from the persisted turn
   and creates at most one completion callback.
-- `session.collaboration.cancel` — cancel queued deliveries or interrupt their
-  exact currently-bound turns while retaining the target session and history.
+- `session.collaboration.taskGrant.ownsReceipt` — check a grant and message
+  ID, optionally restricting the match to one `idempotencyKey`.
+- `session.collaboration.taskGrant.lookupDelivery` — read the desktop grant's
+  exact delivery by `grantId`, `pluginId`, `sourceSessionId` and `idempotencyKey`,
+  even after revocation. The response contains `receipt` with `sessionId` and
+  `messageId`, or `null` if no delivery exists. A mismatched owner or missing
+  linked message raises an error. Lookup never creates or starts work.
+- `session.collaboration.cancel` — cancel queued deliveries and return the
+  exact `runningTurnIds` for Electron main to interrupt. The acknowledgement
+  alone does not establish that a running turn stopped. Verify the delivery's
+  terminal status before confirming cancellation. Retain the session and history.
 
 The ledger is durable across a host restart. A queued entry with its
 `turn_queue.session_message_id` remains held for a new Agent Host controller;

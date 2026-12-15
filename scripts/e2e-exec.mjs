@@ -19,18 +19,23 @@ let stderr = "";
 let child;
 let reader;
 let resolveEnd;
-const ended = new Promise((resolve) => { resolveEnd = resolve; });
+const nextEnd = () => new Promise((resolve) => { resolveEnd = resolve; });
+const ended = nextEnd();
+let entered;
+const blocked = new Promise((resolve) => { entered = resolve; });
+const stalled = new Set();
+let stopping = false;
 const script = 'const results = await Promise.all(["desktop", "runtime", "host"].map(path => tools.Grep({pattern:"TODO",path,headLimit:10}))); text(results);';
 const server = createServer(async (request, response) => {
   try {
     let body = "";
     for await (const chunk of request) body += chunk;
     requests.push(JSON.parse(body));
-    assert.ok(requests.length <= 2, "unexpected model retry");
-    const first = requests.length === 1;
+    assert.ok(requests.length <= 4, "unexpected model retry");
+    const first = requests.length === 1 || requests.length === 3;
     const delta = first
-      ? { tool_calls: [{ index: 0, id: "call_exec", type: "function", function: { name: "exec", arguments: JSON.stringify({ code: script }) } }] }
-      : { content: "Three searches completed." };
+      ? { tool_calls: [{ index: 0, id: "call_exec_" + requests.length, type: "function", function: { name: "exec", arguments: JSON.stringify({ code: script }) } }] }
+      : { content: requests.length === 4 ? "Ready again." : "Three searches completed." };
     const base = { id: randomUUID(), object: "chat.completion.chunk", created: 1, model: "fixture" };
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
@@ -61,6 +66,12 @@ try {
       const message = JSON.parse(line);
       if (message.method === "host.proxy") {
         const { method, params } = message.params;
+        if (stopping && ["tools.execute", "tools.abort", "tools.exec.end"].includes(method)) {
+          stalled.add(method);
+          if (method === "tools.execute") entered();
+          if (method === "tools.abort") assert.equal(params.toolName, "Grep");
+          return;
+        }
         if (method === "tools.execute") {
           assert.equal(params.toolName, "Grep");
           paths.push(params.args.path);
@@ -85,26 +96,39 @@ try {
   });
   const deadline = setTimeout(() => resolveEnd(Promise.reject(new Error(`exec did not settle\n${stderr}`))), 25_000);
   try {
-    await rpc("agent.prompt", {
+    const prompt = {
       sessionId: "exec-e2e", turnId: "exec-e2e-turn", content: "Run the three independent searches using exec.", mode: "agent", thinkingLevel: "off",
       provider: { id: "fixture", name: "Fixture", modelId: "fixture", baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: "", authKind: "none", apiStyle: "openai-chat", supportsReasoning: false, supportedThinkingLevels: ["off"] },
       commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
-    });
+    };
+    await rpc("agent.prompt", prompt);
     await ended;
-  } finally { clearTimeout(deadline); }
-  assert.deepEqual(paths, ["desktop", "runtime", "host"]);
-  assert.equal(requests.length, 2);
-  assert.ok(requests[0].tools.some((tool) => tool.function?.name === "exec"));
-  for (const request of requests) {
-    for (const name of ["Read", "ReadContext", "Glob", "Grep"]) {
-      assert.ok(!request.tools.some((tool) => tool.function?.name === name), `${name} must stay inside exec`);
+    assert.deepEqual(paths, ["desktop", "runtime", "host"]);
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0].tools.some((tool) => tool.function?.name === "exec"));
+    for (const request of requests) {
+      for (const name of ["Read", "ReadContext", "Glob", "Grep"]) {
+        assert.ok(!request.tools.some((tool) => tool.function?.name === name), `${name} must stay inside exec`);
+      }
     }
-  }
-  const toolMessages = requests[1].messages.filter((message) => message.role === "tool");
-  assert.equal(toolMessages.length, 1);
-  assert.ok(JSON.stringify(toolMessages[0]).includes("Grep: ok"));
-  assert.ok(events.some((event) => event.type === "message_end" && event.message.role === "assistant" && event.message.content === "Three searches completed."));
-  console.log("PASS E2E-EXEC-read-orchestration: standalone sidecar + bundled worker/WASM, three overlapping Host calls, one tool result and final answer (offline fixtures)");
+    const toolMessages = requests[1].messages.filter((message) => message.role === "tool");
+    assert.equal(toolMessages.length, 1);
+    assert.ok(JSON.stringify(toolMessages[0]).includes("Grep: ok"));
+    assert.ok(events.some((event) => event.type === "message_end" && event.message.role === "assistant" && event.message.content === "Three searches completed."));
+    console.log("PASS E2E-EXEC-read-orchestration: standalone sidecar + bundled worker/WASM, three overlapping Host calls, one tool result and final answer (offline fixtures)");
+    stopping = true;
+    const stopped = nextEnd();
+    await rpc("agent.prompt", { ...prompt, turnId: "blocked-turn", content: "Search again." });
+    await Promise.race([blocked, stopped.then(() => { throw new Error("Search ended before reaching the Host"); })]);
+    await Promise.all([rpc("agent.abort", { sessionId: prompt.sessionId, turnId: "blocked-turn" }), stopped]);
+    assert.deepEqual(stalled, new Set(["tools.execute", "tools.abort", "tools.exec.end"]));
+    stopping = false;
+    const recovered = nextEnd();
+    await rpc("agent.prompt", { ...prompt, turnId: "recovery-turn", content: "Are you ready?" });
+    await recovered;
+    assert.ok(events.some((event) => event.type === "message_end" && event.message.content === "Ready again."));
+    console.log("PASS E2E-EXEC-stop: unanswered execution, abort and scope cleanup allow the next turn");
+  } finally { clearTimeout(deadline); }
 } finally {
   for (const entry of pending.values()) clearTimeout(entry.timer);
   reader?.close();

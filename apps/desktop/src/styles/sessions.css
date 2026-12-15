@@ -5,8 +5,13 @@
   sidebar-threads.css.
 */
 
-/* Report unread state is separate from the replaceable run/outcome icon. */
+/* Report unread state sits in the right action slot and yields to the menu trigger on hover. */
 .sidebar-assistant-entry .assistant-report-unread {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -14,16 +19,15 @@
   /* A soft, compact numeral pill aligned with the header notification badge. */
   min-width: 16px;
   height: 16px;
-  margin-left: auto;
-  margin-right: 4px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  border: 1px solid color-mix(in srgb, var(--ds-info) 24%, transparent);
-  background: color-mix(in srgb, var(--ds-info) 14%, transparent);
-  color: var(--ds-info);
+  border: 0;
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
   font-size: var(--text-browser-badge);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-none);
+  transition: opacity 120ms ease;
 }
 
 /* -------------------------------------------------------------------------

@@ -45,6 +45,25 @@ describe("assistant coordinator prompt", () => {
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
   });
 
+  it("answers from dated handoffs and limits a new investigation to the evidence gap", () => {
+    expect(ASSISTANT_MEMORY_PROMPT).toContain("read the matching handoff with memory_get");
+    expect(ASSISTANT_MEMORY_PROMPT).not.toContain("For project progress use AssistantStatus");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Stop when the dated evidence suffices");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Investigation never authorizes implementation");
+  });
+
+  it("keeps plans and historical claims separate from observed execution", () => {
+    for (const rule of [
+      "recording, event, plan and observation times",
+      "speaker's original zone",
+      "same subject and period",
+      "Elapsed time and message count never prove execution",
+      "Drafting an ADR never authorizes implementation",
+      "A review finding proves no rework",
+      "Older success cannot clear a newer blocker",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
   it("keeps the profile grounded and out of delegated work", () => {
     for (const rule of [
       "Never attach the profile to worker handoffs",
@@ -69,7 +88,7 @@ describe("assistant coordinator prompt", () => {
       "material gaps",
       "Avoid duplicate work",
       "AssistantStatus",
-      "call AssistantStatus with projectPath to check live Git commits, branches, worktrees, and active project memories",
+      "AssistantStatus with view=projects or projectPath only for workspace routing",
       "AssistantReminder",
       "asktool",
       "not incidental keyword matches",

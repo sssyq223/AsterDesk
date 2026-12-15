@@ -3,22 +3,23 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const panel = readFileSync(new URL("../src/components/AssistantPanel.tsx", import.meta.url), "utf8");
+const persona = readFileSync(new URL("../src/components/AssistantPersonaDialog.tsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/components/assistant-panel.css", import.meta.url), "utf8");
 
-test("panel text-field rules cannot expand environment radios", () => {
+test("panel text-field rules cannot expand checkboxes or radios", () => {
   assert.doesNotMatch(css, /\.assistant-panel\s+label\s*\{/);
   assert.doesNotMatch(css, /\.assistant-panel\s+input:not\(\[type=checkbox\]\)/);
-  assert.match(css, /\.assistant-form-field\s+:is\(input, textarea, select\)/);
+  assert.match(css, /\.assistant-form-field\s+:is\(input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), textarea, select\)/);
   assert.match(css, /input\[type="radio"\]\s*\{[^}]*flex:\s*0 0 16px[^}]*width:\s*16px/);
 });
 
-test("project scope belongs to the manual task form, not the assistant entry", () => {
-  const formStart = panel.indexOf("<form ");
-  const project = panel.indexOf("本次任务的项目");
-  assert.ok(formStart >= 0 && project > formStart && project < panel.indexOf("</form>"));
-  assert.match(panel, /assistant-panel-intro/);
-  assert.match(panel, /<TaskConsent /);
-  assert.match(panel, /disabled=\{!project\s*\|\|\s*!consent\}/);
+test("tasks panel stays focused on assistant-owned work and delegates environment settings to AssistantPersonaDialog", () => {
+  assert.doesNotMatch(panel, /assistant-panel-intro/);
+  assert.doesNotMatch(panel, /新建任务/);
+  assert.doesNotMatch(panel, /AssistantEnvironmentSettings/);
+  assert.match(panel, /openDelegatedItems/);
+  assert.match(panel, /openManagedTasks/);
+  assert.match(persona, /<AssistantEnvironmentSettings\b/);
 });
 
 test("panel keeps responsive sizing, bounded scrolling and explicit empty states", () => {
@@ -36,10 +37,10 @@ test("panel keeps responsive sizing, bounded scrolling and explicit empty states
   assert.match(panel, /暂无汇报/);
 });
 
-test("panel keeps task drafts mounted while switching independent views", () => {
-  assert.match(panel, /const \[activeTab, setActiveTab\] = useState<PanelTab>\("tasks"\)/);
+test("panel keeps tabs mounted while switching independent views", () => {
+  assert.match(panel, /const \[activeTab, setActiveTab\] = useState<PanelTab>\(initialTab \?\? "tasks"\)/);
   assert.match(panel, /assistant-panel-tabpanel-reminders/);
-  assert.match(panel, /assistant-panel-tabpanel-settings/);
+  assert.doesNotMatch(panel, /assistant-panel-tabpanel-settings/);
   assert.match(panel, /onKeyDown=\{event => moveTab\(event, tab\.id\)\}/);
   assert.match(css, /\.assistant-panel-view\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });
