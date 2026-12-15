@@ -106,7 +106,9 @@ or waiting for the admission timeout.
 Cancellation is checked again before runner handoff; already-started work keeps
 its existing runner-owned cancellation and cleanup. This does not introduce
 global RPC cancellation, change limits, or bypass permission checks.
-The runtime may stop waiting for read-only file and image results. Mutations
+The runtime stops waiting for read-only file and image results on abort.
+Neither the abort acknowledgment nor exec scope closure blocks a stopped read.
+Revoke late scopes and report cleanup failures without leaking arguments. Mutations
 and plugin or MCP calls retain their execution outcome once started.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as

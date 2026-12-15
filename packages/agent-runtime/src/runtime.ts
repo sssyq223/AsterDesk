@@ -3480,12 +3480,9 @@ export class DesktopAgentRuntime {
           if (!isShellStart) {
             abortRequested = true;
             // Only reads can leave early. A mutation can still return a committed result.
-            const cancellation = this.host.call("tools.abort", {
+            void this.host.call("tools.abort", {
               sessionId: this.sessionId, toolCallId, toolName: hostToolName,
-            }).then(() => undefined, () => console.warn("[tools] Host cancellation request failed."));
-            if (EXEC_READ_TOOL_NAMES.has(hostToolName) || hostToolName === "ViewImage") {
-              abortPromise = cancellation;
-            }
+            }).catch(() => console.warn("[tools] Host cancellation request failed."));
             return;
           }
           abortRequested = true;

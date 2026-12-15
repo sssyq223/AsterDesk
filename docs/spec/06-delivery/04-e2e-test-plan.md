@@ -1469,6 +1469,9 @@ on the required platform, retain its status and identify validation still needed
   Host receives the session, call ID and native tool name. With cancellation
   acknowledged, reads retire immediately. A started Write still reports its
   committed result.
+- In the standalone sidecar, withhold execution, abort and exec scope closure
+  replies. Interrupt the read and verify the same session answers its next
+  prompt. A scope arriving after cancellation must still be revoked.
 
 #### Host RPC deadlines
 

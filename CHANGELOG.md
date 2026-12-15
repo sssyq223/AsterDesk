@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Keep other conversations responsive during long file searches. Cancelling
-  a directory scan now stops traversal and releases its read slot.
+  a directory scan now stops traversal and releases its read slot. Stopping
+  a read no longer waits for a stalled Host to acknowledge cancellation.
 
 - Choose independent review per assistant task. New tasks default to a single
   worker and wait for your acceptance after the result arrives. Existing
