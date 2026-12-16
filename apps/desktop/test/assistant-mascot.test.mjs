@@ -260,3 +260,37 @@ test("assistant mascot frosted halo blurs transcript text beneath the cloud", ()
     "cloud interior stays transparent line art",
   );
 });
+
+test("tapping the cloud outline plays the happy hop", () => {
+  const css = readFileSync(
+    new URL("../src/components/assistant-mascot.css", import.meta.url),
+    "utf8",
+  );
+  const flat = css.replace(/\s+/g, " ");
+  const mascotRule =
+    css.match(/\.assistant-mascot-slot dot-mascot\s*\{([^}]*)\}/)?.[1] ?? "";
+  // The slot is click-through, so the element itself must leave the topbar's
+  // drag region or the click would start a window drag instead.
+  assert.match(mascotRule, /-webkit-app-region:\s*no-drag/);
+  assert.match(mascotRule, /app-region:\s*no-drag/);
+  assert.match(flat, /\.assistant-mascot-slot \{[^}]*pointer-events:\s*none/);
+
+  const glyph = readFileSync(
+    new URL("../src/components/dot-mascot.js", import.meta.url),
+    "utf8",
+  );
+  const compact = glyph.replace(/\s+/g, " ");
+  // Only the cloud silhouette catches the pointer, not the whole 96px box.
+  assert.match(compact, /\.m-hit \{[^}]*pointer-events: all;[^}]*cursor: pointer;/);
+  assert.match(compact, /class="m-hit" d="/);
+  // A tap on the cloud runs the same celebrate() hop the preview page used.
+  assert.match(
+    compact,
+    /_handleSelfInteraction\(\) \{ this\.celebrate\(\); \}/,
+    "self tap triggers celebrate()",
+  );
+  assert.match(
+    compact,
+    /this\.addEventListener\("pointerdown", this\._onSelfDown\)/,
+  );
+});
