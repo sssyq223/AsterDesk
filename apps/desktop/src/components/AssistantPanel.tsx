@@ -12,6 +12,7 @@ import {
   buildAssistantWorkOverview,
   readDismissedOverviewIds,
   readOverviewClearedBefore,
+  subscribeAssistantWorkOverviewPrefs,
 } from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
@@ -72,6 +73,8 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
   const settingsSessionId = snapshot?.sessions.find(s => s.sessionId === activeSessionId)?.sessionId ?? snapshot?.sessions.at(-1)?.sessionId;
   const primarySessionId = snapshot?.primarySessionId ?? settingsSessionId;
   const primaryMessages = useAppStore(s => primarySessionId ? (s.activeSessionId === primarySessionId ? s.messages : s.retainedTranscripts[primarySessionId]) : undefined);
+  const [prefsVersion, setPrefsVersion] = useState(0);
+  useEffect(() => subscribeAssistantWorkOverviewPrefs(() => setPrefsVersion(v => v + 1)), []);
   const delegatedWork = useMemo(
     () => buildAssistantWorkOverview({
       messages: primaryMessages,
@@ -83,7 +86,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
       clearedBefore: primarySessionId ? readOverviewClearedBefore(primarySessionId) : undefined,
       maxItems: 8,
     }),
-    [primaryMessages, primarySessionId, sessions, runningSessions, pendingPermissions, summaries],
+    [primaryMessages, primarySessionId, sessions, runningSessions, pendingPermissions, summaries, prefsVersion],
   );
   const openDelegatedItems = useMemo(
     () => delegatedWork.items.filter(item => item.state !== "returned" && item.state !== "cancelled"),

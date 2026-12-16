@@ -11,6 +11,7 @@ import {
   formatWorkElapsed,
   readDismissedOverviewIds,
   readOverviewClearedBefore,
+  subscribeAssistantWorkOverviewPrefs,
   writeDismissedOverviewIds,
   writeOverviewClearedBefore,
   type AssistantWorkOverviewItem,
@@ -102,6 +103,10 @@ export function AssistantWorkOverview({
     setDismissedIds(readDismissedOverviewIds(sessionId));
     setClearedBefore(readOverviewClearedBefore(sessionId));
     setActionError("");
+    return subscribeAssistantWorkOverviewPrefs(() => {
+      setDismissedIds(readDismissedOverviewIds(sessionId));
+      setClearedBefore(readOverviewClearedBefore(sessionId));
+    });
   }, [sessionId]);
 
   useEffect(() => {
@@ -273,10 +278,6 @@ export function AssistantWorkOverview({
               </span>
             ) : overview.running > 0 ? (
               <span className="assistant-topbar-icon-dot" aria-hidden="true" />
-            ) : overview.total > 0 ? (
-              <span className="assistant-topbar-icon-badge" aria-hidden="true">
-                {overview.total > 9 ? "9+" : overview.total}
-              </span>
             ) : null}
           </>
         ) : (

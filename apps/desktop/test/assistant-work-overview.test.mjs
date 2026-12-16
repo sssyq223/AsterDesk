@@ -252,4 +252,17 @@ test("clear-all returns every settled dispatch beyond maxItems and clearedBefore
     afterClear.items.map((item) => item.messageId),
     ["m-active", "m-new"],
   );
+
+  // Undated settled rows and naive SQLite UTC timestamps also honor clearedBefore and cannot resurrect.
+  const undated = { ...dispatchMsg("m-undated", "w-undated", "无时间戳旧派工") };
+  const sqliteUtc = { ...dispatchMsg("m-sqlite", "w-sqlite", "SQLite UTC旧派工"), createdAt: "2026-12-15 22:00:00" };
+  const afterClearMixed = overviewLib.buildAssistantWorkOverview({
+    messages: [undated, sqliteUtc, newer],
+    sessions: [...sessions, { id: "w-undated" }, { id: "w-sqlite" }],
+    clearedBefore: cutoff,
+  });
+  assert.deepEqual(
+    afterClearMixed.items.map((item) => item.messageId),
+    ["m-new"],
+  );
 });

@@ -71,7 +71,7 @@ export function AssistantEnvironmentSettings({ sessionId, embedded = false }: { 
   const { configured, confirm } = useEnvironmentPreference(sessionId);
   const [saved, setSaved] = useState(false);
   const content = <>
-    <h3>工作环境</h3>
+    {!embedded ? <h3>工作环境</h3> : null}
     {sessionId ? <><EnvironmentChoice confirmed={configured} onConfirm={() => { confirm(); setSaved(true); }} />{saved ? <p role="status">环境设置已保存</p> : null}</> : <p>请先打开个人助手会话，再设置工作环境。</p>}
   </>;
   if (embedded) return <div className="assistant-environment-embedded">{content}</div>;
