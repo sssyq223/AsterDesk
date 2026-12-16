@@ -2,7 +2,7 @@ import { useAppStore } from "../stores/app-store";
 import { resolveAssistantMascotState } from "../lib/assistant-mascot";
 import "./assistant-mascot.css";
 
-export const ASSISTANT_MASCOT_SIZE = 60;
+export const ASSISTANT_MASCOT_SIZE = 96;
 
 /** Presentational custom element wrapper — no visible caption by design. */
 export function DotMascot({

@@ -1,24 +1,57 @@
-/* Decorative assistant personality mark for the conversation top bar.
-   The 60px box centers on the 46px chrome band with a 2px downward nudge, so
-   the cloud silhouette (about 34px tall) fills the band while the thinking
-   dots and celebrate sparkles still stay inside the window. The slot lets
-   pointer input pass through to the draggable title bar; gaze following still
-   listens to window pointer moves. */
+/* Decorative assistant personality mark floating over the conversation.
+   The 96px box hangs below the 46px chrome band so the cloud reads larger
+   than the toolbar while its outline clears the window title bar; thinking
+   dots and celebrate sparkles stay inside the window. The topbar paints the
+   mascot above the transcript (z-index 100 > the 1 every app-shell child
+   gets in base.css) and the slot's frosted halo blur-fades message text that
+   scrolls beneath it. The slot lets pointer input pass through; gaze
+   following still listens to window pointer moves. */
 .assistant-mascot-slot {
   position: absolute;
-  top: calc(50% + 2px);
+  top: calc(var(--ds-toolbar-height, 46px) + 17px);
   /* The transcript column and the composer are centered on the main pane, so
      the mascot must be too. Windows/Linux narrow the top bar by the
      window-control lane (chrome.css: `right: var(--ds-window-controls-width)`),
      which would pull a plain 50% left edge half that lane to the left; the
      shift below cancels it. macOS keeps the full-width bar at 0. */
   left: calc(50% + var(--assistant-mascot-center-shift, 0px));
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
   transform: translate(-50%, -50%);
+}
+
+/* Soft frosted halo behind the cloud: blurred backdrop plus a radial wash of
+   the page surface so text passing underneath fades out like a shallow
+   depth-of-field instead of fighting the line art. The mask feathers the
+   blur so it never ends on a hard circle. */
+.assistant-mascot-slot::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  border-radius: var(--radius-full);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--ds-bg-primary) 92%, transparent) 0%,
+    color-mix(in oklab, var(--ds-bg-primary) 76%, transparent) 44%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: radial-gradient(
+    closest-side,
+    var(--ds-text-primary) 32%,
+    transparent 92%
+  );
+  mask-image: radial-gradient(
+    closest-side,
+    var(--ds-text-primary) 32%,
+    transparent 92%
+  );
+  pointer-events: none;
 }
 
 :root[data-platform="win32"]

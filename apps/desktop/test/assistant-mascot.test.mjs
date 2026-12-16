@@ -92,7 +92,7 @@ test("assistant mascot renders decorative element with no caption text", () => {
   });
   assert.equal(
     waiting,
-    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="waiting" size="60" decorative=""></dot-mascot></span>',
+    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="waiting" size="96" decorative=""></dot-mascot></span>',
   );
 
   const replying = renderMascot({
@@ -101,7 +101,7 @@ test("assistant mascot renders decorative element with no caption text", () => {
   });
   assert.equal(
     replying,
-    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="replying" size="60" decorative=""></dot-mascot></span>',
+    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="replying" size="96" decorative=""></dot-mascot></span>',
   );
   assert.doesNotMatch(replying, /Dot|aria-label|<text/);
 
@@ -133,8 +133,9 @@ test("assistant mascot centers over the conversation column and binds theme ink"
   const slot = css.match(/\.assistant-mascot-slot\s*\{([^}]*)\}/)?.[1] ?? "";
   for (const declaration of [
     /position:\s*absolute/,
-    /top:\s*calc\(50%\s*\+\s*2px\)/,
+    /top:\s*calc\(var\(--ds-toolbar-height,\s*46px\)\s*\+\s*17px\)/,
     /left:\s*calc\(50%\s*\+\s*var\(--assistant-mascot-center-shift,\s*0px\)\)/,
+    /z-index:\s*2/,
     /transform:\s*translate\(-50%,\s*-50%\)/,
     /pointer-events:\s*none/,
   ]) {
@@ -218,4 +219,33 @@ test("mascot glyph redraws the cloud silhouette and both eyes", () => {
   const eyes = html.match(/<rect[^>]*fill="currentColor"[^>]*>/g) ?? [];
   assert.equal(eyes.length, 2);
   assert.doesNotMatch(html, /animation|keyframes|<text|aria-label|Dot/);
+});
+
+test("assistant mascot frosted halo blurs transcript text beneath the cloud", () => {
+  const css = readFileSync(
+    new URL("../src/components/assistant-mascot.css", import.meta.url),
+    "utf8",
+  ).replace(/\s+/g, " ");
+  const halo = css.slice(css.indexOf(".assistant-mascot-slot::before"));
+  for (const declaration of [
+    /\.assistant-mascot-slot::before \{ content: ""; position: absolute;/,
+    /-webkit-backdrop-filter:\s*blur\(14px\)/,
+    /backdrop-filter:\s*blur\(14px\)/,
+    /-webkit-mask-image:\s*radial-gradient\(/,
+    /mask-image:\s*radial-gradient\(/,
+    /background:\s*radial-gradient\(/,
+    /z-index:\s*-1/,
+    /pointer-events:\s*none/,
+  ]) {
+    assert.match(halo, declaration);
+  }
+  assert.ok(
+    halo.includes("color-mix(in oklab, var(--ds-bg-primary) 92%, transparent)"),
+    "halo wash resolves through the page surface token",
+  );
+  assert.doesNotMatch(halo, /#[0-9a-f]{3,8}\b/i, "no raw colour literals");
+  assert.ok(
+    css.indexOf(".assistant-mascot-slot::before") < css.indexOf(".assistant-mascot-slot dot-mascot"),
+    "halo is painted behind the mascot element",
+  );
 });
