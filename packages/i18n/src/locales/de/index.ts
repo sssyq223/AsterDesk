@@ -1813,6 +1813,7 @@ sklm: {
   },
   "permission": {
     "title": "Berechtigung erforderlich",
+    queuedChip: "Warteschlange +{{count}}",
     "allowPrompt": "Ausführung von <highlight>{{tool}}</highlight> zulassen?",
     "allowOnce": "Einmal zulassen",
     "allowSession": "Für diesen Chat zulassen",
@@ -1832,6 +1833,9 @@ sklm: {
   },
   "askTool": {
     decisionAnswered: "Beantwortet",
+    eyebrow: "Frage",
+    comparisonEyebrow: "Optionen vergleichen",
+    selected: "Ausgewählt",
     decisionUnanswered: "Keine Auswahl aufgezeichnet",
     decisionInterrupted: "Nicht bestätigt",
     decisionReadOnly: "Verlauf · schreibgeschützt",

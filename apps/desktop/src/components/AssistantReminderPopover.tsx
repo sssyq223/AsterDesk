@@ -4,6 +4,11 @@ import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFreq
 import { api } from "../lib/api";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import {
+  SNOOZE_PRESETS,
+  snoozeAssistantReminder,
+  useReminderCheckIn,
+} from "../lib/assistant-reminder-actions";
+import {
   formatReminderSubtitle,
   groupRemindersForPopover,
   isActiveReminder,
@@ -26,13 +31,76 @@ function ReminderTileIcon({ row }: { row: AssistantReminder }) {
   return <Bell size={16} aria-hidden="true" />;
 }
 
+function DeliveredReminderRowActions({
+  row,
+  disabled,
+  onSnooze,
+}: {
+  row: AssistantReminder;
+  disabled: boolean;
+  onSnooze: (row: AssistantReminder, delayMs: number) => Promise<void>;
+}) {
+  const { checked, count, toggle } = useReminderCheckIn(row.messageId || row.id, row.text);
+  const [snoozedLabel, setSnoozedLabel] = useState("");
+  const [snoozing, setSnoozing] = useState(false);
+
+  const handleSnooze = async (delayMs: number) => {
+    if (disabled || snoozing) return;
+    setSnoozing(true);
+    try {
+      await onSnooze(row, delayMs);
+      const timeLabel = new Intl.DateTimeFormat("zh-CN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date(Date.now() + delayMs));
+      setSnoozedLabel(`已延后至 ${timeLabel}`);
+    } finally {
+      setSnoozing(false);
+    }
+  };
+
+  return (
+    <div className="assistant-reminder-popover-item-actions">
+      {SNOOZE_PRESETS.map((preset) => (
+        <button
+          key={preset.delayMs}
+          type="button"
+          className="assistant-reminder-popover-action"
+          disabled={disabled || snoozing}
+          onClick={() => void handleSnooze(preset.delayMs)}
+        >
+          {preset.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        className={`assistant-reminder-popover-action${checked ? " is-checked" : ""}`}
+        aria-pressed={checked}
+        onClick={toggle}
+      >
+        {checked ? (count > 1 ? `✓ 已打卡 · ${count}次` : "✓ 已打卡") : "已完成打卡"}
+      </button>
+      {snoozedLabel ? <span className="assistant-reminder-popover-snoozed">{snoozedLabel}</span> : null}
+    </div>
+  );
+}
+
 type Props = {
   enabled: boolean;
   reminders: AssistantReminder[];
   onChanged: () => Promise<void>;
+  variant?: "pill" | "icon";
+  alwaysShowTrigger?: boolean;
 };
 
-export function AssistantReminderPopover({ enabled, reminders, onChanged }: Props) {
+export function AssistantReminderPopover({
+  enabled,
+  reminders,
+  onChanged,
+  variant = "pill",
+  alwaysShowTrigger = false,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<ReminderPopoverFilter>("all");
   const [editing, setEditing] = useState<AssistantReminder>();
@@ -82,7 +150,7 @@ export function AssistantReminderPopover({ enabled, reminders, onChanged }: Prop
     };
   }, [open]);
 
-  if (activeCount === 0 && !open) return null;
+  if (!alwaysShowTrigger && activeCount === 0 && !open) return null;
 
   const toggleWeekday = (day: number) => {
     setWeekdays(prev => (prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b)));
@@ -136,7 +204,18 @@ export function AssistantReminderPopover({ enabled, reminders, onChanged }: Prop
     void run({ action: "update", id: editing.id, revision: editing.revision, text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
   }
 
+  async function handleSnoozeRow(row: AssistantReminder, delayMs: number) {
+    setError("");
+    try {
+      await snoozeAssistantReminder(row.text, delayMs);
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   const filterTitle = filter === "pending" ? "当前：仅看未送达提醒，点击查看全部" : "当前：全部提醒，点击仅看未送达";
+  const triggerAriaLabel = activeCount > 0 ? `提醒（${activeCount} 条待提醒）` : "提醒";
 
   return (
     <div ref={containerRef} className="assistant-reminder-popover-wrap">
@@ -144,14 +223,24 @@ export function AssistantReminderPopover({ enabled, reminders, onChanged }: Prop
       <button
         ref={triggerRef}
         type="button"
-        className="assistant-reminder-trigger"
+        className={variant === "icon" ? "assistant-topbar-icon-btn" : "assistant-reminder-trigger"}
         data-open={open ? "true" : "false"}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={triggerAriaLabel}
+        title={triggerAriaLabel}
         onClick={() => setOpen(prev => !prev)}
       >
-        <Bell size={14} aria-hidden="true" />
-        <span>提醒 {activeCount}</span>
+        <Bell size={variant === "icon" ? 16 : 14} aria-hidden="true" />
+        {variant === "icon" ? (
+          activeCount > 0 ? (
+            <span className="assistant-topbar-icon-badge" aria-hidden="true">
+              {activeCount > 9 ? "9+" : activeCount}
+            </span>
+          ) : null
+        ) : (
+          <span>提醒 {activeCount}</span>
+        )}
       </button>
 
       {open && (
@@ -226,6 +315,9 @@ export function AssistantReminderPopover({ enabled, reminders, onChanged }: Prop
                                   取消提醒
                                 </button>
                               </div>
+                            )}
+                            {enabled && row.state === "delivered" && !row.reportTarget && (
+                              <DeliveredReminderRowActions row={row} disabled={busy} onSnooze={handleSnoozeRow} />
                             )}
                           </div>
                         </div>

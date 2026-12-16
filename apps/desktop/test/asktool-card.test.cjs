@@ -24,7 +24,7 @@ test('single question is compact and multiple questions retain navigation',()=>{
 test('single select replaces previous answer and exposes pressed state',()=>{const h=harness([q]);options(h.render())[0].props.onClick();let o=options(h.render());assert.equal(o[0].props['aria-checked'],true);o[1].props.onClick();o=options(h.render());assert.equal(o[0].props['aria-checked'],false);assert.equal(o[1].props['aria-checked'],true);});
 test('multi select retains both answers',()=>{const h=harness([{...q,multiSelect:true}]);options(h.render())[0].props.onClick();options(h.render())[1].props.onClick();assert.ok(options(h.render()).every(n=>n.props['aria-pressed']));});
 test('custom answer retains input and submits text',async()=>{const h=harness([q]);const custom=all(h.render()).filter(n=>n.type==='button'&&n.props?.className?.includes('asktool-option')).at(-1);custom.props.onClick();const input=all(h.render()).find(n=>n.type==='input');assert.ok(input);input.props.onChange({target:{value:'自定义答案'}});const tree=h.render();assert.equal(all(tree).find(n=>n.type==='input').props.value,'自定义答案');const submit=all(tree).find(n=>n.props?.variant==='primary');assert.ok(submit);await submit.props.onClick();assert.equal(h.sent.length,1);assert.match(JSON.stringify(h.sent),/自定义答案/);});
-test('shared choice marks are decorative and selected center uses theme color',()=>{const h=harness([q]);const marks=all(h.render()).filter(n=>n.props?.className?.split(' ').includes('chat-choice-indicator'));assert.equal(marks.length,3);assert.ok(marks.every(n=>n.props['aria-hidden']==='true'));options(h.render())[0].props.onClick();assert.equal(all(h.render()).filter(n=>n.props?.className==='chat-choice-content is-selected').length,1);const {sharedChatCss}=require('../../../packages/shared/dist/chat-ui.js');assert.match(sharedChatCss,/is-selected \.chat-choice-dot/);assert.match(sharedChatCss,/var\(--ds-success/);});
+test('shared choice marks are decorative and selected center uses theme color',()=>{const h=harness([q]);const marks=all(h.render()).filter(n=>n.props?.className?.split(' ').includes('chat-choice-indicator'));assert.equal(marks.length,3);assert.ok(marks.every(n=>n.props['aria-hidden']==='true'));options(h.render())[0].props.onClick();assert.equal(all(h.render()).filter(n=>n.props?.className==='chat-choice-content is-selected').length,1);const {sharedChatCss}=require('../../../packages/shared/dist/chat-ui.js');assert.match(sharedChatCss,/is-selected \.chat-choice-dot/);assert.match(sharedChatCss,/is-selected \.chat-choice-indicator\{border-color:var\(--ds-accent/);assert.match(sharedChatCss,/is-selected \.chat-choice-dot\{[^}]*border:solid var\(--chat-ui-on-primary/);assert.doesNotMatch(sharedChatCss,/is-selected \.chat-choice-dot\{[^}]*--ds-success/);});
 
 const customInput=h=>all(h.render()).find(n=>n.type==='input');
 function enterEvent(overrides={}) {return {key:'Enter',nativeEvent:{isComposing:false,keyCode:13},prevented:false,stopped:false,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true},...overrides};}
@@ -116,6 +116,17 @@ test('rich dialog header is only the question and close; navigation flanks expan
  assert.equal(nav.props.children[2].props['aria-label'],'askTool.nextCandidate');
  assert.ok(byClass(byClass(tree,'asktool-dialog-footer'),'asktool-candidate-position'));
  assert.ok(!all(nav).some(n=>n.type==='details'||n.type==='summary'));
+});
+test('option tabs switch the active comparison candidate without selecting an answer',()=>{
+ const h=harness([richQuestion]);byClass(h.render(),'asktool-stack-front').props.onClick();
+ const tabs=tree=>all(tree).filter(n=>n.props?.className?.split(' ').includes('asktool-compare-tab'));
+ let list=tabs(h.render());assert.equal(list.length,richQuestion.options.length);
+ assert.equal(list[0].props['aria-pressed'],true);assert.ok(list[0].props.className.includes('is-active'));
+ list[1].props.onClick();list=tabs(h.render());
+ assert.equal(list[0].props['aria-pressed'],false);assert.equal(list[1].props['aria-pressed'],true);
+ assert.ok(list[1].props.className.includes('is-active'));
+ assert.equal(byClass(h.render(),'asktool-candidate-detail').props['aria-label'],richQuestion.options[1]);
+ assert.deepEqual(h.sent,[]);
 });
 test('multi selections and custom draft survive closing and reopening the side-navigation dialog',()=>{
  const h=harness([{...richQuestion,multiSelect:true}]);byClass(h.render(),'asktool-stack-front').props.onClick();

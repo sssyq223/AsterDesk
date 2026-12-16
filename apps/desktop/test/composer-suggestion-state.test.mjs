@@ -332,6 +332,36 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
           flushSync(() => draft.applyEditorDraft("", [], 0));
         }
       }
+      const root = document.getElementById("root");
+      root.classList.add("assistant-message-composer");
+      root.style.width = "640px";
+      for (const width of [480, 220]) {
+        wrap.style.width = width + "px";
+        press("Escape");
+        flushSync(() => draft.applyEditorDraft("", [], 0));
+        const emptyHeight = stage.getBoundingClientRect().height;
+        offer("下一次是什么时候？");
+        const ghost = document.querySelector(".composer-placeholder-suggestion");
+        const ghostStyle = getComputedStyle(ghost);
+        const editorStyle = getComputedStyle(editor);
+        check(Math.abs(stage.getBoundingClientRect().height - emptyHeight) < 1, "assistant single-line prediction preserves compact empty height");
+        check(Math.abs(emptyHeight - 36) < 1, "assistant empty editor is one compact line");
+        check(ghostStyle.padding === editorStyle.padding && ghostStyle.lineHeight === editorStyle.lineHeight, "assistant prediction shares editor padding and line height");
+        press("Tab");
+        check(readEditorValue(editor) === "下一次是什么时候？" && Math.abs(stage.getBoundingClientRect().height - emptyHeight) < 1, "assistant single-line acceptance does not resize editor");
+        flushSync(() => draft.applyEditorDraft("", [], 0));
+        offer(longText);
+        const wrappedHeight = stage.getBoundingClientRect().height;
+        check(wrappedHeight > emptyHeight, "assistant long prediction grows like the regular assistant editor");
+        stage.scrollTop = stage.scrollHeight;
+        check(stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 1, "assistant long prediction tail remains reachable");
+        press("Tab");
+        check(readEditorValue(editor) === longText && !sends, "assistant acceptance preserves complete draft without sending");
+        check(Math.abs(stage.getBoundingClientRect().height - wrappedHeight) < 2, "assistant wrapped acceptance preserves height");
+        flushSync(() => draft.applyEditorDraft("", [], 0));
+      }
+      root.classList.remove("assistant-message-composer");
+      root.style.width = "";
       wrap.style.width = "";
       offer();
       press("Tab", { isComposing: true });
@@ -396,7 +426,8 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "suggestion-"));
   try {
     const page = join(dir, "test.html");
-    const css = readFileSync(join(desktop, "src/styles/composer.css"), "utf8");
+    const css = readFileSync(join(desktop, "src/styles/composer.css"), "utf8") + "\n" +
+      readFileSync(join(desktop, "src/components/assistant-identity.css"), "utf8");
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>:root { --font-composer: Arial, sans-serif; --text-base: 14px; --leading-body: 1.5; --font-weight-normal: 400; } * { box-sizing: border-box; } body { margin: 0; } ${css}</style><div id="root"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script>`);
     const { electronBinary } = resolveElectronBinary(root);
     const main = join(dir, "main.cjs");

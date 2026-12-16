@@ -15,6 +15,7 @@ import {
   useLayoutEffect,
   useState,
   useContext,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -69,6 +70,12 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
+import {
+  AssistantMemorySavedTags,
+  AssistantQuickReplyBar,
+  AssistantReactionWrap,
+  AssistantReminderBubbleActions,
+} from "./AssistantBubbleExtras";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
 import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
@@ -76,6 +83,7 @@ import { terminalProgressHistory, withoutProgressTools } from "../task-progress/
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
   isActive: boolean;
+  isLatestSettledTurn?: boolean;
   currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
@@ -129,6 +137,7 @@ function assistantTurnPropsEqual(
 ) {
   if (
     previous.isActive !== next.isActive ||
+    previous.isLatestSettledTurn !== next.isLatestSettledTurn ||
     previous.currentProgressTaskId !== next.currentProgressTaskId ||
     previous.runtimeActivity !== next.runtimeActivity ||
     previous.hideProcessHeader !== next.hideProcessHeader ||
@@ -209,6 +218,7 @@ export function TranscriptEntryView({
   entry,
   isRunning,
   isActive,
+  isLatestSettledTurn,
   runtimeActivity,
   hideProcessHeader,
   runtimePhase,
@@ -218,6 +228,7 @@ export function TranscriptEntryView({
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
+  isLatestSettledTurn?: boolean;
   currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
@@ -248,6 +259,7 @@ export function TranscriptEntryView({
       <AssistantTurn
         entry={entry}
         isActive={isActive}
+        isLatestSettledTurn={isLatestSettledTurn}
         currentProgressTaskId={currentProgressTaskId}
         runtimeActivity={runtimeActivity}
         hideProcessHeader={hideProcessHeader}
@@ -282,6 +294,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   entry,
   isRunning,
   isActive,
+  isLatestSettledTurn,
   runtimeActivity,
   hideProcessHeader,
   runtimePhase,
@@ -291,6 +304,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
+  isLatestSettledTurn?: boolean;
   currentProgressTaskId: string | undefined;
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
@@ -303,6 +317,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       entry={entry}
       isRunning={isRunning}
       isActive={isActive}
+      isLatestSettledTurn={isLatestSettledTurn}
       currentProgressTaskId={currentProgressTaskId}
       runtimeActivity={runtimeActivity}
       hideProcessHeader={hideProcessHeader}
@@ -313,6 +328,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 }, (previous, next) =>
   previous.isRunning === next.isRunning &&
   previous.isActive === next.isActive &&
+  previous.isLatestSettledTurn === next.isLatestSettledTurn &&
   previous.currentProgressTaskId === next.currentProgressTaskId &&
   previous.runtimeActivity === next.runtimeActivity &&
   previous.hideProcessHeader === next.hideProcessHeader &&
@@ -324,6 +340,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 export const AssistantTurn = memo(function AssistantTurn({
   entry,
   isActive,
+  isLatestSettledTurn = false,
   currentProgressTaskId,
   runtimeActivity,
   hideProcessHeader = false,
@@ -335,6 +352,17 @@ export const AssistantTurn = memo(function AssistantTurn({
   const paneSessionId = useContext(ToolDetailSessionContext);
   const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
   const { t, i18n } = useTranslation();
+  const liveBubbleMotionRef = useRef<boolean | null>(null);
+  if (isActive) {
+    liveBubbleMotionRef.current = true;
+  } else if (liveBubbleMotionRef.current === null) {
+    const newestCreated = entry.parts.reduce((latest, part) => {
+      if (part.kind !== "message") return latest;
+      const ts = Date.parse(part.message.createdAt ?? "");
+      return Number.isFinite(ts) && ts > latest ? ts : latest;
+    }, 0);
+    liveBubbleMotionRef.current = newestCreated > 0 && Date.now() - newestCreated < 4_000;
+  }
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
@@ -641,10 +669,16 @@ export const AssistantTurn = memo(function AssistantTurn({
           <div className="assistant-chat-replies">
             {(() => {
               const visibleParts = assistantVisibleParts(displayParts, { active: isActive });
-              const replyInputs = visibleParts
+              const replyMessages = visibleParts
                 .filter((p): p is { kind: "message"; message: UiMessage } => p.kind === "message" && p.message.role !== "user")
-                .map((p) => ({ content: p.message.content, streaming: p.message.status === "streaming" }));
+                .map((p) => p.message);
+              const replyInputs = replyMessages.map((m) => ({
+                content: m.content,
+                streaming: m.status === "streaming",
+              }));
               const splitByReply = splitAssistantTurnBubbles(replyInputs);
+              const animateBubble = Boolean(liveBubbleMotionRef.current);
+              const lastReplyMessage = replyMessages.at(-1);
               let replyCursor = 0;
               const showWaitingBubble = shouldShowAssistantWaitingBubble(displayParts, {
                 isActive,
@@ -669,38 +703,84 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : (() => {
                     const bubbles = splitByReply[replyCursor++] ?? [part.message.content];
                     const hoverTitle = formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full;
+                    const reactionDisabled = isActive || part.message.status === "streaming";
                     if (bubbles.length <= 1) {
                       return (
                         <Fragment key={part.message.id}>
                           <AssistantTimeMarker messageId={part.message.id} />
-                          <div className="assistant-chat-bubble" title={hoverTitle} tabIndex={0} data-assistant-execution={entry.requestId ?? entry.id}>
-                            <StreamingAssistantMessage message={part.message} isActive={isActive} />
-                          </div>
+                          <AssistantReactionWrap messageId={part.message.id} disabled={reactionDisabled}>
+                            <div
+                              className="assistant-chat-bubble"
+                              title={hoverTitle}
+                              tabIndex={0}
+                              data-bubble-enter={animateBubble ? "true" : undefined}
+                              data-assistant-quote-id={part.message.id}
+                              data-assistant-execution={entry.requestId ?? entry.id}
+                            >
+                              <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                            </div>
+                          </AssistantReactionWrap>
+                          {!reactionDisabled ? (
+                            <AssistantReminderBubbleActions
+                              messageId={part.message.id}
+                              content={part.message.content}
+                            />
+                          ) : null}
                         </Fragment>
                       );
                     }
                     return (
                       <Fragment key={part.message.id}>
                         <AssistantTimeMarker messageId={part.message.id} />
-                        {bubbles.map((segment, segmentIndex) => (
-                          <div
-                            key={`${part.message.id}:bubble:${segmentIndex}`}
-                            className="assistant-chat-bubble"
-                            title={hoverTitle}
-                            data-bubble-part={segmentIndex}
-                            tabIndex={0}
-                            data-assistant-execution={entry.requestId ?? entry.id}
-                          >
-                            <StreamingAssistantMessage
-                              message={{ ...part.message, content: segment }}
-                              isActive={isActive && segmentIndex === bubbles.length - 1}
-                            />
-                          </div>
-                        ))}
+                        {bubbles.map((segment, segmentIndex) => {
+                          const isFinalBubble = segmentIndex === bubbles.length - 1;
+                          const bubbleStyle = animateBubble
+                            ? ({ "--assistant-bubble-delay": `${Math.min(segmentIndex, 3) * 95}ms` } as CSSProperties)
+                            : undefined;
+                          const bubbleNode = (
+                            <div
+                              key={`${part.message.id}:bubble:${segmentIndex}`}
+                              className="assistant-chat-bubble"
+                              style={bubbleStyle}
+                              title={hoverTitle}
+                              data-bubble-part={segmentIndex}
+                              data-bubble-enter={animateBubble ? "true" : undefined}
+                              data-assistant-quote-id={part.message.id}
+                              tabIndex={0}
+                              data-assistant-execution={entry.requestId ?? entry.id}
+                            >
+                              <StreamingAssistantMessage
+                                message={{ ...part.message, content: segment }}
+                                isActive={isActive && isFinalBubble}
+                              />
+                            </div>
+                          );
+                          return isFinalBubble ? (
+                            <AssistantReactionWrap
+                              key={`${part.message.id}:bubble:${segmentIndex}`}
+                              messageId={part.message.id}
+                              disabled={reactionDisabled}
+                            >
+                              {bubbleNode}
+                            </AssistantReactionWrap>
+                          ) : bubbleNode;
+                        })}
+                        {!reactionDisabled ? (
+                          <AssistantReminderBubbleActions
+                            messageId={part.message.id}
+                            content={part.message.content}
+                          />
+                        ) : null}
                       </Fragment>
                     );
                   })())}
                   {showWaitingBubble ? <AssistantWaitingBubble /> : null}
+                  {!isActive ? (
+                    <AssistantMemorySavedTags sessionId={decisionSessionId} parts={entry.parts} />
+                  ) : null}
+                  {isLatestSettledTurn && !isActive && lastReplyMessage && lastReplyMessage.status !== "streaming" ? (
+                    <AssistantQuickReplyBar messageId={lastReplyMessage.id} content={lastReplyMessage.content} />
+                  ) : null}
                 </>
               );
             })()}

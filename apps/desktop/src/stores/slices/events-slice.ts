@@ -32,6 +32,8 @@ import {
   mergePlanCheckpoint,
 } from "../../lib/plan-mode-state";
 import { formatToolValue } from "../../lib/tool-display";
+import { notifyAssistantChime } from "../../lib/assistant-chime";
+import { isKnownAssistantSessionId } from "../../lib/assistant-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { releaseManualCompaction } from "../runtime/manual-compaction";
@@ -588,6 +590,10 @@ export function createEventsSlice({
         void flushPendingSessionConfiguration(envelope.sessionId);
         if (event.type === "agent_end") {
           void get().refreshQueuedPrompts(envelope.sessionId);
+          if (isKnownAssistantSessionId(envelope.sessionId)) {
+            const viewingThis = get().activeSessionId === envelope.sessionId && get().page === "chat";
+            notifyAssistantChime("reply", { isViewingSession: viewingThis });
+          }
         }
       }
       if (event.type === "planning_state") {
@@ -696,6 +702,7 @@ export function createEventsSlice({
             requestId: event.request.requestId,
             toolName: event.request.toolName,
           });
+          notifyAssistantChime("approval", { isViewingSession: false });
         } else if (event.type === "asktool_request") {
           set((state) => ({
             pendingAsks: enqueueAsk(state.pendingAsks, event.request),
@@ -924,6 +931,7 @@ export function createEventsSlice({
             requestId: event.request.requestId,
             toolName: event.request.toolName,
           });
+          notifyAssistantChime("approval", { isViewingSession: get().page === "chat" });
           break;
         case "asktool_request":
           set((state) => ({

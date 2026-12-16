@@ -1829,6 +1829,7 @@ sklm: {
   },
   permission: {
     title: "권한 필요",
+    queuedChip: "대기 +{{count}}",
     allowPrompt: "<highlight>{{tool}}</highlight> 실행을 허용할까요?",
     allowOnce: "한 번 허용",
     allowSession: "이 채팅에서 허용",
@@ -1848,6 +1849,9 @@ sklm: {
   },
   askTool: {
     decisionAnswered: "응답 완료",
+    eyebrow: "질문",
+    comparisonEyebrow: "선택지 비교",
+    selected: "선택됨",
     decisionUnanswered: "기록된 선택 없음",
     decisionInterrupted: "확인되지 않음",
     decisionReadOnly: "읽기 전용 기록",

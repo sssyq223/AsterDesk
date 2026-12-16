@@ -11,6 +11,7 @@ import {
   formatWorkElapsed,
   readDismissedOverviewIds,
   readOverviewClearedBefore,
+  subscribeAssistantWorkOverviewPrefs,
   writeDismissedOverviewIds,
   writeOverviewClearedBefore,
   type AssistantWorkOverviewItem,
@@ -49,9 +50,15 @@ function StatusIcon({ state }: { state: AssistantWorkOverviewState }) {
 export function AssistantWorkOverview({
   sessionId,
   onNavigate,
+  onOpenPanel,
+  variant = "pill",
+  alwaysShowTrigger = false,
 }: {
   sessionId: string;
   onNavigate?: () => void;
+  onOpenPanel?: () => void;
+  variant?: "pill" | "icon";
+  alwaysShowTrigger?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -96,6 +103,10 @@ export function AssistantWorkOverview({
     setDismissedIds(readDismissedOverviewIds(sessionId));
     setClearedBefore(readOverviewClearedBefore(sessionId));
     setActionError("");
+    return subscribeAssistantWorkOverviewPrefs(() => {
+      setDismissedIds(readDismissedOverviewIds(sessionId));
+      setClearedBefore(readOverviewClearedBefore(sessionId));
+    });
   }, [sessionId]);
 
   useEffect(() => {
@@ -154,7 +165,7 @@ export function AssistantWorkOverview({
     };
   }, [open]);
 
-  if (overview.total === 0) return null;
+  if (!alwaysShowTrigger && overview.total === 0 && !open) return null;
 
   const settledItems = overview.items.filter((item) => !item.isActive);
 
@@ -243,20 +254,44 @@ export function AssistantWorkOverview({
       <button
         ref={triggerRef}
         type="button"
-        className="assistant-work-overview-trigger"
+        className={variant === "icon" ? "assistant-topbar-icon-btn" : "assistant-work-overview-trigger"}
         data-tone={triggerTone}
+        data-open={open ? "true" : "false"}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={variant === "icon"
+          ? (overview.total > 0 ? `${t("sessionCollaboration.overviewTitle")}（${triggerLabel}）` : t("sessionCollaboration.overviewTitle"))
+          : undefined}
+        title={variant === "icon" ? (overview.total > 0 ? triggerLabel : t("sessionCollaboration.overviewTitle")) : undefined}
         onClick={() => setOpen((prev) => !prev)}
       >
-        {overview.waitingPermission > 0 ? (
-          <CircleAlert size={14} aria-hidden="true" />
-        ) : overview.running > 0 ? (
-          <span className="assistant-work-overview-dot" aria-hidden="true" />
+        {variant === "icon" ? (
+          <>
+            {overview.waitingPermission > 0 ? (
+              <CircleAlert size={16} aria-hidden="true" />
+            ) : (
+              <Layers size={16} aria-hidden="true" />
+            )}
+            {overview.waitingPermission > 0 ? (
+              <span className="assistant-topbar-icon-badge is-warning" aria-hidden="true">
+                {overview.waitingPermission > 9 ? "9+" : overview.waitingPermission}
+              </span>
+            ) : overview.running > 0 ? (
+              <span className="assistant-topbar-icon-dot" aria-hidden="true" />
+            ) : null}
+          </>
         ) : (
-          <Layers size={14} aria-hidden="true" />
+          <>
+            {overview.waitingPermission > 0 ? (
+              <CircleAlert size={14} aria-hidden="true" />
+            ) : overview.running > 0 ? (
+              <span className="assistant-work-overview-dot" aria-hidden="true" />
+            ) : (
+              <Layers size={14} aria-hidden="true" />
+            )}
+            <span>{triggerLabel}</span>
+          </>
         )}
-        <span>{triggerLabel}</span>
       </button>
 
       {open && (
@@ -280,6 +315,18 @@ export function AssistantWorkOverview({
                   {t("sessionCollaboration.overviewClearSettled")}
                 </button>
               )}
+              {onOpenPanel && (
+                <button
+                  type="button"
+                  className="assistant-work-overview-link-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenPanel();
+                  }}
+                >
+                  {t("sessionCollaboration.overviewManageTasks")}
+                </button>
+              )}
               <button
                 type="button"
                 className="assistant-work-overview-close"
@@ -301,6 +348,9 @@ export function AssistantWorkOverview({
           )}
 
           <div className="assistant-work-overview-list">
+            {overview.items.length === 0 ? (
+              <p className="assistant-work-overview-empty">暂无进行中或近期派工记录。</p>
+            ) : null}
             {overview.items.map((item) => {
               const stopping = Boolean(stoppingIds[item.sessionId]);
               const taskSummary = summaries[item.messageId];

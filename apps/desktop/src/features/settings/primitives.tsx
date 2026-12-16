@@ -38,17 +38,24 @@ export function SettingsRow({
 
 export function SettingsCard({
   title,
+  description,
   className,
   children,
 }: {
   title?: ReactNode;
+  description?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <section className={cx("settings-card-block", className)}>
       {title ? <h3 className="settings-card-heading">{title}</h3> : null}
-      <div className="settings-panel">{children}</div>
+      <div className="settings-panel">
+        {description ? (
+          <p className="settings-card-desc">{description}</p>
+        ) : null}
+        {children}
+      </div>
     </section>
   );
 }

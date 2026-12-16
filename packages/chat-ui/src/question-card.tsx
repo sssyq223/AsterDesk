@@ -178,6 +178,10 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
       document.activeElement?.closest(".asktool-candidate-nav button"))) detailRef.current.focus({ preventScroll: true });
     setPositions(previous => ({ ...previous, [index]: Math.max(0, Math.min(current.options.length - 1, (previous[index] ?? initialCandidate) + direction)) }));
   };
+  const setCandidate = (value: number) => {
+    if (browsingLocked) return;
+    setPositions(previous => ({ ...previous, [index]: Math.max(0, Math.min(current.options.length - 1, value)) }));
+  };
   const updateDraft = (update: (draft: DraftAnswer) => DraftAnswer) => {
     if (locked) return;
     setDrafts(previous => previous.map((draft, draftIndex) => draftIndex === index ? update(draft) : draft));
@@ -227,12 +231,19 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   };
 
   const header = <div className="asktool-card-header">
-    <div>
-      <div className="asktool-card-title" role="status" aria-live="polite">{t("askTool.title")}</div>
-      {(request.questions.length > 1 || queued > 0) && <div className="asktool-card-progress">
-        {t("askTool.progress", { current: index + 1, total: request.questions.length })}
-        {queued > 0 ? <span> · {t("askTool.queued", { count: queued })}</span> : null}
-      </div>}
+    <span className="asktool-card-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v7a2.5 2.5 0 01-2.5 2.5H10l-4.5 3.5V16A2 2 0 014 14.5v-8z" />
+        <path d="M9 8.5h6M9 11.5h4" />
+      </svg>
+    </span>
+    <div className="asktool-card-heading">
+      <div className="asktool-card-title" role="status" aria-live="polite">
+        {rich ? `${t("askTool.eyebrow")} · ${t("askTool.comparisonEyebrow")}` : t("askTool.eyebrow")}
+        {request.questions.length > 1 ? <span className="asktool-card-progress"> · {t("askTool.progress", { current: index + 1, total: request.questions.length })}</span> : null}
+        {queued > 0 ? <span className="asktool-card-progress"> · {t("askTool.queued", { count: queued })}</span> : null}
+      </div>
+      <h3 className="asktool-question">{current.question}</h3>
     </div>
     <button type="button" className="asktool-decline" disabled={locked}
       onClick={() => void submit(drafts, request.questions.map(() => null))}>{t("askTool.decline")}</button>
@@ -251,6 +262,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
       aria-pressed={current.multiSelect ? selected : undefined} aria-checked={selected}
       role={current.multiSelect ? "checkbox" : "radio"} onClick={() => selectOption(custom ? CUSTOM_OPTION : option)}>
       <SharedChatView kind="choice" label={option} selected={selected} multiple={current.multiSelect} />
+      {selected ? <span className="asktool-option-badge" aria-hidden="true">{t("askTool.selected")}</span> : null}
     </button>;
   };
   const customInput = currentDraft.customSelected ? <input className="asktool-custom-input" value={currentDraft.customText}
@@ -267,6 +279,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
     <Button variant="ghost" disabled={locked} onClick={skip}>{t("askTool.skip")}</Button>
     <Button variant="primary" className="chat-action chat-action-primary" disabled={locked} onClick={next}>
       {resolving && rich ? t("askTool.submitting") : index === request.questions.length - 1 ? t("askTool.submit") : t("askTool.next")}
+      <svg className="asktool-action-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
     </Button>
   </div>;
   const chosen = t("askTool.chosenCount", { count: currentValues(currentDraft).length });
@@ -278,6 +291,12 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
     <div className="asktool-dialog-heading">
       <h2 id={titleId}>{current.question}</h2>
       <button type="button" className="asktool-dialog-close" aria-label={t("askTool.closeChoices")} onClick={() => setOpen(false)} autoFocus>×</button>
+    </div>
+    <div className="asktool-compare-tabs" aria-label={t("askTool.comparisonEyebrow")}>
+      {current.options.map((value, optionIndex) => <button key={value} type="button"
+        className={`asktool-compare-tab${optionIndex === candidate ? " is-active" : ""}`}
+        aria-pressed={optionIndex === candidate} disabled={browsingLocked}
+        onClick={() => setCandidate(optionIndex)}>{value}</button>)}
     </div>
     <div className="asktool-candidate-nav">
       <button type="button" aria-label={t("askTool.previousCandidate")} disabled={browsingLocked || candidate === 0} onClick={() => move(-1)}>←</button>
@@ -351,10 +370,13 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
       <span className="asktool-stack-layer asktool-stack-layer-near" aria-hidden="true" />
       <button type="button" className="asktool-stack-front" aria-haspopup="dialog" aria-expanded={open} disabled={locked} onClick={() => setOpen(true)}>
         <span className="asktool-stack-meta">{t("askTool.candidateCount", { count: current.options.length })}<span>{chosen}</span></span>
-        <strong className="asktool-stack-title">{current.question}</strong>
-        <span className="asktool-stack-summary">{currentDraft.customSelected ? currentDraft.customText || t("askTool.customOption")
-          : currentDraft.values.length ? currentDraft.values.join(" · ") : current.options.join(" · ")}</span>
-        <span className="asktool-stack-open">{t("askTool.browseChoices")}<span aria-hidden="true">↗</span></span>
+        <span className="asktool-stack-chips">
+          {current.options.slice(0, 3).map(value => <span key={value} className="asktool-stack-chip">{value}</span>)}
+          {current.options.length > 3 ? <span className="asktool-stack-chip asktool-stack-chip-more">{`+${current.options.length - 3}`}</span> : null}
+        </span>
+        <span className="asktool-stack-open">{t("askTool.browseChoices")}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
+        </span>
       </button>
     </div>
     {dialog}
@@ -362,8 +384,6 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
 
   return <section className="asktool-card chat-ui chat-confirm-card" role="region" aria-label={t("askTool.title")}>
     {header}{indicators}
-    {request.questions.length > 1 && <div className="asktool-question-number">{t("askTool.questionNumber", { number: index + 1 })}</div>}
-    <h3 className="asktool-question">{current.question}</h3>
     <div className="asktool-options" role={current.multiSelect ? "group" : "radiogroup"}>
       {current.options.map(value => <div key={value} className="asktool-choice">{optionButton(value)}</div>)}
       {optionButton(t("askTool.customOption"), true)}

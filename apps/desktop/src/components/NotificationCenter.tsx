@@ -94,7 +94,7 @@ export function NotificationCenter({
   useEffect(() => {
     const onConfirm = (event: Event) => {
       const target = (event as CustomEvent<MemoryConfirmationTarget>).detail;
-      if (target?.sessionId && target?.candidateId) { setOpen(false); setMemoryTarget(target); }
+      if (target?.sessionId) { setOpen(false); setMemoryTarget(target); }
     };
     window.addEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
     return () => window.removeEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
@@ -272,9 +272,10 @@ export function NotificationCenter({
       </span>
 
       {memoryTarget ? <MemoryManagerDialog
-        key={memoryTarget.candidateId}
+        key={memoryTarget.candidateId ?? memoryTarget.initialQuery ?? memoryTarget.sessionId}
         sessionId={memoryTarget.sessionId}
         candidateId={memoryTarget.candidateId}
+        initialQuery={memoryTarget.initialQuery}
         onClose={() => { setMemoryTarget(null); void refreshNotifications().catch(() => undefined); }}
       /> : null}
       {open && popoverPos && typeof document !== "undefined"

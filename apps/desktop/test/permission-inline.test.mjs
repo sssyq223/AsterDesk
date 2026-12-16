@@ -175,21 +175,22 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
   assert.match(messageStyleSource, /\.asktool-options[\s\S]*?overflow-y:\s*auto/);
   assert.match(messageStyleSource, /\.asktool-options[\s\S]*?max-height:\s*min\(320px,\s*36dvh\)/);
   assert.match(messageStyleSource, /\.asktool-options[\s\S]*?overscroll-behavior-y:\s*contain/);
-  // The card is a dock surface, not an in-flow tile: it paints the composer
-  // plate with its shadow and its rows are inlaid on that plate (issue #360).
+  // The card is white paper in the composer dock too, and narrower than the
+  // composer plate so a question never reads as wide as the input it sits above.
   assert.match(
     composerStyleSource,
-    /\.composer-stack > \.asktool-card \{[^}]*background: var\(--ds-bg-composer\)/,
+    /\.composer-stack > \.asktool-card \{[^}]*background: var\(--ds-bg-elevated-opaque\)/,
   );
   assert.match(
     composerStyleSource,
-    /\.composer-stack > \.asktool-card \{[^}]*box-shadow: var\(--ds-shadow-composer\)/,
+    /\.composer-stack > \.asktool-card \{[^}]*box-shadow: var\(--ds-card-shadow/,
   );
+  assert.match(composerStyleSource, /\.composer-stack > \.asktool-card \{[^}]*max-width: 480px/);
   assert.doesNotMatch(messageStyleSource, /\.asktool-option \{[^}]*--ds-raised/);
-  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: var\(--ds-bg-sidebar\)/);
+  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: var\(--ds-bg-elevated-opaque\)/);
   assert.match(
     messageStyleSource,
-    /\.asktool-custom-input \{[^}]*background: var\(--ds-bg-sidebar\)/,
+    /\.asktool-custom-input \{[^}]*background: var\(--ds-bg-primary\)/,
   );
 });
 
@@ -241,7 +242,7 @@ test("the card names the delegate that asked and how many wait behind it", () =>
     /queuedPermissions=\{queuedPermissions\}/,
   );
   assert.match(transcriptSource, /queued=\{queuedPermissions\}/);
-  assert.match(cardSource, /t\("permission\.queued", \{ count: queued \}\)/);
+  assert.match(cardSource, /t\("permission\.queuedChip", \{ count: queued/);
   assert.match(
     cardSource,
     /t\("permission\.fromSubagent", \{ agent: permission\.agentName \}\)/,

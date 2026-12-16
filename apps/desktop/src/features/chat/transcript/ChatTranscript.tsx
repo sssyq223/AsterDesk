@@ -3,15 +3,32 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { createAssistantFollowUpPrefill } from "../../../lib/assistant-work-overview";
+import { assistantWorkLink } from "../../../lib/assistant-work-links";
+import { dispatchAssistantDropItems } from "../../../lib/assistant-drop-bridge";
+import { setAssistantReplyQuote } from "../../../lib/assistant-reply-quote";
+import { api } from "../../../lib/api";
+import { composerDropItems, hasComposerFileDrag } from "../../../lib/composer-drop";
 import { useAssistantExecution } from "./AssistantExecution";
 import { AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
-import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  Fragment,
+  memo,
+  useMemo,
+  useRef,
+  useContext,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { Upload } from "lucide-react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import { isTaskProgressEnabled, latestTaskProgress } from "@asterdesk/shared";
 import "./assistant-conversation.css";
 import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
+import { AssistantStatusMood } from "../../../components/AssistantStatusMood";
+import { AssistantTopRightBar } from "../../../components/AssistantTopRightBar";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
@@ -427,6 +444,22 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
+  const delegatedWorkerIds = useMemo(() => {
+    if (!assistant) return new Set<string>();
+    const ids = new Set<string>();
+    for (const msg of messages) {
+      const link = assistantWorkLink(msg);
+      if (link?.sessionId) ids.add(link.sessionId);
+    }
+    return ids;
+  }, [assistant, messages]);
+  const hasActiveDelegation = useAppStore((state) => {
+    if (!assistant || delegatedWorkerIds.size === 0) return false;
+    for (const id of delegatedWorkerIds) {
+      if (state.runningSessions[id] || (state.pendingPermissions[id]?.length ?? 0) > 0) return true;
+    }
+    return false;
+  });
   const execution = useAssistantExecution(assistant && paneVisible ? sessionId : undefined,
     request?.id, historyEntries, tailEntry, tailAfterEntries, assistant && paneVisible && transcriptRunning ? {
       turnId: runtimeTurnId,
@@ -485,10 +518,17 @@ function TranscriptBody({
     copy the whole thread.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const targetEl = event.target instanceof HTMLElement ? event.target : null;
     const workPill = assistant
-      ? (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-assistant-work-followup]")
+      ? targetEl?.closest<HTMLElement>("[data-assistant-work-followup]")
       : null;
     const workTitle = workPill?.dataset.assistantWorkTitle?.trim();
+    const quoteNode = assistant
+      ? targetEl?.closest<HTMLElement>("[data-assistant-quote-id], .message-row.user[data-message-id]")
+      : null;
+    const quoteMessageId = quoteNode?.dataset.assistantQuoteId ?? quoteNode?.dataset.messageId;
+    const quoteMessage = quoteMessageId ? messages.find((m) => m.id === quoteMessageId) : undefined;
+    const quoteContent = quoteMessage?.content?.trim() ?? "";
     openTranscriptMenu(event, {
       label: t("chat.conversationMenu"),
       items: conversationMenuItems({
@@ -500,6 +540,19 @@ function TranscriptBody({
         scrollRef,
         contentRef,
         actions: { copyText, selectText },
+        replyQuote: assistant && sessionId && quoteMessage && quoteContent ? {
+          label: "引用回复",
+          onSelect: () => {
+            setAssistantReplyQuote({
+              sessionId,
+              messageId: quoteMessage.id,
+              role: quoteMessage.role === "user" ? "user" : "assistant",
+              excerpt: quoteContent,
+              createdAt: quoteMessage.createdAt,
+            });
+            document.querySelector<HTMLElement>(".composer-input")?.focus({ preventScroll: true });
+          },
+        } : undefined,
         viewExecution: execution.menuAction(event.target),
         withdrawRound: assistant ? {
           disabled: transcriptRunning || readingWindow || !messages.some((message) => message.role === "user"),
@@ -524,6 +577,33 @@ function TranscriptBody({
     });
   };
 
+  const [dropOverlayActive, setDropOverlayActive] = useState(false);
+  const handleConversationDragEnter = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!assistant || !sessionId || readingWindow || !hasComposerFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    setDropOverlayActive(true);
+  };
+  const handleConversationDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!assistant || !sessionId || readingWindow || !hasComposerFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!dropOverlayActive) setDropOverlayActive(true);
+  };
+  const handleConversationDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    const relatedTarget = event.relatedTarget;
+    if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return;
+    setDropOverlayActive(false);
+  };
+  const handleConversationDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!assistant || !sessionId || readingWindow || !hasComposerFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    setDropOverlayActive(false);
+    const items = composerDropItems(event.dataTransfer, api.getDroppedFilePath);
+    const directories = items.filter((item) => item.isDirectory);
+    const files = items.filter((item) => !item.isDirectory);
+    dispatchAssistantDropItems({ sessionId, files, directories });
+  };
+
   return (
     <AssistantReadReceiptContext.Provider value={execution.receipt}>
     <StreamingRevealContext.Provider value={latestRevealMessageId(messages, paneVisible && !readingWindow)}>
@@ -537,7 +617,30 @@ function TranscriptBody({
       className={`thread-wrap${assistant ? " assistant-conversation" : ""}`}
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
+      onDragEnter={handleConversationDragEnter}
+      onDragOver={handleConversationDragOver}
+      onDragLeave={handleConversationDragLeave}
+      onDrop={handleConversationDrop}
     >
+      {dropOverlayActive ? (
+        <div className="assistant-chat-drop-overlay" role="status" aria-live="polite">
+          <div className="assistant-chat-drop-card">
+            <Upload size={22} aria-hidden="true" />
+            <span>松开以附带文件或图片发送给助手</span>
+          </div>
+        </div>
+      ) : null}
+      {assistant && sessionId && paneVisible && !readingWindow ? (
+        <>
+          <AssistantStatusMood
+            runProgressKey={execution.progressKey}
+            isRunning={transcriptRunning}
+            hasActiveDelegation={hasActiveDelegation}
+            waitingConfirmation={Boolean(pendingPermission || approvalPending || askPending)}
+          />
+          <AssistantTopRightBar key={`bar:${sessionId}`} sessionId={sessionId} />
+        </>
+      ) : null}
       {/* Retain the rail alongside its pane. Recreating hundreds of markers on
         * every reveal invalidates layout immediately after the scroll owner has
         * measured it. Inactive rails disconnect observers and never read geometry. */}
@@ -586,6 +689,7 @@ function TranscriptBody({
               <TranscriptRow key={`row:${transcriptEntryKey(tailEntry)}`} entry={tailEntry}
                 isRunning={tailEntry.kind === "message" && transcriptRunning}
                 isActive={hasAssistantTail && transcriptRunning}
+                isLatestSettledTurn={assistant && hasAssistantTail && !transcriptRunning && !promptAfterTail && !readingWindow && tailAfterEntries.length === 0}
                 currentProgressTaskId={currentProgressTaskId}
                 runtimePhase={hasAssistantTail && !promptAfterTail && processRuntimePhase ? processRuntimePhase : undefined}
               />
@@ -633,7 +737,7 @@ function TranscriptBody({
               result={latestTurnResult}
             />
           ) : null}
-          {assistant && sessionId && paneVisible && !readingWindow ? <AssistantChatTasks key={sessionId} sessionId={sessionId} /> : null}
+          {assistant && sessionId && paneVisible && !readingWindow ? <AssistantChatTasks key={sessionId} sessionId={sessionId} hideReminderTrigger /> : null}
           {pendingPermission ? (
             <PermissionCard
               key={pendingPermission.requestId}

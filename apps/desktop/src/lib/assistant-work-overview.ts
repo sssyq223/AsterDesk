@@ -89,7 +89,46 @@ function sortPriority(state: AssistantWorkOverviewState): number {
 
 export const DISMISSED_OVERVIEW_STORAGE_KEY = "asterdesk.assistantWorkOverview.dismissed.v1";
 export const CLEARED_BEFORE_OVERVIEW_STORAGE_KEY = "asterdesk.assistantWorkOverview.clearedBefore.v1";
+const OVERVIEW_PREFS_EVENT = "asterdesk:assistant-work-overview-prefs";
 const MAX_DISMISSED_IDS = 200;
+
+function notifyOverviewPrefsChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OVERVIEW_PREFS_EVENT));
+  }
+}
+
+export function subscribeAssistantWorkOverviewPrefs(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OVERVIEW_PREFS_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(OVERVIEW_PREFS_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function parseTimestampMs(raw?: string): number {
+  const value = raw?.trim();
+  if (!value) return Number.NaN;
+  // Normalize naive SQLite UTC timestamps ("YYYY-MM-DD HH:MM:SS") so UTC+8 local parsing never shifts them forward.
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) {
+    return Date.parse(`${value.replace(" ", "T")}Z`);
+  }
+  return Date.parse(value);
+}
+
+function resolveDispatchCreatedAtMs(messages: readonly UiMessage[], index: number): number {
+  const direct = parseTimestampMs(messages[index]?.createdAt);
+  if (Number.isFinite(direct)) return direct;
+  for (let delta = 1; delta <= 6; delta++) {
+    const prev = index - delta >= 0 ? parseTimestampMs(messages[index - delta]?.createdAt) : Number.NaN;
+    if (Number.isFinite(prev)) return prev;
+    const next = index + delta < messages.length ? parseTimestampMs(messages[index + delta]?.createdAt) : Number.NaN;
+    if (Number.isFinite(next)) return next;
+  }
+  return Number.NaN;
+}
 
 export function readOverviewClearedBefore(assistantSessionId: string): number | undefined {
   if (typeof localStorage === "undefined" || !assistantSessionId) return undefined;
@@ -113,6 +152,7 @@ export function writeOverviewClearedBefore(assistantSessionId: string, timestamp
     const next = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
     next[assistantSessionId] = Math.max(next[assistantSessionId] ?? 0, value);
     localStorage.setItem(CLEARED_BEFORE_OVERVIEW_STORAGE_KEY, JSON.stringify(next));
+    notifyOverviewPrefsChanged();
     return next[assistantSessionId];
   } catch {
     return value;
@@ -142,6 +182,7 @@ export function writeDismissedOverviewIds(assistantSessionId: string, ids: reado
     if (unique.length > 0) next[assistantSessionId] = unique;
     else delete next[assistantSessionId];
     localStorage.setItem(DISMISSED_OVERVIEW_STORAGE_KEY, JSON.stringify(next));
+    notifyOverviewPrefsChanged();
   } catch {
     /* Storage quota or restricted contexts never break overview rendering. */
   }
@@ -216,8 +257,10 @@ export function buildAssistantWorkOverview(input: {
     // settled records honor user dismissal or clear-all cutoff.
     if (!active && dismissed?.has(link.messageId)) continue;
     if (!active && clearedBefore !== undefined) {
-      const createdAtMs = Date.parse(messages[i].createdAt ?? "");
-      if (Number.isFinite(createdAtMs) && createdAtMs <= clearedBefore) continue;
+      const createdAtMs = resolveDispatchCreatedAtMs(messages, i);
+      // Treat undated historical settled records as older than the clear cutoff
+      // so hydrated rows with missing timestamps can never resurrect after clearing.
+      if (!Number.isFinite(createdAtMs) || createdAtMs <= clearedBefore) continue;
     }
 
     collected.push({

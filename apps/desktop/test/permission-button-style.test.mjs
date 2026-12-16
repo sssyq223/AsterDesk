@@ -6,17 +6,22 @@ const require=createRequire(import.meta.url);
 const {parse}=createRequire(require.resolve("vite"))("postcss");
 const read=name=>parse(readFileSync(new URL(name === "messages" ? "../../../packages/chat-ui/src/messages.css" : `../src/styles/${name}.css`,import.meta.url),"utf8"));
 const value=(css,selector,property)=>{let result;css.walkRules(rule=>{if(rule.selectors.includes(selector))rule.walkDecls(property,d=>result=d.value)});return result};
-test("all permission actions match the submit-answer button colors",()=>{
+test("permission actions use one filled primary, one outlined secondary and one quiet deny",()=>{
  const css=read("messages"),ui=read("ui-kit");
- for(const property of ["background","color"]) assert.equal(value(css,".permission-card-actions .btn",property),value(ui,".btn-primary",property));
- // Hover must stay in the resting fill's own family. Two earlier attempts were
- // wrong in opposite directions and both read as a colour swap: taking
- // `--ds-accent-hover` painted a saturated tone (near-white in dark), and a
- // plain `brightness()` bump clipped the already-pale fill to white. Mixing 10%
- // of the ink is the one gesture that reads the same in both themes.
- const hover=(property)=>value(css,".permission-card-actions .btn:hover:not(:disabled)",property)?.replace(/\s+/g," ").trim();
- assert.equal(hover("background"),"color-mix( in oklab, var(--chat-ui-primary, var(--ds-accent)) 90%, var(--chat-ui-on-primary, var(--ds-bg-primary)) )");
- assert.equal(hover("filter"),undefined);
- assert.equal(value(css,".permission-card-actions .btn-primary","border-color"),undefined);
+ // The base action is the quiet tier: no fill, no border paint, secondary ink.
+ assert.equal(value(css,".permission-card-actions .btn","background"),"transparent");
+ assert.equal(value(css,".permission-card-actions .btn","border"),"1px solid transparent");
+ assert.equal(value(css,".permission-card-actions .btn","color"),"var(--ds-text-secondary)");
+ assert.equal(value(css,".permission-card-actions .btn-ghost:hover:not(:disabled)","background"),"var(--ds-bg-hover)");
+ assert.equal(value(css,".permission-card-actions .btn-ghost:hover:not(:disabled)","color"),"var(--ds-text-primary)");
+ // The outlined secondary is a white key on the paper card, not a raised tile.
+ assert.equal(value(css,".permission-card-actions .btn-secondary","border-color"),"var(--ds-border-subtle)");
+ assert.equal(value(css,".permission-card-actions .btn-secondary","background"),"var(--ds-bg-elevated-opaque)");
+ assert.equal(value(css,".permission-card-actions .btn-secondary","color"),"var(--ds-text-primary)");
+ assert.equal(value(css,".permission-card-actions .btn-secondary:hover:not(:disabled)","background"),"var(--ds-bg-hover)");
+ // Only the approving click carries the accent fill, and it matches the kit primary.
+ for(const property of ["background","color"]) assert.equal(value(css,".permission-card-actions .btn-primary",property),value(ui,".btn-primary",property));
+ assert.equal(value(css,".permission-card-actions .btn-primary:hover:not(:disabled)","background"),"var(--ds-accent-hover)");
+ assert.equal(value(css,".permission-card-actions .btn-primary:hover:not(:disabled)","color"),"var(--ds-bg-primary)");
  assert.equal(value(css,".permission-card-actions .btn:focus-visible","outline"),"2px solid var(--ds-text-primary)");
 });

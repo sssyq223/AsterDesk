@@ -229,7 +229,7 @@ opacity-only changes, so actions remain legible in dark and light themes.
 
 Light-surface polish (D148):
 
-- Docked work panel is one paper surface: `--ds-bg-dock` (`#f4f4f4` light / `#212121` dark) carries the column, and every strip inside it — header, browser URL row, plugin-page body — resolves to the same tone, because `--ds-bg-dock-raised` now aliases the dock instead of naming a brighter colour. The docked plugin page paints that tone too, so there is no band between the panel edge and the page. Its combined create trigger lives in the header so the tool column stays on content without a divider (D297 removed the remaining edge rules; D603 closed the tone gaps that read as a seam).
+- Docked work panel is one paper surface: `--ds-bg-dock` (`#fbfbfb` light / `#212121` dark) carries the column, and every strip inside it — header, browser URL row, plugin-page body — resolves to the same tone, because `--ds-bg-dock-raised` now aliases the dock instead of naming a brighter colour. The docked plugin page paints that tone too, so there is no band between the panel edge and the page. Its combined create trigger lives in the header so the tool column stays on content without a divider (D297 removed the remaining edge rules; D603 closed the tone gaps that read as a seam).
 - The work-panel header spends one control gap (`--ds-work-panel-control-gap`, 4px) on the whole row: the tab strip to the action group, `+` to maximize, and — through the tokenized 44px safe lane the panel header reserves for the viewport-fixed panel toggle — the action group to that toggle. The three buttons read as one group with no divider between the maximize control and the collapse toggle. Because maximize sits between them, the `+` trigger still keeps more than 24px of visual separation from the toggle hit target on supported window sizes. All three are the shared chrome icon control — 28px square on a transparent seat, hover wash on pointer, dimmed when disabled — so `+`, maximize, and the collapse toggle stay quiet icons instead of filled or raised squares. The toggle's `aria-pressed` state changes glyph and ink only.
 - Shared form fields, browser URL, settings segment tracks, and shortcut keycaps use `--ds-tile` fills with no stroke (D297); focus lifts to white with an accent-tinted ring. An Unbound shortcut uses a localized text state instead of an empty keycap and keeps its recorder and restore controls keyboard-focusable.
 - Settings toggles keep a near-black on-track and force a white knob in light mode.
@@ -611,16 +611,18 @@ the same steps. The shipped neutral shell is the seed with no chroma.
 --ds-bg-primary: oklch(from var(--ds-shell-seed) var(--ds-shell-l-conv) var(--ds-shell-chroma) h);
 ```
 
-Light uses its own anchors (`--ds-shell-l-rail-light: 0.9401`,
-`--ds-shell-l-conv-light: 1`, `--ds-shell-l-dock-light: 0.9672`) because the
-light ramp is anchored at white instead of black.
+Light uses its own anchors (`--ds-shell-l-rail-light: 0.9762`,
+`--ds-shell-l-conv-light: 1`, `--ds-shell-l-dock-light: 0.9886`) because the
+light ramp is anchored at white instead of black. The light rail therefore
+reads as near-white paper (`#f7f7f7`) rather than the deeper `#ebebeb` it
+used to carry, and the dock sits just above it at `#fbfbfb`.
 
 Why the form matters:
 
 - **Zero chroma is what keeps the default byte-identical.** With chroma 0 the
   hue channel is inert and every rung resolves to the exact grey it shipped
   with, so a neutral install renders `#000000` / `#181818` / `#212121` (dark)
-  and `#ebebeb` / `#ffffff` / `#f4f4f4` (light) with no drift.
+  and `#f7f7f7` / `#ffffff` / `#fbfbfb` (light) with no drift.
 - **The rail is the one rung whose lightness is a formula.** It sits at L=0 in
   the neutral shell, where chroma is unrepresentable — `oklch(from <seed> 0
   0.008 h)` renders `#000000` and silently discards the hue. Its floor
@@ -653,6 +655,7 @@ unmodified, and never use `color-mix`.
 | Page | `--ds-bg-primary` | The route or dialog body itself |
 | Tile | `--ds-tile` (3.5% text mix); hover `--ds-tile-hover` (6%); deep `--ds-tile-deep` (8%) | Panels, list rows, cards, form fields, chips, code blocks, empty states |
 | Raised | `--ds-raised` + `--ds-raised-shadow` | The active pill of a segmented control, a disclosed detail block, a recorder keycap |
+| Decision card | `--ds-card-shadow` | The white-paper lift under the permission and asktool decision cards: a tight contact shadow plus a wide soft falloff |
 | Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (aliases it, for the header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419). They resolve to one tone, so no strip inside the column reads as a divider; the only stroke is the 1px hairline on the column's left seam (D603) |
 | Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#ebebeb`, dark `#000000`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque. In both themes the rail is the deepest column, one tone step out from the conversation pane. Its conversation edge carries one of the system's two in-flow hairlines (D603) |
 | Settings search | `--ds-settings-field-bg` (light `#ffffff`, dark `#212121`) | Search pill on the settings rail |
@@ -776,9 +779,13 @@ different product, so `--ds-bg-secondary`, `--ds-bg-tertiary`, `--ds-bg-inset`,
 same seed. Each keeps its own lightness token (`--ds-shell-l-tile-light` through
 `--ds-shell-l-active-light`), reverse-solved from the grey it shipped with and
 sampled back through the browser, so chroma 0 resolves to that exact byte. The
-inner ramp keeps a strict order — active 0.925 < inset 0.9462 < quiet 0.958 <
+inner ramp keeps its depth order — inset 0.9462 < quiet/hover 0.958 <
 under 0.9702 < surface 0.9759 < tile 0.9821 < conversation pane 1 — because a
-hover fill lighter than the tile it sits on reads as raised.
+hover fill lighter than the tile it sits on reads as raised. The light rail is
+the exception: at 0.9762 it is lighter than every inner rung, so a hovered row
+sinks to quiet (`#f1f1f1`), a selected row sinks further to active 0.9401
+(`#ebebeb`), and the selection stays the more prominent of the two instead of
+losing itself above the rail.
 
 A translucent black or white overlay would have been the obvious shortcut here
 and is wrong for the same reason the seam is opaque: one `--ds-bg-hover` is

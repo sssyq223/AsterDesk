@@ -61,6 +61,9 @@ import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDra
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
 import { ComposerAttachmentRecovery, ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
+import { AssistantReplyQuoteBanner } from "../features/chat/composer/AssistantReplyQuoteBanner";
+import { subscribeAssistantDropItems } from "../lib/assistant-drop-bridge";
+import { clearAssistantReplyQuote, getAssistantReplyQuote } from "../lib/assistant-reply-quote";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
@@ -249,6 +252,7 @@ export function Composer({
     dropTargetActive,
     pickAndAttach,
     pasteClipboardFiles,
+    handleDroppedItems,
     onComposerDragEnter,
     onComposerDragOver,
     onComposerDragLeave,
@@ -274,6 +278,17 @@ export function Composer({
       editor.focus({ preventScroll: true });
     }
   }, [activeSessionId, ref]);
+
+  const handleDroppedItemsRef = useRef(handleDroppedItems);
+  handleDroppedItemsRef.current = handleDroppedItems;
+  useEffect(() => {
+    if (!assistant || !activeSessionId) return;
+    return subscribeAssistantDropItems((payload) => {
+      if (payload.sessionId !== activeSessionId) return;
+      handleDroppedItemsRef.current(payload.files, payload.directories);
+      ref.current?.focus({ preventScroll: true });
+    });
+  }, [assistant, activeSessionId, ref]);
 
   const controlsBlocked = approvalPending || nativeSession;
   const attachmentControlsBlocked = inputBlocked || pasting;
@@ -591,11 +606,18 @@ export function Composer({
           insertDroppedDirectoryPaths={insertDroppedDirectoryPaths}
           dismissDroppedDirectories={dismissDroppedDirectories}
         />
+        {assistant ? <AssistantReplyQuoteBanner sessionId={activeSessionId} /> : null}
         <div
           ref={composerShellRef}
           className={`composer-shell${assistant ? " assistant-simple-composer assistant-message-composer" : ""}${inputBlocked ? " is-gated" : ""}${
             dropTargetActive ? " is-drop-target" : ""
           }`}
+          onKeyDown={(event) => {
+            if (assistant && event.key === "Escape" && activeSessionId && getAssistantReplyQuote(activeSessionId)) {
+              event.preventDefault();
+              clearAssistantReplyQuote(activeSessionId);
+            }
+          }}
           onMouseDown={(event) => {
             const target = event.target;
             if (!inputBlocked && event.button === 0 && target instanceof HTMLElement &&

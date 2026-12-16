@@ -75,6 +75,7 @@ export type ComposerAttachmentsController = {
   pickAndAttach: () => Promise<void>;
   pasteClipboardFiles: (event: ClipboardEvent<HTMLDivElement>) => void;
   attachDroppedItems: (items: ComposerDropItem[]) => Promise<void>;
+  handleDroppedItems: (files: ComposerDropItem[], directories: ComposerDropItem[]) => void;
   onComposerDragEnter: (event: ReactDragEvent<HTMLDivElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLDivElement>) => void;
   onComposerDragLeave: (event: ReactDragEvent<HTMLDivElement>) => void;
@@ -659,6 +660,13 @@ export function useComposerAttachments({
     if (directories.length) void attachDroppedItems(directories);
   };
 
+  const handleDroppedItems = (files: ComposerDropItem[], directories: ComposerDropItem[]) => {
+    if (isInputBlocked) return;
+    // A folder drop needs an explicit choice: open as project or reference it.
+    if (directories.length) setDroppedDirectories(directories);
+    if (files.length) void attachDroppedItems(files);
+  };
+
   const onComposerDrop = (event: ReactDragEvent<HTMLDivElement>) => {
     if (!hasComposerFileDrag(event.dataTransfer)) return;
     event.preventDefault();
@@ -667,9 +675,7 @@ export function useComposerAttachments({
     const items = composerDropItems(event.dataTransfer, api.getDroppedFilePath);
     const directories = items.filter((item) => item.isDirectory);
     const files = items.filter((item) => !item.isDirectory);
-    // A folder drop needs an explicit choice: open as project or reference it.
-    if (directories.length) setDroppedDirectories(directories);
-    if (files.length) void attachDroppedItems(files);
+    handleDroppedItems(files, directories);
   };
 
   return {
@@ -687,6 +693,7 @@ export function useComposerAttachments({
     pickAndAttach,
     pasteClipboardFiles,
     attachDroppedItems,
+    handleDroppedItems,
     onComposerDragEnter,
     onComposerDragOver,
     onComposerDragLeave,

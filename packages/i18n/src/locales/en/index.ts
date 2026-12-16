@@ -2084,6 +2084,7 @@ sklm: {
   },
   permission: {
     title: "Permission needed",
+    queuedChip: "Queue +{{count}}",
     allowPrompt: "Allow <highlight>{{tool}}</highlight> to run?",
     allowOnce: "Allow once",
     allowSession: "Allow for this chat",
@@ -2128,6 +2129,9 @@ sklm: {
     viewSource: "View source",
 
     title: "A few questions",
+    eyebrow: "Question",
+    comparisonEyebrow: "Compare options",
+    selected: "Selected",
     progress: "Question {{current}} of {{total}}",
     questionNumber: "Question {{number}}",
     indicatorLabel: "Question status",

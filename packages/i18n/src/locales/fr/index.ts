@@ -1813,6 +1813,7 @@ sklm: {
   },
   "permission": {
     "title": "Autorisation requise",
+    queuedChip: "File +{{count}}",
     "allowPrompt": "Autoriser <highlight>{{tool}}</highlight> à s'exécuter ?",
     "allowOnce": "Autoriser une fois",
     "allowSession": "Autoriser cette discussion",
@@ -1832,6 +1833,9 @@ sklm: {
   },
   "askTool": {
     decisionAnswered: "Répondu",
+    eyebrow: "Question",
+    comparisonEyebrow: "Comparer les options",
+    selected: "Sélectionné",
     decisionUnanswered: "Aucun choix enregistré",
     decisionInterrupted: "Non confirmé",
     decisionReadOnly: "Historique en lecture seule",

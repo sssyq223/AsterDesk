@@ -34,3 +34,20 @@ test("descriptions use available space and narrow content stacks controls withou
   // The default 62ch contract remains for unrelated settings pages.
   assert.match(css, /\n\.settings-row-desc \{[^}]*max-width: 62ch;/);
 });
+
+test("live voice cards keep descriptions inside the panel and match the AI stack density", () => {
+  const primitives = read("../src/features/settings/primitives.tsx");
+  const liveVoice = read("../src/features/settings/voice/LiveVoiceSettings.tsx");
+  assert.match(primitives, /description\?: ReactNode/);
+  assert.match(primitives, /className="settings-card-desc"/);
+  assert.match(liveVoice, /<SettingsCard\s+key=\{adapter\}\s+title=\{title\}\s+description=\{t\(`liveVoice\.adapters\.\$\{adapter\}\.description`\)\}/);
+  assert.match(liveVoice, /<SettingsCard\s+title=\{t\("liveVoice\.title"\)\}\s+description=\{t\("liveVoice\.description"\)\}/);
+  assert.doesNotMatch(liveVoice, /<p className="settings-row-desc">/);
+  // The nested live voice stack must not add its own card margins on top of
+  // the outer AI stack gap, which made the lower cards look oversized.
+  assert.match(scope, /\.settings-ai \.live-voice-settings \{ gap: 18px; \}/);
+  assert.match(scope, /\.settings-ai \.live-voice-settings > \.settings-card-block \{ margin-bottom: 0; \}/);
+  const cardDescRule = css.match(/\n\.settings-card-desc \{[^}]*\}/)?.[0] ?? "";
+  assert.match(cardDescRule, /padding: 12px 16px 0;/);
+  assert.match(scope, /\.settings-ai \.settings-card-desc \{ max-width: none; overflow-wrap: anywhere; \}/);
+});

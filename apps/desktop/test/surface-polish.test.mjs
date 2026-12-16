@@ -11,14 +11,14 @@ test("work panel uses a quiet light-theme inset surface", () => {
   // (D418). A literal here would put the dock out of every theme's reach.
   //
   // D604: the dock is the third rung of the shell ladder rather than a fixed
-  // hex. The light block supplies the anchor (0.9672 -> #f4f4f4 at zero chroma)
+  // hex. The light block supplies the anchor (0.9886 -> #fbfbfb at zero chroma)
   // and the hue comes from the seed, so switching the seed repaints all three
   // columns instead of leaving the dock behind.
   assert.match(
     styles,
     /--ds-bg-dock:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-dock-light\) var\(--ds-shell-chroma\) h\s*\)/,
   );
-  assert.match(styles, /--ds-shell-l-dock-light:\s*0\.9672;/);
+  assert.match(styles, /--ds-shell-l-dock-light:\s*0\.9886;/);
   // The neutral default has to stay byte-identical, and a zero chroma is what
   // guarantees it: the hue channel goes inert and every rung resolves to the
   // grey it shipped with. A non-zero default would tint the built-in shell.

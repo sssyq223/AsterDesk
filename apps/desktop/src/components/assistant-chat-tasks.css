@@ -11,6 +11,10 @@
   gap: 8px;
   pointer-events: none;
 }
+.assistant-task-confirm-launcher.has-top-right-bar {
+  right: 142px;
+  max-width: calc(100vw - 166px);
+}
 .assistant-task-confirm-launcher > * { pointer-events: auto; max-width: 100%; }
 .assistant-task-confirm-launcher > button,
 .assistant-task-confirm-launcher .assistant-work-overview-trigger,

@@ -106,8 +106,11 @@ export function LiveVoiceSettings({
     const locked = adapterLocked(adapter);
     const title = t(`liveVoice.adapters.${adapter}.title`);
     return (
-      <SettingsCard key={adapter} title={title}>
-        <p className="settings-row-desc">{t(`liveVoice.adapters.${adapter}.description`)}</p>
+      <SettingsCard
+        key={adapter}
+        title={title}
+        description={t(`liveVoice.adapters.${adapter}.description`)}
+      >
         {current && readiness ? (
           <SettingsRow title={t("liveVoice.bindingStatus")}>
             <Badge tone={readiness.selectable ? "success" : "warning"}>
@@ -196,8 +199,10 @@ export function LiveVoiceSettings({
 
   return (
     <div className="settings-stack voice-settings live-voice-settings">
-      <SettingsCard title={t("liveVoice.title")}>
-        <p className="settings-row-desc">{t("liveVoice.description")}</p>
+      <SettingsCard
+        title={t("liveVoice.title")}
+        description={t("liveVoice.description")}
+      >
         <SettingsRow title={t("liveVoice.enable")} description={t("liveVoice.enableDetail")}>
           <button
             type="button"

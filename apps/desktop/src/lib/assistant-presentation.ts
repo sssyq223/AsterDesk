@@ -48,6 +48,11 @@ export function syncAssistantSessionIds(snapshot: AssistantSnapshotLike): Readon
   return knownAssistantIds;
 }
 
+/** Synchronous check against the controller-verified assistant session cache. */
+export function isKnownAssistantSessionId(sessionId?: string | null): boolean {
+  return Boolean(sessionId && knownAssistantIds.has(sessionId));
+}
+
 /** Reset cache for isolated unit tests. */
 export function resetAssistantPresentationCache(): void {
   knownAssistantIds = new Set();

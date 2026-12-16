@@ -13,6 +13,7 @@ import {
 } from "@asterdesk/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createReminderDeliveryHandler, reminderNotificationText } from "../../lib/assistant-reminder-delivery";
+import { notifyAssistantChime, notifyAssistantReminderPing } from "../../lib/assistant-chime";
 import { formatWorkElapsed } from "../../lib/assistant-work-overview";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
@@ -796,6 +797,8 @@ export function useAppShellRuntime() {
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
       update: updater => useAppStore.setState(state => updater(state)),
       notify: text => {
+        notifyAssistantReminderPing();
+        notifyAssistantChime("reminder", { isViewingSession: false });
         // Read current display settings on delivery, including edits from another window.
         void api.getSettings().then(settings => {
           useAppStore.getState().showToast(reminderNotificationText(text, settings.assistantName));
@@ -805,6 +808,9 @@ export function useAppShellRuntime() {
     const offWatchdog = api.onSessionCollaborationWatchdog((alert) => {
       const store = useAppStore.getState();
       if (store.activeSessionId === alert.sessionId && document.hasFocus()) return;
+      if (alert.kind === "waiting_permission") {
+        notifyAssistantChime("approval", { isViewingSession: false });
+      }
       const elapsed = formatWorkElapsed(alert.silentMs);
       const message = alert.kind === "waiting_permission"
         ? t("sessionCollaboration.watchdogPermission", { name: alert.title, elapsed })
