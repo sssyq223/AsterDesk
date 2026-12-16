@@ -17,15 +17,25 @@ const PAGE_SIZE = 10;
 const emptyResult: MemoryManagementResult = { memories: [], candidates: [], origins: [], sources: [], partitions: [], total: 0, candidateTotal: 0 };
 
 /** Desktop user management: independent of model tools and of a live conversation. */
-export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sessionId?: string; candidateId?: string; onClose: () => void }) {
+export function UnifiedMemoryManager({
+  sessionId,
+  candidateId,
+  initialQuery,
+  onClose,
+}: {
+  sessionId?: string;
+  candidateId?: string;
+  initialQuery?: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [scope, setScope] = useState<Scope>("");
   const [source, setSource] = useState(sessionId ?? "");
   const [partition, setPartition] = useState("");
   const [date, setDate] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState(initialQuery ?? "");
+  const [search, setSearch] = useState(initialQuery ?? "");
   const [deleted, setDeleted] = useState(false);
   const [tab, setTab] = useState<"memories" | "profile" | "candidates" | "audit">(candidateId ? "candidates" : "memories");
   const profile = tab === "profile";

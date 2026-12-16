@@ -141,6 +141,9 @@ test("AssistantBubbleExtras renders emoji reactions and quick-reply chips cleanl
   const exports = {};
   const modules = {
     react: React,
+    "../../../lib/api": { api: { forgetMemory: async () => ({ forgotten: true }), restoreMemory: async () => ({ memory: null }) } },
+    "../../../lib/assistant-memory-tags": { extractTurnMemoryTags: () => [] },
+    "../../../lib/memory-notification": { openMemoryViewer() {} },
     "../../../lib/assistant-reactions": reactionsLib,
     "../../../lib/assistant-reminder-actions": {
       parseDeliveredReminderMessage: () => null,

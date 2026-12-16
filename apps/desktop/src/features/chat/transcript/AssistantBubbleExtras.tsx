@@ -1,4 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { api } from "../../../lib/api";
+import {
+  extractTurnMemoryTags,
+  type AssistantMemoryTag,
+} from "../../../lib/assistant-memory-tags";
+import { openMemoryViewer } from "../../../lib/memory-notification";
 import {
   ASSISTANT_REACTION_EMOJIS,
   extractAssistantQuickReplies,
@@ -10,6 +16,7 @@ import {
   snoozeAssistantReminder,
   useReminderCheckIn,
 } from "../../../lib/assistant-reminder-actions";
+import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { useAppStore } from "../../../stores/app-store";
 import "./assistant-bubble-extras.css";
 
@@ -165,6 +172,96 @@ export function AssistantReminderBubbleActions({
       </button>
       {statusNote ? <span className="assistant-reminder-bubble-note">{statusNote}</span> : null}
       {errorNote ? <span className="assistant-reminder-bubble-error" role="alert">{errorNote}</span> : null}
+    </div>
+  );
+}
+
+function MemoryTagRow({
+  sessionId,
+  tag,
+}: {
+  sessionId: string;
+  tag: AssistantMemoryTag;
+}) {
+  const [undone, setUndone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const prefix = undone
+    ? "已撤销记忆"
+    : tag.operation === "pending"
+      ? "待确认记忆"
+      : tag.operation === "updated"
+        ? "已更新记忆"
+        : "已记住";
+
+  const handleView = () => {
+    openMemoryViewer(sessionId, {
+      candidateId: tag.candidateId,
+      initialQuery: tag.candidateId ? undefined : tag.title.replace(/…$/, ""),
+    });
+  };
+
+  const handleToggleUndo = async () => {
+    if (!tag.id || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (undone) {
+        await api.restoreMemory(sessionId, tag.scope, tag.id, tag.date);
+        setUndone(false);
+      } else {
+        await api.forgetMemory(sessionId, tag.scope, tag.id, tag.date);
+        setUndone(true);
+      }
+    } catch {
+      setError(undone ? "恢复失败" : "撤销失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="assistant-memory-tag" data-undone={undone ? "true" : undefined}>
+      <span className="assistant-memory-tag-text">
+        {prefix}：{tag.title}
+      </span>
+      <span className="assistant-memory-tag-sep" aria-hidden="true">·</span>
+      <button type="button" className="assistant-memory-tag-link" onClick={handleView}>
+        查看
+      </button>
+      {tag.id && tag.operation !== "pending" ? (
+        <>
+          <span className="assistant-memory-tag-sep" aria-hidden="true">/</span>
+          <button
+            type="button"
+            className="assistant-memory-tag-link"
+            disabled={busy}
+            onClick={() => void handleToggleUndo()}
+          >
+            {undone ? "恢复" : "撤销"}
+          </button>
+        </>
+      ) : null}
+      {error ? <span className="assistant-memory-tag-error">{error}</span> : null}
+    </div>
+  );
+}
+
+export function AssistantMemorySavedTags({
+  sessionId,
+  parts,
+}: {
+  sessionId?: string | null;
+  parts: readonly AssistantTurnPart[];
+}) {
+  const tags = useMemo(() => extractTurnMemoryTags(parts), [parts]);
+  if (!sessionId || !tags.length) return null;
+  return (
+    <div className="assistant-memory-tags" role="status" aria-label="本轮记忆写入">
+      {tags.map((tag) => (
+        <MemoryTagRow key={tag.key} sessionId={sessionId} tag={tag} />
+      ))}
     </div>
   );
 }

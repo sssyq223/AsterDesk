@@ -71,6 +71,7 @@ import {
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import {
+  AssistantMemorySavedTags,
   AssistantQuickReplyBar,
   AssistantReactionWrap,
   AssistantReminderBubbleActions,
@@ -774,6 +775,9 @@ export const AssistantTurn = memo(function AssistantTurn({
                     );
                   })())}
                   {showWaitingBubble ? <AssistantWaitingBubble /> : null}
+                  {!isActive ? (
+                    <AssistantMemorySavedTags sessionId={decisionSessionId} parts={entry.parts} />
+                  ) : null}
                   {isLatestSettledTurn && !isActive && lastReplyMessage && lastReplyMessage.status !== "streaming" ? (
                     <AssistantQuickReplyBar messageId={lastReplyMessage.id} content={lastReplyMessage.content} />
                   ) : null}

@@ -101,6 +101,13 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_MEMORY_PROMPT).not.toContain("use the task/confirmation workflow");
   });
 
+  it("enforces natural human communication over customer-service boilerplate", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Lead with the conclusion before details");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("skip rigid report templates");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("avoid customer-service filler closers");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("state uncertainty plainly");
+  });
+
   it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION.length).toBeLessThan(1200);
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("ALWAYS pass projectPath");

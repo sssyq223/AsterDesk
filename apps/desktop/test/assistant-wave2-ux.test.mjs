@@ -146,6 +146,9 @@ test("AssistantReminderBubbleActions renders snooze presets and cumulative check
   const exports = {};
   const modules = {
     react: React,
+    "../../../lib/api": { api: { forgetMemory: async () => ({ forgotten: true }), restoreMemory: async () => ({ memory: null }) } },
+    "../../../lib/assistant-memory-tags": { extractTurnMemoryTags: () => [] },
+    "../../../lib/memory-notification": { openMemoryViewer() {} },
     "../../../lib/assistant-reactions": {
       ASSISTANT_REACTION_EMOJIS: ["👍", "👌", "❤️"],
       extractAssistantQuickReplies: () => [],

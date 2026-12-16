@@ -160,6 +160,63 @@
   color: var(--ds-error);
 }
 
+.assistant-memory-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 4px;
+  padding-left: 6px;
+}
+
+.assistant-memory-tag {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--ds-text-muted);
+}
+
+.assistant-memory-tag[data-undone="true"] .assistant-memory-tag-text {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.assistant-memory-tag-text {
+  overflow-wrap: anywhere;
+}
+
+.assistant-memory-tag-sep {
+  opacity: 0.6;
+}
+
+.assistant-memory-tag-link {
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-3xs);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.assistant-memory-tag-link:hover:not(:disabled) {
+  color: var(--ds-text-primary);
+  text-decoration: underline;
+}
+
+.assistant-memory-tag-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.assistant-memory-tag-error {
+  color: var(--ds-error);
+}
+
 @keyframes assistant-quick-reply-enter {
   from {
     opacity: 0;
