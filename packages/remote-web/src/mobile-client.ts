@@ -1756,9 +1756,10 @@ async function clearSelectedSession(){sessionSelection+=1;saveCurrentDraft();hid
 async function deleteSession(session){const title=session.title||'未命名会话';if(!window.confirm('确定删除会话“'+title+'”吗？\\n此操作会删除该会话及其历史记录。'))return;try{await call('session/delete',{sessionId:session.id});pinnedSessions.delete(session.id);persistPinnedSessions();if(currentSession===session.id)await clearSelectedSession();await refresh();showToast('会话已删除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 async function deleteProject(group){if(!group.projectId)return;const message='确定移除项目“'+group.label+'”吗？\\n项目下的 '+group.sessions.length+' 个会话会一并删除，但不会删除电脑上的项目文件。';if(!window.confirm(message))return;try{await call('project/delete',{projectId:group.projectId});if(currentSessionMeta?.projectId===group.projectId)await clearSelectedSession();openProjects.delete(group.key);await refresh();showToast('项目已移除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 let sidebarSnapshot=null;
-/* 手机端列表平铺：丢掉置顶 / 项目分组，只把全部会话按时间交给共享侧栏渲染。 */
-function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:sessions.map(item=>item.id)}}
-function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
+/* Flatten ordinary sessions for Messages; retain the full catalog for Assistant navigation. */
+function messageListSessions(){return sessions.filter(item=>!item.personalAssistant)}
+function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:messageListSessions().map(item=>item.id)}}
+function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions:messageListSessions(),selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
 function renderDisconnectedHome(){
  if(connectionReady||sessions.length)return;
  const needsPairing=connectionControl.blocked,root=$('#sessions');
@@ -1978,7 +1979,7 @@ function decorateSessionRows(){
     }
   }
   const count=$('#listCount');
-  if(count)count.textContent=sessions.length+' 个会话'+(pending?' · '+pending+' 待确认':'');
+  if(count)count.textContent=messageListSessions().length+' 个会话'+(pending?' · '+pending+' 待确认':'');
   const search=$('#sessions .remote-sidebar-list>input[type="search"]');
   if(search&&search.getAttribute('placeholder')!=='搜索会话')search.setAttribute('placeholder','搜索会话');
   bindListSwipe()}

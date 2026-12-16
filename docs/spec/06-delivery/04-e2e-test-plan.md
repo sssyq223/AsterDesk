@@ -12,6 +12,12 @@ first bubble clears the header. While running, show approval and input cards
 in turn and verify the untimed header matches the visible card, returning to
 the busy state when it clears.
 
+With ordinary and registered assistant sessions loaded, open Messages and
+search for the assistant title: neither the list nor search results should
+show it, and the session count includes only ordinary conversations. An
+ordinary session named like an assistant stays visible. Open the Assistant
+tab and continue its retained chat, then return to Messages.
+
 Check that the mobile Assistant home has one chat entry. Visit Tasks,
 Reports, Reminders and Profile and verify none repeats it. Return home and
 continue the conversation. Without a primary session, follow the reminder

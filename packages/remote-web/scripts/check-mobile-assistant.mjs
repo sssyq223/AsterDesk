@@ -19,7 +19,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     rpc=async (socket,method,input={})=>{
       if(method==='session/get'&&typeof input.sessionId!=='string')throw Error('Invalid session');
       calls.push({method,...input});
-      if(method==='session/list')return {sessions:[primary]};
+      if(method==='session/list')return {sessions:[primary,worker,{id:'named',title:'个人助手',status:'idle'}],sidebar:{version:1,pinned:[],projects:[],sessions:['a','w','named']}};
       if(method==='model/list')return {models:[{providerId:'demo',modelId:'demo',label:'Demo',thinkingLevels:['low','high']}]};
       if(method==='assistant/snapshot'&&input.chat)return structuredClone(chatCards);
       if(method==='assistant/snapshot')return structuredClone(snapshot);
@@ -71,6 +71,18 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
   await act("ws={readyState:1};connectionReady=true;hasConnected=true;setConnectionState('ready')");
   assert.equal(await evaluate("calls.some(c=>c.method==='assistant/profile')"),false);
+  await act("(async()=>{await refresh();$('[data-goto=list]').click()})()");
+  const listIds=()=>evaluate("Array.from(document.querySelectorAll('#sessions [data-sidebar-session-row]'),row=>row.dataset.sidebarSessionRow)");
+  assert.deepEqual((await listIds()).sort(),['named','w']);
+  assert.equal(await evaluate("$('#listCount').textContent"),'2 个会话');
+  await act(`{const search=$('#sessions input[type=search]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'个人助手');
+    search.dispatchEvent(new Event('input',{bubbles:true}))}`);
+  assert.deepEqual(await listIds(),['named']);
+  await act(`{const search=$('#sessions input[type=search]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'');
+    search.dispatchEvent(new Event('input',{bubbles:true}));$('[data-goto=assistant]').click()}`);
+
   for(const theme of ['light','dark']){
     await act('document.documentElement.dataset.theme='+JSON.stringify(theme));
     assert.ok(await evaluate("getComputedStyle($('#sessionDrawer')).backgroundColor===getComputedStyle(document.body).backgroundColor"));
@@ -109,7 +121,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await press('归档');assert.equal(await evaluate("calls.find(c=>c.action==='archive').revision"),3);
   await press('返回助手');await press('继续对话');
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
-  assert.equal(await evaluate("calls.find(c=>c.method==='session/get').sessionId"),'a');
+  assert.equal(await evaluate("calls.find(c=>c.method==='session/attach').sessionId"),'a');
   await screenshot('assistant-chat');
   await act(`
     sessions=[primary,worker];

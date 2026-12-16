@@ -710,6 +710,11 @@ least 44 CSS pixels high. A single history button opens returned and cancelled
 receipts from the loaded conversation, newest first, with work session links.
 Neither receipt updates nor proposals automatically open a dialog.
 
+The mobile Messages list, its search input and session count exclude registered
+personal assistant sessions. Keep the complete session catalog for Assistant
+navigation, subscriptions and history; filtering the list never deletes a
+conversation. Titles do not determine whether a session is an assistant.
+
 The mobile Assistant tab shares the desktop primary conversation. Its home
 screen has one action to start or continue that conversation. Subpages use
 back navigation to reach it. Task cards retain their own work session links.
