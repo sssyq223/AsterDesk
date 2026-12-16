@@ -29,6 +29,7 @@ import {
 export { commandShellGuidance } from "./tool-guidance.js";
 import { isActiveInProject, normalizeChoiceDetails, type ActivationScope } from "@asterdesk/shared";
 import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, ASSISTANT_SESSION_TASK_DESCRIPTION, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
+import { ASSISTANT_PROMISE_TURN_NUDGE, isAssistantPromiseOnlyTurn } from "./assistant-promise-recovery.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
@@ -6882,7 +6883,8 @@ export class DesktopAgentRuntime {
     this.agent.state.messages = messages;
 
     const promptBefore = this.agent.state.systemPrompt;
-    const promptWithNudge = `${promptBefore}\n\n${PROGRESS_TURN_NUDGE}`;
+    const nudge = this.assistantCoordinator && !this.autonomousExecution ? ASSISTANT_PROMISE_TURN_NUDGE : PROGRESS_TURN_NUDGE;
+    const promptWithNudge = `${promptBefore}\n\n${nudge}`;
     this.agent.state.systemPrompt = promptWithNudge;
     this.progressTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
@@ -8201,10 +8203,10 @@ export class DesktopAgentRuntime {
             !aborted &&
             !silentTurn &&
             !classifiedError &&
-            this.autonomousExecution &&
             !this.silentTurnRerunAttempted &&
             !this.progressTurnRerunAttempted &&
-            isProgressOnlyAssistantTurn(event.message);
+            ((this.autonomousExecution && isProgressOnlyAssistantTurn(event.message)) ||
+              (this.assistantCoordinator && !this.autonomousExecution && isAssistantPromiseOnlyTurn(event.message)));
           if (progressOnlyTurn) {
             this.progressTurnRerunAttempted = true;
             this.pendingProgressTurnRerun = true;

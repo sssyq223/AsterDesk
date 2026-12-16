@@ -106,6 +106,7 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("skip rigid report templates");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("avoid customer-service filler closers");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("state uncertainty plainly");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("emit the tool calls in the same turn");
   });
 
   it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
