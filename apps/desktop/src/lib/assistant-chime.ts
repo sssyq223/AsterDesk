@@ -2,7 +2,6 @@ import { useCallback, useSyncExternalStore } from "react";
 
 const SOUND_STORAGE_KEY = "asterdesk.assistant.soundEnabled.v1";
 const SOUND_CHANGE_EVENT = "asterdesk:assistant-sound-preference";
-const REMINDER_PING_EVENT = "asterdesk:assistant-reminder-ping";
 const CHIME_COOLDOWN_MS = 1_500;
 
 export type AssistantChimeKind = "reply" | "reminder" | "approval";
@@ -150,17 +149,6 @@ export function notifyAssistantChime(
   });
   if (!allowed) return false;
   return playAssistantChime(kind, { force: true });
-}
-
-export function notifyAssistantReminderPing(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event(REMINDER_PING_EVENT));
-}
-
-export function subscribeAssistantReminderPing(listener: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(REMINDER_PING_EVENT, listener);
-  return () => window.removeEventListener(REMINDER_PING_EVENT, listener);
 }
 
 export function resetAssistantChimeStateForTest(): void {

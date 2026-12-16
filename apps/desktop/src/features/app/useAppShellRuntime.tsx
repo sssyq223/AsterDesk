@@ -13,7 +13,7 @@ import {
 } from "@asterdesk/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createReminderDeliveryHandler, reminderNotificationText } from "../../lib/assistant-reminder-delivery";
-import { notifyAssistantChime, notifyAssistantReminderPing } from "../../lib/assistant-chime";
+import { notifyAssistantChime } from "../../lib/assistant-chime";
 import { formatWorkElapsed } from "../../lib/assistant-work-overview";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
@@ -797,7 +797,6 @@ export function useAppShellRuntime() {
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
       update: updater => useAppStore.setState(state => updater(state)),
       notify: text => {
-        notifyAssistantReminderPing();
         notifyAssistantChime("reminder", { isViewingSession: false });
         // Read current display settings on delivery, including edits from another window.
         void api.getSettings().then(settings => {
