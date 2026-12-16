@@ -1,4 +1,20 @@
-.dialog.assistant-persona-dialog { color: var(--ds-text-primary); width: min(800px, calc(100vw - 40px)); max-width: calc(100vw - 40px); box-sizing: border-box; max-height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.dialog.assistant-persona-dialog {
+  /* Match neutral tool-meta gray across assistant settings instead of slate-blue. */
+  --ds-text-secondary: var(--ds-tool-meta-ink);
+  --ds-text-muted: color-mix(in srgb, var(--ds-tool-meta-ink) 82%, transparent);
+  --ds-placeholder-ink: color-mix(in srgb, var(--ds-tool-meta-ink) 74%, transparent);
+  color: var(--ds-text-primary);
+  width: min(640px, calc(100vw - 40px));
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+}
+.overlay.central-dialog-overlay > .dialog.assistant-persona-dialog { width: min(640px, 100%); }
 .assistant-persona-dialog h2 { margin: 0; font-size: 18px; }
 .assistant-persona-dialog p { margin: 0; line-height: 1.6; color: var(--ds-text-secondary); }
 .assistant-persona-dialog label { color: var(--ds-text-primary); }
