@@ -11,8 +11,11 @@
  *
  * The turn's own rows already say so: a streaming assistant message or a
  * running tool row is written into the transcript itself. That projection is
- * complete on the first render, so it can stand in until the runtime publishes
- * a status for the session.
+ * complete on the first render, so it can stand in whenever the current turn
+ * has no runtime verdict yet. A session that reported status once is not a
+ * verdict for the turn the pane is about to paint: the runtime keeps an idle
+ * status record after every finished turn, so "reported" stays true forever
+ * and would suppress this projection on every later visit.
  */
 
 import type { UiMessage } from "@asterdesk/shared";
@@ -35,21 +38,39 @@ export function transcriptHasLiveTurn(messages: readonly UiMessage[]): boolean {
 /**
  * Whether the transcript should paint its running layout.
  *
- * `runtimeReported` is false until the store holds any runtime status for the
- * session. Only in that pre-status window does the transcript's own live marker
- * stand in; once the runtime reports, its answer is authoritative so a turn
- * that actually finished still settles instead of staying live forever.
+ * `turnSettled` is true only when the runtime published a verdict for the turn
+ * this pane is painting. Until then the transcript's own live marker stands in,
+ * so the first commit already has the running layout. Once the turn settles,
+ * the runtime's answer is authoritative so a finished turn stays settled.
  */
 export function resolveTranscriptRunning(input: {
   readingWindow: boolean;
   runtimeSignal: boolean;
   latched: boolean;
-  runtimeReported: boolean;
+  turnSettled: boolean;
   hasLiveTurn: boolean;
 }): boolean {
   if (input.readingWindow) return false;
   if (input.runtimeSignal || input.latched) return true;
-  return !input.runtimeReported && input.hasLiveTurn;
+  if (input.turnSettled) return false;
+  return input.hasLiveTurn;
+}
+
+/**
+ * Whether the runtime published a verdict for the turn this pane is painting.
+ *
+ * A session keeps an idle status record after every finished turn, so "the
+ * session reported once" cannot answer that. A new turn clears
+ * latestTurnResults, and a verdict for an older turn id does not settle the
+ * turn on screen.
+ */
+export function transcriptTurnSettled(input: {
+  latestTurnResult?: { turnId?: string };
+  runtimeTurnId?: string;
+}): boolean {
+  const { latestTurnResult, runtimeTurnId } = input;
+  return latestTurnResult !== undefined &&
+    (runtimeTurnId === undefined || latestTurnResult.turnId === runtimeTurnId);
 }
 
 export type TranscriptTurnLatch = {

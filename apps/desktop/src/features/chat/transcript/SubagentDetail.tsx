@@ -268,7 +268,11 @@ export function SubagentDetail({
           ) : null}
         </div>
       </header>
-      {detail.busy ? <p role="status" aria-busy="true">{t("common.loading")}</p> : null}
+      {detail.busy ? (
+        <p className="subagent-detail-loading" role="status" aria-busy="true">
+          {t("common.loading")}
+        </p>
+      ) : null}
       {detail.error ? <div role="alert"><p>{detail.error}</p>
         <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
       </div> : null}

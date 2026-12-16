@@ -38,30 +38,46 @@ test("an empty transcript has no live turn", () => {
 });
 
 test("the transcript's own live rows stand in before the runtime reports", () => {
-  // This is the entering-a-session frame: no status has arrived, so the
+  // This is the entering-a-session frame: no verdict for this turn yet, so the
   // running layout must already be committed instead of switching next frame.
   assert.equal(
     resolveTranscriptRunning({
       readingWindow: false,
       runtimeSignal: false,
       latched: false,
-      runtimeReported: false,
+      turnSettled: false,
       hasLiveTurn: true,
     }),
     true,
   );
 });
 
-test("a reported idle session settles even with stale live rows", () => {
+test("a settled turn wins even with stale live rows", () => {
   assert.equal(
     resolveTranscriptRunning({
       readingWindow: false,
       runtimeSignal: false,
       latched: false,
-      runtimeReported: true,
+      turnSettled: true,
       hasLiveTurn: true,
     }),
     false,
+  );
+});
+
+test("a session that reported status earlier does not suppress a later live turn", () => {
+  // The runtime keeps an idle status record after every finished turn. A new
+  // turn clears latestTurnResults, so its live rows must decide the first
+  // commit instead of waiting for the next runtime event.
+  assert.equal(
+    resolveTranscriptRunning({
+      readingWindow: false,
+      runtimeSignal: false,
+      latched: false,
+      turnSettled: false,
+      hasLiveTurn: true,
+    }),
+    true,
   );
 });
 
@@ -73,7 +89,7 @@ test("the runtime signal and the latch still win", () => {
     assert.equal(
       resolveTranscriptRunning({
         readingWindow: false,
-        runtimeReported: true,
+        turnSettled: true,
         hasLiveTurn: false,
         ...input,
       }),
@@ -88,7 +104,7 @@ test("a reading window never paints the live layout", () => {
       readingWindow: true,
       runtimeSignal: true,
       latched: true,
-      runtimeReported: false,
+      turnSettled: false,
       hasLiveTurn: true,
     }),
     false,

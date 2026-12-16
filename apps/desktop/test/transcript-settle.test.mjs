@@ -180,8 +180,8 @@ test("reconnect retains the clock but releases an empty phase during the running
   assert.match(transcript, /runtimeSignal =/);
   assert.match(transcript, /runtimeTurnLatchRef\.current\.active/);
   assert.match(transcript, /const transcriptRunning = manualCompaction === undefined && resolveTranscriptRunning\(\{\s*readingWindow,\s*runtimeSignal,\s*latched: runtimeTurnLatchRef\.current\.active,/);
-  assert.equal(resolveTranscriptRunning({ readingWindow: false, runtimeSignal: false, latched: true, runtimeReported: true, hasLiveTurn: false }), true);
-  assert.equal(resolveTranscriptRunning({ readingWindow: true, runtimeSignal: true, latched: true, runtimeReported: true, hasLiveTurn: true }), false);
+  assert.equal(resolveTranscriptRunning({ readingWindow: false, runtimeSignal: false, latched: true, turnSettled: true, hasLiveTurn: false }), true);
+  assert.equal(resolveTranscriptRunning({ readingWindow: true, runtimeSignal: true, latched: true, turnSettled: true, hasLiveTurn: true }), false);
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/);
   assert.match(shell, /\.transcript-runtime-status\[data-phase-empty="true"\]/);
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?--transcript-body-gap:\s*var\(--runtime-status-gap, 4px\);[\s\S]*?min-height:\s*calc\([\s\S]*?var\(--turn-process-header-height, 34px\)[\s\S]*?var\(--transcript-body-gap\)[\s\S]*?var\(--chat-transcript-line-height, 24\.5px\)/);
