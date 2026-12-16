@@ -44,8 +44,8 @@ export const sharedChatCss = `
 .chat-choice-content .chat-choice-indicator{display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px;border:1.5px solid var(--chat-ui-muted,#64748b);border-radius:50%;background:transparent;box-sizing:border-box}
 .chat-choice-content .chat-choice-indicator::after{display:none}
 .chat-choice-content .chat-choice-dot{width:8px;height:8px;border-radius:50%;background:transparent}
-.chat-choice-content.is-selected .chat-choice-indicator{border-color:var(--chat-ui-text,#171717)}
-.chat-choice-content.is-selected .chat-choice-dot{background:var(--ds-success,#22a06b)}
+.chat-choice-content.is-selected .chat-choice-indicator{border-color:var(--ds-accent,var(--chat-ui-primary,#182433));background:var(--ds-accent,var(--chat-ui-primary,#182433))}
+.chat-choice-content.is-selected .chat-choice-dot{width:4px;height:7px;border:solid var(--chat-ui-on-primary,#fff);border-width:0 1.6px 1.6px 0;border-radius:0;background:transparent;transform:rotate(45deg) translate(-1px,-1px)}
 .chat-choice-label{flex:1;min-width:0;overflow-wrap:anywhere}
 .chat-ui .chat-action{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 13px;border:0;border-radius:10px;font:inherit;font-size:13px;font-weight:600;line-height:1.4;cursor:pointer;box-shadow:none;transition:filter .12s}
 .chat-ui .chat-action-primary{background:var(--chat-ui-primary);color:var(--chat-ui-on-primary)}

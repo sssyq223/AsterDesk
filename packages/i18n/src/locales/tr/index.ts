@@ -1829,6 +1829,7 @@ sklm: {
   },
   permission: {
     title: "İzin gerekiyor",
+    queuedChip: "Kuyruk +{{count}}",
     allowPrompt: "<highlight>{{tool}}</highlight> çalıştırılsın mı?",
     allowOnce: "Bir kez izin ver",
     allowSession: "Bu sohbet için izin ver",
@@ -1848,6 +1849,9 @@ sklm: {
   },
   askTool: {
     decisionAnswered: "Yanıtlandı",
+    eyebrow: "Soru",
+    comparisonEyebrow: "Seçenekleri karşılaştır",
+    selected: "Seçildi",
     decisionUnanswered: "Kaydedilmiş seçim yok",
     decisionInterrupted: "Doğrulanmadı",
     decisionReadOnly: "Salt okunur geçmiş",
