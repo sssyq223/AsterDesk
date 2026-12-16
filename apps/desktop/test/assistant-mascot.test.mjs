@@ -233,19 +233,30 @@ test("assistant mascot frosted halo blurs transcript text beneath the cloud", ()
     /backdrop-filter:\s*blur\(14px\)/,
     /-webkit-mask-image:\s*radial-gradient\(/,
     /mask-image:\s*radial-gradient\(/,
-    /background:\s*radial-gradient\(/,
+    /background:\s*none/,
     /z-index:\s*-1/,
     /pointer-events:\s*none/,
   ]) {
     assert.match(halo, declaration);
   }
-  assert.ok(
-    halo.includes("color-mix(in oklab, var(--ds-bg-primary) 92%, transparent)"),
-    "halo wash resolves through the page surface token",
+  assert.doesNotMatch(
+    halo,
+    /background:\s*radial-gradient/,
+    "halo must not paint a tint over the cloud interior",
   );
   assert.doesNotMatch(halo, /#[0-9a-f]{3,8}\b/i, "no raw colour literals");
   assert.ok(
     css.indexOf(".assistant-mascot-slot::before") < css.indexOf(".assistant-mascot-slot dot-mascot"),
     "halo is painted behind the mascot element",
+  );
+
+  const glyph = readFileSync(
+    new URL("../src/components/dot-mascot.js", import.meta.url),
+    "utf8",
+  ).replace(/\s+/g, " ");
+  assert.match(
+    glyph,
+    /\.m-stroke \{ fill: none;/,
+    "cloud interior stays transparent line art",
   );
 });

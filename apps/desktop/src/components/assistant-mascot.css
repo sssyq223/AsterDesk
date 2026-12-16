@@ -3,9 +3,10 @@
    than the toolbar while its outline clears the window title bar; thinking
    dots and celebrate sparkles stay inside the window. The topbar paints the
    mascot above the transcript (z-index 100 > the 1 every app-shell child
-   gets in base.css) and the slot's frosted halo blur-fades message text that
-   scrolls beneath it. The slot lets pointer input pass through; gaze
-   following still listens to window pointer moves. */
+   gets in base.css) and the slot's frosted halo blurs message text that
+   scrolls beneath it without tinting the cloud's transparent interior. The
+   slot lets pointer input pass through; gaze following still listens to
+   window pointer moves. */
 .assistant-mascot-slot {
   position: absolute;
   top: calc(var(--ds-toolbar-height, 46px) + 17px);
@@ -23,22 +24,17 @@
   transform: translate(-50%, -50%);
 }
 
-/* Soft frosted halo behind the cloud: blurred backdrop plus a radial wash of
-   the page surface so text passing underneath fades out like a shallow
-   depth-of-field instead of fighting the line art. The mask feathers the
-   blur so it never ends on a hard circle. */
+/* Frosted halo behind the cloud: a transparent backdrop blur that feathers
+   out so message text passing underneath softens like a shallow
+   depth-of-field. No tint or fill is painted, so the cloud stays pure line
+   art with the surface showing through its interior. */
 .assistant-mascot-slot::before {
   content: "";
   position: absolute;
   inset: -6px;
   z-index: -1;
   border-radius: var(--radius-full);
-  background: radial-gradient(
-    closest-side,
-    color-mix(in oklab, var(--ds-bg-primary) 92%, transparent) 0%,
-    color-mix(in oklab, var(--ds-bg-primary) 76%, transparent) 44%,
-    transparent 100%
-  );
+  background: none;
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   -webkit-mask-image: radial-gradient(
