@@ -1839,7 +1839,8 @@ Single message render — either user (plaintext) or assistant (markdown streami
   default; End fills the pane.
 
 - User: right-aligned. In the desktop light theme the default bubble uses
-  `#ebebeb` with `#202124` text, independent of shell tint. The Default swatch
+  `#f7f7f7` with `#202124` text, independent of shell tint, matching the
+  light sidebar rail. The Default swatch
   previews that background. Explicit black and custom colors remain available.
   Dark mode keeps white on black. The plate is borderless, `radius-lg-plus` with a tighter
   bottom-right corner, capped at `min(82%, 600px)` so short prompts read as

@@ -181,7 +181,9 @@ test("the shared hover and selection tones stay ordered on the rail", () => {
   const rail = number("ds-shell-l-rail-light");
   const hover = number("ds-shell-l-quiet-light");
   const active = number("ds-shell-l-active-light");
-  assert.ok(rail < hover, `rail ${rail} must be darker than hover ${hover}`);
-  assert.ok(hover < active, `hover ${hover} must be darker than active ${active}`);
+  // The light rail is near-white paper, so row washes sink below it instead of
+  // lifting: the selected row is still one step darker than the hover fill.
+  assert.ok(rail > hover, `rail ${rail} must be lighter than hover ${hover}`);
+  assert.ok(hover > active, `hover ${hover} must be lighter than active ${active}`);
 });
 

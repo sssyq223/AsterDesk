@@ -58,15 +58,15 @@ test("home and settings use the same material without animating the settings pla
   // The rail aliases one token; the literal fallbacks stay in sync with it so a
   // theme that only sets `--ds-settings-rail-bg` still gets a painted column.
   assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, var\(--ds-bg-under\)\)/);
-  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #ebebeb\)/);
+  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #f7f7f7\)/);
   assert.match(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-under\)/);
   // The light rail is the ladder's light anchor (D604), not a hand-picked hex:
-  // seed hue + 0.9401 lightness renders #ebebeb at the neutral default.
+  // seed hue + 0.9762 lightness renders #f7f7f7 at the neutral default.
   assert.match(
     styles,
     /--ds-settings-rail-bg:\s*oklch\(\s*from var\(--ds-shell-seed\) var\(--ds-shell-l-rail-light\) var\(--ds-shell-chroma\) h\s*\)/,
   );
-  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #ebebeb\)/);
+  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #f7f7f7\)/);
   assert.doesNotMatch(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-sidebar/);
   assert.match(
     styles,
@@ -130,10 +130,10 @@ test("the settings rail reuses the sidebar's gutter, icon column and ink", () =>
 });
 
 test("both rails paint hover and selection from the same two tones", () => {
-  // The settings rail and the conversation sidebar sit on the same plate
-  // (--ds-bg-under). A settings-only hover rung made the two columns disagree
-  // about that plate while keeping the ordering the rail needs:
-  // rail 0.9401 < quiet/hover 0.9580 < active 0.9821.
+  // The settings rail and the conversation sidebar share one plate
+  // (--ds-settings-rail-bg) and one pair of interaction tones. A settings-only
+  // hover rung made the two columns disagree about that plate while keeping
+  // the ordering the rail needs: active 0.9401 < quiet/hover 0.9580 < rail 0.9762.
   const rules = loadStylesSync().replace(/\/\*[\s\S]*?\*\//g, "");
   assert.match(
     rules,

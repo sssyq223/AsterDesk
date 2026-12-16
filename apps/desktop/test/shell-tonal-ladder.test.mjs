@@ -66,9 +66,9 @@ const LADDER = [
     theme: "light",
     block: light,
     columns: [
-      { token: "--ds-settings-rail-bg", l: "--ds-shell-l-rail-light", anchor: "0.9401" },
+      { token: "--ds-settings-rail-bg", l: "--ds-shell-l-rail-light", anchor: "0.9762" },
       { token: "--ds-bg-primary", l: "--ds-shell-l-conv-light", anchor: "1" },
-      { token: "--ds-bg-dock", l: "--ds-shell-l-dock-light", anchor: "0.9672" },
+      { token: "--ds-bg-dock", l: "--ds-shell-l-dock-light", anchor: "0.9886" },
     ],
   },
 ];
@@ -199,33 +199,38 @@ test("secondary surfaces inside a column ride the same seed", () => {
     );
   }
 
-  // The inner ramp has to keep its depth order: a hover fill must never be
-  // lighter than the tile it sits on, or the row reads as raised.
-  // The inner ramp keeps its depth order, with one deliberate break: a selected
-  // row is the current item, so it lifts off the rail instead of sinking into
-  // it. The old order put active below inset, which on a light shell made the
-  // selected row the darkest block in the column — a recessed slot rather than
-  // a highlight.
+  // The inner ramp keeps its depth order: a hover fill must never be lighter
+  // than the tile it sits on, or the row reads as raised. On the near-white
+  // rail the interaction washes sink instead of lifting: a hovered row clears
+  // the rail downward and a selected row sits one step below the hover, so the
+  // selection stays the more prominent of the two. The old lift above the rail
+  // only worked while the rail itself was #ebebeb.
   const l = (name) => Number(light.get(name));
-  assert.ok(
-    l("--ds-shell-l-active-light") > l("--ds-shell-l-rail-light"),
-    "a selected row must be lighter than the sidebar rail it sits on",
-  );
   assert.ok(l("--ds-shell-l-inset-light") < l("--ds-shell-l-quiet-light"));
-  // Both rails sit on the same plate, so they share one pointer rung: the hover
-  // fill must clear the rail it sits on and stay dimmer than a selected row.
   assert.ok(
-    l("--ds-shell-l-quiet-light") > l("--ds-shell-l-rail-light"),
-    "the row hover fill must clear the rail it sits on",
+    l("--ds-shell-l-active-light") < l("--ds-shell-l-quiet-light"),
+    "a selected row must sink below the hovered row",
   );
   assert.ok(
-    l("--ds-shell-l-quiet-light") < l("--ds-shell-l-active-light"),
-    "a hovered row must stay dimmer than the selected row",
+    l("--ds-shell-l-quiet-light") < l("--ds-shell-l-rail-light"),
+    "the row hover fill must stay below the rail it sits on",
   );
+  assert.ok(l("--ds-shell-l-rail-light") < l("--ds-shell-l-tile-light"));
   assert.ok(l("--ds-shell-l-quiet-light") < l("--ds-shell-l-under-light"));
   assert.ok(l("--ds-shell-l-under-light") < l("--ds-shell-l-surface-light"));
+  assert.ok(l("--ds-shell-l-surface-light") < l("--ds-shell-l-rail-light"));
   assert.ok(l("--ds-shell-l-surface-light") < l("--ds-shell-l-tile-light"));
   assert.ok(l("--ds-shell-l-tile-light") < l("--ds-shell-l-conv-light"));
+});
+
+test("the light default bubble and rail share one near-white paper tone", () => {
+  // The user bubble default and the sidebar rail are the two neutral surfaces a
+  // light session shows at once, so they must resolve to the same shipped grey
+  // instead of drifting apart when the rail moves. Dark keeps black on purpose.
+  assert.equal(light.get("--ds-bg-sidebar"), "var(--ds-settings-rail-bg, #f7f7f7)");
+  assert.equal(light.get("--ds-sidebar-glass-tint"), "#f7f7f7");
+  assert.equal(light.get("--ds-user-message-bg"), "#f7f7f7");
+  assert.equal(dark.get("--ds-user-message-bg"), "#000000");
 });
 
 test("sidebar selection is painted by tone, never by a drawn ring", () => {
