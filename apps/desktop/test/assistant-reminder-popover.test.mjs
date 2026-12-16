@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const fmt = await import("../src/lib/assistant-reminder-format.ts");
+const reminderActions = await import("../src/lib/assistant-reminder-actions.ts");
 const require = createRequire(import.meta.url);
 
 test("formatReminderDueTime formats today, tomorrow, yesterday, same-year and other-year dates", () => {
@@ -76,6 +77,7 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
     },
     "../lib/api": { api: { assistantReminder: async () => ({}) } },
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
+    "../lib/assistant-reminder-actions": reminderActions,
     "../lib/assistant-reminder-format": fmt,
     "./assistant-reminder-popover.css": {},
   };

@@ -142,6 +142,12 @@ test("AssistantBubbleExtras renders emoji reactions and quick-reply chips cleanl
   const modules = {
     react: React,
     "../../../lib/assistant-reactions": reactionsLib,
+    "../../../lib/assistant-reminder-actions": {
+      parseDeliveredReminderMessage: () => null,
+      SNOOZE_PRESETS: [],
+      snoozeAssistantReminder: async () => ({ dueAtIso: "", timeLabel: "" }),
+      useReminderCheckIn: () => ({ checked: false, count: 0, toggle: () => {} }),
+    },
     "../../../stores/app-store": { useAppStore: { getState: () => ({ sendPrompt: async () => true }) } },
     "./assistant-bubble-extras.css": {},
   };

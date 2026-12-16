@@ -171,7 +171,7 @@ export const MessageRow = memo(function MessageRow({
             key={`${message.id}:attachment:${attachmentIndex}`}
             attachment={attachment}
             onOpenFile={openFileRef}
-            galleryId={`message-${message.id}`}
+            galleryId={assistant ? "assistant-conversation" : `message-${message.id}`}
           />
         ))}
       </MessageImageRow>

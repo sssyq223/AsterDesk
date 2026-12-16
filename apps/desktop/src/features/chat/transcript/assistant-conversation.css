@@ -142,3 +142,43 @@
     animation: none;
   }
 }
+
+/* Sent images in personal assistant chat invite click-to-zoom preview. */
+.assistant-conversation .message-attachment-image {
+  cursor: zoom-in;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.assistant-conversation .message-attachment-image:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ds-text-primary) 12%, transparent);
+}
+
+/* Conversation-wide file and screenshot drop overlay. */
+.assistant-chat-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--ds-accent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--ds-bg-primary) 86%, transparent);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.assistant-chat-drop-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ds-text-primary) 12%, transparent);
+}

@@ -45,7 +45,13 @@ function ProposalDialog({ children, busy, onClose }: {
 }
 
 /** This controller never inserts task history or variable-height cards into the transcript. */
-export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
+export function AssistantChatTasks({
+  sessionId,
+  hideReminderTrigger = false,
+}: {
+  sessionId: string;
+  hideReminderTrigger?: boolean;
+}) {
   const taskSource = useAssistantTaskSnapshot();
   const { snapshot, busy, error, mutate, refresh } = taskSource;
   const [open, setOpen] = useState(false);
@@ -78,17 +84,18 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
     operation.current = true;
     try { await mutate(action); } finally { operation.current = false; }
   };
+  const showReminderTrigger = !hideReminderTrigger && scheduledReminders.length > 0;
   const unavailable = snapshot?.available === false;
-  if (!managing && !proposals.length && !tasks.length && !scheduledReminders.length && !error && !unavailable) return null;
+  if (!managing && !proposals.length && !tasks.length && !showReminderTrigger && !error && !unavailable) return null;
   return <>
     {managing && <AssistantPanelView taskSource={taskSource} initialTaskId={managing.initialTaskId} initialTab={managing.initialTab} onClose={() => setManaging(null)} />}
-    {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
+    {!open && !managing && createPortal(<div className={`assistant-task-confirm-launcher${hideReminderTrigger ? " has-top-right-bar" : ""}`}>
       {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认 {proposals.length} · 展开</Button>}
       {!!tasks.length && <AssistantTaskCard tasks={tasks} triggerRef={taskTrigger} onOpen={initialTaskId => {
         restoreTaskFocus.current = true;
         setManaging({ initialTaskId });
       }} />}
-      {!!scheduledReminders.length && <AssistantReminderPopover enabled={Boolean(snapshot?.primarySessionId)} reminders={sessionReminders} onChanged={async () => { await refresh(); }} />}
+      {showReminderTrigger && <AssistantReminderPopover enabled={Boolean(snapshot?.primarySessionId)} reminders={sessionReminders} onChanged={async () => { await refresh(); }} />}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
     </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>

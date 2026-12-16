@@ -1,0 +1,101 @@
+.assistant-top-right-bar {
+  position: fixed;
+  right: 24px;
+  top: 60px;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-primary);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--ds-text-primary) 10%, transparent);
+}
+
+/* Anchor popovers to the right edge of the full icon bar cleanly. */
+.assistant-top-right-bar .assistant-reminder-popover-wrap,
+.assistant-top-right-bar .assistant-work-overview {
+  position: static;
+}
+
+.assistant-topbar-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.assistant-topbar-icon-btn:hover,
+.assistant-topbar-icon-btn[data-open="true"] {
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+}
+
+.assistant-topbar-icon-btn[data-tone="warning"] {
+  color: var(--ds-warning);
+}
+
+.assistant-topbar-icon-btn:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.assistant-topbar-icon-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background: var(--ds-text-primary);
+  color: var(--ds-bg-primary);
+  font-size: var(--text-3xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.assistant-topbar-icon-badge.is-warning {
+  background: var(--ds-warning);
+  color: var(--ds-bg-primary);
+}
+
+.assistant-topbar-icon-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  animation: assistant-work-overview-pulse 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-topbar-icon-dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .assistant-top-right-bar {
+    right: 12px;
+  }
+}

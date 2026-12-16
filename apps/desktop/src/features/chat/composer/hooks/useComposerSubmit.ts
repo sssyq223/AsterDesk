@@ -13,6 +13,12 @@ import type { AppState } from "../../../../stores/app-store";
 import { useAppStore } from "../../../../stores/app-store";
 import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
 import { api } from "../../../../lib/api";
+import {
+  clearAssistantReplyQuote,
+  formatAssistantReplyQuotePrompt,
+  getAssistantReplyQuote,
+  setAssistantReplyQuote,
+} from "../../../../lib/assistant-reply-quote";
 import { draftKeyForSession, readComposerDraft } from "../../../../lib/composer-draft-cache";
 import { runExtensionCommand, runPaletteCommand } from "../../../../lib/commands";
 import { resolveComposerCommand } from "../../../../hooks/use-composer-autocomplete";
@@ -381,6 +387,11 @@ export function useComposerSubmit({
     // boundary for every send mode so the composer cannot show the same
     // message after it already appeared in the transcript. The restore path
     // below protects the draft when admission fails.
+    const activeQuote = submittedSessionId ? getAssistantReplyQuote(submittedSessionId) : undefined;
+    const outgoingContent = activeQuote
+      ? formatAssistantReplyQuotePrompt(activeQuote, inlineContent)
+      : inlineContent;
+    if (activeQuote) clearAssistantReplyQuote(submittedSessionId);
     draft.clearDraftForKey(submittedDraftKey);
     if (lane === "steer") {
       // Clearing the DOM transfers this draft. A repeat key now sees an empty
@@ -389,8 +400,8 @@ export function useComposerSubmit({
       ownsSubmission = false;
     }
     const accepted = steering
-      ? await steerPrompt(inlineContent, submittedDraft, yieldWait)
-      : await sendPrompt(inlineContent, submittedDraft, undefined, immediate);
+      ? await steerPrompt(outgoingContent, submittedDraft, yieldWait)
+      : await sendPrompt(outgoingContent, submittedDraft, undefined, immediate);
     if (lane !== "steer" && (immediate || steering)) {
       // Do not erase newer typing while admission/attachment IO was pending.
       const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
@@ -407,7 +418,10 @@ export function useComposerSubmit({
         if (clearingKey !== submittedDraftKey) draft.clearDraftForKey(submittedDraftKey);
       }
     }
-    if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
+    if (!accepted) {
+      draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
+      if (activeQuote) setAssistantReplyQuote(activeQuote);
+    }
     } finally {
       if (ownsSubmission) submittingRef.current.delete(submissionKey);
     }

@@ -70,7 +70,11 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { AssistantQuickReplyBar, AssistantReactionWrap } from "./AssistantBubbleExtras";
+import {
+  AssistantQuickReplyBar,
+  AssistantReactionWrap,
+  AssistantReminderBubbleActions,
+} from "./AssistantBubbleExtras";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
 import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
@@ -709,11 +713,18 @@ export const AssistantTurn = memo(function AssistantTurn({
                               title={hoverTitle}
                               tabIndex={0}
                               data-bubble-enter={animateBubble ? "true" : undefined}
+                              data-assistant-quote-id={part.message.id}
                               data-assistant-execution={entry.requestId ?? entry.id}
                             >
                               <StreamingAssistantMessage message={part.message} isActive={isActive} />
                             </div>
                           </AssistantReactionWrap>
+                          {!reactionDisabled ? (
+                            <AssistantReminderBubbleActions
+                              messageId={part.message.id}
+                              content={part.message.content}
+                            />
+                          ) : null}
                         </Fragment>
                       );
                     }
@@ -733,6 +744,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                               title={hoverTitle}
                               data-bubble-part={segmentIndex}
                               data-bubble-enter={animateBubble ? "true" : undefined}
+                              data-assistant-quote-id={part.message.id}
                               tabIndex={0}
                               data-assistant-execution={entry.requestId ?? entry.id}
                             >
@@ -752,6 +764,12 @@ export const AssistantTurn = memo(function AssistantTurn({
                             </AssistantReactionWrap>
                           ) : bubbleNode;
                         })}
+                        {!reactionDisabled ? (
+                          <AssistantReminderBubbleActions
+                            messageId={part.message.id}
+                            content={part.message.content}
+                          />
+                        ) : null}
                       </Fragment>
                     );
                   })())}

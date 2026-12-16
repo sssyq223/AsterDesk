@@ -4,6 +4,12 @@ import {
   extractAssistantQuickReplies,
   useAssistantReaction,
 } from "../../../lib/assistant-reactions";
+import {
+  parseDeliveredReminderMessage,
+  SNOOZE_PRESETS,
+  snoozeAssistantReminder,
+  useReminderCheckIn,
+} from "../../../lib/assistant-reminder-actions";
 import { useAppStore } from "../../../stores/app-store";
 import "./assistant-bubble-extras.css";
 
@@ -97,6 +103,68 @@ export function AssistantQuickReplyBar({
           {label}
         </button>
       ))}
+    </div>
+  );
+}
+
+export function AssistantReminderBubbleActions({
+  messageId,
+  content,
+}: {
+  messageId: string;
+  content: string;
+}) {
+  const parsed = useMemo(() => parseDeliveredReminderMessage(content), [content]);
+  const { checked, count, toggle } = useReminderCheckIn(messageId, parsed?.text ?? "");
+  const [busy, setBusy] = useState(false);
+  const [statusNote, setStatusNote] = useState("");
+  const [errorNote, setErrorNote] = useState("");
+
+  if (!parsed) return null;
+
+  const handleSnooze = async (delayMs: number) => {
+    if (busy) return;
+    setBusy(true);
+    setErrorNote("");
+    try {
+      const { timeLabel } = await snoozeAssistantReminder(parsed.text, delayMs);
+      setStatusNote(`已延后至 ${timeLabel}`);
+    } catch (cause) {
+      setErrorNote(cause instanceof Error ? cause.message : "延后失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkInLabel = checked
+    ? (parsed.isRecurring || count > 1) && count > 0
+      ? `✓ 已打卡 · 累计 ${count} 次`
+      : "✓ 已打卡"
+    : "已完成打卡";
+
+  return (
+    <div className="assistant-reminder-bubble-actions" role="group" aria-label="提醒快捷操作">
+      {SNOOZE_PRESETS.map((preset) => (
+        <button
+          key={preset.delayMs}
+          type="button"
+          className="assistant-quick-reply-chip"
+          disabled={busy}
+          onClick={() => void handleSnooze(preset.delayMs)}
+        >
+          {preset.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        className={`assistant-quick-reply-chip${checked ? " is-checked" : ""}`}
+        aria-pressed={checked}
+        onClick={toggle}
+      >
+        {checkInLabel}
+      </button>
+      {statusNote ? <span className="assistant-reminder-bubble-note">{statusNote}</span> : null}
+      {errorNote ? <span className="assistant-reminder-bubble-error" role="alert">{errorNote}</span> : null}
     </div>
   );
 }

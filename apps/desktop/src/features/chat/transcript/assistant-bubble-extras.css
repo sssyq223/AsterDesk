@@ -136,6 +136,30 @@
   outline-offset: 2px;
 }
 
+.assistant-quick-reply-chip.is-checked {
+  border-color: color-mix(in srgb, var(--ds-success) 45%, transparent);
+  background: color-mix(in srgb, var(--ds-success) 12%, var(--ds-bg-primary));
+  color: var(--ds-success);
+}
+
+.assistant-reminder-bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.assistant-reminder-bubble-note {
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+}
+
+.assistant-reminder-bubble-error {
+  font-size: var(--text-xs);
+  color: var(--ds-error);
+}
+
 @keyframes assistant-quick-reply-enter {
   from {
     opacity: 0;
