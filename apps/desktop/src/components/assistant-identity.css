@@ -85,8 +85,8 @@
 .assistant-message-composer { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 0; padding: 4px 7px; border-radius: 24px; border: 1px solid var(--ds-border); }
 .assistant-message-composer .composer-toolbar { display: contents; }
 .assistant-message-composer .composer-left { grid-column: 1; grid-row: 3; align-self: center; padding: 0; }
-.assistant-message-composer .composer-input-wrap { grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; padding: 0; align-self: center; }
-.assistant-message-composer .composer-input { display: block; box-sizing: border-box; min-height: 36px; max-height: none; margin: 0; padding: 7px 3px; font-size: var(--text-base, 14px); line-height: 22px; }
+.assistant-message-composer .composer-input-wrap { --composer-input-min-height: 36px; --composer-input-max-height: none; --composer-input-padding: 7px 3px; --composer-input-line-height: 22px; grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; padding: 0; align-self: center; }
+.assistant-message-composer .composer-input { display: block; box-sizing: border-box; margin: 0; font-size: var(--text-base, 14px); }
 .assistant-message-composer .composer-placeholder { inset: 7px 3px; font-size: var(--text-base, 14px); line-height: 22px; }
 .assistant-message-composer .composer-right { grid-column: 3; grid-row: 3; padding: 0 0 0 6px; align-self: center; }
 .assistant-message-composer > :not(.composer-input-wrap):not(.composer-toolbar) { grid-column: 1 / -1; }

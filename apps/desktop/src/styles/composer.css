@@ -873,12 +873,12 @@
 
 .composer-input-stage.has-suggestion {
   display: grid;
-  max-height: 7lh;
+  max-height: var(--composer-input-max-height, 7lh);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   font-size: var(--text-base);
-  line-height: var(--leading-body);
+  line-height: var(--composer-input-line-height, var(--leading-body));
 }
 
 .composer-input-stage.has-suggestion > .composer-input,
@@ -892,10 +892,11 @@
   position: static;
   height: auto;
   min-width: 0;
-  min-height: 3lh;
-  padding-top: 8px;
+  min-height: var(--composer-input-min-height, 3lh);
+  padding: var(--composer-input-padding, 8px 0 0);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: var(--composer-input-line-height, var(--leading-body));
   text-overflow: clip;
   animation: none;
 }
@@ -965,8 +966,8 @@
   font-family: var(--font-composer);
   box-sizing: border-box;
   width: 100%;
-  min-height: 3lh;
-  max-height: 7lh;
+  min-height: var(--composer-input-min-height, 3lh);
+  max-height: var(--composer-input-max-height, 7lh);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   resize: none;
@@ -976,9 +977,9 @@
   color: var(--ds-text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
-  line-height: var(--leading-body);
+  line-height: var(--composer-input-line-height, var(--leading-body));
   /* Keep the live caret on the same line as the overlaid placeholder. */
-  padding-top: 8px;
+  padding: var(--composer-input-padding, 8px 0 0);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;

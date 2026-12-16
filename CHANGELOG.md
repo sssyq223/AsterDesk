@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep single-line personal-assistant predictions at the compact editor height,
+  sharing padding and line height with the editable draft.
+
 - Keep assistant work cards compact and move returned or cancelled work to
   delegation history. Expand mobile proposals only when ready to review.
 
