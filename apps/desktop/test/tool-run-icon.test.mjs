@@ -34,3 +34,11 @@ test("command terminal draws its own centred outline at the row's icon size", ()
   assert.match(markup, /<rect x="3" y="3\.5" width="18" height="17" rx="4\.5"/);
   assert.doesNotMatch(markup, /width="18" height="18"/);
 });
+
+test("only the command terminal receives the optical alignment offset", () => {
+  const render = toolName => renderToStaticMarkup(createElement(ToolActionIcon, { tool: { toolName } }));
+  assert.match(render("Bash"), /transform:translateY\(calc\(1px \* var\(--font-scale, 1\)\)\)/);
+  for (const toolName of ["Write", "Read", "Grep", "UnknownTool"]) {
+    assert.doesNotMatch(render(toolName), /transform:/);
+  }
+});

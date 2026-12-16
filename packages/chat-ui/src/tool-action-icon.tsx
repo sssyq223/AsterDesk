@@ -55,7 +55,9 @@ function glyphBox(size: number): CSSProperties {
   return { width: box, height: box, flex: "none" };
 }
 
-/** Softer terminal outline with a separated prompt/cursor for run rows. */
+/** Softer terminal outline with a separated prompt/cursor for run rows.
+ * Offset its closed frame to meet the label's optical centre in the prose row.
+ */
 function TerminalGlyph({ size }: { size: number }) {
   return (
     <svg
@@ -68,7 +70,7 @@ function TerminalGlyph({ size }: { size: number }) {
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={glyphBox(size)}
+      style={{ ...glyphBox(size), transform: "translateY(calc(1px * var(--font-scale, 1)))" }}
       aria-hidden
     >
       <rect x="3" y="3.5" width="18" height="17" rx="4.5" />
