@@ -9,6 +9,9 @@ import * as shared from '@asterdesk/shared';
 import * as files from '@asterdesk/host-runtime';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const preview = await import('../electron/main/session-file-preview.ts');
+const chatRefs = await import('../electron/main/chat-ref-resolve.ts');
+const linkRecovery = await import('../electron/main/session-link-recovery.ts');
+const workspaceRoots = await import('../electron/main/workspace-roots.ts');
 const require = createRequire(import.meta.url);
 function load(path, imports) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -44,11 +47,82 @@ const { registerWorkspaceIpc } = load('../electron/main/ipc/workspace-ipc.ts', {
   electron: { shell: { showItemInFolder: path => revealed.push(path) } }, 'node:path': require('node:path'), 'node:os': require('node:os'), 'node:fs': require('node:fs'),
   '@asterdesk/shared': shared, '@asterdesk/agent-runtime': {}, '@asterdesk/host-runtime': files,
   '../git-clone': {}, '../git-project': {}, '../composer-paste': {}, '../composer-picker': {},
-  '../safe-open-external': {}, '../chat-ref-resolve': {}, '../session-file-preview': preview,
-  '../session-link-recovery': { createSessionLinkRecovery: () => () => {} }, '../fs-index': {},
-  '../workspace-roots': { projectFolderPaths: () => [] }, '../browser-host': {},
+  '../safe-open-external': {}, '../chat-ref-resolve': chatRefs, '../session-file-preview': preview,
+  '../session-link-recovery': linkRecovery, '../fs-index': {},
+  '../workspace-roots': workspaceRoots, '../browser-host': {},
   '../session-workspace-evidence': {},
   '../git-watch': { GitProjectWatcher: class {} },
+});
+
+test('chat Show in folder reveals authorized external files and folders without a project', { timeout: 10000 }, async () => {
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR, 'chat-reveal-flow-'));
+  try {
+    const external = join(dir, 'external', '交接 目录');
+    const path = join(external, 'HANDOFF.md');
+    await mkdir(external, { recursive: true });
+    await writeFile(path, '# Handoff');
+    const handlers = new Map();
+    let permissionMode = 'auto';
+    const host = { async call(method) {
+      if (method === 'workspace.get') return { workspace: null };
+      if (method === 'session.list') return { sessions: [{ id: 's1', permissionMode }] };
+      if (method === 'session.getScratchPath') return { path: join(dir, 'scratch', 's1') };
+      assert.fail(method);
+    } };
+    const sender = {};
+    registerWorkspaceIpc({
+      registrar: {
+        handle: (key, handler) => handlers.set(key, handler),
+        handleWithEvent: (key, handler) => handlers.set(key, input => handler(sender, input)),
+        assertMainWindowSender: event => assert.equal(event, sender),
+      },
+      getHost: () => host, getSidecar: () => null, dataDir: join(dir, 'profile'),
+      currentWorkspacePath: () => null, sendToRenderer() {}, logger: { app() {} },
+      stripWinLongPrefix: path => path,
+    });
+    const toasts = [];
+    let completed;
+    const state = { workspace: null, activeSessionId: 's1', showToast: message => {
+      toasts.push(message);
+      completed.resolve();
+    } };
+    const useAppStore = Object.assign(select => select(state), { getState: () => state });
+    const { useRevealChatFileRef } = load('../src/hooks/use-preview-target.ts', {
+      react: { useCallback: callback => callback },
+      'react-i18next': { useTranslation: () => ({ t: key => key }) },
+      '../stores/app-store': { useAppStore },
+      '../lib/api': { api: {
+        fsResolveRef: (ref, sessionId, interactive, only) =>
+          handlers.get(shared.IPC.invoke.fsResolveRef)({ ref, sessionId, interactive, only }),
+        fsReveal: async (path, sessionId) => {
+          const result = await handlers.get(shared.IPC.invoke.fsReveal)({ path, sessionId });
+          completed.resolve();
+          return result;
+        },
+      } },
+      '../lib/chat-links': {}, '../lib/open-http-url': {}, '../lib/work-panel-tabs': {},
+    });
+    const reveal = useRevealChatFileRef();
+    // The normal click already previews this external file successfully.
+    const content = await handlers.get(shared.IPC.invoke.fsRead)({ path, sessionId: 's1' });
+    assert.equal(content.content, '# Handoff');
+    for (const target of [path, external]) {
+      const before = revealed.length;
+      completed = Promise.withResolvers();
+      reveal(target);
+      await completed.promise;
+      assert.deepEqual(toasts, []);
+      assert.deepEqual(revealed.slice(before), [target]);
+    }
+    const before = revealed.length;
+    permissionMode = 'ask';
+    await assert.rejects(handlers.get(shared.IPC.invoke.fsReveal)({ path, sessionId: 's1' }), /outside allowed roots/);
+    await assert.rejects(handlers.get(shared.IPC.invoke.fsReveal)({ path: external, sessionId: 's1' }), /outside allowed roots/);
+    permissionMode = 'auto';
+    await assert.rejects(handlers.get(shared.IPC.invoke.fsReveal)({ path }), /outside allowed roots/);
+    await assert.rejects(handlers.get(shared.IPC.invoke.fsReveal)({ path: join(external, 'missing.md'), sessionId: 's1' }), /outside allowed roots/);
+    assert.equal(revealed.length, before, 'denied targets must not reach the native shell');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('Open plan button reads its real checkpoint through IPC without a selected project', async () => {

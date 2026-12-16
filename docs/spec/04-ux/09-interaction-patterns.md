@@ -1529,6 +1529,12 @@ Project drag/drop follows these patterns:
   where it resolved (ADR 0262). A tool surface therefore picks no destination of
   its own, and a reference it cannot resolve reports itself instead of opening a
   panel.
+- The transcript's **Show in folder** action accepts both regular files and
+  directories at explicit external absolute paths when the owning session's
+  effective permission mode is Auto, including sessions without a project.
+  It reveals the exact canonical target in the OS file manager. Ask sessions,
+  missing session authorization, and nonexistent targets remain denied;
+  project, scratch, and attachment containment rules remain unchanged.
 - Automatic file-link detection in user and assistant prose (including a
   backticked path) leaves names containing ASCII `...` or Unicode `…` literal.
   These abbreviations do not identify a file; the remaining suffix must not

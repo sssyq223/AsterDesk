@@ -953,7 +953,8 @@ export function registerWorkspaceIpc({
       workspaceRoot,
       await fsExtraRoots(workspaceRoot),
     ) ?? (isAbsolute(requested) && await allowExternalPreview(input.sessionId)
-      ? (await externalPreviewTarget(requested, "directory"))?.path ?? null
+      ? (await externalPreviewTarget(requested, "file"))?.path
+        ?? (await externalPreviewTarget(requested, "directory"))?.path ?? null
       : null);
     if (!target) {
       throw Object.assign(new Error("path outside allowed roots"), {

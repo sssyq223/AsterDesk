@@ -1,5 +1,18 @@
 # 04. E2E Test Plan
 
+### E2E-chat-external-file-reveal (2026-12-16)
+
+Run `node --import ./test/helpers/test-env.mjs --test
+test/plan-preview-flow.test.mjs` from `apps/desktop`. The isolated Node harness
+uses temporary files, the production chat reveal hook, reference resolver,
+permission checks and workspace IPC handlers, with a native shell recorder.
+For an Auto session without a project, first preview an external `HANDOFF.md`,
+then invoke **Show in folder** for that file and its directory (including spaces
+and non-ASCII path segments). Require the exact target to reach the shell with
+no missing-file toast. Change to Ask, omit the session ID, and request a missing
+file; require rejection without a shell call. Retain the Plan checkpoint test
+for session-owned project/scratch resolution. No live profile or provider is used.
+
 ### E2E-assistant-composer-scope (2026-12-14)
 
 Render the production composer toolbar for the personal assistant while a
