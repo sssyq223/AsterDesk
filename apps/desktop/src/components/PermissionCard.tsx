@@ -81,12 +81,12 @@ export function PermissionCard({
   const execReadScope = permission.toolName === "exec";
 
   return <PermissionCardView permission={execReadScope ? { ...permission, reason: t("permission.execReadScope") } : permission} risk={risk} queued={queued} t={t} workspace={workspace}
-    prompt={<Trans i18nKey="permission.allowPrompt" values={{ tool: permission.toolName }} components={{ highlight: <span className="text-text-primary" /> }} />}
+    prompt={<Trans i18nKey="permission.allowPrompt" values={{ tool: permission.toolName }} components={{ highlight: <code className="permission-tool-chip" /> }} />}
     details={argBlocks.length > 0 ? <ToolDetailBlocks blocks={argBlocks} /> : undefined}
     countdown={t("permission.countdown", { seconds: secondsLeft })}
     actions={<>
-      <Button variant="ghost" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("deny")}>{t("permission.deny")}</Button>
-      {!execReadScope ? <Button variant="secondary" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("allow-session")}>{t("permission.allowSession")}</Button> : null}
+      <Button variant="ghost" className="chat-action chat-action-secondary" disabled={resolving} onClick={() => void resolve("deny")}>{t("permission.deny")}</Button>
+      {!execReadScope ? <Button variant="secondary" className="chat-action" disabled={resolving} onClick={() => void resolve("allow-session")}>{t("permission.allowSession")}</Button> : null}
       <Button variant="primary" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("allow-once")}>{t("permission.allowOnce")}</Button>
     </>} />;
 }

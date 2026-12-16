@@ -1813,6 +1813,7 @@ sklm: {
   },
   "permission": {
     "title": "Permiso necesario",
+    queuedChip: "Cola +{{count}}",
     "allowPrompt": "¿Permitir que se ejecute <highlight>{{tool}}</highlight>?",
     "allowOnce": "Permitir una vez",
     "allowSession": "Permitir este chat",
@@ -1832,6 +1833,9 @@ sklm: {
   },
   "askTool": {
     decisionAnswered: "Respondido",
+    eyebrow: "Pregunta",
+    comparisonEyebrow: "Comparar opciones",
+    selected: "Seleccionado",
     decisionUnanswered: "Sin selección registrada",
     decisionInterrupted: "Sin confirmar",
     decisionReadOnly: "Historial de solo lectura",

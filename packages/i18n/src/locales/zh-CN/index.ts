@@ -2082,6 +2082,7 @@ sklm: {
     fromSubagent: "由 {{agent}} 子智能体发起",
     queued_one: "还有 {{count}} 个请求在排队",
     queued_other: "还有 {{count}} 个请求在排队",
+    queuedChip: "队列 +{{count}}",
   },
   askTool: {
     decisionAnswered: "已回答",
@@ -2110,6 +2111,9 @@ sklm: {
     viewSource: "查看来源",
 
     title: "需要回答几个问题",
+    eyebrow: "提问",
+    comparisonEyebrow: "选项对比",
+    selected: "已选",
     progress: "第 {{current}} / {{total}} 题",
     questionNumber: "问题 {{number}}",
     indicatorLabel: "问题状态",

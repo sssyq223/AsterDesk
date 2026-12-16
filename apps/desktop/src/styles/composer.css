@@ -765,16 +765,15 @@
   letter-spacing: var(--tracking-wide);
 }
 
-/* Asktool uses the same decision surface as Plan and Goal approval: it is
- * mounted in the transparent composer dock, so it paints the composer plate
- * with its shadow rather than the in-flow `--ds-tile` wash (03-permission-ux
- * §9). Its width is the composer stack's instead of an inset panel above the
- * input. */
+/* Asktool mounts in the composer dock as the same white paper card the
+ * transcript uses (03-permission-ux §9). It stays narrower than the composer
+ * plate so a question never reads as wide as the input it sits above. */
 .composer-stack > .asktool-card {
   width: 100%;
+  max-width: 480px;
   margin: 0 0 8px;
-  background: var(--ds-bg-composer);
-  box-shadow: var(--ds-shadow-composer);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-card-shadow, var(--ds-shadow-composer));
 }
 
 /* One inset queue card; rows never own a surface or shadow. The menu portals

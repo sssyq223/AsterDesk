@@ -2762,22 +2762,33 @@ Inline transcript card requesting user approval for a high-risk tool call. See
 ### 10.2 Anatomy (inline card)
 
 ```text
-+----------------------------------------------+
-| ⚠ Permission Required                        |
-| Tool: Write · Risk: high                     |
-| Reason: Agent wants to modify a file         |
-| ───────────────────────────                  |
-| Args preview (redacted)                      |
-| Workspace: /Users/dev/project                |
-| ───────────────────────────                  |
-| [Allow once] [Allow for session] [Deny]      |
-| Timeout: 120s countdown                       |
-+----------------------------------------------+
++--------------------------------------------------+
+| [icon] Permission required  · high risk  [Queue+1] |
+|        Allow <Write> to run?                      |
+|        Agent wants to modify a file               |
+|        ┌──────────────────────────────────────┐   |
+|        │ COMMAND                              │   |
+|        │ Args preview (redacted)              │   |
+|        └──────────────────────────────────────┘   |
+|        /Users/dev/project                         |
+|        ⏱ Auto-deny in 120s                        |
+|                          Deny  Allow session  Allow once |
++--------------------------------------------------+
 ```
 
-The redacted args preview uses the ToolCallRow block presentation (§9.3): a
-command reads as shell, file content as code, everything else as label/value
-fields. It is never a JSON dump.
+The card is one decision surface shared with the asktool cards: white paper
+(`--ds-bg-elevated-opaque`), a 1 px `--ds-border-subtle` hairline, the large
+radius, and the light `--ds-card-shadow` lift. A 36 px icon block anchors the
+header, the eyebrow carries the title and the risk level (high risk uses the
+error hue, medium the warning hue, low stays muted), the prompt is the primary
+heading and names the tool in a code chip, and the queue chip sits at the top
+right. Workspace and countdown share one quiet meta row in the footer next to
+the actions. Actions form three tiers: a quiet text Deny, one outlined white
+Allow session, and the single accent-filled Allow once.
+
+The redacted args preview uses the ToolCallRow block presentation (§9.3) inside
+an inset well (`--ds-field-inset-bg`): a command reads as shell, file content as
+code, everything else as label/value fields. It is never a JSON dump.
 
 ### 10.3 Session scope
 
@@ -2804,7 +2815,7 @@ fields. It is never a JSON dump.
 
 ### 10.5 Interactions
 
-- Buttons: primary (Allow once), secondary (Allow session), danger (Deny)
+- Buttons: accent primary (Allow once), outlined secondary (Allow session), quiet text (Deny)
 - Countdown: visible timer decrementing from 120s
 - The first action locks all buttons. Resolution errors use an error toast;
   successful or failed completion returns focus to the current composer.

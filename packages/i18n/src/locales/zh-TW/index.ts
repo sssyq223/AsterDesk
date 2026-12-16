@@ -1983,6 +1983,7 @@ sklm: {
   },
   permission: {
     title: "需要許可權",
+    queuedChip: "佇列 +{{count}}",
     allowPrompt: "允許 <highlight>{{tool}}</highlight> 執行嗎？",
     allowOnce: "允許一次",
     allowSession: "允許本次對話",
@@ -2002,6 +2003,9 @@ sklm: {
   },
   askTool: {
     decisionAnswered: "已回答",
+    eyebrow: "提問",
+    comparisonEyebrow: "選項對比",
+    selected: "已選",
     decisionUnanswered: "未作選擇",
     decisionInterrupted: "未確認",
     decisionReadOnly: "歷史記錄 · 唯讀",

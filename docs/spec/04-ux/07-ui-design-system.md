@@ -655,6 +655,7 @@ unmodified, and never use `color-mix`.
 | Page | `--ds-bg-primary` | The route or dialog body itself |
 | Tile | `--ds-tile` (3.5% text mix); hover `--ds-tile-hover` (6%); deep `--ds-tile-deep` (8%) | Panels, list rows, cards, form fields, chips, code blocks, empty states |
 | Raised | `--ds-raised` + `--ds-raised-shadow` | The active pill of a segmented control, a disclosed detail block, a recorder keycap |
+| Decision card | `--ds-card-shadow` | The white-paper lift under the permission and asktool decision cards: a tight contact shadow plus a wide soft falloff |
 | Dock | `--ds-bg-dock` (the column), `--ds-bg-dock-raised` (aliases it, for the header and viewer strips) | The work-panel column and the bars inside it. Both are tokens, not literals, so a contributed theme can move them (D419). They resolve to one tone, so no strip inside the column reads as a divider; the only stroke is the 1px hairline on the column's left seam (D603) |
 | Sidebar / settings rail | `--ds-bg-sidebar` (opaque fallback: light `#ebebeb`, dark `#000000`), `--ds-bg-sidebar-image`, shared macOS glass tint/sheen | One `sidebar-surface` material for both navigation columns; content stays opaque. In both themes the rail is the deepest column, one tone step out from the conversation pane. Its conversation edge carries one of the system's two in-flow hairlines (D603) |
 | Settings search | `--ds-settings-field-bg` (light `#ffffff`, dark `#212121`) | Search pill on the settings rail |
