@@ -672,6 +672,12 @@ After subscribing from the returned cursor, mobile reads the optional usage
 projection separately. A failed or stale read cannot replace the conversation
 or newer live counts. Omitting the flag preserves the original snapshot.
 
+The mobile ordinary conversation composer uses two rows, with attachments,
+model/thinking selection and send controls beneath the prompt. A registered
+personal assistant uses the compact single-row composer with attachments and
+send, without an inline model shortcut. Switching sessions or starting a new
+conversation updates this layout from the selected session metadata.
+
 The optional session field `personalAssistant: true` reflects registration on
 the host. It is independent of title and mode and grants no permissions.
 Mobile presents top-level conversation bubbles, attachments, short failure

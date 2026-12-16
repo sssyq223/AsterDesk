@@ -61,7 +61,16 @@ let socket,closeBrowser;try{
  let ready=false;for(let i=0;i<100;i++){ready=await evaluate('!!window.fixtureReady');if(ready)break;await new Promise(r=>setTimeout(r,50))}assert.ok(ready,'fixture ready '+JSON.stringify(errors));
  const settle=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))))');
  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().width>180 && !!$('#chatSheet #permissionControl')"));
+ await evaluate('syncHeaderState()');
+ const composerLayout=()=>evaluate(`(()=>{const prompt=$('#prompt').getBoundingClientRect(),model=$('#assistantModel'),attach=$('#attach').getBoundingClientRect(),send=$('#send').getBoundingClientRect();return {model:getComputedStyle(model).display,modelTop:model.getBoundingClientRect().top,promptBottom:prompt.bottom,attach:attach.width,send:send.width}})()`);
+ const regularLayout=await composerLayout();
+ assert.equal(regularLayout.model,'flex');assert.ok(regularLayout.modelTop>=regularLayout.promptBottom);
  await evaluate("currentSessionMeta={personalAssistant:true};syncHeaderState()");
+ const assistantLayout=await composerLayout();
+ assert.equal(assistantLayout.model,'none');assert.ok(assistantLayout.attach>0&&assistantLayout.send>0);
+ await evaluate('currentSessionMeta={};syncHeaderState()');
+ assert.equal((await composerLayout()).model,'flex');
+ await evaluate('currentSessionMeta={personalAssistant:true};syncHeaderState()');
  assert.equal(await evaluate("$('#headerStateText').textContent"),'处理中');
  for(const [type,label] of [['approval','等待审批'],['input','等待输入']]){
   await evaluate(`pendingInteractions=[{key:'pending',type:'${type}',request:{id:'pending',sessionId:'s',questions:[]}}];renderInteractions()`);

@@ -343,16 +343,16 @@ body[data-view="chat"] main{padding:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
 #enhance,#closeMobileSettings{display:none}
 .composer-toolbar{min-width:0}
-.composer.assistant-input .composer-shell{display:grid;grid-template-columns:minmax(0,1fr) auto;
+.composer.model-input .composer-shell{display:grid;grid-template-columns:minmax(0,1fr) auto;
   gap:6px;padding:8px;border-radius:24px}
-.assistant-input .composer-row{order:0;grid-column:1/-1;padding-inline:6px}
-.assistant-input .toolbar-left{gap:7px}
-.assistant-input .composer-shell:focus-within{border-color:var(--line)}
-.assistant-input #attach,.assistant-input #assistantModel{height:32px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
-.assistant-input #attach{width:32px}
-.assistant-input #attach svg{width:20px;height:20px}
+.model-input .composer-row{order:0;grid-column:1/-1;padding-inline:6px}
+.model-input .toolbar-left{gap:7px}
+.model-input .composer-shell:focus-within{border-color:var(--line)}
+.model-input #attach,.model-input #assistantModel{height:32px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
+.model-input #attach{width:32px}
+.model-input #attach svg{width:20px;height:20px}
 #assistantModel{display:none}
-.assistant-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;
+.model-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;
   padding:0 10px;font-size:13px;font-weight:600}
 #assistantModel span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #assistantModel small{font-size:12px;font-weight:400;color:var(--muted)}
@@ -2021,7 +2021,7 @@ function bindListSwipe(){
       event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
 /* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
 function syncHeaderState(){
-  $('#composer').classList.toggle('assistant-input',currentSessionMeta?.personalAssistant===true);
+  $('#composer').classList.toggle('model-input',currentSessionMeta?.personalAssistant!==true);
   const tasksButton=$('#assistantTasks');if(tasksButton)tasksButton.hidden=!currentSessionMeta?.personalAssistant;
   const node=$('#headerState'),text=$('#headerStateText');
   if(!node||!text)return;

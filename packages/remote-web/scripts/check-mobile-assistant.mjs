@@ -186,15 +186,20 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   const keyboardGap=()=>evaluate("visualViewport.height+visualViewport.offsetTop-$('.composer-shell').getBoundingClientRect().bottom");
   const gap=await keyboardGap();
   assert.ok(gap>=0&&gap<=6,'Restored gap: '+gap);
-  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().bottom<=$('#send').getBoundingClientRect().top"));
+  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().left<$('#send').getBoundingClientRect().left"));
+  assert.equal(await evaluate("getComputedStyle($('#assistantModel')).display"),'none');
   assert.ok(await evaluate("document.activeElement===$('#prompt')"));
   await act(`Object.defineProperties(visualViewport,{height:{configurable:true,value:413},offsetTop:{configurable:true,value:17}});
     window.dispatchEvent(new Event('pageshow'))`);
   assert.ok(Math.abs(await keyboardGap()-5)<=1);
+  await act("currentSessionMeta={...currentSessionMeta,personalAssistant:false};syncHeaderState()");
+  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().bottom<=$('#send').getBoundingClientRect().top"));
+  assert.equal(await evaluate("getComputedStyle($('#assistantModel')).display"),'flex');
   assert.equal(await evaluate("$('#assistantModel span').textContent"),'Demo');
   await act("$('#assistantModel').click()");
   assert.ok(await evaluate("chatSheetOpen()&&!!$('#chatSheet #modelThinkingTrigger')"));
   await act("$('#chatSheetCancel').click()");
+  await act("currentSessionMeta={...currentSessionMeta,personalAssistant:true};syncHeaderState()");
   // A focused prompt and a long reply must never compete for the page scroll position.
   await act("$('#prompt').focus({preventScroll:true});$('#prompt').value='查看进展';$('#prompt').dispatchEvent(new Event('input'));$('#send').click()");
   assert.ok(await evaluate("calls.some(c=>c.method==='turn/start'&&c.input.text==='查看进展')"));

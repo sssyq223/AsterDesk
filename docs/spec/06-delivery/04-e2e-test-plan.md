@@ -39,7 +39,10 @@ system keyboard in a regular and assistant chat. With the prompt focused,
 background and restore the assistant. Simulate the visual viewport growing
 from 402 to 456 px without a resize event, then a page restore with a
 changed offset. Check a 5 px gap above the visible bottom edge, retained
-focus and a two-row composer with a working session model shortcut.
+focus and the compact assistant composer. Switch to an ordinary conversation
+and a new conversation: require a two-row composer with a working session
+model shortcut. Switch back to the assistant and require the shortcut hidden,
+with attachment and send controls still visible.
 
 Run the mobile collaboration and event recovery tests for deferred usage,
 stale selections, recent previews, reconnects, approval and input cards.
