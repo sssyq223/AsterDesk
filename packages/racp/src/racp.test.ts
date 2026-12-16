@@ -58,6 +58,41 @@ describe("RACP-WS handshake and authentication", () => {
     await expect(h.connect(OWNER_TOKEN)).rejects.toMatchObject({ code: "REMOTE_CONNECTION_FAILED" });
   });
 
+  it("limits assistant management to paired owners and validated commands", async () => {
+    const h = await harness({ operations: { assistant: {
+      chat: async () => ({ proposals: [], receipts: [] }),
+      snapshot: async () => ({ tasks: [], proposals: [], pending: [], reports: [], reminders: [] }),
+      profile: async () => ({ memories: [], total: 0 }),
+      command: async input => {
+        if (input.action === "archive") throw Error("Private memory text");
+        return { sessionId: "primary" };
+      },
+    } } });
+    const { client } = await h.connect(OWNER_TOKEN);
+    const viewer = await h.connect(VIEWER_TOKEN);
+    for (const method of ["assistant/snapshot", "assistant/profile", "assistant/command"]) {
+      await expect(viewer.client.request(method, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(await client.request("assistant/snapshot", {})).toMatchObject({ tasks: [] });
+    const chat = { sessionId: "a", messageIds: ["r"] };
+    await expect(viewer.client.request("assistant/snapshot", { chat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await client.request("assistant/snapshot", { chat })).toEqual({ proposals: [], receipts: [] });
+    for (const bad of [{ ...chat, extra: true }, { ...chat, messageIds: ["r","r"] },
+      { ...chat, messageIds: Array.from({ length: 17 }, (_, i) => String(i)) }]) {
+      await expect(client.request("assistant/snapshot", { chat: bad })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
+    expect(await client.request("assistant/profile", { offset: 0 })).toEqual({ memories: [], total: 0 });
+    expect(await client.request("assistant/command", { action: "open" })).toEqual({ sessionId: "primary" });
+    await expect(client.request("assistant/command", { action: "archive", id: "m", revision: 1 }))
+      .rejects.toMatchObject({ code: "INTERNAL", message: "Assistant operation failed. Refresh before retrying." });
+    for (const input of [{ action: "restart" }, { action: "open", sessionId: "other" },
+      { action: "confirm", id: "p", projectPath: "/x", independentReview: false },
+      { action: "archive", id: "m" }]) {
+      await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    }
+    await client.close(); await viewer.client.close();
+  });
+
   it("exchanges a single-use pairing token for an owner device credential", async () => {
     const h = await harness();
     const issued = await h.authenticator.issuePairingToken(60_000);
@@ -136,6 +171,23 @@ it("delivers a queued prompt immediately through the mobile protocol", async () 
 });
 
 describe("RACP-WS turns, events, and approvals", () => {
+  it("keeps assistant identity independent of the title and supports deferred context reads", async () => {
+    const h = await harness();
+    const { client } = await h.connect(VIEWER_TOKEN);
+    h.sessions.set("s1", { ...h.sessions.get("s1")!, title: "Renamed", personalAssistant: true });
+    expect(await client.request("session/list")).toMatchObject({sessions: [{personalAssistant: true}]});
+    const attached = await client.request<{snapshot: RacpSessionSnapshot}>("session/attach", {
+      sessionId: "s1", deferContextUsage: true,
+    });
+    expect(attached.snapshot.session.personalAssistant).toBe(true);
+    expect(attached.snapshot.contextUsageDeferred).toBe(true);
+    expect(await client.request("session/history", {sessionId:"s1", projection:"usage"}))
+      .toMatchObject({items: [], hasMore: false});
+    await expect(client.request("session/history", {sessionId:"s1", projection:"other"}))
+      .rejects.toMatchObject({code:"INVALID_ARGUMENT"});
+    await client.close();
+  });
+
   it("runs a turn end to end: attach, subscribe, start, ordered durable events, completion", async () => {
     const h = await harness();
     const { client, events } = await h.connect(OWNER_TOKEN);

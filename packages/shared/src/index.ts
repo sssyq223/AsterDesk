@@ -77,6 +77,7 @@ export * from "./sidebar-snapshot.js";
 export * from "./sidebar-preferences.js";
 
 export * from "./assistant-tasks.js";
+export * from "./remote-assistant.js";
 
 export * from "./turn-step-count.js";
 export * from "./session-link.js";

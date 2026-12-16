@@ -108,6 +108,7 @@ export type RacpRequestContext = Static<typeof RacpRequestContextSchema>;
 // ---------------------------------------------------------------------------
 
 export const RacpSessionSchema = Type.Object({
+  personalAssistant: Type.Optional(Type.Boolean()),
   id: Type.String({ minLength: 1 }),
   title: Type.String(),
   projectId: Type.Optional(Type.String()),
@@ -425,6 +426,7 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  contextUsageDeferred: Type.Optional(Type.Boolean()),
   providerWaiting: Type.Optional(Type.Object({ since: Type.Number() })),
   providerReconnect: Type.Optional(Type.Object({
     attempt: Type.Integer({ minimum: 1 }),
@@ -601,6 +603,9 @@ export const RACP_OPERATIONS = {
   "host/list": { role: "authenticated", profile: "v1", mutation: false },
   "project/list": { role: "viewer", profile: "v1", mutation: false },
   "model/list": { role: "viewer", profile: "remote-host", mutation: false },
+  "assistant/snapshot": { role: "owner", profile: "remote-host", mutation: false },
+  "assistant/profile": { role: "owner", profile: "remote-host", mutation: false },
+  "assistant/command": { role: "owner", profile: "remote-host", mutation: true },
   "appearance/get": { role: "viewer", profile: "remote-host", mutation: false },
   "prompt/enhance": { role: "controller", profile: "remote-host", mutation: true },
   "session/list": { role: "viewer", profile: "v1", mutation: false },

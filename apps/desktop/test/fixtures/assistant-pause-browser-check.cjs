@@ -7,6 +7,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const dir=path.join(scratch,'pause-browser');fs.mkdirSync(dir,{recursive:true});
  const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {AssistantWorkLinks} from '${root}/apps/desktop/src/components/AssistantWorkLinks';window.paused=false;window.reads=0;createRoot(document.getElementById('root')).render(<AssistantWorkLinks links={['task','cancelled','failed','resume'].map(messageId=>({sessionId:'worker',messageId,taskTitle:messageId}))}/>);`;
  const mocks={
+ 'react-i18next':`export const useTranslation=()=>({t:key=>key});`,
  api:`export const api={getSessionCollaboration:async(sessionId,messageId)=>{window.reads++;const status=messageId==='task'?'completed':messageId==='resume'?'running':messageId;return {sessionId,result:{messageId,status,taskOutcome:window.paused?{state:'paused'}:undefined},recentExchanges:[]}}};`,
  'app-store':`const state={sessions:[],selectSession:async()=>{}};export const useAppStore=fn=>fn(state);useAppStore.getState=()=>state;`,
  };
@@ -16,11 +17,13 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  try{
   const page=await browser.newPage({viewport:{width:1100,height:350}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.clock.install();await page.goto('file:///'+dir.replaceAll('\\','/')+'/index.html');
-  const cards=page.locator('.assistant-work-link');await page.getByRole('button',{name:'task · 已完成，打开工作会话'}).waitFor();
+  const cards=page.locator('.assistant-work-link');await page.locator('[data-state="failed"]').waitFor();
+  assert.equal(await cards.count(),2);
   await page.clock.runFor(90_001);await page.evaluate(()=>window.paused=true);await page.clock.runFor(30_001);
-  await page.getByRole('button',{name:'task · 已暂停，打开工作会话'}).waitFor();
-  assert.equal(await cards.count(),4);
-  await page.getByRole('button',{name:'cancelled · 已取消，打开工作会话'}).waitFor();await page.getByRole('button',{name:'failed · 失败，打开工作会话'}).waitFor();await page.getByRole('button',{name:'resume · 进行中，打开工作会话'}).waitFor();
+  await page.locator('[data-state="paused"]').waitFor();
+  assert.equal(await cards.count(),3);
+  assert.equal(await page.locator('[data-state="cancelled"]').count(),0);
+  assert.equal(await page.locator('[data-state="failed"], [data-state="running"]').count(),2);
   assert.equal(await cards.first().locator('svg.lucide-circle-pause,svg.lucide-pause-circle').count(),1);
   const reads=await page.evaluate(()=>window.reads);assert(reads<50);assert.deepEqual(errors,[]);
   await page.screenshot({path:dir+'/verified.png'});console.log(JSON.stringify({latePauseAfter90Seconds:true,independentResume:true,failurePrecedence:true,reads,errors,screenshot:dir+'/verified.png'}));

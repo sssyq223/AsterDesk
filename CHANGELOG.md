@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Keep assistant work cards compact and move returned or cancelled work to
+  delegation history. Expand mobile proposals only when ready to review.
+
+- Start or continue chatting from the mobile Assistant home screen. Task,
+  report, reminder and profile pages no longer repeat the chat button.
+
+- Group personal assistant messages by five-minute gaps or local day changes.
+  Hover on desktop or hold a message on mobile to see its exact time.
+- Confirm proposals in mobile assistant chat and open worker and review
+  sessions from their live receipt cards.
+
+- Keep mobile messages and the input bar steady while the keyboard opens.
+  Restore its position when returning from the background. Assistant chats
+  place actions below the draft. Chat text stops above the input bar.
+
+- Open the personal assistant from the new mobile Assistant tab. Paired
+  owners can manage tasks, read reports, schedule one-time reminders and
+  edit confirmed profile entries. The floating navigation sits closer to
+  the bottom edge and disappears during chat.
+
+- Keep the mobile input bar and the latest reply above the on-screen
+  keyboard, including when the browser pans the page on focus.
+
+- Mobile opens messages before loading context usage, previews recent chats
+  on the same connection and shows whole-turn totals across history pages.
+  Personal assistants use simple conversation bubbles with approval and
+  question cards.
+
 - Unread personal assistant replies now show a sidebar number alongside work
   reports. The badge follows user-message bubble colors, clears after opening
   the conversation, and does not add native completion notifications.

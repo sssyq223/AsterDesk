@@ -116,6 +116,7 @@ export type StartupDependencies = {
   bootHostStatus: (bootError: unknown) => unknown;
   flushPendingApplicationMenuCommands: () => void;
   getSidecar?: () => unknown;
+  assistantController?: ReturnType<typeof import("../services/assistant-controller").createAssistantController>;
   invokeSessionCollaboration?: (input: McpControlInvokeInput) => Promise<unknown>;
   onSessionQueueChange?: () => void;
 };
@@ -242,6 +243,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     state.agentHostBridge = createAgentHostBridge({
       invoke: invokeIpc,
       channels: IPC.invoke,
+      assistantController: deps.assistantController,
       getHost,
       isSessionBusy,
       onQueueChange: (event) => {

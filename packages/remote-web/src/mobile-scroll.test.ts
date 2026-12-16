@@ -25,7 +25,8 @@ function fixture(options: { promptTop?: number; tail?: number } = {}) {
     scrollBy: (_x: number, y: number) => { top = Math.max(0, top + y); },
     addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
   };
-  const document = { scrollingElement: root, documentElement: { style: { getPropertyValue: (key: string) => properties.get(key) ?? '', setProperty: (key: string, value: string) => properties.set(key, value) } } };
+  nodes['.conversation'] = Object.assign(root, { scrollTo: window.scrollTo, scrollBy: window.scrollBy, addEventListener: window.addEventListener });
+  const document = { documentElement: { clientHeight: 844, style: { getPropertyValue: (key: string) => properties.get(key) ?? '', setProperty: (key: string, value: string) => properties.set(key, value) } } };
   const api = new Function('$', 'document', 'window', 'getComputedStyle', 'requestAnimationFrame', 'Element', `
     let currentSession='s',hasMoreHistory=false,loadingHistory=false,historyPaging={error:false,nextAutoAt:0,touchY:null};
     const loadOlderHistory=()=>{throw Error('Unexpected history load in tail-following fixture')};

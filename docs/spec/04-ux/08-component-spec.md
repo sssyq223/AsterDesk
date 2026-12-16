@@ -4303,6 +4303,14 @@ separates them even when a folded compaction splits a batch. Do not reserve an
 extra tall header around each summary. Keep checkpoint chronology, disclosure
 behavior, the elapsed-time header and subagent topology dimensions unchanged.
 
+### Personal assistant message times
+
+Center a local time above the first visible timestamp, at each date change
+and after at least five minutes between adjacent visible rows, including
+dispatch cards. Use yesterday before weekday or calendar date formatting.
+Show exact times on desktop hover and mobile long press. Omit persistent
+per-message timestamps in this mode. Worker metadata is unchanged.
+
 ### Assistant entry controls
 
 The personal assistant entry omits run-status dots and pending-confirmation

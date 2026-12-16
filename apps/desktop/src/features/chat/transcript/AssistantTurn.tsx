@@ -5,7 +5,7 @@ import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { shouldShowAssistantWaitingBubble, splitAssistantTurnBubbles } from "./assistant-bubbles";
-import { AssistantTimeMarker } from "./AssistantTimeMarker";
+import { AssistantTimeMarker, WorkVisibilityContext } from "./AssistantTimeMarker";
 import {
   Fragment,
   memo,
@@ -331,6 +331,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   processPhase,
 }: AssistantTurnProps) {
   const assistant = useContext(AssistantPresentationContext);
+  const onWorkVisibility = useContext(WorkVisibilityContext);
   const paneSessionId = useContext(ToolDetailSessionContext);
   const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
   const { t, i18n } = useTranslation();
@@ -656,7 +657,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : part.kind === "work-link" ? (
                     <Fragment key={`work:${part.link.messageId}`}>
                       <AssistantTimeMarker messageId={part.messageId} />
-                      <AssistantWorkLinks links={[part.link]} />
+                      <AssistantWorkLinks links={[part.link]} onVisibility={onWorkVisibility} />
                     </Fragment>
                   ) : part.kind === "decision" ? (
                     <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>

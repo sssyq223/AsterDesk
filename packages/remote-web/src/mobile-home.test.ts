@@ -30,6 +30,11 @@ describe("mobile new conversation",()=>{
     expect(html).toMatch(/id="sessionTitle">新对话<\/strong><\/div><span class="status disconnected" id="status"/);
     expect(html.match(/id="status"/g)).toHaveLength(1);
   });
+  it("offers a separate assistant destination and keeps the drawer backdrop uniform",()=>{
+    expect(script).toContain('data-goto="assistant"');
+    expect(html).toContain('#app #sessionDrawer{background:var(--page)}');
+    expect(script).toContain('assistant/snapshot');
+  });
   it("tightens only iOS home chrome while retaining hardware safe areas",()=>{
     const css=[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match=>match[1]).join("\n");
     const start=css.indexOf("@supports (-webkit-touch-callout:none)");
@@ -37,9 +42,9 @@ describe("mobile new conversation",()=>{
     const end=css.indexOf("\n}",start);
     expect(end).toBeGreaterThan(start);
     const overrides=css.slice(start,end+2);
-    expect(overrides).toContain('body:is([data-view="list"],[data-view="settings"])');
-    expect(overrides).toContain('--mobile-tab-offset:max(6px,env(safe-area-inset-bottom))');
-    expect(overrides).toContain('#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}');
+    expect(overrides).toContain('body:is([data-view="list"],[data-view="assistant"],[data-view="settings"])');
+    expect(overrides).toContain('--mobile-tab-offset:max(6px,calc(env(safe-area-inset-bottom) - 12px))');
+    expect(overrides).toContain('#app:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}');
     expect(overrides).toContain('#app[data-view="list"] .list-head{padding-top:8px}');
     expect(overrides).not.toMatch(/data-view="chat"|\.conversation-head|\.composer|\.sheet/);
   });

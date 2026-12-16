@@ -2,6 +2,7 @@ import { filterSidebarSnapshot } from "@asterdesk/shared";
 import type { AgentHost, Principal } from "@asterdesk/agent-host";
 import { RacpError } from "@asterdesk/agent-host";
 import {
+  RemoteAssistantCommandSchema, RemoteAssistantChatSchema,
   RacpApprovalResponseSchema,
   RacpCursorSchema,
   RacpInputResponseSchema,
@@ -58,6 +59,7 @@ const AttachParams = Type.Object({
   role: Type.Optional(Type.Union([Type.Literal("viewer"), Type.Literal("controller"), Type.Literal("approver"), Type.Literal("owner")])),
   after: Type.Optional(RacpCursorSchema),
   includeSnapshot: Type.Optional(Type.Boolean()),
+  deferContextUsage: Type.Optional(Type.Boolean()),
 });
 const SubscribeParams = Type.Object({
   scope: Type.Union([Type.Literal("session"), Type.Literal("host")]),
@@ -78,6 +80,7 @@ const TurnStartParams = Type.Object({
   context: RacpRequestContextSchema,
 });
 const HistoryParams = Type.Object({
+  projection: Type.Optional(Type.Union([Type.Literal("messages"), Type.Literal("usage")])),
   sessionId: Type.String({ minLength: 1 }),
   beforeItemId: Type.Optional(Type.String()),
   beforeCursor: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
@@ -185,6 +188,30 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
 
   handlers.set("project/list", async (context) => ({ projects: await context.operations.projects.list() }));
   handlers.set("model/list", async (context) => ({ models: await context.operations.models?.list() ?? [] }));
+  const assistant = (context: OperationContext) => {
+    if (!context.principal.pairedDevice || !context.principal.roles.includes("owner")) {
+      throw new RacpError("FORBIDDEN", "Assistant management requires a paired owner");
+    }
+    if (!context.operations.assistant) throw new RacpError("METHOD_NOT_FOUND", "Assistant management unavailable");
+    return context.operations.assistant;
+  };
+  async function assistantResult<T>(operation: Promise<T>): Promise<T> {
+    try { return await operation; }
+    catch { throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying."); }
+  }
+  handlers.set("assistant/snapshot", async (context, params) => {
+    const { chat } = check(Type.Object({ chat: Type.Optional(RemoteAssistantChatSchema) }, { additionalProperties: false }), params);
+    const access = assistant(context);
+    if (!chat) return assistantResult(access.snapshot());
+    if (!access.chat) throw new RacpError("METHOD_NOT_FOUND", "Assistant chat unavailable");
+    return assistantResult(access.chat(chat));
+  });
+  handlers.set("assistant/profile", async (context, params) => {
+    const { offset } = check(Type.Object({ offset: Type.Integer({ minimum: 0, maximum: 1000000 }) }, { additionalProperties: false }), params);
+    return assistantResult(assistant(context).profile(offset));
+  });
+  handlers.set("assistant/command", async (context, params) =>
+    assistantResult(assistant(context).command(check(RemoteAssistantCommandSchema, params))));
   // A remote client cannot read the Host's settings, so the appearance echo is
   // its only source for the user bubble preset. A Host without the accessor
   // answers `null` and the client falls back to the shipped defaults.
@@ -227,6 +254,7 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
       sessionId: input.sessionId,
       ...(input.role ? { role: input.role } : {}),
       ...(input.after ? { after: input.after } : {}),
+      ...(input.deferContextUsage ? { deferContextUsage: true } : {}),
       ...(input.includeSnapshot !== undefined ? { includeSnapshot: input.includeSnapshot } : {}),
     });
   });

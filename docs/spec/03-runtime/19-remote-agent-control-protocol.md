@@ -440,6 +440,20 @@ subsequent input/attachments. If a lost response temporarily restores a failed
 submission as a draft, a queue event or recovery snapshot confirming that key
 removes only that unchanged restored draft, preserving later user edits.
 
+At normal zoom the fixed mobile composer follows the bottom of the visual
+viewport, including focus-induced panning. Reserve the covered area below
+the transcript only when the layout viewport has not already resized. Keep
+the newest message above the composer when following the tail and preserve
+manual reading position when the keyboard opens or closes. Both assistant
+and regular conversations scroll within their own visible bounds. Following
+replies, positioning submitted prompts and restoring older history must not
+scroll the page. Clip messages above the opaque, shadow-free composer.
+Recheck the visible viewport after foregrounding, page restoration and
+prompt focus changes even when no viewport event fires. With the keyboard
+open, keep a small gap above the visible viewport edge. In assistant chats,
+place the draft above the attachment, model and submit controls. The model
+shortcut opens the existing session options. Regular chats stay compact.
+
 ### 5.5 Approval and input request
 
 Approval decisions are a superset of the local vocabulary, never a
@@ -573,6 +587,9 @@ to this same catalog.
 | `connection/ping` | authenticated | Return connection health and server time |
 | `host/list` | authenticated | List Hosts visible to the principal; Gateway deployments only |
 | `project/list` | viewer | List projects the principal may create sessions under |
+| `assistant/snapshot` | paired owner | Read projected tasks, proposals, registrations, reports and reminders |
+| `assistant/profile` | paired owner | Page confirmed active global memories by offset |
+| `assistant/command` | paired owner | Open the primary assistant or submit a validated management command |
 | `session/list` | viewer | List sessions visible to the principal |
 | `session/get` | viewer | Return metadata and current state |
 | `session/create` | controller | Create a session under an authorized project id |
@@ -647,6 +664,103 @@ custom authorization headers, or secret-bearing provider settings.
 ## 7. Core operation shapes
 
 ### 7.1 `session/attach`
+
+A client can request `deferContextUsage: true` to render a bounded message
+window before reconstructing model context. Hosts that defer the read signal
+`snapshot.contextUsageDeferred: true`. Live usage may still be present.
+After subscribing from the returned cursor, mobile reads the optional usage
+projection separately. A failed or stale read cannot replace the conversation
+or newer live counts. Omitting the flag preserves the original snapshot.
+
+The mobile ordinary conversation composer uses two rows, with attachments,
+model/thinking selection and send controls beneath the prompt. A registered
+personal assistant uses the compact single-row composer with attachments and
+send, without an inline model shortcut. Switching sessions or starting a new
+conversation updates this layout from the selected session metadata.
+
+The optional session field `personalAssistant: true` reflects registration on
+the host. It is independent of title and mode and grants no permissions.
+Mobile presents top-level conversation bubbles, attachments, short failure
+messages and pending interactions. Internal session messages, child output,
+tool details, model metadata, elapsed time and process steps stay out of
+assistant bubbles. The assistant header prioritizes the visible approval or
+input card over the generic busy indicator, without a running timer. Other
+sessions retain their agent transcript.
+
+Mobile assistant messages follow the desktop compact chat rhythm: each message
+row has 5px vertical padding with no extra flex gap, and both user and assistant
+bubbles have 9px vertical and 14px horizontal padding. Assistant prose inherits
+the bubble's chat line height instead of ordinary long-form transcript leading.
+Time markers keep a distinct 22px top and 6px bottom break. Ordinary transcripts
+and interactive card touch targets retain their existing geometry.
+
+Mobile assistant chats share the desktop time markers. Center a label above
+the first valid visible timestamp, after a gap of at least five minutes or
+on a local day change. Hidden rows never consume a break. Recompute after
+loading history. Show hours and minutes today, label yesterday explicitly,
+then add the weekday within the
+current Monday-based week, otherwise add month and day, including the year
+for other years. Refresh the viewing day on focus and visibility changes.
+
+A long press on a mobile assistant message opens its full local date and
+time, including seconds. Scrolling cancels the gesture. Show each accepted
+SessionTask send or spawn once at its tool row while active or requiring
+attention. Keep paused, failed and interrupted work visible. Move returned
+and cancelled receipts to delegation history without removing transcript
+records. Group time markers using only visible rows. A returned receipt
+means the worker reported back. Acceptance requires the existing task workflow.
+
+On desktop, the delegation overview preserves separate receipts for reused
+workers and reveals more records in batches of twelve. On mobile, collapse
+pending proposals to a single summary until expanded. Keep touch targets at
+least 44 CSS pixels high. A single history button opens returned and cancelled
+receipts from the loaded conversation, newest first, with work session links.
+Neither receipt updates nor proposals automatically open a dialog.
+
+The mobile Messages list, its search input and session count exclude registered
+personal assistant sessions. Keep the complete session catalog for Assistant
+navigation, subscriptions and history; filtering the list never deletes a
+conversation. Titles do not determine whether a session is an assistant.
+
+The mobile Assistant tab shares the desktop primary conversation. Its home
+screen has one action to start or continue that conversation. Subpages use
+back navigation to reach it. Task cards retain their own work session links.
+Chat hides bottom navigation and offers a task shortcut. Messages and settings remain
+available without a connection. Only paired owners can use assistant management.
+Hosts without this optional port return `METHOD_NOT_FOUND`. Both LAN and relay
+use the same operation handlers and desktop controller.
+
+`assistant/snapshot` accepts an empty object and excludes memory text, grants,
+ledger entries and reminder delivery internals. Its optional `chat` query
+takes a registered assistant `sessionId` and 0 to 16 unique `messageIds`
+(1 to 256 characters each). The owner receives only `proposals` for the
+current primary assistant with `createdAt` in epoch milliseconds and
+`receipts` for the requested assistant's outbound Session Orchestrator
+calls. Each receipt contains `messageId`, target `sessionId`, `title`,
+`status` and a `paused` flag. Missing or mismatched receipts disable
+navigation. Clients without chat support continue using the empty request.
+The mobile client uses the session catalog for model names and the existing
+confirm and cancel commands for proposals. See the
+[projection decision](../../adr/assistant-mobile-receipts.md).
+
+`assistant/profile` takes a
+non-negative `offset` and returns a total and entries with id, revision, title
+and content. The phone requests these only inside the profile page, drops them
+on exit or disconnect and never stores them in browser storage.
+
+`RemoteAssistantCommandSchema` defines the closed command set. Opening returns
+the primary session id for normal session attachment. Confirmation reuses the
+stored proposal and requires an explicit independent review choice, initially
+off. Task pause, resume, cancel and acceptance use desktop lifecycle checks.
+One-time reminder creation uses a stable request id and an ISO timestamp with
+time zone. Changes and cancellation require the current reminder revision.
+Profile edits and archival require a registered assistant and the current
+revision of an active global entry. Archival changes status to `reference`.
+Assistant reset stays on desktop.
+
+Mobile can preview up to four recent settled first pages in connection-local
+memory while reattaching. Only the new snapshot and subscription establish
+active state, pending interactions and replay position.
 
 Request:
 
@@ -863,12 +977,21 @@ requests SHOULD pass the previous `nextCursor` as `beforeCursor`; that opaque,
 session-bound physical cursor also advances across empty visible pages.
 `beforeItemId` remains available to older clients.
 
-The mobile Host adapter caps a serialized history response at 512 KiB. It does
-not extend a page to complete a turn. `historyTurns` independently carries the
+With `projection: "messages"`, the mobile Host adapter requests a 256 KiB
+history budget and 2,048-character tool previews without reconstructing
+context usage. With `projection: "usage"` it returns `contextUsage`, an empty
+item list and `hasMore: false` without reading a message page. This result
+leaves the caller's pagination state intact. Omitting the projection keeps
+the 512 KiB history budget and inline usage. The host never extends a page
+to complete a turn. `historyTurns` independently carries the
 opening user request and `partialBefore` / `partialAfter` flags, so the viewer
 can group partial turns without fetching their whole prefixes. Request anchors
 are presentation metadata and MUST NOT advance the physical item cursor.
-Whole-turn step/duration statistics are optional on partial turns. The attach
+The host computes whole-turn steps and elapsed time from the transcript
+index, including on partial pages. Steps cover top-level tools, search
+rounds and intermediate replies. The final answer and child activity are
+excluded. Missing or ambiguous totals fall back to a loaded-only count.
+Mobile requests older details by cursor on demand. The attach
 snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
 
 A message with `displayTruncated` is a display preview. Its canonical transcript

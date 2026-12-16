@@ -24,9 +24,10 @@ function dispatchMsg(messageId, sessionId, title, action = "spawn") {
   };
 }
 
-test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals then running, and preserves settled receipts", () => {
+test("buildAssistantWorkOverview deduplicates per receipt, prioritizes approvals then running, and preserves settled receipts", () => {
   const messages = [
     dispatchMsg("m-deleted", "w-deleted", "Old deleted session"),
+    dispatchMsg("m-old-a", "w-a", "Duplicate"),
     dispatchMsg("m-old-a", "w-a", "Old task on A"),
     dispatchMsg("m-settled", "w-settled", "Completed check"),
     dispatchMsg("m-running", "w-run", "Active review"),
@@ -52,7 +53,7 @@ test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals 
     summaries,
   });
 
-  assert.equal(result.total, 4);
+  assert.equal(result.total, 5);
   assert.equal(result.waitingPermission, 1);
   assert.equal(result.running, 1);
   assert.equal(result.active, 2);
@@ -63,6 +64,7 @@ test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals 
       ["w-run", "m-running", "running", null],
       ["w-a", "m-new-a", "paused", "MoldPilot"],
       ["w-settled", "m-settled", "returned", "AsterDesk"],
+      ["w-a", "m-old-a", "unknown", "MoldPilot"],
     ],
   );
   // Settled durable receipts are never overridden by stale pending permission hints,
@@ -79,9 +81,23 @@ test("buildAssistantWorkOverview deduplicates per worker, prioritizes approvals 
     summaries,
     dismissedMessageIds: ["m-settled", "m-running"],
   });
-  assert.equal(dismissed.total, 3);
+  assert.equal(dismissed.total, 4);
   assert.equal(dismissed.items.some((item) => item.messageId === "m-settled"), false);
   assert.equal(dismissed.items.some((item) => item.messageId === "m-running"), true);
+});
+
+test("older dispatches are reachable in batches and cannot inherit a reused worker's controls", () => {
+  const messages = Array.from({length: 13}, (_, i) => dispatchMsg(String(i), "worker", "Job " + i));
+  const input = { messages, sessions: [{id: "worker"}], runningSessions: {worker: true}, pendingPermissions: {worker: [{}]} };
+  const first = overviewLib.buildAssistantWorkOverview(input);
+  assert.equal(first.items.length, 12);
+  assert.equal(first.total, 13);
+  assert.equal(first.active, 1);
+  assert.equal(first.items[0].messageId, "12");
+  assert.equal(first.items[0].state, "waiting_permission");
+  const all = overviewLib.buildAssistantWorkOverview({...input, maxItems: 24});
+  assert.equal(all.items.at(-1).messageId, "0");
+  assert.equal(all.items.at(-1).isActive, false);
 });
 
 test("createAssistantFollowUpPrefill appends non-destructively to the assistant composer", () => {
@@ -165,7 +181,7 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   };
   openState = false;
   const collapsed = renderToStaticMarkup(
-    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onOpenPanel: () => {} }),
+    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onNavigate: () => {} }),
   );
   assert.match(collapsed, /待审批 1 · 进行中 1/);
   assert.doesNotMatch(collapsed, /编排总览/);
@@ -187,11 +203,11 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   };
   openState = true;
   const expanded = renderToStaticMarkup(
-    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onOpenPanel: () => {} }),
+    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onNavigate: () => {} }),
   );
   assert.match(expanded, /编排总览/);
   assert.match(expanded, /清空已结束/);
-  assert.match(expanded, /任务与汇报/);
+  assert.doesNotMatch(expanded, /任务与汇报/);
   assert.match(expanded, /MoldPilot/);
   assert.match(expanded, /非项目/);
   assert.match(expanded, /等待授权/);

@@ -13,6 +13,70 @@ no missing-file toast. Change to Ask, omit the session ID, and request a missing
 file; require rejection without a shell call. Retain the Plan checkpoint test
 for session-owned project/scratch resolution. No live profile or provider is used.
 
+### E2E-mobile-session-view (2026-12-15)
+
+Build remote-web and run `node packages/remote-web/scripts/check-transcript-layout.mjs`
+with an isolated browser profile. Open a partial turn with 41 steps and
+67 seconds of work. Check the full totals, the older-step control and live
+increments. Switch to a registered personal assistant and require visible
+user and assistant bubbles, with no process header, model, worker report,
+child output or thinking. Mount the production mobile controls and verify the
+first bubble clears the header. While running, show approval and input cards
+in turn and verify the untimed header matches the visible card, returning to
+the busy state when it clears.
+
+With ordinary and registered assistant sessions loaded, open Messages and
+search for the assistant title: neither the list nor search results should
+show it, and the session count includes only ordinary conversations. An
+ordinary session named like an assistant stays visible. Open the Assistant
+tab and continue its retained chat, then return to Messages.
+
+Check that the mobile Assistant home has one chat entry. Visit Tasks,
+Reports, Reminders and Profile and verify none repeats it. Return home and
+continue the conversation. Without a primary session, follow the reminder
+and profile guidance back home and start a conversation there.
+
+Render alternating short user and assistant messages and a multi-paragraph
+assistant reply at 390px and 620px in light/dark themes and all message sizes.
+Require 5px row padding, no extra row gap, 9px bubble padding and prose line
+height inherited from the bubble. Ensure first/last prose blocks add no outer
+margin, no horizontal overflow appears, and time markers still separate groups.
+Continue through proposals, delegation links, long press and keyboard recovery
+with the compact layout; card touch targets remain at least 44px.
+
+With the local clock fixed, check centered assistant time labels for today,
+this week, another week and another year. Cross midnight with a two-minute
+gap. Verify a 4m59s gap adds no marker and a five-minute gap with a hidden
+worker report does. Prepend nearby history and check the first label moves.
+Resume on the next day and verify the labels refresh. Switch to a regular
+chat and check that assistant markers disappear.
+
+Focus the mobile prompt at 390 x 844. Simulate a visual viewport shrinking
+to 512 px and panning down 58 px without shrinking the layout. Check the
+composer bottom at 512 px and 570 px respectively, including queue growth
+and streaming. Restore the viewport, repeat while reading older messages,
+and check that zoom and full layout resize do not add keyboard space twice.
+Send a prompt in the assistant, render a long reply and alternate the visual
+viewport offset between 0 and 58 px at a height of 456 px. The page must
+stay at zero scroll, the header and composer must remain in place relative
+to the visible viewport and the last line must stay above the composer.
+Scroll back manually. Check that text is clipped above the opaque input bar
+and that focusing the input adds no shadow. On a phone, repeat with the
+system keyboard in a regular and assistant chat. With the prompt focused,
+background and restore the assistant. Simulate the visual viewport growing
+from 402 to 456 px without a resize event, then a page restore with a
+changed offset. Check a 5 px gap above the visible bottom edge, retained
+focus and the compact assistant composer. Switch to an ordinary conversation
+and a new conversation: require a two-row composer with a working session
+model shortcut. Switch back to the assistant and require the shortcut hidden,
+with attachment and send controls still visible.
+
+Run the mobile collaboration and event recovery tests for deferred usage,
+stale selections, recent previews, reconnects, approval and input cards.
+Run the RACP transport and host-port tests with a viewer, then the host-core
+strict history tests for bounded reads, anchored turns and index updates.
+Use disposable fixtures without a live model or user profile.
+
 ### E2E-assistant-composer-scope (2026-12-14)
 
 Render the production composer toolbar for the personal assistant while a
@@ -16667,7 +16731,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant bubble spacing remains uniform across turns
 
 - Assistant conversation: use the narrower existing user-to-assistant spacing for subsequent assistant-to-user transitions too. Remove the settled-turn bonus margin, use symmetric assistant row padding and match the user metadata gap. Preserve hover timestamps and prose line height.
-- Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
+- Only rendered time markers add a larger separation; use at least five minutes or a local day change. Ordinary coding and collaboration transcript spacing is unchanged.
 - Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
 - Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
 - Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. Full packaged Electron acceptance is pending.
@@ -16705,7 +16769,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant settings tabs and delegated work links (2026-10-29)
 
 - Open assistant settings: Role / Model and Permissions tabs keep drafts mounted; only the selected panel scrolls. Arrow/Home/End navigation and Tab trapping exclude hidden controls. Shared save locks prevent concurrent writes and closing during save. Ordinary model/permission application behavior is unchanged.
-- Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued/running spin; only the matching durable collaboration message completing gets a check. Failed/cancelled/interrupted and unavailable records remain distinct and never imply success. Completion means the execution receipt, not independent acceptance of the project.
+- Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued and running items spin. Returned and cancelled receipts move to delegation history. Failed, interrupted and unavailable records remain visible and distinct. Completion means the execution receipt, not independent acceptance of the project.
 - Reload after the worker has handled other tasks: the original message ID still resolves the original result. A wrong-session receipt is rejected. A missing worker/link opens no unrelated session and shows a recoverable error. Slow reads show unknown, not an endless claim of running.
 - An independent document request must not pull AsterDesk product-development handoffs solely because the path occurred in debugging. Use focused task memory or delegate the artifact inspection. Keep acknowledgement brief, keep the existing ellipsis waiting indicator, and still give a concise final result.
 
@@ -18074,6 +18138,44 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+### Assistant chat times and receipts
+
+- Hover over both desktop bubble types and hold a mobile bubble to check
+  seconds. Dragging cancels the hold. Verify yesterday across year and week
+  boundaries. Ordinary worker metadata stays visible.
+- Interleave dispatch, duplicate receipt, proposal, review and dialogue.
+  Check marker placement, model and distinct receipt states for one worker.
+  Expand a compact proposal, confirm with review selected and check it clears.
+  After a receipt returns, check that the card disappears and the next visible
+  message owns the time break. Open history manually, verify separate records
+  for the same worker, close, reopen and follow the work link. Keep cancelled
+  work in history and show a late pause inline. Verify no raw tool content.
+- On desktop, verify the compact live pill, retry recovery, terminal removal,
+  late pause and time markers in the coordination, retry and pause fixtures.
+  Expand the overview past twelve receipts. A reused worker's live permission
+  must not add a stop button to a previous returned receipt.
+- Reject viewer reads, oversized and duplicate ID lists. Omit unrelated
+  source sessions and plugins. Check the original empty snapshot and chat
+  projection through the paired LAN WebSocket.
+
+### Mobile assistant and floating navigation
+
+- Build remote-web and run `node packages/remote-web/scripts/check-transcript-layout.mjs`
+  against the isolated browser fixture. Open Assistant offline, connect, check
+  all three tabs in light and dark mode and check the uniform drawer background.
+  With a simulated 34 px iOS bottom inset the capsule sits 22 px above the edge.
+- Confirm a proposal with review initially unchecked, pause a task, inspect
+  reports and create, edit and cancel a one-time reminder. Verify revisions and
+  the creation request id. Profile content is fetched on demand. Edit, archive
+  and leave during a delayed profile read. Verify that leaving or disconnecting
+  removes private content and a late response cannot reopen the page.
+- Continue the primary conversation and check the actual session id, visible
+  composer, hidden navigation, task shortcut and return destination. Recheck
+  keyboard, history and assistant bubble behavior in the same browser suite.
+- Exercise the paired LAN WebSocket through the desktop bridge, reject viewer
+  access and unknown commands, and check controller-level stale revision,
+  reminder deduplication and profile scope guards with isolated data.
 
 
 ### Personal assistant unread conversation messages

@@ -1,3 +1,4 @@
+import { AssistantWorkOverview } from "./AssistantWorkOverview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -173,7 +174,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === event.currentTarget)) { event.preventDefault(); first.focus(); }
     }} onCancel={event => { event.preventDefault(); if (!busyRef.current) onClose(); }}>
       <header>
-        <div><h2 id="assistant-title">{t("assistantPanel.title", { defaultValue: "任务与汇报" })}</h2><p>{t("assistantPanel.subtitle", { defaultValue: "个人助手 · 任务管理" })}</p></div>
+        <h2 id="assistant-title">{tabs.find(tab => tab.id === activeTab)?.label}</h2>
         <Button disabled={busy} onClick={onClose}>{t("assistantPanel.close", { defaultValue: "关闭" })}</Button>
       </header>
       <nav className="assistant-panel-tabs" role="tablist" aria-label={t("assistantPanel.tabs.ariaLabel", { defaultValue: "助手管理分区" })}>
@@ -188,6 +189,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
         </div>}
         <div className="assistant-panel-views">
           <div className="assistant-panel-view" role="tabpanel" id="assistant-panel-tabpanel-tasks" aria-labelledby="assistant-panel-tab-tasks" hidden={activeTab !== "tasks"} tabIndex={0}>
+            {activeTab === "tasks" && snapshot?.primarySessionId && <AssistantWorkOverview sessionId={snapshot.primarySessionId} onNavigate={onClose} />}
             {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} onConfirm={(sessionId, independentReview) => void run(() => mutate(() => {
               const { createdAt, candidates, ...input } = proposal;
               return api.assistantCreate({ ...input, sessionId, independentReview });

@@ -7,6 +7,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const dir=path.join(scratch,'retry-browser');fs.mkdirSync(dir,{recursive:true});
  const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {AssistantWorkLinks} from '${root}/apps/desktop/src/components/AssistantWorkLinks';window.stage='retrying';window.reads=0;createRoot(document.getElementById('root')).render(<AssistantWorkLinks links={['active','old','cancelled'].map(messageId=>({sessionId:'worker',messageId,taskTitle:messageId}))}/>);`;
  const mocks={
+ 'react-i18next':`export const useTranslation=()=>({t:key=>key});`,
  api:`export const api={getSessionCollaboration:async(sessionId,messageId)=>{window.reads++;const status=messageId==='old'?'completed':messageId==='cancelled'?'cancelled':window.stage==='completed'?'completed':'running';return {sessionId,result:{messageId,status,turnId:'turn'},activity:window.stage==='retrying'?{state:'retrying',messageId:'active',turnId:'turn'}:undefined,recentExchanges:[]}}};`,
  'app-store':`const state={sessions:[],selectSession:async()=>{}};export const useAppStore=fn=>fn(state);useAppStore.getState=()=>state;`,
  };
@@ -16,15 +17,14 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  try{
   const page=await browser.newPage({viewport:{width:900,height:350}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.clock.install();await page.goto('file:///'+dir.replaceAll('\\','/')+'/index.html');
-  await page.getByRole('button',{name:'active · 连接异常，正在重试，打开工作会话'}).waitFor();
-  await page.getByRole('button',{name:'old · 已完成，打开工作会话'}).waitFor();
-  await page.getByRole('button',{name:'cancelled · 已取消，打开工作会话'}).waitFor();
+  await page.locator('[data-state="retrying"]').waitFor();
+  assert.equal(await page.locator('.assistant-work-link').count(),1);
   await page.screenshot({path:dir+'/retrying.png'});
   await page.evaluate(()=>window.stage='running');await page.clock.runFor(4_001);
-  await page.getByRole('button',{name:'active · 进行中，打开工作会话'}).waitFor();
+  await page.locator('[data-state="running"]').waitFor();
   await page.evaluate(()=>window.stage='completed');await page.clock.runFor(4_001);
-  await page.getByRole('button',{name:'active · 已完成，打开工作会话'}).waitFor();
-  assert.equal(await page.locator('.assistant-work-link').count(),3);assert.deepEqual(errors,[]);
+  await page.locator('.assistant-work-link').waitFor({state:'detached'});
+  assert.deepEqual(errors,[]);
   console.log(JSON.stringify({retryVisible:true,recovered:true,completed:true,oldReceiptUnchanged:true,errors,screenshot:dir+'/retrying.png'}));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

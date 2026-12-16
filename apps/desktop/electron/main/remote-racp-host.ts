@@ -1,4 +1,5 @@
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
+import { remoteAssistant } from "./remote-assistant";
 import { IPC } from "@asterdesk/shared";
 import { createRemoteAttachmentPreviews } from "./remote-attachment-previews";
 import { installMobilePerformanceDiagnostics, measureMobileOperation } from "./mobile-performance-diagnostics";
@@ -55,6 +56,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
     return measured;
   };
   return {
+    ...(bridge.assistantController ? { assistant: remoteAssistant(bridge.assistantController, getHost) } : {}),
     ...createHostOperations({
       getHost,
       runtime: {

@@ -112,6 +112,7 @@ export interface RacpTerminalAccess {
 }
 
 export type RacpHostOperations = {
+  assistant?: import("@asterdesk/shared").RemoteAssistantAccess;
   sidebar?: { get(): Promise<import("@asterdesk/shared").SidebarSnapshot | null> };
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;

@@ -198,6 +198,9 @@ pub struct TranscriptRead {
     pub compactions: Vec<CompactionRecord>,
 }
 
+mod turn_metrics;
+use turn_metrics::RowMetric;
+
 /// Physical layout of one transcript file: the byte offset of every message and
 /// compaction line, plus the file length it was built from.
 ///
@@ -210,6 +213,7 @@ pub struct TranscriptRead {
 pub struct TranscriptLayout {
     /// Byte offset of each message line, in file order.
     pub message_offsets: Vec<u64>,
+    metrics: Arc<Vec<RowMetric>>,
     /// Last valid message for each ID, in physical coordinates. No bodies are
     /// retained. None denotes a legacy offset-only layout, not an empty index.
     /// Sharing avoids copying all IDs when the session layout cache is cloned.
@@ -587,6 +591,7 @@ fn scan_layout_parallel(
     for part in parts {
         let base = result.message_count();
         result.message_offsets.extend(part.message_offsets);
+        Arc::make_mut(&mut result.metrics).extend(Arc::unwrap_or_clone(part.metrics));
         if let Some(ids) = part.message_positions {
             positions.extend(
                 Arc::unwrap_or_clone(ids)
@@ -699,6 +704,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
                     // Match the canonical reader's validity exactly. The decoded
                     // record is dropped immediately; only its ID is retained.
                     if let Ok(record) = serde_json::from_str::<MessageRecord>(&line) {
+                        Arc::make_mut(&mut layout.metrics).push(RowMetric::from_record(&record));
                         possible_request = record.role == "user";
                         if possible_request
                             && record
@@ -1699,6 +1705,7 @@ pub fn remove_message_range(
         return Ok(TranscriptRewrite {
             layout: TranscriptLayout {
                 message_offsets: layout.message_offsets[..start].to_vec(),
+                metrics: Arc::new(layout.metrics.iter().take(start).copied().collect()),
                 message_positions: layout.message_positions.as_ref().map(|positions| {
                     Arc::new(
                         positions
@@ -1856,6 +1863,14 @@ pub fn remove_message_range(
     Ok(TranscriptRewrite {
         layout: TranscriptLayout {
             message_offsets,
+            metrics: Arc::new(
+                layout
+                    .metrics
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, v)| shift(i).map(|_| *v))
+                    .collect(),
+            ),
             message_positions,
             last_revision_user: revision_users.last().copied(),
             revision_users,

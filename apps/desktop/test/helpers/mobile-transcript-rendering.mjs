@@ -128,7 +128,7 @@ export async function assertMobileTranscriptRendering(script) {
     assert.equal((queueHtml.match(/role="listitem"/g) ?? []).length, 7, "overflow rows stay reachable");
     assert.equal((queueHtml.match(/lucide-trash-2/g) ?? []).length, 7);
     assert.equal((queueHtml.match(/lucide-pencil/g) ?? []).length, 7);
-    const element = {};
+    const element = { classList: { toggle() {} } };
     let lastProps;
     const actions = [];
     let transcriptRenders = 0;

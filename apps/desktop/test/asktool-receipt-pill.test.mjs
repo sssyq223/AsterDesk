@@ -48,7 +48,7 @@ test("the receipt pill reuses the dispatch-row geometry instead of the tile defa
   assert.match(title, /text-overflow:\s*ellipsis/);
 });
 
-test("the dispatch row keeps the same geometry the receipt mirrors", () => {
+test("the compact dispatch row keeps its shared shell", () => {
   const pill = ruleBody(workLinkStyle, ".assistant-work-pill");
   const link = ruleBody(workLinkStyle, ".assistant-work-link");
   const title = ruleBody(workLinkStyle, ".assistant-work-title");
@@ -62,8 +62,8 @@ test("the dispatch row keeps the same geometry the receipt mirrors", () => {
   assert.match(pill, /overflow:\s*hidden/);
   assert.match(link, /border:\s*0/);
   assert.match(link, /border-radius:\s*0/);
-  assert.match(link, /gap:\s*9px/);
-  assert.match(link, /padding:\s*9px 14px/);
+  assert.match(link, /gap:\s*6px/);
+  assert.match(link, /padding:\s*5px 11px/);
   assert.match(link, /font-size:\s*14px/);
   assert.match(title, /max-width:\s*340px/);
   assert.match(title, /text-overflow:\s*ellipsis/);

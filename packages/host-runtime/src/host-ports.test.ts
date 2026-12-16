@@ -3,6 +3,25 @@ import { describe, expect, it } from "vitest";
 import { createHostQueueStore, createHostSessionPort, fromHostQueueEntry, toSessionSummary } from "./host-ports.js";
 
 describe("lightweight session metadata", () => {
+  it("opens assistant messages without waiting for context reconstruction and reads usage separately", async () => {
+    const calls: string[] = [];
+    const host = { async call<T>(method: string, params: Record<string, unknown> = {}) {
+      calls.push(method);
+      if (method === "settings.get") return {contextUsageDisplay: "used"} as T;
+      if (method === "session.getContext") return {contextTokens: 42} as T;
+      if (!params.summaryOnly) expect(params).toMatchObject({strictHistory: true, toolContentLimit: 2048});
+      return {session: {id: "a", personalAssistant: true, messages: [{id: "reply"}]}} as T;
+    }};
+    const port = createHostSessionPort(() => host);
+    expect(await port.get("a")).toMatchObject({personalAssistant: true});
+    expect((await port.history("a", {limit: 50, projection: "messages"})).items[0]?.id).toBe("reply");
+    expect(calls).toEqual(["session.get", "session.get"]);
+    expect(await port.history("a", {limit: 1, projection: "usage"})).toEqual({
+      items: [], hasMore: false, contextUsage: {contextTokens: 42, display: "used"},
+    });
+    expect(calls.slice(2)).toEqual(["session.get", "session.getContext", "settings.get"]);
+  });
+
   it("requests metadata for get and a bounded canonical history window", async () => {
     const calls: Array<{ method: string; params: unknown }> = [];
     const port = createHostSessionPort(() => ({

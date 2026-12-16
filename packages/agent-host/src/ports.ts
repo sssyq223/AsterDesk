@@ -114,6 +114,7 @@ export interface QueueStore {
 }
 
 export type SessionSummary = {
+  personalAssistant?: boolean;
   id: string;
   title: string;
   projectId?: string;
@@ -133,7 +134,7 @@ export interface SessionPort {
   get(sessionId: string): Promise<SessionSummary | null>;
   history(
     sessionId: string,
-    options: { limit: number; beforeItemId?: string; beforeCursor?: string },
+    options: { limit: number; projection?: "messages" | "usage"; beforeItemId?: string; beforeCursor?: string },
   ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; nextCursor?: string; historyTurns?: { turnId: string; request?: unknown; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number }[]; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
   readMessageChunk?(sessionId: string, messageId: string, offset: number, limit: number): Promise<{ text: string; nextOffset?: number }>;
 }

@@ -1,16 +1,9 @@
 import type { UiMessage } from "@asterdesk/shared";
-import { assistantTimeBreaks as visibleTimeBreaks, assistantTimeLabel } from "@asterdesk/chat-ui/assistant-time";
 import { assistantWorkLink } from "./assistant-work-links";
+import { assistantTimeBreaks as visibleTimeBreaks } from "@asterdesk/chat-ui/assistant-time";
+export { assistantTimeLabel } from "@asterdesk/chat-ui/assistant-time";
 
-export { assistantTimeLabel };
-
-export function localDayKey(value: number): string {
-  const d = new Date(value);
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
-
-function visibleRows(messages: readonly UiMessage[]): UiMessage[] {
-  const rows: UiMessage[] = [];
+function* visibleRows(messages: readonly UiMessage[], hidden?: ReadonlySet<string>) {
   const receipts = new Set<string>();
   for (const message of messages) {
     const dialogue = (message.role === "user" || message.role === "assistant") &&
@@ -18,15 +11,14 @@ function visibleRows(messages: readonly UiMessage[]): UiMessage[] {
     const link = message.role === "tool" && !message.error ? assistantWorkLink(message) : undefined;
     if (!dialogue && !link) continue;
     if (link) {
-      if (receipts.has(link.messageId)) continue;
+      if (hidden?.has(link.messageId) || receipts.has(link.messageId)) continue;
       receipts.add(link.messageId);
     }
-    rows.push(message);
+    yield message;
   }
-  return rows;
 }
 
 /** Visible dialogue and dispatch cards share gaps; hidden tools/thinking do not. */
-export function assistantTimeBreaks(messages: readonly UiMessage[]): ReadonlyMap<string, string> {
-  return visibleTimeBreaks(visibleRows(messages));
+export function assistantTimeBreaks(messages: readonly UiMessage[], hidden?: ReadonlySet<string>): ReadonlyMap<string, string> {
+  return visibleTimeBreaks(visibleRows(messages, hidden));
 }

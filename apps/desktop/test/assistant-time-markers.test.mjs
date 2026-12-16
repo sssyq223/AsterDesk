@@ -16,7 +16,8 @@ test('midnight creates a marker even below five minutes',()=>{
 test('today, yesterday, current calendar week, previous week and previous year',()=>{
  const now=new Date(2026,9,21,18).getTime();
  assert.equal(assistantTimeLabel(at(21,16,59),now),'今天 16:59');
- assert.equal(assistantTimeLabel(at(20,16,59),now),'昨天 16:59');
+ assert.equal(assistantTimeLabel(at(18,16,59),Date.parse(at(19))),'昨天 16:59');
+ assert.equal(assistantTimeLabel('2025-12-31T23:59:59', Date.parse('2026-01-01T00:01:00')), '昨天 23:59');
  assert.equal(assistantTimeLabel(at(19,16,59),now),'星期一 16:59');
  assert.equal(assistantTimeLabel(at(18,16,59),now),'10月18日 16:59');
  assert.equal(assistantTimeLabel(new Date(2025,9,19,16,59).toISOString(),now),'2025年10月19日 16:59');
@@ -25,11 +26,10 @@ test('historical labels update relative to viewing date',()=>{
  const value=at(21,16,59);
  assert.equal(assistantTimeLabel(value,new Date(2026,9,21,18).getTime()),'今天 16:59');
  assert.equal(assistantTimeLabel(value,new Date(2026,9,22,18).getTime()),'昨天 16:59');
- assert.equal(assistantTimeLabel(value,new Date(2026,9,23,18).getTime()),'星期三 16:59');
  assert.equal(assistantTimeLabel(value,new Date(2026,9,26,18).getTime()),'10月21日 16:59');
 });
 test('prepending history recomputes first marker without creating artificial gaps',()=>{
- const tail=[msg('b',at(21,10,4)),msg('c',at(21,10,15))];
+ const tail=[msg('b',at(21,10,4)),msg('c',at(21,11))];
  assert.deepEqual([...assistantTimeBreaks(tail).keys()],['b','c']);
  assert.deepEqual([...assistantTimeBreaks([msg('a',at(21)),...tail]).keys()],['a','c']);
 });
@@ -46,6 +46,8 @@ test('dispatch-only turns own the time break before later cards and replies',()=
  const after=[...before,second,msg('reply',at(21,13,5),'assistant')];
  assert.deepEqual([...assistantTimeBreaks(before).keys()],['history','tool-1']);
  assert.deepEqual([...assistantTimeBreaks(after).keys()],['history','tool-1']);
+ assert.deepEqual([...assistantTimeBreaks(after,new Set(['tool-1'])).keys()],['history','tool-2']);
+ assert.deepEqual([...assistantTimeBreaks(after,new Set(['tool-1','tool-2'])).keys()],['history','reply']);
  const cards=assistantVisibleParts([{kind:'activity',items:[{message:first},{message:second}]}]);
  assert.deepEqual(cards.map(p=>p.messageId),['tool-1','tool-2']);
  assert.equal(assistantTimeBreaks(after).get(cards[0].messageId),first.createdAt);

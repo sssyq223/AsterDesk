@@ -58,18 +58,13 @@ async function harness(locale = "zh-CN") {
   };
 }
 
-test("completed delivery renders feedback, not acceptance, with a neutral message icon in every locale", async () => {
+test("returned and cancelled deliveries leave chat even when that worker starts another task", async () => {
   for (const locale of Object.keys(catalogs)) {
     const h = await harness(locale);
-    const labels = catalogs[locale].sessionCollaboration;
-    for (const text of [undefined,"Blocked; waiting for user answers","Accepted after review"]) {
-      const html = h.render(summary("completed",{text}));
-      assert.ok(html.includes(labels.statusReturned), locale);
-      assert.ok(!html.includes(labels.statusCompleted), locale);
-      assert.match(html,/lucide-message-square/);
-      assert.doesNotMatch(html,/lucide-(?:circle-check|check-circle)|assistant-work-spinner/);
+    for (const status of ["completed", "cancelled"]) {
+      const html = h.render(summary(status), false, [{id:"worker"}], {}, {worker:true});
+      assert.doesNotMatch(html, /assistant-work-pill|<button/, locale);
     }
-    if (locale === "zh-CN") assert.equal(labels.statusReturned,"已反馈");
   }
 });
 
@@ -85,7 +80,6 @@ test("paused, retrying, permission wait, loading, failures and unavailable recei
     [summary("queued"),"排队中","loader-circle",true],
     [summary("running"),"进行中","loader-circle",true],
     [summary("failed"),"失败","circle-alert",false],
-    [summary("cancelled"),"已取消","circle-alert",false],
     [summary("interrupted"),"已中断","circle-alert",false],
     [{sessionId:"worker",status:"idle",recentExchanges:[]},"状态待确认","circle-question-mark",false],
   ]) {
@@ -135,7 +129,7 @@ test("only interrupted exact task cards expose explicit manual hand-back with or
   }
 });
 
-test("work pills expose inline stop while active, live permission wait highlight, and follow-up once settled", async () => {
+test("work pills expose inline stop while active, live permission wait highlight, and follow-up while visible", async () => {
   const h = await harness();
   const liveSession = [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "gpt-5.6-sol" }];
 
@@ -150,8 +144,8 @@ test("work pills expose inline stop while active, live permission wait highlight
   assert.match(livePermission, />停止</);
 
   const returned = h.render(summary("completed"), false, liveSession);
-  assert.match(returned, /data-state="returned"/);
-  assert.match(returned, /data-assistant-work-followup="1"/);
+  assert.doesNotMatch(returned, /assistant-work-pill/);
+  assert.match(running, /data-assistant-work-followup="1"/);
   assert.doesNotMatch(returned, />补充</);
   assert.doesNotMatch(returned, />停止</);
 

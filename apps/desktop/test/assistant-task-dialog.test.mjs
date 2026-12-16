@@ -102,18 +102,10 @@ test('a single session-scoped card prioritizes decisions and counts only other o
  assert.equal(h.calls.length,0);
 });
 
-test('SessionTask delegations surface AssistantWorkOverview in the floating launcher and open AssistantPanel on request',()=>{
+test('delegation history alone leaves the chat launcher hidden',()=>{
  const h=harness();
  h.store.messages=[{id:'m1',isDelegation:true}];
- let tree=h.render();
- assert.ok(find(tree,'portal'));
- const overview=find(tree,'AssistantWorkOverview');
- assert.ok(overview);
- assert.equal(overview.props.sessionId,'assistant');
- overview.props.onOpenPanel();
- tree=h.render();
- assert.ok(find(tree,'AssistantPanel'));
- assert.equal(find(tree,'portal'),undefined);
+ assert.equal(h.render(),null);
 });
 
 test('scheduled reminders surface the dedicated AssistantReminderPopover instead of opening the tasks panel',()=>{

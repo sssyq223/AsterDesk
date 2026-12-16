@@ -115,6 +115,8 @@ pub struct SessionSummary {
     pub permission_mode: String,
     #[serde(default)]
     pub fast_mode: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub personal_assistant: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_ask_parent: Option<Value>,
     pub updated_at: String,
@@ -276,9 +278,8 @@ pub struct SessionDetail {
 /// One logical turn represented inside a strict history page.
 ///
 /// `partial_before`/`partial_after` report whether the returned page covers the
-/// whole turn or only a slice of it. `steps`/`duration_ms` are page-local
-/// aggregates and are only present for a turn that the page contains in full,
-/// so a reader never rescans a long turn just to publish a counter.
+/// whole turn or only a slice of it. Optional metrics cover the whole turn,
+/// independently of the returned message window.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryTurn {
@@ -1536,7 +1537,8 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.side_ask_parent_json,
-            s.updated_at, s.created_at, s.fast_mode
+            s.updated_at, s.created_at, s.fast_mode,
+            EXISTS(SELECT 1 FROM assistant_session_identities a WHERE a.session_id=s.id) AS personal_assistant
      FROM available_sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
@@ -1557,6 +1559,7 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         updated_at: ms_to_ts(row.get(10)?),
         created_at: ms_to_ts(row.get(11)?),
         fast_mode: row.get("fast_mode")?,
+        personal_assistant: row.get("personal_assistant")?,
     })
 }
 
@@ -1776,6 +1779,7 @@ pub fn create_session_with_options(
             fast_mode
         ])?;
     Ok(SessionSummary {
+        personal_assistant: false,
         id,
         title,
         message_count: 0,
@@ -2603,22 +2607,6 @@ fn strict_history_read(
         }
     }
 
-    // Page-local turn statistics, from rows already decoded for this page only.
-    let mut stats: HashMap<String, (i64, i64)> = HashMap::new();
-    for (_, message) in &messages {
-        let Some(turn_id) = message.turn_id.as_deref() else {
-            continue;
-        };
-        let entry = stats.entry(turn_id.to_string()).or_default();
-        if message.role == "tool" {
-            entry.0 += 1;
-        }
-        entry.1 = entry.1.saturating_add(
-            message.response_duration_ms.unwrap_or(0).max(0)
-                + message.tool_duration_ms.unwrap_or(0).max(0),
-        );
-    }
-
     // Anchors share what the rows left over, so the whole response stays inside
     // one budget. At least one anchor fits whenever a turn is covered at all.
     let anchor_total = working.saturating_sub(used);
@@ -2632,8 +2620,7 @@ fn strict_history_read(
     {
         let partial_before = request_position < oldest;
         let partial_after = turn_end > before;
-        let complete = !partial_before && !partial_after;
-        let (steps, duration_ms) = stats.get(&turn_id).copied().unwrap_or((0, 0));
+        let totals = layout.turn_metrics(request_position, turn_end);
         let request = if anchor_used + STRICT_MIN_ANCHOR_BYTES <= anchor_total {
             let target = per_anchor.min(anchor_total - anchor_used);
             let record = match anchor_reader.as_mut() {
@@ -2658,8 +2645,8 @@ fn strict_history_read(
             request,
             partial_before,
             partial_after,
-            steps: complete.then_some(steps),
-            duration_ms: complete.then_some(duration_ms),
+            steps: totals.map(|t| t.0),
+            duration_ms: totals.and_then(|t| t.1),
         });
     }
 
@@ -3085,6 +3072,7 @@ pub fn fork_session_through_with_side_ask_options(
     }
 
     let summary = SessionSummary {
+        personal_assistant: false,
         id,
         title,
         message_count: records.len() as i64,
@@ -5766,6 +5754,7 @@ mod tests {
     fn import_session_is_idempotent_and_preserves_timestamps() {
         let db = test_db();
         let summary = SessionSummary {
+            personal_assistant: false,
             id: "import-claude-code-abc".into(),
             title: "Imported".into(),
             message_count: 1,
@@ -5818,6 +5807,7 @@ mod tests {
     fn import_materializes_unique_projects_but_keeps_pathless_sessions_temporary() {
         let db = test_db();
         let base = SessionSummary {
+            personal_assistant: false,
             id: "import-codex-one".into(),
             title: "Imported".into(),
             message_count: 0,
@@ -6788,6 +6778,7 @@ mod tests {
     fn import_and_replace_preserve_thinking() {
         let db = test_db();
         let summary = SessionSummary {
+            personal_assistant: false,
             id: "thinking-import".into(),
             title: "Thinking".into(),
             message_count: 0,
@@ -10422,6 +10413,24 @@ mod tests {
     }
 
     #[test]
+    fn assistant_identity_follows_registration_in_list_and_summary() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let identity = || {
+            serde_json::to_value(get_session_summary(&db, &session.id).unwrap().unwrap()).unwrap()
+                ["personalAssistant"]
+                .clone()
+        };
+        assert!(identity().is_null());
+        crate::assistant_identity::register(&db, &session.id).unwrap();
+        assert_eq!(identity(), true);
+        assert_eq!(
+            serde_json::to_value(list_sessions(&db).unwrap()).unwrap()[0]["personalAssistant"],
+            true
+        );
+    }
+
+    #[test]
     fn strict_history_long_turn_page_is_bounded_and_reports_the_request_anchor() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
@@ -10465,10 +10474,15 @@ mod tests {
         assert!(!turn.partial_after);
         assert_eq!(turn.request.as_ref().unwrap().id, "request");
         assert_eq!(turn.request.as_ref().unwrap().content, "open the long turn");
-        // Partial-page counts cannot describe the whole turn. Full statistics
-        // remain optional rather than scanning all preceding tool rows.
-        assert!(turn.steps.is_none());
-        assert!(turn.duration_ms.is_none());
+        assert_eq!(turn.steps, Some(40));
+        assert_eq!(turn.duration_ms, Some(2));
+        let mut older = strict_options(5, None);
+        older.message_before = page.message_start;
+        let previous = get_session_with_options(&db, &session.id, older)
+            .unwrap()
+            .unwrap();
+        assert_eq!(previous.history_turns[0].steps, Some(40));
+        assert!(previous.history_turns[0].partial_after);
     }
 
     #[test]
@@ -10659,6 +10673,36 @@ mod tests {
         }
     }
     #[test]
+    fn strict_history_counts_progress_search_and_errors_across_incremental_reads() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let request = user_msg("u", "check", "2025-05-01T00:00:00Z");
+        let mut progress = user_msg("a", "reading", "2025-05-01T00:00:01Z");
+        progress.role = "assistant".into();
+        progress.hosted_search = Some(json!({"rounds":[{"id":"r1"},{"id":"r2"}]}));
+        replace_messages(&db, &session.id, &[request, progress]).unwrap();
+        let read = || {
+            get_session_with_options(&db, &session.id, strict_options(1, None))
+                .unwrap()
+                .unwrap()
+                .history_turns
+                .remove(0)
+        };
+        assert_eq!(read().steps, Some(2));
+        let mut nested = user_msg("nested", "child", "2025-05-01T00:00:02Z");
+        nested.role = "tool".into();
+        nested.parent_tool_call_id = Some("parent".into());
+        append_message(&db, &session.id, &nested, None).unwrap();
+        let mut error = user_msg("error", "", "2025-05-01T00:00:03Z");
+        error.role = "assistant".into();
+        error.status = Some("error".into());
+        append_message(&db, &session.id, &error, None).unwrap();
+        let turn = read();
+        assert_eq!(turn.steps, Some(3));
+        assert_eq!(turn.duration_ms, Some(3000));
+    }
+
+    #[test]
     fn strict_history_turn_ownership_ignores_system_steering_and_nested_rows() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
@@ -10712,7 +10756,8 @@ mod tests {
         );
         assert!(page.history_turns[0].partial_before);
         assert!(!page.history_turns[0].partial_after);
-        assert!(page.history_turns[0].steps.is_none());
+        assert_eq!(page.history_turns[0].steps, Some(0));
+        assert_eq!(page.history_turns[0].duration_ms, Some(3007));
         assert_eq!(page.history_turns[1].turn_id, "request-2");
         assert_eq!(
             page.history_turns[1].request.as_ref().unwrap().id,

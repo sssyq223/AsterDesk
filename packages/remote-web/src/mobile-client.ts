@@ -134,18 +134,16 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 /* ==========================================================================
-   手机端三屏（列表 / 会话 / 设置）
-   列表与设置都是覆盖层：会话区仍留在文档流，所以 scrollRoot()、
-   syncComposerInset()、positionSubmittedReading() 依赖 document 滚动的逻辑
-   完全不受影响。视图状态写在 #app[data-view] 与 body[data-view]。
+   List, assistant and settings overlay the conversation. Its scroll position
+   is independent of the keyboard and the composer.
    ========================================================================== */
-:root{--mobile-tab-offset:calc(10px + env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
+:root{--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
 
 /* ---------- 列表：全屏覆盖层 ---------- */
 .session-drawer{position:fixed;z-index:30;inset:0;width:100%;max-width:none;display:flex;flex-direction:column;
   padding:calc(8px + env(safe-area-inset-top)) 0 var(--mobile-tab-safe);border:0;background:var(--page);box-shadow:none;overflow:hidden;
   transform:translateX(-102%);visibility:hidden;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility .3s}
-#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{transform:none;visibility:visible}
+#app:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) .session-drawer{transform:none;visibility:visible}
 .drawer-view,#mobileSettings{flex:1;min-height:0;height:auto;display:flex;flex-direction:column;
   width:min(100%,596px);margin-inline:auto}
 .drawer-head,.drawer-actions,.drawer-footer,#drawerScrim{display:none!important}
@@ -153,6 +151,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   -webkit-overflow-scrolling:touch;background:var(--page);scrollbar-width:none}
 #sessions::-webkit-scrollbar,#mobileSettings::-webkit-scrollbar,#messages::-webkit-scrollbar{display:none;width:0;height:0}
 /* 共享 sidebar.css 给 #sessionDrawer 铺了 #f0f4f8，手机端要纯色白底。 */
+#app #sessionDrawer{background:var(--page)}
 #sessionDrawer,.drawer-view,#mobileSettings{background:var(--page);scrollbar-width:none}
 #newSessionForm{margin:6px 16px 10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 
@@ -305,18 +304,21 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connecting) 16%,transparent);animation:pulse 1s infinite}
 #chatMore{grid-column:4;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
   border:0;border-radius:999px;background:transparent;color:var(--text)}
+#assistantTasks{position:absolute;right:54px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:36px;height:36px;min-height:0;padding:0;background:none;color:var(--text);border:0}
+.conversation-head:has(#assistantTasks:not([hidden])) .conversation-heading{max-width:calc(100% - 190px)}
 #chatMore:active{background:var(--surface-raised)}
 #chatMore svg{width:20px;height:20px;fill:currentColor;stroke:none}
 #openSessions{border:0;background:transparent;color:var(--text);width:36px;height:36px;border-radius:999px}
 #openSessions:active{background:var(--surface-raised)}
 #openSessions svg{width:20px;height:20px}
 
-/* ---------- 输入条：单行胶囊（＋ / 输入 / 圆形发送） ---------- */
-.composer{padding:6px var(--mobile-gutter,12px) calc(8px + env(safe-area-inset-bottom));border-top:0;
-  background:linear-gradient(to top,var(--page) 74%,transparent)}
+/* Regular chats use a compact composer. Assistant chats put actions below the draft. */
+.composer{bottom:var(--composer-occlusion,0px);
+  padding:4px var(--mobile-gutter,12px) max(5px,calc(8px + env(safe-area-inset-bottom) - var(--composer-occlusion,0px) - var(--conversation-pan,0px)));border-top:0;
+  background:var(--page)}
 .composer-shell{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid var(--line);
-  border-radius:999px;background:var(--surface);box-shadow:0 6px 20px #11111114;overflow:visible}
-.composer-shell:focus-within{box-shadow:0 6px 20px #11111114}
+  border-radius:999px;background:var(--surface);box-shadow:none;overflow:visible}
+.composer-shell:focus-within{box-shadow:none;border-color:var(--line-strong)}
 #attachmentList{position:absolute;bottom:100%;left:0;right:0;padding:0 0 6px;margin:0}
 .composer-row{order:2;flex:1 1 auto;min-width:0;min-height:0;padding:0}
 .composer-toolbar{display:contents}
@@ -328,15 +330,34 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
-/* Keep one prose line between the transcript and the first composer/queue row.
-   The measured composer height already includes its padding and safe area. */
-.with-composer{padding-bottom:calc(var(--composer-height,72px) + var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px)}
+/* Only the conversation scrolls. Native focus panning owns the page, and
+   messages are clipped above the composer even during manual scrolling. */
+body[data-view="chat"] main{padding:0}
+.with-composer{padding-bottom:0}
+.conversation{position:fixed;inset:calc(8px + var(--conversation-pan,0px) + env(safe-area-inset-top)) 0 0;
+  min-height:0;width:min(100%,620px);margin-inline:auto;overflow-y:auto;overscroll-behavior-y:contain;
+  padding:0 var(--mobile-gutter,12px) max(16px,calc(var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px))}
+.with-composer .conversation{bottom:calc(var(--composer-height,72px) + var(--composer-occlusion,0px))}
 .conversation .timeline{padding-bottom:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
 #enhance,#closeMobileSettings{display:none}
-/* 审批 / 模型 / 上下文搬进 ··· 弹层后，这里只剩 ＋ 与发送 */
 .composer-toolbar{min-width:0}
+.composer.model-input .composer-shell{display:grid;grid-template-columns:minmax(0,1fr) auto;
+  gap:6px;padding:8px;border-radius:24px}
+.model-input .composer-row{order:0;grid-column:1/-1;padding-inline:6px}
+.model-input .toolbar-left{gap:7px}
+.model-input .composer-shell:focus-within{border-color:var(--line)}
+.model-input #attach,.model-input #assistantModel{height:32px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
+.model-input #attach{width:32px}
+.model-input #attach svg{width:20px;height:20px}
+#assistantModel{display:none}
+.model-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;
+  padding:0 10px;font-size:13px;font-weight:600}
+#assistantModel span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#assistantModel small{font-size:12px;font-weight:400;color:var(--muted)}
+#assistantModel::after{content:'';width:5px;height:5px;flex:none;border:solid var(--muted);
+  border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
 /* 菜单和面板一律向上开：弹层贴在屏幕底部，向下开会出屏。 */
 #chatSheet #contextPanel{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:6;
   width:min(280px,72vw);margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
@@ -418,34 +439,22 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 
 /* Match the scroll boundary to the measured navigation height and bottom
    offset, including font scaling and the device safe area. */
-#tabbar{position:fixed;z-index:38;left:50%;bottom:var(--mobile-tab-offset);
-  width:min(calc(100% - 24px),596px);display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;border-radius:999px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E"),
-    linear-gradient(180deg,color-mix(in srgb,#fff 58%,transparent),color-mix(in srgb,#eef1f6 44%,transparent));
-  -webkit-backdrop-filter:blur(40px) saturate(200%) brightness(1.04);backdrop-filter:blur(40px) saturate(200%) brightness(1.04);
-  border:none;
-  box-shadow:0 .5px 0 color-mix(in srgb,#fff 88%,transparent) inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 8px 28px #0000001f,0 2px 6px #0000000f;
+#tabbar{position:fixed;z-index:38;left:50%;bottom:var(--mobile-tab-offset);width:min(calc(100% - 36px),500px);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;border-radius:999px;
+  background:color-mix(in srgb,var(--page) 91%,transparent);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  box-shadow:0 3px 22px #00000010,0 0 0 .5px #0000000a;--tab-blue:#007df0;
   transform:translateX(-50%) translateY(190%);opacity:0;pointer-events:none;
   transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s ease}
-body[data-view="list"] #tabbar,body[data-view="settings"] #tabbar{transform:translateX(-50%);opacity:1;pointer-events:auto}
-:root[data-theme="dark"] #tabbar{
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.05'/%3E%3C/svg%3E"),
-    linear-gradient(180deg,color-mix(in srgb,#2c2c31 52%,transparent),color-mix(in srgb,#171719 66%,transparent));
-  -webkit-backdrop-filter:blur(40px) saturate(170%) brightness(.92);backdrop-filter:blur(40px) saturate(170%) brightness(.92);
-  box-shadow:0 0 0 .5px color-mix(in srgb,#fff 16%,transparent),0 10px 32px #0000005c,0 2px 8px #00000033}
-/* 选中态是一块更亮的玻璃片：底膜冷一点，白片才显出来。 */
-.tab-indicator{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 14px)/2);border-radius:999px;
-  background:linear-gradient(180deg,color-mix(in srgb,#fff 96%,transparent),color-mix(in srgb,#fff 86%,transparent));
-  box-shadow:0 .5px 0 #fff inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 2px 6px #0000001a;z-index:0;
-  transition:transform .34s cubic-bezier(.32,.72,0,1)}
-:root[data-theme="dark"] .tab-indicator{background:linear-gradient(180deg,color-mix(in srgb,#fff 17%,transparent),color-mix(in srgb,#fff 11%,transparent));box-shadow:0 .5px 0 color-mix(in srgb,#fff 20%,transparent) inset,0 0 0 .5px color-mix(in srgb,#fff 8%,transparent),0 2px 6px #0000004d}
-body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))}
-.tab{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:0;
-  padding:6px 0 5px;border:0;border-radius:999px;background:transparent;color:var(--muted);
-  font-size:10.5px;font-weight:600;-webkit-tap-highlight-color:transparent}
-/* 这两个图标自带内外轮廓，填色即空心，不能再描边。 */
-.tab svg{width:20px;height:20px;fill:currentColor;stroke:none;overflow:visible}
-.tab[aria-selected="true"]{color:var(--text);font-weight:680}
+body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) #tabbar{transform:translateX(-50%);opacity:1;pointer-events:auto}
+:root[data-theme="dark"] #tabbar{background:color-mix(in srgb,var(--surface-raised) 91%,transparent);--tab-blue:#53adff;box-shadow:0 3px 20px #0003,0 0 0 .5px #ffffff14}
+.tab-indicator{position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/3);border-radius:999px;
+  background:color-mix(in srgb,var(--text) 8%,transparent);transition:transform .3s cubic-bezier(.32,.72,0,1)}
+body[data-view="assistant"] .tab-indicator{transform:translateX(100%)}
+body[data-view="settings"] .tab-indicator{transform:translateX(200%)}
+#tabbar .tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;
+  padding:5px 0;border:0;border-radius:999px;background:transparent;color:var(--text);font-size:11px;line-height:1.2;font-weight:600}
+.tab svg{width:23px;height:23px;fill:currentColor;stroke:none;overflow:visible}
+#tabbar .tab[aria-selected="true"]{color:var(--tab-blue)}
 .tab:active{transform:scale(.94)}
 .tab.pressed{animation:tab-tap .42s cubic-bezier(.3,1.4,.42,1)}
 @keyframes tab-tap{0%{transform:scale(.9)}42%{transform:scale(1.05)}70%{transform:scale(.99)}100%{transform:scale(1)}}
@@ -469,8 +478,8 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
 /* iOS home chrome: keep hardware safe areas without adding a second gutter.
    Conversation headers, composer and sheets retain their existing spacing. */
 @supports (-webkit-touch-callout:none){
-  body:is([data-view="list"],[data-view="settings"]){--mobile-tab-offset:max(6px,env(safe-area-inset-bottom));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
-  #app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
+  body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]){--mobile-tab-offset:max(6px,calc(env(safe-area-inset-bottom) - 12px));--mobile-tab-safe:calc(var(--mobile-tab-height,60px) + var(--mobile-tab-offset))}
+  #app:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) .session-drawer{padding-top:max(4px,env(safe-area-inset-top))}
   #app[data-view="list"] .list-head{padding-top:8px}
 }
 /* iOS zooms focused fields below 16px; keep manual page zoom available. */
@@ -497,6 +506,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
         <div id="sessions"></div>
         <div class="drawer-footer"><button id="openMobileSettings" class="drawer-settings-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.6v.2h-4V21a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 00.3-1.9A1.7 1.7 0 003 14H2.8v-4H3a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 009 4.6 1.7 1.7 0 0010 3v-.2h4V3a1.7 1.7 0 001 1.6 1.7 1.7 0 001.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 00-.3 1.9 1.7 1.7 0 001.6 1h.2v4H21a1.7 1.7 0 00-1.6 1z"/></svg><span>设置</span></button><button id="themeToggle" class="drawer-theme-button" type="button" aria-label="切换到夜间模式" title="切换到夜间模式"><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>
       </div>
+      <section id="mobileAssistant" hidden aria-label="个人助手"></section>
       <section id="mobileSettings" class="mobile-settings" hidden>
         <div class="settings-head"><button id="closeMobileSettings" class="icon-button" type="button" aria-label="返回会话列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>设置</h2><span></span></div>
         <p class="settings-intro">这些选项保存在当前设备，仅影响当前浏览器。</p>
@@ -510,7 +520,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
     <button id="drawerScrim" class="drawer-scrim" aria-label="关闭会话列表"></button>
     <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></section>
   </section>
-  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
+  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><button type="button" id="assistantModel" aria-haspopup="dialog" aria-controls="chatSheet"><span>模型</span><small></small></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
   <div id="selectionToolbar" class="selection-toolbar" role="toolbar" aria-label="选中文字操作" hidden><button id="copySelection" type="button">复制</button><button id="sideAskSelection" type="button">Side Ask</button></div>
   <div id="sideAskOverlay" class="sideask-overlay" hidden><button id="sideAskBackdrop" class="sideask-backdrop" type="button" aria-label="关闭 Side Ask"></button><section class="sideask-sheet" role="dialog" aria-modal="true" aria-labelledby="sideAskTitle"><div class="sideask-head"><div><h2 id="sideAskTitle">Side Ask</h2><p id="sideAskSubtitle">在原会话旁单独询问</p></div><button id="closeSideAsk" class="icon-button" type="button" aria-label="关闭 Side Ask">×</button></div><div id="sideAskHistory" class="sideask-history" hidden></div><div id="sideAskCompose" class="sideask-compose"><blockquote id="sideAskSelectionPreview" class="sideask-selection-preview"></blockquote><label for="sideAskQuestion">你想追问什么？</label><textarea id="sideAskQuestion" rows="3" maxlength="2000" placeholder="针对这条回复提问"></textarea><div class="sideask-actions"><button id="cancelSideAsk" class="secondary" type="button">取消</button><button id="submitSideAsk" type="button">发送</button></div></div></section></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -609,7 +619,39 @@ function loadDraft(sessionId){try{return localStorage.getItem(draftKey(sessionId
 function saveDraft(sessionId,value){if(!sessionId)return;if(loadDraft(sessionId)!==(value||''))draftVersions.set(sessionId,(draftVersions.get(sessionId)||0)+1);try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
 function saveCurrentDraft(){saveDraft(currentSession||NEW_CONVERSATION_DRAFT,$('#prompt').value)}
 function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='0px';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
-function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;const root=scrollRoot(),top=root.scrollTop,height=Math.ceil(composer.getBoundingClientRect().height),previous=document.documentElement.style.getPropertyValue('--composer-height');if(previous===height+'px'){scrollIfPinned(followTranscriptBottom);return;}const pinned=followTranscriptBottom&&!manualTranscriptScroll;document.documentElement.style.setProperty('--composer-height',height+'px');if(pinned)scrollIfPinned(true);else window.scrollTo(0,top)})}
+function syncComposerInset(){
+ if(composerInsetPending)return;
+ composerInsetPending=true;
+ requestAnimationFrame(()=>{
+  composerInsetPending=false;
+  const composer=$('#composer');
+  if(document.hidden||!composer||composer.hidden)return;
+  const layout=document.documentElement,style=layout.style,viewport=window.visualViewport;
+  // Move both edges together on focus pan so the scrollport keeps its height.
+  const inset=viewport&&viewport.scale===1&&viewport.height>0
+    ?Math.max(0,Math.round(layout.clientHeight-viewport.height)):0;
+  const pan=inset?Math.min(inset,Math.max(0,Math.round(viewport.offsetTop))):0;
+  const covered=inset-pan;
+  if(style.getPropertyValue('--conversation-pan')!==pan+'px')
+    style.setProperty('--conversation-pan',pan+'px');
+  if(style.getPropertyValue('--composer-occlusion')!==covered+'px')
+    style.setProperty('--composer-occlusion',covered+'px');
+  const height=Math.ceil(composer.getBoundingClientRect().height);
+  if(style.getPropertyValue('--composer-height')!==height+'px')
+    style.setProperty('--composer-height',height+'px');
+  scrollIfPinned(followTranscriptBottom);
+ });
+}
+let composerInsetPending=false;
+// Restoring a page or its focused field can change keyboard geometry without
+// a viewport event. Recheck after the keyboard transition, even when offline.
+let composerSettleTimer;
+function restoreComposerInset(){
+ clearTimeout(composerSettleTimer);
+ if(document.hidden||$('#composer').hidden)return;
+ syncComposerInset();
+ composerSettleTimer=setTimeout(syncComposerInset,350);
+}
 function statusLabel(value){return value==='running'?'运行中':value==='waiting_approval'?'等待审批':value==='waiting_input'?'等待输入':value==='queued'?'排队中':value==='error'?'出错':value==='idle'?'就绪':value||'就绪'}
 function safeJson(value){if(value===undefined||value===null)return '';if(typeof value==='string')return value;try{return JSON.stringify(value,null,2)}catch{return String(value)}}
 function messageText(value){if(typeof value==='string')return value;if(Array.isArray(value))return value.map(messageText).filter(Boolean).join('\\n');if(!value||typeof value!=='object')return '';if(typeof value.text==='string')return value.text;if(typeof value.content==='string')return value.content;if(value.content!==undefined)return messageText(value.content);if(value.message!==undefined)return messageText(value.message);return ''}
@@ -666,7 +708,7 @@ function positionSubmittedReading(settle=true){
  if(composer&&!composer.hidden&&last&&last.getBoundingClientRect().bottom+root.scrollTop-target>composer.getBoundingClientRect().top-16){resetSubmittedReading();scrollToLatest();return true}
  submittedReserve=Math.max(0,target+root.clientHeight-naturalHeight);chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';
  if(settle)requestAnimationFrame(()=>{if(submittedReading===reading&&!manualTranscriptScroll)positionSubmittedReading(false)});
- window.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';window.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
+ root.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';root.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
 }
 let lastTranscriptScrollTop=0;
 function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
@@ -674,10 +716,10 @@ function maybeLoadOlderHistory(top,up){
  if(!currentSession||!hasMoreHistory||loadingHistory||!up||!manualTranscriptScroll||top>200||historyPaging.error||Date.now()>(historyPaging.inputUntil||0)||Date.now()<historyPaging.nextAutoAt||!$('#chat')?.classList.contains('timeline'))return;
  return loadOlderHistory();
 }
-window.addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
+scrollRoot().addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
 window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
 window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
-function scrollRoot(){return document.scrollingElement||document.documentElement}
+function scrollRoot(){return $('.conversation')}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
 function scrollToLatest(){
  if(pendingTailFollow)return;
@@ -689,7 +731,7 @@ function scrollToLatest(){
   if(manualTranscriptScroll)return;
   const chat=$('#chat'),last=chat?.lastElementChild;if(!last)return;
   const composer=$('#composer'),visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;
-  const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)window.scrollBy(0,bottom-visibleBottom+16);
+  const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)scrollRoot().scrollBy(0,bottom-visibleBottom+16);
  }));
 }
 function scrollIfPinned(wasPinned){
@@ -709,15 +751,61 @@ function messageModelLabel(modelId,providerId){if(!modelId)return '';const selec
 function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
 function groupTranscriptTurns(values){return AsterDeskSidebar.groupHistoryTurns(values,[...historyTurns.values()])}
 function turnProcessMetrics(group,active=false){const responses=group.responses||[],parts=[];let activity=[];const flush=()=>{if(activity.length){parts.push({kind:'activity',items:activity});activity=[]}};for(const message of responses){if(message.parentToolCallId||message.role==='user')continue;if(message.role==='tool'){activity.push({kind:'tool'});continue}if(message.role!=='assistant')continue;const projected={content:message.text||'',thinking:message.thinking,status:message.status,error:message.error};if(projected.thinking?.trim())activity.push({kind:'thinking',message:projected});if(!message.error)for(const round of hostedSearchRounds(message.hostedSearch))activity.push({kind:'hostedSearch'});if(projected.content.trim()||!projected.thinking?.trim()&&(message.error||message.status==='streaming'||message.status==='aborted'||message.status==='error'||message.hostedSearch)){flush();parts.push({kind:'message',message:projected})}}flush();const last=parts.at(-1),answer=last?.kind==='message'&&(last.message.content.trim()||last.message.error||last.message.status==='aborted'||last.message.status==='error')?last:null,process=answer?parts.slice(0,-1):parts;const responseStarted=Boolean(answer?.message.content.trim());const steps=countTurnProcessSteps(process,active,responseStarted,false);const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
-let transcriptScrollSignature='';
-function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
+let transcriptScrollSignature=null;
+function transcriptContentSignature(values){
+ // Keep references to immutable payloads, including the previous text of a streaming row.
+ const previous=transcriptScrollSignature;
+ const rows=values.map(m=>[m.id,m.role,m.text,m.thinking,m.status,m.toolArgs,m.toolResult,m.toolStatus,m.attachments]);
+ if(previous?.session===currentSession&&previous.rows.length===rows.length&&rows.every((row,i)=>row.every((value,j)=>value===previous.rows[i][j])))return previous;
+ return {session:currentSession,rows};
+}
+function mobileGroupMetrics(group,active){
+ const metrics=turnProcessMetrics(group,active);
+ // Persisted rows contribute to the host total already. Only add the change
+ // introduced by live overlays, including a previous answer becoming a step.
+ if(group.history?.steps!=null&&group.responses.some(m=>!m.historyTurnId)){
+  const persisted=group.responses.filter(m=>m.historyTurnId);
+  const base=turnProcessMetrics({...group,responses:persisted});
+  metrics.steps=Math.max(metrics.steps,group.history.steps+metrics.steps-base.steps);
+ }
+ return metrics;
+}
+function assistantChatAccess(){
+ const selection=sessionSelection,socket=ws,sessionId=currentSession;
+ const current=()=>connectionReady&&socket===ws&&sessionId===currentSession&&selection===sessionSelection&&currentView==='chat';
+ async function request(method,input){
+  if(!current())throw Error('会话已切换');
+  const result=await rpc(socket,method,input);
+  if(!current())throw Error('会话已切换');
+  return result;
+ }
+ const session=id=>sessions.find(item=>item.id===id);
+ return {selection,session,
+  read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
+  command:input=>request('assistant/command',input),
+  open:async id=>{
+   try{
+    const target=session(id)||(await request('session/get',{sessionId:id})).session;
+    if(current()&&target?.id===id)await selectSession(target,null);
+   }catch{if(current())showToast('工作会话已删除或当前无权访问')}
+  }
+ };
+}
 function renderTranscript(previewMessage=null){
  const renderStarted=Date.now();
  if(!currentSession&&!previewMessage)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='thread-content timeline';
  const messages=previewMessage?[previewMessage]:[...transcript.values()];
- const values=positionCompactionMessages(messages.filter(visibleMessage)),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
- const grouped=groupTranscriptTurns(positionCompactionMessages(messages.filter(storableMessage))),groups=grouped.map((group,index)=>({...group,responses:group.responses.filter(visibleMessage),metrics:turnProcessMetrics(group,turnState.active&&index===grouped.length-1)}));
- AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
+ const personalAssistant=currentSessionMeta?.personalAssistant===true;
+ const stored=positionCompactionMessages(messages.filter(storableMessage));
+ const values=stored.filter(visibleMessage),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
+ const grouped=groupTranscriptTurns(stored);
+ const groups=grouped.map((group,index)=>({
+  ...group,
+  responses:personalAssistant?group.responses:group.responses.filter(visibleMessage),
+  metrics:personalAssistant?{steps:0,durationMs:0}:mobileGroupMetrics(group,turnState.active&&index===grouped.length-1)
+ }));
+ const assistantAccess=personalAssistant&&connectionReady?assistantChatAccess():undefined;
+ AsterDeskSidebar.renderTranscript(chat,{groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
@@ -745,7 +833,18 @@ function renderContext(){const model=selectedModel();const usage=latestUsage();c
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
 function applyHistoryTurns(page,reset=false){
  if(reset)historyTurns=new Map();
- for(const header of page.historyTurns||[]){const previous=historyTurns.get(header.turnId);historyTurns.set(header.turnId,{...header,liveTurnId:header.liveTurnId||previous?.liveTurnId,request:header.request?normalizeMessage(header.request):previous?.request,partialBefore:previous?.partialBefore===false?false:header.partialBefore,partialAfter:previous?.partialAfter===false?false:header.partialAfter})}
+ for(const header of page.historyTurns||[]){
+  const previous=historyTurns.get(header.turnId);
+  historyTurns.set(header.turnId,{
+   ...header,
+   steps:header.partialAfter?previous?.steps??header.steps:header.steps,
+   durationMs:header.partialAfter?previous?.durationMs??header.durationMs:header.durationMs,
+   liveTurnId:header.liveTurnId||previous?.liveTurnId,
+   request:header.request?normalizeMessage(header.request):previous?.request,
+   partialBefore:previous?.partialBefore===false?false:header.partialBefore,
+   partialAfter:previous?.partialAfter===false?false:header.partialAfter
+  });
+ }
 }
 function readMobileMessageChunk(sessionId,messageId,offset){return call('session/message/read',{sessionId,messageId,offset,limit:16384})}
 async function completeHistoryTurn(page,sessionId,isCurrent){
@@ -754,20 +853,20 @@ async function completeHistoryTurn(page,sessionId,isCurrent){
 }
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
-  const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
+  const root=scrollRoot(),beforeHeight=root.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
   const paging=historyPaging;paging.error=false;paging.nextAutoAt=Date.now()+2000;
   loadingHistory=true;renderTranscript();
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
     const requestedCursor=historyCursor;
-    const page=await call('session/history',{sessionId,...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    const page=await call('session/history',{sessionId,projection:'messages',...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
     if(!isCurrent())return;
     const result=await completeHistoryTurn(page,sessionId,isCurrent);
     if(!result||!isCurrent())return;
     if(result.hasMore&&((result.nextCursor&&result.nextCursor===requestedCursor)||(!result.nextCursor&&(!result.items?.length||result.items[0]?.id===oldestItemId))))throw new Error('历史消息分页未前进，请重试');
     applyHistoryTurns(result);historyCursor=result.nextCursor||null;
     const older=new Map();
-    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
+    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,{...message,historyTurnId:message.turnId})}
     for(const [id,message] of transcript)older.set(id,message);
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
@@ -778,7 +877,7 @@ async function loadOlderHistory(){
       paging.nextAutoAt=Date.now()+2000;
       const anchor=[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.getBoundingClientRect().bottom>80),anchorTop=anchor?.getBoundingClientRect().top;
       loadingHistory=false;renderTranscript();
-      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);window.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:document.documentElement.scrollHeight-beforeHeight)});
+      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);root.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:root.scrollHeight-beforeHeight)});
     }
   }
 }
@@ -905,12 +1004,14 @@ async function resolveInteraction(item,payload){
   finally{resolvingInteractions.delete(item.key);renderInteractions()}
 }
 function renderInteractions(){
- const root=$('#interactionStack'),items=pendingInteractions.filter(item=>!item.request.sessionId||item.request.sessionId===currentSession),item=items[0]||null;
+ const root=$('#interactionStack'),items=pendingInteractions.filter(isCurrentInteraction),item=items[0]||null;
  root.hidden=!item;
  AsterDeskSidebar.renderInteractions(root,{item,queued:Math.max(0,items.length-1),busy:!!item&&resolvingInteractions.has(item.key),connected:!!ws&&ws.readyState===WebSocket.OPEN,workspace:currentSessionMeta?.projectPath,
  resolve:payload=>resolveInteraction(item,payload),onError:error=>showToast(error instanceof Error?error.message:String(error))});
+ if(currentSessionMeta?.personalAssistant)syncHeaderState();
  syncComposerInset();
 }
+function isCurrentInteraction(item){return !item.request.sessionId||item.request.sessionId===currentSession}
 function tickInteractions(){} // Shared mounted cards own expiry without discarding answer drafts.
 function renderSubmitControl(){const button=$('#send');const hasDraft=Boolean($('#prompt').value.trim()||pendingAttachments.length);const stopping=turnState.active&&!hasDraft;button.dataset.action=stopping?'stop':'send';button.disabled=creatingConversation||!stopping&&(!hasDraft||!ws||ws.readyState!==WebSocket.OPEN);button.setAttribute('aria-label',stopping?'停止':'发送');button.title=stopping?'停止':'发送';}
 const PERMISSION_LABELS={ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'};const THINKING_LABELS={off:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最大',ultra:'超高'};
@@ -963,6 +1064,8 @@ function renderControlMenus(chosen,levels,permissionMode,disabled){
   const config=currentSessionMeta||newConversationConfig;const selectedThinking=levels.includes(config.thinkingLevel)?config.thinkingLevel:levels[0];
   $('#modelLabel').textContent=chosen?formatModelDisplayName(chosen.label||chosen.modelId):'无可用模型';
   $('#thinkingLabel').textContent=THINKING_LABELS[selectedThinking]||selectedThinking;
+  $('#assistantModel span').textContent=chosen?$('#modelLabel').textContent:'模型';
+  $('#assistantModel small').textContent=chosen&&levels.length>1?$('#thinkingLabel').textContent:'';
   renderModelMenu(chosen,levels);
   $('#permissionTrigger').disabled=disabled;$('#modelThinkingTrigger').disabled=disabled||!models.length;if(disabled)closeControlMenus();
 }
@@ -1066,6 +1169,7 @@ function applyMessageEvent(event,status,envelope={}){
 function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;if(!turnState.active)return;turnState.providerReconnect=status?.isRunning===false?undefined:providerReconnectState(status?.activity);turnState.providerWaiting=status?.isRunning===false?undefined:providerWaitingState(status?.activity)||undefined;if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;scheduleTranscriptRender()}
 function clearProviderReconnectOnOutput(event,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;for(const key of ['providerReconnect','providerWaiting'])if(turnState[key]&&providerOutputClearsReconnect(event,turnState[key].since,envelopeTime(envelope)))turnState[key]=undefined}
 const selectedSessionSync={revision:0,lastEventAt:0,lastAttemptAt:0,pending:null};
+const recentHistory=new WeakMap();
 const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
 function trackEventSubscription(socket,id,scope,sessionId){
  if(!id||socket!==ws)return;
@@ -1092,6 +1196,7 @@ function receiveEventNotification(socket,message){
  if(message.method==='session/event'){
   const envelope=message.params;
   if(envelope?.kind==='resync.required'){void reconcileSelectedSession(true);return}
+  if(envelope?.sessionId)recentHistory.get(socket)?.delete(envelope.sessionId);
   try{handleSessionEvent(envelope)}finally{acknowledgeSessionEvent(socket,envelope)}
  }else if(message.method==='events/closed'){
   const id=message.params?.subscriptionId,subscription=eventDelivery.subscriptions.get(id);eventDelivery.subscriptions.delete(id);
@@ -1182,6 +1287,7 @@ function connectionAuthError(){return Object.assign(new Error(hasConnected?'需�
 function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
 function setConnectionState(state){
   connectionControl.state=state;
+  if(currentView==='assistant'&&state==='ready')mountAssistantView();
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
   setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');
@@ -1216,16 +1322,19 @@ function detachMobileSocket(socket){
   saveCurrentDraft();connectionReady=false;ws=null;sessionSelection+=1;hostSubscription=null;currentSubscription=null;
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
+  if(currentSessionMeta?.personalAssistant)renderTranscript();
+  if(currentView==='assistant')mountAssistantView();
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
-  const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true});
+  const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
   if(!isCurrent())return;
   const {snapshot}=applySelectedSnapshot(attached,true);
   const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId,...(snapshot.cursor?{after:snapshot.cursor}:{})});
   if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
   currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
   $('#composer').hidden=false;renderQueue();renderInteractions();renderComposerControls();
+  if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,sessionId,isCurrent);
 }
 const LAN_TRANSPORT_STORAGE_KEY='asterdesk.lan.transport.v1';
 function loadLanTransportMode(){
@@ -1461,6 +1570,15 @@ async function selectSession(session,element,options={}){
   load.selection=sessionSelection;
   return load.promise
 }
+// A preview is never a replay cursor or a source of interactive state.
+function rememberHistory(socket,session,history,snapshot){
+ let cache=recentHistory.get(socket);
+ if(!cache){cache=new Map();recentHistory.set(socket,cache)}
+ cache.delete(session.id);
+ if(snapshot.activeTurn||session.activeTurnId||snapshot.pendingApprovals?.length||snapshot.pendingInputs?.length||!history.items.length||history.items.length>50)return;
+ cache.set(session.id,{updatedAt:session.updatedAt,revision:session.revision,assistant:session.personalAssistant,history});
+ if(cache.size>4)cache.delete(cache.keys().next().value);
+}
 async function loadSelectedSession(session,element,options={}){
   const loadStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('load-start',{sessionId:session.id});
   resetSubmittedReading();remoteContextUsage=null;
@@ -1471,17 +1589,32 @@ async function loadSelectedSession(session,element,options={}){
   const previousSubscription=currentSubscription;currentSubscription=null;
   if(previousSubscription)eventDelivery.subscriptions.delete(previousSubscription);
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
+  transcript=new Map();historyTurns=new Map();historyCursor=null;
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
   historyPaging={error:false,nextAutoAt:0,touchY:null};
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
   renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);
-  if(options.initialMessage){transcript=new Map();upsertMessage(options.initialMessage);renderTranscript()}
+  scrollRoot().scrollTop=0;
+  transcriptScrollSignature=null;
+  // Bind the input before the first await so a second selection saves the right draft.
+  applyDraft(loadDraft(session.id));
+  pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==session.id);
+  renderInteractions();
+  const preview=recentHistory.get(socket)?.get(session.id);
+  if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
+  else if(preview&&preview.updatedAt===session.updatedAt&&preview.revision===session.revision&&preview.assistant===session.personalAssistant){
+    const page=preview.history;
+    applyHistoryTurns(page,true);
+    transcript=mergeTranscriptHistory(page.items.map(normalizeItem),[],page.hasMore);
+    renderTranscript();scrollToLatest();
+    globalThis.__asterdeskMobileDiagnostics?.record('history-preview',{sessionId:session.id});
+  }
   else{chat.className='thread-content timeline placeholder';chat.textContent='正在加载历史对话…'}
   $('#composer').hidden=true;
   try{
-    const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true});
+    const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true,deferContextUsage:true});
     globalThis.__asterdeskMobileDiagnostics?.record('attach-end',{sessionId:session.id,durationMs:Date.now()-loadStarted,outcome:isCurrent()?'current':'stale'});
     if(!isCurrent())return;
     const {snapshot,history}=applySelectedSnapshot(attached,false,options.initialMessage);
@@ -1492,24 +1625,13 @@ async function loadSelectedSession(session,element,options={}){
     currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',session.id);
     $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
     globalThis.__asterdeskMobileDiagnostics?.record('composer-ready',{sessionId:session.id,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-loadStarted});
-    if(history.hasMore)void hydrateSelectedHistory(history,session.id,isCurrent);
+    rememberHistory(socket,currentSessionMeta,history,snapshot);
+    if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,session.id,isCurrent);
   }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
+    recentHistory.get(socket)?.delete(session.id);transcript=new Map();historyTurns=new Map();AsterDeskSidebar.clearTranscript(chat);
     chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error);
     const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
   }}
-}
-async function hydrateSelectedHistory(page,sessionId,isCurrent){
-  const historyStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('history-start',{sessionId});
-  loadingHistory=true;
-  try{
-    const history=await completeHistoryTurn(page,sessionId,isCurrent);
-    if(!history||!isCurrent())return;
-    transcript=mergeTranscriptHistory(history.items.map(normalizeItem),[...transcript.values()],history.hasMore);
-    oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;
-    applyHistoryTurns(history);historyCursor=history.nextCursor||null;
-    renderTranscript();
-  }catch(error){if(isCurrent())showToast('较早历史加载失败，可向上滚动重试')}
-  finally{globalThis.__asterdeskMobileDiagnostics?.record('history-end',{sessionId,durationMs:Date.now()-historyStarted,outcome:isCurrent()?'current':'stale'});if(isCurrent()){loadingHistory=false;renderTranscript()}}
 }
 function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=null){
  currentSessionMeta=attached.session||currentSessionMeta;
@@ -1552,6 +1674,17 @@ function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=nul
  renderTranscript();renderComposerControls();
  return {snapshot,history};
 }
+async function refreshContextUsage(socket,sessionId,isCurrent){
+ const previous=remoteContextUsage;
+ try{
+  const {contextUsage}=await rpc(socket,'session/history',{sessionId,projection:'usage'});
+  if(!isCurrent()||!contextUsage)return;
+  applyRemoteContextUsage(previous===remoteContextUsage?contextUsage:{display:contextUsage.display});
+  renderContext();
+ }catch{
+  if(isCurrent())globalThis.__asterdeskMobileDiagnostics?.record('context-usage',{sessionId,outcome:'error'});
+ }
+}
 async function reconcileSelectedSession(force=false){
  const socket=ws,sessionId=currentSession,selection=sessionSelection,now=Date.now();
  if(!sessionId||document.hidden||currentView!=='chat'||!socket||socket.readyState!==WebSocket.OPEN||sessionLoad)return;
@@ -1564,7 +1697,7 @@ async function reconcileSelectedSession(force=false){
  const work={socket,sessionId,selection,promise:null};selectedSessionSync.pending=work;
  work.promise=(async()=>{
   try{
-   const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true});
+   const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
    if(!isCurrent()||selectedSessionSync.revision!==revision)return;
    const {snapshot}=applySelectedSnapshot(attached,true);
    renderQueue();renderInteractions();
@@ -1575,6 +1708,7 @@ async function reconcileSelectedSession(force=false){
    currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
    if(previous&&previous!==currentSubscription){eventDelivery.subscriptions.delete(previous);void rpc(socket,'events/unsubscribe',{subscriptionId:previous}).catch(()=>{})}
    selectedSessionSync.lastEventAt=Date.now();
+   if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,sessionId,isCurrent);
   }catch(error){
    if(isCurrent()&&error instanceof Error&&error.message.includes('加载超时'))socket.close(1000,'状态同步超时');
   }finally{if(selectedSessionSync.pending===work)selectedSessionSync.pending=null}
@@ -1622,9 +1756,10 @@ async function clearSelectedSession(){sessionSelection+=1;saveCurrentDraft();hid
 async function deleteSession(session){const title=session.title||'未命名会话';if(!window.confirm('确定删除会话“'+title+'”吗？\\n此操作会删除该会话及其历史记录。'))return;try{await call('session/delete',{sessionId:session.id});pinnedSessions.delete(session.id);persistPinnedSessions();if(currentSession===session.id)await clearSelectedSession();await refresh();showToast('会话已删除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 async function deleteProject(group){if(!group.projectId)return;const message='确定移除项目“'+group.label+'”吗？\\n项目下的 '+group.sessions.length+' 个会话会一并删除，但不会删除电脑上的项目文件。';if(!window.confirm(message))return;try{await call('project/delete',{projectId:group.projectId});if(currentSessionMeta?.projectId===group.projectId)await clearSelectedSession();openProjects.delete(group.key);await refresh();showToast('项目已移除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 let sidebarSnapshot=null;
-/* 手机端列表平铺：丢掉置顶 / 项目分组，只把全部会话按时间交给共享侧栏渲染。 */
-function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:sessions.map(item=>item.id)}}
-function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
+/* Flatten ordinary sessions for Messages; retain the full catalog for Assistant navigation. */
+function messageListSessions(){return sessions.filter(item=>!item.personalAssistant)}
+function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:messageListSessions().map(item=>item.id)}}
+function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions:messageListSessions(),selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
 function renderDisconnectedHome(){
  if(connectionReady||sessions.length)return;
  const needsPairing=connectionControl.blocked,root=$('#sessions');
@@ -1718,7 +1853,7 @@ window.addEventListener('pageshow',()=>void resumeMobileConnection('pageshow').c
 window.addEventListener('offline',()=>pauseMobileConnection(true));
 window.addEventListener('online',()=>void resumeMobileConnection('online').catch(()=>{}));
 $('#refresh').onclick=()=>void refresh().then(()=>showToast('会话已刷新')).catch(error=>showToast(error.message));
-$('#openSessions').onclick=()=>setDrawer(true);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
+$('#openSessions').onclick=()=>setView(chatOrigin);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
 $('#openMobileSettings').onclick=()=>setMobileSettingsOpen(true);$('#closeMobileSettings').onclick=()=>setMobileSettingsOpen(false);$('#themeToggle').onclick=()=>updateMobilePreference('theme',mobilePreferences.theme==='light'?'dark':'light');document.querySelectorAll('[data-mobile-pref]').forEach(button=>{button.onclick=()=>updateMobilePreference(button.dataset.mobilePref,button.dataset.value)});$('#expandToolsSetting').onclick=()=>updateMobilePreference('expandTools',!mobilePreferences.expandTools);renderMobilePreferences();
 $('#copySelection').onclick=()=>void copySelectedMessageText();$('#sideAskSelection').onclick=()=>openSideAskPanel(true);$('#headerSideAsk').onclick=openSideAskHistory;$('#closeSideAsk').onclick=closeSideAskPanel;$('#cancelSideAsk').onclick=closeSideAskPanel;$('#sideAskBackdrop').onclick=closeSideAskPanel;$('#submitSideAsk').onclick=()=>void submitSideAskBranch();$('#selectionToolbar').addEventListener('pointerdown',event=>event.preventDefault());$('#chat').addEventListener('pointerup',scheduleSelectionToolbar);document.addEventListener('selectionchange',scheduleSelectionToolbar);window.addEventListener('scroll',()=>hideSelectionToolbar(),{passive:true});$('#sideAskQuestion').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void submitSideAskBranch()}});document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#sideAskOverlay').hidden)closeSideAskPanel()});
 function showNewSessionForm(){setDrawer(true);$('#newSessionForm').hidden=false;requestAnimationFrame(()=>$('#newSessionTitle').focus())}
@@ -1776,7 +1911,15 @@ document.addEventListener('click',event=>{if(openSwipeRow&&!event.target.closest
 $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,126)+'px';saveDraft(currentSession,event.target.value);renderSubmitControl();syncComposerInset()});
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver){new ResizeObserver(syncComposerInset).observe($('#composer'));new ResizeObserver(()=>scrollIfPinned(followTranscriptBottom)).observe($('#chat'))}
-window.addEventListener('resize',syncComposerInset);if(window.visualViewport)window.visualViewport.addEventListener('resize',syncComposerInset);
+document.addEventListener('visibilitychange',restoreComposerInset);
+window.addEventListener('pageshow',restoreComposerInset);
+window.addEventListener('pagehide',()=>clearTimeout(composerSettleTimer));
+window.addEventListener('focus',restoreComposerInset);
+$('#prompt').addEventListener('focus',restoreComposerInset);
+$('#prompt').addEventListener('blur',restoreComposerInset);
+window.addEventListener('resize',syncComposerInset);
+window.visualViewport?.addEventListener('resize',syncComposerInset);
+window.visualViewport?.addEventListener('scroll',syncComposerInset);
 async function restoreDesktopConnection(){
  const queryToken=TRANSPORT_MODE==='lan'?new URLSearchParams(location.search).get('pair')?.trim():'';
  if(queryToken)$('#token').value=queryToken;
@@ -1794,7 +1937,7 @@ async function restoreDesktopConnection(){
  }
 }
 /* ---------- 三屏视图（列表 / 会话 / 设置） ---------- */
-const VIEW_NAMES=new Set(['list','chat','settings']);
+const VIEW_NAMES=new Set(['list','assistant','chat','settings']);
 let currentView='list';
 /* 头像底色由会话 id 稳定派生：同一会话永远同色，不随排序或改名变化。 */
 function toneOf(id){let hash=0x811c9dc5;for(let index=0;index<id.length;index+=1){hash^=id.charCodeAt(index);hash=Math.imul(hash,0x01000193)}return (hash>>>0)%6}
@@ -1806,6 +1949,7 @@ function timeLabel(value){const date=new Date(value);if(Number.isNaN(date.getTim
   if(date.getFullYear()===now.getFullYear())return (date.getMonth()+1)+'月'+date.getDate()+'日';
   return date.getFullYear()+'年'+(date.getMonth()+1)+'月'}
 function sessionMetaLine(session){
+  if(session.personalAssistant)return '个人助手 · '+statusLabel(session.status||'idle');
   const activity=AsterDeskSidebar.sessionActivityPreview(session.activity);if(activity)return activity;
   const project=session.projectId?projectLabelFor(session):'';
   const state=statusLabel(session.status||'idle');
@@ -1835,7 +1979,7 @@ function decorateSessionRows(){
     }
   }
   const count=$('#listCount');
-  if(count)count.textContent=sessions.length+' 个会话'+(pending?' · '+pending+' 待确认':'');
+  if(count)count.textContent=messageListSessions().length+' 个会话'+(pending?' · '+pending+' 待确认':'');
   const search=$('#sessions .remote-sidebar-list>input[type="search"]');
   if(search&&search.getAttribute('placeholder')!=='搜索会话')search.setAttribute('placeholder','搜索会话');
   bindListSwipe()}
@@ -1878,6 +2022,8 @@ function bindListSwipe(){
       event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
 /* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
 function syncHeaderState(){
+  $('#composer').classList.toggle('model-input',currentSessionMeta?.personalAssistant!==true);
+  const tasksButton=$('#assistantTasks');if(tasksButton)tasksButton.hidden=!currentSessionMeta?.personalAssistant;
   const node=$('#headerState'),text=$('#headerStateText');
   if(!node||!text)return;
   let label='',kind='idle',live=false;
@@ -1887,6 +2033,14 @@ function syncHeaderState(){
     label='等待确认';kind='waiting';live=true}
   else if(currentSessionMeta&&currentSessionMeta.status==='running'){label='运行中';kind='running';live=true}
   node.hidden=!label;node.dataset.kind=kind;text.textContent=label;
+  if(currentSessionMeta?.personalAssistant){
+    const pending=pendingInteractions.find(isCurrentInteraction);
+    if(pending){
+      node.hidden=false;node.dataset.kind='waiting';
+      text.textContent=pending.type==='approval'?'等待审批':'等待输入';
+    }else if(live&&kind==='running')text.textContent='处理中';
+    return;
+  }
   if(live&&turnState.active&&turnState.startedAt){
     const seconds=AsterDeskSidebar.elapsedSeconds(AsterDeskSidebar.getTranscriptClock()-turnState.startedAt);
     text.textContent=label+' · '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}}
@@ -1925,16 +2079,44 @@ function syncChatSheetControls(){
   for(const button of approval.querySelectorAll('button')){
     const on=button.dataset.approval===current;
     button.classList.toggle('is-current',on);button.setAttribute('aria-pressed',String(on))}}
-function setView(name){
+let chatOrigin='list',assistantCleanup=null,assistantGeneration=0;
+function mountAssistantView(initial='home'){
+  const element=$('#mobileAssistant'),generation=++assistantGeneration;
+  assistantCleanup?.();assistantCleanup=null;
+  if(!element)return;
+  element.hidden=currentView!=='assistant';
+  if(element.hidden)return;
+  const socket=connectionReady?ws:null;
+  const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
+  assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
+    initial,settings:()=>setView('settings'),
+    api:socket?{
+      snapshot:()=>rpc(socket,'assistant/snapshot'),
+      profile:offset=>rpc(socket,'assistant/profile',{offset}),
+      command:input=>rpc(socket,'assistant/command',input)
+    }:null,
+    navigate:async id=>{
+      if(!current())return;
+      const session=sessions.find(item=>item.id===id)||(await rpc(socket,'session/get',{sessionId:id})).session;
+      if(current())await selectSession(session,null);
+    }
+  });
+}
+function setView(name,section='home'){
   if(!VIEW_NAMES.has(name))name='list';
   const app=$('#app');if(!app)return;
   const previous=currentView;currentView=name;
+  if(name==='chat'&&previous!=='chat')chatOrigin=previous==='assistant'?'assistant':'list';
+  $('#openSessions')?.setAttribute('aria-label',chatOrigin==='assistant'?'返回助手':'返回会话列表');
+  if(previous!==name&&name!=='chat')document.activeElement?.blur();
+  if($('#tabbar'))$('#tabbar').inert=name==='chat';
   globalThis.__asterdeskMobileDiagnostics?.record('view-change',{previousView:previous,view:name,sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt});
   app.dataset.view=name;document.body.dataset.view=name;
   /* 兼容锚点：drawer-open 与「正在看列表」等价。 */
   app.classList.toggle('drawer-open',name==='list');
   const main=$('#drawerMain'),settings=$('#mobileSettings');
-  if(main)main.hidden=name==='settings';
+  if(main)main.hidden=name!=='list';
+  if(name==='assistant'||previous==='assistant')mountAssistantView(section);
   if(settings)settings.hidden=name!=='settings';
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.setAttribute('aria-selected',String(tab.dataset.goto===name));
   if(name!=='chat')closeChatSheet();
@@ -1944,9 +2126,10 @@ function setView(name){
   if(name==='chat'){syncChatSheetControls();syncComposerInset()}
   syncHeaderState();
   if(previous!==name)document.dispatchEvent(new Event('asterdesk:viewchange'))}
-/* ---------- 运行时注入三屏 chrome（不改模板里的长行 HTML） ---------- */
-const TAB_MSG_ICON='<svg viewBox="0 0 1024 1024"><path d="M877.5 153.6C786.4 62.6 652.7 0 513.4 0S240.3 54 155 145.1C61.1 241.8 1.4 372.6 1.4 512s54 273.1 145.1 358.4c93.9 93.9 224.7 153.6 366.9 153.6h378.3c19.9 0 39.8-19.9 39.8-39.8V805c25.6-39.8 54-85.3 65.4-133.7 19.9-54 25.6-105.2 25.6-159.3 2.9-139.4-51.2-264.5-145-358.4z m48.3 492.1c-14.2 39.8-34.1 85.3-59.7 119.5-5.7 14.2-5.7 19.9-5.7 25.6v153.6h-347c-119.5 0-224.7-45.5-304.4-125.2C126.5 739.6 81 631.5 81 512c0-113.8 45.5-224.7 125.2-304.4S393.9 82.5 513.4 82.5c113.8 0 224.7 45.5 304.4 125.2S942.9 392.5 942.9 512c2.8 48.4-5.7 93.9-17.1 133.7z" /></svg>';
-const TAB_SET_ICON='<svg viewBox="0 0 1084 1024"><path d="M1072.147851 406.226367c-6.331285-33.456782-26.762037-55.073399-52.047135-55.073399-0.323417 0-0.651455 0.003081-0.830105 0.009241l-4.655674 0c-73.124722 0-132.618162-59.491899-132.618162-132.618162 0-23.731152 11.447443-50.336101 11.546009-50.565574 13.104573-29.498767 3.023185-65.672257-23.427755-84.127081l-1.601687-1.127342-134.400039-74.661726-1.700252-0.745401c-8.753836-3.805547-18.334698-5.735272-28.479231-5.735272-20.789593 0-41.235746 8.344174-54.683758 22.306575-14.741683 15.216028-65.622973 58.649474-104.721083 58.649474-39.450789 0-90.633935-44.286652-105.438762-59.784516-13.518857-14.247316-34.128258-22.753199-55.127302-22.753199-9.945862 0-19.354234 1.861961-27.958682 5.531982l-1.746455 0.74078-139.141957 76.431283-1.643269 1.139662c-26.537186 18.437884-36.675557 54.579032-23.584845 84.062398 0.115506 0.264895 11.579891 26.725075 11.579891 50.634877 0 73.126262-59.491899 132.618162-132.618162 132.618162l-4.581749 0c-0.318797-0.00616-0.636055-0.01078-0.951772-0.01078-25.260456 0-45.672728 21.618157-52.002472 55.0811-0.462025 2.453354-11.313456 60.622322-11.313456 106.117939 0 45.494078 10.85143 103.659965 11.314996 106.119479 6.334365 33.458322 26.758957 55.076479 52.036353 55.076479 0.320337 0 0.651455-0.00616 0.842426-0.012321l4.655674 0c73.126262 0 132.618162 59.491899 132.618162 132.616622 0 23.760413-11.444363 50.333021-11.546009 50.565574-13.093793 29.474125-3.041666 65.646075 23.395414 84.151722l1.569346 1.093459 131.838879 73.726895 1.675611 0.7377c8.750757 3.84251 18.305437 5.790715 28.397607 5.790715 21.082208 0 41.676209-8.706094 55.0888-23.290689 18.724339-20.347588 69.527086-62.362616 107.04815-62.362616 40.625872 0 92.72537 47.100385 107.759669 63.583903 13.441852 14.831008 34.176001 23.689571 55.470741 23.695731l0.00616 0c9.895039 0 19.27877-1.883523 27.893999-5.598205l1.711034-0.73924 136.659342-75.531873 1.617088-1.128882c26.492523-18.456365 36.601633-54.600594 23.538642-84.016195-0.115506-0.267974-11.595291-27.082374-11.595291-50.67646 0-73.124722 59.49344-132.616622 132.618162-132.616622l4.517066-0.00154c0.300316 0.00616 0.599092 0.009241 0.899409 0.009241 25.331299-0.00154 45.785153-21.619697 52.107197-55.054918 0.112426-0.589852 11.325776-59.507301 11.325776-106.14104C1083.464388 466.640776 1072.609877 408.67356 1072.147851 406.226367zM377.486862 945.656142l-115.32764-64.487932c5.082277-13.052211 15.437801-43.51815 15.437801-75.017486 0-109.382917-84.176364-199.816642-192.587488-208.134635-2.647404-15.427021-8.873963-54.967133-8.873963-85.667166 0-30.65691 6.223479-70.232445 8.869343-85.671786 108.415744-8.311832 192.592108-98.745557 192.592108-208.134635 0-31.416171-10.300081-61.797405-15.371577-74.854236l122.721583-67.40331c0.003081 0 0.00462 0.00154 0.007701 0.00154 4.423121 4.518606 22.121764 22.080182 46.558275 39.493911 39.929754 28.46229 77.952885 42.894416 113.014434 42.894416 34.716571 0 72.437845-14.151831 112.115025-42.06431 24.282503-17.07953 41.896442-34.302288 46.308782-38.74543 0.009241-0.00154 0.018481-0.00462 0.026182-0.00616l118.301542 65.726159c-5.077657 13.055291-15.416239 43.499669-15.416239 74.958962 0 109.389077 84.174824 199.822802 192.590568 208.134635 2.645865 15.462442 8.872423 55.107281 8.872423 85.671786 0 30.687711-6.223479 70.241685-8.869343 85.673326C890.042174 606.334084 805.86427 696.767809 805.86427 806.158426c0 31.450053 10.317022 61.851309 15.393138 74.903519l-119.783103 66.198965c-5.168521-5.490399-22.603811-23.363073-46.740005-41.288109-40.701336-30.224145-79.662378-45.549521-115.800446-45.549521-35.79155 0-74.458435 15.038919-114.927219 44.694774C400.22004 922.554885 382.666163 940.255068 377.486862 945.656142zM731.271848 511.646647c0-105.803762-86.081448-191.88059-191.888289-191.88059-105.803762 0-191.88059 86.076827-191.88059 191.88059 0 105.803762 86.076827 191.882129 191.88059 191.882129C645.19194 703.528777 731.271848 617.450409 731.271848 511.646647zM539.383558 395.903184c63.825696 0 115.751164 51.922387 115.751164 115.743463 0 63.825696-51.925468 115.751164-115.751164 115.751164-63.821076 0-115.743463-51.925468-115.743463-115.751164C423.640095 447.824031 475.562482 395.903184 539.383558 395.903184z" /></svg>';
+/* Mobile navigation and conversation controls. */
+const TAB_MSG_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2C4.8 2 1 5.3 1 9.5c0 2.3 1.2 4.4 3.1 5.8L3 19l4.5-2.2 2 .2C14.2 17 18 13.7 18 9.5S14.2 2 9.5 2Z"/><path d="M19 6.6a9 9 0 0 1-8.4 12c1.3.9 3 1.4 4.9 1.4l2-.2 4.5 2.1-1.1-3.7a7.2 7.2 0 0 0-1.9-11.6Z"/></svg>';
+const TAB_ASSISTANT_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2c1.8 7.1 3.8 9.1 10 11-6.2 1.9-8.2 3.9-10 10C8.2 16.9 6.2 14.9 0 13 6.2 11.1 8.2 9.1 10 2ZM19 0q1 4 5 5-4 1-5 5-1-4-5-5 4-1 5-5Z"/></svg>';
+const TAB_SET_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="m9 1-.6 2.5-2 .9-2.3-1.1L1 8l1.9 1.8v4.4L1 16l3.1 4.7 2.3-1.1 2 .9L9 23h6l.6-2.5 2-.9 2.3 1.1L23 16l-1.9-1.8V9.8L23 8l-3.1-4.7-2.3 1.1-2-.9L15 1ZM16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z"/></svg>';
 const COMPOSE_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z"/></svg>';
 function injectMobileChrome(){
   const app=$('#app'),drawer=$('#drawerMain');
@@ -1967,7 +2150,10 @@ function injectMobileChrome(){
     const more=document.createElement('button');more.id='chatMore';more.type='button';more.className='icon-button';
     more.setAttribute('aria-label','会话选项');more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-expanded','false');
     more.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
-    chatHead.appendChild(more)}
+    const tasks=document.createElement('button');tasks.type='button';tasks.id='assistantTasks';tasks.hidden=true;
+    tasks.setAttribute('aria-label','任务与汇报');tasks.onclick=()=>setView('assistant','tasks');
+    tasks.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l1 1 2-2m2 1h3M8 17l1 1 2-2m2 1h3"/></svg>';
+    chatHead.append(tasks,more)}
   const settings=$('#mobileSettings');
   if(settings&&!$('#settingsHost')){
     const extra=document.createElement('div');
@@ -1977,7 +2163,9 @@ function injectMobileChrome(){
       +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
     settings.appendChild(extra)}
   const nav=document.createElement('nav');nav.id='tabbar';
-  nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
+  nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="assistant">'+TAB_ASSISTANT_ICON+'<span class="tab-label">助手</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
+  nav.setAttribute('role','tablist');nav.setAttribute('aria-label','主导航');
+  for(const button of nav.querySelectorAll('button'))button.setAttribute('role','tab');
   app.appendChild(nav);
   const syncNavInset=()=>document.documentElement.style.setProperty('--mobile-tab-height',nav.offsetHeight+'px');
   syncNavInset();
@@ -2001,6 +2189,7 @@ function syncThemeSwitch(){
   const label=node.lastElementChild;if(label)label.textContent=dark?'深色':'浅色'}
 function bindMobileChrome(){
   const more=$('#chatMore');if(more)more.onclick=toggleChatSheet;
+  $('#assistantModel').onclick=()=>{$('#prompt').blur();openChatSheet()};
   const scrim=$('#chatSheetScrim');if(scrim)scrim.onclick=closeChatSheet;
   const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
   const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();
@@ -2012,7 +2201,7 @@ function bindMobileChrome(){
   for(const tab of document.querySelectorAll('#tabbar .tab'))tab.onclick=()=>{
     const name=tab.dataset.goto||'list';
     tab.classList.remove('pressed');void tab.offsetWidth;tab.classList.add('pressed');
-    setView(name)};
+    if(name!==currentView)setView(name)};
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatSheet()})}
 injectMobileChrome();
 bindMobileChrome();

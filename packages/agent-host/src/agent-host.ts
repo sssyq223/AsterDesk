@@ -118,6 +118,7 @@ export type AttachParams = {
   role?: RacpRole;
   after?: RacpCursor;
   includeSnapshot?: boolean;
+  deferContextUsage?: boolean;
 };
 
 export type AttachResult = {
@@ -555,7 +556,7 @@ export class AgentHost {
       replayComplete,
       ...(decision.status === "resync" ? { resyncReason: decision.reason } : {}),
     };
-    if (params.includeSnapshot !== false) result.snapshot = await this.snapshot(state.id, summary);
+    if (params.includeSnapshot !== false) result.snapshot = await this.snapshot(state.id, summary, params.deferContextUsage);
     return result;
   }
 
@@ -937,16 +938,20 @@ export class AgentHost {
 
   async history(
     principal: Principal,
-    params: { sessionId: string; beforeItemId?: string; beforeCursor?: string; limit?: number },
+    params: { sessionId: string; projection?: "messages" | "usage"; beforeItemId?: string; beforeCursor?: string; limit?: number },
   ): Promise<Awaited<ReturnType<SessionPort["history"]>> & { revision: number }> {
     this.requireRole(principal, "session/history");
     const state = this.state(params.sessionId);
     const limit = Math.max(1, Math.min(params.limit ?? 100, 200));
     const page = await this.sessions.history(params.sessionId, {
       limit,
+      ...(params.projection ? { projection: params.projection } : {}),
       ...(params.beforeItemId ? { beforeItemId: params.beforeItemId } : {}),
       ...(params.beforeCursor ? { beforeCursor: params.beforeCursor } : {}),
     });
+    if (params.projection === "usage" && state.contextUsage) {
+      return { ...page, contextUsage: { ...page.contextUsage, ...state.contextUsage }, revision: state.revision };
+    }
     return { ...page, revision: state.revision };
   }
 
@@ -957,10 +962,10 @@ export class AgentHost {
     return this.sessions.readMessageChunk(params.sessionId, params.messageId, params.offset ?? 0, Math.min(params.limit ?? 16_384, 16_384));
   }
 
-  async snapshot(sessionId: string, summary?: SessionSummary): Promise<RacpSessionSnapshot> {
+  async snapshot(sessionId: string, summary?: SessionSummary, deferContextUsage = false): Promise<RacpSessionSnapshot> {
     const resolved = summary ?? (await this.requireSession(sessionId));
     const state = this.state(sessionId);
-    const page = await this.sessions.history(sessionId, { limit: this.snapshotItems });
+    const page = await this.sessions.history(sessionId, { limit: this.snapshotItems, ...(deferContextUsage ? { projection: "messages" as const } : {}) });
     const activeTurn = state.activeTurnId ? state.turns.get(state.activeTurnId) : undefined;
     return {
       session: this.toRacpSession(resolved, state),
@@ -968,6 +973,7 @@ export class AgentHost {
       queuedTurns: this.queue.list(sessionId).map((record) => this.toRacpTurn(state, this.ensureTurn(state, record.id))),
       ...(state.providerReconnect ? { providerReconnect: state.providerReconnect } : {}),
       ...(state.providerWaiting ? { providerWaiting: state.providerWaiting } : {}),
+      ...(deferContextUsage && !page.contextUsage ? { contextUsageDeferred: true } : {}),
       ...((page.contextUsage || state.contextUsage) ? { contextUsage: { ...page.contextUsage, ...state.contextUsage } } : {}),
       items: page.items,
       activeItems: [...state.activeItems.values()],
@@ -1470,6 +1476,7 @@ export class AgentHost {
     return {
       id: summary.id,
       title: summary.title,
+      ...(summary.personalAssistant ? { personalAssistant: true } : {}),
       ...(summary.projectId ? { projectId: summary.projectId } : {}),
       ...(summary.workspaceLabel ? { workspaceLabel: summary.workspaceLabel } : {}),
       ...(summary.providerId ? { providerId: summary.providerId } : {}),

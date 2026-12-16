@@ -31,7 +31,7 @@ function Sidebar({ snapshot, sessions, selected, onSelect, onDelete }: Props) {
     const badge = sessionStateBadge(session);
     return <SidebarSessionRow key={id} className={'thread-item' + (selected === id ? ' active' : '')} data-sidebar-session-row={id}
       status={badge ? <span className={'mobile-session-state ' + badge.kind} title={badge.label} aria-label={badge.label}>{badge.label}</span> : null}
-      actions={<button type="button" className="mobile-row-delete" aria-label={'删除会话 ' + (session.title || '未命名会话')} onClick={() => onDelete(id)}>×</button>}>
+      actions={session.personalAssistant ? null : <button type="button" className="mobile-row-delete" aria-label={'删除会话 ' + (session.title || '未命名会话')} onClick={() => onDelete(id)}>×</button>}>
       <SidebarSessionButton data-session-id={id} onClick={() => onSelect(id)} aria-current={selected === id ? 'page' : undefined}>
         <SidebarSessionContent icon={nested ? <span className="thread-item-icon-placeholder" aria-hidden /> : <Icon/>} title={<ScrollingThreadTitle title={session.title || '未命名会话'}/>} />
       </SidebarSessionButton>
@@ -84,3 +84,5 @@ export { getToolAction } from "@asterdesk/chat-ui/transcript";
 /* The appearance preset table is shared with the desktop renderer, so the client
    resolves bubble colours through this export instead of keeping a private copy. */
 export { applyAppearanceColors } from "@asterdesk/shared/appearance-colors";
+
+export { mountAssistant } from "./assistant";

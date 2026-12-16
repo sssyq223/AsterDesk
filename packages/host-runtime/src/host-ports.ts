@@ -18,6 +18,7 @@ export type HostRpc = {
 export type HostSessionRecord = {
   id: string;
   title?: string;
+  personalAssistant?: boolean;
   projectId?: string;
   projectPath?: string;
   providerId?: string;
@@ -55,6 +56,7 @@ export function toSessionSummary(record: HostSessionRecord): SessionSummary {
       : "inactive";
   return {
     id: record.id,
+    ...(record.personalAssistant === true ? { personalAssistant: true } : {}),
     title: record.title ?? "",
     ...(record.projectId ? { projectId: record.projectId } : {}),
     ...(record.projectPath ? { workspaceLabel: basename(record.projectPath) } : {}),
@@ -102,6 +104,13 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
     void entry.promise.catch(() => { if (usageReads.get(record.id) === entry) usageReads.delete(record.id); });
     return entry.promise;
   }
+  async function readUsage(host: HostRpc, record: HostSessionRecord | null) {
+    const [tokens, settings] = await Promise.all([
+      record ? contextTokens(host, record) : undefined,
+      host.call<{ contextUsageDisplay?: string }>("settings.get"),
+    ]);
+    return { ...(tokens !== undefined ? { contextTokens: tokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const };
+  }
   return {
     async get(sessionId) {
       const host = getHost();
@@ -109,8 +118,12 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
       const record = await fetchSession(host, sessionId, { summaryOnly: true });
       return record ? toSessionSummary(record) : null;
     },
-    async history(sessionId, { limit, beforeItemId, beforeCursor }) {
+    async history(sessionId, { limit, beforeItemId, beforeCursor, projection }) {
       const host = requireHostRpc(getHost);
+      if (projection === "usage") {
+        const record = await fetchSession(host, sessionId, { summaryOnly: true });
+        return { items: [], hasMore: false, contextUsage: await readUsage(host, record) };
+      }
       let before: number | undefined;
       if (beforeCursor) {
         try {
@@ -128,18 +141,14 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
       const record = await fetchSession(host, sessionId, {
         strictHistory: true,
         messageLimit: Math.max(1, Math.min(200, Math.trunc(limit))),
-        historyByteBudget: 524_288,
+        historyByteBudget: projection === "messages" ? 262_144 : 524_288,
         contentLimit: 16_000,
-        toolContentLimit: 8_000,
+        toolContentLimit: projection === "messages" ? 2_048 : 8_000,
         ...(before !== undefined ? { messageBefore: before } : {}),
       });
-      const [tokens, settings] = await Promise.all([
-        record ? contextTokens(host, record) : undefined,
-        host.call<{ contextUsageDisplay?: string }>("settings.get"),
-      ]);
       const hasMore = record?.hasMoreBefore === true && Number.isSafeInteger(record.messageStart) && record.messageStart! > 0;
       return {
-        contextUsage: { ...(tokens !== undefined ? { contextTokens: tokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const },
+        ...(projection === "messages" ? {} : { contextUsage: await readUsage(host, record) }),
         items: (record?.messages ?? []).map(toRacpItem),
         hasMore,
         ...(hasMore ? { nextCursor: Buffer.from(JSON.stringify({ v: 1, sessionId, before: record!.messageStart })).toString("base64url") } : {}),

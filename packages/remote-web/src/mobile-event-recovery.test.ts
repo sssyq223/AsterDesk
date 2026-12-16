@@ -9,8 +9,9 @@ function deliveryHarness(failures=0){
  let ws={readyState:1},currentSubscription='session-sub',hostSubscription='host-sub';const WebSocket={OPEN:1};
  const rpc=async(socket,method,params)=>{calls.push({method,params});if(method==='events/ack'&&failures-->0)throw Error('ack unavailable');return {}},subscribeHost=async()=>{calls.push({method:'host-resubscribe'})};
  const reconcileSelectedSession=recover,handleSessionEvent=event=>handled.push(event);
- ${section('const eventDelivery=','function handleSessionEvent(')}
- return {socket:ws,track:(id,scope,sessionId)=>trackEventSubscription(ws,id,scope,sessionId),receive:message=>receiveEventNotification(ws,message),subscriptions:eventDelivery.subscriptions};
+ ${section('const recentHistory=','function handleSessionEvent(')}
+ const cache=new Map([['s',{}],['other',{}]]);recentHistory.set(ws,cache);
+ return {cache,socket:ws,track:(id,scope,sessionId)=>trackEventSubscription(ws,id,scope,sessionId),receive:message=>receiveEventNotification(ws,message),subscriptions:eventDelivery.subscriptions};
  `)(calls,handled,recover,failures);
  return {...api,calls,handled,recover};
 }
@@ -35,6 +36,11 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
 }
 afterEach(()=>vi.useRealTimers());
 describe('mobile event delivery recovery',()=>{
+ it('invalidates only the preview affected by a session update',()=>{
+  const api=deliveryHarness();
+  api.receive({method:'session/event',params:{scope:'session',sessionId:'s',kind:'item.delta'}});
+  expect([...api.cache.keys()]).toEqual(['other']);
+ });
  it('acknowledges over 1000 durable events in batches for both streams',async()=>{
   vi.useFakeTimers();const api=deliveryHarness();api.track('session-sub','session','s');api.track('host-sub','host');
   let outstanding=0,maximum=0,sequence=0;
