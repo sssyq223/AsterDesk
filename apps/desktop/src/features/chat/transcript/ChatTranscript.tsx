@@ -3,6 +3,7 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { createAssistantFollowUpPrefill } from "../../../lib/assistant-work-overview";
+import { assistantWorkLink } from "../../../lib/assistant-work-links";
 import { useAssistantExecution } from "./AssistantExecution";
 import { AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
@@ -12,6 +13,7 @@ import { isTaskProgressEnabled, latestTaskProgress } from "@asterdesk/shared";
 import "./assistant-conversation.css";
 import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
+import { AssistantStatusMood } from "../../../components/AssistantStatusMood";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
@@ -427,6 +429,22 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
+  const delegatedWorkerIds = useMemo(() => {
+    if (!assistant) return new Set<string>();
+    const ids = new Set<string>();
+    for (const msg of messages) {
+      const link = assistantWorkLink(msg);
+      if (link?.sessionId) ids.add(link.sessionId);
+    }
+    return ids;
+  }, [assistant, messages]);
+  const hasActiveDelegation = useAppStore((state) => {
+    if (!assistant || delegatedWorkerIds.size === 0) return false;
+    for (const id of delegatedWorkerIds) {
+      if (state.runningSessions[id] || (state.pendingPermissions[id]?.length ?? 0) > 0) return true;
+    }
+    return false;
+  });
   const execution = useAssistantExecution(assistant && paneVisible ? sessionId : undefined,
     request?.id, historyEntries, tailEntry, tailAfterEntries, assistant && paneVisible && transcriptRunning ? {
       turnId: runtimeTurnId,
@@ -538,6 +556,14 @@ function TranscriptBody({
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
     >
+      {assistant && sessionId && paneVisible && !readingWindow ? (
+        <AssistantStatusMood
+          runProgressKey={execution.progressKey}
+          isRunning={transcriptRunning}
+          hasActiveDelegation={hasActiveDelegation}
+          waitingConfirmation={Boolean(pendingPermission || approvalPending || askPending)}
+        />
+      ) : null}
       {/* Retain the rail alongside its pane. Recreating hundreds of markers on
         * every reveal invalidates layout immediately after the scroll owner has
         * measured it. Inactive rails disconnect observers and never read geometry. */}
@@ -586,6 +612,7 @@ function TranscriptBody({
               <TranscriptRow key={`row:${transcriptEntryKey(tailEntry)}`} entry={tailEntry}
                 isRunning={tailEntry.kind === "message" && transcriptRunning}
                 isActive={hasAssistantTail && transcriptRunning}
+                isLatestSettledTurn={assistant && hasAssistantTail && !transcriptRunning && !promptAfterTail && !readingWindow && tailAfterEntries.length === 0}
                 currentProgressTaskId={currentProgressTaskId}
                 runtimePhase={hasAssistantTail && !promptAfterTail && processRuntimePhase ? processRuntimePhase : undefined}
               />

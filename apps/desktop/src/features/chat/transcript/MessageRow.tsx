@@ -75,6 +75,11 @@ export const MessageRow = memo(function MessageRow({
   const [editAttachments, setEditAttachments] = useState(message.attachments ?? []);
   const [retryingEdit, setRetryingEdit] = useState(false);
   const messageRowRef = useRef<HTMLDivElement>(null);
+  const freshUserBubbleRef = useRef<boolean | null>(null);
+  if (freshUserBubbleRef.current === null) {
+    const ts = Date.parse(message.createdAt ?? "");
+    freshUserBubbleRef.current = Boolean(assistant && isUser && Number.isFinite(ts) && Date.now() - ts < 4_000);
+  }
   const copyLabel = t("chat.copy");
   const editLabel = t("chat.editMessage");
   const deleteLabel = t("chat.deleteMessage");
@@ -154,6 +159,7 @@ export const MessageRow = memo(function MessageRow({
   return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
     rowProps={{ ref: messageRowRef, title: assistant ? formatChatTimestamp(message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full : undefined, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
+      "data-bubble-enter": freshUserBubbleRef.current ? "true" : undefined,
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
     bubbleProps={{
       "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,

@@ -2,6 +2,7 @@ import { openMemoryConfirmation } from "../../lib/memory-notification";
 import i18n from "i18next";
 import { assistantIdentityIds } from "../../lib/sidebar-assistant-identity";
 import { rememberAssistantSessionId, syncAssistantSessionIds } from "../../lib/assistant-presentation";
+import { notifyAssistantChime } from "../../lib/assistant-chime";
 import { unreadAssistantMessages } from "../../lib/notification-inbox";
 import type {
   AppNotification,
@@ -326,6 +327,7 @@ export function createCatalogSlice({
         });
       }
       if (announceReport) {
+        notifyAssistantChime("reply", { isViewingSession: false });
         get().showToast(i18n.t("notifications.assistantReport"), {
           notificationId: notification.id,
           duration: 0,

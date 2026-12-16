@@ -48,6 +48,7 @@ export function useAssistantExecution(sessionId: string | undefined, requestId: 
   useEffect(() => { if (!visible && selection) select(undefined); }, [visible, selection]);
   return {
     receipt,
+    progressKey: progress?.key,
     menuAction(target: EventTarget) {
       const turn = sessionId && target instanceof Element
         ? target.closest<HTMLElement>("[data-assistant-execution]")?.dataset.assistantExecution : undefined;

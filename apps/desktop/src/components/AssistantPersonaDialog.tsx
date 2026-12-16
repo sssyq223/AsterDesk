@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CentralDialog } from "./CentralDialog";
 import { api } from "../lib/api";
+import { playAssistantChime, useAssistantSoundEnabled } from "../lib/assistant-chime";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { Button, Textarea } from "./ui";
 import "./assistant-persona.css";
@@ -24,6 +25,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
   const [value, setValue] = useState("");
   const [name, setName] = useState("");
   const [timeAwareness, setTimeAwareness] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useAssistantSoundEnabled();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -94,6 +96,15 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
         <span>时间感知</span>
       </label>
       <p id="assistant-time-help">开启后，每轮请求附上运行设备的当前时间、星期和时区。默认关闭；这不是定时任务开关，不会自动创建提醒，也不影响已登记的定时任务。</p>
+      <div className="assistant-sound-setting-row">
+        <label className="assistant-time-setting">
+          <input type="checkbox" role="switch" checked={soundEnabled} aria-describedby="assistant-sound-help"
+            onChange={event => setSoundEnabled(event.target.checked)} />
+          <span>轻提示音</span>
+        </label>
+        <Button variant="ghost" disabled={!soundEnabled} onClick={() => playAssistantChime("reply", { force: true })}>试听</Button>
+      </div>
+      <p id="assistant-sound-help">切在别的会话或窗口未聚焦时，助手回复、派工卡审批或提醒到点播放柔和提示音。仅保存在本机，随时可关。</p>
       </section>
       <section role="tabpanel" id="assistant-panel-model" aria-labelledby="assistant-tab-model" hidden={tab !== 'model'}>
       <AssistantModelSettings busy={busy} isBusy={() => saving.current} onBusyChange={value => { saving.current = value; setBusy(value); }}
