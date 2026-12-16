@@ -48,10 +48,10 @@ function StatusIcon({ state }: { state: AssistantWorkOverviewState }) {
 
 export function AssistantWorkOverview({
   sessionId,
-  onOpenPanel,
+  onNavigate,
 }: {
   sessionId: string;
-  onOpenPanel?: () => void;
+  onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -182,6 +182,7 @@ export function AssistantWorkOverview({
       .selectSession(targetSessionId)
       .then(() => {
         useAppStore.getState().setPage("chat");
+          onNavigate?.();
         setOpen(false);
       })
       .catch(() => setActionError(t("sessionCollaboration.overviewOpenFailed")));
@@ -277,18 +278,6 @@ export function AssistantWorkOverview({
                   onClick={handleClearAllSettled}
                 >
                   {t("sessionCollaboration.overviewClearSettled")}
-                </button>
-              )}
-              {onOpenPanel && (
-                <button
-                  type="button"
-                  className="assistant-work-overview-link-btn"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenPanel();
-                  }}
-                >
-                  {t("sessionCollaboration.overviewManageTasks")}
                 </button>
               )}
               <button

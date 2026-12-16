@@ -129,7 +129,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat .assistant-work-card'),el=>el.innerText.replace(/\\s/g,''))"),
     ['检查文档Demo进行中›']);
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat .personal-assistant-chat > *'),el=>el.tagName)"),
-    ['DIV','DIV','DIV','BUTTON','DETAILS','DIV','BUTTON']);
+    ['DIV','DIV','DIV','BUTTON','DETAILS','DIV']);
   assert.ok(await evaluate("!$('#chat .assistant-proposal').open && $('#chat .assistant-proposal').offsetHeight<=50 && $('#chat .assistant-work-card').offsetHeight<=50 && $('#chat .assistant-work-card').offsetHeight>=44"));
   await screenshot('assistant-compact');
   await act("$('#chat .assistant-proposal summary').click()");
@@ -155,19 +155,22 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.deepEqual(await evaluate("calls.find(c=>c.id==='inline')"),{method:'assistant/command',action:'confirm',id:'inline',independentReview:true});
   assert.equal(await evaluate("!!$('#chat .assistant-proposal')"),false);
   await act("chatCards.receipts[0].status='completed';document.dispatchEvent(new Event('visibilitychange'))");
-  assert.ok(await evaluate("!$('#chat .assistant-work-card') && $('#chat .work-history-trigger').textContent.includes('2')"));
+  assert.ok(await evaluate("!$('#chat .assistant-work-card') && !$('#chat .work-history-trigger')"));
   assert.ok(await evaluate("Date.parse(Array.from(document.querySelectorAll('#chat .assistant-time-marker time')).at(-1).dateTime)===Date.parse('2026-10-21T10:08:02')"));
-  await act("$('#chat .work-history-trigger').click()");
-  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat dialog[open] .assistant-work-card'),el=>el.innerText.replace(/\\s/g,''))"),
+  await act("$('#assistantTasks').click()");
+  await act("$('#mobileAssistant .work-history-trigger').click()");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#mobileAssistant dialog[open] .assistant-work-card'),el=>el.innerText.replace(/\\s/g,''))"),
     ['独立评审Demo已反馈›','检查文档Demo已反馈›']);
   await screenshot('assistant-history');
-  await act("$('#chat .work-history-close').click()");
+  await act("$('#mobileAssistant .work-history-close').click()");
+  await act("setView('chat')");
   await act("chatCards.receipts[0].paused=true;chatCards.receipts[1].status='cancelled';document.dispatchEvent(new Event('visibilitychange'))");
   assert.equal(await evaluate("$('#chat .work-status').textContent"),'已暂停');
-  assert.ok(await evaluate("$('#chat .work-history-trigger').textContent.includes('1')"));
-  assert.ok(await evaluate("!$('#chat dialog[open]')"));
-  await act("$('#chat .work-history-trigger').click()");
-  await act("$('#chat dialog .assistant-work-card').click()");
+  await act("$('#assistantTasks').click()");
+  assert.ok(await evaluate("$('#mobileAssistant .work-history-trigger').textContent.includes('1')"));
+  assert.ok(await evaluate("!$('#mobileAssistant dialog[open]')"));
+  await act("$('#mobileAssistant .work-history-trigger').click()");
+  await act("$('#mobileAssistant dialog .assistant-work-card').click()");
   assert.ok(await evaluate("currentSession==='w'&&!$('#chat .assistant-work-card')&&!$('#chat .assistant-time-marker')"));
   await act("$('#openSessions').click()");await press('继续对话');
   // Returning to a focused chat can change keyboard bounds without a resize.

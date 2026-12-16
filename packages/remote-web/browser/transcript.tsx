@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { getHistorySlot, subscribeHistorySlot } from "./assistant-cards";
 import { Fragment, memo, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
@@ -281,6 +283,7 @@ function useMessageTime() {
 }
 
 function AssistantConversation({ props }: { props: Props }) {
+ const slot = useSyncExternalStore(subscribeHistorySlot, getHistorySlot);
  const now = useTranscriptDay();
  const receipts = new Set<string>();
  const allRows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1, receipts));
@@ -315,7 +318,9 @@ function AssistantConversation({ props }: { props: Props }) {
       : <MessageView message={message} props={props} showMetadata={false} />}
    </Fragment>;
   })}
-  {!!history.length && <WorkHistory records={history} access={props.assistantAccess} />}
+  {slot && history.length > 0 && props.assistantAccess && createPortal(
+    <WorkHistory records={history} access={{ ...props.assistantAccess, open: slot.open }} />, slot.element
+  )}
   {cards.error}
   {!history.length && !rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
   {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}

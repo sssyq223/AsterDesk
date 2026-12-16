@@ -181,7 +181,7 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   };
   openState = false;
   const collapsed = renderToStaticMarkup(
-    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onOpenPanel: () => {} }),
+    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onNavigate: () => {} }),
   );
   assert.match(collapsed, /待审批 1 · 进行中 1/);
   assert.doesNotMatch(collapsed, /编排总览/);
@@ -203,11 +203,11 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   };
   openState = true;
   const expanded = renderToStaticMarkup(
-    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onOpenPanel: () => {} }),
+    React.createElement(exports.AssistantWorkOverview, { sessionId: "assistant", onNavigate: () => {} }),
   );
   assert.match(expanded, /编排总览/);
   assert.match(expanded, /清空已结束/);
-  assert.match(expanded, /任务与汇报/);
+  assert.doesNotMatch(expanded, /任务与汇报/);
   assert.match(expanded, /MoldPilot/);
   assert.match(expanded, /非项目/);
   assert.match(expanded, /等待授权/);

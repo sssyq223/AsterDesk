@@ -1,3 +1,4 @@
+import { mountHistorySlot } from "./assistant-cards";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
@@ -68,8 +69,8 @@ function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
   return <>
     <button className="ah-primary" onClick={() => edit("new")}>＋ 新建提醒</button>
     <p>一次性提醒会发到个人助手对话，届时请保持桌面端运行。</p>
-    {rows.map(row => <article key={row.id}>
-      <small>{date(row.dueAt)}{row.recurrence && ` · ${formatRecurrenceLabel(row.recurrence)}`} · {status[row.state]}</small><p>{row.text}</p>
+    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id}>
+      <small><time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>{row.recurrence && ` · ${formatRecurrenceLabel(row.recurrence)}`} · {status[row.state]}</small><p>{row.text}</p>
       {row.state === "scheduled" && <><button onClick={() => edit(row)}>修改</button>
         <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button></>}
     </article>)}
@@ -154,6 +155,14 @@ function Home({ data, go, open }: { data: RemoteAssistantSnapshot; go(page: Page
     </button></>}
   </>;
 }
+function TaskHistory({ open }: { open(id: string): void }) {
+  const container = useRef<HTMLDivElement>(null);
+  const navigate = useRef(open);
+  navigate.current = open;
+  useEffect(() => mountHistorySlot(container.current!, id => navigate.current(id)), []);
+  return <div ref={container} className="task-history"/>;
+}
+
 function Assistant({ api, settings, navigate, initial }: Props) {
   const [page, change] = useState<Page>(initial);
   const [data, setData] = useState<RemoteAssistantSnapshot>();
@@ -211,21 +220,21 @@ function Assistant({ api, settings, navigate, initial }: Props) {
   return <>
     <div className="ah-head">
       {page !== "home" && <button aria-label="返回助手" disabled={busy} onClick={() => go("home")}><Icon name="back"/></button>}
-      <h2>{titles[page]}</h2>
+      <h2>{page === "tasks" ? "任务管理" : page === "reports" ? "汇报收件箱" : titles[page]}</h2>
       {api && <button aria-label="刷新" disabled={busy} onClick={() => void run(() => refresh(page))}><Icon name="refresh"/></button>}
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="ah-scroll" key={page}>
       {!api ? <><p>连接桌面端后即可使用个人助手。</p><button onClick={settings}>前往设置</button></> :
-      <fieldset disabled={busy} aria-busy={busy}>
+      <fieldset data-page={page} disabled={busy} aria-busy={busy}>
         {data && (page === "tasks" || page === "reports" || page === "reminders") && <div className="ah-sections">
           {(["tasks", "reports", "reminders"] as const).map(key => <button key={key} aria-pressed={page === key}
             onClick={() => { if (page !== key) go(key); }}>{key === "reminders" ? "提醒" : titles[key]}</button>)}
         </div>}
         {busy && (!data || (page === "profile" && !profile)) && <p role="status">正在加载…</p>}
         {data && page === "home" && <Home data={data} go={go} open={open}/>}
-        {data && page === "tasks" && <Tasks data={data} execute={execute} open={open}/>}
-        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : data.reports.map((r, index) =>
+        {data && page === "tasks" && <><TaskHistory open={open}/><Tasks data={data} execute={execute} open={open}/></>}
+        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) =>
           <article key={r.taskId + ":" + index}><small>{date(r.observedAt)} · {status[r.state]}</small><h3>{r.title}</h3><p>{r.summary || r.reason}</p></article>))}
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
         {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}

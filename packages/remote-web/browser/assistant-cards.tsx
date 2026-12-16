@@ -20,6 +20,25 @@ export function historicalReceipt(link: AssistantWorkLink, receipt?: Receipt) {
     ? receipt : undefined;
 }
 
+// The transcript owns live receipts. Only the mounted task page hosts their history.
+type HistorySlot = { element: HTMLElement; open(id: string): void };
+let historySlot: HistorySlot | null = null;
+const listeners = new Set<() => void>();
+export function mountHistorySlot(element: HTMLElement, open: HistorySlot["open"]) {
+  historySlot = { element, open };
+  listeners.forEach(listener => listener());
+  return () => {
+    if (historySlot?.element !== element) return;
+    historySlot = null;
+    listeners.forEach(listener => listener());
+  };
+}
+export function subscribeHistorySlot(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export const getHistorySlot = () => historySlot;
+
 export function WorkHistory({ records, access }: {
   records: { link: AssistantWorkLink; receipt: Receipt }[]; access?: ChatAccess;
 }) {
