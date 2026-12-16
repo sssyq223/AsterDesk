@@ -95,7 +95,7 @@ import {
   IconSettings,
   IconSun,
   IconMoon,
-  IconSparkles,
+  IconAssistantMascot,
   IconStar,
   IconTrash,
   IconX,
@@ -2279,7 +2279,7 @@ export function Sidebar({
           <span>{t("nav.newChat")}</span>
         </button>
         <div className="sidebar-assistant-entry">
-          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconSparkles size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconAssistantMascot size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>
             {assistantUnreadCount > 0 ? <span className="assistant-report-unread" aria-label={t("assistantPanel.unreadMessages", { count: assistantUnreadCount })}>{assistantUnreadCount > 99 ? "99+" : assistantUnreadCount}</span> : null}
           </button>
           <AssistantMenu operationBusy={assistantOpening}

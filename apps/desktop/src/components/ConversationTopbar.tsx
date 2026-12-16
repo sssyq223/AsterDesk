@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
+import { AssistantDotMascot } from "./AssistantDotMascot";
 import { useAppStore } from "../stores/app-store";
 import {
   IconSidebar,
@@ -80,6 +81,9 @@ export function ConversationTopbar({
         ) : null}
         <VoiceChatLauncher t={t} />
       </div>
+      {isAssistant ? (
+        <AssistantDotMascot sessionId={activeSessionId} />
+      ) : null}
     </div>
   );
 }

@@ -349,6 +349,39 @@ export const IconUser = icon(UserRound);
 export const IconKey = icon(KeyRound);
 export const IconLogOut = icon(LogOut);
 export const IconSparkles = icon(Sparkles);
+/**
+ * Personal assistant mark: the same cloud outline and two eyes as
+ * `<dot-mascot>`, frozen as a static glyph. The box is cropped to the
+ * silhouette and stroke and eyes are heavier than the animated mascot's so the
+ * outline and both eyes stay legible at the 14px sidebar icon size.
+ */
+export function IconAssistantMascot({
+  size = 16,
+  style,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="36 30 128 128"
+      fill="none"
+      aria-hidden
+      {...props}
+      style={withScaledIconStyle(size, style)}
+    >
+      <path
+        d="M 156.49 95.00 C 155.81 97.45 154.67 99.87 153.48 102.09 C 152.28 104.31 150.54 106.14 149.32 108.34 C 148.10 110.54 146.91 112.95 146.16 115.30 C 145.40 117.65 145.47 120.08 144.80 122.44 C 144.12 124.81 143.29 127.29 142.09 129.52 C 140.89 131.74 139.38 133.95 137.60 135.80 C 135.81 137.65 133.67 139.33 131.39 140.60 C 129.12 141.88 126.68 142.84 123.95 143.45 C 121.22 144.07 117.77 144.31 114.98 144.29 C 112.19 144.28 109.70 143.73 107.21 143.37 C 104.71 143.02 102.40 142.17 100.00 142.17 C 97.60 142.17 95.29 143.02 92.79 143.37 C 90.30 143.73 87.81 144.28 85.02 144.29 C 82.23 144.31 78.78 144.07 76.05 143.45 C 73.32 142.84 70.88 141.88 68.61 140.60 C 66.33 139.33 64.19 137.65 62.40 135.80 C 60.62 133.95 59.11 131.74 57.91 129.52 C 56.71 127.29 55.88 124.81 55.20 122.44 C 54.53 120.08 54.60 117.65 53.84 115.30 C 53.09 112.95 51.90 110.54 50.68 108.34 C 49.46 106.14 47.72 104.31 46.52 102.09 C 45.33 99.87 44.19 97.45 43.51 95.00 C 42.84 92.55 42.41 89.90 42.46 87.37 C 42.51 84.84 42.86 82.33 43.81 79.80 C 44.75 77.27 46.46 74.36 48.14 72.19 C 49.82 70.01 51.80 68.33 53.87 66.74 C 55.94 65.15 58.32 63.86 60.56 62.65 C 62.79 61.44 65.34 60.83 67.28 59.49 C 69.23 58.16 70.56 56.41 72.21 54.63 C 73.85 52.84 75.16 50.73 77.16 48.79 C 79.16 46.86 81.78 44.58 84.20 43.03 C 86.63 41.49 89.10 40.32 91.74 39.52 C 94.37 38.73 97.25 38.26 100.00 38.26 C 102.75 38.26 105.63 38.73 108.26 39.52 C 110.90 40.32 113.37 41.49 115.80 43.03 C 118.22 44.58 120.84 46.86 122.84 48.79 C 124.84 50.73 126.15 52.84 127.79 54.63 C 129.44 56.41 130.77 58.16 132.72 59.49 C 134.66 60.83 137.21 61.44 139.44 62.65 C 141.68 63.86 144.06 65.15 146.13 66.74 C 148.20 68.33 150.18 70.01 151.86 72.19 C 153.54 74.36 155.25 77.27 156.19 79.80 C 157.14 82.33 157.49 84.84 157.54 87.37 C 157.59 89.90 157.16 92.55 156.49 95.00 Z"
+        stroke="currentColor"
+        strokeWidth={11}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <rect x="76.50" y="83.00" width="12" height="20" rx="6" fill="currentColor" />
+      <rect x="111.50" y="83.00" width="12" height="20" rx="6" fill="currentColor" />
+    </svg>
+  );
+}
 export const IconListChecks = icon(ListChecks);
 /** Goal mode: an outcome to reach, as opposed to Plan's list of steps. */
 export const IconTarget = icon(Target);

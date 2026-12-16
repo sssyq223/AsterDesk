@@ -11,6 +11,7 @@ import { useAppStore } from "./stores/app-store";
 import { initLanguageSync, resolveOsLocale } from "./lib/app-language";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
 import "./styles/globals.css";
+import "./components/dot-mascot.js";
 import { sharedChatCss } from "@asterdesk/shared";
 const chatStyle = document.createElement("style");
 chatStyle.dataset.sharedChat = "true";

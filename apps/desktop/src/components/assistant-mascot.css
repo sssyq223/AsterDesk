@@ -1,0 +1,27 @@
+/* Decorative assistant personality mark for the conversation top bar.
+   The slot stays centered in the 46px chrome band and lets pointer input pass
+   through to the draggable title bar; gaze following still listens to window
+   pointer moves. */
+.assistant-mascot-slot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.assistant-mascot-slot dot-mascot {
+  display: block;
+  --dot-mascot-ink: var(--ds-text-primary);
+  --dot-mascot-shadow: color-mix(
+    in oklab,
+    var(--ds-text-primary) 17%,
+    transparent
+  );
+}
