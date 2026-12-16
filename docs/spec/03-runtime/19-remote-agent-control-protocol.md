@@ -687,6 +687,13 @@ assistant bubbles. The assistant header prioritizes the visible approval or
 input card over the generic busy indicator, without a running timer. Other
 sessions retain their agent transcript.
 
+Mobile assistant messages follow the desktop compact chat rhythm: each message
+row has 5px vertical padding with no extra flex gap, and both user and assistant
+bubbles have 9px vertical and 14px horizontal padding. Assistant prose inherits
+the bubble's chat line height instead of ordinary long-form transcript leading.
+Time markers keep a distinct 22px top and 6px bottom break. Ordinary transcripts
+and interactive card touch targets retain their existing geometry.
+
 Mobile assistant chats share the desktop time markers. Center a label above
 the first valid visible timestamp, after a gap of at least five minutes or
 on a local day change. Hidden rows never consume a break. Recompute after

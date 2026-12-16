@@ -123,6 +123,32 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant&&$('#tabbar').inert&&!$('#composer').hidden&&!$('#assistantTasks').hidden"));
   assert.equal(await evaluate("calls.find(c=>c.method==='session/attach').sessionId"),'a');
   await screenshot('assistant-chat');
+  await act(`transcript.clear();
+    for(const [id,role,content] of [['dense-u','user','简短问题'],['dense-a','assistant','第一段回复。\\n\\n第二段回复。'],['dense-next','user','继续'],['dense-answer','assistant','收到']])
+      upsertMessage(normalizeMessage({id,role,content,createdAt:'2026-10-21T10:00:00',status:'complete'}));
+    renderTranscript()`);
+  for(const width of [390,620])for(const theme of ['light','dark'])for(const font of ['normal','large','xl']){
+    await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
+    await act(`document.documentElement.dataset.theme='${theme}';document.documentElement.dataset.messageSize='${font}'`);
+    const density=await evaluate(`(()=>{
+      const rows=Array.from(document.querySelectorAll('.personal-assistant-chat > .message-row'));
+      return {gaps:rows.slice(1).map((row,i)=>row.getBoundingClientRect().top-rows[i].getBoundingClientRect().bottom),
+        padding:rows.map(row=>getComputedStyle(row).paddingTop),
+        bubbles:rows.map(row=>getComputedStyle(row.querySelector('.message-bubble')).paddingTop),
+        prose:Array.from(document.querySelectorAll('.personal-assistant-chat .prose-chat'),node=>({
+          line:getComputedStyle(node).lineHeight,bubble:getComputedStyle(node.closest('.message-bubble')).lineHeight,
+          first:getComputedStyle(node.firstElementChild).marginTop,last:getComputedStyle(node.lastElementChild).marginBottom})),
+        overflow:document.documentElement.scrollWidth>innerWidth};
+    })()`);
+    assert.ok(density.gaps.every(gap=>Math.abs(gap)<1),JSON.stringify({width,theme,font,density}));
+    assert.deepEqual(density.padding,['5px','5px','5px','5px']);
+    assert.deepEqual(density.bubbles,['9px','9px','9px','9px']);
+    assert.ok(density.prose.every(p=>p.line===p.bubble&&p.first==='0px'&&p.last==='0px'),JSON.stringify(density));
+    assert.equal(density.overflow,false);
+  }
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await act("document.documentElement.dataset.messageSize='normal';transcript.clear();renderTranscript()");
+
   await act(`
     sessions=[primary,worker];
     const sampleAt=Date.parse('2026-10-21T10:00:02');

@@ -23,6 +23,14 @@ Reports, Reminders and Profile and verify none repeats it. Return home and
 continue the conversation. Without a primary session, follow the reminder
 and profile guidance back home and start a conversation there.
 
+Render alternating short user and assistant messages and a multi-paragraph
+assistant reply at 390px and 620px in light/dark themes and all message sizes.
+Require 5px row padding, no extra row gap, 9px bubble padding and prose line
+height inherited from the bubble. Ensure first/last prose blocks add no outer
+margin, no horizontal overflow appears, and time markers still separate groups.
+Continue through proposals, delegation links, long press and keyboard recovery
+with the compact layout; card touch targets remain at least 44px.
+
 With the local clock fixed, check centered assistant time labels for today,
 this week, another week and another year. Cross midnight with a two-minute
 gap. Verify a 4m59s gap adds no marker and a five-minute gap with a hidden
