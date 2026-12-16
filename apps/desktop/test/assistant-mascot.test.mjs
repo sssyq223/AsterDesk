@@ -124,22 +124,56 @@ test("assistant topbar hosts the mascot only for assistant sessions", () => {
   assert.match(topbar, /import \{ AssistantDotMascot \} from "\.\/AssistantDotMascot";/);
 });
 
-test("assistant mascot slot centers in the toolbar and binds theme ink", () => {
+test("assistant mascot centers over the conversation column and binds theme ink", () => {
   const css = readFileSync(
     new URL("../src/components/assistant-mascot.css", import.meta.url),
     "utf8",
   );
+  const flat = css.replace(/\s+/g, " ");
   const slot = css.match(/\.assistant-mascot-slot\s*\{([^}]*)\}/)?.[1] ?? "";
   for (const declaration of [
     /position:\s*absolute/,
     /top:\s*calc\(50%\s*\+\s*2px\)/,
-    /left:\s*50%/,
+    /left:\s*calc\(50%\s*\+\s*var\(--assistant-mascot-center-shift,\s*0px\)\)/,
     /transform:\s*translate\(-50%,\s*-50%\)/,
     /pointer-events:\s*none/,
   ]) {
     assert.match(slot, declaration);
   }
   assert.match(css, /--dot-mascot-ink:\s*var\(--ds-text-primary\)/);
+
+  // Windows/Linux shorten the top bar by the window-control lane. The slot adds
+  // half of that lane back, but only while the bar is actually narrowed by it;
+  // an open work panel restores the full-width bar (right: 0) and the plain
+  // 50% center already matches the conversation column.
+  for (const platform of ["win32", "linux"]) {
+    assert.ok(
+      flat.includes(
+        `:root[data-platform="${platform}"] .conversation-topbar:not(.ct-work-panel-open) .assistant-mascot-slot`,
+      ),
+      `${platform} compensates for the window-control lane`,
+    );
+  }
+  assert.match(
+    flat,
+    /--assistant-mascot-center-shift: calc\(var\(--ds-window-controls-width\) \/ 2\);/,
+  );
+
+  const chrome = readFileSync(
+    new URL("../src/styles/chrome.css", import.meta.url),
+    "utf8",
+  ).replace(/\s+/g, " ");
+  assert.ok(
+    chrome.includes(
+      ':root[data-platform="win32"] .conversation-topbar, :root[data-platform="linux"] .conversation-topbar { right: var(--ds-window-controls-width); }',
+    ),
+    "top bar still narrows by the window-control lane on win32/linux",
+  );
+  assert.match(
+    chrome,
+    /:root\[data-platform="win32"\] \.conversation-topbar\.ct-work-panel-open, :root\[data-platform="linux"\] \.conversation-topbar\.ct-work-panel-open \{ [^}]*right: 0;/,
+    "open work panel keeps the full-width top bar",
+  );
 });
 
 test("sidebar assistant entry uses the static mascot glyph", () => {
