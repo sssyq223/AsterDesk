@@ -3189,7 +3189,10 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: Verify fresh defaults are off; enable the plugin and predictions;
   complete a turn in the visible native session. Observe the empty composer,
   accept with Tab, edit and send explicitly. Repeat and dismiss with Escape.
-- **Expected**: One gray suggestion without a visible Tab/Escape hint. Long
+- **Expected**: In the personal assistant, a single-line suggestion keeps the
+  empty editor's compact height at wide and narrow widths. Prediction and draft
+  share padding and line height; accepting short or wrapped text does not resize
+  the editor. One gray suggestion without a visible Tab/Escape hint. Long
   Chinese and unbroken Latin text wrap at wide and narrow composer widths
   without ellipsis or horizontal clipping. The composer grows to its normal
   height limit, with the remaining text reachable by scrolling. Acceptance
@@ -10606,6 +10609,10 @@ This test plan spec is accepted when:
   running/error/denied state.
 - Fork-family tools show the GitFork branch icon instead of the generic tool
   glyph.
+- For a completed command summary beside Chinese action labels, verify the
+  terminal outline is vertically centred on the text ink at 100%, 125% and
+  150% Appearance font scale. Keep its 15px scaled box and other tool glyphs
+  unchanged. Isolated Chromium coverage: `tool-run-icon-align-browser.test.mjs`.
 - Expanding a completed call reveals output before input. Both sections are
   independently copyable and capped with internal scrolling.
 - Reloading the session preserves the action label and argument hint instead of

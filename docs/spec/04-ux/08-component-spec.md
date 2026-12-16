@@ -4315,6 +4315,11 @@ separates them even when a folded compaction splits a batch. Do not reserve an
 extra tall header around each summary. Keep checkpoint chronology, disclosure
 behavior, the elapsed-time header and subagent topology dimensions unchanged.
 
+The command terminal glyph has a one-pixel optical downward offset at the
+default font scale, scaled with Appearance typography. Its box, outline and
+surrounding row geometry remain unchanged; other action glyphs keep their
+existing alignment.
+
 ### Personal assistant message times
 
 Center a local time above the first visible timestamp, at each date change
