@@ -2,17 +2,51 @@ use super::manifest::{validate_plugin_id, StorageIdentity};
 use super::*;
 use std::collections::BTreeSet;
 
-/// Directory holding the plugins this application build ships, if any.
+/// Directories holding the plugins this application build ships, if any.
 ///
 /// Electron resolves the packaged location and passes it down, because only it
 /// knows whether the app is running from `resources/` or a source checkout.
-fn builtin_plugins_dir() -> Option<PathBuf> {
-    let raw = std::env::var("ASTERDESK_BUILTIN_PLUGINS_DIR").ok()?;
-    let path = PathBuf::from(raw.trim());
-    if path.as_os_str().is_empty() || !path.is_dir() {
+/// Each entry is either a directory of plugin folders or a single plugin
+/// folder; multiple entries are joined with the platform path separator.
+fn builtin_plugins_dirs() -> Vec<PathBuf> {
+    let Ok(raw) = std::env::var("ASTERDESK_BUILTIN_PLUGINS_DIR") else {
+        return Vec::new();
+    };
+    std::env::split_paths(raw.trim())
+        .filter(|path| !path.as_os_str().is_empty() && path.is_dir())
+        .collect()
+}
+
+/// Candidate plugin folders from every configured bundled-plugin path.
+///
+/// A path may name a directory of plugin folders or a single plugin folder.
+/// Returns `None` when none of the paths can be read as a plugin directory or
+/// plugin folder.
+fn bundled_plugin_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    let mut entries: Vec<PathBuf> = Vec::new();
+    let mut readable = false;
+    for dir in dirs {
+        if dir.join("manifest.json").is_file() {
+            entries.push(dir.clone());
+            readable = true;
+            continue;
+        }
+        match fs::read_dir(dir) {
+            Ok(read) => {
+                entries.extend(read.flatten().map(|entry| entry.path()));
+                readable = true;
+            }
+            // A build without bundled plugins is valid, not an error.
+            Err(_) => continue,
+        }
+    }
+    if !readable {
         return None;
     }
-    Some(path)
+    // A broken build with two new aliases must resolve the same way on
+    // subsequent launches, independent of directory iteration order.
+    entries.sort();
+    Some(entries)
 }
 
 pub struct PluginManager {
@@ -64,8 +98,15 @@ impl PluginManager {
         let _ = mgr.ensure_dirs();
         let _ = mgr.ensure_default_catalog();
         let _ = mgr.reload_from_disk();
-        let _ = mgr.sync_builtin(builtin_plugins_dir().as_deref());
+        let _ = mgr.sync_builtin_dirs(&builtin_plugins_dirs());
         mgr
+    }
+
+    /// Reconcile against a single bundled-plugin directory (or a single plugin
+    /// folder). Kept for callers that pass one path directly.
+    pub fn sync_builtin(&mut self, dir: Option<&Path>) -> Result<()> {
+        let dirs: Vec<PathBuf> = dir.into_iter().map(Path::to_path_buf).collect();
+        self.sync_builtin_dirs(&dirs)
     }
 
     /// Reconcile the registry with the plugins this application build ships.
@@ -84,28 +125,14 @@ impl PluginManager {
     /// Their copy is not state to discard: it stays registered for as long as
     /// this build does not ship something newer, so an update survives the next
     /// launch while a stale install cannot hold an app update back.
-    pub fn sync_builtin(&mut self, dir: Option<&Path>) -> Result<()> {
+    ///
+    /// Each entry in `dirs` may be a directory of plugin folders or a single
+    /// plugin folder; entries are processed in sorted path order.
+    pub fn sync_builtin_dirs(&mut self, dirs: &[PathBuf]) -> Result<()> {
         let mut shipped: Vec<PluginSummary> = Vec::new();
         let mut reserved = BTreeSet::new();
-        if let Some(dir) = dir {
-            let entries = match fs::read_dir(dir) {
-                Ok(entries) => entries,
-                // A build without bundled plugins is valid, not an error.
-                Err(_) => {
-                    self.bundled_ids.clear();
-                    for plugin in &mut self.runtime {
-                        plugin.bundled = false;
-                    }
-                    self.drop_missing_builtin(&shipped, &reserved);
-                    return Ok(());
-                }
-            };
-            // A broken build with two new aliases must resolve the same way
-            // on subsequent launches, independent of directory iteration order.
-            let mut entries: Vec<_> = entries.flatten().collect();
-            entries.sort_by_key(|entry| entry.file_name());
-            for entry in entries {
-                let path = entry.path();
+        if let Some(entries) = bundled_plugin_paths(dirs) {
+            for path in entries {
                 if !path.join("manifest.json").exists() {
                     continue;
                 }
@@ -115,6 +142,10 @@ impl PluginManager {
                     // rather than refusing to start the whole host.
                     Err(_) => continue,
                 };
+                if shipped.iter().any(|plugin| plugin.id == manifest.id) {
+                    tracing::warn!(plugin = %manifest.id, "skipping duplicate bundled plugin");
+                    continue;
+                }
                 let previous = self.runtime.iter().find(|p| p.id == manifest.id);
                 // Reconcile an identity already present in an older registry
                 // without turning startup into an admission check or migration.

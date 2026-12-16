@@ -126,6 +126,10 @@
         "to": "plugins"
       },
       {
+        "from": "../../plugins/pi.live-voice",
+        "to": "plugins/pi.live-voice"
+      },
+      {
         "from": "resources/models.dev",
         "to": "models.dev"
       }

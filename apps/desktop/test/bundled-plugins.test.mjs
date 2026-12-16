@@ -166,9 +166,28 @@ test("bundled plugins are packaged and located at runtime", () => {
     ),
     "resources/plugins must be copied outside the asar",
   );
+  assert.ok(
+    packageJson.build.extraResources.some(
+      (entry) =>
+        entry.from === "../../plugins/pi.live-voice" &&
+        entry.to === "plugins/pi.live-voice",
+    ),
+    "plugins/pi.live-voice must be copied to resources/plugins",
+  );
   // host-core cannot know whether it runs from resources/ or a checkout, so
-  // Electron resolves the directory and hands it over.
-  assert.match(hostProcessSource, /function resolveBuiltinPluginsDir\(\)/);
+  // Electron resolves the directories and hands them over.
+  assert.match(hostProcessSource, /function resolveBuiltinPluginsDirs\(\)/);
   assert.match(hostProcessSource, /ASTERDESK_BUILTIN_PLUGINS_DIR/);
   assert.match(hostProcessSource, /join\(process\.resourcesPath \|\| "", "plugins"\)/);
+  assert.match(hostProcessSource, /builtinPlugins\.join\(delimiter\)/);
+});
+
+test("the voice chat plugin source lives in the repository plugins directory", () => {
+  const voiceManifest = JSON.parse(
+    read("../../plugins/pi.live-voice/manifest.json"),
+  );
+  assert.equal(voiceManifest.id, "pi.live-voice");
+  assert.equal(voiceManifest.enabledByDefault, true);
+  assert.deepEqual(voiceManifest.permissions, []);
+  assert.equal(existsSync(resolve("resources/plugins/pi.live-voice")), false);
 });

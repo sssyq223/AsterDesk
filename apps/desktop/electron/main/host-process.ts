@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   HostProcess as RuntimeHostProcess,
   type DiagnosedHostFailure,
@@ -40,22 +40,33 @@ function resolveHostBinary(): string {
 }
 
 /**
- * Directory holding the plugins this build ships, or null when it ships none.
+ * Directories holding the plugins this build ships, or an empty list when it
+ * ships none.
  *
  * Mirrors `resolveBuiltinSkillPath`: electron-builder copies
- * `resources/plugins` to `<resources>/plugins`, and a source checkout reaches
- * the same tree relatively.
+ * `resources/plugins` (and bundled sources under the repository `plugins/`
+ * directory) to `<resources>/plugins`, and a source checkout reaches the same
+ * trees relatively.
  */
-function resolveBuiltinPluginsDir(): string | null {
+function resolveBuiltinPluginsDirs(): string[] {
   const candidates = [
     join(process.resourcesPath || "", "plugins"),
     join(__dirname, "../../resources/plugins"),
     join(__dirname, "../../../resources/plugins"),
   ];
   for (const candidate of candidates) {
-    if (candidate && existsSync(candidate)) return candidate;
+    if (!candidate || !existsSync(candidate)) continue;
+    const dirs = [candidate];
+    const voiceSource = join(__dirname, "../../../../plugins/pi.live-voice");
+    if (
+      !existsSync(join(candidate, "pi.live-voice")) &&
+      existsSync(voiceSource)
+    ) {
+      dirs.push(voiceSource);
+    }
+    return dirs;
   }
-  return null;
+  return [];
 }
 
 /**
@@ -107,14 +118,17 @@ function fallbackStderrLogger(text: string): void {
  */
 export class HostProcess extends RuntimeHostProcess {
   constructor(dataDir: string, onStderr?: StderrHandler) {
-    const builtinPlugins = resolveBuiltinPluginsDir();
+    const builtinPlugins = resolveBuiltinPluginsDirs();
     super({
       binaryPath: resolveHostBinary(),
       dataDir,
       // Only Electron knows whether this build runs from `resources/` or a
-      // source checkout, so it resolves the bundled-plugin directory and
-      // host-core simply reconciles its registry against it (ADR 0105).
-      env: builtinPlugins ? { ASTERDESK_BUILTIN_PLUGINS_DIR: builtinPlugins } : {},
+      // source checkout, so it resolves the bundled-plugin directories and
+      // host-core simply reconciles its registry against them (ADR 0105).
+      env:
+        builtinPlugins.length > 0
+          ? { ASTERDESK_BUILTIN_PLUGINS_DIR: builtinPlugins.join(delimiter) }
+          : {},
       onStderr: onStderr ?? fallbackStderrLogger,
       diagnoseFailure: diagnoseHostFailure,
     });

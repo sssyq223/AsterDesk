@@ -93,7 +93,7 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
 });
 
 test("voice plugin activation follows catalog, scope and disable even with an older list in flight", async () => {
-  const manifest = JSON.parse(readFileSync(new URL("../resources/plugins/pi.live-voice/manifest.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(readFileSync(new URL("../../../plugins/pi.live-voice/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "pi.live-voice");
   assert.deepEqual(manifest.permissions, []);
   assert.equal(manifest.enabledByDefault, true);

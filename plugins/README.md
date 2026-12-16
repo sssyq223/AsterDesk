@@ -21,10 +21,13 @@ plugin ID. Never rename an ID merely to move its source or runtime directory.
 | `session-orchestrator-local/` | `pi.session-orchestrator` | Locally maintained SessionTask integration |
 | `computer-use/` | `cn.star.computer-use` | Existing CUA; retain until explicitly retired |
 | `slipwing-native/` | `cn.star.slipwing-native` | Thin bridge to separately installed, unmodified Slipwing |
+| `pi.live-voice/` | `pi.live-voice` | Bundled live voice chat plugin; still shipped in the desktop installer |
 
 The application ships bundled plugins such as the browser, file manager, task
-progress, voice chat and Wallpaper Engine from `apps/desktop/resources/plugins/`.
-Keep their source there and update them with the desktop release.
+progress and Wallpaper Engine from `apps/desktop/resources/plugins/`. Voice chat
+source lives here under `plugins/pi.live-voice/` and is still copied into the
+desktop package (`resources/plugins/pi.live-voice`). Keep it updated with the
+desktop release.
 
 ## Release and relink
 

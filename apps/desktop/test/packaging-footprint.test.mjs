@@ -215,6 +215,12 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/plugins",
       to: "plugins",
     },
+    // Voice chat's source lives under the repository plugins/ directory but
+    // still ships into the same packaged resources/plugins tree.
+    {
+      from: "../../plugins/pi.live-voice",
+      to: "plugins/pi.live-voice",
+    },
     {
       from: "resources/models.dev",
       to: "models.dev",

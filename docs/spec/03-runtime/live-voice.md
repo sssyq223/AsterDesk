@@ -26,7 +26,8 @@ bridge and are rejected or cause a protocol error.
 
 ## Bundled plugin and entry point
 
-The desktop ships `pi.live-voice` in `apps/desktop/resources/plugins`.
+The desktop ships `pi.live-voice` from the repository `plugins/pi.live-voice`
+into the packaged `resources/plugins/pi.live-voice`.
 The registry entry is enabled by default to preserve existing preferences.
 It controls availability and project scope without plugin permissions. The
 desktop retains the call UI, media and credentials. No separate installation

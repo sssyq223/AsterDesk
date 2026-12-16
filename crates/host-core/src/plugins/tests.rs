@@ -1681,6 +1681,37 @@ fn bundled_plugin_can_default_to_disabled_without_overwriting_user_state() {
     assert!(after.enabled, "an explicit enable survives the next launch");
 }
 
+#[test]
+fn bundled_plugins_load_from_multiple_directories_and_single_plugin_paths() {
+    let shipped = tempdir().unwrap();
+    write_plugin(
+        &shipped.path().join("pi.bundled-one"),
+        identity_manifest("pi.bundled-one", "1.0.0"),
+        &[],
+    );
+    let single = tempdir().unwrap();
+    write_plugin(
+        single.path(),
+        identity_manifest("pi.bundled-two", "1.0.0"),
+        &[],
+    );
+
+    let data = tempdir().unwrap();
+    let mut mgr = identity_manager(data.path());
+    mgr.sync_builtin_dirs(&[shipped.path().to_path_buf(), single.path().to_path_buf()])
+        .unwrap();
+
+    let first = mgr
+        .get("pi.bundled-one")
+        .expect("entry in a plugins directory is bundled");
+    let second = mgr
+        .get("pi.bundled-two")
+        .expect("single plugin directory is bundled");
+    assert!(first.bundled && first.source == "builtin");
+    assert!(second.bundled && second.source == "builtin");
+    assert_eq!(Path::new(second.path.as_deref().unwrap()), single.path());
+}
+
 /// The user updates a bundled plugin; the update must outlive the next launch
 /// while the plugin stays uninstallable (ADR 0241).
 #[test]
