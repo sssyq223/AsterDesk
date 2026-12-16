@@ -1,15 +1,15 @@
 /* Decorative assistant personality mark for the conversation top bar.
-   The slot stays centered in the 46px chrome band and lets pointer input pass
-   through to the draggable title bar; gaze following still listens to window
-   pointer moves. */
+   The 60px box centers on the 46px chrome band with a 2px downward nudge, so
+   the cloud silhouette (about 34px tall) fills the band while the thinking
+   dots and celebrate sparkles still stay inside the window. The slot lets
+   pointer input pass through to the draggable title bar; gaze following still
+   listens to window pointer moves. */
 .assistant-mascot-slot {
   position: absolute;
-  top: 50%;
+  top: calc(50% + 2px);
   left: 50%;
   z-index: 1;
   display: flex;
-  width: 36px;
-  height: 36px;
   align-items: center;
   justify-content: center;
   pointer-events: none;

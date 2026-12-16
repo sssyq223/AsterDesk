@@ -92,7 +92,7 @@ test("assistant mascot renders decorative element with no caption text", () => {
   });
   assert.equal(
     waiting,
-    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="waiting" size="36" decorative=""></dot-mascot></span>',
+    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="waiting" size="60" decorative=""></dot-mascot></span>',
   );
 
   const replying = renderMascot({
@@ -101,7 +101,7 @@ test("assistant mascot renders decorative element with no caption text", () => {
   });
   assert.equal(
     replying,
-    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="replying" size="36" decorative=""></dot-mascot></span>',
+    '<span class="assistant-mascot-slot" aria-hidden="true"><dot-mascot state="replying" size="60" decorative=""></dot-mascot></span>',
   );
   assert.doesNotMatch(replying, /Dot|aria-label|<text/);
 
@@ -132,7 +132,7 @@ test("assistant mascot slot centers in the toolbar and binds theme ink", () => {
   const slot = css.match(/\.assistant-mascot-slot\s*\{([^}]*)\}/)?.[1] ?? "";
   for (const declaration of [
     /position:\s*absolute/,
-    /top:\s*50%/,
+    /top:\s*calc\(50%\s*\+\s*2px\)/,
     /left:\s*50%/,
     /transform:\s*translate\(-50%,\s*-50%\)/,
     /pointer-events:\s*none/,
