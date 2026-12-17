@@ -3,12 +3,12 @@ export const DELEGATION_ROUTING_PROMPT = "Use Task subagents by default for ordi
 
 /** Concise SessionTask tool description tailored for the personal assistant coordinator. */
 export const ASSISTANT_SESSION_TASK_DESCRIPTION =
-  "Coordinate durable work sessions for the personal assistant (spawn, send, supervise, status, result, wait, accept, cancel, list, models, recordPause). " +
-  "ALWAYS pass projectPath (absolute path of a registered project or verified Git worktree) on spawn whenever the task targets a project or worktree — omitting projectPath creates a non-project scratch session outside the project group. " +
-  "Give every spawn or task-bearing send a concise title in the user's language; send keeps the target session's project, model, and context (use delivery=steer to adjust ongoing work). " +
-  "New deliveries default to pull mode (notifyOnCompletion=false); set notifyOnCompletion=true only when relying on host callbacks, and do not poll those deliveries. " +
-  "Use models to inspect configured choices, list to discover sessions, status/result/wait to inspect exact receipts, cancel to stop work, accept to record review, and recordPause after confirming a safe-boundary stop. " +
-  "For partial lists use AssistantStatus sessionQuery when authorized. Request a concise handoff if the finding was omitted.";
+  "Immediate durable work sessions (spawn, send, supervise, status, result, wait, accept, cancel, list, models, recordPause). " +
+  "NO scheduler — runs IMMEDIATELY: NEVER use SessionTask for future/scheduled times; use AssistantProposeTask with startAt and report errors instead of falling back. " +
+  "ALWAYS pass projectPath (registered project or verified Git worktree) on spawn for project/worktree tasks; omitting it creates a scratch session. " +
+  "Title spawn/task sends in the user's language; send keeps target project/model/context (use delivery=steer to adjust ongoing work). " +
+  "Defaults to pull mode (notifyOnCompletion=false); set notifyOnCompletion=true only for host callbacks without polling. " +
+  "Use models for choices, list to discover sessions, status/result/wait for receipts, cancel to stop, accept to record review, recordPause after a safe-boundary stop, and AssistantStatus sessionQuery for partial lists.";
 
 /** Built-in coordinator rules, separate from user-editable persona preferences. */
 export const ASSISTANT_COORDINATOR_PROMPT = `# Personal assistant role

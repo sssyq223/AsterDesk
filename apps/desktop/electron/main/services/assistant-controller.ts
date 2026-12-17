@@ -372,7 +372,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         }
       } catch { /* Unavailable repositories cannot authorize a workspace. */ }
     }
-    throw Error("未找到已登记项目或其有效 Git 工作树；请查询工作树信息，不要替换为主仓库目录");
+    throw Error("未找到已登记项目或其有效 Git 工作树（请先在左侧栏「项目」中添加项目目录或 Git 工作树）；不要替换为主仓库目录，也切勿改用 SessionTask 立即派工");
   }
   async function tasks() { const all = []; for (const s of state.sessions) all.push(...await core.list(s.sessionId)); return all; }
   async function activate(r: Registration) {
