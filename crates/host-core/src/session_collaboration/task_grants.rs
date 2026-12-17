@@ -262,7 +262,15 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
         .get("title")
         .map(|_| string(input, "title", 80))
         .transpose()?;
-    let request = json!({"content":content,"sessionId":session,"title":title}).to_string();
+    let notify = input
+        .get("notifyOnCompletion")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut request_obj = json!({"content":content,"sessionId":session,"title":title});
+    if notify {
+        request_obj["notifyOnCompletion"] = json!(true);
+    }
+    let request = request_obj.to_string();
     let tx = db.conn().unchecked_transaction()?;
     let grant = get(db, id)?;
     let prior:Option<(String,String)>=db.conn().query_row("SELECT message_id,request_json FROM assistant_task_deliveries WHERE grant_id=?1 AND delivery_key=?2",params![id,key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
@@ -286,7 +294,7 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
     if used >= grant.max_deliveries {
         return Err(anyhow!("LIMIT_EXCEEDED: task delivery budget exhausted"));
     }
-    let mut args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":false,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
+    let mut args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":notify,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
     if let Some(level) = grant.thinking_level.as_deref() {
         args["thinkingLevel"] = json!(level);
     }

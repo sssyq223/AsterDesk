@@ -88,6 +88,10 @@
   pointer-events: none;
 }
 
+.assistant-topbar-icon-dot.is-warning {
+  background: var(--ds-warning);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .assistant-topbar-icon-dot {
     animation: none;

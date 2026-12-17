@@ -77,6 +77,7 @@ export function AssistantWorkOverview({
   onTaskControl,
   variant = "pill",
   alwaysShowTrigger = false,
+  hideFinished = false,
 }: {
   sessionId: string;
   onNavigate?: () => void;
@@ -85,6 +86,7 @@ export function AssistantWorkOverview({
   onTaskControl?: (input: AssistantControlInput) => Promise<void>;
   variant?: "pill" | "icon";
   alwaysShowTrigger?: boolean;
+  hideFinished?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -194,9 +196,15 @@ export function AssistantWorkOverview({
     };
   }, [open]);
 
-  if (!alwaysShowTrigger && overview.total === 0 && scheduledTasks.length === 0 && !open) return null;
+  const visibleItems = hideFinished
+    ? overview.items.filter(
+        (item) => item.state !== "returned" && item.state !== "cancelled" && item.state !== "unknown",
+      )
+    : overview.items;
 
-  const settledItems = overview.items.filter((item) => !item.isActive);
+  if (!alwaysShowTrigger && visibleItems.length === 0 && scheduledTasks.length === 0 && !open) return null;
+
+  const settledItems = visibleItems.filter((item) => !item.isActive);
   const missedScheduledCount = scheduledTasks.filter((task) => task.state === "needs_confirmation").length;
   const pendingScheduledCount = scheduledTasks.length;
   const totalBadgeAlerts = overview.waitingPermission + missedScheduledCount;
@@ -215,7 +223,7 @@ export function AssistantWorkOverview({
           ? t("sessionCollaboration.overviewTriggerRunning", { count: overview.running })
           : pendingScheduledCount > 0
             ? `已预约 ${pendingScheduledCount} 项定时派工`
-            : t("sessionCollaboration.overviewTriggerRecent", { count: overview.total });
+            : t("sessionCollaboration.overviewTriggerRecent", { count: visibleItems.length });
 
   const triggerTone =
     totalBadgeAlerts > 0 ? "warning" : overview.running > 0 || pendingScheduledCount > 0 ? "active" : "idle";
@@ -308,9 +316,9 @@ export function AssistantWorkOverview({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={variant === "icon"
-          ? (overview.total > 0 ? `${t("sessionCollaboration.overviewTitle")}（${triggerLabel}）` : t("sessionCollaboration.overviewTitle"))
+          ? (visibleItems.length + scheduledTasks.length > 0 ? `${t("sessionCollaboration.overviewTitle")}（${triggerLabel}）` : t("sessionCollaboration.overviewTitle"))
           : undefined}
-        title={variant === "icon" ? (overview.total > 0 ? triggerLabel : t("sessionCollaboration.overviewTitle")) : undefined}
+        title={variant === "icon" ? (visibleItems.length + scheduledTasks.length > 0 ? triggerLabel : t("sessionCollaboration.overviewTitle")) : undefined}
         onClick={() => setOpen((prev) => !prev)}
       >
         {variant === "icon" ? (
@@ -351,7 +359,7 @@ export function AssistantWorkOverview({
           <header className="assistant-work-overview-header">
             <div className="assistant-work-overview-heading">
               <strong>{t("sessionCollaboration.overviewTitle")}</strong>
-              <span className="assistant-work-overview-count">{overview.total + scheduledTasks.length}</span>
+              <span className="assistant-work-overview-count">{visibleItems.length + scheduledTasks.length}</span>
             </div>
             <div className="assistant-work-overview-header-actions">
               {settledItems.length > 0 && (
@@ -507,10 +515,10 @@ export function AssistantWorkOverview({
                 })}
               </div>
             )}
-            {overview.items.length === 0 && scheduledTasks.length === 0 ? (
-              <p className="assistant-work-overview-empty">暂无进行中或近期派工记录。</p>
+            {visibleItems.length === 0 && scheduledTasks.length === 0 ? (
+              <p className="assistant-work-overview-empty">暂无进行中或预约的派工。</p>
             ) : null}
-            {overview.items.map((item) => {
+            {visibleItems.map((item) => {
               const stopping = Boolean(stoppingIds[item.sessionId]);
               const taskSummary = summaries[item.messageId];
               const createdMs = taskSummary?.currentTask?.messageId === item.messageId
@@ -604,7 +612,7 @@ export function AssistantWorkOverview({
                 </article>
               );
             })}
-            {overview.total > limit && <button type="button" className="assistant-work-overview-link-btn"
+            {!hideFinished && overview.total > limit && <button type="button" className="assistant-work-overview-link-btn"
               onClick={() => setLimit(value => value + 12)}>
               {t("nav.loadMoreCount", { count: Math.min(12, overview.total - limit) })}
             </button>}

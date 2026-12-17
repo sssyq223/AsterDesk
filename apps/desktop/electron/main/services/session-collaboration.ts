@@ -480,7 +480,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       return result.grant;
     },
     async dispatchTaskGrant(grantId: string, request: {
-      content: string; idempotencyKey: string; sessionId?: string; title?: string;
+      content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean;
     }): Promise<SessionCollaborationDelivery> {
       const host = requireHost();
       const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
@@ -500,6 +500,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         grantId, content: text(request, "content"), idempotencyKey: text(request, "idempotencyKey"),
         ...(request.sessionId ? { sessionId: request.sessionId } : {}),
         ...(request.title ? { title: request.title } : {}),
+        ...(request.notifyOnCompletion ? { notifyOnCompletion: true } : {}),
       });
       checkCurrent(host);
       // Publish creation before runtime events can refresh the session list.

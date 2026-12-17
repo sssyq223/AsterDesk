@@ -129,4 +129,33 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
   );
   assert.match(pendingOnly, /运动/);
   assert.doesNotMatch(pendingOnly, /喝口水/);
+
+  // Icon variant uses AlarmClock without a persistent numeric badge for scheduled reminders,
+  // reserving a warning dot only for failed reminders.
+  openState = false;
+  boolIndex = 0;
+  const iconClean = renderToStaticMarkup(
+    React.createElement(exports.AssistantReminderPopover, {
+      enabled: true,
+      variant: "icon",
+      alwaysShowTrigger: true,
+      reminders,
+      onChanged: async () => {},
+    }),
+  );
+  assert.match(iconClean, /lucide-alarm-clock/);
+  assert.doesNotMatch(iconClean, /assistant-topbar-icon-badge/);
+  assert.doesNotMatch(iconClean, /assistant-topbar-icon-dot/);
+
+  boolIndex = 0;
+  const iconFailed = renderToStaticMarkup(
+    React.createElement(exports.AssistantReminderPopover, {
+      enabled: true,
+      variant: "icon",
+      alwaysShowTrigger: true,
+      reminders: [{ ...reminders[0], state: "failed" }],
+      onChanged: async () => {},
+    }),
+  );
+  assert.match(iconFailed, /assistant-topbar-icon-dot is-warning/);
 });

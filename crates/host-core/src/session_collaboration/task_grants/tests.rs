@@ -697,3 +697,78 @@ fn desktop_scheduled_grant_freezes_thinking_level_and_allows_multi_day_horizon()
     .unwrap();
     assert_eq!(direct_session.summary.thinking_level, "xhigh");
 }
+
+#[test]
+fn desktop_scheduled_grant_notify_on_completion_triggers_assistant_callback() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("scheduled-callback.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    crate::assistant_identity::register(&db, &source).unwrap();
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "scheduled-notify",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "sched:work:0",
+            "content": "Check git log",
+            "title": "执行 · 查 git log",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    let message_id = delivery["message"]["id"].as_str().unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let saved = repository::get(&db, message_id).unwrap().unwrap();
+    assert!(saved.notify_on_completion);
+
+    // Completing the worker turn automatically queues a completion callback back to the assistant.
+    let turn_id = super::super::settlement::begin_turn(
+        &db,
+        worker_id,
+        message_id,
+        Some("provider"),
+        Some("model"),
+    )
+    .unwrap();
+    let answer: sessions::UiMessage = serde_json::from_value(json!({
+        "id": "worker-answer-1",
+        "role": "assistant",
+        "status": "complete",
+        "content": "最近 3 条提交已整理完毕。",
+        "createdAt": "2026-12-17T10:00:00Z"
+    }))
+    .unwrap();
+    sessions::append_message(&db, worker_id, &answer, Some(&turn_id)).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE turns SET status='completed' WHERE id=?1",
+            params![turn_id],
+        )
+        .unwrap();
+    let callback = super::super::settlement::settle_turn(&db, &turn_id)
+        .unwrap()
+        .expect("completion callback should be queued for assistant");
+    assert_eq!(callback.kind, "completion");
+    assert_eq!(callback.source_session_id, worker_id);
+    assert_eq!(callback.target_session_id, source);
+    assert_eq!(callback.plugin_id, DESKTOP_ASSISTANT);
+    assert!(callback.content.contains("最近 3 条提交已整理完毕"));
+}

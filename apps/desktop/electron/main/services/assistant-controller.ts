@@ -31,7 +31,7 @@ export type AssistantControllerDependencies = {
   collaboration: {
     resolveDesktopTaskModel?(source: string, requestedModel?: string, requestedThinking?: unknown): Promise<{ modelKey?: string; thinkingLevel?: ThinkingLevel }>;
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string; modelKey?: string; thinkingLevel?: ThinkingLevel }): Promise<AssistantTaskGrant>;
-    dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string }): Promise<TaskReceipt>;
+    dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean }): Promise<TaskReceipt>;
     cancelDesktopTask(grant: string, receipt?: TaskReceipt,
       delivery?: { taskId: string; sourceSessionId: string; idempotencyKey: string }): Promise<void | "pending">;
     settle(sessionId: string, turnId: string): Promise<void>;
@@ -290,7 +290,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         : task.independentReview === false
           ? `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n只完成本次任务，返回证据、未完成事项和需要用户确认的问题。遵循项目自身的验收流程，不要代替助手另行派工或追加评审。`
           : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n当前阶段职责：只完成本次执行/初查并返回证据和未完成事项。总目标中的独立评审、继续派工和最终汇报由持久任务协调器负责，你返回后会自动安排。不要创建评审会话，不要通过跨会话消息要求源助手再次生成评审提案或请求重复确认；不必为后续评审等待或自行派工。遇到重大架构变更或缺少授权时明确返回阻碍，不擅自扩大范围。`;
-      return deps.collaboration.dispatchTaskGrant(r.grant!.id, { content, idempotencyKey: key, sessionId: task.selectedSessionId, title: `${task.phase === "review" ? "评审" : "执行"} · ${task.title}`.slice(0, 80) });
+      return deps.collaboration.dispatchTaskGrant(r.grant!.id, {
+        content,
+        idempotencyKey: key,
+        sessionId: task.selectedSessionId,
+        title: `${task.phase === "review" ? "评审" : "执行"} · ${task.title}`.slice(0, 80),
+        ...(task.startAt !== undefined && task.independentReview === false ? { notifyOnCompletion: true } : {}),
+      });
     },
     outcome: async (task, receipt) => {
       if (!batch) throw Error("Task observation outside scheduler tick");
@@ -352,22 +358,17 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message: pillMessage });
         try { deps.reminderDelivered?.(task.sourceSessionId, pillMessage); } catch (error) { deps.log(error); }
       };
-      if (kind === "started") {
+      if (kind === "started" || kind === "completed") {
+        // Scheduled starts emit only the live work pill (no canned template bubble);
+        // scheduled completions emit the persistent completed pill while Host's
+        // completion callback wakes the assistant model to summarize naturally in persona.
         await appendWorkPill();
+        return;
       }
-      const modelMeta = [
-        task.initialSessionId ? "复用会话" : (task.modelKey ? task.modelKey.split("/").slice(1).join("/") : "继承模型"),
-        !task.initialSessionId && task.thinkingLevel ? `思考 ${task.thinkingLevel}` : undefined,
-      ].filter(Boolean).join(" · ");
       let content = "";
-      if (kind === "started") {
-        content = `定时派工「${task.title}」已到点启动${modelMeta ? `（${modelMeta}）` : ""}，完成后我会把结果发回这里。`;
-      } else if (kind === "missed") {
+      if (kind === "missed") {
         const scheduledStr = task.startAt ? new Date(task.startAt).toLocaleString() : "";
         content = `原定 ${scheduledStr} 的定时派工「${task.title}」错过了超过 30 分钟，未自动补跑。可在右上角「编排总览」中点击「立即派工」或改期。`;
-      } else if (kind === "completed") {
-        const summary = (task.phase === "review" ? task.reviewSummary : task.workSummary) || task.summary || "工作会话已结束，请点击原会话查看详情。";
-        content = `定时派工「${task.title}」已完成：\n\n${summary.slice(0, 1500)}`;
       } else {
         content = `定时派工「${task.title}」需要你处理：${task.reason || "执行暂停或失败，请查看工作会话。"}`;
       }
@@ -380,9 +381,6 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       };
       await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message });
       try { deps.reminderDelivered?.(task.sourceSessionId, message); } catch (error) { deps.log(error); }
-      if (kind === "completed") {
-        await appendWorkPill();
-      }
     },
     cancel: cancelTask,
   });

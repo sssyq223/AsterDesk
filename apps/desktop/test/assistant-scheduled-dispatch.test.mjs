@@ -25,6 +25,7 @@ async function makeControllerFixture(t) {
   const appendedMessages = [];
   const deliveredMessages = [];
   const grantRequests = [];
+  const dispatchRequests = [];
   const identities = new Set();
 
   const host = {
@@ -94,6 +95,7 @@ async function makeControllerFixture(t) {
         return grant;
       },
       async dispatchTaskGrant(grantId, input) {
+        dispatchRequests.push({ grantId, input });
         if (!receipts.has(input.idempotencyKey)) {
           seq++;
           const receipt = { sessionId: input.sessionId || `worker-${seq}`, messageId: `msg-${seq}` };
@@ -120,6 +122,7 @@ async function makeControllerFixture(t) {
     dir,
     grants,
     grantRequests,
+    dispatchRequests,
     messages,
     receipts,
     appendedMessages,
@@ -184,27 +187,26 @@ test('scheduled dispatch books directly without confirmation, freezes startAt/mo
   assert.equal(task.state, 'scheduled');
   assert.equal(f.receipts.size, 0);
 
-  // At 02:45 (15m overdue, inside 30m grace): auto-catches up and dispatches!
+  // At 02:45 (15m overdue, inside 30m grace): auto-catches up and dispatches with notifyOnCompletion!
   f.setTime(startAtMs + 15 * 60_000);
   await f.controller.tick(); // scheduled -> pending -> selecting -> dispatching
-  await f.controller.tick(); // dispatching -> running + work pill + chat started notice
+  await f.controller.tick(); // dispatching -> running + live work pill only (no canned start text)
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'running');
   assert.equal(task.modelKey, 'cn/deepseek-reasoner');
   assert.equal(task.thinkingLevel, 'high');
   assert.equal(task.permissionCeiling, 'accept-edits');
   assert.equal(f.receipts.size, 1);
-  assert.equal(f.appendedMessages.length, 2);
-  // First appended message is the live SessionTask work pill receipt!
+  assert.equal(f.dispatchRequests[0].input.notifyOnCompletion, true);
+  assert.equal(f.appendedMessages.length, 1);
   const pillLink = assistantWorkLink(f.appendedMessages[0].message);
   assert.ok(pillLink);
   assert.equal(pillLink.sessionId, task.receipt.sessionId);
   assert.equal(pillLink.messageId, task.receipt.messageId);
   assert.equal(pillLink.title, '合并分支并解决冲突');
   assert.equal(pillLink.keepCompleted, true);
-  assert.match(f.appendedMessages[1].message.content, /已到点启动/);
 
-  // Live renderer delivery handler accepts both the tool pill (silent) and assistant notice (toast).
+  // Live renderer delivery handler accepts the tool pill silently (no canned text toast).
   let liveState = { activeSessionId: 'assistant', messages: [] };
   const toasts = [];
   const receive = createReminderDeliveryHandler({
@@ -212,32 +214,31 @@ test('scheduled dispatch books directly without confirmation, freezes startAt/mo
     notify: text => toasts.push(text),
   });
   for (const item of f.deliveredMessages) receive(item);
-  assert.equal(liveState.messages.length, 2);
-  assert.equal(toasts.length, 1);
+  assert.equal(liveState.messages.length, 1);
+  assert.equal(toasts.length, 0);
 
-  // Worker completes -> auto-completes directly (no待验收 nag), pushes completion summary + persistent work pill once.
+  // Worker completes -> auto-completes directly and appends persistent completed work pill
+  // (Host notifyOnCompletion callback wakes the assistant model to summarize naturally in persona).
   const workMsg = f.messages.get(task.receipt.messageId);
   workMsg.status = 'completed';
   workMsg.result = '已合并分支，2 处冲突已解决，所有测试通过。';
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'completed');
-  assert.equal(f.appendedMessages.length, 4);
-  assert.match(f.appendedMessages[2].message.content, /已完成/);
-  assert.match(f.appendedMessages[2].message.content, /所有测试通过/);
-  const completedPill = assistantWorkLink(f.appendedMessages[3].message);
+  assert.equal(f.appendedMessages.length, 2);
+  const completedPill = assistantWorkLink(f.appendedMessages[1].message);
   assert.ok(completedPill);
   assert.equal(completedPill.sessionId, task.receipt.sessionId);
   assert.equal(completedPill.messageId, task.receipt.messageId);
   assert.equal(completedPill.keepCompleted, true);
 
-  for (const item of f.deliveredMessages.slice(2)) receive(item);
-  assert.equal(liveState.messages.length, 4);
-  assert.equal(toasts.length, 2);
+  for (const item of f.deliveredMessages.slice(1)) receive(item);
+  assert.equal(liveState.messages.length, 2);
+  assert.equal(toasts.length, 0);
 
-  // Another tick does not duplicate the chat notice.
+  // Another tick does not duplicate the pill.
   await f.controller.tick();
-  assert.equal(f.appendedMessages.length, 4);
+  assert.equal(f.appendedMessages.length, 2);
 });
 
 test('scheduled task missed by > 30 minutes pauses for confirmation, notifies chat, and supports reschedule + run_now', async t => {

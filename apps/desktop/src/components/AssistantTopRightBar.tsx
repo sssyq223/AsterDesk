@@ -54,6 +54,7 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
             <AssistantWorkOverview
               variant="icon"
               alwaysShowTrigger
+              hideFinished
               sessionId={sessionId}
               scheduledTasks={scheduledTasks}
               onTaskControl={async (input) => {
