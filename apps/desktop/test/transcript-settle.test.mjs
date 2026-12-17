@@ -195,3 +195,11 @@ test("reconnect retains the clock but releases an empty phase during the running
   assert.match(shell, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase \{\s*height: 0;\s*min-height: 0;/);
   assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });
+
+test("revealed retained pane keeps its updated snapshot across pre-paint layout re-renders", () => {
+  assert.match(scrollSource, /const revealedSnapshotRef = useRef<typeof snapshot \| null>\(null\);/);
+  assert.match(scrollSource, /if \(paneRevealed\) \{\s*revealedSnapshotRef\.current = snapshot;/);
+  assert.match(scrollSource, /const holdingRevealSnapshot = revealedSnapshotRef\.current === snapshot;/);
+  assert.match(scrollSource, /messages\.at\(-1\) !== deferredMessages\.at\(-1\)/);
+  assert.match(scrollSource, /paneRevealed \|\|\s*holdingRevealSnapshot \|\|/);
+});

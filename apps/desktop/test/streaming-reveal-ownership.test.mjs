@@ -97,3 +97,40 @@ test("hidden retained pane catches up and does not replay backlog when revealed"
   assert.equal(h.render(full + " completed", false, true), full + " completed");
   assert.equal(h.timerCount, 0);
 });
+
+test("revealing a frozen hidden pane onto a completed reply snaps immediately without replaying", () => {
+  const h = harness(), full = "好的，我已经帮你查好了今天的天气情况，气温适宜，适合出门散步。";
+  // Visible while the first chunk arrives, then hidden with the pane's retained
+  // transcript frozen at that prefix while the turn finishes in the background.
+  h.render("好的", true, true);
+  assert.equal(h.render("好的", true, false), "好的");
+  assert.equal(h.timerCount, 0);
+
+  // Returning flips animate false -> true in the same render that target jumps
+  // to the settled reply. Frame 0 must paint the full reply and arm no drain.
+  assert.equal(h.render(full, false, true), full);
+  assert.equal(h.timerCount, 0);
+  h.tick();
+  assert.equal(h.render(full, false, true), full);
+  assert.equal(h.timerCount, 0);
+});
+
+test("revealing a frozen hidden pane mid-stream snaps to live text then smooths only new tokens", () => {
+  const h = harness();
+  const mid = "好的，我已经帮你查好了今天的天气情况";
+  const more = mid + "，晚间气温略有下降，出门记得带件薄外套。";
+  h.render("好的", true, true);
+  assert.equal(h.render("好的", true, false), "好的");
+  assert.equal(h.timerCount, 0);
+
+  // Returning while still streaming jumps straight to the text received offscreen.
+  assert.equal(h.render(mid, true, true), mid);
+  assert.equal(h.timerCount, 0);
+
+  // Tokens arriving after return still smooth from the snapped position.
+  assert.equal(h.render(more, true, true), mid);
+  assert.equal(h.timerCount, 1);
+  h.tick();
+  const afterTick = h.render(more, true, true);
+  assert.ok(afterTick.length > mid.length && afterTick.length <= more.length);
+});

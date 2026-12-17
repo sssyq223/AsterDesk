@@ -121,8 +121,15 @@ export function useStreamingText(target: string, streaming: boolean, animate = t
   const lastDrainRef = useRef<number | null>(null);
   const carryRef = useRef(0);
   const lastTargetLengthRef = useRef(target.length);
+  const wasAnimatingRef = useRef(animate);
+  // A retained pane's snapshot stays frozen while hidden, so revealing it can
+  // flip `animate` from false to true in the same render that `target` jumps
+  // to the finished reply. Snap immediately instead of replaying that backlog.
+  const enteringAnimate = animate && !wasAnimatingRef.current;
 
   useEffect(() => {
+    const justEnteredAnimate = animate && !wasAnimatingRef.current;
+    wasAnimatingRef.current = animate;
     targetRef.current = target;
     streamingRef.current = streaming;
 
@@ -143,7 +150,7 @@ export function useStreamingText(target: string, streaming: boolean, animate = t
       setDisplayed(target);
     };
 
-    if (!animate || !target.startsWith(displayedRef.current)) {
+    if (!animate || justEnteredAnimate || !target.startsWith(displayedRef.current)) {
       resetToTarget();
       return;
     }
@@ -243,5 +250,5 @@ export function useStreamingText(target: string, streaming: boolean, animate = t
   );
 
   // Do not paint one stale frame while waiting for the effect to clear backlog.
-  return animate ? displayed : target;
+  return animate && !enteringAnimate ? displayed : target;
 }

@@ -1199,6 +1199,17 @@ export function useTranscriptScroll({
   const snapshot = useMemo(() => ({ messages, compactions }), [messages, compactions]);
   const deferredSnapshot = useDeferredValue(snapshot);
   const deferredMessages = deferredSnapshot.messages;
+  // Layout effects on reveal (e.g. veil phase updates) trigger a synchronous
+  // re-render before paint, after `wasPaneVisibleRef` has flipped to true.
+  // Hold the revealed snapshot synchronous until `useDeferredValue` catches up
+  // so that second render never falls back to the stale pre-hide transcript.
+  const revealedSnapshotRef = useRef<typeof snapshot | null>(null);
+  if (paneRevealed) {
+    revealedSnapshotRef.current = snapshot;
+  } else if (deferredSnapshot === snapshot || revealedSnapshotRef.current !== snapshot) {
+    revealedSnapshotRef.current = null;
+  }
+  const holdingRevealSnapshot = revealedSnapshotRef.current === snapshot;
   // A live turn changes its tail shape (waiting → activity → answer). Deferring
   // that projection can briefly render neither the old tail nor the new one.
   // Keep active sessions synchronous; only settled history is deferred.
@@ -1206,11 +1217,12 @@ export function useTranscriptScroll({
   // instead of waiting for the deferred history lane after the queue row vanishes.
   const transcriptTailChanged =
     messages.length !== deferredMessages.length ||
-    messages.at(-1)?.id !== deferredMessages.at(-1)?.id;
+    messages.at(-1) !== deferredMessages.at(-1);
   const renderedMessages =
     readingWindow ||
     firstCommit ||
     paneRevealed ||
+    holdingRevealSnapshot ||
     isRunning ||
     transcriptTailChanged
       ? messages
