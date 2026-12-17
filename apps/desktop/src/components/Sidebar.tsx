@@ -17,8 +17,8 @@ import { TooltipButton, cx } from "./ui";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
-import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
-import { rememberAssistantSessionId, syncAssistantSessionIds } from "../lib/assistant-presentation";
+import { ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
+import { invalidateAssistantSessionIds, rememberAssistantSessionId, syncAssistantSessionIds, useAssistantSessionIds } from "../lib/assistant-presentation";
 import { unreadAssistantMessages } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { SidebarSessionLinks } from "../features/sessions/SidebarSessionLinks";
@@ -295,7 +295,8 @@ export function Sidebar({
   const prefetchSession = useAppStore((s) => s.prefetchSession);
 
   const [assistantOpening, setAssistantOpening] = useState(false);
-  const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const assistantSessionIds = useAssistantSessionIds();
+  const assistantCatalogKey = useMemo(() => JSON.stringify(sessions.map(({ id }) => id).sort()), [sessions]);
   const assistantUnreadCount = useMemo(
     () => unreadAssistantMessages(notifications, assistantSessionIds).length,
     [notifications, assistantSessionIds],
@@ -307,22 +308,10 @@ export function Sidebar({
     [notifications, assistantSessionIds],
   );
   useEffect(() => {
-    let disposed = false;
-    let revision = 0;
-    const refresh = async () => {
-      const request = ++revision;
-      try {
-        const snapshot = await api.assistantSnapshot();
-        if (!disposed && request === revision) {
-          syncAssistantSessionIds(snapshot);
-          setAssistantSessionIds(assistantIdentityIds(snapshot));
-        }
-      } catch { /* Status lookup must not interrupt navigation. */ }
-    };
-    void refresh();
-    const off = api.onAssistantTasksChanged(() => { void refresh(); });
-    return () => { disposed = true; off(); };
-  }, [hasUnknownAssistantUnread]);
+    const refresh = () => { void invalidateAssistantSessionIds(); };
+    refresh();
+    return api.onAssistantTasksChanged(refresh);
+  }, [hasUnknownAssistantUnread, assistantCatalogKey]);
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
@@ -564,7 +553,6 @@ export function Sidebar({
       const sessionId = await openAssistantSession();
       if (!sessionId) return;
       rememberAssistantSessionId(sessionId);
-      setAssistantSessionIds(ids => new Set([...ids, sessionId]));
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
   };
@@ -2285,7 +2273,7 @@ export function Sidebar({
           <AssistantMenu operationBusy={assistantOpening}
             beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}
             endOperation={() => { assistantOpeningRef.current = false; setAssistantOpening(false); }}
-            onRestarted={id => { syncAssistantSessionIds({ primarySessionId: id, sessions: [{ sessionId: id }] }); setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
+            onRestarted={id => { syncAssistantSessionIds({ primarySessionId: id, sessions: [{ sessionId: id }] }); setAssistantEntryError(""); }} />
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>

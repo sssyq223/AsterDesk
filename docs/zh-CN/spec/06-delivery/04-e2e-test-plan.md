@@ -8582,3 +8582,17 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **覆盖**：`node scripts/e2e-fast-mode.mjs` 10 项检查使用真实设置、Composer、
   preload、IPC、Host 和 SQLite，启动路由由夹具提供；生产命令、启动、运行时、
   迁移和 RPC 测试覆盖接线、请求、复用、备份、分叉与非法输入。不宣称真实计费或速度。
+
+### 个人助手身份不串入普通侧栏分组
+
+- 启动后不点击个人助手入口，通过初始化或后台快照取得当前及历史助手身份；
+  普通、项目和置顶分组均不显示助手，普通子任务与同名普通会话仍显示。
+  打开或重启助手不删除会话数据。
+- 身份查询未完成时新增会话目录成员或发送任务变化，先返回旧快照再返回新快照，
+  仅应用当前身份。已确认的打开、权威替换与缓存重置阻止旧结果覆盖；查询失败
+  保留已知身份及未读路由。
+- 自动化：sidebar-assistant-presentation.test.mjs 使用真实 Sidebar、共享身份缓存及
+  模拟控制器 IPC，覆盖启动、后台与打开更新、排队刷新、迟到结果、替换及失败。
+  同时运行 sidebar-assistant-identity.test.mjs、assistant-presentation.test.mjs 和
+  sidebar-pinned-rendering.test.mjs。这是组件与服务验证；打包应用启动和后台投递
+  的实际验收仍待执行。

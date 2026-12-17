@@ -11,6 +11,8 @@ type AssistantSnapshotLike = {
 let knownAssistantIds: ReadonlySet<string> = new Set();
 let hasLoadedSnapshot = false;
 let inflightRefresh: Promise<void> | null = null;
+let identityRevision = 0;
+let refreshRequested = false;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -29,6 +31,7 @@ export function rememberAssistantSessionId(sessionId?: string | null): void {
   const next = new Set(knownAssistantIds);
   next.add(id);
   knownAssistantIds = next;
+  identityRevision += 1;
   notify();
 }
 
@@ -40,6 +43,7 @@ export function syncAssistantSessionIds(snapshot: AssistantSnapshotLike): Readon
     if (item.sessionId) next.add(item.sessionId);
   }
   hasLoadedSnapshot = true;
+  identityRevision += 1;
   const changed = next.size !== knownAssistantIds.size || [...next].some(id => !knownAssistantIds.has(id));
   if (changed) {
     knownAssistantIds = next;
@@ -58,22 +62,46 @@ export function resetAssistantPresentationCache(): void {
   knownAssistantIds = new Set();
   hasLoadedSnapshot = false;
   inflightRefresh = null;
+  identityRevision += 1;
+  refreshRequested = false;
   notify();
+}
+
+/** Invalidate an older request and coalesce changes into a fresh controller snapshot. */
+export function invalidateAssistantSessionIds(): Promise<void> {
+  identityRevision += 1;
+  refreshRequested = true;
+  return refreshAssistantSessionIds();
 }
 
 export function refreshAssistantSessionIds(): Promise<void> {
   if (typeof api.assistantSnapshot !== "function") return Promise.resolve();
   if (inflightRefresh) return inflightRefresh;
-  inflightRefresh = api.assistantSnapshot()
-    .then(snapshot => { syncAssistantSessionIds(snapshot); })
-    .catch(() => {})
-    .finally(() => { inflightRefresh = null; });
-  return inflightRefresh;
+  refreshRequested = false;
+  const revision = identityRevision;
+  const refresh = api.assistantSnapshot()
+    .then(snapshot => {
+      // Verified opens, restarts, resets and invalidations take precedence over older reads.
+      if (revision === identityRevision) syncAssistantSessionIds(snapshot);
+    })
+    .catch(() => { /* Best-effort presentation lookup retains the last verified identity. */ })
+    .finally(() => {
+      if (inflightRefresh !== refresh) return;
+      inflightRefresh = null;
+      if (refreshRequested) return refreshAssistantSessionIds();
+    });
+  inflightRefresh = refresh;
+  return refresh;
+}
+
+/** Sidebar filtering and transcript chrome subscribe to the same verified identities. */
+export function useAssistantSessionIds(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => knownAssistantIds, () => knownAssistantIds);
 }
 
 /** Identity comes only from the durable controller, never a display title. */
 export function useAssistantPresentation(sessionId?: string) {
-  const ids = useSyncExternalStore(subscribe, () => knownAssistantIds, () => knownAssistantIds);
+  const ids = useAssistantSessionIds();
   useEffect(() => {
     if (!sessionId) return;
     if (!hasLoadedSnapshot || !knownAssistantIds.has(sessionId)) {

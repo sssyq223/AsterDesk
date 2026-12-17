@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep personal assistant conversations out of ordinary sidebar groups after
+  bootstrap and background updates. Share verified identities across navigation
+  and chat, retain worker sessions, and ignore stale identity snapshots.
+
 - Configure speech in personal assistant settings > Voice, with a compact service
   dialog, enable switch and large voice library for favorites, discovery, samples
   and JSON import. Remove the global Audio destination. Disabling preserves keys

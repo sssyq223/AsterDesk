@@ -18252,3 +18252,20 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Complete an ordinary user-directed assistant turn with visible text. Host emits task.completed with assistantReply:true and no assistantReport. Empty/tool-only, aborted, notification-disabled and uncorrelated collaboration turns retain their silence. Repeated completion deduplicates; unread metadata and read state survive reopen. Existing report correlation remains unchanged.
 - In the isolated assistant-report-notification browser fixture, switch to Settings and deliver an ordinary reply, replay it and verify one sidebar numeral. Its fill/ink follows user-message colors, including a live custom-color change. A failed open retains the numeral; a successful open clears it. Existing report counts, loading races and notifications-center filtering continue to pass.
 - Native task-copy and taskbar tests require sidebar-only assistant replies to produce no native banners or taskbar attention. Run Host notification and full host-core checks, shared build, renderer typecheck, i18n tests, notification/visible-read tests and the browser fixture. No live provider or user profile is required.
+
+### Personal assistant identity stays out of ordinary sidebar groups
+
+- Start without clicking the assistant entry. Load its primary and retained
+  identities through bootstrap or a background snapshot; neither appears in
+  ordinary, project or pinned groups. Ordinary workers and same-title chats stay
+  visible. Reopen or restart the assistant without deleting session data.
+- Add a session to the catalog or emit task changes while an identity request is
+  pending. Resolve the old snapshot first, then the new one: only the current
+  identity applies. A verified open, authoritative replacement or cache reset
+  fences older results. Failed lookups retain known identity and unread routing.
+- Automated: sidebar-assistant-presentation.test.mjs renders the real Sidebar with
+  the real shared cache and a mocked controller IPC boundary. It covers startup,
+  background/open updates, queued refreshes, late results, replacement and failure.
+  Keep sidebar-assistant-identity.test.mjs, assistant-presentation.test.mjs and
+  sidebar-pinned-rendering.test.mjs green. This is component/service coverage;
+  packaged startup and background-delivery acceptance remain pending.

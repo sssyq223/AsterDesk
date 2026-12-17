@@ -1918,3 +1918,17 @@ presence until the last call ends. Other sessions are unaffected. Cleanup does
 not disconnect the debugger, clear snapshot handles or reset device emulation.
 The legacy agentConnected state field remains compatible; its meaning is active
 automation rather than transport connectivity.
+
+### Personal assistant sidebar identity synchronization
+
+- The sidebar and assistant transcript presentation subscribe to one shared,
+  controller-verified identity set. Bootstrap snapshots, background refreshes,
+  verified opens and restarts update all consumers without another entry click.
+- Registered primary and retained assistant identities are excluded from every
+  ordinary sidebar group and its context menus. Worker sessions and ordinary
+  chats with the same display title remain visible; filtering never deletes data.
+- Session catalog membership changes, task events and unknown assistant unread
+  notifications refresh identity. Title-only updates do not refetch identity.
+  Changes during an in-flight lookup queue a fresh snapshot, and older reads
+  cannot overwrite a newer verified open, restart or reset. A failed lookup
+  retains the last verified identities rather than clearing them.

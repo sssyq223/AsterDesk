@@ -28,8 +28,9 @@ test('all sidebar groups and context menu share identity filtering; stale delete
  const source=readFileSync(new URL('../src/components/Sidebar.tsx',import.meta.url),'utf8');
  assert.ok(source.includes('ordinarySidebarSessions(sessions, assistantSessionIds)'));
  assert.ok(source.includes('[sessions, assistantSessionIds, showArchived, sessionMeta, t]'));
- assert.ok(source.includes('setAssistantSessionIds(assistantIdentityIds(snapshot))'));
- assert.ok(source.includes('setAssistantSessionIds(ids => new Set([...ids, sessionId]))'));
+ assert.ok(source.includes('const assistantSessionIds = useAssistantSessionIds()'));
+ assert.ok(!source.includes('setAssistantSessionIds'));
+ assert.ok(source.includes('invalidateAssistantSessionIds()'));
  assert.match(source,/const session = sessionMenu\s*\? filtered\.find/);
  assert.match(source,/const deleteSession = async[^]*?closeMenus\(\);\s*if \(assistantSessionIds\.has\(session\.id\)\) return;/);
  assert.match(source,/const requestDeleteSession =[^]*?if \(assistantSessionIds\.has\(session\.id\)\)/);
