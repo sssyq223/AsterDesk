@@ -80,7 +80,7 @@ test('the actual transcript latch releases stopped turns but accepts a different
 const { advanceTranscriptTurnLatch, resolveTranscriptRunning, transcriptHasLiveTurn } = await import(
   "../src/lib/transcript-live-turn.ts"
 );
-const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','turnSettled','messages','advanceTranscriptTurnLatch','sessionId','manualCompaction',code+'return transcriptRunning;');
+const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages','advanceTranscriptTurnLatch','sessionId','manualCompactionSince',code+'return transcriptRunning;');
 const terminal={turnId:'old',status:'completed',errorCode:'TURN_ABORTED'};
 const latch=()=>({current:{sessionId:'s',active:true,turnId:'old'}});
 const decide=(...args)=>run(...args,resolveTranscriptRunning,transcriptHasLiveTurn,true,[],advanceTranscriptTurnLatch,'s');

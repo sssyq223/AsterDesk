@@ -50,7 +50,6 @@ import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import {
   resolveTranscriptRunning,
   transcriptHasLiveTurn,
-  transcriptTurnSettled,
 } from "../../../lib/transcript-live-turn";
 import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
@@ -191,12 +190,15 @@ function TranscriptBody({
     sessionId ? state.manualCompactions[sessionId] : undefined,
   );
   const manualCompactionSince = manualCompaction?.requestedAt;
-  // Whether the runtime has published a verdict for the turn this pane is
-  // painting. A session keeps an idle status record after every finished turn,
-  // so "the session reported once" cannot answer that: it would stay true for
-  // every later visit and the transcript would paint the settled layout first,
-  // then expand on the next commit.
-  const turnSettled = transcriptTurnSettled({ latestTurnResult, runtimeTurnId });
+  // Whether the runtime has published any status for this session yet. Until it
+  // has, the store cannot tell "idle" apart from "not reported yet", so the
+  // transcript's own streaming rows decide the layout instead.
+  const runtimeReported = useAppStore((state) =>
+    sessionId
+      ? state.agentStatuses[sessionId] !== undefined ||
+        state.latestTurnResults[sessionId] !== undefined
+      : false,
+  );
   const request = firstTurnRequest(messages);
   // A provider reconnect can clear both `runningSessions` and the phase status
   // for one or more commits. Keep the live turn identity across that gap so
@@ -228,7 +230,7 @@ function TranscriptBody({
     readingWindow,
     runtimeSignal,
     latched: runtimeTurnLatchRef.current.active,
-    turnSettled,
+    runtimeReported,
     hasLiveTurn: transcriptHasLiveTurn(messages),
   });
   const approvalPending = useAppStore((state) =>
