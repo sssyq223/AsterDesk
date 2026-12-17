@@ -118,7 +118,7 @@ const OCU_TOOLS = [
   {
     name: "list_apps",
     description:
-      "Find running apps; include_installed also finds apps to launch. Use query for a named target.",
+      "Fallback CUA desktop tool (use only when CUA requested or Slipwing unavailable): find running/installed apps.",
     risk: "low",
     needsApp: false,
     schema: {
@@ -159,7 +159,7 @@ const OCU_TOOLS = [
   {
     name: "get_app_state",
     description:
-      "Observe a window's screenshot and/or accessibility tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
+      "Fallback CUA desktop tool (only when CUA requested or Slipwing unavailable): capture app screenshot and UI tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
     risk: "high",
     needsApp: true,
     schema: {

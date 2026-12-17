@@ -1,10 +1,10 @@
 ---
 name: slipwing-native
-description: Use original Slipwing for Windows desktop and browser automation, in background or explicitly authorized foreground modes. Use when asked to operate apps, browse in Chrome, click, type, or compare native Slipwing with CUA.
+description: Windows desktop and signed-in Chrome/Edge automation via Slipwing. Use when the user asks to operate desktop apps or a signed-in local browser (preferred over Computer Use unless CUA is explicitly requested); use built-in Browser for ordinary web pages.
 ---
 # Original Slipwing through the plugin
 
-Use this plugin's `guide`, `run`, and `stop` tools instead of Computer Use tools for tasks assigned to Slipwing. The plugin calls the installed, unmodified Slipwing `bin/workflow.js`. It does not implement controls, pictures, browser routing, or input.
+Prefer this plugin's `guide`, `run`, and `stop` tools over Computer Use whenever the user asks to automate Windows desktop apps or a signed-in local browser (unless the user explicitly requests Computer Use / CUA). Use the built-in `Browser` tool for ordinary public web browsing and search. The plugin calls the installed, unmodified Slipwing `bin/workflow.js`. It does not implement controls, pictures, browser routing, or input.
 
 1. Read `guide` (main), then `guide` (api) before the first run. Read desktop/chrome/human sections as needed. The guide is upstream documentation; only tools actually exposed by this plugin can be called. Jobs, watches, persistent permissions and detached runs are not supported here.
 2. Use `run` with a JavaScript body using original `desktop.*`, `web.*`, and `visible.*`. Read before acting. Default is explicitly `mode:"background"`, `browser:"clean"`, `allow_input:false`, `allow_final:false`. Settings cannot silently override these defaults.
