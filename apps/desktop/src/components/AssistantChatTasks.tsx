@@ -66,15 +66,14 @@ export function AssistantChatTasks({
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const allTasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
-  // When the unified top-right bar is mounted, scheduled tasks and completed/cancelled
-  // task history are already reachable inside its Work Overview popover ("任务与汇报"),
-  // so the left launcher only surfaces unconfirmed proposals and active/open tasks.
+  // When the unified top-right bar is mounted, scheduled tasks, running work, and
+  // completed/cancelled history live inside the inline work pill and Work Overview
+  // popover ("编排总览"), so the left launcher only surfaces unconfirmed proposals
+  // and non-scheduled tasks that genuinely require user confirmation.
   const tasks = hideReminderTrigger
     ? allTasks.filter(task =>
-        task.state !== "completed" &&
-        task.state !== "cancelled" &&
-        task.state !== "scheduled" &&
-        !(task.state === "needs_confirmation" && task.resumeState === "pending" && task.startAt !== undefined),
+        task.state === "needs_confirmation" &&
+        !(task.resumeState === "pending" && task.startAt !== undefined),
       )
     : allTasks;
   const assistantSession = sessions?.find(s => s.id === sessionId);

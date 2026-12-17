@@ -125,16 +125,19 @@ test('scheduled reminders surface the dedicated AssistantReminderPopover instead
  assert.equal(find(tree,'AssistantPanel'),undefined);
 });
 
-test('unified top-right bar mode suppresses the redundant Tasks & Reports fallback button for completed/cancelled/scheduled tasks',()=>{
+test('unified top-right bar mode hides scheduled, running, and finished chips, surfacing only non-scheduled needs_confirmation tasks',()=>{
  const h=harness();
  h.view.snapshot.tasks=[
   {...task,id:'done',state:'completed'},
   {...task,id:'canc',state:'cancelled'},
   {...task,id:'sched',state:'scheduled',startAt:Date.now()+60_000},
+  {...task,id:'live',state:'running'},
+  {...task,id:'disp',state:'dispatching'},
+  {...task,id:'missed',state:'needs_confirmation',resumeState:'pending',startAt:Date.now()-3_600_000},
  ];
  assert.equal(h.render({hideReminderTrigger:true}),null);
- // Open active tasks still surface cleanly when needed.
- h.view.snapshot.tasks=[{...task,id:'live',state:'running'}];
+ // Non-scheduled tasks awaiting explicit user decision still surface cleanly.
+ h.view.snapshot.tasks=[{...task,id:'need',state:'needs_confirmation'}];
  const tree=h.render({hideReminderTrigger:true});
  assert.ok(taskCard(tree));
 });
