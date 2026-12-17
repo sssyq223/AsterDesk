@@ -66,10 +66,13 @@ export function AssistantChatTasks({
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const allTasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
-  // When the unified top-right bar is mounted, scheduled tasks live inside its
-  // Work Overview popover instead of duplicating a second floating chip on the left.
+  // When the unified top-right bar is mounted, scheduled tasks and completed/cancelled
+  // task history are already reachable inside its Work Overview popover ("任务与汇报"),
+  // so the left launcher only surfaces unconfirmed proposals and active/open tasks.
   const tasks = hideReminderTrigger
     ? allTasks.filter(task =>
+        task.state !== "completed" &&
+        task.state !== "cancelled" &&
         task.state !== "scheduled" &&
         !(task.state === "needs_confirmation" && task.resumeState === "pending" && task.startAt !== undefined),
       )
