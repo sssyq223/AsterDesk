@@ -315,7 +315,12 @@ fn spawn_record(
                     .as_ref()
                     .and_then(|s| s.summary.project_path.as_deref())
                     .and_then(crate::db::canonical_project_path);
-                if existing_project.as_deref() != Some(expected_project) {
+                let matches = if expected_project.is_empty() {
+                    existing_project.is_none()
+                } else {
+                    existing_project.as_deref() == Some(expected_project)
+                };
+                if !matches {
                     return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
                 }
             }
@@ -379,9 +384,11 @@ fn spawn_record(
                 .get("modelId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            project_path: task_project
-                .map(str::to_owned)
-                .or(parent.summary.project_path),
+            project_path: match task_project {
+                Some("") => None,
+                Some(path) => Some(path.to_owned()),
+                None => parent.summary.project_path,
+            },
             thinking_level: Some(requested_thinking.unwrap_or(parent.summary.thinking_level)),
             permission_mode: Some(parent.summary.permission_mode),
         },

@@ -50,6 +50,8 @@ function taskStatus(task: AssistantTaskView, detail = false) {
   return {
     id, title, projectPath, updatedAt, state, phase, independentReview: independentReview ?? true,
     ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
+    ...(task.recurrence ? { recurrence: task.recurrence } : {}),
+    ...(task.occurrence !== undefined ? { occurrence: task.occurrence } : {}),
     ...(task.modelKey ? { modelKey: task.modelKey } : {}),
     ...(task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
     ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),

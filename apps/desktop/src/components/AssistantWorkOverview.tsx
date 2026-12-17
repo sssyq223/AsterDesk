@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, CircleHelp, Clock, Layers, LoaderCircle, MessageSquare, PauseCircle, Trash2, X } from "lucide-react";
+import { CircleAlert, CircleHelp, Clock, Layers, LoaderCircle, MessageSquare, PauseCircle, Repeat, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AssistantControlInput, AssistantTaskView, SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
+import { formatRecurrenceLabel } from "../lib/assistant-reminder-format";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
 
@@ -416,13 +417,20 @@ export function AssistantWorkOverview({
                     : task.modelKey
                       ? task.modelKey.split("/").slice(1).join("/")
                       : "继承模型";
+                  const recurrencePart = task.recurrence ? formatRecurrenceLabel(task.recurrence) : undefined;
                   const metaLine = [
+                    !task.projectPath ? "日常（无项目）" : undefined,
                     modelPart,
                     !task.initialSessionId && task.thinkingLevel ? `思考 ${task.thinkingLevel}` : undefined,
                     task.permissionCeiling,
                   ]
                     .filter(Boolean)
                     .join(" · ");
+                  const scheduleStatusLabel = missed
+                    ? "已错过 · 待确认"
+                    : task.startAt
+                      ? [recurrencePart, formatScheduledTimeLabel(task.startAt, clockNow || Date.now())].filter(Boolean).join(" · ")
+                      : recurrencePart || "已预约";
                   return (
                     <article
                       key={task.id}
@@ -431,15 +439,15 @@ export function AssistantWorkOverview({
                     >
                       <div className="assistant-work-overview-row-top">
                         <span className="assistant-work-overview-row-title">
-                          {missed ? <CircleAlert size={14} aria-hidden="true" /> : <Clock size={14} aria-hidden="true" />}
+                          {missed
+                            ? <CircleAlert size={14} aria-hidden="true" />
+                            : task.recurrence
+                              ? <Repeat size={14} aria-hidden="true" />
+                              : <Clock size={14} aria-hidden="true" />}
                           <span>{task.title}</span>
                         </span>
                         <span className="assistant-work-overview-status">
-                          {missed
-                            ? "已错过 · 待确认"
-                            : task.startAt
-                              ? formatScheduledTimeLabel(task.startAt, clockNow || Date.now())
-                              : "已预约"}
+                          {scheduleStatusLabel}
                         </span>
                       </div>
                       <div className="assistant-work-overview-row-bottom">

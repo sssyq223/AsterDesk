@@ -134,6 +134,36 @@ fn target(db: &Database, grant: &Grant, id: &str) -> Result<(String, String)> {
         id,
         &permissions::effective_mode(db, &grant.source_session_id)?,
     )?;
+    if grant.project_path.is_empty() {
+        let row = sessions::get_session_with_options(
+            db,
+            id,
+            sessions::SessionReadOptions {
+                message_limit: Some(1),
+                content_limit: Some(1),
+                ..Default::default()
+            },
+        )?
+        .ok_or_else(|| anyhow!("NOT_FOUND: task session"))?;
+        if row
+            .summary
+            .project_path
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty())
+        {
+            return Err(anyhow!("PERMISSION_DENIED: target outside task workspace"));
+        }
+        return Ok((
+            row.summary
+                .provider_id
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker provider missing"))?,
+            row.summary
+                .model_id
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker model missing"))?,
+        ));
+    }
     let (path, provider, model) = session_scope(db, id)?;
     if path != grant.project_path {
         return Err(anyhow!("PERMISSION_DENIED: target outside task workspace"));
@@ -209,7 +239,15 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     let hops = repository::remaining_hops(db, source, if desktop { None } else { Some(turn) })?;
     let ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, source, &ceiling)?;
-    let path = if let Some(path) = input.get("projectPath").and_then(Value::as_str) {
+    let allow_projectless = input
+        .get("allowProjectless")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let path = if let Some(path) = input
+        .get("projectPath")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
         if !desktop
             || !crate::assistant_identity::is_assistant(db, source)?
             || !sessions::session_exists(db, source)?
@@ -219,8 +257,18 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
             ));
         }
         validate_registered_project_path(db, path)?
+    } else if allow_projectless {
+        if !desktop
+            || !crate::assistant_identity::is_assistant(db, source)?
+            || !sessions::session_exists(db, source)?
+        {
+            return Err(anyhow!(
+                "PERMISSION_DENIED: projectless task grant requires trusted assistant authorization"
+            ));
+        }
+        String::new()
     } else {
-        // A pathless personal assistant must supply an authorized workspace.
+        // A pathless personal assistant must supply an authorized workspace unless explicitly projectless.
         session_scope(db, source)?.0
     };
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;

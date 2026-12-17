@@ -7,6 +7,7 @@ import { CentralDialog } from "./CentralDialog";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { api } from "../lib/api";
+import { formatRecurrenceLabel } from "../lib/assistant-reminder-format";
 import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
 import {
   buildAssistantWorkOverview,
@@ -254,6 +255,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                 const modelDisplay = task.modelKey ? task.modelKey.split("/").slice(1).join("/") || task.modelKey : undefined;
                 const specMeta = [
                   task.startAt ? `定时：${date(task.startAt)}` : undefined,
+                  task.recurrence ? `周期：${formatRecurrenceLabel(task.recurrence)}` : undefined,
                   task.initialSessionId ? "复用指定会话" : (modelDisplay ? `模型：${modelDisplay}` : undefined),
                   !task.initialSessionId && task.thinkingLevel ? `思考：${formatThinkingLevelLabel(task.thinkingLevel)}` : undefined,
                   task.permissionCeiling ? `权限：${formatPermissionModeLabel(task.permissionCeiling)}` : undefined,
@@ -265,7 +267,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   aria-label={task.title}
                   className="assistant-task" data-state={task.state}>
                   <div className="assistant-task-heading"><strong>{task.title}</strong><span>{t(assistantTaskStatusKey(task))}</span></div>
-                  <small>{task.projectPath}</small>
+                  <small>{task.projectPath || "日常任务（无项目目录）"}</small>
                   {specMeta && <small>{specMeta}</small>}
                   {showReason && <p>{task.reason}</p>}
                   <div className="assistant-task-actions">

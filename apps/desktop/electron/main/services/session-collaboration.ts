@@ -405,7 +405,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       };
     },
     async createDesktopTaskGrant(sourceSessionId: string, data: {
-      taskId: string; expiresAt: number; projectPath?: string; modelKey?: string; thinkingLevel?: ThinkingLevel;
+      taskId: string; expiresAt: number; projectPath?: string; allowProjectless?: boolean; modelKey?: string; thinkingLevel?: ThinkingLevel;
     }): Promise<AssistantTaskGrant> {
       const host = requireHost();
       const chosen = await selectSpawnModel(host, sourceSessionId, data.modelKey, undefined, true);
@@ -415,6 +415,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         taskId: data.taskId,
         expiresAt: data.expiresAt,
         ...(data.projectPath ? { projectPath: data.projectPath } : {}),
+        ...(!data.projectPath && data.allowProjectless ? { allowProjectless: true } : {}),
         providerId: chosen.providerId,
         modelId: chosen.modelId,
         ...(thinkingLevel ? { thinkingLevel } : {}),

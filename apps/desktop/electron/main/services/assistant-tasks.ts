@@ -1,9 +1,10 @@
-import { canAcceptAssistantTask, THINKING_LEVELS, type AssistantTaskView } from "@asterdesk/shared";
+import { canAcceptAssistantTask, THINKING_LEVELS, type AssistantReminderRecurrence, type AssistantTaskView } from "@asterdesk/shared";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
+import { nextRecurringDueAt, normalizeRecurrence } from "./assistant-reminders";
 
 /** Overdue scheduled dispatches within 30 min auto catch up; older ones pause for confirmation. */
 export const MISSED_SCHEDULE_GRACE_MS = 30 * 60_000;
@@ -60,13 +61,15 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
   const ids = new Set<string>();
   for (const task of ledger.tasks) {
     if (!task || !task.id || ids.has(task.id) || !states.has(task.state) || !["work", "review"].includes(task.phase) ||
-        !task.sourceSessionId || !task.projectPath || !task.objective || !task.acceptance || !task.dispatchKey ||
+        !task.sourceSessionId || (task.projectPath !== undefined && (typeof task.projectPath !== "string" || !task.projectPath.trim() || task.projectPath.length > 4096)) || !task.objective || !task.acceptance || !task.dispatchKey ||
         !Number.isFinite(task.createdAt) || !Number.isFinite(task.updatedAt) || !Number.isInteger(task.attempt) || task.attempt < 0 || !Array.isArray(task.events)) {
       throw new Error("Invalid persisted assistant task; refusing to execute it");
     }
     for (const key of ["startAt", "reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
       if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
     }
+    if (task.recurrence !== undefined && normalizeRecurrence(task.recurrence) === undefined) throw new Error("Invalid task recurrence");
+    if (task.occurrence !== undefined && (!Number.isInteger(task.occurrence) || task.occurrence < 0)) throw new Error("Invalid task occurrence");
     if (task.modelKey !== undefined && (typeof task.modelKey !== "string" || !task.modelKey.trim() || task.modelKey.length > 512)) throw new Error("Invalid task modelKey");
     if (task.thinkingLevel !== undefined && !THINKING_LEVELS.includes(task.thinkingLevel)) throw new Error("Invalid task thinkingLevel");
     if (task.permissionCeiling !== undefined && !["ask", "accept-edits", "auto"].includes(task.permissionCeiling)) throw new Error("Invalid task permissionCeiling");
@@ -168,16 +171,22 @@ export class AssistantTasks {
     task.transportFailures = 0; task.transportRetryAt = undefined; task.lastError = undefined;
     this.transition(task, "cancelling", note);
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
       const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
       const { independentReview = false } = input;
       if (typeof independentReview !== "boolean") throw new Error("Invalid independent review choice");
+      const recurrence = input.recurrence !== undefined ? normalizeRecurrence(input.recurrence) : undefined;
+      if (input.recurrence !== undefined && !recurrence) throw new Error("Invalid recurrence rule");
+      if (recurrence && input.startAt === undefined) throw new Error("Recurrence requires startAt");
+      const normalizedProject = input.projectPath !== undefined && input.projectPath !== "" ? bounded(input.projectPath, "project", 4096) : undefined;
       const existing = this.ledger.tasks.find(task => task.id === id);
       if (existing) {
         if ((existing.independentReview ?? true) !== independentReview) throw new Error("Task registration idempotency conflict");
-        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "startAt", "modelKey", "thinkingLevel", "permissionCeiling", "reportAt", "initialSessionId"] as const) {
+        if ((existing.projectPath ?? undefined) !== normalizedProject) throw new Error("Task registration idempotency conflict");
+        if (JSON.stringify(existing.recurrence ?? null) !== JSON.stringify(recurrence ?? null)) throw new Error("Task registration idempotency conflict");
+        for (const key of ["sourceSessionId", "title", "objective", "acceptance", "startAt", "modelKey", "thinkingLevel", "permissionCeiling", "reportAt", "initialSessionId"] as const) {
           if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
         }
         return copy(existing);
@@ -188,12 +197,14 @@ export class AssistantTasks {
       const isScheduled = input.startAt !== undefined && input.startAt > now;
       const initialState: TaskState = isScheduled ? "scheduled" : "pending";
       const initialNote = isScheduled
-        ? `已预约定时派工（${new Date(input.startAt!).toLocaleString()}）`
+        ? `已预约${recurrence ? "周期" : "定时"}派工（${new Date(input.startAt!).toLocaleString()}）`
         : "任务已保存，等待安排工作会话";
       const task: AssistantTask = {
-        id, independentReview, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
+        id, independentReview, sourceSessionId: bounded(input.sourceSessionId, "source session", 200),
+        ...(normalizedProject ? { projectPath: normalizedProject } : {}),
         title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),
         ...(input.startAt !== undefined ? { startAt: input.startAt } : {}),
+        ...(recurrence ? { recurrence, occurrence: 0 } : {}),
         ...(input.modelKey ? { modelKey: bounded(input.modelKey, "modelKey", 512) } : {}),
         ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
         ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
@@ -227,7 +238,7 @@ export class AssistantTasks {
     });
   }
   /** Only a trusted user-control adapter may call this; never accept a worker report as approval. */
-  async confirm(sourceSessionId: string, id: string, decision: { action: "resume" | "complete" | "cancel" | "run_now" | "reschedule"; sessionId?: string; startAt?: number; note: string }): Promise<AssistantTask> {
+  async confirm(sourceSessionId: string, id: string, decision: { action: "resume" | "complete" | "cancel" | "run_now" | "reschedule"; sessionId?: string; startAt?: number; recurrence?: AssistantReminderRecurrence | null; note: string }): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load(); const task = this.ledger.tasks.find(row => row.id === id && row.sourceSessionId === sourceSessionId);
       if (!task) throw new Error("Task not found");
@@ -259,8 +270,21 @@ export class AssistantTasks {
           throw new Error("Reschedule time must be in the future");
         }
         const nextStart = decision.startAt;
+        const nextRecurrence = decision.recurrence === undefined
+          ? undefined
+          : decision.recurrence === null
+            ? null
+            : normalizeRecurrence(decision.recurrence);
+        if (decision.recurrence !== undefined && decision.recurrence !== null && !nextRecurrence) {
+          throw new Error("Invalid recurrence rule");
+        }
         return this.update(id, row => {
           row.startAt = nextStart;
+          if (nextRecurrence === null) row.recurrence = undefined;
+          else if (nextRecurrence !== undefined) {
+            row.recurrence = nextRecurrence;
+            if (row.occurrence === undefined) row.occurrence = 0;
+          }
           row.pausedState = undefined; row.pausedReason = undefined; row.resumeState = undefined;
           row.transportFailures = 0; row.transportRetryAt = undefined;
           this.transition(row, "scheduled", `已改期至 ${new Date(nextStart).toLocaleString()}`);
@@ -323,7 +347,7 @@ export class AssistantTasks {
           this.transition(row, "dispatching", task.phase === "review" ? "按已确认授权新建独立评审会话" : "按首次确认的选择新建工作会话");
         }); return;
       }
-      const candidates = (await this.ports.candidates(copy(task))).filter(row => row.reusable && row.projectPath === task.projectPath && row.sessionId !== task.sourceSessionId && row.sessionId !== task.workSessionId);
+      const candidates = (await this.ports.candidates(copy(task))).filter(row => row.reusable && (task.projectPath ? row.projectPath === task.projectPath : !row.projectPath) && row.sessionId !== task.sourceSessionId && row.sessionId !== task.workSessionId);
       await this.update(task.id, row => {
         if (task.initialSessionId !== undefined) {
           const selected = candidates.find(candidate => candidate.sessionId === task.initialSessionId);
@@ -350,7 +374,8 @@ export class AssistantTasks {
       if (task.phase === "review" && receipt.sessionId === task.workSessionId) throw new Error("Review must use an independent session");
       const updated = await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); });
       if (updated.phase === "work") {
-        await this.emitScheduledChatNotice(updated, "started", `task-notice:${task.id}:started:${updated.attempt}`);
+        const occSuffix = updated.occurrence ? `:occ${updated.occurrence}` : "";
+        await this.emitScheduledChatNotice(updated, "started", `task-notice:${task.id}:started${occSuffix}:${updated.attempt}`);
       }
       return;
     }
@@ -361,6 +386,11 @@ export class AssistantTasks {
       return;
     }
     if (outcome.status === "completed") {
+      const prevOccurrence = task.occurrence ?? 0;
+      const completedReceiptSnapshot = copy(task);
+      completedReceiptSnapshot.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+      completedReceiptSnapshot.workSummary = completedReceiptSnapshot.summary;
+      let rearmedRecurring = false;
       const updated = await this.update(task.id, row => {
         row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
         if (row.phase === "review") {
@@ -371,6 +401,23 @@ export class AssistantTasks {
         row.workSummary = row.summary;
         if (row.independentReview === false) {
           if (row.startAt !== undefined) {
+            if (row.recurrence) {
+              const nextStart = nextRecurringDueAt(row.startAt, row.recurrence, this.ports.now());
+              const nextOccurrence = (row.occurrence ?? 0) + 1;
+              row.occurrence = nextOccurrence;
+              row.startAt = nextStart;
+              row.receipt = undefined;
+              row.attempt = 0;
+              row.dispatchKey = `${row.id}:work:occ${nextOccurrence}:0`;
+              row.selectedSessionId = undefined;
+              row.notifiedChatKey = undefined;
+              row.transportFailures = 0;
+              row.transportRetryAt = undefined;
+              row.lastError = undefined;
+              rearmedRecurring = true;
+              this.transition(row, "scheduled", `本次周期派工已完成，已自动安排下一次（${new Date(nextStart).toLocaleString()}）`);
+              return;
+            }
             this.transition(row, "completed", "定时派工已完成");
             return;
           }
@@ -381,8 +428,20 @@ export class AssistantTasks {
         row.dispatchKey = row.id + ":review:0";
         this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成");
       });
-      if (updated.state === "completed" || canAcceptAssistantTask(updated)) {
-        await this.emitScheduledChatNotice(updated, "completed", `task-notice:${task.id}:completed:${updated.phase}:${updated.attempt}`);
+      if (rearmedRecurring && this.ports.notifyChat) {
+        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
+        try {
+          await this.ports.notifyChat({
+            kind: "completed",
+            task: completedReceiptSnapshot,
+            idempotencyKey: `task-notice:${task.id}:completed${occSuffix}:${task.phase}:${task.attempt}`,
+          });
+        } catch {
+          // Best-effort pill append; recurring schedule is already durably re-armed.
+        }
+      } else if (updated.state === "completed" || canAcceptAssistantTask(updated)) {
+        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
+        await this.emitScheduledChatNotice(updated, "completed", `task-notice:${task.id}:completed${occSuffix}:${updated.phase}:${updated.attempt}`);
       }
       return;
     }

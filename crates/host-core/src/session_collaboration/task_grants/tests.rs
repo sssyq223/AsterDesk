@@ -772,3 +772,117 @@ fn desktop_scheduled_grant_notify_on_completion_triggers_assistant_callback() {
     assert_eq!(callback.plugin_id, DESKTOP_ASSISTANT);
     assert!(callback.content.contains("最近 3 条提交已整理完毕"));
 }
+
+#[test]
+fn desktop_projectless_grant_spawns_scratch_worker_and_blocks_project_targets() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("projectless-grant.sqlite")).unwrap();
+    // Create a pathless personal assistant session and register a separate project.
+    let project_dir = dir.path().join("registered-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_str = project_dir.to_string_lossy().to_string();
+    db.ensure_project(&project_str, true).unwrap();
+    let source = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            project_path: None,
+            title: Some("Personal Assistant".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    crate::assistant_identity::register(&db, &source).unwrap();
+
+    // Without allowProjectless, omitting projectPath still fails closed.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "no-opt-in",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // With explicit allowProjectless: true, a desktop grant succeeds with empty project_path.
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "daily-briefing",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "allowProjectless": true,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    assert_eq!(grant.project_path, "");
+
+    // Spawning via a projectless grant creates a scratch worker with project_path = None.
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:work:0",
+            "content": "Fetch daily AI headlines",
+            "title": "执行 · 每日简报",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let worker = sessions::get_session(&db, worker_id).unwrap().unwrap();
+    assert_eq!(worker.summary.project_path, None);
+    assert_eq!(
+        permissions::effective_mode(&db, worker_id).unwrap(),
+        "accept-edits"
+    );
+
+    // Least privilege: a projectless grant CANNOT target a project-bound session.
+    let project_session = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            project_path: Some(project_str),
+            title: Some("Project Session".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let denied = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:cross-project",
+            "sessionId": project_session,
+            "content": "Should be rejected"
+        }),
+    );
+    assert!(denied.is_err());
+    assert!(denied
+        .unwrap_err()
+        .to_string()
+        .contains("target outside task workspace"));
+}

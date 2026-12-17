@@ -19,6 +19,7 @@ async function makeControllerFixture(t) {
   let time = Date.parse('2026-12-18T00:00:00+08:00');
   let seq = 0;
   const receipts = new Map();
+  const receiptOwners = new Map();
   const grants = new Map();
   const messages = new Map();
   const sessions = [];
@@ -26,7 +27,9 @@ async function makeControllerFixture(t) {
   const deliveredMessages = [];
   const grantRequests = [];
   const dispatchRequests = [];
+  const cancelledGrants = [];
   const identities = new Set();
+  let currentPermissionCeiling = 'accept-edits';
 
   const host = {
     async call(method, input) {
@@ -50,7 +53,7 @@ async function makeControllerFixture(t) {
       if (method === 'session.collaboration.taskGrant.ownsReceipt') {
         return {
           owned: [...receipts].some(
-            ([key, row]) => key.startsWith(input.grantId + ':') && (!input.idempotencyKey || key === input.idempotencyKey) && row.messageId === input.messageId,
+            ([key, row]) => receiptOwners.get(key) === input.grantId && (!input.idempotencyKey || key === input.idempotencyKey) && row.messageId === input.messageId,
           ),
         };
       }
@@ -83,8 +86,8 @@ async function makeControllerFixture(t) {
           id: data.taskId,
           taskId: data.taskId,
           sourceSessionId: source,
-          projectPath: data.projectPath || dir,
-          permissionCeiling: 'accept-edits',
+          projectPath: data.allowProjectless ? '' : (data.projectPath || dir),
+          permissionCeiling: currentPermissionCeiling,
           providerId,
           modelId,
           ...(data.thinkingLevel ? { thinkingLevel: data.thinkingLevel } : {}),
@@ -100,6 +103,7 @@ async function makeControllerFixture(t) {
           seq++;
           const receipt = { sessionId: input.sessionId || `worker-${seq}`, messageId: `msg-${seq}` };
           receipts.set(input.idempotencyKey, receipt);
+          receiptOwners.set(input.idempotencyKey, grantId);
           messages.set(receipt.messageId, {
             id: receipt.messageId,
             sourceSessionId: grants.get(grantId).sourceSessionId,
@@ -112,7 +116,9 @@ async function makeControllerFixture(t) {
         }
         return receipts.get(input.idempotencyKey);
       },
-      async cancelDesktopTask() {},
+      async cancelDesktopTask(grantId) {
+        cancelledGrants.push(grantId);
+      },
     },
   };
 
@@ -123,6 +129,8 @@ async function makeControllerFixture(t) {
     grants,
     grantRequests,
     dispatchRequests,
+    cancelledGrants,
+    setPermissionCeiling(mode) { currentPermissionCeiling = mode; },
     messages,
     receipts,
     appendedMessages,
@@ -400,4 +408,147 @@ test('scheduled task fails fast with clear chat notice when dispatch hits PERMIS
   assert.equal(notices.length, 1);
   assert.equal(notices[0].kind, 'needs_attention');
   assert.match(notices[0].task.reason, /助手权限已在确认后调整/);
+});
+
+test('projectless daily scheduled dispatch books without projectPath while non-scheduled proposals still require projectPath', async t => {
+  const f = await makeControllerFixture(t);
+  const startAtIso = '2026-12-18T08:30:00+08:00';
+  const startAtMs = Date.parse(startAtIso);
+
+  // Non-scheduled proposal without projectPath must still fail closed.
+  await assert.rejects(
+    f.controller.proposeTask('assistant', 'call-no-proj-unsched', {
+      title: '无目录普通提案',
+      objective: '做点事',
+      acceptance: '完成',
+    }),
+    /项目目录/,
+  );
+
+  // Scheduled task without projectPath books directly with allowProjectless: true.
+  const booked = await f.controller.proposeTask('assistant', 'call-daily-brief', {
+    title: '早间 AI 简报',
+    objective: '检索昨晚重要 AI 动态并整理成 5 条要点',
+    acceptance: '附来源链接与一句话结论',
+    startAt: startAtIso,
+    model: 'deepseek',
+    thinkingLevel: 'high',
+  });
+  assert.equal(booked.status, 'scheduled');
+  assert.equal(booked.projectless, true);
+  assert.equal(f.grantRequests.length, 1);
+  assert.equal(f.grantRequests[0].projectPath, undefined);
+  assert.equal(f.grantRequests[0].allowProjectless, true);
+
+  let task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'scheduled');
+  assert.equal(task.projectPath, undefined);
+
+  // When due, dispatches and completes cleanly.
+  f.setTime(startAtMs);
+  await f.controller.tick();
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  assert.equal(f.dispatchRequests.length, 1);
+  assert.equal(f.dispatchRequests[0].input.notifyOnCompletion, true);
+
+  const msg = f.messages.get(task.receipt.messageId);
+  f.messages.set(msg.id, { ...msg, status: 'completed', result: '今日 5 条 AI 动态已汇总' });
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'completed');
+  assert.equal(task.workSummary, '今日 5 条 AI 动态已汇总');
+});
+
+test('recurring scheduled dispatch re-arms across occurrences, renews expired grants without escalating permissions, and cancels cleanly', async t => {
+  const f = await makeControllerFixture(t);
+  // 2026-12-18 is Friday. Schedule Mon/Wed/Fri at 09:00 (+08:00), no projectPath.
+  const firstStartIso = '2026-12-18T09:00:00+08:00';
+  const firstStartMs = Date.parse(firstStartIso);
+  const recurrence = { frequency: 'weekly', weekdays: [1, 3, 5] };
+
+  // Recurrence without startAt must be rejected.
+  await assert.rejects(
+    f.controller.proposeTask('assistant', 'call-bad-rec', {
+      title: '缺时间周期任务',
+      objective: '测试',
+      acceptance: '测试',
+      recurrence,
+    }),
+    /startAt/,
+  );
+
+  const booked = await f.controller.proposeTask('assistant', 'call-rec-1', {
+    title: '每周一三五行业晨报',
+    objective: '整理最新技术动态',
+    acceptance: '给出 3 条要点和链接',
+    startAt: firstStartIso,
+    recurrence,
+  });
+  assert.equal(booked.status, 'scheduled');
+  assert.deepEqual(booked.recurrence, recurrence);
+
+  // Occurrence 0 triggers on Friday 2026-12-18 09:00.
+  f.setTime(firstStartMs);
+  await f.controller.tick();
+  await f.controller.tick();
+  let task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  assert.equal(task.occurrence, 0);
+  const firstKey = f.dispatchRequests[0].input.idempotencyKey;
+
+  // Complete occurrence 0 -> automatically re-arms to Monday 2026-12-21 09:00 with occurrence = 1!
+  const msg0 = f.messages.get(task.receipt.messageId);
+  f.messages.set(msg0.id, { ...msg0, status: 'completed', result: '周五晨报已完成' });
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'scheduled');
+  assert.equal(task.occurrence, 1);
+  assert.equal(task.startAt, Date.parse('2026-12-21T09:00:00+08:00'));
+  assert.equal(task.receipt, undefined);
+  assert.equal(task.selectedSessionId, undefined);
+  // Occurrence 0 emitted started pill + completed pill.
+  assert.equal(f.appendedMessages.filter(m => m.message.id.endsWith(':pill')).length, 2);
+
+  // Simulate initial grant expiring before occurrence 1 -> controller renews grant cleanly.
+  const initialGrant = f.grants.get(task.id);
+  initialGrant.expiresAt = Date.parse('2026-12-20T09:00:00+08:00');
+  f.setTime(Date.parse('2026-12-21T09:00:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  assert.equal(f.grantRequests.length, 2);
+  assert.equal(f.grantRequests[1].taskId, `${task.id}:occ:1`);
+  assert.equal(f.grantRequests[1].allowProjectless, true);
+  assert.ok(f.cancelledGrants.includes(initialGrant.id));
+  assert.notEqual(f.dispatchRequests[1].input.idempotencyKey, firstKey);
+
+  // Complete occurrence 1 -> re-arms to Wednesday 2026-12-23 09:00 with occurrence = 2.
+  const msg1 = f.messages.get(task.receipt.messageId);
+  f.messages.set(msg1.id, { ...msg1, status: 'completed', result: '周一晨报已完成' });
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'scheduled');
+  assert.equal(task.occurrence, 2);
+  assert.equal(task.startAt, Date.parse('2026-12-23T09:00:00+08:00'));
+
+  // Security check: if assistant permission ceiling was raised to 'auto' and grant expires
+  // (e.g. rescheduled beyond the 7-day grant lifetime), renewal MUST fail closed without escalating.
+  const farNext = Date.parse('2026-12-30T09:00:00+08:00');
+  await f.controller.control({ id: task.id, action: 'reschedule', startAt: farNext });
+  f.setPermissionCeiling('auto');
+  f.setTime(farNext);
+  await f.controller.tick();
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'needs_confirmation');
+  assert.match(task.reason, /权限/);
+
+  // Cancelling stops the recurring series cleanly (stop barrier settles on tick).
+  await f.controller.control({ id: task.id, action: 'cancel' });
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'cancelled');
 });

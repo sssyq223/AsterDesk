@@ -29,11 +29,15 @@ export type AssistantReceipt = { sessionId: string; messageId: string };
 export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
 export type AssistantTaskView = {
-  id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
+  id: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   /** Missing only on previously authorized tasks, which included review. */
   independentReview?: boolean;
   /** Scheduled dispatch timestamp (Unix ms). Present for scheduled tasks even after dispatch begins. */
   startAt?: number;
+  /** Optional recurrence rule for repeating scheduled dispatches (daily/weekly/monthly/custom weekdays). */
+  recurrence?: AssistantReminderRecurrence;
+  /** Zero-based occurrence counter for recurring scheduled dispatches. */
+  occurrence?: number;
   /** Frozen provider/model key (providerId/modelId) for newly spawned sessions. */
   modelKey?: string;
   /** Frozen thinking level for newly spawned sessions. */
@@ -54,12 +58,13 @@ export type AssistantTaskView = {
 
 export type AssistantCreateInput = {
   requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
-  reportAt?: number; startAt?: number | null; modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
+  reportAt?: number; startAt?: number | null; recurrence?: AssistantReminderRecurrence | null;
+  modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
   sessionId?: string | null; independentReview?: boolean;
 };
 export type AssistantControlInput = {
   id: string; action: "pause" | "resume" | "complete" | "cancel" | "run_now" | "reschedule";
-  sessionId?: string; startAt?: number;
+  sessionId?: string; startAt?: number; recurrence?: AssistantReminderRecurrence | null;
 };
 export type AssistantSnapshot = {
   reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (Omit<AssistantCreateInput, "independentReview"> & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
