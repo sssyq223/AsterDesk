@@ -7,7 +7,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use std::path::{Path, PathBuf};
 
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 28;
+pub const SCHEMA_VERSION: i64 = 31;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -25,6 +25,9 @@ mod project_groups;
 mod repositories;
 mod schema;
 mod session_collaboration_migration;
+#[cfg(test)]
+mod session_delete_index_tests;
+mod session_delete_indexes;
 mod session_fast_mode_migration;
 mod team_compat;
 pub(crate) use memory::text_matches_lexical_query;

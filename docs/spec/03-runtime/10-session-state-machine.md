@@ -22,6 +22,12 @@ Delete diagnostics record renderer round-trip time, main-process host/browser/
 outbox/runtime phases, and host lock wait, database, transcript and side-file
 cleanup times. They contain IDs and durations, never message or file contents.
 
+Host cascade deletion uses indexed child keys, including `messages.turn_id`,
+so deleting a multi-turn session does not repeatedly scan unrelated sessions'
+message indexes while holding the host state lock. Existing databases install
+the indexes through the backed-up storage upgrade; deletion semantics and
+other sessions' data remain unchanged.
+
 ### Operating modes
 
 Each session persists exactly one operating mode: `agent | plan | goal`. There

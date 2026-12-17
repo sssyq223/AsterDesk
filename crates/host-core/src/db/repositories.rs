@@ -138,6 +138,7 @@ impl Database {
                 tx.execute_batch(include_str!("../session_collaboration/outcomes.sql"))?;
                 tx.execute_batch(crate::session_collaboration::TASK_GRANTS_SCHEMA)?;
                 tx.execute_batch(MEMORY_SCHEMA)?;
+                tx.execute_batch(super::session_delete_indexes::SQL)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -195,7 +196,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -283,6 +284,8 @@ impl Database {
         if fast_version == 27 {
             super::session_fast_mode_migration::migrate_v27_to_v28(&conn, path)?;
         }
+        let cascade_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        super::session_delete_indexes::migrate(&conn, path, cascade_version)?;
         super::team_compat::install(&conn, version)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

@@ -1,5 +1,5 @@
-//! Read/write the shared v28 storage on known team preview databases. Only
-//! the team build may migrate these files or manage their additional tables.
+//! Read/write shared storage on known team preview databases. Shared cascade
+//! indexes preserve preview stamps; only the team build manages team tables.
 use super::{anyhow, Connection, Context, Result};
 
 pub(super) fn validate(conn: &Connection, version: i64) -> Result<()> {

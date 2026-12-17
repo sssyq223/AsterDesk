@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v28)
+# 04. Data Storage (Schema v31)
 
 ## 0. Ownership decision
 
@@ -1621,8 +1621,8 @@ preference does not rewrite provider configuration or require a schema migration
 
 ## Fast mode storage amendment (schema v28)
 
-Rust storage schema is v28. The historical v17 heading and unused shared v16
-constant had drifted; both now follow Rust. v27 structured memory is unchanged.
+Fast mode was introduced in schema v28. The document heading and shared schema
+constant follow Rust's current schema version. v27 structured memory is unchanged.
 v27 → v28 creates a readable backup and transactionally adds
 `sessions.fast_mode INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1))`.
 Existing sessions stay off. A partially upgraded schema with this column keeps
@@ -1655,12 +1655,26 @@ restart backups. This does not change the SQLite schema.
 
 ### Team preview compatibility in the assistant build
 
-The assistant creates v28 databases and retains the existing migrations through
-v28. It can read and write shared records in the additive team preview layouts
-v29 and v30. It checks team tables, member columns, the source-turn index and
+The assistant creates v31 databases and retains the existing migrations through
+v28, followed by the v28 to v31 cascade-index migration. It can read and write
+shared records in the additive team preview layouts v29 and v30. It checks
+team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or
 mismatched signature fails to open. The assistant never stamps a preview
 version, downgrades the file or installs persistent team objects.
+
+Schema v31 adds child-key indexes on `messages.turn_id`,
+`notifications.session_id`, and `task_runs.session_id`. The nullable keys use
+partial indexes excluding NULL. Deleting a session must not scan all other
+sessions' messages for each deleted turn's `ON DELETE SET NULL` action. No
+rows, foreign-key actions, transcript formats or RPC contracts change.
+Existing v28 databases receive a verified readable backup before transactional
+index creation and version advancement. Failure rolls back the indexes and
+version. Known v29/v30 previews receive only these shared indexes, with a
+backup when needed; their version stamps, team tables and protection remain
+intact. Reopening a preview with all three indexes does no migration work.
+Older builds that do not recognize v31 refuse upgraded native databases;
+the pre-upgrade backup remains available for recovery.
 
 Connection-local projections exclude team leaders and preview-created workers
 from ordinary session discovery. Existing chats linked to a team stay usable.

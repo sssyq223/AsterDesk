@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 28 as const;
+export const SCHEMA_VERSION = 31 as const;
 export const APP_ID = "net.aiuo.asterdesk";
 export const APP_NAME = "AsterDesk";
 export const APP_VERSION = "0.18.0";
