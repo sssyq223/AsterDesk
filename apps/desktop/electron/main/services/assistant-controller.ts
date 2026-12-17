@@ -41,6 +41,14 @@ export type AssistantControllerDependencies = {
 };
 const MAX_SCHEDULE_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 const ISO_OFFSET_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+function formatLocalIso(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
 function parseScheduledStartAt(value: unknown, currentMs: number): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   let ms: number;
@@ -241,7 +249,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false) => {
     await load();
     await assertReminderOwner(sessionId);
-    const clock = () => ({ now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const clock = () => ({ now: formatLocalIso(now()), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const lookup = !ui && reminderRead(raw);
     if (lookup) {
       if (lookup.action === "clock") return clock();
@@ -266,7 +274,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     };
     const result = { ...(input.action === "cancel" && reminder?.state === "cancelled"
         ? { userMessage: reminder.reportTarget ? "已取消，不会再汇报。工作任务不受影响。" : "已取消，不会再提醒。" } : {}),
-      ...clock(), ...(reminder && { scheduledFor: new Date(reminder.dueAt).toISOString() }) };
+      ...clock(), ...(reminder && { scheduledFor: formatLocalIso(reminder.dueAt) }) };
     if (!ui) return { ...result, reminder: reminder && scheduleStatus(reminder, true) };
     return { ...result, reminder: reminder && registration(reminder), reminders: (await reminders.list(sessionId)).map(registration) };
   };
@@ -470,7 +478,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       };
       if (sessionId === state.primarySessionId && !input.projectPath) throw Error("请先明确本次任务的项目目录；可通过 AssistantStatus 查询已打开项目，不确定时询问用户");
       const prior = (state.proposals ?? []).find(p => p.input.requestId === requestId);
-      const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", ...(p.input.startAt ? { scheduledFor: new Date(p.input.startAt).toISOString() } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
+      const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", now: formatLocalIso(now()), ...(p.input.startAt ? { scheduledFor: formatLocalIso(p.input.startAt) } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");

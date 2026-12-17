@@ -148,6 +148,10 @@ test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, d
   assert.equal(proposed.status, 'awaiting_user_confirmation');
   assert.equal(proposed.modelKey, 'cn/deepseek-reasoner');
   assert.equal(proposed.thinkingLevel, 'high');
+  assert.match(proposed.now, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.match(proposed.scheduledFor, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  const clk = await f.controller.reminder('assistant', 'clk-1', { action: 'clock' });
+  assert.match(clk.now, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
 
   const snap0 = await f.controller.snapshot();
   assert.equal(snap0.proposals.length, 1);
