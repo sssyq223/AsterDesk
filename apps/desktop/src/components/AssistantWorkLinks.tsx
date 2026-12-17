@@ -99,14 +99,14 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     ? nowMs - activeSinceRef.current
     : 0;
   const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
-  const hidden = isHistoricalWork(state) && !(link.keepCompleted && state === "returned");
+  const hidden = isHistoricalWork(state) && !(link.keepCompleted && (state === "returned" || state === "cancelled"));
   useLayoutEffect(() => {
     if (!hidden || !onVisibility) return;
     onVisibility(link.messageId, true);
     return () => onVisibility(link.messageId, false);
   }, [hidden, link.messageId, onVisibility]);
   if (hidden) return null;
-  const failed = ["failed", "interrupted", "unavailable", "waiting_permission"].includes(state);
+  const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
   const baseLabel = t({
     loading: "sessionCollaboration.loading",
     unavailable: "sessionCollaboration.unavailable",
@@ -116,11 +116,12 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     retrying: "sessionCollaboration.statusRetrying",
     running: "sessionCollaboration.statusRunning",
     returned: "sessionCollaboration.statusCompleted",
+    cancelled: "sessionCollaboration.statusCancelled",
     failed: "sessionCollaboration.statusFailed",
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
-  const label = state === "returned" ? baseLabel : `${baseLabel}${elapsedSuffix}`;
+  const label = state === "returned" || state === "cancelled" ? baseLabel : `${baseLabel}${elapsedSuffix}`;
   const Icon = state === "returned" ? CircleCheck : state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);

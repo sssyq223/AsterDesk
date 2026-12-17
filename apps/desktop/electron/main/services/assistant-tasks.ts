@@ -452,6 +452,31 @@ export class AssistantTasks {
         this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
       }); return;
     }
+    if (outcome.status === "cancelled" && task.independentReview === false && task.startAt !== undefined) {
+      // Aborting a scheduled worker turn is already reported naturally via Host's
+      // completion callback and kept visible on the inline work pill; do not push
+      // a stale "needs_confirmation" badge or duplicate canned chat bubble.
+      await this.update(task.id, row => {
+        if (row.recurrence) {
+          const nextStart = nextRecurringDueAt(row.startAt!, row.recurrence, this.ports.now());
+          const nextOccurrence = (row.occurrence ?? 0) + 1;
+          row.occurrence = nextOccurrence;
+          row.startAt = nextStart;
+          row.receipt = undefined;
+          row.attempt = 0;
+          row.dispatchKey = `${row.id}:work:occ${nextOccurrence}:0`;
+          row.selectedSessionId = undefined;
+          row.notifiedChatKey = undefined;
+          row.transportFailures = 0;
+          row.transportRetryAt = undefined;
+          row.lastError = undefined;
+          this.transition(row, "scheduled", `本次周期派工已取消，已自动安排下一次（${new Date(nextStart).toLocaleString()}）`);
+          return;
+        }
+        this.transition(row, "cancelled", outcome.summary || "定时派工已取消");
+      });
+      return;
+    }
     const reason = (outcome.summary || (outcome.status === "waiting_user"
       ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.

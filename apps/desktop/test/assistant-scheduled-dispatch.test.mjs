@@ -552,3 +552,54 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'cancelled');
 });
+
+test('aborting a running scheduled worker settles without needs_confirmation badge or duplicate canned bubble', async t => {
+  const f = await makeControllerFixture(t);
+  const startAtIso = '2026-12-18T10:00:00+08:00';
+  const startAtMs = Date.parse(startAtIso);
+
+  // 1) One-shot scheduled task aborted by user settles directly to cancelled with no canned attention bubble.
+  await f.controller.proposeTask('assistant', 'call-abort-oneshot', {
+    title: '单次新闻检索',
+    objective: '搜 3 条 AI 新闻',
+    acceptance: '附来源链接',
+    startAt: startAtIso,
+  });
+  f.setTime(startAtMs);
+  await f.controller.tick();
+  await f.controller.tick();
+  let task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  const pillsBefore = f.appendedMessages.filter(m => m.message.id.endsWith(':pill')).length;
+  assert.equal(pillsBefore, 1);
+
+  const msg = f.messages.get(task.receipt.messageId);
+  f.messages.set(msg.id, { ...msg, status: 'cancelled' });
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'cancelled');
+  assert.equal(f.appendedMessages.filter(m => m.message.role === 'assistant').length, 0);
+
+  // 2) Recurring scheduled task whose current worker run is aborted re-arms to the next cycle cleanly.
+  await f.controller.proposeTask('assistant', 'call-abort-recurring', {
+    title: '每日新闻检索',
+    objective: '搜 3 条 AI 新闻',
+    acceptance: '附来源链接',
+    startAt: '2026-12-18T11:00:00+08:00',
+    recurrence: 'daily',
+  });
+  f.setTime(Date.parse('2026-12-18T11:00:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  let recTask = (await f.controller.snapshot()).tasks.find(item => item.title === '每日新闻检索');
+  assert.equal(recTask.state, 'running');
+
+  const recMsg = f.messages.get(recTask.receipt.messageId);
+  f.messages.set(recMsg.id, { ...recMsg, status: 'cancelled' });
+  await f.controller.tick();
+  recTask = (await f.controller.snapshot()).tasks.find(item => item.title === '每日新闻检索');
+  assert.equal(recTask.state, 'scheduled');
+  assert.equal(recTask.occurrence, 1);
+  assert.equal(recTask.startAt, Date.parse('2026-12-19T11:00:00+08:00'));
+  assert.equal(f.appendedMessages.filter(m => m.message.role === 'assistant').length, 0);
+});
