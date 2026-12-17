@@ -153,6 +153,7 @@ export const en = {
     moreCount: "+{{count}}",
     arrangingReview: "Arranging independent review",
     taskState: {
+      scheduled: "Scheduled",
       pending: "Pending",
       selecting: "Finding a session",
       dispatching: "Dispatching",

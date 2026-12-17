@@ -1,10 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, CircleHelp, Layers, LoaderCircle, MessageSquare, PauseCircle, Trash2, X } from "lucide-react";
+import { CircleAlert, CircleHelp, Clock, Layers, LoaderCircle, MessageSquare, PauseCircle, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { SessionCollaborationSummary } from "@asterdesk/shared";
+import type { AssistantControlInput, AssistantTaskView, SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
+
+function toLocalDateTimeInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function parseLocalDateTimeInput(value: string): number | undefined {
+  if (!value.trim()) return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+function formatScheduledTimeLabel(ms: number, nowMs = Date.now()): string {
+  const d = new Date(ms), now = new Date(nowMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const dayStart = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const diffDays = Math.round((dayStart(d) - dayStart(now)) / 86_400_000);
+  if (diffDays === 0) return `今天 ${hm}`;
+  if (diffDays === 1) return `明天 ${hm}`;
+  if (diffDays === 2) return `后天 ${hm}`;
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+}
 import {
   buildAssistantWorkOverview,
   createAssistantFollowUpPrefill,
@@ -51,12 +73,16 @@ export function AssistantWorkOverview({
   sessionId,
   onNavigate,
   onOpenPanel,
+  scheduledTasks = [],
+  onTaskControl,
   variant = "pill",
   alwaysShowTrigger = false,
 }: {
   sessionId: string;
   onNavigate?: () => void;
   onOpenPanel?: () => void;
+  scheduledTasks?: readonly AssistantTaskView[];
+  onTaskControl?: (input: AssistantControlInput) => Promise<void>;
   variant?: "pill" | "icon";
   alwaysShowTrigger?: boolean;
 }) {
@@ -65,6 +91,9 @@ export function AssistantWorkOverview({
   const [limit, setLimit] = useState(12);
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary>>({});
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleValue, setRescheduleValue] = useState("");
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => readDismissedOverviewIds(sessionId));
   const [clearedBefore, setClearedBefore] = useState<number | undefined>(() => readOverviewClearedBefore(sessionId));
   const [actionError, setActionError] = useState("");
@@ -165,9 +194,12 @@ export function AssistantWorkOverview({
     };
   }, [open]);
 
-  if (!alwaysShowTrigger && overview.total === 0 && !open) return null;
+  if (!alwaysShowTrigger && overview.total === 0 && scheduledTasks.length === 0 && !open) return null;
 
   const settledItems = overview.items.filter((item) => !item.isActive);
+  const missedScheduledCount = scheduledTasks.filter((task) => task.state === "needs_confirmation").length;
+  const pendingScheduledCount = scheduledTasks.length;
+  const totalBadgeAlerts = overview.waitingPermission + missedScheduledCount;
 
   const triggerLabel =
     overview.waitingPermission > 0 && overview.running > 0
@@ -181,10 +213,26 @@ export function AssistantWorkOverview({
           })
         : overview.running > 0
           ? t("sessionCollaboration.overviewTriggerRunning", { count: overview.running })
-          : t("sessionCollaboration.overviewTriggerRecent", { count: overview.total });
+          : pendingScheduledCount > 0
+            ? `已预约 ${pendingScheduledCount} 项定时派工`
+            : t("sessionCollaboration.overviewTriggerRecent", { count: overview.total });
 
   const triggerTone =
-    overview.waitingPermission > 0 ? "warning" : overview.running > 0 ? "active" : "idle";
+    totalBadgeAlerts > 0 ? "warning" : overview.running > 0 || pendingScheduledCount > 0 ? "active" : "idle";
+
+  const handleScheduledAction = async (input: AssistantControlInput) => {
+    if (!onTaskControl || busyTaskId) return;
+    setActionError("");
+    setBusyTaskId(input.id);
+    try {
+      await onTaskControl(input);
+      if (input.action === "reschedule") setRescheduleId(null);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
 
   const handleOpenSession = (targetSessionId: string) => {
     setActionError("");
@@ -267,16 +315,16 @@ export function AssistantWorkOverview({
       >
         {variant === "icon" ? (
           <>
-            {overview.waitingPermission > 0 ? (
+            {totalBadgeAlerts > 0 ? (
               <CircleAlert size={16} aria-hidden="true" />
             ) : (
               <Layers size={16} aria-hidden="true" />
             )}
-            {overview.waitingPermission > 0 ? (
+            {totalBadgeAlerts > 0 ? (
               <span className="assistant-topbar-icon-badge is-warning" aria-hidden="true">
-                {overview.waitingPermission > 9 ? "9+" : overview.waitingPermission}
+                {totalBadgeAlerts > 9 ? "9+" : totalBadgeAlerts}
               </span>
-            ) : overview.running > 0 ? (
+            ) : overview.running > 0 || pendingScheduledCount > 0 ? (
               <span className="assistant-topbar-icon-dot" aria-hidden="true" />
             ) : null}
           </>
@@ -348,7 +396,118 @@ export function AssistantWorkOverview({
           )}
 
           <div className="assistant-work-overview-list">
-            {overview.items.length === 0 ? (
+            {scheduledTasks.length > 0 && (
+              <div className="assistant-work-overview-scheduled-section">
+                <div className="assistant-work-overview-section-label">已预约定时派工 ({scheduledTasks.length})</div>
+                {scheduledTasks.map((task) => {
+                  const missed = task.state === "needs_confirmation";
+                  const rowBusy = busyTaskId === task.id;
+                  const editing = rescheduleId === task.id;
+                  const modelPart = task.initialSessionId
+                    ? "复用会话"
+                    : task.modelKey
+                      ? task.modelKey.split("/").slice(1).join("/")
+                      : "继承模型";
+                  const metaLine = [
+                    modelPart,
+                    !task.initialSessionId && task.thinkingLevel ? `思考 ${task.thinkingLevel}` : undefined,
+                    task.permissionCeiling,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <article
+                      key={task.id}
+                      className="assistant-work-overview-row"
+                      data-state={missed ? "waiting_permission" : "queued"}
+                    >
+                      <div className="assistant-work-overview-row-top">
+                        <span className="assistant-work-overview-row-title">
+                          {missed ? <CircleAlert size={14} aria-hidden="true" /> : <Clock size={14} aria-hidden="true" />}
+                          <span>{task.title}</span>
+                        </span>
+                        <span className="assistant-work-overview-status">
+                          {missed
+                            ? "已错过 · 待确认"
+                            : task.startAt
+                              ? formatScheduledTimeLabel(task.startAt, clockNow || Date.now())
+                              : "已预约"}
+                        </span>
+                      </div>
+                      <div className="assistant-work-overview-row-bottom">
+                        <span className="assistant-work-overview-meta" title={metaLine}>{metaLine}</span>
+                        {onTaskControl && (
+                          <div className="assistant-work-overview-row-actions">
+                            <button
+                              type="button"
+                              className={`assistant-work-overview-action${missed ? " is-accent" : ""}`}
+                              disabled={rowBusy}
+                              onClick={() => void handleScheduledAction({ id: task.id, action: "run_now" })}
+                            >
+                              立即派工
+                            </button>
+                            <button
+                              type="button"
+                              className="assistant-work-overview-action"
+                              disabled={rowBusy}
+                              onClick={() => {
+                                if (editing) {
+                                  setRescheduleId(null);
+                                } else {
+                                  setRescheduleId(task.id);
+                                  setRescheduleValue(toLocalDateTimeInput(
+                                    task.startAt && task.startAt > Date.now()
+                                      ? task.startAt
+                                      : Date.now() + 60 * 60_000,
+                                  ));
+                                }
+                              }}
+                            >
+                              改期
+                            </button>
+                            <button
+                              type="button"
+                              className="assistant-work-overview-action"
+                              disabled={rowBusy}
+                              onClick={() => void handleScheduledAction({ id: task.id, action: "cancel" })}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {editing && onTaskControl && (
+                        <div className="assistant-work-overview-reschedule">
+                          <input
+                            type="datetime-local"
+                            aria-label="修改定时派工时间"
+                            value={rescheduleValue}
+                            disabled={rowBusy}
+                            onChange={(event) => setRescheduleValue(event.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="assistant-work-overview-action is-accent"
+                            disabled={rowBusy}
+                            onClick={() => {
+                              const nextStart = parseLocalDateTimeInput(rescheduleValue);
+                              if (!nextStart || nextStart <= Date.now()) {
+                                setActionError("请选择未来的时间点");
+                                return;
+                              }
+                              void handleScheduledAction({ id: task.id, action: "reschedule", startAt: nextStart });
+                            }}
+                          >
+                            保存
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            {overview.items.length === 0 && scheduledTasks.length === 0 ? (
               <p className="assistant-work-overview-empty">暂无进行中或近期派工记录。</p>
             ) : null}
             {overview.items.map((item) => {

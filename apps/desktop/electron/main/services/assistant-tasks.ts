@@ -1,16 +1,20 @@
-import { canAcceptAssistantTask, type AssistantTaskView } from "@asterdesk/shared";
+import { canAcceptAssistantTask, THINKING_LEVELS, type AssistantTaskView } from "@asterdesk/shared";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
 
-export type TaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
+/** Overdue scheduled dispatches within 30 min auto catch up; older ones pause for confirmation. */
+export const MISSED_SCHEDULE_GRACE_MS = 30 * 60_000;
+
+export type TaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type TaskPhase = "work" | "review";
 export type Candidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
 export type TaskReceipt = { sessionId: string; messageId: string };
 export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
+export type TaskChatNotice = { kind: "started" | "missed" | "completed" | "needs_attention"; task: AssistantTask; idempotencyKey: string };
 type TickError = { taskId: string; error: string };
 export type AssistantTask = AssistantTaskView;
 export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[] };
@@ -30,6 +34,8 @@ export interface TaskPorts {
   outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
   // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
   report(report: TaskReport, idempotencyKey: string): Promise<void>;
+  // Best-effort idempotent chat notice for scheduled tasks; never blocks task progress.
+  notifyChat?(notice: TaskChatNotice): Promise<void>;
   // Revoke first. Resolve a missing receipt by its original key without dispatch.
   // Return pending until the exact delivery has stopped or is proven absent.
   cancel(task: AssistantTask, receipt?: TaskReceipt): Promise<void | "pending">;
@@ -47,7 +53,7 @@ function bounded(value: string, name: string, max: number): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Invalid ${name}`);
   return value.trim();
 }
-const states = new Set<TaskState>(["pending", "selecting", "dispatching", "running", "reviewing", "retry_wait", "needs_confirmation", "paused", "cancelling", "completed", "cancelled"]);
+const states = new Set<TaskState>(["scheduled", "pending", "selecting", "dispatching", "running", "reviewing", "retry_wait", "needs_confirmation", "paused", "cancelling", "completed", "cancelled"]);
 export function validateLedger(value: unknown): asserts value is TaskLedger {
   const ledger = value as TaskLedger;
   if (!ledger || !Array.isArray(ledger.tasks) || ledger.version !== ledgerVersion(ledger.tasks)) throw new Error("Invalid assistant task ledger; refusing to reset it");
@@ -58,9 +64,13 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
         !Number.isFinite(task.createdAt) || !Number.isFinite(task.updatedAt) || !Number.isInteger(task.attempt) || task.attempt < 0 || !Array.isArray(task.events)) {
       throw new Error("Invalid persisted assistant task; refusing to execute it");
     }
-    for (const key of ["reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
+    for (const key of ["startAt", "reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
       if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
     }
+    if (task.modelKey !== undefined && (typeof task.modelKey !== "string" || !task.modelKey.trim() || task.modelKey.length > 512)) throw new Error("Invalid task modelKey");
+    if (task.thinkingLevel !== undefined && !THINKING_LEVELS.includes(task.thinkingLevel)) throw new Error("Invalid task thinkingLevel");
+    if (task.permissionCeiling !== undefined && !["ask", "accept-edits", "auto"].includes(task.permissionCeiling)) throw new Error("Invalid task permissionCeiling");
+    if (task.notifiedChatKey !== undefined && (typeof task.notifiedChatKey !== "string" || task.notifiedChatKey.length > 256)) throw new Error("Invalid task notifiedChatKey");
     if (task.independentReview !== undefined && typeof task.independentReview !== "boolean") throw new Error("Invalid independent review choice");
     if (task.independentReview === false && (task.phase !== "work" || task.state === "reviewing" || task.reviewSummary !== undefined)) throw new Error("Review outside task authorization");
     if (task.initialSessionId !== undefined && task.initialSessionId !== null && (typeof task.initialSessionId !== "string" || !task.initialSessionId.trim() || task.initialSessionId.length > 200)) throw new Error("Invalid initial session selection");
@@ -158,7 +168,7 @@ export class AssistantTasks {
     task.transportFailures = 0; task.transportRetryAt = undefined; task.lastError = undefined;
     this.transition(task, "cancelling", note);
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
       const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
@@ -167,19 +177,31 @@ export class AssistantTasks {
       const existing = this.ledger.tasks.find(task => task.id === id);
       if (existing) {
         if ((existing.independentReview ?? true) !== independentReview) throw new Error("Task registration idempotency conflict");
-        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt", "initialSessionId"] as const) {
+        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "startAt", "modelKey", "thinkingLevel", "permissionCeiling", "reportAt", "initialSessionId"] as const) {
           if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
         }
         return copy(existing);
       }
+      if (input.startAt !== undefined && (!Number.isFinite(input.startAt) || (input.startAt <= now && !registrationId))) throw new Error("startAt must be a future absolute timestamp");
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || (input.reportAt < now && !registrationId))) throw new Error("reportAt must be a future absolute timestamp");
       if (input.initialSessionId != null) bounded(input.initialSessionId, "initial session", 200);
+      const isScheduled = input.startAt !== undefined && input.startAt > now;
+      const initialState: TaskState = isScheduled ? "scheduled" : "pending";
+      const initialNote = isScheduled
+        ? `已预约定时派工（${new Date(input.startAt!).toLocaleString()}）`
+        : "任务已保存，等待安排工作会话";
       const task: AssistantTask = {
         id, independentReview, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
         title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),
+        ...(input.startAt !== undefined ? { startAt: input.startAt } : {}),
+        ...(input.modelKey ? { modelKey: bounded(input.modelKey, "modelKey", 512) } : {}),
+        ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+        ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
-        state: "pending", phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
-        ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}), events: [{ at: now, state: "pending", note: "任务已保存，等待安排工作会话" }],
+        state: initialState, phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
+        ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}),
+        reason: initialNote,
+        events: [{ at: now, state: initialState, note: initialNote }],
       };
       const next = copy(this.ledger); next.tasks.push(task); next.version = ledgerVersion(next.tasks);
       await this.store.save(next); this.ledger = next; return copy(task);
@@ -205,17 +227,44 @@ export class AssistantTasks {
     });
   }
   /** Only a trusted user-control adapter may call this; never accept a worker report as approval. */
-  async confirm(sourceSessionId: string, id: string, decision: { action: "resume" | "complete" | "cancel"; sessionId?: string; note: string }): Promise<AssistantTask> {
+  async confirm(sourceSessionId: string, id: string, decision: { action: "resume" | "complete" | "cancel" | "run_now" | "reschedule"; sessionId?: string; startAt?: number; note: string }): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load(); const task = this.ledger.tasks.find(row => row.id === id && row.sourceSessionId === sourceSessionId);
       if (!task) throw new Error("Task not found");
       bounded(decision.note, "confirmation note", 2000);
-      if (!["resume", "complete", "cancel"].includes(decision.action)) throw new Error("Unknown confirmation action");
+      if (!["resume", "complete", "cancel", "run_now", "reschedule"].includes(decision.action)) throw new Error("Unknown confirmation action");
       if (task.state === "completed" || task.state === "cancelled") throw new Error("Task is already terminal");
       if (decision.action === "cancel") {
         // Persist a stop barrier before touching the worker, so a crash cannot re-dispatch.
         if (task.state === "cancelling") return copy(task);
         return this.update(id, row => this.beginCancellation(row, decision.note));
+      }
+      if (decision.action === "run_now") {
+        const canRunNow = task.state === "scheduled" ||
+          (task.state === "paused" && task.pausedState === "scheduled") ||
+          (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+        if (!canRunNow) throw new Error("Task is not waiting for a scheduled start");
+        return this.update(id, row => {
+          row.pausedState = undefined; row.pausedReason = undefined; row.resumeState = undefined;
+          row.transportFailures = 0; row.transportRetryAt = undefined;
+          this.transition(row, "pending", decision.note);
+        });
+      }
+      if (decision.action === "reschedule") {
+        const canReschedule = task.state === "scheduled" ||
+          (task.state === "paused" && task.pausedState === "scheduled") ||
+          (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+        if (!canReschedule) throw new Error("Only unstarted scheduled tasks can be rescheduled");
+        if (typeof decision.startAt !== "number" || !Number.isFinite(decision.startAt) || decision.startAt <= this.ports.now()) {
+          throw new Error("Reschedule time must be in the future");
+        }
+        const nextStart = decision.startAt;
+        return this.update(id, row => {
+          row.startAt = nextStart;
+          row.pausedState = undefined; row.pausedReason = undefined; row.resumeState = undefined;
+          row.transportFailures = 0; row.transportRetryAt = undefined;
+          this.transition(row, "scheduled", `已改期至 ${new Date(nextStart).toLocaleString()}`);
+        });
       }
       if (task.state === "paused" && decision.action === "resume") {
         return this.update(id, row => { const state = row.pausedState || "pending"; const reason = row.pausedReason || decision.note; row.pausedState = undefined; row.pausedReason = undefined; this.transition(row, state, reason); });
@@ -236,10 +285,33 @@ export class AssistantTasks {
       });
     });
   }
+  private async emitScheduledChatNotice(task: AssistantTask, kind: TaskChatNotice["kind"], idempotencyKey: string) {
+    if (!this.ports.notifyChat || task.startAt === undefined || task.notifiedChatKey === idempotencyKey) return;
+    try {
+      await this.ports.notifyChat({ kind, task: copy(task), idempotencyKey });
+      await this.update(task.id, row => { row.notifiedChatKey = idempotencyKey; });
+    } catch {
+      // Best-effort notification: never fail or roll back durable task state.
+    }
+  }
   private async run(task: AssistantTask) {
     if (task.state === "cancelling") {
       if (await this.ports.cancel(copy(task), task.receipt) === "pending") return;
       await this.update(task.id, row => this.transition(row, "cancelled", "任务已取消，工作会话保留")); return;
+    }
+    if (task.state === "scheduled") {
+      const due = task.startAt ?? 0;
+      const current = this.ports.now();
+      if (current < due) return;
+      if (current - due > MISSED_SCHEDULE_GRACE_MS) {
+        const updated = await this.update(task.id, row => {
+          row.resumeState = "pending";
+          this.transition(row, "needs_confirmation", `已错过预定派工时间（${new Date(due).toLocaleString()}）超过 30 分钟，未自动补跑；可点击「立即派工」或改期`);
+        });
+        await this.emitScheduledChatNotice(updated, "missed", `task-notice:${task.id}:missed:${due}`);
+        return;
+      }
+      task = await this.update(task.id, row => this.transition(row, "pending", "到达预定时间，开始安排派工"));
     }
     if (task.state === "pending" || task.state === "selecting") {
       if (task.state === "pending") task = await this.update(task.id, row => this.transition(row, "selecting", "查找有相关上下文的工作会话"));
@@ -276,7 +348,11 @@ export class AssistantTasks {
       if (receipt.sessionId === task.sourceSessionId) throw new Error("Worker cannot be the assistant source session");
       if (task.selectedSessionId && receipt.sessionId !== task.selectedSessionId) throw new Error("Dispatch receipt does not match selected session");
       if (task.phase === "review" && receipt.sessionId === task.workSessionId) throw new Error("Review must use an independent session");
-      await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); }); return;
+      const updated = await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); });
+      if (updated.phase === "work") {
+        await this.emitScheduledChatNotice(updated, "started", `task-notice:${task.id}:started:${updated.attempt}`);
+      }
+      return;
     }
     if (!["running", "reviewing", "needs_confirmation"].includes(task.state) || !task.receipt || task.resumeState !== undefined || canAcceptAssistantTask(task)) return;
     const outcome = await this.ports.outcome(copy(task), task.receipt);
@@ -285,7 +361,7 @@ export class AssistantTasks {
       return;
     }
     if (outcome.status === "completed") {
-      await this.update(task.id, row => {
+      const updated = await this.update(task.id, row => {
         row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
         if (row.phase === "review") {
           row.reviewSummary = row.summary;
@@ -300,7 +376,11 @@ export class AssistantTasks {
         row.phase = "review"; row.attempt = 0; row.receipt = undefined; row.selectedSessionId = undefined;
         row.dispatchKey = row.id + ":review:0";
         this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成");
-      }); return;
+      });
+      if (canAcceptAssistantTask(updated)) {
+        await this.emitScheduledChatNotice(updated, "completed", `task-notice:${task.id}:completed:${updated.phase}:${updated.attempt}`);
+      }
+      return;
     }
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
       await this.update(task.id, row => {
@@ -313,7 +393,8 @@ export class AssistantTasks {
       ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.
     if (task.state === "needs_confirmation" && task.reason === reason) return;
-    await this.update(task.id, row => this.transition(row, "needs_confirmation", reason));
+    const updated = await this.update(task.id, row => this.transition(row, "needs_confirmation", reason));
+    await this.emitScheduledChatNotice(updated, "needs_attention", `task-notice:${task.id}:attention:${updated.phase}:${updated.attempt}:${outcome.status}`);
   }
   private async advance(task: AssistantTask, errors: TickError[]) {
     const { id } = task;

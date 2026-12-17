@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal } from "lucide-react";
+import { api } from "../lib/api";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { AssistantPanelView } from "./AssistantPanel";
 import { AssistantPersonaDialog } from "./AssistantPersonaDialog";
@@ -14,7 +15,7 @@ import "./assistant-top-right-bar.css";
  */
 export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
   const taskSource = useAssistantTaskSnapshot();
-  const { snapshot, refresh } = taskSource;
+  const { snapshot, refresh, mutate } = taskSource;
   const [managingPanel, setManagingPanel] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -22,6 +23,12 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
   const sessionReminders = source
     ? (snapshot?.reminders ?? []).filter((r) => r.sourceSessionId === sessionId)
     : [];
+  const scheduledTasks = (snapshot?.tasks ?? []).filter(
+    (task) =>
+      task.sourceSessionId === sessionId &&
+      (task.state === "scheduled" ||
+        (task.state === "needs_confirmation" && task.resumeState === "pending" && task.startAt !== undefined)),
+  );
 
   return (
     <>
@@ -48,6 +55,10 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
               variant="icon"
               alwaysShowTrigger
               sessionId={sessionId}
+              scheduledTasks={scheduledTasks}
+              onTaskControl={async (input) => {
+                await mutate(() => api.assistantControl(input));
+              }}
               onOpenPanel={() => setManagingPanel(true)}
             />
             <button

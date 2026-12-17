@@ -155,6 +155,7 @@ export const zhCN = {
     moreCount: "+{{count}}",
     arrangingReview: "正在安排独立评审",
     taskState: {
+      scheduled: "已预约定时",
       pending: "待安排",
       selecting: "查找会话",
       dispatching: "正在派工",

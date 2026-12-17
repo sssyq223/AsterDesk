@@ -580,3 +580,120 @@ fn desktop_workers_inherit_explicit_source_permissions_without_upgrading_old_gra
         .unwrap();
     }
 }
+
+#[test]
+fn desktop_scheduled_grant_freezes_thinking_level_and_allows_multi_day_horizon() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("scheduled-grant.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    // Assistant session itself defaults to "off", while scheduled task explicitly requests "high".
+    let five_days_later = now_ms() + 5 * 24 * 60 * 60 * 1000;
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "scheduled-high",
+            "sourceSessionId": source,
+            "expiresAt": five_days_later,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "high",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    assert_eq!(grant.thinking_level.as_deref(), Some("high"));
+    assert_eq!(get(&db, &grant.id).unwrap().thinking_level.as_deref(), Some("high"));
+
+    // Invalid thinking level is rejected.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "bad-thinking",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 60_000,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "turbo",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // Beyond 8 days is still rejected.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "too-far",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 9 * 24 * 60 * 60 * 1000,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // Dispatch spawns a new worker with the frozen provider/model AND thinking level.
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "work:0",
+            "content": "Merge branch and resolve conflicts"
+        }),
+    )
+    .unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let worker_session = sessions::get_session_with_options(
+        &db,
+        worker_id,
+        sessions::SessionReadOptions {
+            message_limit: Some(1),
+            content_limit: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(worker_session.summary.thinking_level, "high");
+    assert_eq!(worker_session.summary.provider_id.as_deref(), Some("deepseek"));
+    assert_eq!(worker_session.summary.model_id.as_deref(), Some("deepseek-reasoner"));
+
+    // Direct session.collaboration.spawn also honors explicit thinkingLevel and falls back to parent when omitted.
+    let direct_high = super::super::handle(
+        &db,
+        "session.collaboration.spawn",
+        &json!({
+            "sourceSessionId": source,
+            "pluginId": "pi.session-orchestrator",
+            "content": "Review plan deeply",
+            "idempotencyKey": "direct-high",
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "xhigh"
+        }),
+    )
+    .unwrap();
+    let direct_id = direct_high["sessionId"].as_str().unwrap();
+    let direct_session = sessions::get_session_with_options(
+        &db,
+        direct_id,
+        sessions::SessionReadOptions {
+            message_limit: Some(1),
+            content_limit: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(direct_session.summary.thinking_level, "xhigh");
+}

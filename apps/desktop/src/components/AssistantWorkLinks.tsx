@@ -141,10 +141,10 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
           void useAppStore.getState().selectSession(link.sessionId).catch(() => setOpenError(t("sessionCollaboration.overviewOpenFailed")))
             .finally(() => setOpening(false));
         }}>
-        <Icon size={17} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
+        <Icon size={16} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
         <span className="assistant-work-title">{title}</span>
         {meta && <span className="assistant-work-meta">{meta}</span>}
-        <span className="assistant-work-state">{label}</span><ChevronRight size={15} aria-hidden="true" />
+        <span className="assistant-work-state">{label}</span><ChevronRight size={16} aria-hidden="true" />
       </button>
       {canStop && (
         <button type="button" className="assistant-work-inline-action" disabled={stopping}

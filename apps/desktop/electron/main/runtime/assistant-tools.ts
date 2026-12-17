@@ -49,12 +49,24 @@ export const assistantTools = [
   },
   {
     name: "AssistantProposeTask",
-    description: "Save explicitly requested work for user confirmation. This grants no authority and dispatches nothing. Use the exact registered project or worktree path. Optionally recommend a matching idle session. Clarify missing criteria or timing.",
+    description: "Save explicitly requested work (immediate or scheduled) for user confirmation. This grants no authority and dispatches nothing. Use the exact registered project or worktree path. Optionally recommend a matching idle session, scheduled startAt time (call AssistantReminder clock first), model, and thinkingLevel. Clarify missing criteria or timing.",
     parameters: {
       type: "object", additionalProperties: false, required: ["title", "objective", "acceptance", "projectPath"],
       properties: {
         sessionId: id, projectPath, title: { type: "string", maxLength: 200 },
         objective: { type: "string", maxLength: 16000 }, acceptance: { type: "string", maxLength: 8000 },
+        startAt: {
+          anyOf: [{ type: "string" }, { type: "number" }],
+          description: "Optional scheduled dispatch time (ISO 8601 with timezone offset, e.g. '2026-12-18T02:30:00+08:00', or Unix ms within 7 days). Call AssistantReminder clock first. Omit to dispatch immediately after confirmation.",
+        },
+        model: {
+          type: "string", maxLength: 512,
+          description: "Optional configured model key, alias, or name for a new work session (e.g. 'deepseek'). Omit to inherit assistant model; reused sessions keep their own model.",
+        },
+        thinkingLevel: {
+          type: "string", enum: ["off", "minimal", "low", "medium", "high", "xhigh"],
+          description: "Optional reasoning intensity for a new work session. Must be supported by the selected model; omit to inherit assistant thinking level.",
+        },
         reportAt: { type: "number", description: "Only on explicit request, Unix milliseconds within 24 hours, known timezone." },
       },
     },

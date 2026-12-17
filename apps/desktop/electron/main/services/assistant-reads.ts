@@ -49,6 +49,10 @@ function taskStatus(task: AssistantTaskView, detail = false) {
     ? (phase === "review" ? task.reviewSummary : task.workSummary) : undefined;
   return {
     id, title, projectPath, updatedAt, state, phase, independentReview: independentReview ?? true,
+    ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
+    ...(task.modelKey ? { modelKey: task.modelKey } : {}),
+    ...(task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
+    ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),
     reason: reason?.slice(0, 400), canAccept, userAccepted,
     ...(detail && {
       sourceSessionId, createdAt, lastTransitionAt, attempt,
@@ -70,7 +74,7 @@ function taskTimeline(task: AssistantTaskView, window: Window, states: ReadonlyS
     if (!event || !Number.isFinite(event.at) || !states.has(event.state) || typeof event.note !== "string") return [];
     return [{ at: event.at, state: event.state, note: event.note.slice(0, 400), ...(event.note.length > 400 && { truncated: true }) }];
   });
-  const hasKnownGaps = events.length !== items.length || first?.state !== "pending" ||
+  const hasKnownGaps = events.length !== items.length || (first?.state !== "pending" && first?.state !== "scheduled") ||
     first.at !== task.createdAt || last?.state !== task.state || !Number.isFinite(last.at);
   return { scope: "recorded_transitions_only", events, hasKnownGaps, ...pagination };
 }

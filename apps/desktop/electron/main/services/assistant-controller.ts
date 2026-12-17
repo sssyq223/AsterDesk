@@ -2,7 +2,7 @@ import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-rea
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
-import type { AssistantCreateInput as Input, UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
+import { THINKING_LEVELS, type AssistantCreateInput as Input, type AssistantControlInput, type ThinkingLevel, type UiMessage, type SessionCollaborationSummary } from "@asterdesk/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -29,7 +29,8 @@ export type AssistantControllerDependencies = {
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
-    createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant>;
+    resolveDesktopTaskModel?(source: string, requestedModel?: string, requestedThinking?: unknown): Promise<{ modelKey?: string; thinkingLevel?: ThinkingLevel }>;
+    createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string; modelKey?: string; thinkingLevel?: ThinkingLevel }): Promise<AssistantTaskGrant>;
     dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string }): Promise<TaskReceipt>;
     cancelDesktopTask(grant: string, receipt?: TaskReceipt,
       delivery?: { taskId: string; sourceSessionId: string; idempotencyKey: string }): Promise<void | "pending">;
@@ -38,9 +39,41 @@ export type AssistantControllerDependencies = {
   };
   changed(): void; log(error: unknown): void;
 };
+const MAX_SCHEDULE_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
+const ISO_OFFSET_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+function parseScheduledStartAt(value: unknown, currentMs: number): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  let ms: number;
+  if (typeof value === "number") {
+    ms = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!ISO_OFFSET_RE.test(trimmed)) throw Error("定时派工时间需包含明确时区偏移（ISO 8601）或 Unix 毫秒时间戳");
+    ms = Date.parse(trimmed);
+  } else {
+    throw Error("无效的定时派工时间");
+  }
+  if (!Number.isFinite(ms) || ms <= currentMs || ms > currentMs + MAX_SCHEDULE_HORIZON_MS) {
+    throw Error("定时派工时间须在未来 7 天内");
+  }
+  return Math.trunc(ms);
+}
+function parseOptionalThinkingLevel(value: unknown): ThinkingLevel | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !THINKING_LEVELS.includes(value as ThinkingLevel)) {
+    throw Error(`思考强度无效，允许值：${THINKING_LEVELS.join(", ")}`);
+  }
+  return value as ThinkingLevel;
+}
 const sameInput = (a: Input, b: Input, selection = true) =>
   (["requestId", "sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt"] as const).every(key => a[key] === b[key]) &&
-  (!selection || ((a.sessionId ?? null) === (b.sessionId ?? null) && (a.independentReview ?? true) === (b.independentReview ?? true)));
+  (!selection || (
+    (a.sessionId ?? null) === (b.sessionId ?? null) &&
+    (a.independentReview ?? true) === (b.independentReview ?? true) &&
+    (a.startAt ?? null) === (b.startAt ?? null) &&
+    (a.modelKey ?? null) === (b.modelKey ?? null) &&
+    (a.thinkingLevel ?? null) === (b.thinkingLevel ?? null)
+  ));
 const terminal = (task: AssistantTask) => task.state === "completed" || task.state === "cancelled";
 const clean = (value: unknown, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw Error("输入为空或超出长度限制"); return value.trim(); };
 const canonical = async (path: string) => { const value = (await realpath(path)).replace(/^\\\\\?\\/, "").replace(/\\/g, "/"); return process.platform === "win32" ? value.toLowerCase() : value; };
@@ -284,6 +317,35 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (state.reports.some(r => r.key === key)) return;
       const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
     },
+    notifyChat: async ({ kind, task, idempotencyKey }) => {
+      const client = deps.host();
+      if (!client) return;
+      const modelMeta = [
+        task.initialSessionId ? "复用会话" : (task.modelKey ? task.modelKey.split("/").slice(1).join("/") : "继承模型"),
+        !task.initialSessionId && task.thinkingLevel ? `思考 ${task.thinkingLevel}` : undefined,
+      ].filter(Boolean).join(" · ");
+      let content = "";
+      if (kind === "started") {
+        content = `定时派工「${task.title}」已到点启动${modelMeta ? `（${modelMeta}）` : ""}，完成后我会把结果发回这里。`;
+      } else if (kind === "missed") {
+        const scheduledStr = task.startAt ? new Date(task.startAt).toLocaleString() : "";
+        content = `原定 ${scheduledStr} 的定时派工「${task.title}」错过了超过 30 分钟，未自动补跑。可在右上角「编排总览」或「任务与汇报」中点击「立即派工」或改期。`;
+      } else if (kind === "completed") {
+        const summary = (task.phase === "review" ? task.reviewSummary : task.workSummary) || task.summary || "工作会话已结束，请查看详情。";
+        content = `定时派工「${task.title}」已完成：\n\n${summary.slice(0, 1500)}\n\n可在右上角「编排总览 / 任务与汇报」中打开工作会话核验并确认完成。`;
+      } else {
+        content = `定时派工「${task.title}」需要你处理：${task.reason || "执行暂停或失败，请查看工作会话。"}`;
+      }
+      const message: UiMessage = {
+        id: idempotencyKey,
+        role: "assistant",
+        status: "complete",
+        createdAt: new Date(now()).toISOString(),
+        content,
+      };
+      await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message });
+      try { deps.reminderDelivered?.(task.sourceSessionId, message); } catch (error) { deps.log(error); }
+    },
     cancel: cancelTask,
   });
   async function cancelTask(task: AssistantTask) {
@@ -316,13 +378,37 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   async function activate(r: Registration) {
     const id = r.input.requestId;
     if (r.input.projectPath) await resolveProject(r.input.projectPath);
-    if (!r.grant) { const grant = await deps.collaboration.createDesktopTaskGrant(r.input.sourceSessionId, { taskId: id, expiresAt: r.expiresAt, ...(r.input.projectPath ? {projectPath:r.input.projectPath} : {}) }); await updateRegistration(id, { grant }); r = registration(id); }
+    if (!r.grant) {
+      const grant = await deps.collaboration.createDesktopTaskGrant(r.input.sourceSessionId, {
+        taskId: id,
+        expiresAt: r.expiresAt,
+        ...(r.input.projectPath ? { projectPath: r.input.projectPath } : {}),
+        ...(r.input.modelKey ? { modelKey: r.input.modelKey } : {}),
+        ...(r.input.thinkingLevel ? { thinkingLevel: r.input.thinkingLevel } : {}),
+      });
+      await updateRegistration(id, { grant });
+      r = registration(id);
+    }
     await registerTask(r);
   }
   async function registerTask(r: Registration) {
-    const { requestId: id, sessionId, ...input } = r.input;
+    const { requestId: id, sessionId, startAt, modelKey, thinkingLevel, ...input } = r.input;
+    const grant = r.grant!;
+    const resolvedModelKey = modelKey ?? (grant.providerId && grant.modelId ? `${grant.providerId}/${grant.modelId}` : undefined);
+    const resolvedThinking = thinkingLevel ?? grant.thinkingLevel;
+    const ceiling = (grant.permissionCeiling === "ask" || grant.permissionCeiling === "accept-edits" || grant.permissionCeiling === "auto")
+      ? grant.permissionCeiling : undefined;
     // An accepted registration may recover after its report deadline; report on the next tick.
-    await core.create({ ...input, independentReview: input.independentReview ?? true, initialSessionId: sessionId, projectPath: r.grant!.projectPath }, id);
+    await core.create({
+      ...input,
+      independentReview: input.independentReview ?? true,
+      initialSessionId: sessionId,
+      projectPath: grant.projectPath,
+      ...(typeof startAt === "number" ? { startAt } : {}),
+      ...(resolvedModelKey ? { modelKey: resolvedModelKey } : {}),
+      ...(resolvedThinking ? { thinkingLevel: resolvedThinking } : {}),
+      ...(ceiling ? { permissionCeiling: ceiling } : {}),
+    }, id);
     try { await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined }); }
     catch (error) { recoveryRequired = true; throw error; }
   }
@@ -336,16 +422,33 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (typeof result?.isAssistant !== "boolean") throw Error("Host returned an invalid assistant identity");
       return result.isAssistant;
     },
-    proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;reportAt?:unknown;projectPath?:unknown;sessionId?:unknown}) => serial(async () => {
+    proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;reportAt?:unknown;startAt?:unknown;model?:unknown;thinkingLevel?:unknown;projectPath?:unknown;sessionId?:unknown}) => serial(async () => {
       await load();
       if (!state.sessions.some(s => s.sessionId === sessionId)) throw Error("PERMISSION_DENIED: not a registered assistant session");
       clean(toolCallId,256);
-      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["title","objective","acceptance","reportAt","projectPath","sessionId"].includes(k))) throw Error("提案仅允许任务目录、目标、验收标准和汇报时间");
+      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["title","objective","acceptance","reportAt","startAt","model","thinkingLevel","projectPath","sessionId"].includes(k))) throw Error("提案仅允许任务目录、目标、验收标准、定时时间、模型、思考强度和汇报时间");
       const requestId = "proposal-" + createHash("sha256").update(JSON.stringify([sessionId,toolCallId])).digest("hex").slice(0,48);
-      const input: Proposal["input"] = {requestId, sourceSessionId:sessionId, sessionId:raw.sessionId == null ? null : clean(raw.sessionId,200), ...(raw.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title:clean(raw.title,200), objective:clean(raw.objective,16000), acceptance:clean(raw.acceptance,8000), ...(raw.reportAt !== undefined ? {reportAt:raw.reportAt as number} : {})};
+      const startAt = parseScheduledStartAt(raw.startAt, now());
+      const requestedModel = raw.model === undefined || raw.model === null || raw.model === "" ? undefined : clean(raw.model, 512);
+      const requestedThinking = parseOptionalThinkingLevel(raw.thinkingLevel);
+      const resolvedModel = (requestedModel || requestedThinking) && deps.collaboration.resolveDesktopTaskModel
+        ? await deps.collaboration.resolveDesktopTaskModel(sessionId, requestedModel, requestedThinking)
+        : { ...(requestedModel ? { modelKey: requestedModel } : {}), ...(requestedThinking ? { thinkingLevel: requestedThinking } : {}) };
+      const input: Proposal["input"] = {
+        requestId, sourceSessionId: sessionId,
+        sessionId: raw.sessionId == null ? null : clean(raw.sessionId, 200),
+        ...(raw.projectPath !== undefined ? { projectPath: await resolveProject(raw.projectPath) } : {}),
+        title: clean(raw.title, 200),
+        objective: clean(raw.objective, 16000),
+        acceptance: clean(raw.acceptance, 8000),
+        ...(startAt !== undefined ? { startAt } : {}),
+        ...(resolvedModel.modelKey ? { modelKey: resolvedModel.modelKey } : {}),
+        ...(resolvedModel.thinkingLevel ? { thinkingLevel: resolvedModel.thinkingLevel } : {}),
+        ...(raw.reportAt !== undefined ? { reportAt: raw.reportAt as number } : {}),
+      };
       if (sessionId === state.primarySessionId && !input.projectPath) throw Error("请先明确本次任务的项目目录；可通过 AssistantStatus 查询已打开项目，不确定时询问用户");
       const prior = (state.proposals ?? []).find(p => p.input.requestId === requestId);
-      const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。"});
+      const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", ...(p.input.startAt ? { scheduledFor: new Date(p.input.startAt).toISOString() } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");
@@ -458,7 +561,23 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     create: (raw: Input) => serial(async () => {
       await load();
       if (raw?.independentReview !== undefined && typeof raw.independentReview !== "boolean") throw Error(catalogs[resolveLocale(deps.getLocale?.())].assistantPanel.invalidReview);
-      const input: Input = { independentReview: raw?.independentReview ?? false, requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), sessionId:raw?.sessionId == null ? null : clean(raw.sessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };
+      const startAt = raw?.startAt === null ? undefined : parseScheduledStartAt(raw?.startAt, now());
+      const modelKey = raw?.modelKey === undefined || raw?.modelKey === null || raw?.modelKey === "" ? undefined : clean(raw.modelKey, 512);
+      const thinkingLevel = parseOptionalThinkingLevel(raw?.thinkingLevel);
+      const input: Input = {
+        independentReview: raw?.independentReview ?? false,
+        requestId: clean(raw?.requestId, 80),
+        sourceSessionId: clean(raw?.sourceSessionId, 200),
+        sessionId: raw?.sessionId == null ? null : clean(raw.sessionId, 200),
+        ...(raw?.projectPath !== undefined ? { projectPath: await resolveProject(raw.projectPath) } : {}),
+        title: clean(raw?.title, 200),
+        objective: clean(raw?.objective, 16000),
+        acceptance: clean(raw?.acceptance, 8000),
+        ...(startAt !== undefined ? { startAt } : {}),
+        ...(modelKey ? { modelKey } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}),
+      };
       const proposal = (state.proposals ?? []).find(p => p.input.requestId === input.requestId);
       if (input.requestId.startsWith("proposal-") && !proposal) throw Error("提案不存在");
       if (proposal && (proposal.cancelled || !sameInput(proposal.input,input,false))) throw Error("提案已丢弃或确认内容不一致");
@@ -470,26 +589,45 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= 3) throw Error("第一版最多同时管理 3 个未完成任务");
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       await validateSelection(input);
-      const r: Registration = { input, expiresAt: now()+86400000 }; const next = structuredClone(state); next.registrations.push(r); await save(next);
+      const expiresAt = (startAt ?? now()) + 86_400_000;
+      const r: Registration = { input, expiresAt }; const next = structuredClone(state); next.registrations.push(r); await save(next);
       try { await activate(r); } catch (error) { await updateRegistration(input.requestId, { error: String(error).slice(0,2000), retryAt: now()+60000 }); }
       deps.changed(); return snapshot();
     }),
-    control: (input: { id: string; action: "pause" | "resume" | "complete" | "cancel"; sessionId?: string }) => serial(async () => {
-      await load(); const id = clean(input?.id,80); if (!["pause","resume","complete","cancel"].includes(input.action)) throw Error("未知任务操作");
+    control: (input: AssistantControlInput) => serial(async () => {
+      await load(); const id = clean(input?.id,80); if (!["pause","resume","complete","cancel","run_now","reschedule"].includes(input.action)) throw Error("未知任务操作");
       const r = state.registrations.find(r => r.input.requestId === id);
       if (!r) { const p = (state.proposals ?? []).find(p => p.input.requestId === id); if (!p || input.action !== "cancel") throw Error("任务不存在或提案尚未确认"); const next = structuredClone(state); next.proposals!.find(p => p.input.requestId === id)!.cancelled = true; await save(next); deps.changed(); return snapshot(); }
       if (!r.activated) { if (input.action !== "cancel") throw Error("任务尚在登记"); await updateRegistration(id,{cancelled:true}); if (r.grant) { await deps.collaboration.cancelDesktopTask(r.grant.id); await updateRegistration(id,{revoked:true}); } deps.changed(); return snapshot(); }
       const task = (await core.list(r.input.sourceSessionId)).find(t => t.id === id); if (!task) throw Error("任务不存在");
       if (input.action === "pause") await core.pause(task.sourceSessionId,id);
-      else {
-        await core.confirm(task.sourceSessionId,id,{action:input.action, sessionId:input.sessionId, note:input.action === "complete" ? "用户在桌面任务面板核验通过" : "用户在桌面任务面板确认操作"});
+      else if (input.action === "reschedule") {
+        const nextStart = parseScheduledStartAt(input.startAt, now());
+        if (nextStart === undefined) throw Error("请指定新的未来派工时间");
+        if (r.grant && nextStart >= r.grant.expiresAt - 60_000) {
+          throw Error(`改期时间不能晚于本次任务授权有效期（${new Date(r.grant.expiresAt).toLocaleString()}），如需更晚时间请取消后重新预约`);
+        }
+        await core.confirm(task.sourceSessionId, id, { action: "reschedule", startAt: nextStart, note: "用户在桌面面板修改了定时派工时间" });
+      } else {
+        await core.confirm(task.sourceSessionId,id,{
+          action:input.action,
+          sessionId:input.sessionId,
+          note:input.action === "complete" ? "用户在桌面任务面板核验通过"
+            : input.action === "run_now" ? "用户触发立即派工"
+            : "用户在桌面任务面板确认操作",
+        });
         // Stop barrier is persisted before revoking the Host grant. Running receipt is cancelled by the core.
         if (input.action === "cancel") {
           try { await cancelTask(task); }
           catch (error) { deps.log(error); } // The durable stop barrier owns retries.
         }
       }
-      deps.changed(); return snapshot();
+      deps.changed();
+      const snap = await snapshot();
+      if (input.action === "run_now") {
+        queueMicrotask(() => { void api.tick().catch(deps.log); });
+      }
+      return snap;
     }),
     async settle(sessionId: string, turnId: string) {
       // Ordinary collaboration settlement must never depend on assistant storage.

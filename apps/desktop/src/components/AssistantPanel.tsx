@@ -16,8 +16,16 @@ import {
 } from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
-import { canAcceptAssistantTask, type AssistantTaskView, type SessionCollaborationSummary } from "@asterdesk/shared";
+import { canAcceptAssistantTask, type AssistantControlInput, type AssistantTaskView, type SessionCollaborationSummary } from "@asterdesk/shared";
 import { assistantTaskStatusKey, isOpenAssistantTask } from "./AssistantTaskCard";
+import {
+  collectProposalModels,
+  formatPermissionModeLabel,
+  formatThinkingLevelLabel,
+  parseLocalDateTimeInput,
+  resolveEffectivePermissionMode,
+  toLocalDateTimeInput,
+} from "../lib/assistant-scheduled-models";
 import "./assistant-panel.css";
 import { ProposalCard } from "./AssistantProposalCard";
 
@@ -56,6 +64,8 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
   const [running, setBusy] = useState(false);
   const [localError, setError] = useState("");
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary | undefined>>({});
+  const [rescheduleTaskId, setRescheduleTaskId] = useState<string | null>(null);
+  const [rescheduleInput, setRescheduleInput] = useState("");
   const busy = running || taskSource.busy;
   const error = localError || taskSource.error;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -68,10 +78,17 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
   useBlockingOverlay();
   const activeSessionId = useAppStore(s => s.activeSessionId);
   const sessions = useAppStore(s => s.sessions);
+  const providers = useAppStore(s => s.providers);
+  const settings = useAppStore(s => s.settings);
   const runningSessions = useAppStore(s => s.runningSessions);
   const pendingPermissions = useAppStore(s => s.pendingPermissions);
   const settingsSessionId = snapshot?.sessions.find(s => s.sessionId === activeSessionId)?.sessionId ?? snapshot?.sessions.at(-1)?.sessionId;
   const primarySessionId = snapshot?.primarySessionId ?? settingsSessionId;
+  const proposalModels = useMemo(() => collectProposalModels(providers, settings), [providers, settings]);
+  const primaryPermissionMode = useMemo(
+    () => resolveEffectivePermissionMode(sessions.find(s => s.id === primarySessionId), settings),
+    [sessions, primarySessionId, settings],
+  );
   const primaryMessages = useAppStore(s => primarySessionId ? (s.activeSessionId === primarySessionId ? s.messages : s.retainedTranscripts[primarySessionId]) : undefined);
   const [prefsVersion, setPrefsVersion] = useState(0);
   useEffect(() => subscribeAssistantWorkOverviewPrefs(() => setPrefsVersion(v => v + 1)), []);
@@ -140,8 +157,8 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
     finally { busyRef.current = false; setBusy(false); }
   }
   async function navigate(id: string) { await selectSession(id); setPage("chat"); onClose(); }
-  function control(task: AssistantTaskView, action: "pause" | "resume" | "complete" | "cancel", sessionId?: string) {
-    void run(() => mutate(() => api.assistantControl({ id: task.id, action, sessionId })));
+  function control(task: AssistantTaskView, action: AssistantControlInput["action"], extra?: { sessionId?: string; startAt?: number }) {
+    void run(() => mutate(() => api.assistantControl({ id: task.id, action, ...(extra ?? {}) })));
   }
   function moveTab(event: ReactKeyboardEvent<HTMLButtonElement>, current: PanelTab) {
     const index = panelTabs.indexOf(current);
@@ -193,9 +210,9 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
         <div className="assistant-panel-views">
           <div className="assistant-panel-view" role="tabpanel" id="assistant-panel-tabpanel-tasks" aria-labelledby="assistant-panel-tab-tasks" hidden={activeTab !== "tasks"} tabIndex={0}>
             {activeTab === "tasks" && snapshot?.primarySessionId && <AssistantWorkOverview sessionId={snapshot.primarySessionId} onNavigate={onClose} />}
-            {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} onConfirm={(sessionId, independentReview) => void run(() => mutate(() => {
+            {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} models={proposalModels} permissionMode={primaryPermissionMode} onConfirm={(sessionId, independentReview, options) => void run(() => mutate(() => {
               const { createdAt, candidates, ...input } = proposal;
-              return api.assistantCreate({ ...input, sessionId, independentReview });
+              return api.assistantCreate({ ...input, sessionId, independentReview, ...(options ?? {}) });
             }))} onDiscard={() => void run(() => mutate(() => api.assistantControl({ id: proposal.requestId, action: "cancel" })))} />)}</section>}
             {!!openDelegatedItems.length && <section aria-labelledby="assistant-delegated-title"><div className="assistant-section-heading"><h3 id="assistant-delegated-title">{t("sessionCollaboration.overviewSectionTitle")}</h3><span className="assistant-count">{openDelegatedItems.length}</span></div>
               <div className="assistant-compact-list">
@@ -229,13 +246,57 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   </div>
                 </article>)}
               </div>}
-              {openManagedTasks.map(task => <article key={task.id}
-                ref={task.id === initialTaskId ? initialTask : undefined}
-                tabIndex={task.id === initialTaskId ? -1 : undefined}
-                aria-label={task.title}
-                className="assistant-task" data-state={task.state}>
-                <div className="assistant-task-heading"><strong>{task.title}</strong><span>{t(assistantTaskStatusKey(task))}</span></div>
-                <small>{task.projectPath}</small><p>{task.reason}</p><div className="assistant-task-actions"><Button disabled={busy} onClick={() => void run(() => navigate(task.sourceSessionId))}>助手会话</Button>{task.workSessionId && <Button disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>工作会话</Button>}{task.phase === "review" && task.receipt && <Button disabled={busy} onClick={() => void run(() => navigate(task.receipt!.sessionId))}>评审会话</Button>}{!["completed", "cancelled", "cancelling", "paused"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "pause")}>暂停调度</Button>}{(task.state === "paused" || (task.state === "needs_confirmation" && task.resumeState)) && <Button disabled={busy} onClick={() => control(task, "resume")}>恢复检查</Button>}{!["completed", "cancelled", "cancelling"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "cancel")}>取消任务</Button>}{canAcceptAssistantTask(task) && <Button disabled={busy} variant="primary" onClick={() => control(task, "complete")}>{t("assistantPanel.acceptTask", { defaultValue: "我已核验，确认完成" })}</Button>}</div>{task.state === "needs_confirmation" && task.candidates && <div className="assistant-candidates"><p>请选择要复用的上下文，或新建独立会话：</p>{task.candidates.map(candidate => <Button key={candidate.sessionId} disabled={busy} onClick={() => control(task, "resume", candidate.sessionId)}>{candidate.summary}</Button>)}<Button disabled={busy} onClick={() => control(task, "resume")}>新开会话</Button></div>}<details><summary>任务详情与记录</summary><p>{task.objective}</p><p>验收：{task.acceptance}</p><p>汇报：{date(task.reportAt)} {task.reported ? "（已保存汇报）" : ""}</p>{task.retryAt && <p>下次重试：{date(task.retryAt)}</p>}{task.lastError && <p>{task.lastError}</p>}{task.reportError && <p>{task.reportError}</p>}{task.workSummary && <><h4>工作摘要</h4><pre>{task.workSummary}</pre></>}{task.reviewSummary && <><h4>评审摘要</h4><pre>{task.reviewSummary}</pre></>}{task.events.slice(-12).map((event, index) => <p key={index}><small>{date(event.at)} · {event.note}</small></p>)}</details></article>)}
+              {openManagedTasks.map(task => {
+                const canScheduleManage = task.state === "scheduled" ||
+                  (task.state === "paused" && task.pausedState === "scheduled") ||
+                  (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+                const editingTime = rescheduleTaskId === task.id;
+                const specMeta = [
+                  task.startAt ? `定时：${date(task.startAt)}` : undefined,
+                  task.initialSessionId ? "复用指定会话" : (task.modelKey ? `模型：${task.modelKey}` : undefined),
+                  !task.initialSessionId && task.thinkingLevel ? `思考：${formatThinkingLevelLabel(task.thinkingLevel)}` : undefined,
+                  task.permissionCeiling ? `权限上限：${formatPermissionModeLabel(task.permissionCeiling)}` : undefined,
+                ].filter(Boolean).join(" · ");
+                return <article key={task.id}
+                  ref={task.id === initialTaskId ? initialTask : undefined}
+                  tabIndex={task.id === initialTaskId ? -1 : undefined}
+                  aria-label={task.title}
+                  className="assistant-task" data-state={task.state}>
+                  <div className="assistant-task-heading"><strong>{task.title}</strong><span>{t(assistantTaskStatusKey(task))}</span></div>
+                  <small>{task.projectPath}</small>
+                  {specMeta && <small>{specMeta}</small>}
+                  <p>{task.reason}</p>
+                  <div className="assistant-task-actions">
+                    <Button disabled={busy} onClick={() => void run(() => navigate(task.sourceSessionId))}>助手会话</Button>
+                    {task.workSessionId && <Button disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>工作会话</Button>}
+                    {task.phase === "review" && task.receipt && <Button disabled={busy} onClick={() => void run(() => navigate(task.receipt!.sessionId))}>评审会话</Button>}
+                    {canScheduleManage && <Button variant="primary" disabled={busy} onClick={() => control(task, "run_now")}>立即派工</Button>}
+                    {canScheduleManage && <Button disabled={busy} onClick={() => {
+                      if (editingTime) { setRescheduleTaskId(null); return; }
+                      setRescheduleTaskId(task.id);
+                      setRescheduleInput(toLocalDateTimeInput(task.startAt && task.startAt > Date.now() ? task.startAt : Date.now() + 60 * 60_000));
+                    }}>改期</Button>}
+                    {!["completed", "cancelled", "cancelling", "paused"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "pause")}>暂停调度</Button>}
+                    {(task.state === "paused" || (task.state === "needs_confirmation" && task.resumeState && !canScheduleManage)) && <Button disabled={busy} onClick={() => control(task, "resume")}>恢复检查</Button>}
+                    {!["completed", "cancelled", "cancelling"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "cancel")}>取消任务</Button>}
+                    {canAcceptAssistantTask(task) && <Button disabled={busy} variant="primary" onClick={() => control(task, "complete")}>{t("assistantPanel.acceptTask", { defaultValue: "我已核验，确认完成" })}</Button>}
+                  </div>
+                  {editingTime && canScheduleManage && (
+                    <div className="assistant-task-actions">
+                      <input type="datetime-local" aria-label="修改预定派工时间" value={rescheduleInput} disabled={busy} onChange={event => setRescheduleInput(event.target.value)} />
+                      <Button variant="primary" disabled={busy} onClick={() => {
+                        const nextStart = parseLocalDateTimeInput(rescheduleInput);
+                        if (!nextStart || nextStart <= Date.now()) { setError("请选择未来的时间点"); return; }
+                        setRescheduleTaskId(null);
+                        control(task, "reschedule", { startAt: nextStart });
+                      }}>保存时间</Button>
+                      <Button disabled={busy} onClick={() => setRescheduleTaskId(null)}>取消</Button>
+                    </div>
+                  )}
+                  {task.state === "needs_confirmation" && task.candidates && <div className="assistant-candidates"><p>请选择要复用的上下文，或新建独立会话：</p>{task.candidates.map(candidate => <Button key={candidate.sessionId} disabled={busy} onClick={() => control(task, "resume", { sessionId: candidate.sessionId })}>{candidate.summary}</Button>)}<Button disabled={busy} onClick={() => control(task, "resume")}>新开会话</Button></div>}
+                  <details><summary>任务详情与记录</summary><p>{task.objective}</p><p>验收：{task.acceptance}</p>{task.startAt && <p>预定派工：{date(task.startAt)}</p>}<p>汇报：{date(task.reportAt)} {task.reported ? "（已保存汇报）" : ""}</p>{task.retryAt && <p>下次重试：{date(task.retryAt)}</p>}{task.lastError && <p>{task.lastError}</p>}{task.reportError && <p>{task.reportError}</p>}{task.workSummary && <><h4>工作摘要</h4><pre>{task.workSummary}</pre></>}{task.reviewSummary && <><h4>评审摘要</h4><pre>{task.reviewSummary}</pre></>}{task.events.slice(-12).map((event, index) => <p key={index}><small>{date(event.at)} · {event.note}</small></p>)}</details>
+                </article>;
+              })}
             </section>
             <p className="assistant-hint assistant-panel-footnote">暂停只停止后续调度，不中断已运行会话。需要审批或补充信息时，请打开对应工作会话处理。</p>
           </div>

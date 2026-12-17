@@ -78,22 +78,32 @@ function createActions(runtime) {
     return value;
   }
 
+  const VALID_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
+
   async function spawn(args, ctx) {
     const owner = contextSessionId(ctx);
     if (args.memoryEnabled !== undefined && typeof args.memoryEnabled !== "boolean") throw taskError("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
     const task = text(args.task, "task", 65_536);
     const title = optionalText(args.title, "title", 80);
     const projectPath = optionalText(args.projectPath, "projectPath", 4096);
+    const thinkingLevel = optionalText(args.thinkingLevel, "thinkingLevel", 32);
+    if (thinkingLevel && !VALID_THINKING_LEVELS.has(thinkingLevel)) {
+      throw taskError("INVALID_ARGUMENT", `thinkingLevel must be one of: ${[...VALID_THINKING_LEVELS].join(", ")}`);
+    }
     const options = deliveryOptions(args);
     await runtime.ensureOperation(PREFIX + "spawn", { signal: ctx.signal });
     const requested = optionalText(args.model, "model", 512);
     const selected = selectModel(requested ? await runtime.models({ signal: ctx.signal }) : [], requested);
+    if (thinkingLevel && selected.model?.thinkingLevels?.length && !selected.model.thinkingLevels.includes(thinkingLevel)) {
+      throw taskError("INVALID_ARGUMENT", `Model "${selected.model.key}" does not support thinkingLevel "${thinkingLevel}" (supported: ${selected.model.thinkingLevels.join(", ")})`);
+    }
     const receipt = validateDelivery(await runtime.call("spawn", {
       task,
       ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       ...(title ? { title } : {}),
       ...(projectPath ? { projectPath } : {}),
       ...(selected.model ? { modelKey: selected.model.key } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       ...options,
       notifyOnCompletion: options.notifyOnCompletion ?? false,
     }, { signal: ctx.signal, read: false }));
@@ -101,6 +111,7 @@ function createActions(runtime) {
     return {
       action: "spawn", ...receipt, accepted: true,
       ...(selected.model ? { requestedModel: selected.model.key } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       modelSelection: selected.selection,
       ...(warning ? { warning } : {}),
     };

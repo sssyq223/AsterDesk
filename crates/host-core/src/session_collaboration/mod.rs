@@ -264,6 +264,27 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
     Ok(result)
 }
 
+fn optional_thinking_level(input: &Value) -> Result<Option<String>> {
+    match input.get("thinkingLevel") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else if sessions::is_valid_thinking_level(trimmed) {
+                Ok(Some(trimmed.to_owned()))
+            } else {
+                Err(anyhow!(
+                    "INVALID_ARGUMENT: invalid thinkingLevel '{trimmed}'"
+                ))
+            }
+        }
+        Some(_) => Err(anyhow!(
+            "INVALID_ARGUMENT: thinkingLevel must be a string"
+        )),
+    }
+}
+
 fn spawn_record(
     db: &Database,
     input: &Value,
@@ -274,12 +295,13 @@ fn spawn_record(
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
     let content = string(input, "content", 65_536)?;
+    let requested_thinking = optional_thinking_level(input)?;
     if let Some(existing) = repository::existing(db, plugin, source, key)? {
         if existing.content != content || existing.kind != "task" {
             return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
         }
-        if let Some(expected_project) = task_project {
-            let existing_project = sessions::get_session_with_options(
+        if task_project.is_some() || requested_thinking.is_some() {
+            let existing_session = sessions::get_session_with_options(
                 db,
                 &existing.target_session_id,
                 sessions::SessionReadOptions {
@@ -287,11 +309,23 @@ fn spawn_record(
                     content_limit: Some(1),
                     ..Default::default()
                 },
-            )?
-            .and_then(|s| s.summary.project_path)
-            .and_then(|p| crate::db::canonical_project_path(&p));
-            if existing_project.as_deref() != Some(expected_project) {
-                return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
+            )?;
+            if let Some(expected_project) = task_project {
+                let existing_project = existing_session
+                    .as_ref()
+                    .and_then(|s| s.summary.project_path.as_deref())
+                    .and_then(crate::db::canonical_project_path);
+                if existing_project.as_deref() != Some(expected_project) {
+                    return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
+                }
+            }
+            if let Some(expected_thinking) = requested_thinking.as_deref() {
+                let existing_thinking = existing_session
+                    .as_ref()
+                    .map(|s| s.summary.thinking_level.as_str());
+                if existing_thinking != Some(expected_thinking) {
+                    return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
+                }
             }
         }
         check_memory_retry(db, input, &existing)?;
@@ -348,7 +382,7 @@ fn spawn_record(
             project_path: task_project
                 .map(str::to_owned)
                 .or(parent.summary.project_path),
-            thinking_level: Some(parent.summary.thinking_level),
+            thinking_level: Some(requested_thinking.unwrap_or(parent.summary.thinking_level)),
             permission_mode: Some(parent.summary.permission_mode),
         },
     )?;

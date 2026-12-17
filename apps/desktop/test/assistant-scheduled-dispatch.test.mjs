@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const { createAssistantController } = await import('../electron/main/services/assistant-controller.ts');
+const { MISSED_SCHEDULE_GRACE_MS } = await import('../electron/main/services/assistant-tasks.ts');
+const require = createRequire(import.meta.url);
+const { createActions } = require('../../../plugins/session-orchestrator-local/actions.js');
+
+async function makeControllerFixture(t) {
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || process.env.TEMP || '/tmp', 'assistant-sched-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let time = Date.parse('2026-12-18T00:00:00+08:00');
+  let seq = 0;
+  const receipts = new Map();
+  const grants = new Map();
+  const messages = new Map();
+  const sessions = [];
+  const appendedMessages = [];
+  const deliveredMessages = [];
+  const grantRequests = [];
+  const identities = new Set();
+
+  const host = {
+    async call(method, input) {
+      if (method === 'session.assistant.is') return { isAssistant: identities.has(input.sessionId) };
+      if (method === 'session.assistant.register') { identities.add(input.sessionId); return { registered: true }; }
+      if (method === 'projects.list') return { projects: [{ path: dir }] };
+      if (method === 'session.create') {
+        const session = { id: 'assistant', projectPath: dir, permissionMode: 'accept-edits' };
+        sessions.push(session);
+        return { session };
+      }
+      if (method === 'session.get') return { session: sessions.find(s => s.id === input.id) };
+      if (method === 'session.list') return { sessions };
+      if (method === 'session.appendMessage') {
+        if (!appendedMessages.some(m => m.message.id === input.message.id)) appendedMessages.push(input);
+        return { ok: true };
+      }
+      if (method === 'session.collaboration.result' || method === 'session.collaboration.message') {
+        return { message: messages.get(input.messageId) };
+      }
+      if (method === 'session.collaboration.taskGrant.ownsReceipt') {
+        return {
+          owned: [...receipts].some(
+            ([key, row]) => key.startsWith(input.grantId + ':') && (!input.idempotencyKey || key === input.idempotencyKey) && row.messageId === input.messageId,
+          ),
+        };
+      }
+      if (method === 'session.collaboration.status') return { status: 'idle' };
+      throw Error(`unexpected host method: ${method}`);
+    },
+  };
+
+  const deps = {
+    dataDir: dir,
+    host: () => host,
+    available: () => true,
+    now: () => time,
+    reminderDelivered: (sessionId, message) => deliveredMessages.push({ sessionId, message }),
+    changed() {},
+    log() {},
+    collaboration: {
+      async drain() {},
+      async settle() {},
+      async resolveDesktopTaskModel(_source, requestedModel, requestedThinking) {
+        if (requestedModel === 'deepseek') {
+          return { modelKey: 'cn/deepseek-reasoner', ...(requestedThinking ? { thinkingLevel: requestedThinking } : {}) };
+        }
+        return { ...(requestedModel ? { modelKey: requestedModel } : {}), ...(requestedThinking ? { thinkingLevel: requestedThinking } : {}) };
+      },
+      async createDesktopTaskGrant(source, data) {
+        grantRequests.push(data);
+        const [providerId, modelId] = (data.modelKey || 'cn/deepseek-reasoner').split('/');
+        const grant = {
+          id: data.taskId,
+          taskId: data.taskId,
+          sourceSessionId: source,
+          projectPath: data.projectPath || dir,
+          permissionCeiling: 'accept-edits',
+          providerId,
+          modelId,
+          ...(data.thinkingLevel ? { thinkingLevel: data.thinkingLevel } : {}),
+          expiresAt: data.expiresAt,
+          pluginId: 'asterdesk.desktop-assistant',
+        };
+        grants.set(data.taskId, grant);
+        return grant;
+      },
+      async dispatchTaskGrant(grantId, input) {
+        if (!receipts.has(input.idempotencyKey)) {
+          seq++;
+          const receipt = { sessionId: input.sessionId || `worker-${seq}`, messageId: `msg-${seq}` };
+          receipts.set(input.idempotencyKey, receipt);
+          messages.set(receipt.messageId, {
+            id: receipt.messageId,
+            sourceSessionId: grants.get(grantId).sourceSessionId,
+            targetSessionId: receipt.sessionId,
+            pluginId: 'asterdesk.desktop-assistant',
+            kind: 'task',
+            status: 'running',
+            turnId: `turn-${seq}`,
+          });
+        }
+        return receipts.get(input.idempotencyKey);
+      },
+      async cancelDesktopTask() {},
+    },
+  };
+
+  let controller = createAssistantController(deps);
+  await controller.open(dir);
+  return {
+    dir,
+    grants,
+    grantRequests,
+    messages,
+    receipts,
+    appendedMessages,
+    deliveredMessages,
+    get controller() { return controller; },
+    restart() { controller = createAssistantController(deps); },
+    setTime(ms) { time = ms; },
+    advance(ms) { time += ms; },
+  };
+}
+
+test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, dispatches within 30m grace, and reports completion to chat', async t => {
+  const f = await makeControllerFixture(t);
+  const startAtIso = '2026-12-18T02:30:00+08:00';
+  const startAtMs = Date.parse(startAtIso);
+
+  const proposed = await f.controller.proposeTask('assistant', 'call-sched-1', {
+    projectPath: f.dir,
+    title: '合并分支并解决冲突',
+    objective: '合并 main 分支并解决冲突，确保测试通过',
+    acceptance: '冲突已解决且测试全绿',
+    startAt: startAtIso,
+    model: 'deepseek',
+    thinkingLevel: 'high',
+  });
+  assert.equal(proposed.status, 'awaiting_user_confirmation');
+  assert.equal(proposed.modelKey, 'cn/deepseek-reasoner');
+  assert.equal(proposed.thinkingLevel, 'high');
+
+  const snap0 = await f.controller.snapshot();
+  assert.equal(snap0.proposals.length, 1);
+  const p = snap0.proposals[0];
+  assert.equal(p.startAt, startAtMs);
+
+  // User confirms the proposal with locked parameters.
+  await f.controller.create({
+    requestId: p.requestId,
+    sourceSessionId: p.sourceSessionId,
+    projectPath: p.projectPath,
+    title: p.title,
+    objective: p.objective,
+    acceptance: p.acceptance,
+    startAt: p.startAt,
+    modelKey: p.modelKey,
+    thinkingLevel: p.thinkingLevel,
+    sessionId: null,
+    independentReview: false,
+  });
+
+  assert.equal(f.grantRequests.length, 1);
+  assert.equal(f.grantRequests[0].modelKey, 'cn/deepseek-reasoner');
+  assert.equal(f.grantRequests[0].thinkingLevel, 'high');
+  assert.equal(f.grantRequests[0].expiresAt, startAtMs + 86_400_000);
+
+  // Before 02:30: stays scheduled, zero dispatches.
+  f.setTime(startAtMs - 60_000);
+  await f.controller.tick();
+  let task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'scheduled');
+  assert.equal(f.receipts.size, 0);
+
+  // At 02:45 (15m overdue, inside 30m grace): auto-catches up and dispatches!
+  f.setTime(startAtMs + 15 * 60_000);
+  await f.controller.tick(); // scheduled -> pending -> selecting -> dispatching
+  await f.controller.tick(); // dispatching -> running + chat started notice
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  assert.equal(task.modelKey, 'cn/deepseek-reasoner');
+  assert.equal(task.thinkingLevel, 'high');
+  assert.equal(task.permissionCeiling, 'accept-edits');
+  assert.equal(f.receipts.size, 1);
+  assert.equal(f.appendedMessages.length, 1);
+  assert.match(f.appendedMessages[0].message.content, /已到点启动/);
+
+  // Worker completes -> pushes completion summary to assistant chat once.
+  const workMsg = f.messages.get(task.receipt.messageId);
+  workMsg.status = 'completed';
+  workMsg.result = '已合并分支，2 处冲突已解决，所有测试通过。';
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'needs_confirmation');
+  assert.equal(f.appendedMessages.length, 2);
+  assert.match(f.appendedMessages[1].message.content, /已完成/);
+  assert.match(f.appendedMessages[1].message.content, /所有测试通过/);
+
+  // Another tick does not duplicate the chat notice.
+  await f.controller.tick();
+  assert.equal(f.appendedMessages.length, 2);
+});
+
+test('scheduled task missed by > 30 minutes pauses for confirmation, notifies chat, and supports reschedule + run_now', async t => {
+  const f = await makeControllerFixture(t);
+  const startAtMs = Date.parse('2026-12-18T02:30:00+08:00');
+  await f.controller.create({
+    requestId: 'sched-missed-1',
+    sourceSessionId: 'assistant',
+    projectPath: f.dir,
+    title: '夜间回归测试',
+    objective: '运行完整回归',
+    acceptance: '回归通过',
+    startAt: startAtMs,
+    modelKey: 'cn/deepseek-reasoner',
+    thinkingLevel: 'medium',
+    sessionId: null,
+    independentReview: false,
+  });
+
+  // PC wakes up 2 hours late (> 30m grace): must NOT auto-dispatch!
+  f.setTime(startAtMs + MISSED_SCHEDULE_GRACE_MS + 90 * 60_000);
+  await f.controller.tick();
+  let task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'needs_confirmation');
+  assert.equal(task.resumeState, 'pending');
+  assert.equal(f.receipts.size, 0);
+  assert.equal(f.appendedMessages.length, 1);
+  assert.match(f.appendedMessages[0].message.content, /错过了超过 30 分钟/);
+
+  // User reschedules to 1 hour later -> returns to scheduled.
+  const nextStart = startAtMs + 4 * 60 * 60_000;
+  await f.controller.control({ id: 'sched-missed-1', action: 'reschedule', startAt: nextStart });
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'scheduled');
+  assert.equal(task.startAt, nextStart);
+  assert.equal(f.receipts.size, 0);
+
+  // User decides to run immediately via run_now -> dispatches.
+  await f.controller.control({ id: 'sched-missed-1', action: 'run_now' });
+  await f.controller.tick();
+  await f.controller.tick();
+  task = (await f.controller.snapshot()).tasks[0];
+  assert.equal(task.state, 'running');
+  assert.equal(f.receipts.size, 1);
+});
+
+test('SessionTask plugin spawn validates and forwards thinkingLevel', async () => {
+  const calls = [];
+  const runtime = {
+    store: { accepted: () => undefined },
+    assertActive: () => {},
+    ensureOperation: async () => {},
+    models: async () => [
+      {
+        key: 'deepseek/deepseek-reasoner',
+        providerId: 'deepseek',
+        providerName: 'DeepSeek',
+        modelId: 'deepseek-reasoner',
+        label: 'deepseek-reasoner (DeepSeek)',
+        availableForSubagents: true,
+        isDefault: false,
+        supportsReasoning: true,
+        thinkingLevels: ['off', 'medium', 'high'],
+      },
+    ],
+    call: async (action, payload) => {
+      calls.push({ action, payload });
+      return { sessionId: 'w1', messageId: 'm1', status: 'queued' };
+    },
+    remember: async () => undefined,
+  };
+  const actions = createActions(runtime);
+  const ctx = { sessionId: 'assistant', signal: new AbortController().signal };
+
+  // Valid model + supported thinkingLevel succeeds and forwards both.
+  const ok = await actions.execute({
+    action: 'spawn',
+    task: 'Audit merge conflict',
+    model: 'deepseek',
+    thinkingLevel: 'high',
+  }, ctx);
+  assert.equal(ok.thinkingLevel, 'high');
+  assert.equal(calls[0].payload.thinkingLevel, 'high');
+  assert.equal(calls[0].payload.modelKey, 'deepseek/deepseek-reasoner');
+
+  // Unsupported thinkingLevel for that model is rejected cleanly.
+  await assert.rejects(
+    actions.execute({
+      action: 'spawn',
+      task: 'Audit merge conflict',
+      model: 'deepseek',
+      thinkingLevel: 'xhigh',
+    }, ctx),
+    /does not support thinkingLevel/,
+  );
+});
+
+test('assistant work pill height matches asktool decision receipt height (40px)', async () => {
+  const workCss = await readFile(new URL('../src/components/assistant-work-links.css', import.meta.url), 'utf8');
+  const chatCss = await readFile(new URL('../../../packages/chat-ui/src/messages.css', import.meta.url), 'utf8');
+  assert.match(chatCss, /\.asktool-decision-trigger[\s\S]*?min-height:\s*40px;\s*padding:\s*9px 14px;/);
+  assert.match(workCss, /\.assistant-work-link\s*\{[^}]*padding:\s*9px 14px;[^}]*min-height:\s*40px;/);
+  assert.match(workCss, /\.assistant-work-pill\s*\{[^}]*border-radius:\s*var\(--radius-2xl\)/);
+});

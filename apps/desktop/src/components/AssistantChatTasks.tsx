@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api";
+import { useAppStore } from "../stores/app-store";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { CentralDialog } from "./CentralDialog";
-import { ProposalCard } from "./AssistantProposalCard";
+import { ProposalCard, type ProposalModelChoice } from "./AssistantProposalCard";
 import { AssistantPanelView } from "./AssistantPanel";
 import { AssistantReminderPopover } from "./AssistantReminderPopover";
 import { AssistantTaskCard } from "./AssistantTaskCard";
@@ -54,6 +55,9 @@ export function AssistantChatTasks({
 }) {
   const taskSource = useAssistantTaskSnapshot();
   const { snapshot, busy, error, mutate, refresh } = taskSource;
+  const providers = useAppStore(s => s?.providers);
+  const settings = useAppStore(s => s?.settings);
+  const sessions = useAppStore(s => s?.sessions);
   const [open, setOpen] = useState(false);
   const [managing, setManaging] = useState<{ initialTaskId?: string; initialTab?: "tasks" | "reports" | "reminders" } | null>(null);
   const taskTrigger = useRef<HTMLButtonElement>(null);
@@ -62,6 +66,22 @@ export function AssistantChatTasks({
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
   const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  const assistantSession = sessions?.find(s => s.id === sessionId);
+  const rawPermission = assistantSession?.permissionMode;
+  const permissionMode: "ask" | "accept-edits" | "auto" =
+    rawPermission === "ask" || rawPermission === "accept-edits" || rawPermission === "auto"
+      ? rawPermission
+      : settings?.defaultPermissionMode === "accept-edits" || settings?.defaultPermissionMode === "auto"
+        ? settings.defaultPermissionMode
+        : "ask";
+  const proposalModels: ProposalModelChoice[] = (providers ?? [])
+    .filter(p => p.enabled !== false && (p.hasSecret === true || p.hasOauth === true || p.authKind === "none"))
+    .flatMap(p => (p.models?.length ? p.models : p.defaultModelId ? [{ id: p.defaultModelId, alias: undefined, availableForSubagents: false, thinkingLevels: undefined }] : []).flatMap(m => {
+      const isDefault = p.id === settings?.defaultProviderId && m.id === settings?.defaultModelId;
+      if (!m.availableForSubagents && !isDefault) return [];
+      const thinkingLevels = (m.thinkingLevels?.length ? m.thinkingLevels : p.supportedThinkingLevels?.length ? p.supportedThinkingLevels : ["off"]) as ProposalModelChoice["thinkingLevels"];
+      return [{ key: `${p.id}/${m.id}`, label: `${m.alias?.trim() || m.id} (${p.name})`, thinkingLevels, isDefault }];
+    }));
   const sessionReminders = source
     ? (snapshot?.reminders ?? []).filter(r => r.sourceSessionId === sessionId)
     : [];
@@ -102,9 +122,12 @@ export function AssistantChatTasks({
       {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
       {unavailable && <p role="status">电脑后台暂不可用，任务记录仍保留。</p>}
       {proposals.map(p => <details key={p.requestId} className="assistant-proposal-fold">
-        <summary><span>{p.title}</span><small>待确认 · 展开详情</small></summary>
-        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
-        onConfirm={(sessionId, independentReview) => { const { createdAt, candidates, ...input } = p; void run(() => api.assistantCreate({ ...input, sessionId, independentReview })); }}
+        <summary><span>{p.title}</span><small>{p.startAt ? `待确认 · 预约定时 ${new Date(p.startAt).toLocaleString()}` : "待确认 · 展开详情"}</small></summary>
+        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy} models={proposalModels} permissionMode={permissionMode}
+        onConfirm={(sessionId, independentReview, options) => {
+          const { createdAt, candidates, ...input } = p;
+          void run(() => api.assistantCreate({ ...input, sessionId, independentReview, ...(options ?? {}) }));
+        }}
         onDiscard={() => { void run(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} /></details>)}
     </ProposalDialog>}
   </>;
