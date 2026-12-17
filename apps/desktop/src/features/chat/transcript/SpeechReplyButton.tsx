@@ -48,7 +48,7 @@ export function SpeechReplyButton({
           {phase === "playing" ? <svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 2h3v10H3zm5 0h3v10H8z" fill="currentColor" /></svg> : <IconPlay size={14} />}
         </span>
         <span className="speech-reply-wave" aria-hidden="true">
-          {[7, 12, 18, 10, 15, 21, 12, 17, 8, 14, 19, 10].map((height, index) =>
+          {[5, 9, 14, 7, 11, 16, 8, 12, 5, 10, 14, 7].map((height, index) =>
             <i key={index} style={{ height, animationDelay: `${index * 70}ms` }} />)}
         </span>
         <span className="speech-reply-duration" aria-hidden="true">{seconds === null ? "–:––" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}</span>

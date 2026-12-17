@@ -11,6 +11,7 @@ function SettingsMenuSelect({ label, value, disabled, onChange, options }: {
   </select>;
 }
 import { Button, Input } from "../../components/ui";
+import { VoiceCatalog } from "./voice-catalog";
 import { AudioConfigDialog } from "./audio-config-dialog";
 import { api } from "../../lib/api";
 import { SettingsCard, SettingsRow } from "./primitives";
@@ -30,8 +31,6 @@ export function SpeechReplyCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [name, setName] = useState("");
-  const [voiceId, setVoiceId] = useState("");
   useEffect(() => {
     let active = true;
     api.getAudioConfig().then(config => {
@@ -48,18 +47,12 @@ export function SpeechReplyCard() {
       setStatus(t("settings.speechReplySaved"));
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
-  const addVoice = () => {
-    const id = voiceId.trim();
-    if (!name.trim() || !id || draft.voices.some(item => item.id === id) || draft.voices.length >= 32) return;
-    setDraft(old => ({ ...old, voices: [...old.voices, { name: name.trim(), id }], voice: old.voice || id }));
-    setName(""); setVoiceId("");
-  };
   const field = (key: "endpoint" | "apiKey" | "modelId") => <Input disabled={!loaded || busy} type={key === "apiKey" ? "password" : "text"} value={draft[key]} autoComplete="off" onChange={event => change(key, event.target.value)} aria-label={t(key === "endpoint" ? "settings.audioEndpoint" : key === "apiKey" ? "settings.apiKey" : "settings.speechReplyModel")} />;
   return <SettingsCard title={t("settings.audioTitle")} description={t("settings.audioDesc")}>
     {saved && <><SettingsRow title={t("settings.audioEndpoint")}><span>{saved.endpoint}</span></SettingsRow>
       <SettingsRow title={t("settings.speechReplyModel")}><span>{saved.modelId}</span></SettingsRow>
       <SettingsRow title={t("settings.audioDefaultVoice")}><span>{saved.voices?.find(item => item.id === saved.voice)?.name ?? saved.voice ?? "—"}</span></SettingsRow></>}
-    <Button disabled={!loaded || busy} onClick={() => { setDraft(draftFrom(saved)); setName(""); setVoiceId(""); setError(""); setEditing(true); }}>{t("settings.audioEdit")}</Button>
+    <Button disabled={!loaded || busy} onClick={() => { setDraft(draftFrom(saved)); setError(""); setEditing(true); }}>{t("settings.audioEdit")}</Button>
     {status && <span role="status">{status}</span>}
     {!editing && error && <p role="alert">{error}</p>}
     <AudioConfigDialog open={editing} busy={busy} onClose={() => setEditing(false)} title={t("settings.audioEdit")} footer={<>
@@ -73,12 +66,7 @@ export function SpeechReplyCard() {
         { id: "fish_audio", label: "Fish Audio" }, { id: "openai_audio", label: "OpenAI Audio" }, { id: "openai_chat_audio", label: "OpenAI Chat Audio" },
       ]} /></SettingsRow>
       <SettingsRow title={t("settings.speechReplyModel")}>{field("modelId")}</SettingsRow>
-      <SettingsRow title={t("settings.audioDefaultVoice")}><SettingsMenuSelect label={t("settings.audioDefaultVoice")} value={draft.voice} disabled={busy} onChange={value => change("voice", value)} options={[{ id: "", label: "—" }, ...draft.voices.map(item => ({ id: item.id, label: item.name }))]} /></SettingsRow>
-      {draft.voices.map(item => <SettingsRow key={item.id} title={item.name} description={item.id}><Button disabled={busy} aria-label={`${t("common.delete")} ${item.name}`} onClick={() => setDraft(old => ({ ...old, voices: old.voices.filter(entry => entry.id !== item.id), voice: old.voice === item.id ? "" : old.voice }))}>{t("common.delete")}</Button></SettingsRow>)}
-      <SettingsRow title={t("settings.audioVoiceName")}><Input disabled={busy} value={name} maxLength={80} onChange={event => setName(event.target.value)} aria-label={t("settings.audioVoiceName")} /></SettingsRow>
-      <SettingsRow title={t("settings.speechReplyVoice")}><Input disabled={busy} value={voiceId} maxLength={64} onChange={event => setVoiceId(event.target.value)} aria-label={t("settings.speechReplyVoice")} /></SettingsRow>
-      <Button disabled={busy || !name.trim() || !voiceId.trim() || draft.voices.some(item => item.id === voiceId.trim()) || draft.voices.length >= 32} onClick={addVoice}>{t("settings.audioAddVoice")}</Button>
-      {error && <p role="alert">{error}</p>}
     </AudioConfigDialog>
+    {saved && <VoiceCatalog config={saved} onSaved={setSaved} />}
   </SettingsCard>;
 }

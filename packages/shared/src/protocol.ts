@@ -251,6 +251,7 @@ export const IPC = {
     /** Plugin-contributed agent extensions (D387/D388, ADR 0214). */
     pluginImportExtension: "asterdesk/plugin/importExtension",
     extensionsCommandRun: "asterdesk/extensions/commands/run",
+    audioVoiceSearch: "asterdesk/audio/voiceSearch",
     extensionsUiRespond: "asterdesk/extensions/ui/respond",
     pluginLoadDev: "asterdesk/plugin/loadDev",
     /**

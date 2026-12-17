@@ -912,6 +912,19 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    voiceFavorite: "Favorite",
+    voiceFavorites: "My favorites",
+    voiceImport: "Import favorites (JSON)",
+    voiceImportInvalid: "Invalid favorites file or more than 32 voices",
+    voiceLibrary: "Voice library",
+    voiceNext: "Next",
+    voicePreview: "Preview",
+    voicePreviewFailed: "Preview unavailable",
+    voicePrevious: "Previous",
+    voiceSearch: "Discover voices",
+    voiceSetDefault: "Set as default",
+    voiceUnfavorite: "Unfavorite",
+
     "audioTitle": "Audio",
     audioEdit: "Audiodienst bearbeiten",
     audioDefaultVoice: "Standardstimme",

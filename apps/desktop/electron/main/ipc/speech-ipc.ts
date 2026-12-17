@@ -1,6 +1,7 @@
 import { IPC, parseAudioConfig } from "@asterdesk/shared";
 import type { SpeechService } from "../services/speech-service";
 import type { IpcRegistrar } from "./types";
+import { searchFishVoices } from "../services/fish-voice-catalog";
 
 export function registerSpeechIpc({
   registrar,
@@ -11,6 +12,7 @@ export function registerSpeechIpc({
 }): void {
   const { handle } = registrar;
   handle(IPC.invoke.audioConfigGet, () => speech.getAudioConfig());
+  handle(IPC.invoke.audioVoiceSearch, (input: unknown) => searchFishVoices(input));
   handle(IPC.invoke.audioConfigSet, (input: unknown) => speech.setAudioConfig(input === null ? null : parseAudioConfig(input)));
   handle(IPC.invoke.voiceMessageRead, async (input: unknown) => {
     if (!input || typeof input !== "object" || !("sessionId" in input) || !("messageId" in input) ||

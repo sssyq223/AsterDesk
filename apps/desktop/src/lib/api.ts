@@ -1011,6 +1011,8 @@ export const api = {
   enhancePrompt: (req: PromptEnhancementRequest) =>
     invoke<PromptEnhancementResponse>(IPC.invoke.promptEnhance, req),
   getAudioConfig: () => invoke<AudioConfigPublic | null>(IPC.invoke.audioConfigGet),
+  searchAudioVoices: (query: string, page: number): Promise<Array<{ id: string; name: string; sampleUrl?: string }>> =>
+    invoke(IPC.invoke.audioVoiceSearch, { query, page }),
   setAudioConfig: (config: AudioConfigInput | null) => invoke<AudioConfigPublic | null>(IPC.invoke.audioConfigSet, config),
   voiceMessageSource: (request: { sessionId: string; messageId: string }) => invoke<{ url: string }>(IPC.invoke.voiceMessageRead, request),
   speechStatus: () => invoke<SpeechStatus>(IPC.invoke.speechGetStatus),

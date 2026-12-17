@@ -42,6 +42,18 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('Boolean(document.querySelector(".prose-chat"))'), false, "Configured reply starts as voice, not text");
   assert.deepEqual(await evaluate("window.speechFixture.requests()"), [], "Never synthesize automatically");
   await singleIcon();
+  await wait('getComputedStyle(document.querySelector(".speech-reply-bar")).display === "inline-flex"');
+  for (const color of ['rgb(238, 228, 255)', 'rgb(220, 245, 230)']) {
+    await evaluate(`document.documentElement.style.setProperty('--appearance-user-bg', ${JSON.stringify(color)}); document.documentElement.style.setProperty('--appearance-user-fg', '#4b3c86')`);
+    await wait(`getComputedStyle(document.querySelector('.speech-reply-bar')).backgroundColor === ${JSON.stringify(color)}`);
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".speech-reply-bar")).backgroundColor'), color, 'Voice follows the user bubble color');
+  }
+  await evaluate("document.documentElement.style.setProperty('--appearance-user-bg', 'rgb(238, 228, 255)')");
+  if (process.env.PI_SPEECH_SCREENSHOT) {
+    await win.webContents.insertCSS(':root { --radius-full: 9999px; --radius-round: 50%; --radius-hairline: 2px; --text-xs: 12px; --ds-bg-primary: #fff; --ds-text-primary: #1f1f24; --ds-text-secondary: #7b7b86; }');
+    await wait('getComputedStyle(document.querySelector(".speech-reply-bar")).backgroundColor === "rgb(238, 228, 255)"');
+    require('node:fs').writeFileSync(process.env.PI_SPEECH_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
+  }
 
   await click(".speech-reply-bar", "right");
   await wait('document.querySelector(\'[role="menuitem"]\')?.textContent === "View text"');
@@ -98,10 +110,17 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate("window.speechFixture.clips().length"), clipCount);
   assert.equal(await evaluate("window.speechFixture.snapshot().phase"), "idle");
   await evaluate("window.speechFixture.show('settings')");
+  // Match the app reset: native dialog UA margins cannot be relied on.
+  await win.webContents.insertCSS('dialog { margin: 0; }');
   await wait('[...document.querySelectorAll("button")].some(b => b.textContent === "Edit audio service" && !b.disabled)');
   await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Edit audio service").click()');
   await wait('Boolean(document.querySelector(\'input[aria-label="Endpoint"]\'))');
   await wait('!document.querySelector(\'input[aria-label="Endpoint"]\').disabled');
+  const centered = await evaluate(`(() => {
+    const r = document.querySelector('dialog').getBoundingClientRect();
+    return Math.abs(r.x + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.y + r.height / 2 - innerHeight / 2) < 2;
+  })()`);
+  assert.equal(centered, true, "Audio dialog must remain centered under the app reset");
   assert.equal(await evaluate('document.querySelector(\'input[aria-label="API key"]\').type'), "password");
   const input = async (label, value) => evaluate(`(() => {
     const el = document.querySelector('input[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']');
@@ -111,24 +130,26 @@ app.whenReady().then(async () => {
   await input("Endpoint", "https://speech.example");
   await input("API key", "fixture-key");
   await input("Model", "fixture-model");
-  await input("Voice name", "Sarah");
-  await input("Voice ID (optional)", "sarah");
-  await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Add voice").click()');
-  await input("Voice name", "Alice");
-  await input("Voice ID (optional)", "alice");
-  await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Add voice").click()');
   await wait('[...document.querySelectorAll("button")].some(b => b.textContent === "Save" && !b.disabled)');
   await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Save").click()');
   await wait('window.speechFixture.saves().length === 1');
-  assert.deepEqual(await evaluate("window.speechFixture.saves()[0]"), { endpoint: "https://speech.example", apiKey: "fixture-key", protocol: "fish_audio", modelId: "fixture-model", voice: "sarah", voices: [{ name: "Sarah", id: "sarah" }, { name: "Alice", id: "alice" }] });
+  assert.deepEqual(await evaluate("window.speechFixture.saves()[0]"), { endpoint: "https://speech.example", apiKey: "fixture-key", protocol: "fish_audio", modelId: "fixture-model", voices: [] });
   await wait('document.querySelector(\'input[aria-label="API key"]\').value === ""');
+  await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Discover voices").click()');
+  await wait('[...document.querySelectorAll("article")].some(a => a.textContent.includes("Sarah"))');
+  await evaluate('[...document.querySelectorAll("article button")].find(b => b.textContent === "Favorite").click()');
+  await wait('window.speechFixture.saves().length === 2');
+  await wait('[...document.querySelectorAll("article button")].some(b => b.textContent === "Set as default" && !b.disabled)');
+  await evaluate('[...document.querySelectorAll("article button")].find(b => b.textContent === "Set as default").click()');
+  await wait('window.speechFixture.saves().length === 3');
+  assert.equal(await evaluate('window.speechFixture.saves()[2].voice'), '933563129e564b19a115bedd57b7406a');
   await evaluate("window.speechFixture.unmount(); window.speechFixture.render()");
   await wait('[...document.querySelectorAll("button")].some(b => b.textContent === "Edit audio service" && !b.disabled)');
   await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Edit audio service").click()');
   assert.equal(await evaluate('document.querySelector(\'input[aria-label="Endpoint"]\').value'), "https://speech.example");
   await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Remove voice reply").click()');
-  await wait('window.speechFixture.saves().length === 2');
-  assert.equal(await evaluate("window.speechFixture.saves()[1]"), null);
+  await wait('window.speechFixture.saves().length === 4');
+  assert.equal(await evaluate("window.speechFixture.saves()[3]"), null);
   console.log("Speech reply UI user paths passed: persisted voice, transcript menu, pause/resume, cancellation, plain text, independent Audio settings save/reload/disable");
   clearTimeout(watchdog); win.destroy(); app.exit(0);
 }).catch((error) => { clearTimeout(watchdog); console.error(error); app.exit(1); });

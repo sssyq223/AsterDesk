@@ -85,6 +85,13 @@ uses provider behavior. Legacy single `voice` configurations remain readable and
 are presented as one preset on edit. Deleting the default clears the selection.
 Both runtime and reverse-RPC host policy allow `send_voice` only for the trusted
 assistant identity. Ordinary sessions cannot bypass this through `tools.execute`.
+The service dialog edits only connection settings. The Audio page provides a
+Fish public voice catalog, favorites, public-sample preview and default selection.
+Catalog requests use a fixed host endpoint with bounded query/page input and a
+15-second timeout; sample URLs are restricted to the Fish sample host. No API key
+is sent to discovery. Favorites import accepts a bounded JSON array of id/name
+(or legacy _id/title) records, merges by id and rejects invalid or oversized input.
+Voice message pills inherit user-bubble appearance colors without an outer bubble.
 The record is saved through the host's encrypted secret mechanism, separately
 from `AppSettings.speech`. Public reads return only configuration plus `hasKey`.
 Blank keys retain the previous credential; a changed endpoint requires a new key

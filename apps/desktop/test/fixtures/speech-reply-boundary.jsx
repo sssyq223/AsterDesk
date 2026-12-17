@@ -14,6 +14,7 @@ export const api = {
     const { apiKey, ...config } = input;
     return audioConfig = { ...config, hasKey: Boolean(apiKey || audioConfig?.hasKey) };
   },
+  searchAudioVoices: async () => [{ id: "933563129e564b19a115bedd57b7406a", name: "Sarah" }],
   voiceMessageSource(request) {
     requests.push(request);
     return deferred ? new Promise(resolve => { resolvePending = resolve; }) : Promise.resolve(result);
