@@ -40,18 +40,21 @@ app.whenReady().then(async () => {
   await wait("Boolean(window.speechFixture)");
   await wait('Boolean(document.querySelector(".speech-reply-bar"))');
   assert.equal(await evaluate('Boolean(document.querySelector(".prose-chat"))'), false, "Configured reply starts as voice, not text");
-  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [], "Never synthesize automatically");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "1:06"');
+  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [{ sessionId: "session-one", messageId: "reply-one" }], "Only local metadata is requested before playback");
+  assert.deepEqual(await evaluate("window.speechFixture.clips()"), [], "Metadata never autoplays");
+  assert.deepEqual(await evaluate("window.speechFixture.metadataClips()"), [{ src: "", plays: 0, detached: true }], "Metadata resources are released after reading");
   await singleIcon();
   await wait('getComputedStyle(document.querySelector(".speech-reply-bar")).display === "inline-flex"');
-  for (const color of ['rgb(238, 228, 255)', 'rgb(220, 245, 230)']) {
-    await evaluate(`document.documentElement.style.setProperty('--appearance-user-bg', ${JSON.stringify(color)}); document.documentElement.style.setProperty('--appearance-user-fg', '#4b3c86')`);
-    await wait(`getComputedStyle(document.querySelector('.speech-reply-bar')).backgroundColor === ${JSON.stringify(color)}`);
-    assert.equal(await evaluate('getComputedStyle(document.querySelector(".speech-reply-bar")).backgroundColor'), color, 'Voice follows the user bubble color');
+  for (const [bg, fg] of [['rgb(247, 247, 247)', 'rgb(40, 40, 40)'], ['rgb(42, 42, 42)', 'rgb(235, 235, 235)']]) {
+    await evaluate(`document.documentElement.style.setProperty('--ds-bg-secondary', ${JSON.stringify(bg)}); document.documentElement.style.setProperty('--ds-text-primary', ${JSON.stringify(fg)}); document.documentElement.style.setProperty('--appearance-user-bg', '#eee4ff'); document.documentElement.style.setProperty('--appearance-user-fg', '#4b3c86')`);
+    await wait(`getComputedStyle(document.querySelector('.speech-reply-bar')).backgroundColor === ${JSON.stringify(bg)}`);
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".speech-reply-bar")).color'), fg, 'Voice follows assistant theme tokens, not user colors');
   }
-  await evaluate("document.documentElement.style.setProperty('--appearance-user-bg', 'rgb(238, 228, 255)')");
+  await evaluate("document.documentElement.style.setProperty('--ds-bg-secondary', 'rgb(247, 247, 247)'); document.documentElement.style.setProperty('--ds-text-primary', 'rgb(40, 40, 40)')");
   if (process.env.PI_SPEECH_SCREENSHOT) {
     await win.webContents.insertCSS(':root { --radius-full: 9999px; --radius-round: 50%; --radius-hairline: 2px; --text-xs: 12px; --ds-bg-primary: #fff; --ds-text-primary: #1f1f24; --ds-text-secondary: #7b7b86; }');
-    await wait('getComputedStyle(document.querySelector(".speech-reply-bar")).backgroundColor === "rgb(238, 228, 255)"');
+    await wait('getComputedStyle(document.querySelector(".speech-reply-bar")).backgroundColor === "rgb(247, 247, 247)"');
     require('node:fs').writeFileSync(process.env.PI_SPEECH_SCREENSHOT, (await win.webContents.capturePage()).toPNG());
   }
 
@@ -66,20 +69,32 @@ app.whenReady().then(async () => {
 
   await click(".speech-reply-bar");
   await phase("playing");
-  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [{ sessionId: "session-one", messageId: "reply-one" }]);
+  assert.equal(await evaluate("window.speechFixture.requests().length"), 2, "Playback reads the existing clip without synthesis");
   assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-label")'), "Pause playback");
   assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "1:06");
   await singleIcon();
   await evaluate("window.speechFixture.seek(17.5)");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "0:48"');
   await click(".speech-reply-bar");
   await phase("paused");
   assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-label")'), "Resume playback");
   assert.equal(await evaluate("window.speechFixture.clips()[0].paused"), true);
+  await evaluate("window.speechFixture.seek(17.8)");
+  assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "0:48", "Paused progress remains frozen");
+  await evaluate("window.speechFixture.seek(17.5)");
   await singleIcon();
   await click(".speech-reply-bar");
   await phase("playing");
   assert.deepEqual(await evaluate("window.speechFixture.clips().map(({currentTime,paused,plays}) => ({currentTime,paused,plays}))"), [{ currentTime: 17.5, paused: false, plays: 2 }]);
-  assert.equal(await evaluate("window.speechFixture.requests().length"), 1, "Resume reuses the synthesized clip");
+  assert.equal(await evaluate("window.speechFixture.requests().length"), 2, "Resume reuses the existing clip");
+  assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "0:48");
+  await evaluate("window.speechFixture.seek(25.2)");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "0:40"');
+  await evaluate("window.speechFixture.end()");
+  await phase("idle");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "1:06"');
+  await click(".speech-reply-bar");
+  await phase("playing");
   await singleIcon();
 
   await evaluate("window.speechFixture.show('text')");
@@ -99,8 +114,9 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate("window.speechFixture.clips().at(-1).paused"), true, "Unmount stops playback");
 
   // An IPC completion after unmount must not create a media element.
-  await evaluate("window.speechFixture.render(); window.speechFixture.deferSynthesis(true)");
+  await evaluate("window.speechFixture.deferSynthesis(true); window.speechFixture.render()");
   await wait('Boolean(document.querySelector(".speech-reply-bar"))');
+  const metadataCount = await evaluate("window.speechFixture.metadataClips().length");
   const clipCount = await evaluate("window.speechFixture.clips().length");
   await click(".speech-reply-bar");
   await phase("loading");
@@ -108,7 +124,33 @@ app.whenReady().then(async () => {
   await phase("idle");
   await evaluate("window.speechFixture.resolveSynthesis()");
   assert.equal(await evaluate("window.speechFixture.clips().length"), clipCount);
+  await evaluate("Promise.resolve()");
+  assert.equal(await evaluate("window.speechFixture.metadataClips().length"), metadataCount, "A stale metadata IPC result creates no audio");
   assert.equal(await evaluate("window.speechFixture.snapshot().phase"), "idle");
+  // Missing or delayed metadata keeps a placeholder, never a fake zero duration.
+  await evaluate("window.speechFixture.deferSynthesis(false); window.speechFixture.setMetadataDuration(NaN); window.speechFixture.render({messageId:'metadata-delayed'})");
+  await wait('window.speechFixture.metadataClips().at(-1)?.detached === false');
+  await wait('document.querySelector(".speech-reply-duration").textContent === "–:––"');
+  await evaluate("window.speechFixture.metadataEvent(12.1)");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "0:13"');
+  assert.equal(await evaluate("window.speechFixture.metadataClips().at(-1).detached"), true);
+  await evaluate("window.speechFixture.render({messageId:'metadata-failed'})");
+  await wait('window.speechFixture.metadataClips().at(-1)?.detached === false');
+  await evaluate("window.speechFixture.metadataEvent(NaN, true)");
+  await wait('document.querySelector(".speech-reply-bar").dataset.metadataError === "true"');
+  assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "–:––");
+  await click(".speech-reply-bar");
+  await phase("playing");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "1:06"');
+  await evaluate("window.speechFixture.end()");
+  await phase("idle");
+  await wait('document.querySelector(".speech-reply-duration").textContent === "1:06"');
+  await evaluate("window.speechFixture.render({messageId:'metadata-unmount'})");
+  await wait('window.speechFixture.metadataClips().at(-1)?.detached === false');
+  await evaluate("window.speechFixture.unmount()");
+  assert.equal(await evaluate("window.speechFixture.metadataClips().at(-1).detached"), true, "Unmount removes media handlers and source");
+  assert.equal(await evaluate("window.speechFixture.metadataClips().at(-1).src"), "");
+  await evaluate("window.speechFixture.setMetadataDuration(65.2)");
   await evaluate("window.speechFixture.show('settings')");
   await wait('Boolean(document.querySelector("#assistant-tab-voice"))');
   await click('#assistant-tab-voice');

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { IconPlay } from "../../../components/icons";
 import { speechReplyController, useSpeechReply } from "../../../lib/speech-reply";
+import { useVoiceMessageDuration } from "../../../lib/use-voice-message-duration";
 import { useChatTextActions, useTranscriptMenu } from "./TranscriptMenu";
 import "./speech-reply.css";
 
@@ -19,18 +20,21 @@ export function SpeechReplyButton({
   const { copyText } = useChatTextActions();
   const snapshot = useSpeechReply();
   const active = snapshot.messageId === messageId;
+  const metadata = useVoiceMessageDuration(sessionId, messageId, active ? snapshot.duration : undefined);
   const phase = active ? snapshot.phase : "idle";
   const label = pending || phase === "loading" ? t("chat.speakReplyLoading")
     : phase === "playing" ? t("chat.speakReplyPause")
     : phase === "paused" ? t("chat.speakReplyResume")
     : phase === "error" ? t("chat.speakReplyFailed") : t("chat.speakReply");
   const detail = phase === "error" && snapshot.error ? `${label}: ${snapshot.error}` : label;
-  const duration = active ? snapshot.duration : undefined;
-  const seconds = duration && Number.isFinite(duration) ? Math.ceil(duration) : null;
+  const duration = active && (phase === "playing" || phase === "paused")
+    ? snapshot.remaining ?? snapshot.duration ?? metadata?.duration : metadata?.duration;
+  const seconds = duration !== undefined && Number.isFinite(duration) ? Math.ceil(Math.max(0, duration)) : null;
   return (
     <>
       <button type="button" className={`speech-reply-bar is-${phase}`}
         aria-label={detail} title={detail} aria-busy={pending || phase === "loading"}
+        data-metadata-error={metadata?.error ? true : undefined}
         disabled={pending}
         onClick={(event) => {
           event.stopPropagation();

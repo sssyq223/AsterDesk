@@ -3,7 +3,7 @@ export const useAppStore = create(() => ({ settings: { theme: "light" }, project
 export const requests = [];
 export const saves = [];
 let deferred = false;
-let resolvePending;
+let pending = [];
 const result = { url: "app-file://voice/session-one/reply-one" };
 let audioConfig = null;
 export const api = {
@@ -22,12 +22,14 @@ export const api = {
   searchAudioVoices: async () => [{ id: "933563129e564b19a115bedd57b7406a", name: "Sarah", sampleUrl: "https://platform.r2.fish.audio/task/265105e4556b4c0f906b0f426de988da.mp3" }],
   voiceMessageSource(request) {
     requests.push(request);
-    return deferred ? new Promise(resolve => { resolvePending = resolve; }) : Promise.resolve(result);
+    return deferred ? new Promise(resolve => { pending.push(resolve); }) : Promise.resolve(result);
   },
 };
 export function deferSynthesis(value) { deferred = value; }
-export function resolveSynthesis() { resolvePending?.(result); resolvePending = undefined; }
+export function resolveSynthesis() { const current = pending; pending = []; current.forEach(resolve => resolve(result)); }
 export const clips = [];
+let metadataDuration = 65.2;
+export function setMetadataDuration(value) { metadataDuration = value; }
 export class FixtureAudio {
   currentTime = 0;
   duration = 65.2;
@@ -37,7 +39,10 @@ export class FixtureAudio {
   onerror = null;
   onloadedmetadata = null;
   ondurationchange = null;
-  constructor(src) { this.src = src; clips.push(this); }
+  ontimeupdate = null;
+  removeAttribute(name) { if (name === "src") this.src = ""; }
+  load() {}
+  constructor(src) { this.src = src; if (!src) this.duration = metadataDuration; clips.push(this); }
   async play() { this.paused = false; this.plays += 1; }
   pause() { this.paused = true; }
 }

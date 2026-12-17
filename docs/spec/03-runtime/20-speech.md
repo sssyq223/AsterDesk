@@ -98,7 +98,7 @@ timeout. Sample URLs require HTTPS and an exact allowlisted Fish storage host/pa
 including official signed R2 URLs resolved on demand rather than persisted. No API key
 is sent to discovery. Favorites import accepts a bounded JSON array of id/name
 (or legacy _id/title) records, merges by id and rejects invalid or oversized input.
-Voice message pills inherit user-bubble appearance colors without an outer bubble.
+Voice message pills use the assistant bubble surface and text theme tokens without an outer bubble.
 The record is saved through the host's encrypted secret mechanism, separately
 from `AppSettings.speech`. Public reads return only configuration plus `hasKey`.
 Blank keys retain the previous credential; a changed endpoint requires a new key
@@ -130,8 +130,13 @@ paths, outside symlinks, missing files and oversized audio are rejected.
 
 Clicking plays the saved file without resynthesis. One clip is active; pause and
 resume retain position. Switching clips, sessions or unmounting stops playback
-and invalidates pending loads. Duration comes from media metadata, and clips do
-not auto-play. Right-click offers show/hide spoken text and copy. Configuration
+and invalidates pending loads. Local media metadata is read without playback to
+show total duration; unavailable metadata keeps a placeholder and does not block
+playback. While playing, media progress events drive a remaining-time countdown;
+pause freezes it, resume continues it, and completion restores total duration.
+Metadata readers detach their handlers and source on completion or unmount; stale
+results cannot update another message. Clips never auto-play. Right-click offers
+show/hide spoken text and copy. Configuration
 changes affect future sends; saved audio stays playable across reload and after
 configuration removal. Other plugin speech bindings retain their API contracts.
 

@@ -25,13 +25,18 @@
   speech service and project voice-only and mixed text/voice turns. Resolve the
   saved message identity and fetch its bytes through the production file handler.
   Exercise pause/resume, stale loads, errors, clear configuration and invalid paths.
+  In the isolated component path, verify assistant surface/text colors in light
+  and dark palettes independently of user-bubble colors. Read metadata without
+  autoplay, count down on progress, freeze on pause, continue on resume and restore
+  total duration on end. Exercise delayed/failed metadata, playback recovery and
+  stale metadata results after message change or unmount.
 - Expected: no key in public reads; ordinary sessions and extra tool arguments are
   rejected. No inline audio is persisted. Saved messages play without resynthesis;
   malformed or failed receipts and foreign or oversized files are rejected.
   Ordinary text remains text; no global conversion button or automatic playback.
 - Specs: `03-runtime/20-speech.md`, `04-ux/06-settings-ia.md`; ADR 0306.
 - Acceptance: `audio-config.test.mjs`, `send-voice.test.mjs`,
-  `voice-message.test.mjs`, `speech-reply.test.mjs`, runtime assistant-tool policy,
+  `voice-message.test.mjs`, `speech-reply.test.mjs`, `speech-reply-user-path.test.mjs`, runtime assistant-tool policy,
   desktop typecheck and JS build pass. These are integration/controller checks,
   not a live Electron/provider E2E run.
 - Milestone: maintenance. Status: automated integration/controller coverage.

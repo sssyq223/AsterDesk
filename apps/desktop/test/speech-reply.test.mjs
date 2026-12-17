@@ -43,6 +43,7 @@ function createHarness({ playError } = {}) {
         duration: NaN,
         onloadedmetadata: null,
         ondurationchange: null,
+        ontimeupdate: null,
         onended: null,
         onerror: null,
         pause() {
@@ -60,6 +61,43 @@ function createHarness({ playError } = {}) {
   });
   return { controller, calls, created, loadQueue, playQueue };
 }
+
+test("media progress counts down, pauses, resumes, clamps and detaches stale events", async () => {
+  const { controller, created, calls } = createHarness();
+  const input = { sessionId: "s1", messageId: "m1", text: "one" };
+  await controller.toggle(input);
+  const clip = created[0];
+  clip.duration = 65.2;
+  clip.onloadedmetadata();
+  assert.equal(controller.getSnapshot().remaining, 65.2);
+  const progress = clip.ontimeupdate;
+  clip.currentTime = 17.5;
+  progress();
+  assert.equal(Math.ceil(controller.getSnapshot().remaining), 48);
+  await controller.toggle(input);
+  clip.currentTime = 18;
+  progress();
+  assert.equal(Math.ceil(controller.getSnapshot().remaining), 48, "paused media events do not move the countdown");
+  clip.currentTime = 17.5;
+  await controller.toggle(input);
+  assert.equal(Math.ceil(controller.getSnapshot().remaining), 48, "resume preserves the current position");
+  clip.currentTime = 25.2;
+  progress();
+  assert.equal(controller.getSnapshot().remaining, 40);
+  clip.currentTime = 99;
+  progress();
+  assert.equal(controller.getSnapshot().remaining, 0);
+  clip.onended();
+  assert.equal(controller.getSnapshot().phase, "idle");
+  assert.equal(clip.ontimeupdate, null);
+  await controller.toggle({ ...input, messageId: "m2" });
+  const next = controller.getSnapshot();
+  progress();
+  assert.equal(controller.getSnapshot(), next, "a released clip cannot update the next reply");
+  controller.dispose();
+  assert.equal(created[1].ontimeupdate, null);
+  assert.equal(calls.length, 2);
+});
 
 test("loads the clip, plays it, and returns to idle when playback ends", async () => {
   const { controller, calls, created } = createHarness();

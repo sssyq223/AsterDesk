@@ -1,7 +1,7 @@
 
 .speech-reply-bar {
-  --voice-bg: var(--appearance-user-bg, var(--ds-user-message-bg));
-  --voice-fg: var(--appearance-user-fg, var(--ds-user-message-fg));
+  --voice-bg: var(--ds-bg-secondary);
+  --voice-fg: var(--ds-text-primary);
   display: inline-flex;
   align-items: center;
   gap: 8px;

@@ -7,6 +7,8 @@
   and JSON import. Remove the global Audio destination. Disabling preserves keys
   and favorites. The assistant chooses text, durable voice messages or both through
   `send_voice`; saved clips play on click without resynthesis or an outer bubble.
+  Voice pills match assistant bubble colors, show total duration before playback
+  and count down while playing, freezing on pause and restoring duration on end.
 - Keep single-line personal-assistant predictions at the compact editor height,
   sharing padding and line height with the editable draft.
 

@@ -14,7 +14,7 @@ import { AssistantPersonaDialog } from "../../src/components/AssistantPersonaDia
 import { TranscriptMenuProvider } from "../../src/features/chat/transcript/TranscriptMenu";
 import { speechReplyController } from "../../src/lib/speech-reply";
 window.addEventListener("error", event => console.error(event.error?.stack ?? event.message));
-import { clips, requests, saves, deferSynthesis, resolveSynthesis } from "./speech-reply-boundary";
+import { clips, requests, saves, deferSynthesis, resolveSynthesis, setMetadataDuration } from "./speech-reply-boundary";
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, interpolation: { escapeValue: false } });
 const root = createRoot(document.getElementById("root"));
@@ -36,7 +36,11 @@ window.speechFixture = {
   snapshot: () => speechReplyController.getSnapshot(),
   requests: () => requests,
   saves: () => saves,
-  clips: () => clips.map(({ currentTime, duration, paused, plays, src }) => ({ currentTime, duration, paused, plays, src })),
-  seek(time) { clips.at(-1).currentTime = time; },
+  clips: () => clips.filter(clip => clip.plays > 0).map(({ currentTime, duration, paused, plays, src }) => ({ currentTime, duration, paused, plays, src })),
+  metadataClips: () => clips.filter(clip => clip.preload === "metadata").map(({ src, plays, onloadedmetadata, ondurationchange, onerror }) => ({ src, plays, detached: !onloadedmetadata && !ondurationchange && !onerror })),
+  setMetadataDuration,
+  metadataEvent(duration, error = false) { const clip = clips.filter(clip => clip.preload === "metadata").at(-1); clip.duration = duration; if (error) clip.onerror?.(); else clip.onloadedmetadata?.(); },
+  seek(time) { const clip = clips.filter(clip => clip.plays > 0).at(-1); clip.currentTime = time; clip.ontimeupdate?.(); },
+  end() { clips.filter(clip => clip.plays > 0).at(-1).onended?.(); },
 };
 render();

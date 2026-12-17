@@ -18,10 +18,13 @@
 - 步骤：保存并重新读取独立音频配置；个人助手调用 `send_voice`；序列化恢复消息，
   重建语音服务，投影纯语音与文字语音并存的回合；通过消息身份和实际文件处理器读取音频。
   覆盖暂停继续、过期请求、失败、清除配置和无效路径。
+  隔离组件路径验证深浅主题下背景和文字跟随助手、不受用户气泡配色影响；预读元数据
+  不自动播放，进度驱动倒计时、暂停冻结、继续递减、结束恢复总时长。覆盖元数据延迟、
+  失败后播放恢复，以及切换消息或卸载后的迟到结果和资源清理。
 - 预期：公开配置不含密钥；拒绝普通会话及额外参数；消息不存内联音频；播放不重新合成。
   拒绝失败或无效结果、外部路径与超限文件。普通文字保持文字，不自动播放。
 - 验收：`audio-config.test.mjs`、`send-voice.test.mjs`、`voice-message.test.mjs`、
-  `speech-reply.test.mjs`、运行时助手工具策略、桌面类型检查与 JS 构建通过。
+  `speech-reply.test.mjs`、`speech-reply-user-path.test.mjs`、运行时助手工具策略、桌面类型检查与 JS 构建通过。
   此为集成和控制器覆盖，不等同于真实 Electron/API 端到端运行。
 - 规格：`03-runtime/20-speech.md`、`04-ux/06-settings-ia.md`、ADR 0306。
 ### E2E-manual-continuation-durable-response (2026-12-12)

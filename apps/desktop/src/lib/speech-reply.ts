@@ -13,6 +13,7 @@ export type SpeechReplySnapshot = {
   error?: string;
   /** Clip length in seconds, once finite media metadata is available. */
   duration?: number;
+  remaining?: number;
 };
 
 export type SpeechReplyAudio = Pick<
@@ -20,7 +21,7 @@ export type SpeechReplyAudio = Pick<
   "play" | "pause" | "onended" | "onerror"
 > &
   Partial<
-    Pick<HTMLAudioElement, "duration" | "onloadedmetadata" | "ondurationchange">
+    Pick<HTMLAudioElement, "duration" | "currentTime" | "ontimeupdate" | "onloadedmetadata" | "ondurationchange">
   >;
 
 export type SpeechReplyDeps = {
@@ -73,6 +74,7 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     current.onerror = null;
     current.onloadedmetadata = null;
     current.ondurationchange = null;
+    current.ontimeupdate = null;
     pauseAudio(current);
   };
 
@@ -82,11 +84,12 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     if (snapshot.phase !== "idle" || snapshot.messageId !== null) emit(IDLE);
   };
 
-  const durationFields = (current: SpeechReplyAudio) =>
-    typeof current.duration === "number" &&
-    Number.isFinite(current.duration) && current.duration > 0
-      ? { duration: current.duration }
-      : {};
+  const durationFields = (current: SpeechReplyAudio) => {
+    const duration = Number(current.duration);
+    const position = Number(current.currentTime);
+    return Number.isFinite(duration) && duration > 0
+      ? { duration, remaining: Math.max(0, duration - (Number.isFinite(position) ? Math.max(0, position) : 0)) } : {};
+  };
 
   const playAudio = async (
     current: SpeechReplyAudio,
@@ -130,7 +133,7 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
       if (audio && snapshot.phase === "playing") {
         playSeq += 1;
         pauseAudio(audio);
-        emit({ ...snapshot, phase: "paused" });
+        emit({ ...snapshot, ...durationFields(audio), phase: "paused" });
         return;
       }
       if (audio && snapshot.phase === "paused") {
@@ -195,12 +198,15 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     const updateDuration = () => {
       if (audio !== nextAudio || seq !== requestSeq) return;
       const fields = durationFields(nextAudio);
-      if (fields.duration !== undefined && fields.duration !== snapshot.duration) {
+      if (fields.duration !== undefined && (fields.duration !== snapshot.duration || fields.remaining !== snapshot.remaining)) {
         emit({ ...snapshot, ...fields });
       }
     };
     nextAudio.onloadedmetadata = updateDuration;
     nextAudio.ondurationchange = updateDuration;
+    nextAudio.ontimeupdate = () => {
+      if (snapshot.phase === "playing") updateDuration();
+    };
     await playAudio(nextAudio, messageId, seq);
   };
 
