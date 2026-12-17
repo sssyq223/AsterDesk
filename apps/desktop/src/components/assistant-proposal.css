@@ -7,6 +7,14 @@
   overflow-wrap: anywhere;
   color: var(--ds-text-primary, #171717);
 }
+.assistant-proposal.assistant-proposal-embedded {
+  border: 0;
+  border-radius: 0;
+  padding: 10px 0 0;
+  margin: 10px 0 0;
+  border-top: 1px solid var(--ds-border-subtle, #ddd);
+  background: transparent;
+}
 .assistant-proposal > header {
   display: flex;
   flex-direction: column;

@@ -49,7 +49,7 @@ export const assistantTools = [
   },
   {
     name: "AssistantProposeTask",
-    description: "Save explicitly requested work (immediate or scheduled) for user confirmation. REQUIRED for any future/scheduled dispatch (pass startAt; call AssistantReminder clock first). This grants no authority and dispatches nothing. Use the exact registered project or worktree path — if the directory is not registered yet, tell the user to add it under Projects in the sidebar and NEVER fall back to immediate SessionTask. Optionally recommend a matching idle session, model, and thinkingLevel. Clarify missing criteria or timing.",
+    description: "Book a scheduled dispatch directly (when startAt is provided; call AssistantReminder clock first — registers immediately with no confirmation card needed, freezing project/model/thinkingLevel/assistant permission ceiling; user can reschedule, run now, or cancel in Orchestration Overview), or save a non-scheduled durable task proposal awaiting user confirmation (when startAt is omitted). REQUIRED for any future/scheduled dispatch: use the exact registered project or worktree path — if not registered yet, ask the user to add it under Projects and NEVER fall back to immediate SessionTask.",
     parameters: {
       type: "object", additionalProperties: false, required: ["title", "objective", "acceptance", "projectPath"],
       properties: {

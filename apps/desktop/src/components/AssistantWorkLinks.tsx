@@ -120,9 +120,7 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
-  const label = state === "returned"
-    ? `${baseLabel} · ${t("sessionCollaboration.overviewOpenSession")}`
-    : `${baseLabel}${elapsedSuffix}`;
+  const label = state === "returned" ? baseLabel : `${baseLabel}${elapsedSuffix}`;
   const Icon = state === "returned" ? CircleCheck : state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);

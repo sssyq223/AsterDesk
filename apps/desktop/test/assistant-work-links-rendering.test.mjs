@@ -166,14 +166,15 @@ test("work pills expose inline stop while active, live permission wait highlight
   assert.equal(liveObserver.isVisible(), true);
 });
 
-test("scheduled work pills stay visible after completion with a completed-open label while still hiding cancellations", async () => {
+test("scheduled work pills stay visible after completion with a concise completed label while still hiding cancellations", async () => {
   const scheduledLink = { ...link, keepCompleted: true };
   const zh = await harness("zh-CN");
   const zhDone = zh.render(summary("completed"), false, [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "deepseek-v4.1-flash" }], {}, {}, scheduledLink);
   assert.match(zhDone, /assistant-work-pill/);
   assert.match(zhDone, /data-state="returned"/);
   assert.match(zhDone, /lucide-circle-check/);
-  assert.match(zhDone, /已完成 · 打开/);
+  assert.match(zhDone, />已完成</);
+  assert.doesNotMatch(zhDone, /已完成 · 打开/);
   assert.doesNotMatch(zhDone, />停止</);
 
   const zhCancelled = zh.render(summary("cancelled"), false, [{ id: "worker" }], {}, {}, scheduledLink);
@@ -181,5 +182,6 @@ test("scheduled work pills stay visible after completion with a completed-open l
 
   const en = await harness("en");
   const enDone = en.render(summary("completed"), false, [{ id: "worker" }], {}, {}, scheduledLink);
-  assert.match(enDone, /Completed · Open/);
+  assert.match(enDone, />Completed</);
+  assert.doesNotMatch(enDone, /Completed · Open/);
 });

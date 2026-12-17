@@ -134,7 +134,7 @@ export function AssistantChatTasks({
       {unavailable && <p role="status">电脑后台暂不可用，任务记录仍保留。</p>}
       {proposals.map(p => <details key={p.requestId} className="assistant-proposal-fold">
         <summary><span>{p.title}</span><small>{p.startAt ? `待确认 · 预约定时 ${new Date(p.startAt).toLocaleString()}` : "待确认 · 展开详情"}</small></summary>
-        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy} models={proposalModels} permissionMode={permissionMode}
+        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy} models={proposalModels} permissionMode={permissionMode} embedded
         onConfirm={(sessionId, independentReview, options) => {
           const { createdAt, candidates, ...input } = p;
           void run(() => api.assistantCreate({ ...input, sessionId, independentReview, ...(options ?? {}) }));

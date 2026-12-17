@@ -131,12 +131,12 @@ async function makeControllerFixture(t) {
   };
 }
 
-test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, dispatches within 30m grace, and reports completion to chat', async t => {
+test('scheduled dispatch books directly without confirmation, freezes startAt/model/thinkingLevel, dispatches within 30m grace, and reports completion to chat', async t => {
   const f = await makeControllerFixture(t);
   const startAtIso = '2026-12-18T02:30:00+08:00';
   const startAtMs = Date.parse(startAtIso);
 
-  const proposed = await f.controller.proposeTask('assistant', 'call-sched-1', {
+  const booked = await f.controller.proposeTask('assistant', 'call-sched-1', {
     projectPath: f.dir,
     title: '合并分支并解决冲突',
     objective: '合并 main 分支并解决冲突，确保测试通过',
@@ -145,33 +145,32 @@ test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, d
     model: 'deepseek',
     thinkingLevel: 'high',
   });
-  assert.equal(proposed.status, 'awaiting_user_confirmation');
-  assert.equal(proposed.modelKey, 'cn/deepseek-reasoner');
-  assert.equal(proposed.thinkingLevel, 'high');
-  assert.match(proposed.now, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
-  assert.match(proposed.scheduledFor, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.equal(booked.status, 'scheduled');
+  assert.equal(booked.modelKey, 'cn/deepseek-reasoner');
+  assert.equal(booked.thinkingLevel, 'high');
+  assert.equal(booked.permissionCeiling, 'accept-edits');
+  assert.match(booked.now, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.match(booked.scheduledFor, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   const clk = await f.controller.reminder('assistant', 'clk-1', { action: 'clock' });
   assert.match(clk.now, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
 
-  const snap0 = await f.controller.snapshot();
-  assert.equal(snap0.proposals.length, 1);
-  const p = snap0.proposals[0];
-  assert.equal(p.startAt, startAtMs);
-
-  // User confirms the proposal with locked parameters.
-  await f.controller.create({
-    requestId: p.requestId,
-    sourceSessionId: p.sourceSessionId,
-    projectPath: p.projectPath,
-    title: p.title,
-    objective: p.objective,
-    acceptance: p.acceptance,
-    startAt: p.startAt,
-    modelKey: p.modelKey,
-    thinkingLevel: p.thinkingLevel,
-    sessionId: null,
-    independentReview: false,
+  // Idempotent replay with the same toolCallId returns the same booking without duplicating grants.
+  const replayed = await f.controller.proposeTask('assistant', 'call-sched-1', {
+    projectPath: f.dir,
+    title: '合并分支并解决冲突',
+    objective: '合并 main 分支并解决冲突，确保测试通过',
+    acceptance: '冲突已解决且测试全绿',
+    startAt: startAtIso,
+    model: 'deepseek',
+    thinkingLevel: 'high',
   });
+  assert.equal(replayed.status, 'scheduled');
+  assert.equal(replayed.taskId, booked.taskId);
+
+  const snap0 = await f.controller.snapshot();
+  assert.equal(snap0.proposals.length, 0);
+  assert.equal(snap0.tasks.length, 1);
+  assert.equal(snap0.tasks[0].startAt, startAtMs);
 
   assert.equal(f.grantRequests.length, 1);
   assert.equal(f.grantRequests[0].modelKey, 'cn/deepseek-reasoner');

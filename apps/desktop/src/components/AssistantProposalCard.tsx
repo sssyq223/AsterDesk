@@ -47,12 +47,13 @@ function thinkingLabel(level: string): string {
   }
 }
 
-export function ProposalCard({ proposal: p, projectPath, busy, models, permissionMode, onConfirm, onDiscard }: {
+export function ProposalCard({ proposal: p, projectPath, busy, models, permissionMode, embedded = false, onConfirm, onDiscard }: {
   proposal: NonNullable<AssistantSnapshot["proposals"]>[number];
   projectPath?: string;
   busy: boolean;
   models?: ProposalModelChoice[];
   permissionMode?: "ask" | "accept-edits" | "auto";
+  embedded?: boolean;
   onConfirm: (sessionId: string | null, independentReview: boolean, options?: ProposalConfirmOptions) => void;
   onDiscard: () => void;
 }) {
@@ -79,11 +80,13 @@ export function ProposalCard({ proposal: p, projectPath, busy, models, permissio
   const showAskScheduleWarning = scheduled && effectivePermission === "ask";
   const canConfirm = !busy && consent && !!projectPath && eligible && scheduleValid;
 
-  return <article className="assistant-task assistant-proposal">
-    <header>
-      <strong>{p.title}</strong>
-      <span>{scheduled ? "等待你确认 · 预约定时派工（未派工）" : "等待你确认 · 未派工"}</span>
-    </header>
+  return <article className={`assistant-task assistant-proposal${embedded ? " assistant-proposal-embedded" : ""}`}>
+    {!embedded && (
+      <header>
+        <strong>{p.title}</strong>
+        <span>{scheduled ? "等待你确认 · 预约定时派工（未派工）" : "等待你确认 · 未派工"}</span>
+      </header>
+    )}
     <p>执行目录：{projectPath ?? "目录未知，请勿确认"}</p>
     <h4>目标</h4><p style={{ whiteSpace: "pre-wrap" }}>{p.objective}</p>
     <h4>验收标准</h4><p style={{ whiteSpace: "pre-wrap" }}>{p.acceptance}</p>

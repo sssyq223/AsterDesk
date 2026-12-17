@@ -485,6 +485,51 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         ...(raw.reportAt !== undefined ? { reportAt: raw.reportAt as number } : {}),
       };
       if (sessionId === state.primarySessionId && !input.projectPath) throw Error("请先明确本次任务的项目目录；可通过 AssistantStatus 查询已打开项目，不确定时询问用户");
+      if (startAt !== undefined) {
+        const directInput: Input = { ...input, independentReview: false };
+        const existingReg = state.registrations.find(r => r.input.requestId === requestId);
+        const scheduledReceipt = (reg: Registration) => ({
+          taskId: requestId,
+          proposalId: requestId,
+          status: reg.cancelled ? "cancelled" : reg.activated ? "scheduled" : "registering",
+          notice: reg.cancelled
+            ? "该定时派工已取消。"
+            : "定时派工已直接预约，无需确认；到点将自动派工，可随时在右上角「编排总览」中改期、立即派工或取消。",
+          now: formatLocalIso(now()),
+          scheduledFor: formatLocalIso(startAt),
+          ...(reg.input.modelKey ? { modelKey: reg.input.modelKey } : {}),
+          ...(reg.input.thinkingLevel ? { thinkingLevel: reg.input.thinkingLevel } : {}),
+          ...(reg.grant?.permissionCeiling ? { permissionCeiling: reg.grant.permissionCeiling } : {}),
+        });
+        if (existingReg) {
+          if (!sameInput(existingReg.input, directInput)) throw Error("任务登记编号已用于其他内容");
+          return scheduledReceipt(existingReg);
+        }
+        if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
+        if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= 3) {
+          throw Error("第一版最多同时管理 3 个未完成任务");
+        }
+        if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now() + 86400000)) {
+          throw Error("汇报时间须在未来 24 小时内");
+        }
+        await validateSelection(directInput);
+        const expiresAt = startAt + 86_400_000;
+        const r: Registration = { input: directInput, expiresAt };
+        const next = structuredClone(state);
+        next.registrations.push(r);
+        await save(next);
+        try {
+          await activate(r);
+        } catch (error) {
+          const rollback = structuredClone(state);
+          rollback.registrations = rollback.registrations.filter(item => item.input.requestId !== requestId);
+          await save(rollback);
+          throw error;
+        }
+        deps.changed();
+        const savedReg = state.registrations.find(item => item.input.requestId === requestId) ?? r;
+        return scheduledReceipt(savedReg);
+      }
       const prior = (state.proposals ?? []).find(p => p.input.requestId === requestId);
       const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", now: formatLocalIso(now()), ...(p.input.startAt ? { scheduledFor: formatLocalIso(p.input.startAt) } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
