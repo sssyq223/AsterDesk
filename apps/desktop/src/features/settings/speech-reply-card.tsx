@@ -10,7 +10,6 @@
 
 import type {
   AppSettings,
-  ProviderPublic,
   SpeechBinding,
   SpeechProtocolInfo,
 } from "@asterdesk/shared";
@@ -20,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
 import { Button, Input } from "../../components/ui";
 import { api } from "../../lib/api";
+import { useAppStore } from "../../stores/app-store";
 import { SettingsCard, SettingsRow } from "./primitives";
 
 type Draft = {
@@ -58,7 +58,13 @@ export function SpeechReplyCard({
   const { t } = useTranslation();
   const saved = settings.speech?.synthesize;
   const [draft, setDraft] = useState<Draft>(() => draftFrom(saved));
-  const [providers, setProviders] = useState<ProviderPublic[]>([]);
+  // Read the live catalog so a provider created (or keyed) on another
+  // Settings tab appears in the dropdown without reopening Settings.
+  const catalogProviders = useAppStore((state) => state.providers);
+  const providers = useMemo(
+    () => catalogProviders.filter((provider) => provider.authKind !== OAUTH_AUTH_KIND),
+    [catalogProviders],
+  );
   const [protocols, setProtocols] = useState<SpeechProtocolInfo[]>([]);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<"idle" | "saved" | "failed">("idle");
@@ -70,17 +76,10 @@ export function SpeechReplyCard({
 
   useEffect(() => {
     let cancelled = false;
-    void api
-      .listProviders()
-      .then((result) => {
-        if (cancelled) return;
-        setProviders(
-          result.providers.filter((provider) => provider.authKind !== OAUTH_AUTH_KIND),
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setProviders([]);
-      });
+    void useAppStore
+      .getState()
+      .refreshProviders()
+      .catch(() => {});
     void api
       .speechStatus()
       .then((result) => {

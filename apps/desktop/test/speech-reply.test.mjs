@@ -217,6 +217,9 @@ test("assistant replies and settings mount the voice reply controls", () => {
   assert.match(card, /t\("settings\.speechReplyTitle"\)/);
   assert.match(card, /t\("settings\.speechReplyProtocol"\)/);
   assert.match(card, /OAUTH_AUTH_KIND/);
+  assert.match(card, /useAppStore\(\(state\) => state\.providers\)/);
+  assert.match(card, /refreshProviders\(\)/);
+  assert.doesNotMatch(card, /api\.listProviders/);
 
   for (const locale of ["en", "de", "es", "fr", "ko", "tr", "zh-CN", "zh-TW"]) {
     const source = read(`../../../packages/i18n/src/locales/${locale}/index.ts`);
