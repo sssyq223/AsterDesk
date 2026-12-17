@@ -258,6 +258,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   !task.initialSessionId && task.thinkingLevel ? `思考：${formatThinkingLevelLabel(task.thinkingLevel)}` : undefined,
                   task.permissionCeiling ? `权限：${formatPermissionModeLabel(task.permissionCeiling)}` : undefined,
                 ].filter(Boolean).join(" · ");
+                const showReason = Boolean(task.reason) && (task.state === "needs_confirmation" || task.state === "paused" || Boolean(task.lastError));
                 return <article key={task.id}
                   ref={task.id === initialTaskId ? initialTask : undefined}
                   tabIndex={task.id === initialTaskId ? -1 : undefined}
@@ -266,6 +267,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   <div className="assistant-task-heading"><strong>{task.title}</strong><span>{t(assistantTaskStatusKey(task))}</span></div>
                   <small>{task.projectPath}</small>
                   {specMeta && <small>{specMeta}</small>}
+                  {showReason && <p>{task.reason}</p>}
                   <div className="assistant-task-actions">
                     {task.workSessionId && <Button variant="primary" disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>打开工作会话</Button>}
                     {task.phase === "review" && task.receipt && <Button disabled={busy} onClick={() => void run(() => navigate(task.receipt!.sessionId))}>评审会话</Button>}

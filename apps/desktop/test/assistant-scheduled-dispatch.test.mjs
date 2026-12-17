@@ -343,3 +343,61 @@ test('assistant work pill height matches asktool decision receipt height (40px)'
   assert.match(workCss, /\.assistant-work-link\s*\{[^}]*padding:\s*9px 14px;[^}]*min-height:\s*40px;/);
   assert.match(workCss, /\.assistant-work-pill\s*\{[^}]*border-radius:\s*var\(--radius-2xl\)/);
 });
+
+test('scheduled task fails fast with clear chat notice when dispatch hits PERMISSION_DENIED after permission change', async t => {
+  const f = await makeControllerFixture(t);
+  const startAtMs = Date.parse('2026-12-18T02:30:00+08:00');
+  await f.controller.create({
+    requestId: 'sched-perm-1',
+    sourceSessionId: 'assistant',
+    projectPath: f.dir,
+    title: '权限变更后的定时派工',
+    objective: '检查 git log',
+    acceptance: '输出最近 3 条提交',
+    startAt: startAtMs,
+    modelKey: 'cn/deepseek-reasoner',
+    thinkingLevel: 'high',
+    sessionId: null,
+    independentReview: false,
+  });
+
+  // Simulate Host rejecting dispatch because assistant permission was upgraded after task confirmation.
+  const origDispatch = f.controller;
+  assert.ok(origDispatch);
+  // Override dispatchTaskGrant via a fresh fixture where dispatch throws PERMISSION_DENIED.
+  const { AssistantTasks, FileTaskStore } = await import('../electron/main/services/assistant-tasks.ts');
+  const notices = [];
+  let now = Date.parse('2026-12-18T02:30:00+08:00');
+  const tasks = new AssistantTasks(new FileTaskStore(join(f.dir, 'perm-tasks.json')), {
+    now: () => now,
+    candidates: async () => [],
+    dispatch: async () => {
+      throw new Error("PERMISSION_DENIED: target permission mode exceeds the sending session's authorization");
+    },
+    outcome: async () => ({ status: 'pending' }),
+    report: async () => {},
+    notifyChat: async notice => { notices.push(notice); },
+    cancel: async () => {},
+  });
+  await tasks.create({
+    sourceSessionId: 'assistant',
+    projectPath: f.dir,
+    title: '权限变更后的定时派工',
+    objective: '检查 git log',
+    acceptance: '输出最近 3 条提交',
+    independentReview: false,
+    initialSessionId: null,
+    startAt: now,
+  }, 'perm-fast-fail');
+
+  await tasks.tick(); // scheduled -> pending -> selecting -> dispatching
+  await tasks.tick(); // dispatching -> immediate needs_confirmation + chat notice (no 3-retry stall!)
+  const row = (await tasks.list('assistant'))[0];
+  assert.equal(row.state, 'needs_confirmation');
+  assert.equal(row.transportFailures, 0);
+  assert.equal(row.resumeState, 'dispatching');
+  assert.match(row.reason, /助手权限已在确认后调整/);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].kind, 'needs_attention');
+  assert.match(notices[0].task.reason, /助手权限已在确认后调整/);
+});

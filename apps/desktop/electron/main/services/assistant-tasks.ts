@@ -407,17 +407,50 @@ export class AssistantTasks {
       if (task.transportFailures) await this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; row.lastError = undefined; });
     } catch (error) {
       errors.push({ taskId: id, error: String(error) });
+      const errText = String(error);
+      let blockedNotice: AssistantTask | undefined;
       await this.update(id, row => {
-        if (row.state === "dispatching" && !row.receipt && String(error).includes("SESSION_BUSY:")) {
+        if (row.state === "dispatching" && !row.receipt && errText.includes("SESSION_BUSY:")) {
           row.transportFailures = 0; row.transportRetryAt = undefined; row.resumeState = undefined;
-          row.lastError = String(error).slice(0, 2000); row.selectedSessionId = undefined; row.candidates = [];
+          row.lastError = errText.slice(0, 2000); row.selectedSessionId = undefined; row.candidates = [];
           this.transition(row, "needs_confirmation", "原选会话在派工前变忙，未派工；可选择新建会话继续");
+          blockedNotice = copy(row);
           return;
         }
-        row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
-        if (row.transportFailures >= 3 && row.state !== "cancelling") { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
-        else row.transportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.transportFailures - 1, 5));
+        if (row.state === "dispatching" && !row.receipt && (
+          errText.includes("PERMISSION_DENIED:") ||
+          errText.includes("MODEL_NOT_CONFIGURED:") ||
+          errText.includes("LIMIT_EXCEEDED:")
+        )) {
+          const reason = errText.includes("target permission mode exceeds")
+            ? "助手权限已在确认后调整，原任务授权不会自动升级，未派工；请取消后重新确认新任务（或改回原权限后恢复检查）。"
+            : errText.includes("MODEL_NOT_CONFIGURED:")
+              ? "原定模型当前不可用，未自动回退其他模型，未派工；请检查模型配置后恢复检查，或取消后重选模型。"
+              : errText.includes("LIMIT_EXCEEDED:")
+                ? "当前并行工作会话或任务派工次数已达上限，未派工；请等待其他任务结束后恢复检查，或取消任务。"
+                : "任务授权校验未通过，未派工；请取消后重新确认任务。";
+          row.transportFailures = 0; row.transportRetryAt = undefined; row.resumeState = "dispatching";
+          row.lastError = errText.slice(0, 2000);
+          this.transition(row, "needs_confirmation", reason);
+          blockedNotice = copy(row);
+          return;
+        }
+        row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = errText.slice(0, 2000);
+        if (row.transportFailures >= 3 && row.state !== "cancelling") {
+          row.resumeState = row.state;
+          this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试");
+          blockedNotice = copy(row);
+        } else {
+          row.transportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.transportFailures - 1, 5));
+        }
       });
+      if (blockedNotice) {
+        await this.emitScheduledChatNotice(
+          blockedNotice,
+          "needs_attention",
+          `task-notice:${id}:dispatch-blocked:${blockedNotice.phase}:${blockedNotice.attempt}:${blockedNotice.updatedAt}`,
+        );
+      }
     }
   }
   private async reportDue(task: AssistantTask, errors: TickError[]) {
