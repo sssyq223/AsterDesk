@@ -203,9 +203,9 @@ test("bubble entrance motion, stagger cadence, reduced-motion guard, and sound s
   assert.match(convCss, /160ms/);
   assert.match(convCss, /translateY\(4px\)/);
   assert.match(convCss, /prefers-reduced-motion:\s*reduce/);
-  assert.match(turnTsx, /--assistant-bubble-delay/);
+  assert.match(turnTsx, /data-bubble-enter/);
   assert.match(turnTsx, /AssistantReactionWrap/);
-  assert.match(turnTsx, /AssistantQuickReplyBar/);
+  assert.doesNotMatch(turnTsx, /AssistantQuickReplyBar/);
   assert.match(personaTsx, /轻提示音/);
   assert.match(personaTsx, /试听/);
 });

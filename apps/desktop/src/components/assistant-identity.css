@@ -88,7 +88,7 @@
 .assistant-message-composer .composer-input-wrap { --composer-input-min-height: 36px; --composer-input-max-height: none; --composer-input-padding: 7px 3px; --composer-input-line-height: 22px; grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; padding: 0; align-self: center; }
 .assistant-message-composer .composer-input { display: block; box-sizing: border-box; margin: 0; font-size: var(--text-base, 14px); }
 .assistant-message-composer .composer-placeholder { inset: 7px 3px; font-size: var(--text-base, 14px); line-height: 22px; }
-.assistant-message-composer .composer-right { grid-column: 3; grid-row: 3; padding: 0 0 0 6px; align-self: center; }
+.assistant-message-composer .composer-right { grid-column: 3; grid-row: 3; display: inline-flex; align-items: center; gap: 6px; padding: 0 0 0 6px; align-self: center; }
 .assistant-message-composer > :not(.composer-input-wrap):not(.composer-toolbar) { grid-column: 1 / -1; }
 .assistant-message-composer > .composer-image-attachments { grid-row: 1; padding: 8px 8px 4px; }
 .assistant-contact-tasks:focus-visible { outline: 2px solid var(--ds-text-muted); outline-offset: 2px; }

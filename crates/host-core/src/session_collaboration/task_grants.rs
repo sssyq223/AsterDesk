@@ -54,6 +54,10 @@ pub(super) fn validate_registered_project_path(db: &Database, path: &str) -> Res
 }
 
 pub const SCHEMA: &str = include_str!("task_grants.sql");
+pub(crate) const GRANT_THINKING_NS: &str = "task_grant_thinking";
+const DESKTOP_MAX_GRANT_LIFETIME_MS: i64 = 8 * 24 * 60 * 60 * 1000;
+const PLUGIN_MAX_GRANT_LIFETIME_MS: i64 = 24 * 60 * 60 * 1000;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grant {
@@ -66,6 +70,8 @@ pub struct Grant {
     pub permission_ceiling: String,
     pub provider_id: String,
     pub model_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
     pub max_deliveries: i64,
@@ -73,9 +79,13 @@ pub struct Grant {
     pub remaining_hops: i64,
 }
 fn get(db: &Database, id: &str) -> Result<Grant> {
-    db.conn().query_row("SELECT id,task_id,source_session_id,source_turn_id,plugin_id,project_path,permission_ceiling,provider_id,model_id,created_at,expires_at,max_deliveries,revoked_at,remaining_hops FROM assistant_task_grants WHERE id=?1",params![id],|r|Ok(Grant {
-        id:r.get(0)?, task_id:r.get(1)?, source_session_id:r.get(2)?, source_turn_id:r.get(3)?, plugin_id:r.get(4)?, project_path:r.get(5)?, permission_ceiling:r.get(6)?, provider_id:r.get(7)?, model_id:r.get(8)?, created_at:r.get(9)?, expires_at:r.get(10)?, max_deliveries:r.get(11)?, revoked_at:r.get(12)?, remaining_hops:r.get(13)?,
-    })).optional()?.ok_or_else(||anyhow!("NOT_FOUND: task grant"))
+    let mut grant = db.conn().query_row("SELECT id,task_id,source_session_id,source_turn_id,plugin_id,project_path,permission_ceiling,provider_id,model_id,created_at,expires_at,max_deliveries,revoked_at,remaining_hops FROM assistant_task_grants WHERE id=?1",params![id],|r|Ok(Grant {
+        id:r.get(0)?, task_id:r.get(1)?, source_session_id:r.get(2)?, source_turn_id:r.get(3)?, plugin_id:r.get(4)?, project_path:r.get(5)?, permission_ceiling:r.get(6)?, provider_id:r.get(7)?, model_id:r.get(8)?, thinking_level:None, created_at:r.get(9)?, expires_at:r.get(10)?, max_deliveries:r.get(11)?, revoked_at:r.get(12)?, remaining_hops:r.get(13)?,
+    })).optional()?.ok_or_else(||anyhow!("NOT_FOUND: task grant"))?;
+    grant.thinking_level = db
+        .kv_get(GRANT_THINKING_NS, &grant.id)?
+        .and_then(|v| v.as_str().map(str::to_owned));
+    Ok(grant)
 }
 fn session_scope(db: &Database, id: &str) -> Result<(String, Option<String>, Option<String>)> {
     let row = sessions::get_session_with_options(
@@ -124,6 +134,36 @@ fn target(db: &Database, grant: &Grant, id: &str) -> Result<(String, String)> {
         id,
         &permissions::effective_mode(db, &grant.source_session_id)?,
     )?;
+    if grant.project_path.is_empty() {
+        let row = sessions::get_session_with_options(
+            db,
+            id,
+            sessions::SessionReadOptions {
+                message_limit: Some(1),
+                content_limit: Some(1),
+                ..Default::default()
+            },
+        )?
+        .ok_or_else(|| anyhow!("NOT_FOUND: task session"))?;
+        if row
+            .summary
+            .project_path
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty())
+        {
+            return Err(anyhow!("PERMISSION_DENIED: target outside task workspace"));
+        }
+        return Ok((
+            row.summary
+                .provider_id
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker provider missing"))?,
+            row.summary
+                .model_id
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker model missing"))?,
+        ));
+    }
     let (path, provider, model) = session_scope(db, id)?;
     if path != grant.project_path {
         return Err(anyhow!("PERMISSION_DENIED: target outside task workspace"));
@@ -160,6 +200,7 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     let task = string(input, "taskId", 128)?;
     let provider = string(input, "providerId", 256)?;
     let model = string(input, "modelId", 512)?;
+    let thinking_level = super::optional_thinking_level(input)?;
     let expires = input
         .get("expiresAt")
         .and_then(Value::as_i64)
@@ -169,7 +210,12 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
         .and_then(Value::as_i64)
         .unwrap_or(8);
     let now = now_ms();
-    if expires <= now || expires > now + 24 * 60 * 60 * 1000 || !(1..=8).contains(&maximum) {
+    let max_lifetime = if desktop {
+        DESKTOP_MAX_GRANT_LIFETIME_MS
+    } else {
+        PLUGIN_MAX_GRANT_LIFETIME_MS
+    };
+    if expires <= now || expires > now + max_lifetime || !(1..=8).contains(&maximum) {
         return Err(anyhow!(
             "INVALID_ARGUMENT: grant lifetime or delivery budget out of bounds"
         ));
@@ -193,7 +239,15 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     let hops = repository::remaining_hops(db, source, if desktop { None } else { Some(turn) })?;
     let ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, source, &ceiling)?;
-    let path = if let Some(path) = input.get("projectPath").and_then(Value::as_str) {
+    let allow_projectless = input
+        .get("allowProjectless")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let path = if let Some(path) = input
+        .get("projectPath")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
         if !desktop
             || !crate::assistant_identity::is_assistant(db, source)?
             || !sessions::session_exists(db, source)?
@@ -203,14 +257,25 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
             ));
         }
         validate_registered_project_path(db, path)?
+    } else if allow_projectless {
+        if !desktop
+            || !crate::assistant_identity::is_assistant(db, source)?
+            || !sessions::session_exists(db, source)?
+        {
+            return Err(anyhow!(
+                "PERMISSION_DENIED: projectless task grant requires trusted assistant authorization"
+            ));
+        }
+        String::new()
     } else {
-        // A pathless personal assistant must supply an authorized workspace.
+        // A pathless personal assistant must supply an authorized workspace unless explicitly projectless.
         session_scope(db, source)?.0
     };
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
     if let Some(id) = existing {
         let grant = get(db, &id)?;
         if (!desktop && (grant.provider_id != provider || grant.model_id != model))
+            || grant.thinking_level != thinking_level
             || grant.expires_at != expires
             || grant.max_deliveries != maximum
             || grant.project_path != path
@@ -226,6 +291,9 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     }
     let id = Uuid::new_v4().to_string();
     db.conn().execute("INSERT INTO assistant_task_grants(id,task_id,source_session_id,source_turn_id,plugin_id,project_path,permission_ceiling,provider_id,model_id,created_at,expires_at,max_deliveries,remaining_hops) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![id,task,source,turn,plugin,path,ceiling,provider,model,now,expires,maximum,hops])?;
+    if let Some(level) = thinking_level.as_deref() {
+        db.kv_set(GRANT_THINKING_NS, &id, &json!(level))?;
+    }
     let grant = get(db, &id)?;
     tx.commit()?;
     Ok(json!({"grant":grant}))
@@ -242,7 +310,15 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
         .get("title")
         .map(|_| string(input, "title", 80))
         .transpose()?;
-    let request = json!({"content":content,"sessionId":session,"title":title}).to_string();
+    let notify = input
+        .get("notifyOnCompletion")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut request_obj = json!({"content":content,"sessionId":session,"title":title});
+    if notify {
+        request_obj["notifyOnCompletion"] = json!(true);
+    }
+    let request = request_obj.to_string();
     let tx = db.conn().unchecked_transaction()?;
     let grant = get(db, id)?;
     let prior:Option<(String,String)>=db.conn().query_row("SELECT message_id,request_json FROM assistant_task_deliveries WHERE grant_id=?1 AND delivery_key=?2",params![id,key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
@@ -266,7 +342,10 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
     if used >= grant.max_deliveries {
         return Err(anyhow!("LIMIT_EXCEEDED: task delivery budget exhausted"));
     }
-    let args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":false,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
+    let mut args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":notify,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
+    if let Some(level) = grant.thinking_level.as_deref() {
+        args["thinkingLevel"] = json!(level);
+    }
     let message = if let Some(target_id) = session {
         target(db, &grant, target_id)?;
         // Idempotent replay has already returned above. Only a new delivery

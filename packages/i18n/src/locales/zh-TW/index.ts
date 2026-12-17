@@ -155,6 +155,7 @@ export const zhTW = {
     moreCount: "+{{count}}",
     arrangingReview: "正在安排獨立評審",
     taskState: {
+      scheduled: "已預約定時",
       pending: "待安排",
       selecting: "尋找對話",
       dispatching: "正在派工",

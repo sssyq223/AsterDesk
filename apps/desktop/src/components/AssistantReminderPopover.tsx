@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat } from "lucide-react";
+import { AlarmClock, Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat } from "lucide-react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
@@ -116,6 +116,7 @@ export function AssistantReminderPopover({
   const inflight = useRef(false);
 
   const activeCount = useMemo(() => reminders.filter(isActiveReminder).length, [reminders]);
+  const hasFailedReminder = useMemo(() => reminders.some(r => r.state === "failed"), [reminders]);
   const groups = useMemo(() => groupRemindersForPopover(reminders, filter), [reminders, filter]);
 
   const resetEdit = () => {
@@ -231,15 +232,18 @@ export function AssistantReminderPopover({
         title={triggerAriaLabel}
         onClick={() => setOpen(prev => !prev)}
       >
-        <Bell size={variant === "icon" ? 16 : 14} aria-hidden="true" />
         {variant === "icon" ? (
-          activeCount > 0 ? (
-            <span className="assistant-topbar-icon-badge" aria-hidden="true">
-              {activeCount > 9 ? "9+" : activeCount}
-            </span>
-          ) : null
+          <>
+            <AlarmClock size={16} aria-hidden="true" />
+            {hasFailedReminder ? (
+              <span className="assistant-topbar-icon-dot is-warning" aria-hidden="true" />
+            ) : null}
+          </>
         ) : (
-          <span>提醒 {activeCount}</span>
+          <>
+            <Bell size={14} aria-hidden="true" />
+            <span>提醒 {activeCount}</span>
+          </>
         )}
       </button>
 

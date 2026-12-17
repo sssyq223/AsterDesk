@@ -77,6 +77,7 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
   };
   return <form id="assistant-configuration-form" className="assistant-permission-settings assistant-configuration-form"
     aria-label="模型与权限设置" onSubmit={event => { event.preventDefault(); void apply(); }}>
+    {running && <p className="assistant-settings-running-banner" role="status">助手正在运行，当前设置已暂时锁定；请等待回复结束或停止当前任务后再调整模型与权限。</p>}
     <div className="assistant-model-fields">
       <label htmlFor="assistant-model">助手模型
         <select id="assistant-model" value={choice} disabled={loading || busy || running || !source} onChange={event => {
@@ -96,7 +97,6 @@ export function AssistantModelSettings({ busy, onBusyChange, isBusy, onReadyChan
     <AssistantPermissionSettings value={permission} consent={consent} needsConsent={needsConsent}
       disabled={loading || busy || running || !source} onChange={value => { setPermission(value); setConsent(false); }} onConsentChange={setConsent} />
     <p className="assistant-settings-note">保存后用于助手及后续新建工作会话；不会修改已有工作会话、扩大已有任务授权或自动重试。模型不随全局默认设置变化。</p>
-    {running && <p role="status">助手正在运行，请结束当前任务后修改设置。</p>}
     {error && <p role="alert">{error}</p>}
     {!source && !loading && <button type="button" className="assistant-settings-retry" disabled={busy} onClick={() => setReload(value => value + 1)}>重新读取设置</button>}
   </form>;

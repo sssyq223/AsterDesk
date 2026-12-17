@@ -690,7 +690,7 @@ export function Composer({
             modelMenu={modelMenu}
             modelLabel={modelLabel}
             thinkingLabel={thinkingLabel}
-            contextUsage={assistant ? null : composerContextUsage ?? null}
+            contextUsage={composerContextUsage ?? null}
             enhancementDraft={enhancementDraft}
             value={value}
             modelReady={modelReady}

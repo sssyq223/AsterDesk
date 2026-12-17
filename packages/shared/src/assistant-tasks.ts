@@ -1,3 +1,5 @@
+import type { ThinkingLevel } from "./types/models.js";
+
 export type AssistantReportTarget = { sessionId: string; messageId: string };
 export type AssistantReminderFrequency = "daily" | "weekly" | "monthly";
 export type AssistantReminderRecurrenceRule = {
@@ -20,16 +22,30 @@ export type AssistantReminder = {
 };
 export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence | null };
 export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };
-export type AssistantTaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
+export type AssistantTaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type AssistantTaskPhase = "work" | "review";
 export type AssistantCandidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
 export type AssistantReceipt = { sessionId: string; messageId: string };
 export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
 export type AssistantTaskView = {
-  id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
+  id: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   /** Missing only on previously authorized tasks, which included review. */
   independentReview?: boolean;
+  /** Scheduled dispatch timestamp (Unix ms). Present for scheduled tasks even after dispatch begins. */
+  startAt?: number;
+  /** Optional recurrence rule for repeating scheduled dispatches (daily/weekly/monthly/custom weekdays). */
+  recurrence?: AssistantReminderRecurrence;
+  /** Zero-based occurrence counter for recurring scheduled dispatches. */
+  occurrence?: number;
+  /** Frozen provider/model key (providerId/modelId) for newly spawned sessions. */
+  modelKey?: string;
+  /** Frozen thinking level for newly spawned sessions. */
+  thinkingLevel?: ThinkingLevel;
+  /** Frozen permission ceiling from the task grant. */
+  permissionCeiling?: "ask" | "accept-edits" | "auto";
+  /** Dedup key of the last chat notice pushed to the assistant transcript. */
+  notifiedChatKey?: string;
   state: AssistantTaskState; phase: AssistantTaskPhase; createdAt: number; updatedAt: number;
   attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
   initialSessionId?: string | null; workSessionId?: string; receipt?: AssistantReceipt; candidates?: AssistantCandidate[];
@@ -40,8 +56,16 @@ export type AssistantTaskView = {
   events: { at: number; state: AssistantTaskState; note: string }[];
 };
 
-export type AssistantCreateInput = { requestId:string; sourceSessionId:string; projectPath?:string; title:string; objective:string; acceptance:string; reportAt?:number; sessionId?:string|null; independentReview?:boolean };
-export type AssistantControlInput = { id:string; action:"pause"|"resume"|"complete"|"cancel"; sessionId?:string };
+export type AssistantCreateInput = {
+  requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
+  reportAt?: number; startAt?: number | null; recurrence?: AssistantReminderRecurrence | null;
+  modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
+  sessionId?: string | null; independentReview?: boolean;
+};
+export type AssistantControlInput = {
+  id: string; action: "pause" | "resume" | "complete" | "cancel" | "run_now" | "reschedule";
+  sessionId?: string; startAt?: number; recurrence?: AssistantReminderRecurrence | null;
+};
 export type AssistantSnapshot = {
   reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (Omit<AssistantCreateInput, "independentReview"> & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
 

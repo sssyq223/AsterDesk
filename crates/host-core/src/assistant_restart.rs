@@ -102,6 +102,10 @@ pub fn restart(st: &mut AppState, input: Value) -> Result<Value> {
         // Remove ledger links only; worker-visible transcript messages remain intact.
         st.db.conn().execute("DELETE FROM assistant_task_deliveries WHERE grant_id IN (SELECT id FROM assistant_task_grants WHERE source_session_id=?1) OR message_id IN (SELECT id FROM session_collaboration_messages WHERE source_session_id=?1 OR target_session_id=?1)", [id])?;
         st.db.conn().execute(
+            "DELETE FROM kv WHERE ns='task_grant_thinking' AND key IN (SELECT id FROM assistant_task_grants WHERE source_session_id=?1)",
+            [id],
+        )?;
+        st.db.conn().execute(
             "DELETE FROM assistant_task_grants WHERE source_session_id=?1",
             [id],
         )?;

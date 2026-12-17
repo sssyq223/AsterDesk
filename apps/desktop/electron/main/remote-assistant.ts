@@ -97,9 +97,9 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         case "confirm": {
           const proposal = (await controller.snapshot()).proposals.find(p => p.requestId === input.id);
           if (!proposal) throw Error("Proposal unavailable");
-          const { requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance, reportAt } = proposal;
+          const { requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance, reportAt, startAt, modelKey, thinkingLevel } = proposal;
           await controller.create({ requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance,
-            reportAt, independentReview: input.independentReview });
+            reportAt, startAt, modelKey, thinkingLevel, independentReview: input.independentReview });
           break;
         }
         default:

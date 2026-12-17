@@ -17,6 +17,7 @@
   font-size: var(--text-base);
 }
 .assistant-panel[open] { display: flex; flex-direction: column; overflow: hidden; }
+.overlay.central-dialog-overlay > .assistant-panel { width: min(640px, 100%); }
 .assistant-panel > header {
   display: flex;
   flex: none;

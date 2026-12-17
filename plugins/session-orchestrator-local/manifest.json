@@ -65,6 +65,18 @@
               "maxLength": 512,
               "description": "For spawn only: configured provider/model key, model ID, alias, family/name, or reasoning capability intent. Inspect models for task-specific selection; ambiguous matches require an exact key. Omit to inherit the current source session model; the patched AsterDesk host falls back only to the application default."
             },
+            "thinkingLevel": {
+              "type": "string",
+              "enum": [
+                "off",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+              ],
+              "description": "For spawn only: optional reasoning intensity for the new worker session. Must be supported by the selected model; omit to inherit the source session's thinking level."
+            },
             "projectPath": {
               "type": "string",
               "maxLength": 4096,

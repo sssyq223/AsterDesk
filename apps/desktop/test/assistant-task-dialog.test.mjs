@@ -28,7 +28,7 @@ function harness(){
  const cardSource=readFileSync(new URL('../src/components/AssistantTaskCard.tsx',import.meta.url),'utf8');
  new Function('require','exports',ts.transpileModule(cardSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,card);
  new Function('require','exports','document',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports,{body:{}});
- return {view,store,calls,resolve,render(){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant'});effects.forEach(fn=>fn());return tree}};
+ return {view,store,calls,resolve,render(props = {}){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant',...props});effects.forEach(fn=>fn());return tree}};
 }
 function nodes(tree){if(!tree||typeof tree!=='object')return[];if(Array.isArray(tree))return tree.flatMap(nodes);return[tree,...nodes(tree.props?.children)]}
 const find=(tree,type)=>nodes(tree).find(n=>n.type===type);
@@ -123,4 +123,21 @@ test('scheduled reminders surface the dedicated AssistantReminderPopover instead
  assert.equal(popover.props.enabled,true);
  assert.deepEqual(popover.props.reminders.map(r=>r.id),['r1','r2']);
  assert.equal(find(tree,'AssistantPanel'),undefined);
+});
+
+test('unified top-right bar mode hides scheduled, running, and finished chips, surfacing only non-scheduled needs_confirmation tasks',()=>{
+ const h=harness();
+ h.view.snapshot.tasks=[
+  {...task,id:'done',state:'completed'},
+  {...task,id:'canc',state:'cancelled'},
+  {...task,id:'sched',state:'scheduled',startAt:Date.now()+60_000},
+  {...task,id:'live',state:'running'},
+  {...task,id:'disp',state:'dispatching'},
+  {...task,id:'missed',state:'needs_confirmation',resumeState:'pending',startAt:Date.now()-3_600_000},
+ ];
+ assert.equal(h.render({hideReminderTrigger:true}),null);
+ // Non-scheduled tasks awaiting explicit user decision still surface cleanly.
+ h.view.snapshot.tasks=[{...task,id:'need',state:'needs_confirmation'}];
+ const tree=h.render({hideReminderTrigger:true});
+ assert.ok(taskCard(tree));
 });

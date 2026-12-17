@@ -580,3 +580,353 @@ fn desktop_workers_inherit_explicit_source_permissions_without_upgrading_old_gra
         .unwrap();
     }
 }
+
+#[test]
+fn desktop_scheduled_grant_freezes_thinking_level_and_allows_multi_day_horizon() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("scheduled-grant.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    // Assistant session itself defaults to "off", while scheduled task explicitly requests "high".
+    let five_days_later = now_ms() + 5 * 24 * 60 * 60 * 1000;
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "scheduled-high",
+            "sourceSessionId": source,
+            "expiresAt": five_days_later,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "high",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    assert_eq!(grant.thinking_level.as_deref(), Some("high"));
+    assert_eq!(get(&db, &grant.id).unwrap().thinking_level.as_deref(), Some("high"));
+
+    // Invalid thinking level is rejected.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "bad-thinking",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 60_000,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "turbo",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // Beyond 8 days is still rejected.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "too-far",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 9 * 24 * 60 * 60 * 1000,
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // Dispatch spawns a new worker with the frozen provider/model AND thinking level.
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "work:0",
+            "content": "Merge branch and resolve conflicts"
+        }),
+    )
+    .unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let worker_session = sessions::get_session_with_options(
+        &db,
+        worker_id,
+        sessions::SessionReadOptions {
+            message_limit: Some(1),
+            content_limit: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(worker_session.summary.thinking_level, "high");
+    assert_eq!(worker_session.summary.provider_id.as_deref(), Some("deepseek"));
+    assert_eq!(worker_session.summary.model_id.as_deref(), Some("deepseek-reasoner"));
+
+    // Direct session.collaboration.spawn also honors explicit thinkingLevel and falls back to parent when omitted.
+    let direct_high = super::super::handle(
+        &db,
+        "session.collaboration.spawn",
+        &json!({
+            "sourceSessionId": source,
+            "pluginId": "pi.session-orchestrator",
+            "content": "Review plan deeply",
+            "idempotencyKey": "direct-high",
+            "providerId": "deepseek",
+            "modelId": "deepseek-reasoner",
+            "thinkingLevel": "xhigh"
+        }),
+    )
+    .unwrap();
+    let direct_id = direct_high["sessionId"].as_str().unwrap();
+    let direct_session = sessions::get_session_with_options(
+        &db,
+        direct_id,
+        sessions::SessionReadOptions {
+            message_limit: Some(1),
+            content_limit: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(direct_session.summary.thinking_level, "xhigh");
+}
+
+#[test]
+fn desktop_scheduled_grant_notify_on_completion_triggers_assistant_callback() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("scheduled-callback.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    crate::assistant_identity::register(&db, &source).unwrap();
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "scheduled-notify",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "sched:work:0",
+            "content": "Check git log",
+            "title": "执行 · 查 git log",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    let message_id = delivery["message"]["id"].as_str().unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let saved = repository::get(&db, message_id).unwrap().unwrap();
+    assert!(saved.notify_on_completion);
+
+    // Completing the worker turn automatically queues a completion callback back to the assistant.
+    let turn_id = super::super::settlement::begin_turn(
+        &db,
+        worker_id,
+        message_id,
+        Some("provider"),
+        Some("model"),
+    )
+    .unwrap();
+    let answer: sessions::UiMessage = serde_json::from_value(json!({
+        "id": "worker-answer-1",
+        "role": "assistant",
+        "status": "complete",
+        "content": "最近 3 条提交已整理完毕。",
+        "createdAt": "2026-12-17T10:00:00Z"
+    }))
+    .unwrap();
+    sessions::append_message(&db, worker_id, &answer, Some(&turn_id)).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE turns SET status='completed' WHERE id=?1",
+            params![turn_id],
+        )
+        .unwrap();
+    let callback = super::super::settlement::settle_turn(&db, &turn_id)
+        .unwrap()
+        .expect("completion callback should be queued for assistant");
+    assert_eq!(callback.kind, "completion");
+    assert_eq!(callback.source_session_id, worker_id);
+    assert_eq!(callback.target_session_id, source);
+    assert_eq!(callback.plugin_id, DESKTOP_ASSISTANT);
+    assert!(callback.content.contains("最近 3 条提交已整理完毕"));
+}
+
+#[test]
+fn desktop_projectless_grant_spawns_scratch_worker_and_blocks_project_targets() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("projectless-grant.sqlite")).unwrap();
+    // Create a pathless personal assistant session and register a separate project.
+    let project_dir = dir.path().join("registered-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_str = project_dir.to_string_lossy().to_string();
+    db.ensure_project(&project_str, true).unwrap();
+    let source = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            project_path: None,
+            title: Some("Personal Assistant".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    crate::assistant_identity::register(&db, &source).unwrap();
+
+    // Without allowProjectless, omitting projectPath still fails closed.
+    assert!(handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "no-opt-in",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .is_err());
+
+    // With explicit allowProjectless: true, a desktop grant succeeds with empty project_path.
+    let value = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "daily-briefing",
+            "sourceSessionId": source,
+            "expiresAt": now_ms() + 3_600_000,
+            "allowProjectless": true,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 8
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
+    assert_eq!(grant.project_path, "");
+
+    // Spawning via a projectless grant creates a scratch worker with project_path = None.
+    let delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:work:0",
+            "content": "Fetch daily AI headlines",
+            "title": "执行 · 每日简报",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    let worker_id = delivery["message"]["targetSessionId"].as_str().unwrap();
+    let worker = sessions::get_session(&db, worker_id).unwrap().unwrap();
+    assert_eq!(worker.summary.project_path, None);
+    assert_eq!(
+        permissions::effective_mode(&db, worker_id).unwrap(),
+        "accept-edits"
+    );
+
+    // Complete occurrence 0, then verify session.list + session.collaboration.status + taskGrant.dispatch
+    // can reuse the exact same projectless worker session for occurrence 1.
+    let turn_id = super::super::settlement::begin_turn(
+        &db,
+        worker_id,
+        delivery["message"]["id"].as_str().unwrap(),
+        Some("provider"),
+        Some("model"),
+    )
+    .unwrap();
+    db.conn()
+        .execute("UPDATE turns SET status='completed' WHERE id=?1", params![turn_id])
+        .unwrap();
+    super::super::settlement::settle_turn(&db, &turn_id).unwrap();
+    let listed = sessions::list_sessions(&db).unwrap();
+    let listed_worker = listed
+        .iter()
+        .find(|s| s.id == worker_id)
+        .expect("projectless worker must appear in session.list");
+    assert_eq!(listed_worker.project_path, None);
+    let live = super::super::handle(
+        &db,
+        "session.collaboration.status",
+        &json!({ "sessionId": worker_id }),
+    )
+    .unwrap();
+    assert_eq!(live["status"].as_str(), Some("completed"));
+    let second_delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:work:occ1:0",
+            "sessionId": worker_id,
+            "content": "Fetch next day AI headlines",
+            "title": "执行 · 每日简报",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        second_delivery["message"]["targetSessionId"].as_str(),
+        Some(worker_id)
+    );
+
+    // Least privilege: a projectless grant CANNOT target a project-bound session.
+    let project_session = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            project_path: Some(project_str),
+            title: Some("Project Session".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    let denied = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:cross-project",
+            "sessionId": project_session,
+            "content": "Should be rejected"
+        }),
+    );
+    assert!(denied.is_err());
+    assert!(denied
+        .unwrap_err()
+        .to_string()
+        .contains("target outside task workspace"));
+}

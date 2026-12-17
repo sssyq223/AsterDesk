@@ -11,6 +11,7 @@ import { createInstance } from "i18next";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const workLinks = await import("../src/lib/assistant-work-links.ts");
 const overviewLib = await import("../src/lib/assistant-work-overview.ts");
+const reminderFormat = await import("../src/lib/assistant-reminder-format.ts");
 const zhCN = (await import("../../../packages/i18n/src/locales/zh-CN/index.ts")).default;
 const require = createRequire(import.meta.url);
 
@@ -149,6 +150,7 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
     },
     "react-i18next": { useTranslation: () => ({ t: i18n.t.bind(i18n) }) },
     "../lib/api": { api: { getSessionCollaboration: async () => ({}) } },
+    "../lib/assistant-reminder-format": reminderFormat,
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": overviewLib,
@@ -215,6 +217,36 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
   assert.match(expanded, /停止/);
   assert.match(expanded, /补充/);
   assert.match(expanded, /从总览移除：已完成核查/);
+
+  // Recurring projectless scheduled task displays recurrence label and daily non-project tag.
+  const expandedRecurring = renderToStaticMarkup(
+    React.createElement(exports.AssistantWorkOverview, {
+      sessionId: "assistant",
+      onNavigate: () => {},
+      scheduledTasks: [
+        {
+          id: "rec-1",
+          sourceSessionId: "assistant",
+          title: "每周一三五行业晨报",
+          objective: "整理行业新闻",
+          acceptance: "3 条要点",
+          state: "scheduled",
+          phase: "work",
+          attempt: 0,
+          transportFailures: 0,
+          createdAt: Date.parse("2026-12-17T08:00:00+08:00"),
+          updatedAt: Date.parse("2026-12-17T08:00:00+08:00"),
+          startAt: Date.parse("2026-12-18T09:00:00+08:00"),
+          recurrence: { frequency: "weekly", weekdays: [1, 3, 5] },
+          permissionCeiling: "accept-edits",
+          events: [],
+        },
+      ],
+    }),
+  );
+  assert.match(expandedRecurring, /已预约定时派工 \(1\)/);
+  assert.match(expandedRecurring, /每周一、三、五/);
+  assert.match(expandedRecurring, /日常（无项目）/);
 });
 
 test("clear-all returns every settled dispatch beyond maxItems and clearedBefore hides older settled history while keeping active and newer dispatches", () => {

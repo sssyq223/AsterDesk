@@ -1,6 +1,6 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
@@ -99,14 +99,14 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     ? nowMs - activeSinceRef.current
     : 0;
   const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
-  const hidden = isHistoricalWork(state);
+  const hidden = isHistoricalWork(state) && !(link.keepCompleted && (state === "returned" || state === "cancelled"));
   useLayoutEffect(() => {
     if (!hidden || !onVisibility) return;
     onVisibility(link.messageId, true);
     return () => onVisibility(link.messageId, false);
   }, [hidden, link.messageId, onVisibility]);
   if (hidden) return null;
-  const failed = ["failed", "interrupted", "unavailable", "waiting_permission"].includes(state);
+  const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
   const baseLabel = t({
     loading: "sessionCollaboration.loading",
     unavailable: "sessionCollaboration.unavailable",
@@ -115,12 +115,14 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     queued: "sessionCollaboration.statusQueued",
     retrying: "sessionCollaboration.statusRetrying",
     running: "sessionCollaboration.statusRunning",
+    returned: "sessionCollaboration.statusCompleted",
+    cancelled: "sessionCollaboration.statusCancelled",
     failed: "sessionCollaboration.statusFailed",
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
-  const label = `${baseLabel}${elapsedSuffix}`;
-  const Icon = state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
+  const label = state === "returned" || state === "cancelled" ? baseLabel : `${baseLabel}${elapsedSuffix}`;
+  const Icon = state === "returned" ? CircleCheck : state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
@@ -141,10 +143,10 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
           void useAppStore.getState().selectSession(link.sessionId).catch(() => setOpenError(t("sessionCollaboration.overviewOpenFailed")))
             .finally(() => setOpening(false));
         }}>
-        <Icon size={17} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
+        <Icon size={16} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
         <span className="assistant-work-title">{title}</span>
         {meta && <span className="assistant-work-meta">{meta}</span>}
-        <span className="assistant-work-state">{label}</span><ChevronRight size={15} aria-hidden="true" />
+        <span className="assistant-work-state">{label}</span><ChevronRight size={16} aria-hidden="true" />
       </button>
       {canStop && (
         <button type="button" className="assistant-work-inline-action" disabled={stopping}

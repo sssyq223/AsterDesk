@@ -40,7 +40,8 @@ test('wrong session and deleted receipt fail closed',async()=>{
 test('assistant-only task entry, retained tabs and scoped-memory rules remain wired',()=>{
  const root=new URL('../../../',import.meta.url);
  const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');
- assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,3);
+ assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,4);
+ assert.ok(dialog.includes('id="assistant-panel-voice"'));
  assert.ok(dialog.includes('node.tabIndex !== -1'));assert.ok(dialog.includes('ArrowRight'));
   const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
   assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('rely on the linked work card'));assert.ok(prompt.includes('verify key assumptions against actual source files'));
@@ -181,4 +182,19 @@ test('hasRunningAssistantWork detects active delegated SessionTask workers and d
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'running' }]), true);
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'reviewing' }]), true);
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'completed' }]), false);
+});
+
+test('scheduled dispatch work pills set keepCompleted while ordinary SessionTask calls do not', () => {
+ assert.equal(assistantWorkLink(message).keepCompleted, undefined);
+ const explicit = assistantWorkLink({
+  ...message,
+  toolArgs: { action: 'spawn', title: 'Scheduled audit', scheduled: true },
+  toolResult: JSON.stringify({ accepted: true, action: 'spawn', sessionId: 'worker', messageId: 'receipt-2', scheduled: true }),
+ });
+ assert.equal(explicit.keepCompleted, true);
+ const legacyScheduled = assistantWorkLink({
+  ...message,
+  id: 'task-notice:sched-1:started:0:pill',
+ });
+ assert.equal(legacyScheduled.keepCompleted, true);
 });

@@ -321,3 +321,38 @@
   background: var(--ds-bg-primary);
   color: var(--ds-error);
 }
+
+.assistant-work-overview-scheduled-section {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.assistant-work-overview-section-label {
+  padding: 4px 9px 2px;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--ds-text-muted);
+}
+
+.assistant-work-overview-reschedule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 2px 20px;
+}
+
+.assistant-work-overview-reschedule input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+}

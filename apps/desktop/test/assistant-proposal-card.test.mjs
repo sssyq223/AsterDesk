@@ -13,7 +13,7 @@ function harness(proposal){
   return {Button:'Button'};
  };
  new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports);
- return {calls,render(busy=false){cursor=0;return exports.ProposalCard({proposal,projectPath:'D:/repo',busy,onConfirm:(id,review)=>calls.push([id,review]),onDiscard(){}})}};
+ return {calls,render(busy=false, extra={}){cursor=0;return exports.ProposalCard({proposal,projectPath:'D:/repo',busy,...extra,onConfirm:(id,review)=>calls.push([id,review]),onDiscard(){}})}};
 }
 function nodes(tree){if(!tree||typeof tree!=='object')return [];if(Array.isArray(tree))return tree.flatMap(nodes);return [tree,...nodes(tree.props?.children)]}
 const find=(tree,type)=>nodes(tree).find(n=>n.type===type);
@@ -52,4 +52,9 @@ test('review is optional and changing either way invalidates consent',()=>{
  change('consent',true);
  assert.equal(checkbox(h.render(true),'independentReview').props.disabled,true);
  find(h.render(),'Button').props.onClick();assert.deepEqual(h.calls,[['old',true]]);
+});
+test('embedded mode omits duplicate header when rendered inside a collapsible proposal fold',()=>{
+ const h=harness(proposal);
+ assert.ok(find(h.render(false),'header'));
+ assert.equal(find(h.render(false,{embedded:true}),'header'),undefined);
 });

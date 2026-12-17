@@ -49,6 +49,12 @@ function taskStatus(task: AssistantTaskView, detail = false) {
     ? (phase === "review" ? task.reviewSummary : task.workSummary) : undefined;
   return {
     id, title, projectPath, updatedAt, state, phase, independentReview: independentReview ?? true,
+    ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
+    ...(task.recurrence ? { recurrence: task.recurrence } : {}),
+    ...(task.occurrence !== undefined ? { occurrence: task.occurrence } : {}),
+    ...(task.modelKey ? { modelKey: task.modelKey } : {}),
+    ...(task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
+    ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),
     reason: reason?.slice(0, 400), canAccept, userAccepted,
     ...(detail && {
       sourceSessionId, createdAt, lastTransitionAt, attempt,
@@ -70,7 +76,7 @@ function taskTimeline(task: AssistantTaskView, window: Window, states: ReadonlyS
     if (!event || !Number.isFinite(event.at) || !states.has(event.state) || typeof event.note !== "string") return [];
     return [{ at: event.at, state: event.state, note: event.note.slice(0, 400), ...(event.note.length > 400 && { truncated: true }) }];
   });
-  const hasKnownGaps = events.length !== items.length || first?.state !== "pending" ||
+  const hasKnownGaps = events.length !== items.length || (first?.state !== "pending" && first?.state !== "scheduled") ||
     first.at !== task.createdAt || last?.state !== task.state || !Number.isFinite(last.at);
   return { scope: "recorded_transitions_only", events, hasKnownGaps, ...pagination };
 }
@@ -96,9 +102,19 @@ export function readTaskStatus(rows: readonly AssistantTaskView[], source: strin
   return { tasks: items.map(task => taskStatus(task)), byState, ...pagination };
 }
 
+function formatLocalWithWeekday(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(d);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)} (${weekday})`;
+}
+
 export function scheduleStatus(row: AssistantReminder, detail = false) {
   const { id, revision, dueAt, state, text, reportTarget, recurrence, deliveredAt } = row;
-  return { id, revision, dueAt, state, reportTarget, ...(recurrence ? { recurrence } : {}), deliveredAt,
+  return { id, revision, dueAt, dueAtLocal: formatLocalWithWeekday(dueAt), state, reportTarget, ...(recurrence ? { recurrence } : {}), deliveredAt,
     ...(detail || text.length <= 160 ? { text } : { text: text.slice(0, 160), truncated: true }) };
 }
 

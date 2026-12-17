@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AgentStatus,
-  AppSettings,
-  SessionCollaborationDelivery,
-  SessionCollaborationMessage,
-  SessionCollaborationSummary,
+import {
+  THINKING_LEVELS,
+  type AgentStatus,
+  type AppSettings,
+  type SessionCollaborationDelivery,
+  type SessionCollaborationMessage,
+  type SessionCollaborationSummary,
+  type ThinkingLevel,
 } from "@asterdesk/shared";
 import { DESKTOP_PRINCIPAL, type AgentHostBridge } from "../agent-host-bridge";
 import { listReadyPluginModels, parsePluginModelKey } from "../plugin-agent-complete";
@@ -16,6 +18,7 @@ type Sidecar = { call<T>(method: string, params: Record<string, unknown>): Promi
 export type AssistantTaskGrant = {
   id: string; taskId: string; sourceSessionId: string; sourceTurnId: string; pluginId: string;
   projectPath: string; permissionCeiling: string; providerId: string; modelId: string;
+  thinkingLevel?: ThinkingLevel;
   createdAt: number; expiresAt: number; maxDeliveries: number; revokedAt: number | null;
 };
 
@@ -169,19 +172,82 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     return listReadyPluginModels(listed.providers, settings);
   }
 
-  async function selectSpawnModel(host: Host, sourceSessionId: string, requested?: string, signal?: AbortSignal) {
+  function foldModelName(value: string): string {
+    return value
+      .normalize("NFKC")
+      .trim()
+      .toLowerCase()
+      .replace(/克劳德/g, "claude")
+      .replace(/十四行诗/g, "sonnet")
+      .replace(/奥普斯/g, "opus")
+      .replace(/双子座/g, "gemini")
+      .replace(/通义千问|千问/g, "qwen")
+      .replace(/深度求索/g, "deepseek")
+      .replace(/智谱/g, "glm");
+  }
+
+  function compactModelName(value: string): string {
+    return foldModelName(value).replace(/[^\p{L}\p{N}]+/gu, "");
+  }
+
+  function matchReadyModel(models: ReturnType<typeof listReadyPluginModels>, query: string) {
+    const trimmed = query.trim();
+    const byKey = models.find(item => item.key === trimmed);
+    if (byKey) return byKey;
+    const names = (item: ReturnType<typeof listReadyPluginModels>[number]) =>
+      [item.key, item.modelId, item.alias, item.label, `${item.providerName} ${item.modelId}`, `${item.providerName} ${item.alias ?? ""}`].filter(Boolean) as string[];
+    const folded = foldModelName(trimmed);
+    const exact = models.filter(item => names(item).some(name => foldModelName(name) === folded));
+    if (exact.length === 1) return exact[0];
+    const compacted = compactModelName(trimmed);
+    if (!compacted) return undefined;
+    const norm = models.filter(item => names(item).some(name => compactModelName(name) === compacted));
+    if (norm.length === 1) return norm[0];
+    const numbers = folded.match(/[\p{N}]+/gu) ?? [];
+    const tokens = folded.match(/[\p{L}]+|[\p{N}]+/gu) ?? [];
+    const partial = models.filter(item => names(item).some(name => {
+      const f = foldModelName(name);
+      const nums = f.match(/[\p{N}]+/gu) ?? [];
+      if (numbers.length && !`.${nums.join(".")}.`.includes(`.${numbers.join(".")}.`)) return false;
+      if (compactModelName(f).includes(compacted)) return true;
+      const avail: readonly string[] = f.match(/[\p{L}]+|[\p{N}]+/gu) ?? [];
+      return tokens.length > 0 && tokens.every(tok => avail.includes(tok));
+    }));
+    if (partial.length === 1) return partial[0];
+    if (partial.length > 1) {
+      fail("MODEL_AMBIGUOUS", `Model "${trimmed}" matches multiple configured models (${partial.slice(0, 5).map(m => m.key).join(", ")}). Please specify an exact model key.`);
+    }
+    return undefined;
+  }
+
+  function validateThinkingLevel(requested: unknown, supported: readonly string[] | undefined, modelKey?: string): ThinkingLevel | undefined {
+    if (requested === undefined || requested === null || requested === "") return undefined;
+    if (typeof requested !== "string" || !THINKING_LEVELS.includes(requested as ThinkingLevel)) {
+      fail("INVALID_ARGUMENT", `thinkingLevel must be one of: ${THINKING_LEVELS.join(", ")}`);
+    }
+    if (supported?.length && !supported.includes(requested)) {
+      fail("INVALID_ARGUMENT", `Model "${modelKey ?? "selected"}" does not support thinkingLevel "${requested}" (supported: ${supported.join(", ")})`);
+    }
+    return requested as ThinkingLevel;
+  }
+
+  async function selectSpawnModel(host: Host, sourceSessionId: string, requested?: string, signal?: AbortSignal, allowFuzzy = false) {
     const models = await readyModels(host);
     const current = requested ? undefined : await host.call<{
       session?: { providerId?: string; modelId?: string } | null;
     }>("session.get", { id: sourceSessionId, messageLimit: 1, contentLimit: 1 });
     checkCurrent(host, signal);
     const inherited = models.find(item => item.providerId === current?.session?.providerId && item.modelId === current?.session?.modelId);
-    const chosen = requested ? models.find(item => item.key === requested) : inherited ?? models.find(item => item.isDefault);
-    if (!chosen) fail("MODEL_NOT_CONFIGURED", "No matching configured model is available");
+    const chosen = requested
+      ? (allowFuzzy ? matchReadyModel(models, requested) : models.find(item => item.key === requested))
+      : inherited ?? models.find(item => item.isDefault);
+    if (!chosen) fail("MODEL_NOT_CONFIGURED", requested ? `No configured model matches "${requested}"` : "No matching configured model is available");
     if (requested && !chosen.availableForSubagents && !chosen.isDefault) {
-      fail("PERMISSION_DENIED", `Model "${requested}" is not enabled for AI delegation. Turn on "Available for AI delegation" for it in model settings, or omit modelKey to inherit.`);
+      fail("PERMISSION_DENIED", `Model "${chosen.key}" is not enabled for AI delegation. Turn on "Available for AI delegation" for it in model settings, or omit modelKey to inherit.`);
     }
-    return parsePluginModelKey(chosen.key);
+    const parsed = parsePluginModelKey(chosen.key);
+    if (!parsed) fail("MODEL_NOT_CONFIGURED", `Invalid model key "${chosen.key}"`);
+    return { ...parsed, key: chosen.key, thinkingLevels: chosen.thinkingLevels };
   }
 
   async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false, steer = false): Promise<SessionCollaborationDelivery> {
@@ -327,10 +393,34 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
   }
 
   return {
-    async createDesktopTaskGrant(sourceSessionId: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant> {
+    async resolveDesktopTaskModel(sourceSessionId: string, requestedModel?: string, requestedThinking?: unknown): Promise<{
+      modelKey?: string; thinkingLevel?: ThinkingLevel;
+    }> {
       const host = requireHost();
-      const model = await selectSpawnModel(host, sourceSessionId);
-      const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.createDesktop", { sourceSessionId, ...data, ...model, maxDeliveries: 8 });
+      const chosen = await selectSpawnModel(host, sourceSessionId, requestedModel, undefined, true);
+      const thinkingLevel = validateThinkingLevel(requestedThinking, chosen.thinkingLevels, chosen.key);
+      return {
+        ...(requestedModel ? { modelKey: chosen.key } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+      };
+    },
+    async createDesktopTaskGrant(sourceSessionId: string, data: {
+      taskId: string; expiresAt: number; projectPath?: string; allowProjectless?: boolean; modelKey?: string; thinkingLevel?: ThinkingLevel;
+    }): Promise<AssistantTaskGrant> {
+      const host = requireHost();
+      const chosen = await selectSpawnModel(host, sourceSessionId, data.modelKey, undefined, true);
+      const thinkingLevel = validateThinkingLevel(data.thinkingLevel, chosen.thinkingLevels, chosen.key);
+      const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.createDesktop", {
+        sourceSessionId,
+        taskId: data.taskId,
+        expiresAt: data.expiresAt,
+        ...(data.projectPath ? { projectPath: data.projectPath } : {}),
+        ...(!data.projectPath && data.allowProjectless ? { allowProjectless: true } : {}),
+        providerId: chosen.providerId,
+        modelId: chosen.modelId,
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+        maxDeliveries: 8,
+      });
       checkCurrent(host);
       return result.grant;
     },
@@ -391,7 +481,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       return result.grant;
     },
     async dispatchTaskGrant(grantId: string, request: {
-      content: string; idempotencyKey: string; sessionId?: string; title?: string;
+      content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean;
     }): Promise<SessionCollaborationDelivery> {
       const host = requireHost();
       const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
@@ -411,6 +501,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         grantId, content: text(request, "content"), idempotencyKey: text(request, "idempotencyKey"),
         ...(request.sessionId ? { sessionId: request.sessionId } : {}),
         ...(request.title ? { title: request.title } : {}),
+        ...(request.notifyOnCompletion ? { notifyOnCompletion: true } : {}),
       });
       checkCurrent(host);
       // Publish creation before runtime events can refresh the session list.
@@ -485,6 +576,10 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const notify = data.notifyOnCompletion;
           if (notify !== undefined && typeof notify !== "boolean") fail("INVALID_ARGUMENT", "notifyOnCompletion must be a boolean");
           const model = spawn ? await selectSpawnModel(host, source.sourceSessionId, text(data, "modelKey", false), input.signal) : null;
+          if (!spawn && data.thinkingLevel !== undefined && data.thinkingLevel !== "") {
+            fail("INVALID_ARGUMENT", "thinkingLevel is only supported by spawn");
+          }
+          const thinkingLevel = spawn ? validateThinkingLevel(data.thinkingLevel, model?.thinkingLevels, model?.key) : undefined;
           checkCurrent(host, input.signal);
           sender(input);
           const response = await host.call<{ message: SessionCollaborationMessage }>(`session.collaboration.${spawn ? "spawn" : "send"}`, {
@@ -492,8 +587,13 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
             ...(typeof memoryEnabled === "boolean" ? { memoryEnabled } : {}),
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
             ...(typeof notify === "boolean" ? { notifyOnCompletion: notify } : {}),
-            ...(spawn ? { ...model, title: text(data, "title", false), ...(projectPath ? { projectPath } : {}) }
-              : { sessionId: text(data, "sessionId"), kind: messageKind(data.kind) }),
+            ...(spawn ? {
+              providerId: model!.providerId,
+              modelId: model!.modelId,
+              ...(thinkingLevel ? { thinkingLevel } : {}),
+              title: text(data, "title", false),
+              ...(projectPath ? { projectPath } : {}),
+            } : { sessionId: text(data, "sessionId"), kind: messageKind(data.kind) }),
           });
           checkCurrent(host, input.signal);
           if (spawn) deps.onChanged();
