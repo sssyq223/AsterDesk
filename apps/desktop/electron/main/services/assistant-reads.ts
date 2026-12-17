@@ -100,9 +100,19 @@ export function readTaskStatus(rows: readonly AssistantTaskView[], source: strin
   return { tasks: items.map(task => taskStatus(task)), byState, ...pagination };
 }
 
+function formatLocalWithWeekday(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(d);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)} (${weekday})`;
+}
+
 export function scheduleStatus(row: AssistantReminder, detail = false) {
   const { id, revision, dueAt, state, text, reportTarget, recurrence, deliveredAt } = row;
-  return { id, revision, dueAt, state, reportTarget, ...(recurrence ? { recurrence } : {}), deliveredAt,
+  return { id, revision, dueAt, dueAtLocal: formatLocalWithWeekday(dueAt), state, reportTarget, ...(recurrence ? { recurrence } : {}), deliveredAt,
     ...(detail || text.length <= 160 ? { text } : { text: text.slice(0, 160), truncated: true }) };
 }
 
