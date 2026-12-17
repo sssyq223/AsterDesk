@@ -32,8 +32,8 @@ app; ADR 0306. Input is capped at 25 MiB (`SPEECH_INPUT_TOO_LARGE`).
 ```
 
 Protocol ids match `^[a-z][a-z0-9._-]{0,63}$`. Absent/empty speech is a valid
-unconfigured state. No app surface reads it: callers are plugins and IPC
-consumers (ADR 0291).
+unconfigured state. Desktop voice replies consume the synthesis binding
+(ADR 0306); plugins and IPC consumers retain the independent capability.
 
 ## 3. Built-in protocols
 
@@ -77,9 +77,20 @@ unregisters.
 
 Settings → AI has one optional **Voice replies** card (ADR 0306) that writes
 `settings.speech.synthesize` (provider, protocol, model id, optional voice id).
-Completed assistant replies show a play control that calls
-`speech/synthesize` and plays the returned `dataUrl` in-app; a single clip
-plays at a time, clicking it again stops it, and replies are not auto-played.
+With a synthesis binding, Agent answer prose and personal-assistant reply
+bubbles show voice bars instead of text. Right-click the bar to view/hide the
+original Markdown or copy the reply. Without the binding, ordinary text is
+shown and no voice bar exists. Tool/process rows and errors remain unchanged.
+Streaming voice bars are disabled until the reply settles. Each split assistant
+bubble owns its segment's clip while retaining the original message quote id.
+
+Clicking a settled bar calls `speech/synthesize` and plays its bounded `dataUrl`
+in-app. Playback shows a pause icon instead of the play triangle; clicking pauses,
+and clicking again resumes the same audio at the retained position without
+resynthesis. Switching clips stops the old clip. Removing/changing the binding,
+unmounting the reply or changing sessions stops playback and invalidates pending
+results. Replies are never auto-played. Duration is unknown until audio metadata
+is available, rather than an estimated length presented as real duration.
 Other speech bindings (`transcribe`, plugin adapters) stay without a Settings
 surface (ADR 0291). Whisper / TTS models must not appear in the chat model
 picker.

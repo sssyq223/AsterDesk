@@ -279,6 +279,10 @@ export const ko = {
   chat: {
     speakReply: "음성 재생",
     speakReplyStop: "재생 중지",
+    speakReplyPause: "재생 일시 중지",
+    speakReplyResume: "재생 계속",
+    speakReplyShowText: "텍스트 보기",
+    speakReplyHideText: "텍스트 숨기기",
     speakReplyLoading: "음성 합성 중…",
     speakReplyFailed: "음성 합성 실패",
     fastModeToggle: "Fast 모드 전환",

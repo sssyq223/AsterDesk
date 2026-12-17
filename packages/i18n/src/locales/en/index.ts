@@ -448,6 +448,10 @@ export const en = {
   chat: {
     speakReply: "Play voice",
     speakReplyStop: "Stop playback",
+    speakReplyPause: "Pause playback",
+    speakReplyResume: "Resume playback",
+    speakReplyShowText: "View text",
+    speakReplyHideText: "Hide text",
     speakReplyLoading: "Synthesizing voice…",
     speakReplyFailed: "Speech synthesis failed",
     fastModeToggle: "Toggle Fast mode",

@@ -76,7 +76,7 @@ import {
   AssistantReactionWrap,
   AssistantReminderBubbleActions,
 } from "./AssistantBubbleExtras";
-import { SpeechReplyButton } from "./SpeechReplyButton";
+
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
 import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
@@ -461,11 +461,6 @@ export const AssistantTurn = memo(function AssistantTurn({
           >
             <IconReview size={13} />
           </TooltipButton>
-          <SpeechReplyButton
-            messageId={actionMessage!.id}
-            sessionId={decisionSessionId}
-            text={content}
-          />
         </>
       ) : null}
     </div>
@@ -644,6 +639,8 @@ export const AssistantTurn = memo(function AssistantTurn({
         key={part.message.id}
         message={part.message}
         isActive={isActive}
+        sessionId={decisionSessionId}
+        voiceReply={responses.includes(part)}
       />
     );
 
@@ -723,7 +720,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                               data-assistant-quote-id={part.message.id}
                               data-assistant-execution={entry.requestId ?? entry.id}
                             >
-                              <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                              <StreamingAssistantMessage message={part.message} isActive={isActive} sessionId={decisionSessionId} voiceReply />
                             </div>
                           </AssistantReactionWrap>
                           {!reactionDisabled ? (
@@ -731,12 +728,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                               <AssistantReminderBubbleActions
                                 messageId={part.message.id}
                                 content={part.message.content}
-                              />
-                              <SpeechReplyButton
-                                variant="chip"
-                                messageId={part.message.id}
-                                sessionId={decisionSessionId}
-                                text={part.message.content}
                               />
                             </>
                           ) : null}
@@ -766,6 +757,9 @@ export const AssistantTurn = memo(function AssistantTurn({
                               <StreamingAssistantMessage
                                 message={{ ...part.message, content: segment }}
                                 isActive={isActive && isFinalBubble}
+                                sessionId={decisionSessionId}
+                                speechId={`${part.message.id}:bubble:${segmentIndex}`}
+                                voiceReply
                               />
                             </div>
                           );
@@ -784,12 +778,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                             <AssistantReminderBubbleActions
                               messageId={part.message.id}
                               content={part.message.content}
-                            />
-                            <SpeechReplyButton
-                              variant="chip"
-                              messageId={part.message.id}
-                              sessionId={decisionSessionId}
-                              text={part.message.content}
                             />
                           </>
                         ) : null}

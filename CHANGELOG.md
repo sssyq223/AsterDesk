@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show voice-first Agent answers and personal-assistant bubbles when a speech
+  model is configured. Right-click to view or hide the original text; pause and
+  resume in-app playback without restarting. Clearing the binding restores text.
 - Keep single-line personal-assistant predictions at the compact editor height,
   sharing padding and line height with the editable draft.
 

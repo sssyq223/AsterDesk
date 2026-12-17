@@ -33,11 +33,15 @@ renderer consumer existed.
    `settings.speech.synthesize` (custom provider, protocol, model id, optional
    voice id). Transcription bindings and search indexing stay as ADR 0291 left
    them.
-3. Completed assistant replies show a play/stop control that calls the existing
-   `speech/synthesize` IPC and plays the returned `dataUrl` in the renderer.
-   One clip plays at a time, clicking the active control stops it, stale
-   synthesis results are discarded, and replies are never auto-played. The
-   control is hidden while no synthesize binding exists.
+3. A synthesis binding selects voice-first Agent answers and personal-assistant
+   bubbles: a play/waveform/duration bar replaces prose, with reversible text
+   disclosure and copy in its context menu. Without a binding, text is shown
+   without a bar. Clicking a settled bar calls the existing `speech/synthesize`
+   IPC and plays the returned `dataUrl` in the renderer. Clicking during playback
+   pauses; the next click resumes the same audio and position without synthesis.
+   Only one clip is active, stale results are discarded, and removing/changing
+   configuration or leaving the reply stops playback. Replies never auto-play.
+   Process/error content keeps its existing presentation.
 4. The renderer consumes the TTS `dataUrl` only for that playback path; no
    provider secret and no raw audio file path cross the boundary.
 

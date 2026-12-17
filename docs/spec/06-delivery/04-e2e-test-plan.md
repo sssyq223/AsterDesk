@@ -1,5 +1,23 @@
 # 04. E2E Test Plan
 
+### E2E-voice-first-replies (2026-12-17)
+
+- Preconditions: isolated renderer fixture, deterministic synthesis/audio boundary;
+  no provider request, API key, or live user profile.
+- Steps: enable a synthesis binding, render Agent answer prose and split personal
+  assistant bubbles. Right-click a voice bar, view text, then hide it. Play,
+  pause at a nonzero position, resume, switch clips, remove the binding, and
+  unmount a reply while synthesis is pending. Exercise streaming and errors.
+- Expected: voice-first bars with exactly one play/pause icon; no action label
+  or permanent transcript button. Expanded original Markdown stays below the bar.
+  Resume retains position and makes no second synthesis call. No stale result
+  starts playback. Disabled configuration restores text with no bar. Tool/error
+  rows and original quote/copy identities remain intact. No system player opens.
+- Specs: `03-runtime/20-speech.md`; ADR 0306.
+- Acceptance: controller regressions and production-component user-path fixture
+  pass; desktop typecheck and renderer build pass.
+- Milestone: maintenance. Status: automated component/controller coverage.
+
 ### E2E-session-delete-cascade-indexes (2026-12-17)
 
 - Preconditions: isolated temporary host data; no live provider or user profile.

@@ -270,6 +270,10 @@ export const es = {
   "chat": {
     "speakReply": "Reproducir voz",
     "speakReplyStop": "Detener reproducción",
+    speakReplyPause: "Pausar reproducción",
+    speakReplyResume: "Reanudar reproducción",
+    speakReplyShowText: "Ver texto",
+    speakReplyHideText: "Ocultar texto",
     "speakReplyLoading": "Generando voz…",
     "speakReplyFailed": "No se pudo generar la voz",
     "fastModeToggle": "Alternar modo Fast",

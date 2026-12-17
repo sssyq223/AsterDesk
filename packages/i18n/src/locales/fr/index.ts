@@ -270,6 +270,10 @@ export const fr = {
   "chat": {
     "speakReply": "Lire la réponse",
     "speakReplyStop": "Arrêter la lecture",
+    speakReplyPause: "Mettre en pause",
+    speakReplyResume: "Reprendre la lecture",
+    speakReplyShowText: "Afficher le texte",
+    speakReplyHideText: "Masquer le texte",
     "speakReplyLoading": "Synthèse de la voix…",
     "speakReplyFailed": "Échec de la synthèse vocale",
     "fastModeToggle": "Basculer le mode Fast",

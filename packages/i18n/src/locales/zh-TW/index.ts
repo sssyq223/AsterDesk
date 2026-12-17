@@ -443,6 +443,10 @@ export const zhTW = {
   chat: {
     speakReply: "播放語音",
     speakReplyStop: "停止播放",
+    speakReplyPause: "暫停播放",
+    speakReplyResume: "繼續播放",
+    speakReplyShowText: "查看文字",
+    speakReplyHideText: "收起文字",
     speakReplyLoading: "正在合成語音…",
     speakReplyFailed: "語音合成失敗",
     fastModeToggle: "切換 Fast 模式",

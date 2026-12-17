@@ -2,8 +2,8 @@
  * Assistant reply speech playback.
  *
  * One synthesized clip plays at a time and every reply's play button reads
- * the same external store, so starting another reply (or clicking the same
- * button again) stops what is playing. The host returns a bounded
+ * the same external store. The active control pauses/resumes the same clip;
+ * starting another reply stops it. The host returns a bounded
  * `dataUrl` (<= 8 MiB, see MAX_SPEECH_TTS_DATA_URL_BYTES) for the clip; the
  * renderer only ever plays that payload and never reads files itself.
  */
@@ -14,18 +14,23 @@ import type {
 } from "@asterdesk/shared";
 import { api } from "./api";
 
-export type SpeechReplyPhase = "idle" | "loading" | "playing" | "error";
+export type SpeechReplyPhase = "idle" | "loading" | "playing" | "paused" | "error";
 
 export type SpeechReplySnapshot = {
   messageId: string | null;
   phase: SpeechReplyPhase;
   error?: string;
+  /** Clip length in seconds, once finite media metadata is available. */
+  duration?: number;
 };
 
 export type SpeechReplyAudio = Pick<
   HTMLAudioElement,
   "play" | "pause" | "onended" | "onerror"
->;
+> &
+  Partial<
+    Pick<HTMLAudioElement, "duration" | "onloadedmetadata" | "ondurationchange">
+  >;
 
 export type SpeechReplyDeps = {
   synthesize: (
@@ -53,6 +58,8 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
   let snapshot: SpeechReplySnapshot = IDLE;
   let audio: SpeechReplyAudio | null = null;
   let requestSeq = 0;
+  let playSeq = 0;
+  let disposed = false;
   const listeners = new Set<() => void>();
 
   const emit = (next: SpeechReplySnapshot) => {
@@ -60,17 +67,24 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     for (const listener of listeners) listener();
   };
 
-  const releaseAudio = () => {
-    if (!audio) return;
-    const current = audio;
-    audio = null;
-    current.onended = null;
-    current.onerror = null;
+  const pauseAudio = (current: SpeechReplyAudio) => {
     try {
       current.pause();
     } catch {
       // The element is already detached; nothing left to stop.
     }
+  };
+
+  const releaseAudio = () => {
+    playSeq += 1;
+    if (!audio) return;
+    const current = audio;
+    audio = null;
+    current.onended = null;
+    current.onerror = null;
+    current.onloadedmetadata = null;
+    current.ondurationchange = null;
+    pauseAudio(current);
   };
 
   const stop = () => {
@@ -79,14 +93,61 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     if (snapshot.phase !== "idle" || snapshot.messageId !== null) emit(IDLE);
   };
 
-  const toggle = async (input: SpeechReplyToggleInput): Promise<void> => {
-    const { messageId } = input;
-    if (
-      snapshot.messageId === messageId &&
-      (snapshot.phase === "loading" || snapshot.phase === "playing")
-    ) {
-      stop();
+  const durationFields = (current: SpeechReplyAudio) =>
+    typeof current.duration === "number" &&
+    Number.isFinite(current.duration) && current.duration > 0
+      ? { duration: current.duration }
+      : {};
+
+  const playAudio = async (
+    current: SpeechReplyAudio,
+    messageId: string,
+    seq: number,
+    resume = false,
+  ) => {
+    const attempt = ++playSeq;
+    // A pending resume can itself be paused without starting another request.
+    if (resume) emit({ messageId, phase: "playing", ...durationFields(current) });
+    if (audio !== current || seq !== requestSeq || attempt !== playSeq) return;
+    try {
+      await current.play();
+    } catch (cause) {
+      if (audio === current && seq === requestSeq && attempt === playSeq) {
+        releaseAudio();
+        emit({
+          messageId,
+          phase: "error",
+          error: errorMessage(cause, "speech playback failed"),
+        });
+      }
       return;
+    }
+    if (audio !== current || seq !== requestSeq || attempt !== playSeq) {
+      // Do not pause a newer resume of this very same element.
+      if (audio !== current || snapshot.phase === "paused") pauseAudio(current);
+      return;
+    }
+    if (!resume) emit({ messageId, phase: "playing", ...durationFields(current) });
+  };
+
+  const toggle = async (input: SpeechReplyToggleInput): Promise<void> => {
+    if (disposed) return;
+    const { messageId } = input;
+    if (snapshot.messageId === messageId) {
+      if (snapshot.phase === "loading") {
+        stop();
+        return;
+      }
+      if (audio && snapshot.phase === "playing") {
+        playSeq += 1;
+        pauseAudio(audio);
+        emit({ ...snapshot, phase: "paused" });
+        return;
+      }
+      if (audio && snapshot.phase === "paused") {
+        await playAudio(audio, messageId, requestSeq, true);
+        return;
+      }
     }
     stop();
     const seq = requestSeq;
@@ -96,6 +157,8 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
       return;
     }
     emit({ messageId, phase: "loading" });
+    // A subscriber may synchronously cancel or replace this request.
+    if (seq !== requestSeq) return;
 
     let result: SpeechSynthesizeResult;
     try {
@@ -134,39 +197,24 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     audio = nextAudio;
     nextAudio.onended = () => {
       if (audio !== nextAudio || seq !== requestSeq) return;
-      audio = null;
+      releaseAudio();
       emit(IDLE);
     };
     nextAudio.onerror = () => {
       if (audio !== nextAudio || seq !== requestSeq) return;
-      audio = null;
+      releaseAudio();
       emit({ messageId, phase: "error", error: "speech playback failed" });
     };
-    try {
-      await nextAudio.play();
-    } catch (cause) {
-      if (audio === nextAudio && seq === requestSeq) {
-        audio = null;
-        nextAudio.onended = null;
-        nextAudio.onerror = null;
-        emit({
-          messageId,
-          phase: "error",
-          error: errorMessage(cause, "speech playback failed"),
-        });
+    const updateDuration = () => {
+      if (audio !== nextAudio || seq !== requestSeq) return;
+      const fields = durationFields(nextAudio);
+      if (fields.duration !== undefined && fields.duration !== snapshot.duration) {
+        emit({ ...snapshot, ...fields });
       }
-      return;
-    }
-    if (audio !== nextAudio || seq !== requestSeq) {
-      // A newer request or stop won while play() was pending.
-      try {
-        nextAudio.pause();
-      } catch {
-        // Already stopped by the newer request.
-      }
-      return;
-    }
-    emit({ messageId, phase: "playing" });
+    };
+    nextAudio.onloadedmetadata = updateDuration;
+    nextAudio.ondurationchange = updateDuration;
+    await playAudio(nextAudio, messageId, seq);
   };
 
   return {
@@ -179,6 +227,11 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     },
     toggle,
     stop,
+    dispose: () => {
+      disposed = true;
+      stop();
+      listeners.clear();
+    },
   };
 }
 

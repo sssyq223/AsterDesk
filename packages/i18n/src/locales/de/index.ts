@@ -270,6 +270,10 @@ export const de = {
   "chat": {
     "speakReply": "Sprache abspielen",
     "speakReplyStop": "Wiedergabe stoppen",
+    speakReplyPause: "Wiedergabe pausieren",
+    speakReplyResume: "Wiedergabe fortsetzen",
+    speakReplyShowText: "Text anzeigen",
+    speakReplyHideText: "Text ausblenden",
     "speakReplyLoading": "Stimme wird erzeugt…",
     "speakReplyFailed": "Sprachausgabe fehlgeschlagen",
     "fastModeToggle": "Fast-Modus umschalten",

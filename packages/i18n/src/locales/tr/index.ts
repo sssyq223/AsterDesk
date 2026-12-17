@@ -279,6 +279,10 @@ export const tr = {
   chat: {
     speakReply: "Sesli oynat",
     speakReplyStop: "Oynatmayı durdur",
+    speakReplyPause: "Oynatmayı duraklat",
+    speakReplyResume: "Oynatmaya devam et",
+    speakReplyShowText: "Metni göster",
+    speakReplyHideText: "Metni gizle",
     speakReplyLoading: "Ses oluşturuluyor…",
     speakReplyFailed: "Ses oluşturulamadı",
     fastModeToggle: "Fast modunu değiştir",

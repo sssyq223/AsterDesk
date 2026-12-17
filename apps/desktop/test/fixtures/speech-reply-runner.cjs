@@ -1,0 +1,110 @@
+const { app, BrowserWindow } = require("electron");
+const assert = require("node:assert/strict");
+const { join } = require("node:path");
+const dir = process.env.PI_SPEECH_UI_TEST_DIR;
+if (!dir) throw Error("An isolated fixture directory is required");
+app.setPath("userData", join(dir, "profile"));
+const watchdog = setTimeout(() => { console.error("Speech reply fixture timed out"); app.exit(1); }, 45_000);
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: true, width: 900, height: 700,
+    webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // No real host, preload, profile, network or provider is used by this fixture.
+  win.webContents.session.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (_details, callback) => callback({ cancel: true }));
+  const evaluate = (source) => win.webContents.executeJavaScript(source, true);
+  const wait = async (source) => {
+    const deadline = Date.now() + 10_000;
+    while (!await evaluate(source)) {
+      if (Date.now() > deadline) throw Error(`Timed out: ${source}\n${await evaluate("document.body.innerText")}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const click = async (selector, button = "left") => {
+    win.focus(); win.webContents.focus();
+    await wait("document.hasFocus()");
+    const point = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) throw Error('Control not found: ' + ${JSON.stringify(selector)});
+      const r = el.getBoundingClientRect(); return {x: Math.round(r.x+r.width/2), y: Math.round(r.y+r.height/2)};
+    })()`);
+    win.webContents.sendInputEvent({ type: "mouseDown", button, clickCount: 1, ...point });
+    win.webContents.sendInputEvent({ type: "mouseUp", button, clickCount: 1, ...point });
+  };
+  const phase = (value) => wait(`window.speechFixture.snapshot().phase === ${JSON.stringify(value)}`);
+  const singleIcon = async () => {
+    assert.equal(await evaluate('document.querySelectorAll(".speech-reply-bar").length'), 1);
+    assert.equal(await evaluate('[...document.querySelectorAll(".speech-reply-bar svg")].filter(el => getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden" && el.getBoundingClientRect().width > 0).length'), 1);
+  };
+  await win.loadFile(join(dir, "index.html"));
+  await wait("Boolean(window.speechFixture)");
+  await wait('Boolean(document.querySelector(".speech-reply-bar"))');
+  assert.equal(await evaluate('Boolean(document.querySelector(".prose-chat"))'), false, "Configured reply starts as voice, not text");
+  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [], "Never synthesize automatically");
+  await singleIcon();
+
+  await click(".speech-reply-bar", "right");
+  await wait('document.querySelector(\'[role="menuitem"]\')?.textContent === "View text"');
+  await click('[data-context-menu-item="speech-text"]');
+  await wait('document.querySelector(".speech-reply-transcript .prose-chat")?.textContent.includes("deterministic assistant")');
+  await click(".speech-reply-bar", "right");
+  await wait('document.querySelector(\'[role="menuitem"]\')?.textContent === "Hide text"');
+  await click('[data-context-menu-item="speech-text"]');
+  await wait('!document.querySelector(".prose-chat")');
+
+  await click(".speech-reply-bar");
+  await phase("playing");
+  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [{ sessionId: "session-one", text: "A deterministic assistant voice reply." }]);
+  assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-label")'), "Pause playback");
+  assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "1:06");
+  await singleIcon();
+  await evaluate("window.speechFixture.seek(17.5)");
+  await click(".speech-reply-bar");
+  await phase("paused");
+  assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-label")'), "Resume playback");
+  assert.equal(await evaluate("window.speechFixture.clips()[0].paused"), true);
+  await singleIcon();
+  await click(".speech-reply-bar");
+  await phase("playing");
+  assert.deepEqual(await evaluate("window.speechFixture.clips().map(({currentTime,paused,plays}) => ({currentTime,paused,plays}))"), [{ currentTime: 17.5, paused: false, plays: 2 }]);
+  assert.equal(await evaluate("window.speechFixture.requests().length"), 1, "Resume reuses the synthesized clip");
+  await singleIcon();
+
+  await evaluate("window.speechFixture.configure(false)");
+  await phase("idle");
+  await wait('!document.querySelector(".speech-reply-bar") && Boolean(document.querySelector(".prose-chat"))');
+  assert.equal(await evaluate("window.speechFixture.clips()[0].paused"), true, "Disabling configuration stops playback");
+  await evaluate("window.speechFixture.configure(true); window.speechFixture.render({isActive:true, message:{id:'reply-one',role:'assistant',content:'Partial response',status:'streaming'}})");
+  await wait('document.querySelector(".speech-reply-bar")?.disabled');
+  assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-busy")'), "true");
+  await click(".speech-reply-bar");
+  assert.equal(await evaluate("window.speechFixture.requests().length"), 1, "Streaming replies cannot synthesize");
+  assert.equal(await evaluate('Boolean(document.querySelector(".prose-chat"))'), false);
+
+  await evaluate("window.speechFixture.render({isActive:false,message:{id:'reply-one',role:'assistant',content:'Finished response',status:'complete'}})");
+  await wait('document.querySelector(".speech-reply-bar") && !document.querySelector(".speech-reply-bar").disabled');
+  await click(".speech-reply-bar");
+  await phase("playing");
+  await evaluate("window.speechFixture.render({sessionId:'session-two'})");
+  await phase("idle");
+  assert.equal(await evaluate("window.speechFixture.clips().at(-1).paused"), true, "Session change stops the previous clip");
+  await click(".speech-reply-bar");
+  await phase("playing");
+  await evaluate("window.speechFixture.unmount()");
+  await phase("idle");
+  assert.equal(await evaluate("window.speechFixture.clips().at(-1).paused"), true, "Unmount stops playback");
+
+  // An IPC completion after unmount must not create a media element.
+  await evaluate("window.speechFixture.render(); window.speechFixture.deferSynthesis(true)");
+  await wait('Boolean(document.querySelector(".speech-reply-bar"))');
+  const clipCount = await evaluate("window.speechFixture.clips().length");
+  await click(".speech-reply-bar");
+  await phase("loading");
+  await evaluate("window.speechFixture.unmount()");
+  await phase("idle");
+  await evaluate("window.speechFixture.resolveSynthesis()");
+  assert.equal(await evaluate("window.speechFixture.clips().length"), clipCount);
+  assert.equal(await evaluate("window.speechFixture.snapshot().phase"), "idle");
+  console.log("Speech reply UI user paths passed: real streaming message, transcript menu, one icon, pause/resume, duration, configuration, streaming, session/unmount cancellation");
+  clearTimeout(watchdog); win.destroy(); app.exit(0);
+}).catch((error) => { clearTimeout(watchdog); console.error(error); app.exit(1); });

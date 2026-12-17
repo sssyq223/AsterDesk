@@ -443,6 +443,10 @@ export const zhCN = {
   chat: {
     speakReply: "播放语音",
     speakReplyStop: "停止播放",
+    speakReplyPause: "暂停播放",
+    speakReplyResume: "继续播放",
+    speakReplyShowText: "查看文字",
+    speakReplyHideText: "收起文字",
     speakReplyLoading: "正在合成语音…",
     speakReplyFailed: "语音合成失败",
     fastModeToggle: "切换 Fast 模式",
