@@ -1,5 +1,17 @@
 # 04. E2E 测试 Plan
 
+### E2E-assistant-voice-settings (2026-12-17)
+
+- 前置条件：隔离 Electron，使用真实助手设置组件和主题；仅模拟宿主、服务和媒体边界，不接用户实例。
+- 步骤：打开语音页，保存服务配置；打开音色库，发现、收藏、设默认、试听；拒绝无效 JSON，
+  导入旧收藏；Esc 关闭，关闭/开启语音，重新挂载读取配置，最后清除。
+- 预期：弹窗居中、音色库管理并恢复焦点，Esc 仅关音色库，关闭停止试听；导入保留默认项；
+  关闭语音保留密钥收藏，但在网络和 scratch 访问前阻止助手合成。全局无音频入口或搜索项。
+  兼容官方签名样音；拒绝外部域名、带凭据或非 HTTPS 地址及非白名单路径。
+- 验收：`speech-reply-user-path.test.mjs`、`settings-general.test.mjs`、
+  `audio-config.test.mjs`、`speech-capability.test.mjs`、`fish-voice-catalog.test.mjs`。
+  该隔离 Electron 路径不调用真实语音服务。
+
 ### E2E-assistant-send-voice (2026-12-17)
 
 - 前置条件：隔离临时文件和确定性的服务边界，不使用真实 API、凭据或用户实例。

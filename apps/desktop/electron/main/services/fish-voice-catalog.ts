@@ -1,3 +1,13 @@
+function isOfficialSample(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return false;
+    if (url.hostname === "platform.r2.fish.audio") return /^\/task\/[a-f0-9]{32}\.mp3$/.test(url.pathname) && !url.search;
+    return url.hostname === "c97f3361a1c971323738e24f451a0225.r2.cloudflarestorage.com"
+      && /^\/fish-platform-data\/task\/[a-f0-9]{32}\.mp3$/.test(url.pathname);
+  } catch { return false; }
+}
 export async function searchFishVoices(input: unknown) {
   if (!input || typeof input !== "object") throw new Error("Invalid voice search");
   const { query, page } = input as { query?: unknown; page?: unknown };
@@ -17,7 +27,7 @@ export async function searchFishVoices(input: unknown) {
     if (!item || typeof item !== "object") return [];
     const v = item as Record<string, unknown>;
     if (typeof v._id !== "string" || !/^[a-f0-9]{32}$/i.test(v._id) || typeof v.title !== "string") return [];
-    const sample = Array.isArray(v.samples) ? v.samples.find((s: unknown) => s && typeof s === "object" && "audio" in s && typeof s.audio === "string" && /^https:\/\/platform\.r2\.fish\.audio\/task\/[a-f0-9]{32}\.mp3$/.test(s.audio)) : undefined;
+    const sample = Array.isArray(v.samples) ? v.samples.find((s: unknown) => s && typeof s === "object" && "audio" in s && isOfficialSample(s.audio)) : undefined;
     return [{ id: v._id, name: v.title.slice(0, 80) || v._id, sampleUrl: sample && typeof sample.audio === "string" ? sample.audio : undefined }];
   });
 }

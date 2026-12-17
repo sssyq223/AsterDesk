@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { SpeechReplyCard } from "../features/settings/speech-reply-card";
 import { CentralDialog } from "./CentralDialog";
 import { api } from "../lib/api";
 import { playAssistantChime, useAssistantSoundEnabled } from "../lib/assistant-chime";
@@ -19,10 +21,12 @@ const settingsTabs = [
   ["role", "角色"],
   ["model", "模型与权限"],
   ["environment", "工作环境"],
+  ["voice", "settings.assistantVoiceTitle"],
 ] as const;
 type SettingsTab = (typeof settingsTabs)[number][0];
 
 export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   useBlockingOverlay();
   const dialog = useRef<HTMLElement>(null);
   const saving = useRef(false);
@@ -88,7 +92,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
               const index = ids.indexOf(tab);
               const next = event.key === "ArrowRight" ? ids[(index + 1) % ids.length] : event.key === "ArrowLeft" ? ids[(index + ids.length - 1) % ids.length] : event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : undefined;
               if (next) { event.preventDefault(); setTab(next); document.getElementById(`assistant-tab-${next}`)?.focus(); }
-            }} onClick={() => setTab(id)}>{label}</button>)}
+            }} onClick={() => setTab(id)}>{id === "voice" ? t(label) : label}</button>)}
       </div>
       <div className="assistant-settings-body">
       <section role="tabpanel" id="assistant-panel-role" aria-labelledby="assistant-tab-role" hidden={tab !== 'role'}>
@@ -198,12 +202,15 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       <section role="tabpanel" id="assistant-panel-environment" aria-labelledby="assistant-tab-environment" hidden={tab !== 'environment'}>
       <AssistantEnvironmentSettings key={assistantSessionId ?? "none"} sessionId={assistantSessionId} embedded />
       </section>
+      <section role="tabpanel" id="assistant-panel-voice" aria-labelledby="assistant-tab-voice" hidden={tab !== 'voice'}>
+        {tab === "voice" && <SpeechReplyCard onBusyChange={value => { saving.current = value; setBusy(value); }} />}
+      </section>
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="assistant-persona-actions">
         <Button hidden={tab !== "role"} variant="ghost" disabled={loading || busy || !loaded} onClick={() => setProfileCard(emptyAssistantProfileCard())}>恢复默认角色</Button>
         <span />
-        <Button variant="ghost" disabled={busy} onClick={close}>{tab === "environment" ? "关闭" : "取消"}</Button>
+        <Button variant="ghost" disabled={busy} onClick={close}>{tab === "voice" ? t("settings.voiceDone") : tab === "environment" ? "关闭" : "取消"}</Button>
         {tab === "role" ? <Button disabled={loading || busy || !loaded || serializedPersona.length > 8000} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</Button>
           : tab === "model" ? <Button type="submit" form="assistant-configuration-form" disabled={busy || !configurationReady}>{busy ? "保存中…" : "保存"}</Button>
           : null}

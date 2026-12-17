@@ -18,3 +18,23 @@ test("catalog validates input and strips foreign sample URLs", async () => {
     await assert.rejects(searchFishVoices({ query: "x".repeat(101), page: 1 }), /Invalid/);
   } finally { globalThis.fetch = original; }
 });
+
+test("ID discovery accepts official signed samples and rejects lookalikes", async () => {
+  const original = globalThis.fetch;
+  const id = "933563129e564b19a115bedd57b7406a";
+  const signed = `https://c97f3361a1c971323738e24f451a0225.r2.cloudflarestorage.com/fish-platform-data/task/${id}.mp3?X-Amz-Signature=fixture`;
+  try {
+    for (const sample of [signed, `https://platform.r2.fish.audio/task/${id}.mp3`,
+      signed.replace("c97f", "evil"), signed.replace("https:", "http:"),
+      signed.replace("https://", "https://user@"), signed.replace("/task/", "/other/"),
+      signed.replace(".com/", ".com.evil.example/"), `${signed}#fragment`]) {
+      globalThis.fetch = async (url, options) => {
+        assert.equal(url.href, `https://api.fish.audio/model/${id}`);
+        assert.equal(options.headers, undefined);
+        return new Response(JSON.stringify({ _id: id, title: "Sarah", samples: [{ audio: sample }] }));
+      };
+      const [voice] = await searchFishVoices({ query: id, page: 1 });
+      assert.equal(voice.sampleUrl, sample === signed || sample.startsWith("https://platform.r2.fish.audio/") ? sample : undefined);
+    }
+  } finally { globalThis.fetch = original; }
+});

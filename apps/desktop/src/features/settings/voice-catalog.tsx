@@ -3,50 +3,74 @@ import { useTranslation } from "react-i18next";
 import type { AudioConfigPublic } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { Button, Input } from "../../components/ui";
+import { AudioConfigDialog } from "./audio-config-dialog";
 
 type Voice = { id: string; name: string; sampleUrl?: string };
-export function VoiceCatalog({ config, onSaved }: { config: AudioConfigPublic; onSaved: (config: AudioConfigPublic) => void }) {
+export function VoiceCatalog({ config, onSaved, onClose, onBusyChange }: {
+  config: AudioConfigPublic; onSaved: (config: AudioConfigPublic) => void;
+  onClose: () => void; onBusyChange: (busy: boolean) => void;
+}) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Voice[]>([]);
   const [favorites, setFavorites] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [samples, setSamples] = useState<Record<string, string>>({});
+  const [playing, setPlaying] = useState("");
   const [page, setPage] = useState(1);
+  const fileInput = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const generation = useRef(0);
-  useEffect(() => () => { generation.current++; audio.current?.pause(); }, []);
-  const voices = config.voices ?? (config.voice ? [{ id: config.voice, name: config.voice }] : []);
+  const active = useRef(true);
+  const lock = useRef(false);
   useEffect(() => {
-    let active = true;
-    const ids = voices.filter(v => /^[a-f0-9]{32}$/i.test(v.id)).map(v => v.id);
-    void Promise.allSettled(ids.map(async id => {
-      const rows = await api.searchAudioVoices(id, 1);
-      const sample = rows.find(v => v.id === id)?.sampleUrl;
-      if (active && sample) setSamples(old => ({ ...old, [id]: sample }));
-    })).then(results => { if (active && results.some(r => r.status === "rejected")) setError(t("settings.voicePreviewFailed")); });
-    return () => { active = false; };
-  }, [config, t]);
+    active.current = true;
+    return () => { active.current = false; audio.current?.pause(); };
+  }, []);
+  const voices = config.voices ?? (config.voice ? [{ id: config.voice, name: config.voice }] : []);
+  async function run(operation: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); onBusyChange(true); setError("");
+    try { await operation(); }
+    catch (e) { if (active.current) setError(String(e)); }
+    finally {
+      lock.current = false;
+      if (active.current) { setBusy(false); onBusyChange(false); }
+    }
+  }
   async function search(next: number) {
-    const token = ++generation.current;
-    setBusy(true); setError("");
-    try { const result = await api.searchAudioVoices(query, next); if (token === generation.current) { setItems(result); setSamples(old => ({ ...old, ...Object.fromEntries(result.filter(v => v.sampleUrl).map(v => [v.id, v.sampleUrl!])) })); setPage(next); setFavorites(false); } }
-    catch (e) { if (token === generation.current) setError(String(e)); }
-    finally { if (token === generation.current) setBusy(false); }
+    await run(async () => {
+      const result = await api.searchAudioVoices(query.trim(), next);
+      if (!active.current) return;
+      setItems(result); setPage(next); setFavorites(false);
+    });
   }
   async function save(next: Voice[], voice = config.voice ?? "") {
-    setBusy(true); setError("");
-    try {
-      const saved = await api.setAudioConfig({ endpoint: config.endpoint, protocol: config.protocol, modelId: config.modelId, apiKey: "", voices: next, voice });
-      if (saved) onSaved(saved);
-    } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    const saved = await api.setAudioConfig({ endpoint: config.endpoint, protocol: config.protocol,
+      modelId: config.modelId, enabled: config.enabled !== false, apiKey: "",
+      voices: next.map(({ id, name }) => ({ id, name })), voice });
+    if (active.current && saved) onSaved(saved);
+  }
+  async function preview(item: Voice) {
+    if (playing === item.id) { audio.current?.pause(); setPlaying(""); return; }
+    await run(async () => {
+      audio.current?.pause(); setPlaying("");
+      // Resolve signed sample URLs on demand; never persist expiring URLs or prefetch every favorite.
+      const sampleUrl = item.sampleUrl ?? (await api.searchAudioVoices(item.id, 1)).find(v => v.id === item.id)?.sampleUrl;
+      if (!active.current) return;
+      if (!sampleUrl) throw new Error(t("settings.voicePreviewFailed"));
+      const player = new Audio(sampleUrl); audio.current = player;
+      player.onended = () => { if (active.current) setPlaying(""); };
+      player.onerror = () => { if (active.current) { setPlaying(""); setError(t("settings.voicePreviewFailed")); } };
+      await player.play();
+      if (active.current) setPlaying(item.id); else player.pause();
+    });
   }
   async function importFile(file?: File) {
     if (!file) return;
-    try {
+    await run(async () => {
       if (file.size > 200000) throw new Error(t("settings.voiceImportInvalid"));
       const data: unknown = JSON.parse(await file.text());
+      if (!active.current) return;
       if (!Array.isArray(data) || data.length > 32) throw new Error(t("settings.voiceImportInvalid"));
       const merged = new Map(voices.map(v => [v.id, v]));
       for (const entry of data) {
@@ -58,30 +82,45 @@ export function VoiceCatalog({ config, onSaved }: { config: AudioConfigPublic; o
       }
       if (merged.size > 32) throw new Error(t("settings.voiceImportInvalid"));
       await save([...merged.values()]);
-    } catch (e) { setError(String(e)); }
+    });
   }
-  return <section aria-label={t("settings.voiceLibrary")}>
-    <h3>{t("settings.voiceLibrary")}</h3>
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-      <Button disabled={busy} onClick={() => setFavorites(true)}>{t("settings.voiceFavorites")}</Button>
-      <Input aria-label={t("settings.voiceSearch")} value={query} onChange={e => setQuery(e.target.value)} />
-      <Button disabled={busy} onClick={() => void search(1)}>{t("settings.voiceSearch")}</Button>
-      <label>{t("settings.voiceImport")}<input type="file" accept="application/json,.json" disabled={busy} onChange={e => { void importFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
-    </div>
+  const list = favorites ? voices.filter(v => v.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || v.id.includes(query.trim())) : items;
+  const selected = voices.find(v => v.id === config.voice)?.name ?? config.voice ?? t("settings.voiceNotSelected");
+  return <AudioConfigDialog open library busy={busy} title={t("settings.voiceChoose")} onClose={onClose} footer={<>
+    <span className="voice-library-footnote">{t("settings.voiceCurrent")}: <strong>{selected}</strong></span>
+    <Button disabled={busy} onClick={onClose}>{t("settings.voiceDone")}</Button>
+  </>}>
+    <p className="voice-library-description">{t("settings.voiceLibraryHelp")}</p>
+    <form className="voice-library-toolbar" onSubmit={event => { event.preventDefault(); void search(1); }}>
+      <div className="voice-library-tabs" role="group" aria-label={t("settings.voiceLibrary")}>
+        <button type="button" aria-pressed={favorites} disabled={busy} onClick={() => setFavorites(true)}>{t("settings.voiceFavorites")} <span>{voices.length}</span></button>
+        <button type="button" aria-pressed={!favorites} disabled={busy} onClick={() => void search(1)}>{t("settings.voiceDiscover")}</button>
+      </div>
+      <div className="voice-library-search"><Input aria-label={t("settings.voiceSearch")} placeholder={t("settings.voiceSearchPlaceholder")} value={query} onChange={e => setQuery(e.target.value)} />
+        <Button type="submit" disabled={busy}>{t("settings.voiceSearch")}</Button></div>
+      <button type="button" className="voice-library-import" disabled={busy} onClick={() => fileInput.current?.click()}>{t("settings.voiceImport")}</button>
+      <input ref={fileInput} className="voice-library-file" type="file" accept="application/json,.json" disabled={busy} aria-label={t("settings.voiceImport")}
+        onChange={e => { void importFile(e.target.files?.[0]); e.target.value = ""; }} />
+    </form>
     {error && <p role="alert">{error}</p>}
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
-      {(favorites ? voices : items).map(item => {
+    <div className="voice-library-grid" aria-busy={busy}>
+      {list.map((item, index) => {
         const collected = voices.some(v => v.id === item.id);
-        return <article key={item.id} style={{ border: "1px solid var(--ds-border-default)", borderRadius: 12, padding: 16 }}>
-          <strong>{item.name}</strong><p style={{ overflowWrap: "anywhere" }}>{item.id}</p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <Button disabled={!samples[item.id]} onClick={() => { audio.current?.pause(); const player = new Audio(samples[item.id]); audio.current = player; void player.play().catch(() => setError(t("settings.voicePreviewFailed"))); }}>{t("settings.voicePreview")}</Button>
-            <Button disabled={busy} onClick={() => void save(collected ? voices.filter(v => v.id !== item.id) : [...voices, item], collected && config.voice === item.id ? "" : config.voice)}>{t(collected ? "settings.voiceUnfavorite" : "settings.voiceFavorite")}</Button>
-            <Button disabled={busy || config.voice === item.id} onClick={() => void save(collected ? voices : [...voices, item], item.id)}>{t(config.voice === item.id ? "settings.audioDefaultVoice" : "settings.voiceSetDefault")}</Button>
+        return <article key={item.id} className="voice-library-card" data-selected={config.voice === item.id}>
+          <div className="voice-library-card-head"><span className={`assistant-voice-avatar voice-avatar-${index % 4}`} aria-hidden="true">{Array.from(item.name)[0]}</span>
+            <div className="voice-library-name"><strong>{item.name}</strong><small>{t(collected ? "settings.voiceCollected" : "settings.voicePublic")}</small></div>
+            <button type="button" className="voice-library-star" aria-label={t(collected ? "settings.voiceUnfavorite" : "settings.voiceFavorite")} aria-pressed={collected} disabled={busy}
+              onClick={() => void run(() => save(collected ? voices.filter(v => v.id !== item.id) : [...voices, item], collected && config.voice === item.id ? "" : config.voice))}>{collected ? "★" : "☆"}</button>
+          </div>
+          <p className="voice-library-id" title={item.id}>{item.id}</p>
+          <div className="voice-library-card-actions">
+            <button type="button" className="voice-library-preview" disabled={busy} onClick={() => void preview(item)}><span aria-hidden="true">{playing === item.id ? "Ⅱ" : "▶"}</span>{t(playing === item.id ? "settings.voiceStopPreview" : "settings.voicePreview")}</button>
+            <Button disabled={busy || config.voice === item.id} onClick={() => void run(() => save(collected ? voices : [...voices, item], item.id))}>{t(config.voice === item.id ? "settings.audioDefaultVoice" : "settings.voiceSetDefault")}</Button>
           </div>
         </article>;
       })}
+      {!list.length && <p className="voice-library-empty">{t(favorites ? "settings.voiceFavoritesEmpty" : "settings.voiceSearchEmpty")}</p>}
     </div>
-    {!favorites && <div><Button disabled={busy || page === 1} onClick={() => void search(page - 1)}>{t("settings.voicePrevious")}</Button><Button disabled={busy || items.length < 20 || page >= 50} onClick={() => void search(page + 1)}>{t("settings.voiceNext")}</Button></div>}
-  </section>;
+    {!favorites && <nav className="voice-library-pagination" aria-label={t("settings.voiceDiscover")}><Button disabled={busy || page === 1} onClick={() => void search(page - 1)}>{t("settings.voicePrevious")}</Button><span>{page}</span><Button disabled={busy || items.length < 20 || page >= 50} onClick={() => void search(page + 1)}>{t("settings.voiceNext")}</Button></nav>}
+  </AudioConfigDialog>;
 }

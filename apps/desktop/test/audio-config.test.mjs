@@ -63,3 +63,18 @@ test("boundary rejects invalid protocols, endpoint credentials, non-HTTPS remote
   }
   assert.equal(parseAudioConfig({ ...config, endpoint: "http://127.0.0.1:8000/v1/" }).endpoint, "http://127.0.0.1:8000/v1");
 });
+
+test("voice reply can be disabled and resumed without deleting credentials or voices", async () => {
+  const { store, host } = harness();
+  const voices = [{ name: "Sarah", id: "speaker" }];
+  await store.set({ ...config, voices });
+  await store.set({ ...config, voices, apiKey: "", enabled: false });
+  const reopened = createAudioConfigStore(() => host);
+  assert.equal((await reopened.get()).enabled, false);
+  assert.deepEqual((await reopened.get()).voices, voices);
+  assert.equal((await reopened.read()).apiKey, config.apiKey);
+  await reopened.set({ ...config, voices, apiKey: "", enabled: true });
+  assert.equal((await store.get()).enabled, true);
+  assert.equal((await store.read()).apiKey, config.apiKey);
+  assert.throws(() => parseAudioConfig({ ...config, enabled: "false" }), /enabled/);
+});

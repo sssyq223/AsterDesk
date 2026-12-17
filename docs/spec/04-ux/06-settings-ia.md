@@ -276,12 +276,17 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   Manual `/compact` remains available from the command palette for an idle
   session; the transcript shows where each compaction happened and the context
   usage inspector shows whether a checkpoint is installed.
-The independent **Audio** destination (ADR 0306) configures endpoint, API key,
-built-in synthesis protocol, model id and optional voice id. It does not use chat
-providers or `AppSettings.speech`; the host encrypts the configuration and key.
-Settings search indexes its endpoint, protocol, model and voice controls. Only
-the personal assistant receives `send_voice`, and saved messages play on click
-without converting ordinary text replies. Plugin speech bindings stay compatible.
+Personal assistant settings → **Voice** (ADR 0306) owns independent speech
+configuration; the global Audio destination and its search entries are removed.
+The panel shows the service summary, enable switch and current voice. A compact
+service dialog configures endpoint, API key, built-in protocol and model id; a
+large, independently scrolling voice-library dialog provides favorites, discovery,
+public samples, JSON import and default selection. Closing stops preview and
+restores focus without dismissing assistant settings. Configuration and favorites
+are shared across assistant sessions; disabling keeps them and saved messages.
+The host encrypts the configuration and key separately from chat providers and
+`AppSettings.speech`. Only the personal assistant receives `send_voice`; saved
+messages play on click without converting ordinary text. Plugin bindings stay compatible.
 
 Token usage is **not a Settings destination** (D335 / ADR 0173). Completed-turn
 history stays host-owned (`session.endTurn.usage`, `stats.getTokenUsageHistory`).

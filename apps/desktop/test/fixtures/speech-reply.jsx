@@ -3,11 +3,17 @@ import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@asterdesk/i18n";
+import "../../../../packages/chat-ui/src/typography.css";
+import "../../src/styles/tokens.css";
+import "../../src/styles/base.css";
+import "../../src/styles/ui-kit.css";
+import "../../src/styles/settings.css";
 import { StreamingAssistantMessage } from "../../src/features/chat/transcript/StreamingAssistantMessage";
 import { VoiceMessageBubble } from "../../src/features/chat/transcript/VoiceMessageBubble";
-import { SpeechReplyCard } from "../../src/features/settings/speech-reply-card";
+import { AssistantPersonaDialog } from "../../src/components/AssistantPersonaDialog";
 import { TranscriptMenuProvider } from "../../src/features/chat/transcript/TranscriptMenu";
 import { speechReplyController } from "../../src/lib/speech-reply";
+window.addEventListener("error", event => console.error(event.error?.stack ?? event.message));
 import { clips, requests, saves, deferSynthesis, resolveSynthesis } from "./speech-reply-boundary";
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, interpolation: { escapeValue: false } });
@@ -18,7 +24,7 @@ let mode = "voice";
 function render(patch = {}) {
   props = { ...props, ...patch };
   flushSync(() => root.render(<I18nextProvider i18n={i18n}><TranscriptMenuProvider>
-    {mode === "settings" ? <SpeechReplyCard /> : mode === "text" ? <StreamingAssistantMessage isActive={false}
+    {mode === "settings" ? <AssistantPersonaDialog onClose={() => { mode = "text"; render(); }} /> : mode === "text" ? <StreamingAssistantMessage isActive={false}
       message={{ id: "plain", role: "assistant", content: "Ordinary text remains text.", status: "complete" }} /> : <VoiceMessageBubble {...props} />}
   </TranscriptMenuProvider></I18nextProvider>));
 }

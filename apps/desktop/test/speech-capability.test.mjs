@@ -102,3 +102,24 @@ test("speech-service rejects a protocol that cannot transcribe", async () => {
     (error) => error.errorCode === "SPEECH_PROTOCOL_UNSUPPORTED",
   );
 });
+
+test("disabled assistant voice rejects before provider lookup, network or scratch writes", async () => {
+  const { createSpeechService } = await import("../electron/main/services/speech-service.ts");
+  const { dataDir } = speechHarness({ synthesizeProtocol: "openai_audio" });
+  const methods = [];
+  const host = { call: async method => {
+    methods.push(method);
+    assert.equal(method, "secrets.getForRuntime", "Dedicated voice must not fall back to chat bindings or create scratch");
+    return { value: JSON.stringify({ endpoint: "https://speech.example", protocol: "fish_audio", modelId: "s3", apiKey: "fixture", enabled: false }) };
+  } };
+  const speech = createSpeechService({ dataDir, getHost: () => host,
+    plugins: { listSpeechAdapters: () => [], getSpeechAdapter: () => undefined, runSpeechAdapter: async () => { throw Error("No adapter should run"); } },
+    logger: { app() {} } });
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { assert.fail("Disabled voice must not make network requests"); };
+    await assert.rejects(speech.synthesize({ sessionId: "sess", text: "Reply", dedicatedAudio: true }),
+      error => error.errorCode === "SPEECH_NOT_CONFIGURED");
+    assert.deepEqual(methods, ["secrets.getForRuntime"]);
+  } finally { globalThis.fetch = original; }
+});

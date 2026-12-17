@@ -86,12 +86,13 @@ const preloadSource = await readFile(
 const sharedTypesSource = await readSharedTypesSource();
 const stylesSource = await loadStyles();
 
-test("Basics and AI tabs expose their respective app and AI controls", () => {
-  const generalStart = settingsPageSource.indexOf('{tab === "general" && settings && (');
-  const aiStart = settingsPageSource.indexOf('{tab === "ai" && settings && (');
-  const audioStart = settingsPageSource.indexOf('{tab === "audio"');
-  const generalSource = settingsPageSource.slice(generalStart, aiStart);
-  const aiSource = settingsPageSource.slice(aiStart, audioStart);
+test("Basics and AI tabs expose their respective app and AI controls", async () => {
+  const page = await readFile(new URL("../src/features/settings/SettingsPage.tsx", import.meta.url), "utf8");
+  const generalStart = page.indexOf('{tab === "general" && settings && (');
+  const aiStart = page.indexOf('{tab === "ai" && settings && (');
+  const aiEnd = page.indexOf('{tab === "shortcuts"', aiStart);
+  const generalSource = page.slice(generalStart, aiStart);
+  const aiSource = page.slice(aiStart, aiEnd);
 
   assert.match(generalSource, /<ThemeRow /);
   assert.match(generalSource, /<LanguageRow /);
@@ -139,11 +140,12 @@ test("Basics and AI tabs expose their respective app and AI controls", () => {
   // The AI tab keeps the Settings picker control: a native <select> popup is
   // platform-drawn and cannot carry the shared menu surface or its check mark.
   assert.doesNotMatch(aiSource, /<select/);
-  // Assistant voice configuration belongs to Audio, not the AI tab.
+  // Assistant voice configuration is not a global settings destination.
   assert.doesNotMatch(aiSource, /SpeechReplyCard/);
-  assert.match(settingsPageSource, /tab === "audio"/);
+  assert.doesNotMatch(page, /tab === "audio"|SpeechReplyCard/);
+  assert.doesNotMatch(settingsSearchSource, /id: "audio"/);
   assert.match(aiSource, /<LiveVoiceSettings\b/);
-  assert.match(settingsSearchSource, /settings\.speech/);
+  assert.doesNotMatch(settingsSearchSource, /settings\.audio|settings\.speechReply/);
   assert.doesNotMatch(stylesSource, /\.settings-speech/);
   assert.doesNotMatch(enLocaleSource, /speechTitle:|speechVoicePlaceholder:/);
   assert.match(protocolSource, /speechTranscribe: "asterdesk\/speech\/transcribe"/);
@@ -320,7 +322,7 @@ test("OAuth account identity is provider-scoped across IPC and pi-ai", () => {
 test("settings nav icons map each destination to a semantic lucide glyph", () => {
   assert.match(settingsPageSource, /general: <IconSliders/);
   assert.match(settingsPageSource, /ai: <IconSparkles/);
-  assert.match(settingsPageSource, /audio: <IconVoiceChat/);
+  assert.doesNotMatch(settingsPageSource, /audio: <IconVoiceChat/);
   assert.doesNotMatch(settingsPageSource, /usage: <IconActivity/);
   assert.match(settingsPageSource, /shortcuts: <IconKeyboard/);
   assert.match(settingsPageSource, /instructions: <IconFileText/);

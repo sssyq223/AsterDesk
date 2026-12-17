@@ -1,5 +1,21 @@
 # 04. E2E Test Plan
 
+### E2E-assistant-voice-settings (2026-12-17)
+
+- Preconditions: isolated Electron fixture with production assistant settings,
+  theme tokens and components; mock only host/provider/media boundaries. No live profile.
+- Steps: open the Voice tab, save service settings, open the large library, discover,
+  favorite, set default, preview, reject invalid JSON, import legacy favorites, close
+  with Escape, toggle voice off/on, remount, reread configuration and clear it.
+- Expected: centered dialogs, library focus containment/restoration, Escape closes
+  only the library, closing stops preview, imported favorites retain the default,
+  disabling retains key/favorites but blocks dedicated synthesis before network or
+  scratch access. No global Audio destination/search entry remains. Official signed
+  samples work; foreign hosts, credentials, paths and non-HTTPS URLs are rejected.
+- Acceptance: `speech-reply-user-path.test.mjs`, `settings-general.test.mjs`,
+  `audio-config.test.mjs`, `speech-capability.test.mjs`, `fish-voice-catalog.test.mjs`.
+  This isolated Electron path does not invoke a real speech service.
+
 ### E2E-assistant-send-voice (2026-12-17)
 
 - Preconditions: isolated temporary files and deterministic provider boundaries;

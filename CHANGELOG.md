@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-- Show voice-first Agent answers and personal-assistant bubbles when a speech
-  model is configured. Right-click to view or hide the original text; pause and
-  resume in-app playback without restarting. Clearing the binding restores text.
+- Configure speech in personal assistant settings > Voice, with a compact service
+  dialog, enable switch and large voice library for favorites, discovery, samples
+  and JSON import. Remove the global Audio destination. Disabling preserves keys
+  and favorites. The assistant chooses text, durable voice messages or both through
+  `send_voice`; saved clips play on click without resynthesis or an outer bubble.
 - Keep single-line personal-assistant predictions at the compact editor height,
   sharing padding and line height with the editable draft.
 

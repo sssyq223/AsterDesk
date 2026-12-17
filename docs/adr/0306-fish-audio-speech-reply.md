@@ -18,10 +18,15 @@ the original clip on reload and makes all conversations depend on speech setting
 
 ## Decision
 
-1. Settings has a dedicated **Audio** destination with endpoint, API key,
-   protocol, model id and optional voice id. Built-in protocols are `fish_audio`,
-   `openai_audio` and `openai_chat_audio`. There is no provider selector or chat
-   model picker. Configuration is optional and absent by default.
+1. Personal assistant settings has a **Voice** tab; no global Audio destination
+   remains because only the assistant consumes this configuration. Its main panel
+   contains the service summary, enable switch and current voice. A compact service
+   dialog edits endpoint, key, protocol and model; a large library dialog manages
+   discovery, favorites and defaults. Configuration is shared across assistant
+   sessions. Built-in protocols remain `fish_audio`, `openai_audio` and
+   `openai_chat_audio`, independent of chat providers. Configuration is absent by
+   default. Optional `enabled` defaults to true for existing records; false blocks
+   new dedicated synthesis without deleting credentials, favorites or saved audio.
 2. Electron main stores the configuration as one atomic versioned record through
    the existing Rust host `secrets.set` / `secrets.getForRuntime` mechanism.
    The credential is never written to AppSettings, localStorage or a transcript.

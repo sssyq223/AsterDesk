@@ -26,7 +26,6 @@ import {
   IconSmartphone,
   IconSparkles,
   IconSubagents,
-  IconVoiceChat,
 } from "../../components/icons";
 import { MemoryManagerDialog } from "../../components/MemoryManagerDialog";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
@@ -73,7 +72,6 @@ import {
   SettingsRow,
 } from "./primitives";
 import { PromptEnhancementCard } from "./prompt-enhancement-card";
-import { SpeechReplyCard } from "./speech-reply-card";
 import { LiveVoiceSettings } from "./voice/LiveVoiceSettings";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -220,7 +218,6 @@ export function SettingsPage() {
       // Semantic Lucide glyphs for the settings destinations.
       general: <IconSliders size={14} />,
       notifications: <IconBell size={14} />,
-      audio: <IconVoiceChat size={14} />,
       ai: <IconSparkles size={14} />,
       shortcuts: <IconKeyboard size={14} />,
       instructions: <IconFileText size={14} />,
@@ -550,7 +547,6 @@ export function SettingsPage() {
             </div>
           )}
 
-          {tab === "audio" && <div className="settings-stack"><SpeechReplyCard /></div>}
 
           {tab === "shortcuts" && settings && (
             <div className="settings-stack">

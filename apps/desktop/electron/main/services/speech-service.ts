@@ -277,8 +277,8 @@ export function createSpeechService(options: {
       const text = String(input.text ?? "").trim();
       if (!text) fail(ErrorCodes.INVALID_ARGUMENT, "speech text is required");
       const configuredAudio = input.dedicatedAudio ? await audioConfig.read() : null;
-      const direct = configuredAudio && !("disabled" in configuredAudio) ? configuredAudio : null;
-      if (input.dedicatedAudio && !direct) fail(ErrorCodes.SPEECH_NOT_CONFIGURED, "Configure speech in Audio settings first");
+      const direct = configuredAudio && !("disabled" in configuredAudio) && configuredAudio.enabled !== false ? configuredAudio : null;
+      if (input.dedicatedAudio && !direct) fail(ErrorCodes.SPEECH_NOT_CONFIGURED, "Enable voice replies in personal assistant settings > Voice first");
       const binding: SpeechBinding = direct ? { providerId: "desktop-audio", modelId: direct.modelId, protocol: direct.protocol, voice: direct.voice } : await bindingFor("synthesize");
       const endpoint = direct ? { baseUrl: direct.endpoint, apiKey: direct.apiKey } : await resolveEndpoint(binding);
       const dir = await scratchDir(input.sessionId);

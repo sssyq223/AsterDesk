@@ -5,6 +5,8 @@ export type AudioConfig = {
   endpoint: string;
   protocol: BuiltinSpeechProtocolId;
   modelId: string;
+  /** Missing in legacy records means enabled. Disabling preserves the configuration. */
+  enabled?: boolean;
   voice?: string;
   voices?: Array<{ name: string; id: string }>;
 };
@@ -31,7 +33,8 @@ export const MAX_VOICE_AUDIO_BYTES = 25_000_000;
 export function parseAudioConfig(value: unknown): AudioConfigInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid audio configuration");
   const raw = value as Record<string, unknown>;
-  if (Object.keys(raw).some(key => !["endpoint", "protocol", "modelId", "voice", "voices", "apiKey"].includes(key))) throw new Error("Unknown audio configuration field");
+  if (Object.keys(raw).some(key => !["endpoint", "protocol", "modelId", "voice", "voices", "apiKey", "enabled"].includes(key))) throw new Error("Unknown audio configuration field");
+  if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") throw new Error("Invalid audio enabled flag");
   const string = (field: string, max: number, required = false) => {
     const item = raw[field];
     if (item === undefined && !required) return undefined;
@@ -60,6 +63,7 @@ export function parseAudioConfig(value: unknown): AudioConfigInput {
     if (voice && !voices.some(item => item.id === voice)) throw new Error("Default voice must be saved");
   }
   return { endpoint: url.toString().replace(/\/+$/, ""), protocol: protocol as BuiltinSpeechProtocolId, modelId,
+    ...(raw.enabled !== undefined ? { enabled: raw.enabled as boolean } : {}),
     ...(voices ? { voices } : {}), ...(voice ? { voice } : {}), ...(apiKey !== undefined ? { apiKey } : {}) };
 }
 

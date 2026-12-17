@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
@@ -21,9 +21,13 @@ test("Voice reply transcript, pause/resume, configuration and lifecycle user pat
       entryPoints: [join(root, "apps/desktop/test/fixtures/speech-reply.jsx")],
       outfile: join(temp, "renderer.js"), bundle: true, format: "esm", platform: "browser", jsx: "automatic",
       define: { "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
-      alias: { "@asterdesk/i18n": join(root, "packages/i18n/src/index.ts") },
+      alias: { "@asterdesk/i18n": join(root, "packages/i18n/src/index.ts"), "@asterdesk/assistant-sdk": join(root, "packages/assistant-sdk/dist/index.js") },
       plugins: [{ name: "isolated-host-boundaries", setup(builder) {
         builder.onResolve({ filter: /(?:^|\/)stores\/app-store$|(?:^|\/)lib\/api$|^\.\/api$/ }, () => ({ path: boundary }));
+        // esbuild does not process Tailwind's theme directive; expose the same token values to the isolated browser.
+        builder.onLoad({ filter: /[\\/]styles[\\/]tokens\.css$/ }, async ({ path }) => ({
+          contents: (await readFile(path, "utf8")).replace("@theme {", ":root {"), loader: "css",
+        }));
       } }],
       loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
     });

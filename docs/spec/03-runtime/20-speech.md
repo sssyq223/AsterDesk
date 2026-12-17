@@ -75,20 +75,27 @@ unregisters.
 
 ## 6. Product
 
-Settings → **Audio** independently configures endpoint, API key, built-in
-protocol, model id and optional voice id. It has no chat provider or model picker.
-The page summarizes the service and default voice; an edit dialog stages changes
-until Save. Up to 32 named voice presets (unique ids, names up to 80 characters,
+Personal assistant settings → **Voice** independently configures endpoint, API
+key, built-in protocol, model id and optional voice id. The global Audio destination
+and its settings-search entries are removed. The main panel contains a service
+summary, enable switch and current voice. A compact service dialog stages connection
+edits until Save; a separate large voice-library dialog owns discovery and favorites.
+Configuration and favorites are shared across assistant sessions. Optional `enabled`
+defaults to true for legacy records. False rejects new dedicated synthesis before
+provider lookup, network or scratch writes, without deleting credentials, favorites
+or historical audio. Up to 32 named voice presets (unique ids, names up to 80 characters,
 ids up to 64 characters) are saved in the same encrypted record. `voice` is the
 default id and must belong to `voices` when a list is supplied; an empty default
 uses provider behavior. Legacy single `voice` configurations remain readable and
 are presented as one preset on edit. Deleting the default clears the selection.
 Both runtime and reverse-RPC host policy allow `send_voice` only for the trusted
 assistant identity. Ordinary sessions cannot bypass this through `tools.execute`.
-The service dialog edits only connection settings. The Audio page provides a
-Fish public voice catalog, favorites, public-sample preview and default selection.
-Catalog requests use a fixed host endpoint with bounded query/page input and a
-15-second timeout; sample URLs are restricted to the Fish sample host. No API key
+The voice-library dialog provides a Fish public catalog, favorites, public-sample
+preview and default selection, with independent scrolling and a persistent footer.
+Closing it stops preview, restores opener focus and does not close assistant settings.
+Catalog requests use a fixed endpoint, bounded query/page input and a 15-second
+timeout. Sample URLs require HTTPS and an exact allowlisted Fish storage host/path,
+including official signed R2 URLs resolved on demand rather than persisted. No API key
 is sent to discovery. Favorites import accepts a bounded JSON array of id/name
 (or legacy _id/title) records, merges by id and rejects invalid or oversized input.
 Voice message pills inherit user-bubble appearance colors without an outer bubble.
